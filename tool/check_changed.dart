@@ -732,9 +732,7 @@ Plan planChecks(
           path.startsWith('ios/ConduitStrings/') ||
           path.startsWith('ios/ConduitTheme/') ||
           path.startsWith('packages/conduit_protocol/') ||
-          path.startsWith('packages/conduit_core/test/fixtures/transcript/') ||
-          path ==
-              'packages/conduit_core/test/fixtures/settings_symbols.json',
+          path.startsWith('packages/conduit_core/test/fixtures/'),
     ))
       'Screens Swift (swift test)',
     // Mirrors the changes job's `computer_viewer` output: the viewer, its
