@@ -272,15 +272,21 @@ class AdaptiveAuthHarness {
         GoRoute(
           path: Routes.authentication,
           name: RouteNames.authentication,
-          builder: (_, _) => ValueListenableBuilder<bool>(
+          builder: (_, state) => ValueListenableBuilder<bool>(
             valueListenable: routeExtraLost,
-            builder: (_, extraLost, _) => extraLost
-                ? const AuthenticationRoute()
-                : AuthenticationRoute(
-                    serverConfig: server,
-                    backendConfig: backendConfig,
-                    browserSignIn: chosenBrowserSignIn,
-                  ),
+            builder: (_, extraLost, _) => switch (state.extra) {
+              _ when extraLost => const AuthenticationRoute(),
+              final AuthFlowConfig handed => AuthenticationRoute(
+                serverConfig: handed.serverConfig,
+                backendConfig: handed.backendConfig,
+                browserSignIn: handed.browserSignIn,
+              ),
+              _ => AuthenticationRoute(
+                serverConfig: server,
+                backendConfig: backendConfig,
+                browserSignIn: chosenBrowserSignIn,
+              ),
+            },
           ),
         ),
         // A stand-in for the in-app SSO page: what matters is leaving it.

@@ -3,6 +3,8 @@ import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show addressChangeReplyGuardProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -61,7 +63,7 @@ Future<ServerConfig?> atHttpsIfChosen(
       switch (await moveToHttps(
         context,
         container,
-        from: address.url,
+        server: address,
         to: offered,
         joining: true,
       )) {
@@ -92,12 +94,12 @@ ServerConfig atHttps(ServerConfig server, String address) => server.copyWith(
 Future<ServerAddressFailure?> moveToHttps(
   BuildContext context,
   ProviderContainer container, {
-  required String from,
+  required ServerConfig server,
   required String to,
   required bool joining,
 }) => moveSavedAddressToHttps(
   container,
-  from: from,
+  server: server,
   to: to,
   joining: joining,
   confirmSendingSession: (address) async {
@@ -112,5 +114,6 @@ Future<ServerAddressFailure?> moveToHttps(
   },
   confirmChangingInUse: () async =>
       context.mounted && await confirmChangingAddressInUse(context, container),
+  replyArrives: container.read(addressChangeReplyGuardProvider),
   stillWanted: () => context.mounted,
 );

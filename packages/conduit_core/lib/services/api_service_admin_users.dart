@@ -132,9 +132,10 @@ mixin _AdminUsersApi on _ApiServiceBase {
     email: email,
     password: password,
     () async {
-      if (password != null) await _refusePasswordBeforeHttps(this);
+      final path = '$_base/${Uri.encodeComponent(id)}/update';
+      if (password != null) await _refusePasswordBeforeHttps(this, path);
       return _dio.post(
-        '$_base/${Uri.encodeComponent(id)}/update',
+        path,
         data: <String, Object>{
           'role': ?role?.name,
           'name': ?name,
@@ -202,9 +203,10 @@ mixin _AdminUsersApi on _ApiServiceBase {
       email: email,
       password: password,
       () async {
-        await _refusePasswordBeforeHttps(this);
+        const path = '/api/v1/auths/add';
+        await _refusePasswordBeforeHttps(this, path);
         return response = await _dio.post(
-          '/api/v1/auths/add',
+          path,
           data: <String, Object>{
             'name': name,
             'email': email,
@@ -331,7 +333,9 @@ mixin _AdminUsersApi on _ApiServiceBase {
     if (!changes) {
       return _adminFailure(action, OpenWebUiAdminFailure.unreachable, status);
     }
-    if (openWebUiChangeOutcome(status) != OpenWebUiChangeOutcome.refused) {
+    // Not sent at all, whatever the redirect's status.
+    if (e is! PasswordNeedsHttps &&
+        openWebUiChangeOutcome(status) != OpenWebUiChangeOutcome.refused) {
       return _adminFailure(
         action,
         OpenWebUiAdminFailure.outcomeUnknown,

@@ -135,7 +135,6 @@ final class _Api extends ApiService {
   @override
   Future<HealthCheckResult> checkHealthWithProxyDetection({
     bool throwOnConnectionError = false,
-    bool followsHttps = false,
   }) {
     try {
       refuse?.call();

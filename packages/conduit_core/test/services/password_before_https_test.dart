@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -8,6 +9,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 /// What goes out with a password to an http address that may send the app on
@@ -17,6 +19,8 @@ void main() {
     String url, {
     String? redirect,
     int status = 301,
+    bool healthOnly = false,
+    bool openWebUi = false,
     Map<String, String> headers = const {},
   }) {
     final workers = WorkerManager(worker: const InlineWorkerPort());
@@ -30,7 +34,12 @@ void main() {
       workerManager: workers,
       authToken: 'synthetic-session',
     );
-    final network = _Server(redirect, status);
+    final network = _Server(
+      redirect,
+      status,
+      healthOnly: healthOnly,
+      openWebUi: openWebUi,
+    );
     api.dio.httpClientAdapter = network;
     addTearDown(() {
       api.dispose();
@@ -66,11 +75,21 @@ void main() {
       for (final status in [301, 302, 307, 308]) {
         final (api, network) = server(
           'http://chat.example',
-          redirect: 'https://chat.example/health',
+          redirect: 'https://chat.example',
           status: status,
         );
-        await check(send(api)).throws<Object>();
-        check(network.asked).deepEquals(['GET http://chat.example/health']);
+        await check(send(api)).throws<Object>((error) {
+          // Nothing was sent, so nothing was changed either.
+          if (what.contains('sign-in')) return;
+          error.has(
+            (error) =>
+                error is PasswordNeedsHttps ||
+                error is OpenWebUiAdminException &&
+                    error.failure == OpenWebUiAdminFailure.refused,
+            'told as not done',
+          ).isTrue();
+        });
+        check(network.asked).single.startsWith('GET http://chat.example/api/');
         check(network.withSession).isEmpty();
       }
     });
@@ -79,18 +98,49 @@ void main() {
       final (api, network) = server('http://chat.example');
       await send(api);
       check(network.asked).length.equals(2);
-      check(network.asked.first).equals('GET http://chat.example/health');
       check(network.asked.last).startsWith('POST http://chat.example/api/');
-      check(network.withSession).not(
-        (it) => it.contains('GET http://chat.example/health'),
+      check(network.asked.first)
+          .equals(network.asked.last.replaceFirst('POST', 'GET'));
+      check(network.withSession).not((it) => it.contains(network.asked.first));
+    });
+
+    test('$what goes to a server that sends only /health on to '
+        'https', () async {
+      final (api, network) = server(
+        'http://chat.example',
+        redirect: 'https://chat.example',
+        healthOnly: true,
       );
+      await send(api);
+      check(network.asked.last).startsWith('POST http://chat.example/api/');
+    });
+  });
+
+  test('only the head of the answer is waited for, and not for ever', () async {
+    final (api, network) = server(
+      'http://chat.example',
+      redirect: 'https://chat.example',
+    );
+    network.neverEnds = true;
+    await check(login(api)).throws<Object>();
+
+    fakeAsync((time) {
+      final (api, network) = server('http://chat.example');
+      network.neverAnswers = true;
+      Object? refused;
+      unawaited(login(api).then<void>((_) {}, onError: (e) => refused = e));
+      time.elapse(const Duration(seconds: 15));
+      check(refused).isNull();
+      time.elapse(const Duration(seconds: 10));
+      check(refused).isNotNull();
+      check(network.asked).length.equals(1);
     });
   });
 
   test('the refusal reads as a server that redirects', () async {
     final (api, _) = server(
       'http://chat.example',
-      redirect: 'https://chat.example/health',
+      redirect: 'https://chat.example',
     );
     try {
       await login(api);
@@ -121,7 +171,22 @@ void main() {
       headers: const {'X-Gate': 'synthetic'},
     );
     await login(open);
-    check(opened.asked).length.equals(2);
+    check(opened.asked).deepEquals([
+      'GET http://chat.example/api/v1/auths/signin',
+      'GET https://chat.example/api/config',
+      'POST http://chat.example/api/v1/auths/signin',
+    ]);
+
+    // Open WebUI answers there without the header: it is no proxy's.
+    final (moved, movedAsked) = server(
+      'http://chat.example',
+      redirect: page,
+      headers: const {'X-Gate': 'synthetic'},
+      openWebUi: true,
+    );
+    await check(login(moved)).throws<Object>();
+    check(movedAsked.asked).length.equals(2);
+    check(movedAsked.withSession).isEmpty();
 
     final (shut, asked) = server('http://chat.example', redirect: page);
     await check(login(shut)).throws<Object>();
@@ -129,13 +194,23 @@ void main() {
   });
 }
 
-/// Answers `/health` with [redirect], when there is one, and anything else as
-/// Open WebUI would.
+/// Sends each GET at http on to [redirect], at its own path when that has none:
+/// `/health` alone with [healthOnly], else all but that. At https it is
+/// [openWebUi] or a proxy's page.
 final class _Server implements HttpClientAdapter {
-  _Server(this.redirect, this.status);
+  _Server(
+    this.redirect,
+    this.status, {
+    required this.healthOnly,
+    required this.openWebUi,
+  });
 
   final String? redirect;
   final int status;
+  final bool healthOnly;
+  final bool openWebUi;
+  bool neverEnds = false;
+  bool neverAnswers = false;
   final asked = <String>[];
   final withSession = <String>[];
 
@@ -152,14 +227,34 @@ final class _Server implements HttpClientAdapter {
     )) {
       withSession.add(request);
     }
-    final leads = redirect != null && options.uri.path.endsWith('/health');
+    if (neverAnswers) return Completer<ResponseBody>().future;
+    final leads =
+        redirect != null &&
+        options.method == 'GET' &&
+        options.uri.isScheme('http') &&
+        options.uri.path.endsWith('/health') == healthOnly;
+    final headers = {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+      if (leads)
+        'location': [
+          Uri.parse(redirect!).path.isEmpty
+              ? '$redirect${options.uri.path}'
+              : redirect!,
+        ],
+    };
+    if (leads && neverEnds) {
+      return ResponseBody(
+        StreamController<Uint8List>().stream,
+        status,
+        headers: headers,
+      );
+    }
     return ResponseBody.fromString(
-      '{"id":"user-b","token":"synthetic"}',
+      openWebUi && options.uri.path == '/api/config'
+          ? '{"status":true,"version":"0.14.2","features":{}}'
+          : '{"id":"user-b","token":"synthetic"}',
       leads ? status : 200,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-        if (leads) 'location': [redirect!],
-      },
+      headers: headers,
     );
   }
 

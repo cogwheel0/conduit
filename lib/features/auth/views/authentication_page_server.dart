@@ -3,6 +3,15 @@ part of 'authentication_page.dart';
 /// The server the page signs in to: saved and selected before a sign-in
 /// begins, and checked still selected when it does.
 extension _SignInServer on _AuthenticationPageState {
+  /// Takes what the route was opened with, once that changes: rebuilt with the
+  /// same, the page keeps the address it moved the server to.
+  void _takeRoute(AuthenticationPage before) {
+    if (widget.serverConfig != before.serverConfig) {
+      _serverConfig = widget.serverConfig ?? _serverConfig;
+    }
+    _backendConfig = widget.backendConfig ?? _backendConfig;
+  }
+
   /// Whether Accounts has another account to switch to. While one is being
   /// added, Back leads to where that began.
   bool _otherAccountsSaved() {
@@ -30,6 +39,7 @@ extension _SignInServer on _AuthenticationPageState {
             routing: server.tailscaleRouting,
             selfSigned: server.allowSelfSignedCertificates,
             headers: server.customHeaders.isNotEmpty,
+            ldap: _authMode == AuthMode.ldap,
           )),
         )
         .value;
@@ -62,7 +72,7 @@ extension _SignInServer on _AuthenticationPageState {
       final failure = await moveToHttps(
         context,
         ProviderScope.containerOf(context, listen: false),
-        from: server.url,
+        server: server,
         to: address,
         joining: _serverConfig != null && !_serverConfigSaved,
       );

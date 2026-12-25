@@ -1195,9 +1195,10 @@ final class ServerAddressNotSaved extends ServerAddressSave {
 /// ([ServerAddressProblem.needsSignIn]).
 ///
 /// [servesRedirect] says that the address being edited, an http one, redirects
-/// to [verified] on its host. No session left to prove it with then keeps
-/// nothing back: a password would go to that host over http, and can't be sent
-/// before the address is saved.
+/// to [verified] on its host. Sessions it refuses have ended, and then keep
+/// nothing back: there is none left to protect, and no password can be sent
+/// before the address is saved. One it gave no answer about does: whose server
+/// it is was not found out ([ServerAddressProblem.serverUnavailable]).
 Future<ServerAddressSave> saveVerifiedServerAddress(
   ProviderContainer container, {
   required String serverId,
@@ -1252,6 +1253,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     accountIds: accountIds,
   );
   var answeredWhose = false;
+  var leftUnanswered = false;
   final (:found, :activeAccountId) = await checkSavedServerAddress(
     container,
     registry: registry,
@@ -1282,6 +1284,11 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
         );
         answeredWhose = true;
         return user.id;
+      } catch (error) {
+        if (error is! DioException || error.response?.statusCode != 401) {
+          leftUnanswered = true;
+        }
+        rethrow;
       } finally {
         probe.dispose();
       }
@@ -1292,7 +1299,11 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     case OpenWebUiAddressCheck.differentServer ||
             OpenWebUiAddressCheck.needsSignIn
         when servesRedirect && !answeredWhose:
-      break;
+      if (leftUnanswered) {
+        return const ServerAddressNotSaved(
+          ServerAddressProblem.serverUnavailable,
+        );
+      }
     case OpenWebUiAddressCheck.differentServer:
       return const ServerAddressNotSaved(ServerAddressProblem.differentServer);
     case OpenWebUiAddressCheck.needsSignIn:

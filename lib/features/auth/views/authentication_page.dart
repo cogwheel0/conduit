@@ -298,8 +298,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   @override
   void didUpdateWidget(AuthenticationPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _serverConfig = widget.serverConfig ?? _serverConfig;
-    _backendConfig = widget.backendConfig ?? _backendConfig;
+    _takeRoute(oldWidget);
   }
 
   /// What the fields held when the message was last let stand: focusing a

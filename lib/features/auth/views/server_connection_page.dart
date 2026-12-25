@@ -645,7 +645,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       DebugLogger.log('Checking server health...', scope: 'auth/connection');
       final healthResult = await api.checkHealthWithProxyDetection(
         throwOnConnectionError: true,
-        followsHttps: !_editingRoutes,
       );
       DebugLogger.log(
         'Health check result: $healthResult',

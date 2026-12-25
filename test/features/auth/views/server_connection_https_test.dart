@@ -154,6 +154,12 @@ void main() {
       expect(notice, findsNothing);
       expect(password, findsOneWidget);
       expect(find.textContaining('http://chat.example'), findsNothing);
+
+      // Rebuilt by its route, which still has the address it was opened with.
+      harness.router.refresh();
+      await settle(tester);
+      expect(notice, findsNothing);
+      expect(password, findsOneWidget);
       await harness.unmount(tester);
     });
   }
@@ -271,6 +277,8 @@ void main() {
         final added = tester
             .widget<AuthenticationPage>(find.byType(AuthenticationPage))
             .serverConfig!;
+        expect(added.url, server.url);
+        expect(added.id, isNot(server.id));
         expect(
           registry.mergeServerConfigs([server, added]).servers,
           hasLength(1),

@@ -16,6 +16,8 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show primaryAccountProvider;
+import 'package:conduit_core/services/api_service.dart'
+    show PasswordNeedsHttps;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,6 +38,12 @@ import 'account_sheet.dart';
 
 export '../../../core/utils/account_display.dart';
 export 'account_sheet.dart' show AccountKind;
+
+/// Why a password was not changed.
+String passwordChangeFailureText(Object error, AppLocalizations l10n) =>
+    error is PasswordNeedsHttps
+    ? l10n.serverRedirectingHttps
+    : l10n.errorMessage;
 
 /// The check that marks the account or connection in use.
 class ActiveCheckmark extends StatelessWidget {
