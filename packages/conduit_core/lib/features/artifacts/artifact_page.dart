@@ -19,6 +19,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:meta/meta.dart';
 
@@ -97,7 +98,13 @@ final class ArtifactPage {
 /// server.
 ///
 /// A page that goes to another address by itself is put back, and [left] says
-/// so. One that goes as soon as it is there, or again and again, stays away.
+/// so. One that goes as soon as it is there, or again and again, is ended: its
+/// frame goes, and nothing is answered any more. One that loads itself again is
+/// left alone, unless it does so more than five times in a minute: then it is
+/// ended too, and [restless] says that.
+///
+/// Only the document made here is answered, over a port of its own: what else
+/// comes to be in its frame gets neither [state] nor a channel.
 String artifactHostPage(
   String html, {
   required String title,
@@ -111,6 +118,7 @@ String artifactHostPage(
   required bool asksForFiles,
   required String missingFiles,
   required String left,
+  required String restless,
 }) {
   // Not the page's own folder: a browser prints a policy in its console, and
   // the page's address is not to stand there. The server's policy is as wide.
@@ -127,14 +135,26 @@ String artifactHostPage(
           pageScriptPolicy(hosts: ["'unsafe-eval'", 'blob:', files]),
         ]
       : ["form-action 'none'"];
+  final random = Random.secure();
+  // Known to this document alone.
+  final word = [
+    for (var i = 0; i < 4; i++)
+      random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0'),
+  ].join();
   final served = [for (final header in policies) ...header.split(',')];
   final start = leadingDoctype.firstMatch(html)?.end ?? 0;
   final page = html.replaceRange(
     start,
     start,
     '<base href="${escapeHtmlAttribute('$folder')}">$_noReferrer'
-    '<script nonce="$kPageScriptNonce">addEventListener("pagehide", '
-    '() => parent.postMessage("conduit:left", "*"))</script>'
+    '<script nonce="$kPageScriptNonce">(() => {'
+    'document.currentScript.remove();'
+    'const {port1, port2} = new MessageChannel();'
+    'port1.onmessage = ({data, ports}) => dispatchEvent('
+    'new MessageEvent("message", {data, ports: [...ports], source: parent}));'
+    'parent.postMessage({type: "conduit:here", word: "$word"}, "*", [port2]);'
+    'addEventListener("pagehide", '
+    '() => parent.postMessage("conduit:left", "*"), true);})()</script>'
     '${_policyTags([for (final policy in served) _asText(policy, folder, closed ? files : null)])}',
   );
   final relay =
@@ -154,35 +174,69 @@ String artifactHostPage(
       .catch(() => say('missing'))
       .finally(() => { clearTimeout(waited); asked.abort(); });
   });
+  const frame = () => document.getElementById('artifact');
+  let door = null;
   let port = null;
   let shown = Date.now();
   let gone = 0;
-  const putBack = () => {
-    const frame = document.getElementById('artifact');
-    port = null;
-    say('left');
-    if (Date.now() - shown < 2000 || ++gone > 5) frame.hidden = true;
-    else { shown = Date.now(); frame.srcdoc = frame.srcdoc; }
+  let ended = false;
+  let goes = null;
+  let again = [];
+  const hangUp = () => {
+    port?.close();
+    door?.close();
+    port = door = null;
+  };
+  const end = (note) => {
+    hangUp();
+    say(note);
+    ended = true;
+    frame().remove();
+  };
+  // Its document is gone. The same one says at once that it is there again.
+  const leaves = () => {
+    hangUp();
+    const soon = Date.now() - shown < 2000;
+    clearTimeout(goes);
+    goes = setTimeout(() => {
+      goes = null;
+      if (soon || ++gone > 5) { end('left'); return; }
+      say('left');
+      shown = Date.now();
+      frame().srcdoc = frame().srcdoc;
+    }, 500);
   };
   addEventListener('message', (event) => {
+    if (ended) return;
     // Its sender is gone by then, so it may name none. A page that says so and
     // stays starts anew as well.
-    if (event.data === 'conduit:left') { putBack(); return; }
-    const page = document.getElementById('artifact').contentWindow;
-    if (event.source !== page) return;
-    if (port || event.data?.type !== 'artifact:connect') return;
+    if (event.data === 'conduit:left') { leaves(); return; }
+    if (event.source !== frame().contentWindow) return;
+    if (event.data?.type === 'conduit:here' && event.data.word === '$word') {
+      hangUp();
+      if (goes !== null) {
+        clearTimeout(goes);
+        goes = null;
+        const now = Date.now();
+        again = [...again.filter((at) => now - at < 60000), now];
+        if (again.length > 5) { end('restless'); return; }
+      }
+      door = event.ports[0];
+      return;
+    }
+    if (!door || port || event.data?.type !== 'artifact:connect') return;
     const channel = new MessageChannel();
-    port = channel.port1;
-    port.onmessage = ({data}) => {
+    const own = port = channel.port1;
+    own.onmessage = ({data}) => {
       if (data?.type !== 'set' && data?.type !== 'call') return;
       say('unsaved');
       // The page showed the value before it was saved: what is saved, again.
-      if (data.type === 'set') port.postMessage({type: 'state', state});
-      port.postMessage({type: 'result', id: data.id,
+      if (data.type === 'set') own.postMessage({type: 'state', state});
+      own.postMessage({type: 'result', id: data.id,
         error: 'This app cannot save or use tools. Open it in a browser.'});
     };
-    page.postMessage({type: 'artifact:connected', state}, '*', [channel.port2]);
-    port.postMessage({type: 'context', context});
+    door.postMessage({type: 'artifact:connected', state}, [channel.port2]);
+    own.postMessage({type: 'context', context});
   });
 })();
 '''
@@ -205,6 +259,8 @@ String artifactHostPage(
       'srcdoc="${escapeHtmlAttribute(page)}"></iframe>'
       '<p id="left" class="note" role="status" hidden>'
       '${escapeHtmlAttribute(left)}</p>'
+      '<p id="restless" class="note" role="status" hidden>'
+      '${escapeHtmlAttribute(restless)}</p>'
       '<p id="missing" class="note" role="status" hidden>'
       '${escapeHtmlAttribute(missingFiles)}</p>'
       '<p id="unsaved" class="note" role="status" hidden>'
@@ -278,6 +334,7 @@ ArtifactPage artifactPage(
   required String noChanges,
   required String missingFiles,
   required String left,
+  required String restless,
 }) {
   final folder = _under(server, path);
   final loadsOtherSites =
@@ -298,6 +355,7 @@ ArtifactPage artifactPage(
           !loadsOtherSites && htmlPageLoadsOwnFiles(html, folder: folder),
       missingFiles: missingFiles,
       left: left,
+      restless: restless,
     ),
     baseUrl: webEmbedBaseUrl('$folder'),
     hosts: [folder.origin],

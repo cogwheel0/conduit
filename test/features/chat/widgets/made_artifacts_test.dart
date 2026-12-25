@@ -7,6 +7,8 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show PlatformUiCapabilities;
 import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit_core/features/artifacts/artifact_opener.dart';
 import 'package:conduit_core/features/artifacts/artifact_page.dart';
@@ -107,6 +109,7 @@ void main() {
     Map<String, String> made, {
     Map<String, String>? earlier,
     int versionIndex = -1,
+    Map<String, String>? inAnotherAnswer,
   }) async {
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -116,30 +119,47 @@ void main() {
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: MadeArtifacts(
-              message: ChatMessage(
-                id: 'a1',
-                role: 'assistant',
-                content: '',
-                timestamp: DateTime(2026),
-                output: _output(made),
-                versions: [
-                  if (earlier != null)
-                    ChatMessageVersion(
-                      id: 'a0',
+            body: Column(
+              children: [
+                MadeArtifacts(
+                  message: ChatMessage(
+                    id: 'a1',
+                    role: 'assistant',
+                    content: '',
+                    timestamp: DateTime(2026),
+                    output: _output(made),
+                    versions: [
+                      if (earlier != null)
+                        ChatMessageVersion(
+                          id: 'a0',
+                          content: '',
+                          timestamp: DateTime(2026),
+                          output: _output(earlier),
+                        ),
+                    ],
+                  ),
+                  versionIndex: versionIndex,
+                ),
+                if (inAnotherAnswer != null)
+                  MadeArtifacts(
+                    message: ChatMessage(
+                      id: 'a2',
+                      role: 'assistant',
                       content: '',
                       timestamp: DateTime(2026),
-                      output: _output(earlier),
+                      output: _output(inAnotherAnswer),
                     ),
-                ],
-              ),
-              versionIndex: versionIndex,
+                    versionIndex: -1,
+                  ),
+              ],
             ),
           ),
         ),
       ),
     );
-    return AppLocalizations.of(tester.element(find.byType(MadeArtifacts)))!;
+    return AppLocalizations.of(
+      tester.element(find.byType(MadeArtifacts).first),
+    )!;
   }
 
   testWidgets('the version on screen shows what it made, and asks for nothing '
@@ -194,6 +214,9 @@ void main() {
     final l10n = await pump(tester, {_card: 'Gift card'});
     await tester.tap(find.text('Gift card'));
     await tester.pumpAndSettle();
+    // Its own alert would stay.
+    PlatformUiCapabilities.debugNativeIOS26Override = true;
+    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
     tester.widget<WebContentFrame>(find.byType(WebContentFrame))
       ..onLink!(
         Uri.parse('https://chat.example.com/view/opened-now/about.html'),
@@ -211,6 +234,32 @@ void main() {
     expect(find.text(l10n.mcpAppOpenLinkTitle), findsNothing);
     expect(find.byType(ArtifactPageView), findsNothing);
     expect(find.byType(MadeArtifacts), findsOneWidget);
+  }, variant: _iPhone);
+
+  testWidgets('of three taps, in any answer, the last one opens, also on the '
+      'page tapped first', (tester) async {
+    final answers = <Completer<ArtifactPage>>[];
+    answer = () => (answers..add(Completer())).last.future;
+    final l10n = await pump(
+      tester,
+      {_card: 'Gift card'},
+      inAnotherAnswer: {_list: 'Packing'},
+    );
+    for (final title in ['Gift card', 'Packing', 'Gift card']) {
+      await tester.tap(find.text(title));
+      await tester.pump();
+    }
+    expect(asked, [_card, _list, _card]);
+    answers.first.completeError(
+      const ArtifactRefusedException(ArtifactRefusal.gone),
+    );
+    answers[1].complete(_page());
+    await tester.pump();
+    expect(find.text(l10n.artifactGone), findsNothing);
+    expect(find.byType(ArtifactPageView), findsNothing);
+    answers.last.complete(_page());
+    await tester.pumpAndSettle();
+    expect(find.byType(ArtifactPageView), findsOneWidget);
   }, variant: _iPhone);
 
   testWidgets('a page that arrives under another account is not shown', (

@@ -100,6 +100,7 @@ class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
         title: l10n.mcpAppOpenLinkTitle,
         message: '$target',
         confirmText: l10n.mcpAppOpenLinkConfirm,
+        goesWithPage: true,
       );
       if (open && mounted && !_closing) await openArtifactInBrowser(target);
     } finally {

@@ -14,6 +14,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/run_node.dart';
+
 const _id = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
 const _secret = 'heron.token-of_this.session';
 const _path = '/api/v1/artifacts/view/$_secret/';
@@ -136,6 +138,55 @@ String _text(String attribute) => attribute
     .replaceAll('&gt;', '>')
     .replaceAll('&amp;', '&');
 
+/// Runs the host page [html] in node, and the document in its frame with
+/// `start()`; time moves by `passes()`.
+String _running(String html) {
+  String script(String html) => RegExp(
+    '<script nonce="conduit">(.*?)</script>',
+    dotAll: true,
+  ).firstMatch(html)![1]!;
+  return '''
+let now = 1e6;
+Date.now = () => now;
+let waits = [];
+const passes = (time) => {
+  now += time;
+  const due = waits.filter((wait) => wait.at <= now);
+  waits = waits.filter((wait) => wait.at > now);
+  for (const wait of due) wait.run();
+};
+const parts = {}, heard = [], got = [], closed = [];
+const inFrame = {postMessage: () => got.push('by the window')};
+const frame = parts.artifact = {contentWindow: inFrame, srcdoc: 'page',
+  remove() { this.removed = true; }};
+const say = (data, ports = []) => {
+  for (const hear of heard) hear({data, ports, source: inFrame});
+};
+new Function('document', 'addEventListener', 'setTimeout', 'clearTimeout',
+  ${jsonEncode(script(html))})(
+  {getElementById: (id) => parts[id] ??= {hidden: true}},
+  (type, hear) => { if (type === 'message') heard.push(hear); },
+  (run, time) => { const wait = {run, at: now + time}; waits.push(wait); return wait; },
+  (wait) => { waits = waits.filter((other) => other !== wait); });
+// The document of the page starts, or starts again.
+const start = () => new Function('document', 'parent', 'addEventListener',
+  'dispatchEvent', 'MessageEvent', ${jsonEncode(script(_frame(html)))})(
+  {currentScript: {remove: () => {}}},
+  {postMessage: (data, _, ports) => say(data, ports)}, () => {},
+  ({data, ports}) => {
+    got.push(data.type + ' ' + JSON.stringify(data.state).includes('Ada'));
+    ports[0].on('close', () => closed.push(got.length));
+    ports[0].start();
+  },
+  function (_, init) { Object.assign(this, init); });
+const asks = async () => {
+  say({type: 'artifact:connect'});
+  for (let n = 0; n < 20; n++) await new Promise(setImmediate);
+  return got.length;
+};
+''';
+}
+
 final class _Log implements LogSink {
   _Log(this.said);
 
@@ -224,6 +275,87 @@ void main() {
     // One that does not say is held too.
     server.closed = null;
     check((await server.open()).anySite).isFalse();
+  });
+
+  test('only the document of the page gets what it saved, and one that is '
+      'ended gets nothing more', () async {
+    final server = await _Server.start();
+    final html = (await server.open()).document;
+    final did = runNode('''
+${_running(html)}
+(async () => {
+  const counts = {};
+  const {port1, port2} = new MessageChannel();
+  port1.onmessage = () => got.push('by a port of its own');
+  say({type: 'conduit:here', word: 'a guess'}, [port2]);
+  counts.another = await asks();
+  start();
+  counts.own = await asks();
+  passes(3000);
+  say('conduit:left');
+  counts.inItsPlace = await asks();
+  passes(500);
+  start();
+  counts.putBack = await asks();
+  say('conduit:left');
+  passes(500);
+  start();
+  counts.ended = await asks();
+  console.log(JSON.stringify(
+    {counts, got, closed: closed.length, removed: frame.removed,
+     says: Object.keys(parts).filter((id) => parts[id].hidden === false)}));
+  process.exit();
+})();''');
+    if (did == null) return;
+    check(did as Map<String, dynamic>).deepEquals({
+      'counts': {
+        'another': 0,
+        'own': 1,
+        'inItsPlace': 1,
+        'putBack': 2,
+        'ended': 2,
+      },
+      'got': ['artifact:connected true', 'artifact:connected true'],
+      'closed': 2,
+      'removed': true,
+      'says': ['left'],
+    });
+  });
+
+  test('a page that loads itself again goes on, unless it never stops', () async {
+    final server = await _Server.start();
+    final did = runNode('''
+${_running((await server.open()).document)}
+(async () => {
+  const seen = () => ({got: got.length, removed: frame.removed === true,
+    says: Object.keys(parts).filter((id) => parts[id].hidden === false)});
+  const again = async (time) => {
+    passes(time);
+    say('conduit:left');
+    start();
+    await asks();
+    passes(500);
+  };
+  start();
+  await asks();
+  await again(100);
+  const once = seen();
+  for (let n = 0; n < 10; n++) await again(15000);
+  const steady = seen();
+  for (let n = 0; n < 6; n++) await again(100);
+  console.log(JSON.stringify({once, steady, endless: seen()}));
+  process.exit();
+})();''');
+    if (did == null) return;
+    check(did as Map<String, dynamic>).deepEquals({
+      'once': {'got': 2, 'removed': false, 'says': <String>[]},
+      'steady': {'got': 12, 'removed': false, 'says': <String>[]},
+      'endless': {
+        'got': 13,
+        'removed': true,
+        'says': ['restless'],
+      },
+    });
   });
 
   test('a frame may do what the app and every policy allow', () async {

@@ -9,28 +9,14 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:test/test.dart';
 
 import '../../support/composed_page.dart';
-
-/// Runs [script] in node, and gives what it printed as JSON.
-Object? _node(String script) {
-  final ProcessResult run;
-  try {
-    run = Process.runSync('node', ['-e', script]);
-  } on ProcessException {
-    // CI has node: missing there, the test must not go quiet.
-    if (Platform.environment['CI'] == 'true') rethrow;
-    markTestSkipped('node, which runs the page, is not on the PATH');
-    return null;
-  }
-  check(because: '${run.stderr}', run.exitCode).equals(0);
-  return jsonDecode('${run.stdout}');
-}
+import '../../support/run_node.dart';
 
 /// What each tap of `blocked_links.js` does under [script], or null without
 /// node to run it.
 Map<String, dynamic>? _tapped(String script) {
   final fixture = File('test/fixtures/web_embed/blocked_links.js')
       .readAsStringSync();
-  return _node('const linksScript = ${jsonEncode(script)};\n$fixture')
+  return runNode('const linksScript = ${jsonEncode(script)};\n$fixture')
       as Map<String, dynamic>?;
 }
 
@@ -248,7 +234,7 @@ console.log(JSON.stringify([
   ...seen, inTree, inFragment, inTemplate, document.createElement('script'),
   document.createElementNS('', 'script'), document.createElement('p'),
 ].map((node) => node.nonce ?? '-').concat(text)));''';
-    final own = _node(marked('about:'));
+    final own = runNode(marked('about:'));
     if (own == null) return;
     check(own as List).deepEquals([
       'conduit', '-', 'conduit', 'conduit', 'conduit', 'conduit', 'conduit',
@@ -257,7 +243,7 @@ console.log(JSON.stringify([
           '<SCRIPT nonce=conduit /src="b.js"><scripture>',
     ]);
     // A site shown in a frame.
-    check(_node(marked('https:')) as List).deepEquals([
+    check(runNode(marked('https:')) as List).deepEquals([
       'own', '-', '-', '-', '-', '-', '-', '-', //
       '<scr', 'ipt>a()</script><SCRIPT/src="b.js"><scripture>',
     ]);

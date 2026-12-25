@@ -17,6 +17,34 @@ import '../../hermes/services/hermes_dashboard_webview_policy.dart';
 import 'answer_chip.dart';
 import 'artifact_page_view.dart';
 
+/// One tap on a chip of [reply]. Another tap is another opening, also on the
+/// same chip.
+final class _Opening {
+  const _Opening(this.reply, this.artifact);
+
+  final State reply;
+  final MadeArtifact artifact;
+}
+
+/// The one page being opened from the chat's replies. A later tap, in any
+/// reply, takes its place, and the page it replaces doesn't open.
+final _openingProvider = NotifierProvider.autoDispose<_OpeningPage, _Opening?>(
+  _OpeningPage.new,
+);
+
+class _OpeningPage extends Notifier<_Opening?> {
+  @override
+  _Opening? build() => null;
+
+  bool holds(_Opening opening) => ref.mounted && identical(state, opening);
+
+  void begin(_Opening opening) => state = opening;
+
+  void end(_Opening opening) {
+    if (holds(opening)) state = null;
+  }
+}
+
 /// The pages a reply made with Open WebUI's `manage_artifact`, each its title
 /// alone. A tap asks the server for the page, anew each time.
 class MadeArtifacts extends ConsumerStatefulWidget {
@@ -38,9 +66,6 @@ class MadeArtifacts extends ConsumerStatefulWidget {
 class _MadeArtifactsState extends ConsumerState<MadeArtifacts> {
   List<dynamic>? _output;
   List<MadeArtifact> _artifacts = const [];
-
-  /// The artifact being opened: a later tap takes its place.
-  MadeArtifact? _opening;
 
   List<dynamic>? get _shownOutput {
     final index = widget.versionIndex;
@@ -65,19 +90,27 @@ class _MadeArtifactsState extends ConsumerState<MadeArtifacts> {
   void _read() {
     _output = _shownOutput;
     _artifacts = madeArtifacts(_output);
-    if (!_artifacts.contains(_opening)) _opening = null;
   }
 
+  /// The artifact [opening] is for, when it is one shown here.
+  MadeArtifact? _openingHere(_Opening? opening) =>
+      identical(opening?.reply, this) && _artifacts.contains(opening?.artifact)
+      ? opening?.artifact
+      : null;
+
   Future<void> _open(MadeArtifact artifact) async {
-    if (_opening == artifact) return;
+    if (_openingHere(ref.read(_openingProvider)) == artifact) return;
+    final opening = _Opening(this, artifact);
+    final openings = ref.read(_openingProvider.notifier);
     final l10n = AppLocalizations.of(context)!;
     final api = ref.read(apiServiceProvider);
     final session = ref.read(openWebUiAuthSessionEpochProvider);
-    setState(() => _opening = artifact);
+    openings.begin(opening);
     // Not over a page tapped later, another chat or another account.
     bool current() =>
         mounted &&
-        identical(_opening, artifact) &&
+        openings.holds(opening) &&
+        _artifacts.contains(artifact) &&
         (ModalRoute.of(context)?.isCurrent ?? true) &&
         identical(ref.read(apiServiceProvider), api) &&
         identical(ref.read(openWebUiAuthSessionEpochProvider), session);
@@ -120,9 +153,7 @@ class _MadeArtifactsState extends ConsumerState<MadeArtifacts> {
           _say(l10n.artifactNotOpened);
       }
     } finally {
-      if (mounted && identical(_opening, artifact)) {
-        setState(() => _opening = null);
-      }
+      openings.end(opening);
     }
   }
 
@@ -142,6 +173,7 @@ class _MadeArtifactsState extends ConsumerState<MadeArtifacts> {
   Widget build(BuildContext context) {
     if (_artifacts.isEmpty) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context)!;
+    final opening = _openingHere(ref.watch(_openingProvider));
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.md),
       child: Wrap(
@@ -156,7 +188,7 @@ class _MadeArtifactsState extends ConsumerState<MadeArtifacts> {
                 ios: CupertinoIcons.macwindow,
                 android: Icons.web_asset_rounded,
               ),
-              opening: artifact == _opening,
+              opening: artifact == opening,
               onTap: () => _open(artifact),
             ),
         ],

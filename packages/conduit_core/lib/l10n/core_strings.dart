@@ -1243,6 +1243,11 @@ abstract base class CoreStrings {
   ///
   /// Shown under a page (an artifact a model made) after a script of it tried to go to another address. The page starts again.
   String get artifactLeft;
+
+  /// This page couldn't be opened.
+  ///
+  /// Shown after a tap on a page a model made (an artifact) that couldn't be opened, for a reason not known.
+  String get artifactNotOpened;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1976,6 +1981,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get artifactLeft => 'This page tried to go to another address, which it can\'t do here. Open it in a browser for that.';
+
+  @override
+  String get artifactNotOpened => 'This page couldn\'t be opened.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2709,6 +2717,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get artifactLeft => 'Tato stránka chtěla přejít na jinou adresu, což zde není možné. K tomu ji otevřete v prohlížeči.';
+
+  @override
+  String get artifactNotOpened => 'Tuto stránku se nepodařilo otevřít.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3442,6 +3453,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get artifactLeft => 'Diese Seite wollte zu einer anderen Adresse wechseln, was hier nicht möglich ist. Öffne sie dafür in einem Browser.';
+
+  @override
+  String get artifactNotOpened => 'Diese Seite konnte nicht geöffnet werden.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4175,6 +4189,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get artifactLeft => 'Esta página intentó ir a otra dirección, algo que no puede hacer aquí. Para eso, ábrela en un navegador.';
+
+  @override
+  String get artifactNotOpened => 'No se pudo abrir esta página.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4908,6 +4925,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get artifactLeft => 'Cette page a essayé d\'aller à une autre adresse, ce qui n\'est pas possible ici. Pour cela, ouvrez-la dans un navigateur.';
+
+  @override
+  String get artifactNotOpened => 'Impossible d\'ouvrir cette page.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5641,6 +5661,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get artifactLeft => 'Questa pagina ha provato ad andare a un altro indirizzo, cosa che qui non è possibile. Per farlo, aprila in un browser.';
+
+  @override
+  String get artifactNotOpened => 'Impossibile aprire questa pagina.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6374,6 +6397,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get artifactLeft => 'このページは別のアドレスに移動しようとしましたが、ここではできません。必要な場合はブラウザで開いてください。';
+
+  @override
+  String get artifactNotOpened => 'このページを開けませんでした。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7107,6 +7133,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get artifactLeft => '이 페이지가 다른 주소로 이동하려 했지만 여기서는 할 수 없습니다. 필요하면 브라우저에서 여세요.';
+
+  @override
+  String get artifactNotOpened => '이 페이지를 열 수 없습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -7840,6 +7869,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get artifactLeft => 'Deze pagina probeerde naar een ander adres te gaan, wat hier niet kan. Open de pagina daarvoor in een browser.';
+
+  @override
+  String get artifactNotOpened => 'Deze pagina kon niet worden geopend.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8573,6 +8605,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get artifactLeft => 'Ta strona próbowała przejść pod inny adres, co tutaj nie jest możliwe. W tym celu otwórz ją w przeglądarce.';
+
+  @override
+  String get artifactNotOpened => 'Nie udało się otworzyć tej strony.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9306,6 +9341,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get artifactLeft => 'Эта страница пыталась перейти по другому адресу, что здесь невозможно. Для этого откройте её в браузере.';
+
+  @override
+  String get artifactNotOpened => 'Не удалось открыть эту страницу.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -10039,6 +10077,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get artifactLeft => 'Táto stránka chcela prejsť na inú adresu, čo tu nie je možné. Na to ju otvorte v prehliadači.';
+
+  @override
+  String get artifactNotOpened => 'Túto stránku sa nepodarilo otvoriť.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -10772,6 +10813,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get artifactLeft => '此页面尝试转到其他地址，但在此处无法这样做。如需前往，请在浏览器中打开。';
+
+  @override
+  String get artifactNotOpened => '无法打开此页面。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11505,4 +11549,7 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get artifactLeft => '此頁面嘗試前往其他網址，但在此處無法這麼做。如需前往，請在瀏覽器中開啟。';
+
+  @override
+  String get artifactNotOpened => '無法開啟此頁面。';
 }

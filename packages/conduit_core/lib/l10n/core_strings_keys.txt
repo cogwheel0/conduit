@@ -276,3 +276,4 @@ voiceCallNotAllowed
 artifactNoChanges
 artifactMissingFiles
 artifactLeft
+artifactNotOpened
