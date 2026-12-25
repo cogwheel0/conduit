@@ -10,6 +10,7 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
@@ -34,7 +35,9 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
 import 'package:conduit_services/src/notes_service.dart';
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:conduit_services/src/settled.dart';
+import 'package:dio/dio.dart'
+    show CancelToken, DioException, DioExceptionType, RequestOptions, Response;
 import 'package:drift/drift.dart'
     show
         QueryExecutor,
@@ -946,6 +949,66 @@ void main() {
     expect((await db.notesDao.conflictCopyOf('trail-log')).fill, 1);
   });
 
+  // Open WebUI's word, and a proxy's while the server behind it is stopped.
+  for (final own in [true, false]) {
+    test('a note answered with a 404 of ${own ? 'the server' : 'a proxy'} is '
+        '${own ? 'gone' : 'read from here'}', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+      final api = _NotFoundApi(own: own);
+      addTearDown(api.dispose);
+      final container = ProviderContainer(
+        retry: daemonProviderRetry,
+        overrides: [
+          openWebUiAccountStorageIsolationProvider.overrideWith(
+            () => _Certifying()..ready.complete(),
+          ),
+          appDatabaseProvider.overrideWith((ref) => db),
+          notesListProvider.overrideWith(_NoNotes.new),
+          apiServiceProvider.overrideWith((ref) => api),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          currentUserProvider2.overrideWithValue(_ren),
+          isOnlineProvider.overrideWith((ref) => true),
+          ..._signedIn,
+          workspaceCapabilitiesProvider.overrideWith(
+            (ref) async => throw StateError('offline'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notes = NotesService(container);
+      addTearDown(notes.close);
+      await db
+          .into(db.notes)
+          .insert(
+            serverToNoteRow(<String, dynamic>{
+              'id': 'trail-log',
+              'user_id': _ren.id,
+              'title': 'Trail log',
+              'data': <String, dynamic>{
+                'content': <String, dynamic>{'md': 'Ridge at dawn'},
+              },
+              'created_at': 1,
+              'updated_at': 1,
+            }),
+          );
+      if (own) {
+        expect(await notes.get('trail-log'), isNull);
+        expect(await notes.get('unknown-here'), isNull);
+        return;
+      }
+      expect((await notes.get('trail-log'))?.markdown, 'Ridge at dawn');
+      // Not known to be gone: a failed read.
+      await expectLater(
+        notes.get('unknown-here'),
+        throwsA(isA<DioException>()),
+      );
+    });
+  }
+
   test('offline saves wait for storage and keep markdown, a rename too, and '
       'one of an open note keeps what a sync put under it', () async {
     // Save as Note: an answer's words as the server stores them. As Quill
@@ -1212,9 +1275,33 @@ const _ren = User(
   role: 'user',
 );
 
+final class _NotFoundApi extends _OfflineApi {
+  _NotFoundApi({required this.own});
+
+  final bool own;
+
+  @override
+  Future<Map<String, dynamic>> getNoteById(String id) async {
+    final options = RequestOptions(path: '/api/v1/notes/$id');
+    throw DioException(
+      requestOptions: options,
+      type: DioExceptionType.badResponse,
+      response: Response<Object>(
+        requestOptions: options,
+        statusCode: 404,
+        data: own
+            ? {'detail': "We could not find what you're looking for :/"}
+            : '404 page not found',
+      ),
+      // As the client's error handler marks every 404.
+      error: const ApiError.notFound(),
+    );
+  }
+}
+
 /// A signed-in account whose server cannot be reached: every recording
 /// stays waiting.
-final class _OfflineApi extends ApiService {
+class _OfflineApi extends ApiService {
   _OfflineApi()
     : super(
         serverConfig: const ServerConfig(

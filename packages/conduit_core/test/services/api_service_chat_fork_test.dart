@@ -193,8 +193,13 @@ void main() {
     });
 
     test('keeps its existing contract for callers with no snapshot', () async {
-      adapter.status = 404;
+      adapter
+        ..status = 404
+        ..body = {'detail': "We could not find what you're looking for :/"};
       check(await api.getChatRaw('gone')).isNull();
+      // Not Open WebUI's: a proxy says so while the server is stopped.
+      adapter.body = null;
+      await check(api.getChatRaw('gone')).throws<DioException>();
     });
   });
 }

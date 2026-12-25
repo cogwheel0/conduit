@@ -13,6 +13,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/folders_dao.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -51,6 +52,8 @@ import 'package:test/test.dart';
 
 import '../support/on_fake_time.dart';
 
+part 'outbox_proxy_sign_in_server.dart';
+
 const _chatId = 'chat-heron';
 const _completions = '/api/chat/completions';
 const _whoIsSignedIn = '/api/v1/auths/';
@@ -82,155 +85,6 @@ final _chat = {
     },
   },
 };
-
-/// Open WebUI, and what stands in front of it.
-final class _Server implements HttpClientAdapter {
-  /// The proxy asks for its sign-in from a request to this path on: the first,
-  /// or the one after [before].
-  String? asksFrom;
-  int before = 0;
-  int asksWith = 401;
-  String asksSaying = '{}';
-  String asksType = 'application/json';
-  bool proxyAsks = false;
-
-  /// What the proxy, or anything else in front, refuses for good.
-  String? refused;
-  String refusal = '{}';
-
-  bool pinned = false;
-
-  /// Where the account's server is saved.
-  String url = 'https://a.example';
-
-  /// What it sends on to https when asked over http.
-  String? httpsOnly;
-
-  /// Open WebUI's own, when it says.
-  String? version;
-
-  /// Who is signed in gets no answer.
-  bool silent = false;
-
-  /// Run as that is asked, before it is answered.
-  Future<void> Function()? onWho;
-
-  /// What the proxy lets through while it asks.
-  String? letThrough;
-
-  /// The note as stored here, when the queue was last looked at.
-  NoteRow? note;
-
-  /// What the next reads of the chat get in its place.
-  final chatReads = <(int, String)>[];
-
-  /// What the app says the server refused.
-  final told = <String>[];
-
-  /// Every request, and those Open WebUI answered itself.
-  final requests = <String>[];
-  final arrived = <String>[];
-
-  /// Whether each request for an answer that arrived asks to be queued.
-  final asksToQueue = <bool>[];
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final path = options.uri.path;
-    requests.add(path);
-    if (silent && path == _whoIsSignedIn) {
-      throw DioException.connectionTimeout(
-        timeout: const Duration(seconds: 1),
-        requestOptions: options,
-      );
-    }
-    if (path == httpsOnly && options.uri.isScheme('http')) {
-      return _answer('<html>Moved</html>', 308, 'text/html')
-        ..headers['location'] = ['${options.uri.replace(scheme: 'https')}'];
-    }
-    if (path == _whoIsSignedIn) await onWho?.call();
-    if (path == asksFrom && before-- == 0) proxyAsks = true;
-    if (proxyAsks && '${options.method} $path' != letThrough) {
-      return switch (asksWith) {
-        200 => _answer('<html>Sign in</html>', 200, 'text/html'),
-        302 => _answer(
-          '',
-          302,
-          'text/html',
-        )..headers['location'] = ['https://idp.example/authorize?state=x'],
-        _ => _answer(asksSaying, asksWith, asksType),
-      };
-    }
-    if (path == refused || '${options.method} $path' == refused) {
-      return _answer(refusal, 403);
-    }
-    if (path == _completions) {
-      asksToQueue.add((options.data as Map)['queue'] == true);
-    }
-    if (path == '/api/v1/chats/$_chatId/pin') pinned = true;
-    arrived.add('${options.method} $path');
-    if ('${options.method} $path' == 'GET /api/v1/chats/$_chatId' &&
-        chatReads.isNotEmpty) {
-      final (status, body) = chatReads.removeAt(0);
-      return _answer(body, status);
-    }
-    return switch (path) {
-      _whoIsSignedIn => _answer(
-        jsonEncode({
-          'id': FakeOpenWebUiServer.userId,
-          'email': 'ada@example.com',
-          'name': 'ada',
-          'role': 'user',
-        }),
-      ),
-      '/api/v1/users/user/settings' => _answer('{"ui":{}}'),
-      '/api/config' when version != null => _answer('{"version":"$version"}'),
-      '/api/v1/chats/$_chatId' || '/api/v1/chats/$_chatId/pin' => _answer(
-        options.method == 'DELETE'
-            ? 'true'
-            : jsonEncode({..._chat, 'pinned': pinned}),
-      ),
-      _completions => _answer('{"choices":[{"message":{"content":"Yes"}}]}'),
-      '/api/v1/chats/$_chatId/pinned' => _answer('$pinned'),
-      '/api/v1/notes/n1' || '/api/v1/notes/n1/update' => _answer(
-        jsonEncode({
-          'id': 'n1',
-          'user_id': 'ben',
-          'title': 'Rushes',
-          'data': {
-            'content': {'md': ''},
-          },
-          'write_access': true,
-          'created_at': 1,
-          'updated_at': 2,
-        }),
-      ),
-      '/api/v1/notes/n1/delete' || '/api/v1/folders/f1' => _answer('true'),
-      '/api/v1/folders/f1/update' => _answer('{"id":"f1","name":"Fen"}'),
-      '/api/tasks/chat/$_chatId' => _answer('{"task_ids":[]}'),
-      _ => _answer('[]'),
-    };
-  }
-
-  ResponseBody _answer(
-    String body, [
-    int status = 200,
-    String type = 'application/json',
-  ]) => ResponseBody.fromString(
-    body,
-    status,
-    headers: {
-      Headers.contentTypeHeader: [type],
-    },
-  );
-
-  @override
-  void close({bool force = false}) {}
-}
 
 /// The client in use; none while the account's server is read again.
 final class _Client extends Notifier<ApiService?> {
@@ -539,6 +393,7 @@ void main() {
                 payload: payload ?? const {},
               ));
           final engine = container.read(syncEngineProvider.notifier);
+          server.reconcile = engine.reconcileNow;
           Future<void> drain() async {
             await engine.drainNow();
             await settled();
@@ -548,7 +403,9 @@ void main() {
           await body(
             server,
             () async {
-              server.note = await db.notesDao.getNote('n1');
+              server
+                ..note = await db.notesDao.getNote('n1')
+                ..folder = await db.foldersDao.getFolder('f1');
               return (await db.select(db.outboxOps).get()).firstOrNull;
             },
             drain,
@@ -602,9 +459,8 @@ void main() {
           await Future<void>.delayed(const Duration(minutes: 10));
           await drain();
           check(await op()).isNull();
-          check(
-            server.arrived.contains('POST /api/v1/notes/n1/update'),
-          ).equals(!own);
+          check(server.arrived.contains('POST /api/v1/notes/n1/update'))
+              .equals(!own);
           check(server.note!.dirtyData).equals(own);
         },
         given: (server) => server
@@ -629,6 +485,399 @@ void main() {
         },
       );
     }
+  }
+
+  // Any address answers so while the server behind the proxy is stopped.
+  Future<void> folder(
+    AppDatabase db,
+    Future<void> Function(FoldersDao folders) change,
+  ) async {
+    await _storeFolder(db);
+    await change(db.foldersDao);
+  }
+
+  Future<void> chat(
+    AppDatabase db, {
+    Value<String> title = const Value.absent(),
+    Value<String?> folderId = const Value.absent(),
+    Value<bool> archived = const Value.absent(),
+  }) => db.chatsDao.updateEnvelopeWithOutbox(
+    _chatId,
+    title: title,
+    folderId: folderId,
+    archived: archived,
+    enqueue: true,
+  );
+
+  const readsChat = 'GET /api/v1/chats/$_chatId';
+  for (final (what, queue, sent, letThrough)
+      in <(String, Future<void> Function(AppDatabase), String, String?)>[
+        (
+          'a deleted note',
+          (db) async {
+            await _storeNote(db);
+            await db.notesDao.tombstoneWithOutbox('n1');
+          },
+          'DELETE /api/v1/notes/n1/delete',
+          null,
+        ),
+        (
+          'a pinned note',
+          (db) async {
+            await _storeNote(db);
+            await db.notesDao.pinNoteWithOutbox('n1', desiredPinned: true);
+          },
+          'POST /api/v1/notes/n1/pin',
+          'GET /api/v1/notes/n1',
+        ),
+        (
+          'a deleted chat',
+          (db) => db.chatsDao.tombstoneWithOutbox(_chatId),
+          'DELETE /api/v1/chats/$_chatId',
+          null,
+        ),
+        (
+          'a renamed chat',
+          (db) => chat(db, title: const Value('Egrets')),
+          'POST /api/v1/chats/$_chatId',
+          readsChat,
+        ),
+        ('a pinned chat', _pin, 'POST /api/v1/chats/$_chatId/pin', readsChat),
+        (
+          'a pinned chat whose pin is read first',
+          _pin,
+          'GET /api/v1/chats/$_chatId/pinned',
+          null,
+        ),
+        (
+          'an archived chat',
+          (db) => chat(db, archived: const Value(true)),
+          'POST /api/v1/chats/$_chatId/archive',
+          readsChat,
+        ),
+        (
+          'a chat moved to a folder',
+          (db) async {
+            await _storeFolder(db);
+            await chat(db, folderId: const Value('f1'));
+          },
+          'POST /api/v1/chats/$_chatId/folder',
+          readsChat,
+        ),
+        (
+          'a deleted message',
+          (db) => db.outboxDao.enqueue(
+            kind: OutboxKind.deleteMessages,
+            chatId: _chatId,
+            payload: const {
+              kDeleteMessagesIdsKey: ['a2'],
+            },
+          ),
+          'DELETE /api/v1/chats/$_chatId/messages/a2',
+          null,
+        ),
+        (
+          'a renamed folder',
+          (db) => folder(
+            db,
+            (it) => it.upsertFolderWithOutbox(
+              id: 'f1',
+              name: 'Fen',
+              createIfAbsent: false,
+            ),
+          ),
+          'POST /api/v1/folders/f1/update',
+          null,
+        ),
+        (
+          'a moved folder',
+          (db) => folder(
+            db,
+            (it) => it.upsertFolderWithOutbox(
+              id: 'f1',
+              parentId: const Value(null),
+              createIfAbsent: false,
+            ),
+          ),
+          'POST /api/v1/folders/f1/update/parent',
+          null,
+        ),
+        (
+          'an opened folder',
+          (db) => folder(
+            db,
+            (it) => it.setFolderExpandedWithOutbox(id: 'f1', isExpanded: true),
+          ),
+          'POST /api/v1/folders/f1/update/expanded',
+          null,
+        ),
+        (
+          'a deleted folder',
+          (db) => folder(db, (it) => it.tombstoneFolderWithOutbox('f1')),
+          'DELETE /api/v1/folders/f1',
+          null,
+        ),
+      ]) {
+    queued(
+      '$what waits while a proxy without its server answers 404, and goes '
+      'once that is back',
+      queue: queue,
+      given: (server) => server
+        ..asksFrom = sent.split(' ').last
+        ..letThrough = letThrough
+        ..asksWith = 404
+        ..asksType = 'text/plain'
+        ..asksSaying = '404 page not found',
+      (server, op, drain, _) async {
+        // Still queued, or just being tried again.
+        check(await op())
+            .isNotNull()
+            .has((it) => it.status, 'status')
+            .not((it) => it.equals(OutboxStatus.failed));
+        check(server.folder != null).equals(what.contains('folder'));
+        server
+          ..asksFrom = null
+          ..proxyAsks = false
+          ..arrived.clear();
+        await Future<void>.delayed(const Duration(minutes: 10));
+        await drain();
+        check(await op()).isNull();
+        check(server.arrived).contains(sent);
+      },
+    );
+  }
+
+  // A proxy that puts a page of its own in the place of every error, in front
+  // of a server that runs: what is gone there is gone.
+  late AppDatabase here;
+  Future<List<String>> waiting() async => [
+    for (final op in await here.select(here.outboxOps).get()) op.kind,
+  ];
+  Future<void> newChatInFolder(AppDatabase db) async {
+    await _storeFolder(db);
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'local:new',
+            title: 'Bitterns',
+            createdAt: 1,
+            updatedAt: 1,
+            folderId: const Value('f1'),
+            bodySynced: const Value(true),
+          ),
+        );
+    for (final (index, id) in ['q9', 'a9'].indexed) {
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: id,
+              chatId: 'local:new',
+              parentId: Value(index == 0 ? null : 'q9'),
+              role: index == 0 ? 'user' : 'assistant',
+              content: index == 0 ? 'Do bitterns boom?' : '',
+              createdAt: 1,
+              orderIndex: index,
+              payload: '{}',
+            ),
+          );
+    }
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.createChat,
+      chatId: 'local:new',
+      contentHash: 'invented',
+    );
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: 'local:new',
+      payload: {..._message(), 'assistantMessageId': 'a9'},
+    );
+  }
+
+  bool inFolder(RequestOptions request) =>
+      request.uri.path.startsWith('/api/v1/folders/f1') ||
+      request.uri.path == '/api/v1/chats/new' &&
+          (request.data as Map)['folder_id'] != null;
+
+  for (final (what, queue, gone)
+      in <
+        (
+          String,
+          Future<void> Function(AppDatabase),
+          bool Function(RequestOptions),
+        )
+      >[
+        (
+          'a deleted chat',
+          (db) => db.chatsDao.tombstoneWithOutbox(_chatId),
+          (it) => it.uri.path == '/api/v1/chats/$_chatId',
+        ),
+        (
+          'a deleted note',
+          (db) async {
+            await _storeNote(db);
+            await db.notesDao.tombstoneWithOutbox('n1');
+          },
+          (it) => it.uri.path.startsWith('/api/v1/notes/n1'),
+        ),
+        (
+          'a pinned note, and its new title behind that,',
+          (db) async {
+            await _storeNote(db);
+            await db.notesDao.pinNoteWithOutbox('n1', desiredPinned: true);
+            await db.notesDao.updateNoteWithOutbox(
+              'n1',
+              title: const Value('Sedges'),
+              localUpdatedAtNs: 3,
+              enqueue: true,
+            );
+          },
+          (it) => it.uri.path.startsWith('/api/v1/notes/n1'),
+        ),
+        (
+          'a renamed folder',
+          (db) => folder(
+            db,
+            (it) => it.upsertFolderWithOutbox(
+              id: 'f1',
+              name: 'Fen',
+              createIfAbsent: false,
+            ),
+          ),
+          inFolder,
+        ),
+      ]) {
+    queued(
+      '$what waits no longer when it is gone on a server whose proxy puts a '
+      'page in the place of its 404',
+      queue: (db) => queue(here = db),
+      given: (server) => server.gone = gone,
+      (server, op, drain, _) async {
+        check(await waiting()).isEmpty();
+        check(server.pages).isNotEmpty();
+        check(server.configs).isGreaterThan(0);
+        check(server.folder).isNull();
+      },
+    );
+  }
+
+  queued(
+    'a message in a new chat goes out, outside its folder, when that is gone '
+    'on a server whose proxy puts a page in the place of its 404',
+    queue: (db) => newChatInFolder(here = db),
+    given: (server) => server.gone = inFolder,
+    (server, op, drain, _) async {
+      check(server.madeIn).deepEquals([null]);
+      check(server.arrived).contains('POST $_completions');
+      check(await waiting()).isEmpty();
+    },
+  );
+
+  queued(
+    'a change goes to a server that came back as it was asked whether it runs',
+    queue: (db) async {
+      here = db;
+      await _storeNote(db);
+      await db.notesDao.tombstoneWithOutbox('n1');
+    },
+    given: (server) => server
+      ..gone = ((_) => false)
+      ..stopped = true
+      ..onConfig = () => server.stopped = false,
+    (server, op, drain, _) async {
+      check(server.pages).deepEquals(['DELETE /api/v1/notes/n1/delete']);
+      check(server.arrived).contains('DELETE /api/v1/notes/n1/delete');
+      check(await waiting()).isEmpty();
+    },
+  );
+
+  queued(
+    'the words written in a note gone on a server whose proxy puts a page in '
+    'the place of its 404 end in a copy, which goes out',
+    queue: (db) async {
+      here = db;
+      await _storeNote(db, at: 2);
+      await db.notesDao.updateNoteWithOutbox(
+        'n1',
+        data: Value(
+          jsonEncode({
+            'content': {'json': null, 'html': '', 'md': 'Reeds sway'},
+          }),
+        ),
+        localUpdatedAtNs: 3,
+        enqueue: true,
+      );
+    },
+    given: (server) =>
+        server.gone = (it) => it.uri.path.startsWith('/api/v1/notes/n1'),
+    (server, op, drain, _) async {
+      check(await waiting()).isEmpty();
+      await server.reconcile();
+      check(await here.notesDao.getNote('n1')).isNull();
+      final copy = (await here.select(here.notes).get()).single;
+      check(copy.isConflictCopy).isTrue();
+      check(copy.data).contains('Reeds sway');
+      await drain();
+      check(server.arrived).contains('POST /api/v1/notes/create');
+    },
+  );
+
+  for (final stopped in [false, true]) {
+    queued(
+      'many notes deleted elsewhere at once ${stopped ? 'stay while the '
+                'server is stopped' : 'go when a proxy puts a page in the '
+                'place of the server\'s 404'}',
+      queue: (db) async {
+        here = db;
+        for (var i = 0; i < 8; i++) {
+          await db
+              .into(db.notes)
+              .insert(
+                NotesCompanion.insert(
+                  id: 'many-$i',
+                  title: 'Reeds $i',
+                  createdAt: 1,
+                  updatedAt: 1,
+                  serverUpdatedAt: const Value(1),
+                ),
+              );
+        }
+      },
+      given: (server) => server.gone = (it) =>
+          it.uri.path.startsWith('/api/v1/notes/many-') ||
+          stopped && it.uri.path == '/api/config',
+      (server, op, drain, _) async {
+        final before = await here.syncMetaDao.getNotesLastFullReconcileAt();
+        await server.reconcile();
+        check(await here.select(here.notes).get()).length
+            .equals(stopped ? 8 : 0);
+        final last = await here.syncMetaDao.getNotesLastFullReconcileAt();
+        check(last > before).equals(!stopped);
+        // Five to begin with, as so many at once are unlikely, then each.
+        check(server.configs).equals(stopped ? 1 : 5 + 8);
+      },
+    );
+  }
+
+  for (final stopped in [false, true]) {
+    queued(
+      'a note deleted elsewhere ${stopped ? 'stays while the server is '
+                'stopped' : 'goes when a proxy puts a page in the place of the '
+                'server\'s 404'}',
+      queue: (db) => _storeNote(db),
+      given: (server) => server.gone = (it) =>
+          it.uri.path == '/api/v1/notes/n1' ||
+          stopped && it.uri.path == '/api/config',
+      (server, op, drain, _) async {
+        await op();
+        check(server.note).isNotNull();
+        await server.reconcile();
+        await op();
+        check(server.pages).contains('GET /api/v1/notes/n1');
+        check(server.note != null).equals(stopped);
+      },
+    );
   }
 
   final changes = <String, (OutboxKind, Map<String, dynamic>?, String, String)>{

@@ -853,6 +853,7 @@ void main() {
         fetchError: _noteDioException(
           type: DioExceptionType.badResponse,
           statusCode: 404,
+          data: {'detail': "We could not find what you're looking for :/"},
         ),
       );
 
@@ -1827,6 +1828,7 @@ class _FakeNotesApiService extends ApiService {
 DioException _noteDioException({
   required DioExceptionType type,
   int? statusCode,
+  Object? data,
 }) {
   final requestOptions = RequestOptions(path: '/api/v1/notes/cached-note');
   return DioException(
@@ -1834,9 +1836,10 @@ DioException _noteDioException({
     type: type,
     response: statusCode == null
         ? null
-        : Response<void>(
+        : Response<Object?>(
             requestOptions: requestOptions,
             statusCode: statusCode,
+            data: data,
           ),
   );
 }

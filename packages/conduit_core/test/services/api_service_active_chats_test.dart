@@ -190,6 +190,9 @@ void main() {
           '/api/v1/chats/deleted' => _jsonResponse(const {
             'detail': "We could not find what you're looking for :/",
           }, statusCode: 401),
+          '/api/v1/chats/gone' => _jsonResponse(const {
+            'detail': "We could not find what you're looking for :/",
+          }, statusCode: 404),
           '/api/v1/chats/failing' => _jsonResponse(const {}, statusCode: 503),
           '/api/v1/chats/unsaid' => _jsonResponse(const {}),
           _ => _jsonResponse(const {}, statusCode: 404),
