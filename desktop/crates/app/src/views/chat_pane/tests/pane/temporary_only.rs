@@ -285,11 +285,12 @@ fn a_mention_goes_along_while_the_stored_draft_is_read(cx: &mut TestAppContext) 
         vcx.run_until_parked();
         let before = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
         assert_eq!(before.len(), 1);
+        let typed = text_of(&pane, vcx);
 
         let read = daemon.hold::<methods::DraftsGet>();
         rule(false, &stores, vcx);
         assert!(!is_temporary(&pane, vcx));
-        assert_eq!(text_of(&pane, vcx), "", "the draft is still read");
+        assert_eq!(text_of(&pane, vcx), typed, "the draft is still read");
         read.release();
         vcx.run_until_parked();
         let text = text_of(&pane, vcx);
@@ -319,7 +320,8 @@ fn a_new_chat_settles_though_its_pick_is_refused(cx: &mut TestAppContext) {
         new_chat(&stores, vcx);
         let calls = asked.load(Ordering::SeqCst);
         assert!(calls < 20, "{stored}, {temporary}: {calls} requests");
-        assert_eq!(is_temporary(&pane, vcx), stored == "k");
+        let hermes = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).is_hermes());
+        assert_eq!(is_temporary(&pane, vcx), !hermes);
     }
 }
 
@@ -371,5 +373,123 @@ fn an_at_model_decides_whose_new_chat_it_is(cx: &mut TestAppContext) {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["model"], named);
         assert_eq!(sent[0]["temporary"], named == "k");
+    }
+}
+
+/// A new chat in folder `f1`, whose own model is `own` (none: ""), typed in,
+/// with a mention.
+fn typed_in_a_folder(
+    own: &'static str,
+    daemon: &FakeDaemon,
+    stores: &Stores,
+    pane: &Entity<ChatPane>,
+    vcx: &mut VisualTestContext,
+) {
+    daemon.on::<methods::FoldersDraftModel>(move |_| {
+        let ids: Vec<&str> = [own].into_iter().filter(|id| !id.is_empty()).collect();
+        Ok(serde_json::json!({"modelIds": ids}))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+    vcx.run_until_parked();
+    let mention = conduit_protocol::ComposerMentionDto {
+        start: 4,
+        end: 10,
+        id: "skill-1".into(),
+        label: "Sowing".into(),
+        id_type: "S".into(),
+        kind: conduit_protocol::MentionKind::Skill,
+    };
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.restore_with("Use $sowing", &[mention], window, cx)
+        })
+    });
+    vcx.run_until_parked();
+}
+
+/// The words typed stay in the box with their mention, whichever of the
+/// daemon's answers comes first as the chat changes its kind, and each new
+/// chat ends as the kind its model says.
+#[gpui_kit::test]
+fn words_in_a_folders_new_chat_outlast_every_order_of_answers(cx: &mut TestAppContext) {
+    let agent = "hermes:agent:a";
+    for own in ["", "k", agent] {
+        for draft_last in [true, false] {
+            for (stored, temporary) in [("k", "k"), ("k", agent), (agent, "k"), (agent, agent)] {
+                let case = format!("own {own:?}, picks {stored} and {temporary}, {draft_last}");
+                let (daemon, stores, pane, vcx) = bench(cx);
+                drafts(&daemon);
+                let asked = picks_per_kind(&daemon, stored, temporary);
+                rule(true, &stores, vcx);
+                typed_in_a_folder(own, &daemon, &stores, &pane, vcx);
+                let settled = |vcx: &mut VisualTestContext| {
+                    let mentions = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
+                    assert_eq!(text_of(&pane, vcx), "Use $sowing", "{case}");
+                    assert_eq!(mentions.len(), 1, "{case}");
+                    let hermes = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).is_hermes());
+                    assert_eq!(is_temporary(&pane, vcx), !hermes, "{case}");
+                    hermes
+                };
+                settled(vcx);
+
+                for model in [agent, "k", agent] {
+                    let read = daemon.hold::<methods::DraftsGet>();
+                    let list = daemon.hold::<methods::ModelsList>();
+                    pane.update(vcx, |p, cx| {
+                        p.composer_store
+                            .update(cx, |c, cx| c.select_model(model, cx))
+                    });
+                    vcx.run_until_parked();
+                    let (first, last) = if draft_last {
+                        (list, read)
+                    } else {
+                        (read, list)
+                    };
+                    first.release();
+                    vcx.run_until_parked();
+                    last.release();
+                    vcx.run_until_parked();
+                    assert_eq!(settled(vcx), model == agent, "{case}: {model}");
+                }
+                let calls = asked.load(Ordering::SeqCst);
+                assert!(calls < 40, "{case}: {calls} requests");
+            }
+        }
+    }
+}
+
+/// The rule goes and comes back before the stored draft is read: the words
+/// typed are there throughout, once, with their mention.
+#[gpui_kit::test]
+fn words_outlast_a_rule_that_goes_and_comes_back(cx: &mut TestAppContext) {
+    for draft in ["", "An older draft"] {
+        for back_before_the_read in [true, false] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            drafts(&daemon);
+            daemon.on::<methods::DraftsGet>(move |_| Ok(serde_json::json!({"text": draft})));
+            rule(true, &stores, vcx);
+            typed_in_a_folder("", &daemon, &stores, &pane, vcx);
+            let read = daemon.hold::<methods::DraftsGet>();
+            rule(false, &stores, vcx);
+            if back_before_the_read {
+                rule(true, &stores, vcx);
+                read.release();
+                vcx.run_until_parked();
+            } else {
+                read.release();
+                vcx.run_until_parked();
+                rule(true, &stores, vcx);
+            }
+            assert!(is_temporary(&pane, vcx));
+            let text = text_of(&pane, vcx);
+            assert_eq!(text.matches("Use $sowing").count(), 1, "{text}");
+            assert!(text.starts_with(draft), "{text}");
+            let mentions = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
+            assert_eq!(mentions.len(), 1, "{text}");
+        }
     }
 }

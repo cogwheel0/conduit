@@ -389,8 +389,6 @@ pub(crate) enum Given {
     AtCaret(String),
     /// A saved recording's words, after what the field holds.
     Dictated(String),
-    /// Another draft's words and mentions, before what the field holds.
-    Moved(String, Vec<ComposerMentionDto>),
 }
 
 /// What a quick pill turns on (the daemon's `QuickPillOption::kind`).
@@ -463,15 +461,15 @@ impl ChatComposer {
                         cx.notify();
                     }
                     // The draft read landed: the stored draft goes into the
-                    // field, which took no text meanwhile (what was given
-                    // waits), caret at its end. It never writes over text.
+                    // field, before the words of a new chat that became one
+                    // that keeps a draft. It never writes over text.
                     ComposerEvent::DraftLoaded { key, text }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
                         if this.text(cx).is_empty() {
                             this.set_text(text, window, cx);
                         } else {
-                            this.insert_at(0, text, window, cx);
+                            this.restore_with(text, &[], window, cx);
                             this.text_changed(cx);
                         }
                     }
@@ -3223,7 +3221,6 @@ impl ChatComposer {
     fn put_given(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
         match given {
             Given::AtCaret(text) => self.insert_at_caret(&text, window, cx),
-            Given::Moved(text, m) => self.restore_with(&text, &m, window, cx),
             Given::Dictated(text) => {
                 let current = self.text(cx);
                 self.set_text(&join_dictated(&current, &text), window, cx);
