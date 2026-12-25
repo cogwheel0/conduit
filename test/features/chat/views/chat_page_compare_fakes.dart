@@ -152,3 +152,30 @@ class _NoDrainEngine extends SyncEngine {
   @override
   Future<void> drainOutbox() async {}
 }
+
+/// The Hermes service in use, switched by a test.
+final class _HermesService extends Notifier<HermesBackendService?> {
+  _HermesService(this.initial);
+
+  final HermesBackendService initial;
+
+  @override
+  HermesBackendService? build() => initial;
+
+  void use(HermesBackendService service) => state = service;
+}
+
+final _hermesService = NotifierProvider<_HermesService, HermesBackendService?>(
+  () => throw StateError('overridden by the test'),
+);
+
+/// Answers the settings read an admission makes, without a network.
+class _QuietApi extends ApiService {
+  _QuietApi({required super.serverConfig, required super.workerManager});
+
+  @override
+  Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
+      const <String, dynamic>{};
+}
+
+/// A server drain that sends nothing: the turn stays exactly as admitted.
