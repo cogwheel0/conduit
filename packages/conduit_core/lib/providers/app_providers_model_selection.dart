@@ -339,9 +339,12 @@ final class TerminalChoice {
   bool _chosen = false;
   String? _choice;
 
+  /// Whether [_choice] came with a coding agent, not from the user's hand.
+  bool _ofAgent = false;
+
   /// Whether [selected], the terminal now, was picked in this chat by hand.
   bool isByHand(String? selected) =>
-      _kept && (_chosen || selected != _lastApplied);
+      _kept && (_chosen && !_ofAgent || selected != _lastApplied);
 }
 
 final terminalChoiceProvider = Provider<TerminalChoice>(
@@ -387,6 +390,7 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
     if (current != kept._lastApplied) {
       kept._chosen = true;
       kept._choice = current;
+      kept._ofAgent = false;
     }
     // A coding agent runs only on its own terminal, which counts as the
     // user's pick: a later switch of model keeps it, as on Open WebUI.
@@ -394,6 +398,7 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
     if (agentTerminal != null) {
       kept._chosen = true;
       kept._choice = agentTerminal;
+      kept._ofAgent = true;
       kept._lastApplied = agentTerminal;
       if (current != agentTerminal) {
         ref.read(selectedTerminalIdProvider.notifier).set(agentTerminal);
@@ -434,12 +439,31 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
     );
   }
 
+  void applyInOpenChat() {
+    if (!ref.mounted) return;
+    final model = ref.read(selectedModelProvider);
+    // The last chat's coding agent is selected until this one's model is
+    // found, which selects another.
+    if (terminalAgentTerminalId(model) != null &&
+        !openChatIsOn(ref.container.read, model)) {
+      return;
+    }
+    applyTerminalSelection(model);
+  }
+
   Future.microtask(
     () => applyTerminalSelection(ref.read(selectedModelProvider)),
   );
 
   ref.listen<Model?>(selectedModelProvider, (previous, next) {
-    Future.microtask(() => applyTerminalSelection(next));
+    final opening = ref.read(chatPicksSessionProvider);
+    Future.microtask(() {
+      // Another chat since has the terminal applied for itself.
+      if (ref.mounted &&
+          identical(ref.read(chatPicksSessionProvider), opening)) {
+        applyTerminalSelection(next);
+      }
+    });
   });
 
   // Another chat or account starts from the model's default terminal, even
@@ -448,17 +472,13 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
     kept._chosen = false;
     kept._choice = null;
     kept._lastApplied = ref.read(selectedTerminalIdProvider);
-    Future.microtask(() {
-      if (ref.mounted) applyTerminalSelection(ref.read(selectedModelProvider));
-    });
+    Future.microtask(applyInOpenChat);
   });
 
   // The folder's machine is known once its settings have been read.
   ref.listen<FolderMachine?>(chatFolderMachineProvider, (previous, next) {
     if (previous == next) return;
-    Future.microtask(() {
-      if (ref.mounted) applyTerminalSelection(ref.read(selectedModelProvider));
-    });
+    Future.microtask(applyInOpenChat);
   });
 });
 

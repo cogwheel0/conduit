@@ -73,6 +73,18 @@ Model? _knownIn(ChatModelRead read, Conversation? chat) {
       : null;
 }
 
+/// Whether [model] is the one the open chat was saved with or that was picked
+/// in it, or the chat has none yet.
+bool openChatIsOn(ChatModelRead read, Model? model) {
+  final chat = read(activeConversationProvider);
+  final id = _knownIn(read, chat)?.id ?? _savedModelId(chat);
+  return id.isEmpty || id == model?.id;
+}
+
+/// Whether [chat]'s own model is gone, whatever takes its place.
+bool chatModelIsGone(ChatModelRead read, Conversation? chat) =>
+    chatModelNow(read, chat, standIn: (model: null)) is NoModel;
+
 /// The model [chat] uses (null: a new chat): the one picked in it, else the
 /// one it was saved with, while its backend offers it. Once gone, the default
 /// takes its place, but only one of the same service ([ModelService]): a chat
