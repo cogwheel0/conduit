@@ -60,6 +60,9 @@ import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/user.dart';
 
+import 'package:conduit_core/features/artifacts/artifact_page.dart'
+    show kArtifactPageMaxLength;
+import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/notifications/models/notification_target.dart';
@@ -127,6 +130,7 @@ export 'package:conduit_core/network/io/public_health_probe.dart'
 part 'api_service_admin_users.dart';
 part 'api_service_admin_groups.dart';
 part 'api_service_admin_settings.dart';
+part 'api_service_artifacts.dart';
 part 'api_service_auth.dart';
 part 'api_service_automations.dart';
 part 'api_service_base.dart';
@@ -380,6 +384,7 @@ class ApiService extends _ApiServiceBase
         _ChannelsApi,
         _NotesApi,
         _NotificationTargetsApi,
+        _ArtifactsApi,
         _AutomationsApi,
         _CalendarApi,
         _ChatDataControlsApi,

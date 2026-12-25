@@ -9,6 +9,8 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -910,8 +912,45 @@ void main() {
     expect(told, isNot(contains(chatId)));
   });
 
-  step('a message delete the server makes as the account changes is answered '
-      'as done, and reads nothing under the account now in charge', () async {
+  // This device makes the delete and answers it; the server's part follows
+  // from the queue.
+  step('a message delete whose account changes before its answer goes out is '
+      'answered as done, without the chat', () async {
+    holdSyncCycles();
+    await signIn('ada@example.com', 'pw-ada');
+    final (_, now) = await movedChat();
+    await turns.settled(now);
+    final answer = (await chats.get(now))!.messages.last;
+    final window = await rpcWindow();
+    // The windows are told of the delete last, before it is answered.
+    var changed = false;
+    addTearDown(
+      events.tap((event, _, payload) {
+        if (changed ||
+            event != ConduitEvents.chatsChanged ||
+            payload['chatId'] != now) {
+          return;
+        }
+        changed = true;
+        runtime.container
+          ..invalidate(openWebUiAuthSessionEpochProvider)
+          ..read(openWebUiAuthSessionEpochProvider);
+      }),
+    );
+
+    final done = MessagesDeleted.fromJson(
+      (await window.sendRequest(
+        ConduitMethods.messagesDelete,
+        DeleteMessages(chatId: now, messageIds: <String>[answer.id]).toJson(),
+      ) as Map).cast<String, dynamic>(),
+    );
+    expect(changed, isTrue);
+    expect(done.count, 1);
+    expect(done.chat, isNull);
+  });
+
+  step('a message delete the server makes once another account is in charge '
+      'reads nothing under that one', () async {
     holdSyncCycles();
     await signIn('ada@example.com', 'pw-ada');
     final (_, now) = await movedChat();
@@ -924,21 +963,25 @@ void main() {
     });
     owui.chats.messageDeleteAsked = Completer<void>();
 
-    final deleting = window.sendRequest(
-      ConduitMethods.messagesDelete,
-      DeleteMessages(chatId: now, messageIds: <String>[answer.id]).toJson(),
+    final done = MessagesDeleted.fromJson(
+      (await window.sendRequest(
+        ConduitMethods.messagesDelete,
+        DeleteMessages(chatId: now, messageIds: <String>[answer.id]).toJson(),
+      ) as Map).cast<String, dynamic>(),
     );
+    expect(done.count, 1);
+    expect(done.chat!.messages.map((m) => m.id), isNot(contains(answer.id)));
     await owui.chats.messageDeleteAsked.future;
     await signIn('bob@example.com', 'pw-bob');
     final reads = owui.requests.length;
     owui.chats.holdMessageDeletes = null;
     deletes.complete();
+    // The engine's close waits for what the delete does after its answer, and
+    // for the sync cycle the sign-in asked for, let go now.
+    owui.chats.holdChatLists?.complete();
+    await runtime.container.read(syncEngineProvider.notifier).close();
+    await pumpEventQueue();
 
-    final done = MessagesDeleted.fromJson(
-      (await deleting as Map).cast<String, dynamic>(),
-    );
-    expect(done.count, 1);
-    expect(done.chat, isNull);
     expect(owui.chats.deletedMessages, contains('$now/${answer.id}'));
     expect(
       owui.requests.skip(reads),

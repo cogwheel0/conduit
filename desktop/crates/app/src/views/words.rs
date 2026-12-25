@@ -79,7 +79,8 @@ pub fn tailscale_always_coded(
     tailscale_always_words(args, l10n)
 }
 
-fn tailscale_always_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+/// The same for an error of which only the arguments are kept.
+pub fn tailscale_always_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
     let arg = |key: &str| args.get(key).map(String::as_str);
     let reason = AlwaysReason::of(arg("reason"));
     (arg("routing") == Some("always") || reason == AlwaysReason::ListUnread)

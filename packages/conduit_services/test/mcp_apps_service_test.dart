@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/artifacts/artifact_opener.dart';
+import 'package:conduit_core/features/artifacts/artifact_page.dart';
+import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart'
     show ServerTailscaleRouting;
@@ -250,6 +253,174 @@ void main() {
             ready: ([_]) async => false,
           ),
           throwsA(isA<RpcError>()),
+        );
+      }
+    });
+  });
+
+  group('embeds.artifact', () {
+    const query = ArtifactDocumentQuery(
+      artifact: MadeArtifactDto(id: 'a1', title: 'Tides'),
+      theme: 'dark',
+      locale: 'de',
+    );
+
+    McpAppsService service(
+      OpenArtifact open, {
+      Future<bool> Function([Uri? page])? ready,
+    }) {
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          openArtifactProvider.overrideWithValue(open),
+        ],
+      );
+      addTearDown(container.dispose);
+      final service = McpAppsService(container, EventBus(), embedReady: ready);
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    final page = ArtifactPage(
+      document: '<p>Tides</p>',
+      baseUrl: 'https://embed.example/',
+      hosts: const ['https://chat.example.com'],
+      anySite: true,
+      loadsOtherSites: true,
+      webAddress: Uri.parse('https://chat.example.com/artifacts/a1'),
+    );
+
+    test('gives the page once its server may be reached', () async {
+      final asked = <Object?>[];
+      Future<ArtifactPage> open(
+        MadeArtifact artifact, {
+        required bool dark,
+        required String language,
+      }) async {
+        asked.addAll([artifact.id, dark, language]);
+        return page;
+      }
+
+      final document = await service(
+        open,
+        ready: ([page]) async {
+          asked.add('$page');
+          return true;
+        },
+      ).openArtifact(query);
+      // Without a destination too: the page may ask for any host.
+      expect(asked, [
+        'a1',
+        true,
+        'de',
+        'https://chat.example.com',
+        'null',
+      ]);
+      expect(
+        document,
+        const ArtifactDocument(
+          html: '<p>Tides</p>',
+          baseUrl: 'https://embed.example/',
+          hosts: ['https://chat.example.com'],
+          anySite: true,
+          loadsOtherSites: true,
+          webAddress: 'https://chat.example.com/artifacts/a1',
+        ),
+      );
+    });
+
+    test('without the rule for web views in force, only a page held to a server '
+        'that needs none is given', () async {
+      // As the app's gate answers while no rule is acknowledged: a page of the
+      // app's own loads only where the system takes no such rule.
+      var takesRules = true;
+      Future<bool> ready([Uri? page]) async =>
+          page == null ? !takesRules : page.host == 'chat.example.com';
+      Future<ArtifactDocument> open({
+        required bool anySite,
+        String host = 'chat.example.com',
+      }) => service(
+        (artifact, {required dark, required language}) async => ArtifactPage(
+          document: '<p>Tides</p>',
+          baseUrl: 'https://embed.example/',
+          hosts: ['https://$host'],
+          anySite: anySite,
+          loadsOtherSites: false,
+          webAddress: Uri.parse('https://$host/artifacts/a1'),
+        ),
+        ready: ready,
+      ).openArtifact(query);
+      Matcher refused(String reason) => throwsA(
+        isA<RpcError>().having((e) => e.args['reason'], 'reason', reason),
+      );
+      expect((await open(anySite: false)).html, '<p>Tides</p>');
+      await expectLater(open(anySite: true), refused('failed'));
+      await expectLater(
+        open(anySite: false, host: 'ai.internal.lan'),
+        refused('offline'),
+      );
+      takesRules = false;
+      expect((await open(anySite: true)).html, '<p>Tides</p>');
+      await expectLater(
+        open(anySite: true, host: 'ai.internal.lan'),
+        refused('offline'),
+      );
+    });
+
+    test('a page is not given once the account changed while it waited', () async {
+      final waiting = Completer<void>();
+      final ready = Completer<bool>();
+      var epoch = Object();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          openArtifactProvider.overrideWithValue(
+            (artifact, {required dark, required language}) async => page,
+          ),
+          openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
+        ],
+      );
+      addTearDown(container.dispose);
+      final apps = McpAppsService(
+        container,
+        EventBus(),
+        embedReady: ([page]) {
+          if (!waiting.isCompleted) waiting.complete();
+          return ready.future;
+        },
+      );
+      addTearDown(apps.dispose);
+      final refused = expectLater(
+        apps.openArtifact(query),
+        throwsA(
+          isA<RpcError>().having((e) => e.args['reason'], 'reason', 'signedOut'),
+        ),
+      );
+      await waiting.future;
+      epoch = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      ready.complete(true);
+      await refused;
+    });
+
+    test('a refusal says why', () async {
+      for (final (reason, code) in [
+        (ArtifactRefusal.offline, ConduitErrorCodes.offline),
+        (ArtifactRefusal.signedOut, ConduitErrorCodes.unauthenticated),
+        (ArtifactRefusal.gone, ConduitErrorCodes.notFound),
+        (ArtifactRefusal.notAllowed, ConduitErrorCodes.serverError),
+        (ArtifactRefusal.tooLarge, ConduitErrorCodes.serverError),
+      ]) {
+        await expectLater(
+          service(
+            (artifact, {required dark, required language}) async =>
+                throw ArtifactRefusedException(reason),
+          ).openArtifact(query),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', code)
+                .having((e) => e.args['reason'], 'reason', reason.name),
+          ),
         );
       }
     });

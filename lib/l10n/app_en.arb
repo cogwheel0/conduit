@@ -13571,6 +13571,10 @@
   "@fileRefusalNotRegenerated": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."
   },
+  "artifactNoChanges": "Changes here aren't saved, and the page can't use your tools. Open it in a browser for that.",
+  "@artifactNoChanges": {
+    "description": "Shown once under a page (an artifact a model made, such as a tracker) when that page tries to save something or to use one of the user's tools, which it can't in this app yet."
+  },
   "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",

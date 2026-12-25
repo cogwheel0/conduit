@@ -5784,6 +5784,7 @@
   "fileRefusalAttachedForAnotherModel": "{name} è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo.",
   "fileRefusalNotSentWithEdit": "{name} non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato.",
   "fileRefusalNotRegenerated": "Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.",
+  "artifactNoChanges": "Le modifiche fatte qui non vengono salvate e la pagina non può usare i tuoi strumenti. Per farlo, aprila in un browser.",
   "answerErrorUnreachable": "Impossibile raggiungere {name}. Controlla la connessione, poi riprova.",
   "answerErrorTimedOut": "{name} ha impiegato troppo tempo a rispondere. Riprova.",
   "answerErrorCutOff": "La risposta si è interrotta prima di essere completa. Riprova.",

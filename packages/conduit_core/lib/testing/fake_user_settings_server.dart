@@ -126,7 +126,10 @@ final class FakeUserSettingsServer implements HttpClientAdapter {
           ),
         };
       }
-      final body = utf8.encode(jsonEncode(answer));
+      // The server's model always has `ui`.
+      final body = utf8.encode(
+        jsonEncode({'ui': const <String, dynamic>{}, ...answer}),
+      );
       return ResponseBody(
         Stream<Uint8List>.value(Uint8List.fromList(body)),
         200,
