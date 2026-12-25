@@ -98,6 +98,9 @@ class ConversationSelectionController
   /// Links asked about so far: only the last one opens.
   int _sharedAsked = 0;
 
+  /// The generation a shared chat is being opened under.
+  int? _sharedGeneration;
+
   @override
   ConversationSelectionState build() {
     ref.onDispose(() {
@@ -125,6 +128,13 @@ class ConversationSelectionController
     if (cancellation != null && !cancellation.isCompleted) {
       cancellation.complete();
     }
+  }
+
+  /// Supersedes the shared chat being opened ([selectShared]), if one is: the
+  /// person went elsewhere meanwhile. Another chat's opening goes on.
+  void cancelShared() {
+    _sharedAsked++;
+    if (state.isLoading && _sharedGeneration == state.generation) cancel();
   }
 
   ({Future<void> departed, bool Function() didDepart, void Function() close})
@@ -261,7 +271,7 @@ class ConversationSelectionController
 
     cancel();
     final cancellation = _superseded = Completer<void>();
-    final generation = state.generation;
+    final generation = _sharedGeneration = state.generation;
     state = ConversationSelectionState(
       generation: generation,
       pendingConversationId: link.chatId,
@@ -312,7 +322,7 @@ class ConversationSelectionController
       if (identical(_superseded, cancellation)) _superseded = null;
     }
     // The share goes on in a chat the account may write in: that chat.
-    final result = await select(
+    final selecting = select(
       withChatStorageProvenance(
         Conversation(
           id: own!,
@@ -323,6 +333,8 @@ class ConversationSelectionController
         ChatStorageKind.openWebUi,
       ),
     );
+    _sharedGeneration = state.generation;
+    final result = await selecting;
     return switch (result.disposition) {
       ConversationSelectionDisposition.committed => SharedLinkOpening.opened,
       ConversationSelectionDisposition.canceled => SharedLinkOpening.canceled,

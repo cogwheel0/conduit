@@ -216,6 +216,12 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     hasModel: ref.read(selectedModelProvider) != null,
   );
 
+  bool canTake(SharedPayload payload) => imports.canTake(
+    payload,
+    chatReady: ref.read(chatEntryReadyProvider),
+    hasModel: ref.read(selectedModelProvider) != null,
+  );
+
   void scheduleProcessPending([
     Duration delay = const Duration(milliseconds: 150),
   ]) {
@@ -488,7 +494,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (pending == null) return;
     final admission = nativeProcessingFence.admit(
       pending,
-      ready: () => composerReady() && !imports.waitsForDefault(pending),
+      ready: () => canTake(pending),
     );
     if (admission == ShareAdmission.wait) return;
 
@@ -500,9 +506,15 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           scheduleProcessPending();
           return;
         }
-        result = await _openSharedChatIn(pending)
-            ? SharedPayloadProcessResult.consumed
-            : await _processPayload(ref.container, pending);
+        final link = imports.linkToOpen(pending);
+        if (link != null && await _openSharedChat(link)) {
+          result = SharedPayloadProcessResult.consumed;
+        } else {
+          if (link != null) imports.leaveAsText(pending);
+          // It waits for a model, as any text does.
+          if (!canTake(pending)) return;
+          result = await _processPayload(ref.container, pending);
+        }
         if (result == SharedPayloadProcessResult.retry) {
           scheduleProcessPending(const Duration(milliseconds: 300));
           return;
@@ -798,14 +810,13 @@ String? _normalizeSharedFilePath(String? value) {
   return trimmed;
 }
 
-/// Opens the shared chat [payload] links to, or says why it does not open.
-/// False when it is no such link, or none of the user's servers has it: it is
-/// then text for a message, as any share, and no server was asked.
-Future<bool> _openSharedChatIn(SharedPayload payload) async {
-  final link = sharedChatLinkIn(payload);
+/// Opens [link]'s shared chat, or says why it does not open. False when none
+/// of the user's servers has it: it is then text for a message, as any share,
+/// and no server was asked.
+Future<bool> _openSharedChat(SharedChatLink link) async {
   final context = NavigationService.context;
-  if (link == null || context == null) return false;
-  return openSharedChat(context, link, scope: 'share/receiver');
+  return context != null &&
+      await openSharedChat(context, link, scope: 'share/receiver');
 }
 
 Future<SharedPayloadProcessResult> _processPayload(

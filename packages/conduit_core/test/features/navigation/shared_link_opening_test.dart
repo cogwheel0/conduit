@@ -33,6 +33,18 @@ void main() {
         .deepEquals(['How do I mend a spar?', 'Splint it.']);
   });
 
+  test('stays readable as the account connects anew', () async {
+    await open();
+    final asked = bench.askedOfChats.length;
+    final socket = bench.reconnect();
+    await pumpEventQueue();
+    check(bench.shown!.id).equals('shared:share-1');
+    check(bench.container.read(chatMessagesProvider).map((m) => m.content))
+        .deepEquals(['How do I mend a spar?', 'Splint it.']);
+    check(bench.askedOfChats.skip(asked)).isEmpty();
+    check(socket.sent).isEmpty();
+  });
+
   test('a server no account in charge is on is asked nothing', () async {
     for (final (url, opening) in [
       (
@@ -108,6 +120,57 @@ void main() {
     check(await first).equals(SharedLinkOpening.canceled);
     check(await second).equals(SharedLinkOpening.opened);
     check(bench.shown!.id).equals('shared:share-2');
+  });
+
+  test('gives way to a page opened meanwhile, whatever it waits for', () async {
+    // Asked for the share, or, for one the account may write in, for the chat.
+    for (final (pending, heldAt, share) in [
+      ('shared:share-1', '/share/share-1', sharedChat()),
+      ('chat-1', '/chats/chat-1', sharedChat(id: 'chat-1', write: true)),
+    ]) {
+      bench = await SharedLinkBench.start();
+      bench.server
+        ..share = (status: 200, body: share)
+        ..heldAt = heldAt
+        ..held = Completer<void>();
+      final opening = open();
+      await pumpEventQueue();
+      check(bench.container.read(_selection).pendingConversationId)
+          .isNotNull()
+          .contains(pending);
+      bench.container.read(_selection.notifier).cancelShared();
+      check(await opening).equals(SharedLinkOpening.canceled);
+      check(bench.container.read(isLoadingConversationProvider)).isFalse();
+      bench.server.held!.complete();
+      await pumpEventQueue();
+      check(because: pending, bench.shown).isNull();
+    }
+    // Only a shared chat's opening gives way, and only while it goes on.
+    bench = await SharedLinkBench.start();
+    await open();
+    final before = bench.container.read(_selection).generation;
+    bench.container.read(_selection.notifier).cancelShared();
+    check(bench.container.read(_selection).generation).equals(before);
+    check(bench.shown!.id).equals('shared:share-1');
+  });
+
+  test('a share that is a link needs no model until it is text', () {
+    final imports = bench.container.read(shareImportProvider);
+    const link = IncomingShare(text: '$sharedLinkHome/s/share-1');
+    const words = IncomingShare(text: 'Kite repairs');
+    bool taken(IncomingShare share, {bool chat = true, bool model = false}) =>
+        imports.canTake(share, chatReady: chat, hasModel: model);
+    check(imports.linkToOpen(link)?.shareId).equals('share-1');
+    check(taken(link)).isTrue();
+    check(taken(link, chat: false)).isFalse();
+    check(taken(words)).isFalse();
+    check(taken(words, model: true)).isTrue();
+
+    // No account is on its server.
+    imports.leaveAsText(link);
+    check(imports.linkToOpen(link)).isNull();
+    check(taken(link)).isFalse();
+    check(taken(link, model: true)).isTrue();
   });
 
   test('a share is a link only when it is nothing else', () {

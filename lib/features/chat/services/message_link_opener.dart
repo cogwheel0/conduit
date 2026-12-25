@@ -1,6 +1,7 @@
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/features/notes/utils/note_file_download.dart'
     show kNoteFileShareMaxBytes;
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/utils/external_link_launcher.dart';
@@ -44,6 +45,8 @@ Future<void> openMessageLink(
     return;
   }
   if (url.contains('/channels/')) {
+    // The last link tapped is the one that opens.
+    ref.read(conversationSelectionProvider.notifier).cancelShared();
     if (await _openChannelLink(context, url, tap)) return;
     if (!context.mounted) return;
   }

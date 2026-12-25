@@ -26,20 +26,29 @@ Future<bool> openTappedSharedLink(
 /// Opens [link]'s shared chat on the chat page, or says why it does not open.
 /// False when no saved account is on its server: nothing was asked of it, and
 /// what becomes of the link is the caller's.
+///
+/// Another page opened meanwhile stays: the chat neither opens nor says
+/// anything over it.
 Future<bool> openSharedChat(
   BuildContext context,
   SharedChatLink link, {
   required String scope,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final opening = await container
-      .read(conversationSelectionProvider.notifier)
-      .selectShared(link);
+  final selection = container.read(conversationSelectionProvider.notifier);
+  final stopWatching = NavigationService.watchLeaving(selection.cancelShared);
+  final SharedLinkOpening opening;
+  try {
+    opening = await selection.selectShared(link);
+  } finally {
+    stopWatching();
+  }
   if (opening == SharedLinkOpening.noAccount) return false;
   if (opening == SharedLinkOpening.opened) {
     NavigationService.router.go(Routes.chat);
     return true;
   }
+  if (opening == SharedLinkOpening.canceled) return true;
   // The row the link was tapped in can be gone by now.
   final page = context.mounted ? context : NavigationService.context;
   if (page == null || !page.mounted) return true;

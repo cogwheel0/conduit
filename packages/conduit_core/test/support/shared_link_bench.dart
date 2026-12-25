@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory;
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
@@ -13,13 +14,16 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show QueryExecutor;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -41,6 +45,9 @@ class SharedLinkServer implements HttpClientAdapter {
   final asked = <String>[];
   ({int status, Object? body})? share;
   Completer<void>? held;
+
+  /// The end of the only addresses that wait for [held]; all of them without.
+  String heldAt = '';
   bool unreachable = false;
 
   @override
@@ -50,7 +57,7 @@ class SharedLinkServer implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add('${options.method} ${options.uri}');
-    await held?.future;
+    if (options.uri.path.endsWith(heldAt)) await held?.future;
     if (unreachable) {
       throw DioException.connectionError(
         requestOptions: options,
@@ -97,6 +104,25 @@ class RecordingSocket extends SocketService {
       handler: handler,
     );
   }
+}
+
+final _socketInUse = NotifierProvider<_SocketInUse, SocketService?>(
+  _SocketInUse.new,
+);
+
+class _SocketInUse extends Notifier<SocketService?> {
+  @override
+  SocketService? build() => null;
+
+  void use(SocketService socket) => state = socket;
+}
+
+class _MemoryDatabaseOpener implements DatabaseOpenerPort {
+  @override
+  QueryExecutor open(String serverId) => NativeDatabase.memory();
+
+  @override
+  Future<Directory> databaseDirectory() async => Directory.systemTemp;
 }
 
 class _Isolation extends OpenWebUiAccountStorageIsolation {
@@ -200,12 +226,13 @@ final class SharedLinkBench {
         openWebUiAuthSessionEpochProvider.overrideWith((_) => Object()),
         activeServerProvider.overrideWith((_) async => config),
         apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(socket),
+        socketServiceProvider.overrideWith((ref) => ref.watch(_socketInUse)),
         primaryAccountKindProvider.overrideWithValue(inCharge),
         openWebUiChatActionAllowedProvider('export')
             .overrideWith((_) async => true),
         openWebUiChatImportAllowedProvider.overrideWith((_) async => true),
         appDatabaseProvider.overrideWithValue(db),
+        databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
         openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         selectedModelProvider.overrideWith(_Selected.new),
         openWebUiAccountsProvider.overrideWith(
@@ -217,6 +244,7 @@ final class SharedLinkBench {
       ],
     );
     addTearDown(container.dispose);
+    container.read(_socketInUse.notifier).use(socket);
     await container.read(activeServerProvider.future);
     container
         .read(openWebUiCertifiedDatabaseServerProvider.notifier)
@@ -232,6 +260,15 @@ final class SharedLinkBench {
   final ProviderContainer container;
 
   Conversation? get shown => container.read(activeConversationProvider);
+
+  /// Connects anew, as after a change of the connection's settings: the same
+  /// account, over another socket.
+  RecordingSocket reconnect() {
+    final next = RecordingSocket(socket.serverConfig);
+    addTearDown(next.dispose);
+    container.read(_socketInUse.notifier).use(next);
+    return next;
+  }
 
   /// What was asked about a chat; opening one also reads the account's rights.
   Iterable<String> get askedOfChats =>
