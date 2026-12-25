@@ -202,8 +202,11 @@ final sharedLink = parseSharedChatLink('$sharedLinkHome/s/share-1')!;
 final class SharedLinkBench {
   SharedLinkBench._(this.db, this.socket, this.container);
 
+  /// With [serverRead], which server is in use is read only once it completes,
+  /// and there is no client before that, as right after a sign-in.
   static Future<SharedLinkBench> start({
     PrimaryAccountKind inCharge = PrimaryAccountKind.openWebUi,
+    Future<void>? serverRead,
   }) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -224,8 +227,13 @@ final class SharedLinkBench {
         authTokenProvider3.overrideWithValue('synthetic'),
         currentUserProvider2.overrideWithValue(_riley),
         openWebUiAuthSessionEpochProvider.overrideWith((_) => Object()),
-        activeServerProvider.overrideWith((_) async => config),
-        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((_) async {
+          await serverRead;
+          return config;
+        }),
+        apiServiceProvider.overrideWith(
+          (ref) => ref.watch(activeServerProvider).value == null ? null : api,
+        ),
         socketServiceProvider.overrideWith((ref) => ref.watch(_socketInUse)),
         primaryAccountKindProvider.overrideWithValue(inCharge),
         openWebUiChatActionAllowedProvider('export')
@@ -245,7 +253,7 @@ final class SharedLinkBench {
     );
     addTearDown(container.dispose);
     container.read(_socketInUse.notifier).use(socket);
-    await container.read(activeServerProvider.future);
+    if (serverRead == null) await container.read(activeServerProvider.future);
     container
         .read(openWebUiCertifiedDatabaseServerProvider.notifier)
         .set('home');

@@ -33,6 +33,16 @@ void main() {
         .deepEquals(['How do I mend a spar?', 'Splint it.']);
   });
 
+  test('opens once the server in use is read, right after a sign-in', () async {
+    final serverRead = Completer<void>();
+    bench = await SharedLinkBench.start(serverRead: serverRead.future);
+    final opening = open();
+    await pumpEventQueue();
+    serverRead.complete();
+    check(await opening).equals(SharedLinkOpening.opened);
+    check(bench.shown!.id).equals('shared:share-1');
+  });
+
   test('stays readable as the account connects anew', () async {
     await open();
     final asked = bench.askedOfChats.length;

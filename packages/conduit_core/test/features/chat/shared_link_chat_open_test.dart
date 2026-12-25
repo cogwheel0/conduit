@@ -61,6 +61,7 @@ void main() {
         menu.generateTitle, menu.tags, menu.export,
       ]).deepEquals(List.filled(7, false));
       check(chatBranchControlsFor(bench.container, chat)).isFalse();
+      check(bench.container.read(chatExportAvailableProvider)).isFalse();
     },
     'temporary: no temporary chat, so no Save Chat': (chat) {
       check(isUnstoredChat(chat)).isFalse();

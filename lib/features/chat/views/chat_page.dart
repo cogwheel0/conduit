@@ -480,6 +480,7 @@ Future<void> refreshActiveOpenWebUiConversation(dynamic ref) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (api == null ||
       active == null ||
+      isSharedLinkChatId(active.id) ||
       !conversationUsesOpenWebUiStorage(active)) {
     return;
   }

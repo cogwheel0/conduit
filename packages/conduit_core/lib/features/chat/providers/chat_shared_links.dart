@@ -87,6 +87,15 @@ Future<SharedLinkAccount> sharedChatLinkAccount(
   dynamic ref,
   SharedChatLink link,
 ) async {
+  if (ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
+    // Chat is ready before the server is read again after a sign-in, and
+    // until then there is no client: the account would not seem in charge.
+    try {
+      await ref.read(activeServerProvider.future);
+    } catch (_) {
+      // Unread, it leaves no client either.
+    }
+  }
   final entries = await ref.read(
     openWebUiAccountsProvider.future,
   ) as List<OpenWebUiAccountEntry>;
@@ -193,11 +202,9 @@ Future<SharedChatRead> readSharedChatLink(
   dynamic ref,
   SharedChatLink link,
 ) async {
-  final ApiService? api = ref.read(apiServiceProvider);
   final account = await sharedChatLinkAccount(ref, link);
-  if (api == null ||
-      account.kind != SharedLinkAccountKind.inCharge ||
-      !identical(api, ref.read(apiServiceProvider))) {
+  final ApiService? api = ref.read(apiServiceProvider);
+  if (api == null || account.kind != SharedLinkAccountKind.inCharge) {
     throw StateError('That link is not on the server in use.');
   }
   final raw = await api.getSharedChatRaw(
