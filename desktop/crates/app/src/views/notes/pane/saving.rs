@@ -15,6 +15,7 @@ impl NotePane {
             }
             return;
         }
+        self.written_at = Some(cx.background_executor().now());
         if self.save != SaveState::Saving {
             self.save = SaveState::Edited;
         }
@@ -103,7 +104,7 @@ impl NotePane {
         cx: &mut Context<Self>,
     ) {
         self.saving_rev = None;
-        self.last_own_save = Some(Instant::now());
+        self.last_own_save = Some(cx.background_executor().now());
         match result {
             Ok(detail) => {
                 self.saves_landed += 1;

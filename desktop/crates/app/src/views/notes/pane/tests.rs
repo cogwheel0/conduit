@@ -389,6 +389,7 @@ fn a_note_reopened_under_another_account_gets_its_own_pane(cx: &mut gpui_kit::Te
     vcx.run_until_parked();
 }
 
+mod changed_elsewhere;
 mod columns;
 mod columns_edges;
 mod columns_followups;
