@@ -772,51 +772,68 @@ void main() {
     expect(renamed.title, 'Seeds');
     expect(renamed.data, row.data);
 
-    // Open in the editor, which saves with the ops it was given last.
-    Future<NoteDetail> saveFrom(NoteDetail from, String line) => notes.save(
-      NoteSave(
-        id: from.summary.id,
-        title: 'Garden',
-        ops: [
-          {'insert': '$line\n'},
-        ],
-        baseOps: from.ops,
-      ),
-    );
+    // Open in the editor, which says with each save what it shows: what it
+    // was given to show, or has saved since.
+    var title = 'Seeds';
+    var ops = (await notes.get(row.id))!.ops;
+    Future<void> save({String? line, String? rename}) async {
+      final next = line == null
+          ? ops
+          : [
+              {'insert': '$line\n'},
+            ];
+      await notes.save(
+        NoteSave(
+          id: row.id,
+          title: rename ?? title,
+          ops: next,
+          baseOps: ops,
+          baseTitle: title,
+        ),
+      );
+      title = rename ?? title;
+      ops = next;
+    }
+
+    Future<void> syncPuts(String title, String md) =>
+        db.notesDao.updateNoteWithOutbox(
+          row.id,
+          title: Value(title),
+          data: Value(
+            jsonEncode({
+              'content': {'json': null, 'html': '', 'md': md},
+            }),
+          ),
+          localUpdatedAtNs: row.updatedAt,
+          enqueue: false,
+        );
     Future<List<String>> stored() async => [
       for (final note in await db.select(db.notes).get())
         '${note.title}: ${((noteRowToServer(note)['data'] as Map)['content'] as Map)['md']}'
             .trim(),
     ];
-    var open = (await notes.get(row.id))!;
-    open = await saveFrom(open, 'Basil first');
+    await save(line: 'Basil first', rename: 'Garden');
     expect(await stored(), ['Garden: Basil first']);
-    final open0 = open;
 
-    await db.notesDao.updateNoteWithOutbox(
-      row.id,
-      title: const Value('Seeds'),
-      data: Value(
-        jsonEncode({
-          'content': {'json': null, 'html': '', 'md': 'Chives, *then* dill'},
-        }),
-      ),
-      localUpdatedAtNs: row.updatedAt,
-      enqueue: false,
-    );
-    // A rename in between shows the editor nothing of it.
-    open = await notes.save(
-      NoteSave(
-        id: open.summary.id,
-        title: 'Garden',
-        ops: open0.ops,
-        baseOps: open0.ops,
-      ),
-    );
-    open = await saveFrom(open, 'Basil first, then mint');
-    await saveFrom(open, 'Basil first, then mint and sage');
+    await syncPuts('Seeds', 'Chives, *then* dill');
+    // Neither a rename in between nor a read whose answer isn't shown makes
+    // the editor show what is there.
+    await save();
+    await notes.get(row.id);
+    await save(line: 'Basil first, then mint');
+    await save(line: 'Basil first, then mint and sage');
     expect(await stored(), [
       'Seeds: Basil first, then mint and sage',
+      'Seeds (conflict copy): Chives, *then* dill',
+    ]);
+
+    // Another one that a rename met, and the editor shows since.
+    await syncPuts('Seeds', 'Cress');
+    await save(rename: 'Herbs');
+    ops = (await notes.get(row.id))!.ops;
+    await save(line: 'Radish');
+    expect(await stored(), [
+      'Herbs: Radish',
       'Seeds (conflict copy): Chives, *then* dill',
     ]);
   });

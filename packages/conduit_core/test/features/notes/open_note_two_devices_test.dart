@@ -2,6 +2,9 @@
 /// from the editor's save to the server.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -12,6 +15,7 @@ import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/features/notes/utils/note_file_cards.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
+import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -24,7 +28,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/testing/fake_open_webui_server.dart';
 import 'package:conduit_core/testing/fake_sync_api_client.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -124,7 +128,7 @@ class _Editor {
   _Editor(this.device, this.note) : title = note.title {
     linkBase = _stored(note);
     text = noteMarkdownFromDocument(noteDocumentFromMarkdown(linkBase));
-    persistence.tookStored(text, title: title);
+    persistence.tookStored(text, title: title, stored: linkBase);
   }
 
   final _Device device;
@@ -133,6 +137,14 @@ class _Editor {
   String title;
   late String text;
   late String linkBase;
+
+  /// Runs once as the next save has read the row it is to replace.
+  void Function()? onRead;
+
+  void _took(Note stored) {
+    note = stored;
+    linkBase = _stored(stored);
+  }
 
   static String _stored(Note note) => note.isMultiPage
       ? note.data.pages.first.content.md
@@ -160,14 +172,15 @@ class _Editor {
         db: device.db,
         title: edit.title,
         data: edit.data,
-        dataFrom: edit.merge,
+        dataFrom: (existing) {
+          onRead?.call();
+          onRead = null;
+          return edit.merge(existing);
+        },
         pageId: edit.pageId,
         seen: edit.seen,
       ),
-      accept: (stored) {
-        note = stored;
-        linkBase = _stored(stored);
-      },
+      accept: _took,
       readStored: () async => null,
       missing: (_) {},
     );
@@ -176,6 +189,26 @@ class _Editor {
   Future<void> write(String next) {
     text = next;
     return save();
+  }
+
+  /// Attaches [file] as the page does: the stored note takes it, and the
+  /// editor shows a card, not the text it came with.
+  Future<void> attach(String file) async {
+    final stored = await persistNoteUpdate(
+      device.container,
+      noteId: note.id,
+      api: null,
+      db: device.db,
+      title: note.title,
+      data: const {},
+      dataFrom: (existing) => noteDataWithFileLink(existing, {
+        'id': file,
+        'name': file,
+      }, pageId: kNoteMainPageId)!,
+      pageId: kNoteMainPageId,
+    );
+    _took(stored!);
+    text = '${text.trimRight()}\n\n[$file](/api/v1/files/$file/content)';
   }
 }
 
@@ -337,6 +370,124 @@ void main() {
     editor.text = 'Something else';
     await Future.wait([first, editor.save()]);
     check(await here.notes()).deepEquals(['Herons: Something else']);
+  });
+
+  group('a text from there is kept, though', () {
+    test('a file was attached here in between', () async {
+      await start(paged: true);
+      final editor = await here.open('n1');
+      editThere(md: 'Two there');
+      await here.pull();
+      await editor.attach('map');
+      check(await here.notes()).single.startsWith('Herons: Two there');
+
+      await editor.write('One and two');
+      final notes = await here.notes();
+      check(notes).length.equals(2);
+      check(notes).any((note) => note.contains('Two there'));
+      check(notes).any((note) => note.startsWith('Herons: One and two'));
+    });
+
+    test('it comes right after a save here', () async {
+      await start(paged: true);
+      final editor = await here.open('n1');
+      final outside = Zone.current;
+      late Future<void> merged;
+      editor.onRead = () => outside.run(() {
+        merged = here.container
+            .read(noteLocksProvider)
+            .runExclusive(
+              'n1',
+              () => here.db.notesDao.updateNoteWithOutbox(
+                'n1',
+                data: Value(
+                  jsonEncode({
+                    'content': {'json': null, 'html': '', 'md': 'Two there'},
+                  }),
+                ),
+                localUpdatedAtNs: _t1,
+                enqueue: false,
+              ),
+            );
+      });
+      await editor.write('Two');
+      await merged;
+
+      await editor.write('Two, three');
+      check(await here.notes()).unorderedEquals([
+        'Herons: Two, three',
+        'Herons (conflict copy): Two there',
+      ]);
+    });
+
+    test('the copy it goes to is being written in', () async {
+      await start(paged: true);
+      await overlap();
+      final rows = await here.db.select(here.db.notes).get();
+      final note = rows.firstWhere((note) => !note.isConflictCopy);
+      final copy = await here.open(
+        rows.firstWhere((note) => note.isConflictCopy).id,
+      );
+      final outside = Zone.current;
+      late Future<void> kept;
+      copy.onRead = () => outside.run(() {
+        kept = here.db.notesDao.keepInConflictCopy(
+          note,
+          {
+            'content': {'json': null, 'html': '', 'md': 'Two there'},
+          },
+          beside: {
+            'content': {'json': null, 'html': '', 'md': 'Two here, three'},
+          },
+        );
+      });
+      await copy.write('Two here, mine');
+      await kept;
+      check(await here.notes()).unorderedEquals([
+        'Herons: Two there',
+        'Herons (conflict copy): Two here, mine',
+        'Herons (conflict copy): Two there',
+      ]);
+    });
+  });
+
+  test('a save that fails leaves the note and its copy as they were', () async {
+    await start(paged: true);
+    final editor = await overlap();
+    final before = await here.notes();
+    await here.db.customStatement(
+      "CREATE TRIGGER full BEFORE UPDATE ON notes WHEN NEW.id = 'n1' "
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    await check(editor.write('Two here, three')).throws<Object>();
+    check(await here.notes()).unorderedEquals(before);
+
+    await here.db.customStatement('DROP TRIGGER full');
+    await editor.save();
+    check(await here.notes()).unorderedEquals([
+      'Herons: Two here, three',
+      'Herons (conflict copy): Two there',
+    ]);
+  });
+
+  test('a copy is used again only if no file of it gets lost', () {
+    Map<String, dynamic> has(List<String> files) => {
+      'content': {'md': 'Map'},
+      'files': [
+        for (final id in files) {'id': id},
+      ],
+    };
+    for (final (part, holds) in [
+      (has(['ab']), false),
+      (has(['abc', 'xyz']), false),
+      (has(['abc']), true),
+      (has(['abc', 'def']), true),
+    ]) {
+      check(
+        because: '$part',
+        noteTextHolds(has(['def', 'abc']), part),
+      ).equals(holds);
+    }
   });
 
   test('a copy is used again only if no word or symbol of it gets lost', () {

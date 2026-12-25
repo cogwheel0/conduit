@@ -79,15 +79,6 @@ final class NotesService {
   /// next one's notes.
   final Map<String, String?> _seenUnder = <String, String?>{};
 
-  /// The title the editor of each note in [_seen] shows: the one it was
-  /// handed, or has saved since.
-  final Map<String, String> _shownTitles = <String, String>{};
-
-  /// The page text (as the editor writes it) that a rename of a note answered
-  /// with, written by somebody else: the editor takes it for its base, but
-  /// doesn't show it.
-  final Map<String, String> _unseenTexts = <String, String>{};
-
   /// One recordings controller per note asked about.
   final Map<String, _NoteRecorder> _recorders = <String, _NoteRecorder>{};
 
@@ -215,7 +206,6 @@ final class NotesService {
     String? scope,
   }) {
     _seen[note.id] = note;
-    _shownTitles[note.id] = note.title;
     _seenUnder[note.id] = scope ?? currentPreferenceAccountId();
     final page = _pageOf(note, pageId);
     final markdown = _pageMarkdown(note, page);
@@ -365,7 +355,7 @@ final class NotesService {
       );
     }
     final id = await db.notesDao.resolveNoteRemapTarget(noteId);
-    await _container.read(noteLocksProvider).runExclusive(id, () async {
+    Future<void> write() => db.transaction(() async {
       final row = await db.notesDao.getNote(id);
       account.require('note attachments were changed');
       if (row == null || row.deleted) {
@@ -383,6 +373,7 @@ final class NotesService {
         enqueue: true,
       );
     });
+    await _container.read(noteLocksProvider).runExclusive(id, write);
     // Pushed now; a failure leaves the operation queued for the next try.
     unawaited(
       _container
@@ -508,10 +499,9 @@ final class NotesService {
         seen: base == null
             ? null
             : NoteSeen(
-                title: _shownTitles[id] ?? existing.title,
-                texts: {if (_unseenTexts[id] != base) base},
-                shown: (stored) =>
-                    markdownFromQuillOps(quillOpsFromMarkdown(stored)),
+                title: request.baseTitle ?? existing.title,
+                text: base,
+                shown: _rewritten,
               ),
       );
     } on NoteWriteDeniedException {
@@ -527,15 +517,7 @@ final class NotesService {
     }
     if (saved != null) {
       _container.invalidate(noteByIdProvider(id));
-      final detail = _detail(saved, access, pageId: pageId, scope: scope);
-      _shownTitles[saved.id] = title;
-      final stored = _rewritten(_pageMarkdown(saved, _pageOf(saved, pageId)));
-      if (!untouched) {
-        _unseenTexts.remove(saved.id);
-      } else if (stored != _rewritten(base)) {
-        _unseenTexts[saved.id] = stored;
-      }
-      return detail;
+      return _detail(saved, access, pageId: pageId, scope: scope);
     }
     // Nothing was written. A note deleted while it was being written keeps
     // the text as a new note, as the phone's editor recovers it; anything

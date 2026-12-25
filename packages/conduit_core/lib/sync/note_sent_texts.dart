@@ -104,30 +104,36 @@ final _word = RegExp(
   unicode: true,
 );
 
-List<String> _wordsOf(Map<String, dynamic> data) {
+({List<String> words, Set<String> files}) _wordsOf(Map<String, dynamic> data) {
   final Object? raw = data['content'];
   final content = raw is Map
       ? Map<String, dynamic>.from(raw)
       : const <String, dynamic>{};
   final Object? files = data['files'];
-  return [
-    if (content['md'] case final String md)
-      for (final match in _word.allMatches(md)) match[0]!,
-    ...noteContentFileIds(content).toList()..sort(),
-    if (files is List)
-      for (final file in files)
-        if (file is Map) '${file['id'] ?? file['url']}',
-  ];
+  return (
+    words: [
+      if (content['md'] case final String md)
+        for (final match in _word.allMatches(md)) match[0]!,
+    ],
+    files: {
+      ...noteContentFileIds(content),
+      if (files is List)
+        for (final file in files)
+          if (file is Map) '${file['id'] ?? file['url']}',
+    },
+  );
 }
 
-/// Whether note [text] has every word of note [part], in that order, so that
-/// nothing is lost with [part]. Its last word may have been written on. How a
-/// line is marked (ticked, struck out, bold), its punctuation, and what [part]
-/// left out are not looked at.
+/// Whether note [text] has every file and every word of note [part], the words
+/// in that order, so that nothing is lost with [part]. Its last word may have
+/// been written on. How a line is marked (ticked, struck out, bold), its
+/// punctuation, and what [part] left out are not looked at.
 bool noteTextHolds(Map<String, dynamic> text, Map<String, dynamic> part) {
-  final words = _wordsOf(part);
+  final (:words, :files) = _wordsOf(part);
+  final whole = _wordsOf(text);
+  if (!whole.files.containsAll(files)) return false;
   var at = 0;
-  for (final word in _wordsOf(text)) {
+  for (final word in whole.words) {
     if (at == words.length) break;
     if (word == words[at] ||
         at == words.length - 1 && word.startsWith(words[at])) {

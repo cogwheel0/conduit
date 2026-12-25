@@ -9,16 +9,6 @@ bool noteEditorHasPage(Note note, String pageId) =>
     pageId == kNoteMainPageId ||
     (note.isMultiPage && note.data.pages.any((page) => page.id == pageId));
 
-/// The stored Markdown of page [pageId] of [note].
-String _pageText(Note note, String pageId) {
-  if (note.isMultiPage) {
-    for (final page in note.data.pages) {
-      if (page.id == pageId) return page.content.md;
-    }
-  }
-  return note.markdownContent;
-}
-
 enum NoteSaveResult {
   unchanged,
   blocked,
@@ -52,10 +42,10 @@ final class NoteEditorWrite {
   /// it would be an edit nobody made.
   final bool namesText;
 
-  /// What the editor knew to be stored as this write began.
+  /// What the editor showed as stored when this write began.
   final NoteSeen? seen;
 
-  NoteEditorWrite _as({required NoteSeen seen, required bool namesText}) =>
+  NoteEditorWrite _as({required NoteSeen? seen, required bool namesText}) =>
       NoteEditorWrite(
         pageId: pageId,
         draft: draft,
@@ -105,13 +95,9 @@ final class NoteEditorPersistence {
   String savedMarkdown = '';
   String? _savedTitle;
 
-  /// The page and its text that the newest write stored. A write that waited
-  /// for it began with the text from before.
-  (String, String)? _stored;
-
-  /// The page and its text that a rename found stored, written by somebody
-  /// else: the host takes it for its base, but the editor doesn't show it.
-  (String, String)? _unseen;
+  /// The stored Markdown the editor was given last for the page it shows, or
+  /// saved itself since. Never what a write or an attachment merely found.
+  String? _shownText;
   int _refresh = 0;
 
   /// Moves on each save started and each change that ends every save under
@@ -198,11 +184,15 @@ final class NoteEditorPersistence {
     dirty = true;
   }
 
-  void recovered(String markdown, {required bool edited}) {
+  void recovered(
+    String markdown, {
+    required String title,
+    required String stored,
+    required bool edited,
+  }) {
     _endSaves();
     _refresh++;
-    savedMarkdown = markdown;
-    _savedTitle = null;
+    tookStored(markdown, title: title, stored: stored);
     pageMissing = false;
     writeRefused = false;
     dirty = edited;
@@ -213,17 +203,18 @@ final class NoteEditorPersistence {
     forgetRetry();
     _endSaves();
     _refresh++;
-    _savedTitle = null;
     dirty = false;
     pageMissing = false;
   }
 
-  /// The editor took stored content, [markdown] under [title]: both are
-  /// what is saved now, so a later save compares against them together.
-  void tookStored(String markdown, {required String title}) {
+  /// The editor shows stored content, [stored], which it writes as
+  /// [markdown], under [title]: that is what is saved now, so a later save
+  /// compares against all of it together. Without [title], the one shown
+  /// stays.
+  void tookStored(String markdown, {required String stored, String? title}) {
     savedMarkdown = markdown;
-    _savedTitle = title;
-    _unseen = null;
+    _shownText = stored;
+    _savedTitle = title ?? _savedTitle;
   }
 
   /// The stored title may be one given to the note elsewhere since, which the
@@ -334,15 +325,13 @@ final class NoteEditorPersistence {
         ended: ended,
         write: write._as(
           namesText: write.draft.markdown != savedMarkdown,
-          seen: NoteSeen(
-            title: _savedTitle ?? storedTitle,
-            texts: {
-              if (_unseen != (write.pageId, write.linkBase)) write.linkBase,
-              if (_stored case (final page, final text)?
-                  when page == write.pageId)
-                text,
-            },
-          ),
+          seen: switch (_shownText) {
+            final text? => NoteSeen(
+              title: _savedTitle ?? storedTitle,
+              text: text,
+            ),
+            null => null,
+          },
         ),
         currentSession: currentSession,
         currentPage: currentPage,
@@ -385,14 +374,12 @@ final class NoteEditorPersistence {
     final Note? stored;
     try {
       stored = await persist(write);
-      if (stored != null && noteEditorHasPage(stored, write.pageId)) {
-        final text = (write.pageId, _pageText(stored, write.pageId));
-        if (write.namesText) {
-          _stored = text;
-          _unseen = null;
-        } else if (write.seen!.isNews(text.$2)) {
-          _unseen = text;
-        }
+      // For the write that waits for this one, too.
+      if (stored != null &&
+          write.namesText &&
+          ended == _ended &&
+          currentPage()) {
+        _shownText = write.draft.markdown;
       }
     } on NoteWriteDeniedException {
       final rejected = obsolete();

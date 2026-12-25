@@ -187,7 +187,10 @@ pub struct NotePane {
     pub editor: Entity<NoteEditor>,
     pub title: Entity<TextareaState>,
     pub page_id: String,
-    /// The page as last loaded or saved (the file-link merge's base).
+    /// The page as last shown here from the store, or saved from here, with
+    /// the files it gained since ([`with_files`]). Never a text that an
+    /// answer brought and the editor doesn't show: conduitd keeps what is
+    /// stored in its place now, and takes `saved_title` for the title shown.
     base_ops: Vec<Value>,
     /// What the server holds now, as far as this pane knows: the dirty
     /// check's baseline.
@@ -985,6 +988,22 @@ impl NotePane {
     }
 
     // ── Dictation ───────────────────────────────────────────────────────
+}
+
+/// `ops` with a card for each of `files` it has none of.
+fn with_files(ops: &[Value], files: &[FileLink]) -> Vec<Value> {
+    let held: Vec<String> = Doc::from_ops(ops)
+        .blocks
+        .iter()
+        .filter_map(|b| b.file_link().map(|f| f.id))
+        .collect();
+    let mut ops = ops.to_vec();
+    for file in files.iter().filter(|f| !held.contains(&f.id)) {
+        let link = format!("/api/v1/files/{}/content", file.id);
+        ops.push(serde_json::json!({ "insert": file.name, "attributes": { "link": link } }));
+        ops.push(serde_json::json!({ "insert": "\n" }));
+    }
+    ops
 }
 
 /// The error a refusal of `reason` sends.
