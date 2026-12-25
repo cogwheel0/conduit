@@ -1087,8 +1087,8 @@
       guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
       let alert = UIAlertController(
         title: nil, message: TranscriptWords(strings).refusal(reason), preferredStyle: .alert)
-      if reason == .notReady || reason == .composerHolds {
-        alert.message = strings.nativeChatPageNotSent
+      if reason == .notReady || reason == .composerHolds { alert.message = strings.nativeChatPageNotSent }
+      if reason.opensStandardPage || reason == .composerHolds {
         alert.addAction(
           UIAlertAction(title: strings.nativeChatPageStepAside, style: .default) { [weak self] _ in
             self?.handOff?(.stepAside)

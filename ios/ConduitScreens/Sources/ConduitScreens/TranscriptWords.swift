@@ -120,7 +120,7 @@ public struct TranscriptWords {
   public func refusal(_ reason: NotSent) -> String {
     switch reason {
     case .noModels: strings.noModelsAvailable
-    case .modelGone: strings.chatBackendModelUnavailable
+    case .backend(let refusal): refusal.words(strings)
     case .replyRunning: strings.chatDataControlsResponseRunning
     case .libreChatTemporary: strings.libreChatTemporaryChatOff
     case .trayChanged: strings.nativeChatPageTrayChanged
@@ -142,7 +142,9 @@ public struct TranscriptWords {
   /// Why a queue's batch was refused (`QueueState.refusalArgs`): in the app's
   /// words for a reason it knows, else `text`, the send's own.
   public func queueRefusal(args: [String: String]?, text: String?) -> String? {
-    guard let args, args["reason"] == "fileRefused" else { return text }
+    guard let args else { return text }
+    if let refusal = BackendRefusal(args: args) { return refusal.words(strings) }
+    guard args["reason"] == "fileRefused" else { return text }
     return fileRefusal(args["refusal"] ?? "", name: args["name"], limit: args["limit"].flatMap(Int.init)) ?? text
   }
 
