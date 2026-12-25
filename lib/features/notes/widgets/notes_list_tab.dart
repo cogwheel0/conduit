@@ -333,7 +333,7 @@ class _NotesListTabState extends ConsumerState<NotesListTab>
           },
           loading: () => const Center(child: AdaptiveProgressIndicator()),
           error: (err, _) => _refreshable(
-            _filling(Center(child: Text(l10n.failedToLoadNotes))),
+            _filling(_buildEmptyState(l10n.failedToLoadNotes)),
           ),
         );
       },
