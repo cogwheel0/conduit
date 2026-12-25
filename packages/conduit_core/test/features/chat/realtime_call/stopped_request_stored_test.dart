@@ -15,9 +15,11 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/worker_port.dart';
@@ -38,6 +40,7 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 const _shown = 'The heron stands by the pond';
+const _model = Model(id: 'm', name: 'Marsh');
 
 Map<String, dynamic> _entry(
   String id,
@@ -129,6 +132,12 @@ void main() {
         ),
         isOnlineProvider.overrideWith((ref) => true),
         apiServiceProvider.overrideWithValue(client),
+        reviewerModeProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        socketServiceProvider.overrideWithValue(null),
         chatDatabaseRepositoryProvider.overrideWithValue(_Chats(db)),
         workerManagerProvider.overrideWithValue(
           WorkerManager(worker: const InlineWorkerPort()),
@@ -463,7 +472,8 @@ void main() {
       'CREATE TEMP TRIGGER messages_refused BEFORE UPDATE ON messages '
       "BEGIN SELECT RAISE(ABORT, 'refused'); END",
     );
-    await host.follows('a1').cancel();
+    // The server took it: what failed here is not told as unconfirmed.
+    check(await host.follows('a1').cancel()).equals(DelegatedStop.stopped);
     await pumpEventQueue();
     Future<Object?> done() async {
       final row = (await db.messagesDao.getMessage('c1', 'a1'))!;
@@ -472,17 +482,12 @@ void main() {
 
     check(await done()).equals(false);
     await db.customStatement('DROP TRIGGER messages_refused');
-    final stored = container
-        .read(chatMessagesProvider.notifier)
-        .settlePendingStoppedAnswers(
-          chatId: 'c1',
-          database: db,
-          api: container.read(apiServiceProvider),
-          authSessionEpoch: container.read(openWebUiAuthSessionEpochProvider),
-        );
-    check(stored).isNotNull();
-    check(await stored!).isTrue();
+    container.read(selectedModelProvider.notifier).set(_model);
+    final next = await host.delegate('And the boat?', userVoice: const {});
+    addTearDown(next.close);
     check(await done()).equals(true);
+    check(shown().map((message) => message.content))
+        .contains('And the boat?');
     final row = (await db.messagesDao.getMessage('c1', 'a1'))!;
     check(row.content).equals(_shown);
   });

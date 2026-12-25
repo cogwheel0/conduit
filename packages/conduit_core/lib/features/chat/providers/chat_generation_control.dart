@@ -336,7 +336,8 @@ Future<bool?> Function(String answerId) _stopAnswerAction(Ref ref) =>
 /// Stops answer [answerId] of the open chat, and no other: null, with nothing
 /// asked for, when it is not running or the chat's stop would end another.
 /// Completes with whether whoever writes it took the stop, the runs of this
-/// app's own included.
+/// app's own included. What could not be stored here is not told: it stays owed
+/// ([ChatMessagesNotifier.settlePendingStoppedAnswers]).
 final stopOneAnswerProvider = Provider<Future<bool?> Function(String answerId)>(
   _stopOneAnswerAction,
 );
@@ -515,15 +516,24 @@ Future<bool> _stopGeneration(Ref ref) =>
 /// synchronous part, and its order, is what the Stop button always did.
 ///
 /// [named] is the answer to stop, for a caller that waits for that one: then a
-/// run of this app's own is waited for as well.
+/// run of this app's own is waited for as well, and the result says only
+/// whether it was stopped, not whether its end was stored here.
 Future<bool> _stopAnswers(
   Ref ref,
   Map<String, AnswerState> outbox, {
   ChatMessage? named,
 }) {
   final settled = <Future<bool>>[];
-  Future<bool> allSettled() async =>
-      (await Future.wait(settled)).every((accepted) => accepted);
+  // The writes of the stopped answers' ends.
+  final stored = <Future<bool>>[];
+  Future<bool> allSettled() async {
+    final [accepted, kept] = await Future.wait([
+      Future.wait(settled),
+      Future.wait(stored),
+    ]);
+    return [...accepted, if (named == null) ...kept].every((ok) => ok);
+  }
+
   var stoppedClientOwnedRun = false;
   var stoppedOpenWebUiRun = false;
   var hadStreamingAssistant = false;
@@ -745,7 +755,7 @@ Future<bool> _stopAnswers(
       // the next turn waits for the settled rows to be stored, and does not
       // count the stop as done when they were not.
       if (stoppedOpenWebUiRun) {
-        settled.add(
+        stored.add(
           ref.read(chatMessagesProvider.notifier).settleAnswers(stoppedIds),
         );
       }
@@ -797,7 +807,7 @@ Future<bool> _stopAnswers(
       }
       final stopped = stoppedAnswerId;
       if (stopped != null) {
-        settled.add(
+        stored.add(
           ref
               .read(chatMessagesProvider.notifier)
               ._keepStoppedAnswerText(
