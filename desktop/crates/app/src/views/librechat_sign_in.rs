@@ -680,22 +680,22 @@ pub fn probe_error(outcome: LibreChatProbeOutcome, l10n: &L10n) -> String {
     }
 }
 
-/// An SSO provider's button label: the admin's name for it, else the
-/// provider's own.
-pub fn provider_name(kind: &str, label: Option<&str>) -> String {
+/// What an SSO provider's button says: the admin's label as it is, which is
+/// the whole text in LibreChat too, else "Continue with" the provider's name.
+fn provider_button(kind: &str, label: Option<&str>, l10n: &L10n) -> String {
     if let Some(label) = label.filter(|l| !l.trim().is_empty()) {
         return label.to_string();
     }
-    match kind {
-        "openid" => "OpenID".into(),
-        "github" => "GitHub".into(),
-        "google" => "Google".into(),
-        "facebook" => "Facebook".into(),
-        "discord" => "Discord".into(),
-        "saml" => "SAML".into(),
-        "apple" => "Apple".into(),
-        other => other.to_string(),
-    }
+    l10n.continue_with_provider(match kind {
+        "openid" => "OpenID",
+        "github" => "GitHub",
+        "google" => "Google",
+        "facebook" => "Facebook",
+        "discord" => "Discord",
+        "saml" => "SAML",
+        "apple" => "Apple",
+        other => other,
+    })
 }
 
 impl Render for LibreChatSignInView {
@@ -884,7 +884,6 @@ impl Render for LibreChatSignInView {
                         .flex_col()
                         .gap(px(8.));
                     for (i, provider) in server.sso_providers.iter().enumerate() {
-                        let name = provider_name(&provider.kind, provider.label.as_deref());
                         let kind = provider.kind.clone();
                         let this = this.clone();
                         buttons = buttons.child(
@@ -893,7 +892,11 @@ impl Render for LibreChatSignInView {
                                 if self.sso {
                                     l10n.desktop_signing_in()
                                 } else {
-                                    l10n.continue_with_provider(&name)
+                                    provider_button(
+                                        &provider.kind,
+                                        provider.label.as_deref(),
+                                        &l10n,
+                                    )
                                 },
                             )
                             .full_width()
@@ -1355,11 +1358,19 @@ mod tests {
         says(vcx, "librechat.completeSso");
     }
 
+    /// The admin's label is the whole of the button: LibreChat's own default
+    /// is "Continue with OpenID".
     #[test]
-    fn providers_are_named_by_the_admin_first() {
-        assert_eq!(provider_name("openid", Some("Harbour ID")), "Harbour ID");
-        assert_eq!(provider_name("openid", Some("  ")), "OpenID");
-        assert_eq!(provider_name("github", None), "GitHub");
-        assert_eq!(provider_name("custom", None), "custom");
+    fn a_providers_button_says_the_admins_label_and_nothing_more() {
+        let l10n = L10n::new("en");
+        let says = |kind: &str, label: Option<&str>| provider_button(kind, label, &l10n);
+        assert_eq!(
+            says("openid", Some("Continue with Harbour")),
+            "Continue with Harbour"
+        );
+        assert_eq!(says("saml", Some("Harbour ID")), "Harbour ID");
+        assert_eq!(says("openid", Some("  ")), "Continue with OpenID");
+        assert_eq!(says("github", None), "Continue with GitHub");
+        assert_eq!(says("custom", None), "Continue with custom");
     }
 }
