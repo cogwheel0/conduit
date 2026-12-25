@@ -206,6 +206,21 @@ void main() {
         check(files.single['content_type']).equals('text/markdown');
       });
 
+      test('for a picture without a type, from its name', () async {
+        final files = await resolve(
+          const ['pond'],
+          server: {
+            'pond': {
+              'id': 'pond',
+              'filename': 'Pond.PNG',
+              'meta': {'name': 'Pond.PNG', 'content_type': null},
+            },
+          },
+        );
+        check(files.single['type']).equals('image');
+        check(files.single['content_type']).equals('image/png');
+      });
+
       test('from the composer that sent it', () async {
         final files = await resolve(
           const ['doc-2'],
@@ -412,9 +427,10 @@ void main() {
     // A temporary chat's request carries its whole history, and the server
     // has no stored copy to rebuild it from: a turn of files alone that the
     // builder skipped never reached the model.
-    test('a temporary chat sends a turn of files alone, with its image, '
-        'and still leaves out an empty answer', () async {
-      final api = _ImageFilesApi();
+    test('a temporary chat sends a turn of files alone, with its image, whose '
+        'type the server need not know, and still leaves out an empty '
+        'answer', () async {
+      final api = _ImageFilesApi(type: null);
 
       final messages = await buildOpenWebUiCompletionRequestMessagesForTest(
         messages: [
@@ -845,6 +861,9 @@ class _Tray extends AttachedFilesNotifier {
 
 /// Serves one stored PNG, keeping each request it is asked.
 class _ImageFilesApi {
+  _ImageFilesApi({this.type = 'image/png'});
+
+  final String? type;
   final asked = <String>[];
 
   Future<Map<String, dynamic>> getFileInfo(String id) async {
@@ -852,7 +871,7 @@ class _ImageFilesApi {
     return {
       'id': id,
       'filename': 'shelf.png',
-      'meta': {'content_type': 'image/png'},
+      'meta': {'content_type': type},
     };
   }
 

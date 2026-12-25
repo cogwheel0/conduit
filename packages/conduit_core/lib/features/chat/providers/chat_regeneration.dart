@@ -1064,7 +1064,7 @@ Model? regenerationModelFor(
 /// id it does not know.
 bool modelCanRegenerateIn(Conversation? conversation, Model model) {
   if (conversation == null) return true;
-  if (isNativeHermesConversation(conversation)) return true;
+  if (isNativeHermesConversation(conversation)) return !isLibreChatModel(model);
   if (isLibreChatConversation(conversation)) return isLibreChatModel(model);
   return !isHermesModel(model) && !isLibreChatModel(model);
 }
@@ -1201,19 +1201,11 @@ Future<void> regenerateMessage(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  // A LibreChat model answers only in a LibreChat chat (or starts one), as
-  // a send does; no other backend knows its id.
-  if (!reviewerMode &&
-      isLibreChatModel(selectedModel) &&
-      !usesLibreChatTransportForRegeneration(
-        activeConversation,
-        selectedModel,
-      )) {
-    throw StateError('A LibreChat model can only continue a LibreChat chat.');
-  }
   if (!reviewerMode &&
       !modelCanRegenerateIn(activeConversation, selectedModel)) {
-    throw StateError('That model cannot answer in this chat.');
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.modelCannotAnswer,
+    );
   }
   if (!reviewerMode &&
       usesHermesTransportForRegeneration(
