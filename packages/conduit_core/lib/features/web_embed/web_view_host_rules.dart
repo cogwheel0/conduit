@@ -11,8 +11,10 @@ library;
 /// and port; the page's policy narrows it to the scheme and the kind of load.
 /// One that is not written so stays blocked.
 ///
-/// The site shown in a frame of [frameHosts] loads what it likes, as anywhere:
-/// with any of them, loads inside frames are not held.
+/// The page of a frame at one of [frameHosts] loads from anywhere, as it does in
+/// a browser, but for frames of its own: a frame has no address yet while its
+/// page loads, and is held like one the app makes. The app's own page has none
+/// of these addresses (`about:srcdoc`), nor has a frame it writes.
 ///
 /// A window is not blocked, as it is no load: the host is asked for it.
 List<Map<String, Map<String, Object>>> webViewHostRules({
@@ -32,9 +34,8 @@ List<Map<String, Map<String, Object>>> webViewHostRules({
     'action': {'type': type},
   };
 
-  final allowed = {
-    for (final host in [...hosts, ...frameHosts]) ?_hostPattern(host),
-  };
+  final sites = {for (final host in frameHosts) ?_hostPattern(host)};
+  final allowed = {for (final host in hosts) ?_hostPattern(host), ...sites};
   return [
     // WebKit takes no `|` in an address.
     for (final scheme in _schemes)
@@ -42,9 +43,12 @@ List<Map<String, Map<String, Object>>> webViewHostRules({
     for (final host in allowed)
       for (final scheme in _schemes)
         rule('ignore-previous-rules', '$scheme$host'),
-    if (frameHosts.isNotEmpty)
-      rule('ignore-previous-rules', '.*', const {
-        'load-context': ['child-frame'],
+    if (sites.isNotEmpty)
+      // WebKit drops a key it does not know, which would leave every frame
+      // free. It has this one since iOS 16.0 and macOS 13.0 at the latest.
+      rule('ignore-previous-rules', '.*', {
+        'load-context': const ['child-frame'],
+        'if-frame-url': [for (final site in sites) '^https?://$site'],
       }),
   ];
 }
