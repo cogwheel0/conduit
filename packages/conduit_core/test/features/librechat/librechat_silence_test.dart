@@ -50,7 +50,11 @@ void main() {
   /// What the status route answers; null where the server can't be reached.
   late Map<String, Object?>? status;
 
+  /// Runs once the status route has answered.
+  void Function()? afterAnswer;
+
   setUp(() async {
+    afterAnswer = null;
     fake = FakeLibreChatServer()..addUser();
     final auth = LibreChatAuthService(server, adapter: fake);
     final signedIn = await auth.signIn(
@@ -92,6 +96,7 @@ void main() {
         if (answer == null) {
           throw const SocketException('Network is unreachable');
         }
+        afterAnswer?.call();
         return FakeLibreChatResponse.json(answer);
       });
   });
@@ -196,6 +201,44 @@ void main() {
     });
   }
 
+  for (final (name, lose) in [
+    (
+      'a silence',
+      (FakeAsync async) {
+        status = writing('So far, so good');
+        async.elapse(minute);
+      },
+    ),
+    (
+      'every lost try',
+      (FakeAsync async) {
+        // The first stream, and the five that are opened after it.
+        for (var i = 0; i < 6; i++) {
+          streams.last.close();
+          async.elapse(minute);
+        }
+      },
+    ),
+  ]) {
+    test('a reply that ends after the server said it still writes it, asked '
+        'after $name, is over without a word on how', () {
+      following((async) {
+        // Another turn took its place: its end can't be read any more.
+        afterAnswer = () => fake.on(
+          'GET',
+          '/api/agents/chat/stream/c1',
+          (_, _) => FakeLibreChatResponse.json(const {}, statusCode: 409),
+        );
+        lose(async);
+        async.elapse(const Duration(seconds: 10));
+        check(asked).equals(1);
+        check(updates.last).isA<LibreChatTurnFinished>()
+          ..has((it) => it.frame, 'frame').isNull()
+          ..has((it) => it.lostTrack, 'lostTrack').isTrue();
+      });
+    });
+  }
+
   for (final (name, answer) in [
     ('the server has written more', writing('So far, so good')),
     (
@@ -217,6 +260,33 @@ void main() {
       });
     });
   }
+
+  test('a chat opened on a running reply, whose end nobody saw, is not told '
+      'how it ended', () {
+    fakeAsync((async) {
+      fake.on(
+        'GET',
+        '/api/agents/chat/stream/c1',
+        (_, _) => FakeLibreChatResponse.json(const {}, statusCode: 409),
+      );
+      LibreChatTurnRunner(
+        LibreChatStreamClient(client),
+        lifecycle: lifecycle,
+        network: network,
+      )
+          .follow(
+            'c1',
+            generationCreatedAt: 7,
+            resume: true,
+            status: writing('So far'),
+          )
+          .listen(updates.add);
+      async.elapse(const Duration(seconds: 10));
+      check(updates.last).isA<LibreChatTurnFinished>()
+        ..has((it) => it.frame, 'frame').isNull()
+        ..has((it) => it.lostTrack, 'lostTrack').isTrue();
+    });
+  });
 
   test('what only the status tells is shown, though no stream speaks', () {
     following((async) {
