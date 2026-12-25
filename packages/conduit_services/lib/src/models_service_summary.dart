@@ -97,6 +97,7 @@ ModelSummary Function(core.Model) _summarizer(
               remoteModelId: binding.remoteModelId,
             ),
       device: tetherModelDeviceTag(model),
+      origin: _origin(model),
       logo: _logo(model),
       agent: terminalAgentDto(
         model.id,
@@ -110,6 +111,14 @@ ModelSummary Function(core.Model) _summarizer(
     );
   };
 }
+
+ModelOrigin _origin(core.Model model) => switch (model) {
+  _ when isAppleFoundationModel(model) => ModelOrigin.apple,
+  _ when isLocallyMintedDirectModel(model) => ModelOrigin.direct,
+  _ when isHermesModel(model) => ModelOrigin.hermes,
+  _ when isLibreChatModel(model) => ModelOrigin.libreChat,
+  _ => ModelOrigin.openWebUi,
+};
 
 /// The models.dev logo the core picks for a direct model, by id; none
 /// for the server's own models, which have their own pictures.

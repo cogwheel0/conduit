@@ -61,6 +61,7 @@ pub(crate) fn model(id: &str, name: &str, pinned: bool) -> ModelSummary {
         logo: None,
         agent: None,
         device: None,
+        origin: None,
     }
 }
 

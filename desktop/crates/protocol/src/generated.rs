@@ -14269,6 +14269,28 @@ pub struct OllamaModelRef {
     pub remote_model_id: String,
 }
 
+/// Who offers a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ModelOrigin {
+    /// The Open WebUI server: its coding agents and what it relays, too.
+    #[serde(rename = "openWebUi")]
+    OpenWebUi,
+    /// A Direct connection of this device.
+    #[serde(rename = "direct")]
+    Direct,
+    /// Apple's On-Device or Private Cloud Compute.
+    #[serde(rename = "apple")]
+    Apple,
+    #[serde(rename = "hermes")]
+    Hermes,
+    #[serde(rename = "libreChat")]
+    LibreChat,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// A model the active server offers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14308,6 +14330,10 @@ pub struct ModelSummary {
     /// for every other model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// Whose it is, as the app itself knows it: an id or a name can say
+    /// otherwise, as a server chooses its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ModelOrigin>,
 }
 
 /// Reply to `models.list`.
@@ -34010,7 +34036,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef
     0xa28700896de5, // dto ModelSection
-    0xc1d2831a45c3, // dto ModelSummary
+    0xf021df325cde, // dto ModelSummary
     0x263b85ce2311, // dto MoveChat
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport
@@ -34400,6 +34426,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6c1b2794e586, // enum McpAuth
     0xe4baa7910119, // enum MentionKind
     0xcec97d8544ac, // enum MessageBlockKind
+    0x35edb78fc113, // enum ModelOrigin
     0x704df1b9c615, // enum NoteRecordingState
     0x04285c3a1116, // enum NoteSection
     0x378f5a2140d8, // enum NoticeLevel

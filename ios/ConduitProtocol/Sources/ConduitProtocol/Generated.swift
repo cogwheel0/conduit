@@ -34255,6 +34255,52 @@ public struct OllamaModelRef: Codable, Equatable, Sendable {
   }
 }
 
+/// Who offers a model.
+public enum ModelOrigin: Codable, Hashable, Sendable {
+  /// The Open WebUI server: its coding agents and what it relays, too.
+  case openWebUi
+  /// A Direct connection of this device.
+  case direct
+  /// Apple's On-Device or Private Cloud Compute.
+  case apple
+  case hermes
+  case libreChat
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "openWebUi": self = .openWebUi
+    case "direct": self = .direct
+    case "apple": self = .apple
+    case "hermes": self = .hermes
+    case "libreChat": self = .libreChat
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .openWebUi: return "openWebUi"
+    case .direct: return "direct"
+    case .apple: return "apple"
+    case .hermes: return "hermes"
+    case .libreChat: return "libreChat"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
 /// A model the active server offers.
 public struct ModelSummary: Codable, Equatable, Sendable {
   public var id: String
@@ -34284,6 +34330,9 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// comes from, as Open WebUI names it (`<device> · <connection>`); null
   /// for every other model.
   public var device: String?
+  /// Whose it is, as the app itself knows it: an id or a name can say
+  /// otherwise, as a server chooses its own.
+  public var origin: ModelOrigin?
 
   public init(
     id: String,
@@ -34295,7 +34344,8 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
-    device: String? = nil
+    device: String? = nil,
+    origin: ModelOrigin? = nil
   ) {
     self.id = id
     self.name = name
@@ -34307,6 +34357,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = logo
     self.agent = agent
     self.device = device
+    self.origin = origin
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -34320,6 +34371,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case logo
     case agent
     case device
+    case origin
   }
 
   public init(from decoder: Decoder) throws {
@@ -34334,6 +34386,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
     self.device = try container.decodeIfPresent(String.self, forKey: .device)
+    self.origin = try container.decodeIfPresent(ModelOrigin.self, forKey: .origin)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34348,6 +34401,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
     try container.encodeIfPresent(self.device, forKey: .device)
+    try container.encodeIfPresent(self.origin, forKey: .origin)
   }
 }
 
@@ -59237,7 +59291,7 @@ let wireEntries: [UInt64] = [
   0x3bc68aa0f86f, // dto ModelPromptEdit
   0x8546f174f667, // dto ModelPromptRef
   0xa28700896de5, // dto ModelSection
-  0xc1d2831a45c3, // dto ModelSummary
+  0xf021df325cde, // dto ModelSummary
   0x263b85ce2311, // dto MoveChat
   0x413360fa39d0, // dto MoveFolder
   0x216cb8e06f62, // dto NetworkReport
@@ -59627,6 +59681,7 @@ let wireEntries: [UInt64] = [
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
   0xcec97d8544ac, // enum MessageBlockKind
+  0x35edb78fc113, // enum ModelOrigin
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel

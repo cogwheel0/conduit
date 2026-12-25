@@ -5980,6 +5980,7 @@ mod tests {
             logo: None,
             agent: None,
             device: None,
+            origin: None,
         }
     }
 
@@ -6427,6 +6428,7 @@ mod tests {
             logo: None,
             agent: None,
             device: None,
+            origin: None,
         }
     }
 
@@ -6597,6 +6599,7 @@ mod tests {
             logo: None,
             agent: None,
             device: None,
+            origin: None,
         };
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)));

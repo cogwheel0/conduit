@@ -17,6 +17,21 @@ abstract class OllamaModelRef with _$OllamaModelRef {
       _$OllamaModelRefFromJson(json);
 }
 
+/// Who offers a model.
+@JsonEnum(fieldRename: FieldRename.none)
+enum ModelOrigin {
+  /// The Open WebUI server: its coding agents and what it relays, too.
+  openWebUi,
+
+  /// A Direct connection of this device.
+  direct,
+
+  /// Apple's On-Device or Private Cloud Compute.
+  apple,
+  hermes,
+  libreChat,
+}
+
 /// A model the active server offers.
 @freezed
 abstract class ModelSummary with _$ModelSummary {
@@ -55,6 +70,10 @@ abstract class ModelSummary with _$ModelSummary {
     /// comes from, as Open WebUI names it (`<device> · <connection>`); null
     /// for every other model.
     String? device,
+
+    /// Whose it is, as the app itself knows it: an id or a name can say
+    /// otherwise, as a server chooses its own.
+    ModelOrigin? origin,
   }) = _ModelSummary;
 
   factory ModelSummary.fromJson(Map<String, dynamic> json) =>
