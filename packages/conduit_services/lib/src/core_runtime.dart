@@ -236,9 +236,10 @@ final class CoreRuntime {
     final database = container.read(appDatabaseProvider);
     if (database == null) return 0;
     try {
-      await container
-          .read(syncEngineProvider.notifier)
-          .drainOutbox()
+      final engine = container.read(syncEngineProvider.notifier);
+      await engine
+          .sendRestingNotes()
+          .then((_) => engine.drainOutbox())
           .timeout(budget);
     } on TimeoutException {
       // Whatever has not gone yet is counted below.
