@@ -17,7 +17,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::theme::with_alpha;
 use conduit_components::views::kit::{Button, Segment, Segmented, icon_tile};
-use conduit_components::views::onboarding::{back_link, title_block};
+use conduit_components::views::onboarding::{back_link, link, title_block};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     ApiKeyLogin, AuthPhase, AuthSnapshot, ErrorCode, ExternalAuthCompletion, PasswordLogin,
@@ -31,6 +31,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
+use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::web_sign_in::{SsoPath, WebSignInOutcome, run_web_sign_in, sso_path};
 use crate::shell::sso::{SsoOutcome, run_sso};
 use crate::stores::Stores;
@@ -95,6 +96,10 @@ pub struct SignInView {
     touched: bool,
     /// The account the fields are for ([`sign_in_scope`]).
     scope: (Option<String>, bool),
+    /// Whether a LibreChat account is in charge of the chats instead.
+    libre_chat: bool,
+    /// This account's sign-in, left behind by a switch.
+    attempt: Attempt,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -135,6 +140,8 @@ impl SignInView {
             cx.subscribe_in(&password, window, on_input),
             cx.subscribe_in(&token, window, on_input),
             cx.observe(&two_step, |_, _, cx| cx.notify()),
+            // Its window can close before it hears of the change of account.
+            cx.on_release(|this: &mut Self, cx| this.attempt.form_gone(cx)),
             // Another account to sign in to (a switch, Back, an addition)
             // starts with empty fields: one account's password or key is
             // never sent to another's server.
@@ -143,16 +150,22 @@ impl SignInView {
                 window,
                 |this: &mut Self, accounts, window, cx| {
                     let scope = sign_in_scope(accounts.read(cx));
-                    if scope != this.scope {
+                    let libre_chat = accounts.read(cx).libre_chat_in_charge();
+                    // A switch to LibreChat leaves the Open WebUI account be.
+                    let was = std::mem::replace(&mut this.libre_chat, libre_chat);
+                    if scope != this.scope || libre_chat && !was {
                         this.scope = scope;
+                        this.leave_attempt(cx);
                         this.clear(window, cx);
                     }
                 },
             ),
         ];
         let scope = sign_in_scope(stores.accounts.read(cx));
+        let libre_chat = stores.accounts.read(cx).libre_chat_in_charge();
         Self {
             scope,
+            libre_chat,
             stores,
             method: Method::Password,
             email,
@@ -164,6 +177,7 @@ impl SignInView {
             error: None,
             note: None,
             touched: false,
+            attempt: Attempt::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -283,14 +297,14 @@ impl SignInView {
         };
         self.busy = true;
         self.touched = true;
-        let scope = self.scope.clone();
+        let attempt = self.attempt.clone();
         cx.notify();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if s.drop_if_moved_on(&scope, cx) {
+                    if attempt.ended() {
                         return;
                     }
                     s.finish(result, window, cx)
@@ -300,16 +314,17 @@ impl SignInView {
         .detach();
     }
 
-    /// A sign-in answered after the form moved on to another account:
-    /// nothing of it is shown or adopted here (true).
-    fn drop_if_moved_on(&mut self, scope: &(Option<String>, bool), cx: &mut Context<Self>) -> bool {
-        if &self.scope == scope {
-            return false;
-        }
+    /// The setup window closes by hand. The app keeps its views, so the form
+    /// is not gone, but nobody sees it any more.
+    pub fn window_closes(&mut self, cx: &mut Context<Self>) {
+        self.attempt.form_gone(cx);
+    }
+
+    /// Ends the sign-in under way as the form moves on to another account.
+    fn leave_attempt(&mut self, cx: &mut Context<Self>) {
+        std::mem::take(&mut self.attempt).end(cx);
         self.busy = false;
         self.sso = false;
-        cx.notify();
-        true
     }
 
     fn finish(
@@ -385,20 +400,19 @@ impl SignInView {
         self.sso = true;
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
-        let scope = self.scope.clone();
+        // Its own: what the last one came to says nothing of it.
+        self.attempt = Attempt::default();
+        let attempt = self.attempt.clone();
         // For the account this form is for: refused once another is in use.
         let begin = rpc.call::<methods::AuthBeginWebSignIn>(&WebSignInStart {
-            account: scope.0.clone(),
+            account: self.scope.0.clone(),
             ..Default::default()
         });
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let path = sso_path(begin.await);
-                let moved_on = this
-                    .update(cx, |s, cx| s.drop_if_moved_on(&scope, cx))
-                    .unwrap_or(true);
-                if moved_on {
+                if attempt.ended() || this.upgrade().is_none() {
                     // Nobody will show its page: the request ends now.
                     if let SsoPath::ServerPage(started) = path {
                         let _ = rpc
@@ -438,14 +452,15 @@ impl SignInView {
     ) {
         let l10n = cx.l10n().clone();
         let rpc = self.stores.connection.read(cx).rpc();
-        let scope = self.scope.clone();
-        let outcome = run_web_sign_in(started, url, l10n.desktop_sso_window_title(&name), rpc, cx);
+        let attempt = self.attempt.clone();
+        let title = l10n.desktop_sso_window_title(&name);
+        let outcome = run_web_sign_in(started, url, title, rpc, attempt.clone(), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let outcome = outcome.await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if s.drop_if_moved_on(&scope, cx) {
+                    if attempt.ended() {
                         return;
                     }
                     match outcome {
@@ -489,8 +504,10 @@ impl SignInView {
     ) {
         let l10n = cx.l10n().clone();
         let rpc = self.stores.connection.read(cx).rpc();
-        let scope = self.scope.clone();
-        let outcome = run_sso(&url, l10n.desktop_sso_window_title(&name), cx);
+        let attempt = self.attempt.clone();
+        let account = self.scope.0.clone();
+        let title = l10n.desktop_sso_window_title(&name);
+        let outcome = run_sso(&url, title, attempt.clone(), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -506,10 +523,13 @@ impl SignInView {
                         token,
                         // The account this form is for: the daemon refuses
                         // the capture once another one is in charge.
-                        account: scope.0.clone(),
+                        account,
                     },
                     other => {
                         let _ = this.update(cx, |s, cx| {
+                            if attempt.ended() {
+                                return;
+                            }
                             s.busy = false;
                             s.sso = false;
                             match other {
@@ -528,15 +548,12 @@ impl SignInView {
                 };
                 // The browser flow can take minutes: what it captured is never
                 // sent once the form has moved on to another account.
-                let moved_on = this
-                    .update(cx, |s, cx| s.drop_if_moved_on(&scope, cx))
-                    .unwrap_or(true);
-                if moved_on {
+                if attempt.ended() || this.upgrade().is_none() {
                     return;
                 }
                 let result = rpc.call::<methods::AuthCompleteExternal>(&completion).await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if s.drop_if_moved_on(&scope, cx) {
+                    if attempt.ended() {
                         return;
                     }
                     if let Ok(snapshot) = &result
@@ -613,6 +630,7 @@ impl SignInView {
                 active.is_some_and(|a| a.user.is_some()),
             )
         };
+        let others = expired && self.others_saved(cx);
         let back_label: Option<SharedString> = if adding {
             Some(l10n.cancel().into())
         } else if can_go_back {
@@ -767,7 +785,26 @@ impl SignInView {
                 .on_click(handler(|s, window, cx| s.submit(window, cx)))
                 .into_any_element(),
             ]))
+            .when(others, |d| d.child(manage_accounts(cx)))
     }
+
+    /// Whether Accounts has another account to switch to. While one is being
+    /// added, Cancel leads to where that began.
+    fn others_saved(&self, cx: &App) -> bool {
+        let a = self.stores.accounts.read(cx);
+        !a.adding() && (a.accounts().len() > 1 || !a.libre_chat_accounts().is_empty())
+    }
+}
+
+/// Under the form of an account whose session ended: opens the saved accounts.
+/// Another may still be signed in, and switching to it needs no sign-in here.
+pub fn manage_accounts(cx: &App) -> AnyElement {
+    let open = |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+        crate::open_settings(Some(crate::views::settings::Tab::Accounts), cx)
+    };
+    let label = SharedString::from(cx.l10n().accounts_manage());
+    let link = link("sign-in-accounts", label, Some(Rc::new(open)), cx);
+    div().flex().justify_center().child(link).into_any_element()
 }
 
 /// The active account's server, as a chip above the page's title: its name
@@ -973,6 +1010,128 @@ mod scope_tests {
         );
     }
 
+    /// A switch ends the sign-in it leaves, whichever answer that one still
+    /// waits for: the next account signs in meanwhile, no window opens over
+    /// its form, the request ends, and nothing late counts, not even back at
+    /// the account it was for.
+    #[gpui_kit::test]
+    fn a_switch_ends_the_sign_in_it_leaves(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::AuthBeginWebSignIn>(|_| {
+            Ok(serde_json::json!({
+                "approvalUrl": "https://a.example/oauth/authorize",
+                "callbackPrefix": "http://127.0.0.1:4100",
+            }))
+        });
+        daemon.on::<methods::AuthLoginWithApiKey>(|_| {
+            Err(RpcError::new(ErrorCode::from("auth.invalidCredentials")))
+        });
+        daemon.returns::<methods::AuthCancelWebSignIn>(conduit_protocol::CancelledResult {
+            cancelled: true,
+        });
+        // No rule: the lookup succeeds, and a window left meanwhile is one
+        // that would open.
+        daemon.on::<methods::TailscaleWebviewProxy>(|_| {
+            Ok(serde_json::json!({
+                "enabled": false, "host": "", "port": 0, "username": "", "password": "",
+            }))
+        });
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            // With the app's state, a window waits for its Tailscale rule.
+            crate::install_state_for_test(stores.clone(), cx);
+            stores
+        });
+        let two = |active_a: bool| {
+            list(vec![
+                account("a", "Avery", active_a, false),
+                account("b", "Blake", !active_a, false),
+            ])
+        };
+        stores.accounts.update(cx, |a, cx| a.adopt(two(true), cx));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| SignInView::new(s, window, cx));
+        let to = |active_a: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(two(active_a), cx));
+            vcx.run_until_parked();
+        };
+        let windows = vcx.update(|_, cx| cx.windows().len());
+        // Only a Mac has the window, and looks its rule up.
+        let cases = [false, true]
+            .into_iter()
+            .take(1 + usize::from(cfg!(target_os = "macos")));
+        for (n, waits_for_rule) in cases.enumerate() {
+            let held = if waits_for_rule {
+                daemon.hold_one::<methods::TailscaleWebviewProxy>(0)
+            } else {
+                daemon.hold_one::<methods::AuthBeginWebSignIn>(0)
+            };
+            view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, _| assert!(v.busy && v.sso));
+            to(false, vcx);
+            view.read_with(vcx, |v, _| assert!(!v.busy && !v.sso));
+
+            let own = daemon.hold_one::<methods::AuthLoginWithApiKey>(0);
+            view.update_in(vcx, |v, window, cx| {
+                v.set_method(Method::Token, cx);
+                v.token
+                    .update(cx, |i, cx| i.set_value("synthetic-token", window, cx));
+                v.submit(window, cx);
+            });
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(vcx.update(|_, cx| cx.windows().len()), windows);
+            assert_eq!(daemon.calls::<methods::AuthCancelWebSignIn>().len(), n + 1);
+            view.read_with(vcx, |v, _| assert!(v.busy && v.error.is_none()));
+
+            to(true, vcx);
+            own.release();
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, _| {
+                assert!(!v.busy && v.error.is_none() && v.note.is_none())
+            });
+        }
+
+        // LibreChat takes over, with the same Open WebUI account behind it.
+        let held = daemon.hold_one::<methods::AuthBeginWebSignIn>(0);
+        view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
+        vcx.run_until_parked();
+        let mut libre_chat = two(true);
+        libre_chat.primary = conduit_protocol::PrimaryAccount::LibreChat;
+        stores.accounts.update(vcx, |a, cx| a.adopt(libre_chat, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert!(!v.busy && !v.sso));
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert!(v.error.is_none() && v.note.is_none()));
+        to(true, vcx);
+
+        // The form goes with its window, and hears of no switch. The try
+        // before was answered and refused, which says nothing of this one.
+        if cfg!(target_os = "macos") {
+            view.update(vcx, |v, _| v.attempt.answered());
+            let cancelled = daemon.calls::<methods::AuthCancelWebSignIn>().len();
+            let held = daemon.hold_one::<methods::TailscaleWebviewProxy>(0);
+            view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
+            vcx.run_until_parked();
+            // The window then holds the only handle, as in the app.
+            drop(view);
+            vcx.update(|window, _| window.remove_window());
+            vcx.run_until_parked();
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(vcx.windows().len(), windows - 1);
+            let now = daemon.calls::<methods::AuthCancelWebSignIn>().len();
+            assert_eq!(now, cancelled + 1);
+        }
+    }
+
     /// A sign-in refused because its server is set to Always use Tailscale
     /// says which refusal, from the snapshot's arguments: a build without
     /// the Tailscale library says so, not "isn't connected".
@@ -1010,6 +1169,43 @@ mod scope_tests {
             assert_eq!(v.error.as_deref(), Some(words.as_str()))
         });
     }
+    /// The way to the other saved accounts, not while one is being added.
+    #[gpui_kit::test]
+    fn the_page_offers_the_other_saved_accounts(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| SignInView::new(s, window, cx));
+        let ended = || account("a", "Avery", true, false);
+        let libre_chat: conduit_protocol::LibreChatAccountSummary = serde_json::from_value(
+            serde_json::json!({"id": "l", "baseUrl": "http://localhost:9", "title": "Library"}),
+        )
+        .unwrap();
+        for (other, libre, adding, offered) in [
+            (false, false, false, false),
+            (true, false, false, true),
+            (false, true, false, true),
+            (true, true, true, false),
+        ] {
+            let mut saved = list(vec![ended()]);
+            if other {
+                saved.accounts.push(account("b", "Blake", false, true));
+            }
+            if libre {
+                saved.libre_chat_accounts.push(libre_chat.clone());
+            }
+            saved.adding_account = adding;
+            stores.accounts.update(vcx, |a, cx| a.adopt(saved, cx));
+            let offers = view.read_with(vcx, |v, cx| v.others_saved(cx));
+            assert_eq!(offers, offered, "{other} {libre} {adding}");
+        }
+    }
+
     /// #1916: the page says why the saved sign-in was refused as the app
     /// started, until something is typed; nothing for an account being
     /// added, over a notice, or for a page opened with no refusal.
