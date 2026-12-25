@@ -2108,6 +2108,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.promptsList, (_) => _requirePrompts().list());
     _on(ConduitMethodSpecs.promptsRender, (r) => _requirePrompts().render(r));
     _on(ConduitMethodSpecs.modelsList, (q) => _requireModels().list(q));
+    _on(ConduitMethodSpecs.modelsRefresh, (r) => _requireModels().refresh(r));
     _on(
       ConduitMethodSpecs.modelsSelect,
       (r) => _requireModels().select(

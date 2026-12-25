@@ -10422,6 +10422,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'refreshModels': r'''
+{
+  "asked": true
+}''',
+
   'setModelPinned': r'''
 {
   "id": "fake-model",
