@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
@@ -39,17 +41,24 @@ void main() {
     statusHistory: statuses,
   );
 
+  ChatStatusUpdate? of(
+    List<DirectChatMessage> request,
+    List<ChatMessage> messages,
+  ) => attachmentsLeftOutStatus(
+    directAttachmentsLeftOut(request, messages: messages),
+    messages: messages,
+    words: words,
+  );
+
   /// What the request for the answer to the last of [messages] says it left
   /// out, with room for one picture.
   Future<ChatStatusUpdate?> left(List<ChatMessage> messages) async {
-    final leftOut = <String>[];
-    await buildDirectChatMessages(
+    final request = await buildDirectChatMessages(
       messages: messages,
       maxImages: 1,
       directDocumentVerificationKey: List.filled(32, 7),
-      onLeftOut: leftOut.add,
     );
-    return attachmentsLeftOutStatus(leftOut, messages: messages, words: words);
+    return of(request, messages);
   }
 
   test('names one attachment and counts several, as the request left them '
@@ -101,5 +110,64 @@ void main() {
       message('user', files: [picture(3, 'ibis.png')]),
     ]);
     check(next?.description).equals(words.attachmentLeftOut('egret.png'));
+  });
+
+  test('tells two attachments of one name apart', () async {
+    final chat = [
+      message('user', files: [picture(1, 'photo.png')]),
+      message('user', files: [picture(2, 'photo.png')]),
+    ];
+    final first = (await left(chat))!;
+    // As it comes back from storage.
+    chat.add(
+      message(
+        'assistant',
+        statuses: [
+          ChatStatusUpdate.fromJson(
+            jsonDecode(jsonEncode(first)) as Map<String, dynamic>,
+          ),
+        ],
+      ),
+    );
+    final next = await left([
+      ...chat,
+      message('user', files: [picture(3, 'photo.png')]),
+    ]);
+    check(next?.description).equals(words.attachmentLeftOut('photo.png'));
+  });
+
+  test(
+    'counts a picture once that a message lists as file and by id',
+    () async {
+      final listed = message(
+        'user',
+        files: [
+          {
+            'type': 'image',
+            'id': 'heron',
+            'url': '/files/heron',
+            'name': 'h.png',
+          },
+        ],
+      ).copyWith(attachmentIds: ['heron']);
+      final status = await left([
+        listed,
+        message('user', files: [picture(9)]),
+      ]);
+      check(status?.description).equals(words.attachmentLeftOut('h.png'));
+    },
+  );
+
+  test('names what went with a turn cut to fit the context', () async {
+    final messages = [
+      message('user', files: [picture(1, 'heron.png')]),
+      message('assistant'),
+      message('user'),
+    ];
+    final request = await buildDirectChatMessages(messages: messages);
+    check(of(request, messages)).isNull();
+    final cut = fitDirectContextMessages(request, maxTokens: 100);
+    check(of(cut, messages)?.description)
+        .equals(words.attachmentLeftOut('heron.png'));
   });
 }

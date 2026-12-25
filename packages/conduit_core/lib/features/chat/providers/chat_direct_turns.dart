@@ -828,8 +828,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   );
   List<int>? verificationKey;
   late DirectContextHistory contextHistory;
-  // Of the request as it goes: the last one built.
-  final leftOut = <String>[];
   var directMessages = await _awaitDirectPreflightOrCancellation(
     registry: registry,
     reservation: reservation,
@@ -855,7 +853,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         openRouterProfile: route.profile.isOpenRouter ? route.profile : null,
         ephemeralFilePartsByAttachmentId: ephemeralFilePartsByAttachmentId,
         maxImages: maxImagesPerRequest,
-        onLeftOut: leftOut.add,
       );
     },
   );
@@ -999,7 +996,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           data: {'errorType': error.runtimeType.toString()},
         );
       }
-      leftOut.clear();
       directMessages = await _awaitDirectPreflightOrCancellation(
         registry: registry,
         reservation: reservation,
@@ -1015,7 +1011,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           openRouterProfile: route.profile.isOpenRouter ? route.profile : null,
           ephemeralFilePartsByAttachmentId: ephemeralFilePartsByAttachmentId,
           maxImages: maxImagesPerRequest,
-          onLeftOut: leftOut.add,
         ),
       );
       directMessages = fitDirectContextMessages(
@@ -1037,8 +1032,8 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     }
   }
   final leftOutStatus = attachmentsLeftOutStatus(
-    leftOut,
-    messages: contextHistory.activeMessages,
+    directAttachmentsLeftOut(directMessages, messages: requestMessages),
+    messages: requestMessages,
     words: ref.read(coreStringsProvider),
   );
   assistantSeed = withAttachmentsLeftOut(assistantSeed, leftOutStatus);

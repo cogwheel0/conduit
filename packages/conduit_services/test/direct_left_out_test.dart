@@ -21,8 +21,16 @@ import 'support/scripted_openai.dart';
 /// An answer whose request to a Direct model left out an earlier picture says
 /// so, in what is stored of it.
 void main() {
-  test('an earlier picture there is no room for is named at the answer that '
-      'did without it, and not again at the next', () async {
+  /// Asks in one chat of a model that takes [maxImages] pictures, and answers
+  /// what is stored of the answer's statuses.
+  Future<
+    ({
+      Future<List<ChatStatusUpdate>> Function(String text, {String? picture})
+      ask,
+      ScriptedOpenAi provider,
+    })
+  >
+  start({required int maxImages}) async {
     final temporary = Directory.systemTemp.createTempSync('direct-left-out');
     addTearDown(() => temporary.deleteSync(recursive: true));
     final runtime = await startTestCore(temporary);
@@ -46,7 +54,7 @@ void main() {
     );
     await runtime.container
         .read(directMaxImagesPerRequestProvider.notifier)
-        .set(1);
+        .set(maxImages);
     final events = EventBus();
     late final TurnsService turns;
     final files = DirectFilesService(
@@ -58,13 +66,10 @@ void main() {
     addTearDown(files.dispose);
     turns = TurnsService(runtime.container, events, directFiles: files);
     addTearDown(turns.dispose);
-    final finished = StreamController<String>.broadcast();
-    addTearDown(finished.close);
-    events.tap((event, _, payload) {
-      if (event == ConduitEvents.turnFinished) {
-        finished.add(payload['messageId'] as String);
-      }
-    });
+    // The end of a turn is told before its answer is stored; this, after.
+    final stored = runtime.container
+        .read(directRunRegistryProvider)
+        .completions;
 
     String? chatId;
     Future<List<ChatStatusUpdate>> ask(String text, {String? picture}) async {
@@ -81,7 +86,7 @@ void main() {
               chat: chatId == null ? null : (await files.chatOf(chatId!)).chat,
               contentType: 'image/png',
             );
-      final ended = finished.stream.first;
+      final ended = stored.first;
       final sent = await turns.send(
         SendTurn(
           chatId: chatId,
@@ -91,24 +96,39 @@ void main() {
         ),
       );
       chatId = sent.chatId;
-      check(await ended).equals(sent.assistantMessageId);
-      final stored = await readStoredConversation(
-        runtime.container,
-        sent.chatId,
-      );
-      return stored!.messages
+      check((await ended).message.id).equals(sent.assistantMessageId);
+      final chat = await readStoredConversation(runtime.container, sent.chatId);
+      return chat!.messages
           .singleWhere((message) => message.id == sent.assistantMessageId)
           .statusHistory;
     }
 
+    return (ask: ask, provider: provider);
+  }
+
+  void names(List<ChatStatusUpdate> told, String picture) => check(told.single)
+    ..has((s) => s.action, 'action').equals(kAttachmentsLeftOutAction)
+    ..has(
+      (s) => s.description,
+      'description',
+    ).equals(CoreStrings.of('en').attachmentLeftOut(picture));
+
+  test('an earlier picture there is no room for is named at the answer that '
+      'did without it, and not again at the next', () async {
+    final (:ask, provider: _) = await start(maxImages: 1);
     check(await ask('What bird is this?', picture: 'heron.png')).isEmpty();
-    final told = await ask('And this one?', picture: 'egret.png');
-    check(told.single)
-      ..has((s) => s.action, 'action').equals(kAttachmentsLeftOutAction)
-      ..has(
-        (s) => s.description,
-        'description',
-      ).equals(CoreStrings.of('en').attachmentLeftOut('heron.png'));
+    names(await ask('And this one?', picture: 'egret.png'), 'heron.png');
+    check(await ask('Which is taller?')).isEmpty();
+  });
+
+  test('a picture whose turn was summarized is named at the first answer '
+      'without it', () async {
+    final (:ask, :provider) = await start(maxImages: 10);
+    check(await ask('What bird is this?', picture: 'heron.png')).isEmpty();
+    check(await ask('And this one?', picture: 'egret.png')).isEmpty();
+    // Three pictures are over what a model of unknown context is sent whole.
+    names(await ask('And that?', picture: 'ibis.png'), 'heron.png');
+    check(provider.requests).length.equals(4);
     check(await ask('Which is taller?')).isEmpty();
   });
 }

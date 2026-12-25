@@ -13571,18 +13571,18 @@
   "@fileRefusalNotRegenerated": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."
   },
-  "attachmentLeftOut": "The model didn't get {name} from an earlier message.",
+  "attachmentLeftOut": "The model didn't get {name} from earlier in the chat.",
   "@attachmentLeftOut": {
-    "description": "Shown quietly at an answer. An attachment of an earlier message was left out of what the model was sent for this answer, because it no longer fit or is no longer on this device. {name} is the file's name.",
+    "description": "Shown quietly at an answer. An attachment from earlier in the chat was left out of what the model was sent for this answer, because it no longer fit or is no longer on this device. {name} is the file's name.",
     "placeholders": {
       "name": {
         "type": "String"
       }
     }
   },
-  "attachmentsLeftOut": "{count, plural, one{The model didn't get 1 attachment from an earlier message.} other{The model didn't get {count} attachments from earlier messages.}}",
+  "attachmentsLeftOut": "{count, plural, one{The model didn't get 1 attachment from earlier in the chat.} other{The model didn't get {count} attachments from earlier in the chat.}}",
   "@attachmentsLeftOut": {
-    "description": "Shown quietly at an answer. Attachments of earlier messages were left out of what the model was sent for this answer, because they no longer fit or are no longer on this device. {count} is how many.",
+    "description": "Shown quietly at an answer. Attachments from earlier in the chat, perhaps all of one message, were left out of what the model was sent for this answer, because they no longer fit or are no longer on this device. {count} is how many.",
     "placeholders": {
       "count": {
         "type": "int"
