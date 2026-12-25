@@ -502,6 +502,13 @@ fn a_hermes_form_names_what_another_server_does_not_get(cx: &mut TestAppContext)
             .update(cx, |i, cx| i.set_value("typed", window, cx));
     });
     assert!(address("https://new.example.com", vcx).is_empty());
+    // Hermes takes a value of only spaces as it is.
+    on_sheet(&editor, vcx, |s, window, cx| {
+        s.headers[0]
+            .value
+            .update(cx, |i, cx| i.set_value("  ", window, cx));
+    });
+    assert!(address("https://new.example.com", vcx).is_empty());
     // Typed again in another row, under the name the first one had.
     on_sheet(&editor, vcx, |s, window, cx| {
         let first = &s.headers[0];

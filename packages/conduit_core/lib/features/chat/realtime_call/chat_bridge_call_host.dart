@@ -7,6 +7,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -34,11 +35,17 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   ChatBridgeCallHost(
     this._ref, {
     required void Function(ChatVoiceModeNotice) onNotice,
+    this._account,
   }) : _onNotice = onNotice,
        _chat = _ref.read(activeConversationProvider);
 
   final Ref _ref;
   final void Function(ChatVoiceModeNotice) _onNotice;
+
+  /// Whose the call is. Once an account of it is gone nothing it still holds is
+  /// stored: a chat not begun yet would begin in the next account.
+  final VoiceCallAccount? _account;
+  bool get _accountGone => _account?.isGone ?? false;
   Conversation? _chat;
   final _sentMessageIds = <String>{};
   final _turns = <_ChatTurn>{};
@@ -65,16 +72,12 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     }
   }
 
-  /// The account the call is in goes: nothing it still holds is written, or
-  /// a chat not begun yet would begin in the next account.
-  void leaveAccount() => _leftAccount = true;
-  var _leftAccount = false;
-
   /// Whether a send reaches the call's chat: the chat send writes to the
   /// open one.
   bool get _inCallChat =>
-      !_leftAccount &&
-      _ref.mounted && _ref.read(activeConversationProvider)?.id == _chat?.id;
+      _ref.mounted &&
+      !_accountGone &&
+      _ref.read(activeConversationProvider)?.id == _chat?.id;
 
   /// Waits while the chat is answering, whoever asked: an answer still
   /// running must stay the chat's last message, so it can be stopped. Words
@@ -128,8 +131,16 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     await _saveExchange(exchange);
   }
 
+  /// Asked right before words go out: the call's own chat is open, and whose
+  /// the call is allows them ([VoiceCallAccount.speaks]).
+  void _requireMaySpeak() {
+    if (!_inCallChat || !(_account?.speaks() ?? true)) {
+      throw StateError("The call's chat is not open.");
+    }
+  }
+
   Future<void> _saveExchange(RealtimeVoiceExchange exchange) async {
-    if (!_inCallChat) throw StateError("The call's chat is not open.");
+    _requireMaySpeak();
     await _ref.read(chatVoiceSendProvider)(
       _ref,
       exchange.userText,
@@ -159,6 +170,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     await _held;
     if (!_inCallChat) throw StateError("The call's chat is not open.");
     if (_ref.read(isChatStreamingProvider)) return const _DeferredTurn();
+    _requireMaySpeak();
     final placed = Completer<String>();
     ChatSendPlaceholderHandle? placeholder;
     _ChatTurn? turn;
@@ -215,8 +227,16 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   ) async {
     // The answer is in the call's chat, open or not.
     final chat = _chat;
-    if (chat == null || !_ref.mounted) return;
-    if (_ref.read(activeConversationProvider)?.id == chat.id) {
+    if (chat == null || !_ref.mounted || _accountGone) return;
+    final ChatDatabaseRepository repository = _ref.read(
+      chatDatabaseRepositoryProvider,
+    );
+    final location = await repository.resolveChat(
+      chat.id,
+      preferred: chatStorageKindOf(chat),
+    );
+    if (!_ref.mounted || _accountGone) return;
+    if (_ref.read(activeConversationProvider)?.id == _chat?.id) {
       _ref
           .read(chatMessagesProvider.notifier)
           .updateMessageById(
@@ -226,17 +246,11 @@ final class ChatBridgeCallHost implements BridgeCallHost {
             ),
           );
     }
-    final ChatDatabaseRepository repository = _ref.read(
-      chatDatabaseRepositoryProvider,
-    );
-    final location = await repository.resolveChat(
-      chat.id,
-      preferred: chatStorageKindOf(chat),
-    );
-    if (location == null || !_ref.mounted) return;
+    if (location == null) return;
     final syncs = location.storage == ChatStorageKind.openWebUi;
     var written = false;
     await _ref.read(chatLocksProvider).runExclusive(chat.id, () async {
+      if (!_ref.mounted || _accountGone) return;
       written = await location.database.chatsDao.patchMessageVoice(
         chat.id,
         assistantMessageId,
@@ -245,7 +259,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
         enqueueUpdate: syncs,
       );
     });
-    if (!written || !syncs || !_ref.mounted) return;
+    if (!written || !syncs || !_ref.mounted || _accountGone) return;
     try {
       await _ref
           .read(syncEngineProvider.notifier)

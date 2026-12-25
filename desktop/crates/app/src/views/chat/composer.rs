@@ -1069,7 +1069,8 @@ impl ChatComposer {
 
     /// Hermes on a Desktop Gateway takes a message while it works.
     pub fn steers(&self, cx: &App) -> bool {
-        self.follow_ups && self.composer.read(cx).options.steer
+        let composer = self.composer.read(cx);
+        self.follow_ups && composer.options.steer && composer.queueable()
     }
 
     /// Whether the Send button takes a click: Send can send, or, behind an
@@ -1079,8 +1080,8 @@ impl ChatComposer {
         self.can_send(cx) || (self.queues(cx) && self.busy_action(cx).is_some())
     }
 
-    /// Queue is offered, and the message may be queued (not with a file held
-    /// on this computer for an `@` model).
+    /// Queue is offered, and the message may be queued
+    /// ([`ComposerStore::queueable`]).
     fn queues(&self, cx: &App) -> bool {
         self.queue_offer && self.composer.read(cx).queueable()
     }
@@ -1185,6 +1186,11 @@ impl ChatComposer {
             // No list for the chat (it failed, or a new daemon session has
             // not answered): Send asks for it again.
             self.composer.update(cx, |c, cx| c.ask_list_again(cx));
+            if self.streaming && self.has_message(cx) {
+                let waits = self.waits;
+                self.composer
+                    .update(cx, |c, cx| c.say_not_queueable(waits, cx));
+            }
             return;
         }
         let (text, mentions) = self.take_text(window, cx);

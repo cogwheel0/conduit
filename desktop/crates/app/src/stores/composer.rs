@@ -763,6 +763,9 @@ pub enum ComposerEvent {
     /// A comparison was chosen beside a file held on this computer
     /// ([`ComposerStore::compares_held_files`]): nothing was sent.
     HeldFilesNotCompared,
+    /// The message may not be queued ([`ComposerStore::queueable`]) and stays
+    /// in the box until the answer ends, or (`waits`) has been sent.
+    KeptForAnswer { waits: bool },
     /// `#` context (`names`: knowledge bases, then notes, files and pages)
     /// stays out of the next message, whose model takes none
     /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
@@ -4216,15 +4219,34 @@ impl ComposerStore {
         !self.send_blocked() && !self.uploading() && self.compares_held_files()
     }
 
-    /// Whether the message may be queued behind a running answer: not with
-    /// a file held on this computer for an `@` model, whose files go with
-    /// that model's own request, never the queued one.
+    /// Whether the message has models of its own, picked for it alone: an
+    /// `@` model other than the chat's, or a comparison (the core's
+    /// `composerBusyActions`, `ownModels`).
+    fn has_own_models(&self) -> bool {
+        let shown = self.selected_model().map(|m| &m.id);
+        self.mention.as_ref().is_some_and(|m| Some(&m.id) != shown)
+            || !self.compare_models().is_empty()
+    }
+
+    /// Whether the message may be queued behind a running answer, or handed
+    /// to it: not one with models of its own, which would go to the chat's;
+    /// nor with a file held on this computer for an `@` model, whose files go
+    /// with that model's own request, never the queued one.
     pub fn queueable(&self) -> bool {
-        !(self.mention.is_some()
-            && self
-                .attachments
-                .iter()
-                .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+        !self.has_own_models()
+            && !(self.mention.is_some()
+                && self
+                    .attachments
+                    .iter()
+                    .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+    }
+
+    /// Says why a message that may not be queued stays in the box, behind an
+    /// answer that runs, or that `waits` to be sent.
+    pub fn say_not_queueable(&self, waits: bool, cx: &mut Context<Self>) {
+        if !self.queueable() {
+            cx.emit(ComposerEvent::KeptForAnswer { waits });
+        }
     }
 
     /// Something to send besides text.
