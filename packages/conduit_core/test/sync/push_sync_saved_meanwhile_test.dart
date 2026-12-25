@@ -380,4 +380,102 @@ void main() {
     check(stored().keys).unorderedEquals(['q1', 'a1', 'a2']);
     check((stored()['a1'] as Map)['content']).equals('Tenmoku, reduced.');
   });
+
+  test('a server taken back to an old version before an answer is sent after '
+      'all gets the whole chat again', () async {
+    await seed(done: false);
+    await finishHere('Tenmoku, reduced.', stopped: false);
+    client.onUpdateChat = (_, _) {
+      serverWrites('Tenmoku');
+      client.onUpdateChat = (_, _) => client.rolledBack = true;
+    };
+
+    await push.pushUpdateChat(_chatId);
+
+    check(stored().keys).unorderedEquals(['q1', 'a1', 'a2']);
+    check((stored()['a1'] as Map)['content']).equals('Tenmoku, reduced.');
+    check((stored()['a2'] as Map)['content']).equals('Celadon.');
+  });
+
+  test('a chat of answers alone goes again to a server that dropped them '
+      'all', () async {
+    client.rolledBack = true;
+    server.seedChat(
+      id: _chatId,
+      blob: {
+        'title': 'Kiln',
+        'history': {
+          'messages': {
+            'a1': {
+              ...message('a1', content: 'Tenmoku.', done: true),
+              'role': 'assistant',
+            },
+          },
+          'currentId': 'a1',
+        },
+      },
+      createdAt: 100,
+      updatedAt: 6000,
+    );
+    await pull.pullChat(_chatId);
+    await finishHere('Tenmoku.', stopped: true);
+
+    await push.pushUpdateChat(_chatId);
+
+    check((stored()['a1'] as Map?)?['content']).equals('Tenmoku.');
+  });
+
+  test('an answer sent after all leaves the answer shown on another device '
+      'since', () async {
+    await seed(done: false);
+    await finishHere('Tenmoku, reduced.', stopped: false);
+    client.onUpdateChat = (_, _) {
+      serverWrites('Tenmoku');
+      client.onUpdateChat = (_, _) {
+        client.onUpdateChat = null;
+        final chat =
+            server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+        (chat['history'] as Map)['currentId'] = 'a1';
+        server.saveFromTask(_chatId, chat);
+      };
+    };
+
+    await push.pushUpdateChat(_chatId);
+
+    final chat = server.getChatById(_chatId)!['chat'] as Map;
+    check((chat['history'] as Map)['currentId']).equals('a1');
+    check((stored()['a1'] as Map)['content']).equals('Tenmoku, reduced.');
+  });
+
+  test('what only this device has beside an answer goes with the longer text '
+      'the server finished it with, but no error of the shorter one', () async {
+    const kiln = {
+      'source': {'id': 'kiln', 'name': 'Kiln log'},
+    };
+    await seed(done: false);
+    await finishHere(
+      'Tenmoku',
+      stopped: false,
+      beside: {
+        'sources': [kiln],
+        'annotation': {'rating': 1},
+        'error': {'content': 'Connection lost.'},
+      },
+    );
+    serverWritesBeforeTheSave('Tenmoku, reduced.');
+
+    await push.pushUpdateChat(_chatId);
+
+    checkKept('Tenmoku, reduced.');
+    check(stored()['a1'] as Map)
+      ..has(
+        (it) => jsonEncode(it['sources']),
+        'sources',
+      ).equals(jsonEncode([kiln]))
+      ..has(
+        (it) => jsonEncode(it['annotation']),
+        'annotation',
+      ).equals('{"rating":1}')
+      ..has((it) => it['error'], 'error').isNull();
+  });
 }

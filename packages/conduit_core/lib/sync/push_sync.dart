@@ -329,7 +329,8 @@ class PushSync {
       };
       var keepsLeftOut =
           settled.isNotEmpty && await client.keepsAnswersLeftOut();
-      var leftOut = const <MessageRowData>[];
+      // What the last save left out.
+      var leftOut = const <String>{};
       rows = (await _withSettledAnswers(
         client,
         chatId,
@@ -338,18 +339,24 @@ class PushSync {
         stop,
       )).withHistoryFromMessagesList();
 
-      // With [repair] the save before took all but those of its answers.
+      // With [repair] the save before took all but those of its answers: they
+      // go alone, and what else was changed on the server since stays.
       Map<String, dynamic> updateBlob({Set<String>? repair}) {
         final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
-        leftOut = keepsLeftOut
-            ? _addingNothing(rows, repair ?? settled, stop.copies)
-            : const [];
-        _leaveOut(blob, {
-          for (final answer in leftOut) answer.id,
-          if (keepsLeftOut && repair != null)
+        final alone = keepsLeftOut ? repair : null;
+        leftOut = {
+          if (keepsLeftOut)
+            ..._addingNothing(rows, repair ?? settled, stop.copies),
+          if (alone != null)
             for (final m in rows.messages)
-              if (!repair.contains(m.id)) m.id,
-        });
+              if (!alone.contains(m.id)) m.id,
+        };
+        final messages = _leaveOut(blob, leftOut);
+        if (alone != null) {
+          return {
+            'history': {'messages': messages},
+          };
+        }
         if (renamed) blob['title'] = chat.title;
         if (!edit.legacy) {
           if (!edit.title) blob.remove('title');
@@ -359,8 +366,8 @@ class PushSync {
         return blob;
       }
 
-      var resp = await client.updateChat(chatId, updateBlob());
-      if (resp == null) {
+      final first = await client.updateChat(chatId, updateBlob());
+      if (first == null) {
         // 404: chat gone server-side. Phase 2 treats this as terminal (log +
         // let the drainer markDone); Phase 3 reconciles.
         DebugLogger.warning(
@@ -388,15 +395,15 @@ class PushSync {
       // stays so, often empty, until the chat's stop finishes it. That stop
       // is chat-wide ([_ChatStop]); until it may be asked the push stays
       // owed.
+      var resp = first;
       var kept = _answersKeptUnfinished(rows, resp);
       final recovered = {...settled, ...kept};
-      final stopNow = kept.isNotEmpty && !stop.asked;
-      final before = _serverMessages(chatId, resp['chat']);
-      // An older server again by now, which keeps nothing left out.
-      final dropped =
-          before.isNotEmpty && leftOut.any((m) => !before.containsKey(m.id));
-      if (stopNow || dropped || _finishedShort(leftOut, before)) {
-        keepsLeftOut = !dropped && await client.keepsAnswersLeftOut();
+      for (var saves = 1; saves < _mostSaves; saves++) {
+        final stopNow = kept.isNotEmpty && !stop.asked;
+        final missing = _missingFrom(resp, rows, leftOut, recovered);
+        if (!stopNow && missing == _Missing.nothing) break;
+        keepsLeftOut =
+            missing != _Missing.all && await client.keepsAnswersLeftOut();
         if (stopNow) {
           final outcome = await stop.ask(resp);
           if (outcome != _StopOutcome.taken) {
@@ -408,7 +415,7 @@ class PushSync {
           chatId,
           rows,
           stop,
-          before: before,
+          before: _serverMessages(chatId, resp['chat']),
           ours: recovered,
         );
         final again = await client.updateChat(
@@ -595,7 +602,7 @@ class PushSync {
       await _db.transaction(() async {
         // One left out is weighed again by each later save, until a pull has
         // stored the server's copy, which has no mark.
-        final named = recovered.difference({for (final m in leftOut) m.id});
+        final named = recovered.difference(leftOut);
         await _clearSettledMarks(chatId, sent.where(named.contains));
         await _clearMarks(
           chatId,
@@ -1038,68 +1045,6 @@ class PushSync {
       ).messages)
         message.id: message,
   };
-
-  /// [local], an answer this device finished, as it is to go over [server],
-  /// the server's copy of it: never holding less than that copy.
-  ///
-  /// - The server's copy holds more and is finished: it is the answer, as
-  ///   another device finished it or the server did.
-  /// - It holds more and is not done, or was finished only by this push's
-  ///   stop (![serverFinished]): [local] finished with its text and output
-  ///   (as a cut-off answer is settled), its own error kept.
-  /// - Otherwise [local], finished, over the fields of the server's copy it
-  ///   does not model; its own output or none, as its text is read from one.
-  ///
-  /// It is no longer marked stopped here, and is marked settled here
-  /// whichever copy it is, so that until its update lands every push weighs
-  /// it against the server's copy again, which may hold more by then.
-  static MessageRowData _finishedOver(
-    MessageRowData local,
-    MessageRowData server, {
-    bool serverFinished = true,
-  }) {
-    if (storedAnswerHoldsMoreThan(
-      server.content,
-      _outputOf(server),
-      local.content,
-      _outputOf(local),
-    )) {
-      if (serverFinished && server.payload['done'] == true) {
-        return _settledMarked(answerAt(server, local));
-      }
-      final payload = <String, dynamic>{
-        ..._payloadWithout(local.payload, kStoppedHereMetadataKey),
-        'done': true,
-        'content': server.content,
-      }..remove('output');
-      final output = server.payload['output'];
-      if (output is List) payload['output'] = output;
-      return _settledMarked(
-        _rowWith(local, content: server.content, payload: payload),
-      );
-    }
-    final payload = <String, dynamic>{
-      ...server.payload,
-      ..._payloadWithout(local.payload, kStoppedHereMetadataKey),
-      'done': true,
-    };
-    if (!local.payload.containsKey('output')) {
-      payload.remove('output');
-      // An output that shows less text is cleared by name: Open WebUI
-      // 0.13.5 keeps a stored field an update leaves out.
-      final stale = _outputOf(server);
-      if (stale != null &&
-          showsMoreTextThan(
-            local.content,
-            storedAnswerShows(server.content, stale),
-          )) {
-        payload['output'] = const <Object?>[];
-      }
-    }
-    return _settledMarked(
-      _rowWith(local, content: local.content, payload: payload),
-    );
-  }
 
   /// Stores [answer] as an edit still to push: a pull keeps it over the
   /// server's copy, which the stop finished with the text it had, until the
