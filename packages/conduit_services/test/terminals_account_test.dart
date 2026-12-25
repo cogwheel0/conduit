@@ -1135,7 +1135,7 @@ final class _GatedServer {
       case ('GET', '/api/v1/users/user/settings'):
         if (!settingsAsked.isCompleted) settingsAsked.complete();
         await settingsHold?.future;
-        body = <String, dynamic>{};
+        body = <String, dynamic>{'ui': <String, dynamic>{}};
       case ('POST', '/api/v1/terminals/box/api/terminals'):
         if (!sessionAsked.isCompleted) sessionAsked.complete();
         await sessionHold?.future;

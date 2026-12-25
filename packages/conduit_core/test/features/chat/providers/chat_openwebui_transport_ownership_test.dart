@@ -483,7 +483,7 @@ class _WireAdapter implements HttpClientAdapter {
         return _json(api.permissionsBody);
       case '/api/v1/users/user/settings':
         api.settingsReads += 1;
-        return _json(api.settings);
+        return _json({'ui': const {}, ...api.settings});
       case '/api/chat/completions':
         api.completionBodies.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
