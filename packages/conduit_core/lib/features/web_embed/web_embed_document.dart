@@ -14,6 +14,8 @@ library;
 
 import 'dart:convert';
 
+import 'page_scripts.dart';
+
 // ---------------------------------------------------------------------------
 // Sizes.
 // ---------------------------------------------------------------------------
@@ -100,8 +102,8 @@ enum WebEmbedNetwork {
   /// site.
   allowed,
 
-  /// Inline markup fetches nothing: its page allows inline scripts and
-  /// styles and `data:`/`blob:` media only, and its frame inherits that. A
+  /// Inline markup fetches nothing: its page allows its own scripts
+  /// ([pageScriptPolicy]), inline styles and `data:`/`blob:` media only, and its frame inherits that. A
   /// web page's frame may show only that page's origin. The policy covers
   /// loads alone: that no host is connected to ahead of one takes the web
   /// view's own rules (`webViewHostRules`), which Android's has none of.
@@ -149,8 +151,8 @@ String? webEmbedPage(
         );
 }
 
-const String _blockedInlinePolicy =
-    "default-src 'none'; script-src 'unsafe-inline'; "
+final String _blockedInlinePolicy =
+    "default-src 'none'; ${pageScriptPolicy()}; "
     "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; "
     // No 'self': the page loads at [webEmbedBaseUrl], and its markup must
     // not be able to frame that origin either.
@@ -219,74 +221,18 @@ const String webEmbedBlockedNetworkScript = '''
 ''';
 
 /// For every frame of a [WebEmbedNetwork.blocked] page: what a tapped link
-/// does. Left to the browser, any would end on an error page: the policy stops
-/// it before the host's navigation rules are asked, and `#part` is read as an
-/// address of the page around the frame.
+/// does ([pageLinksFunction]). Left to the browser, any would end on an error
+/// page: the policy stops it before the host's navigation rules are asked, and
+/// `#part` is read as an address of the page around the frame.
 ///
-/// A link to a part of the page scrolls there. One to a full address asks for
-/// a window, which the host opens or not by its own rules
-/// (`web_embed_policy.dart`). Any other (a file beside the page, a download, a
-/// `data:` page) does nothing.
-///
-/// The page's own handlers come first, and one that cancels the tap has
-/// handled it. So the decision is made last, on the window, or right after a
-/// handler that keeps the tap from getting there.
-const String webEmbedBlockedLinksScript = r'''
-  (() => {
-    const open = window.open.bind(window);
-    const linkOf = (event) => event.composedPath().find((node) =>
-      (node.localName === 'a' || node.localName === 'area') &&
-      hrefOf(node) !== null);
-    const hrefOf = (link) => link.getAttribute('href') ??
-      link.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-    const partOf = (name) => {
-      const find = (id) => document.getElementById(id) ??
-        [...document.getElementsByName(id)].find((n) => n.localName === 'a');
-      let decoded = name;
-      try { decoded = decodeURIComponent(name); } catch (_) {}
-      return find(name) ?? find(decoded) ??
-        (name === '' || name.toLowerCase() === 'top'
-          ? document.documentElement : null);
-    };
-    const follow = (event) => {
-      if (event.defaultPrevented) return;
-      const link = linkOf(event);
-      const href = link && hrefOf(link).trim();
-      if (!link || /^javascript:/i.test(href)) return;
-      event.preventDefault();
-      if (href.startsWith('#')) {
-        // The frame's own address, not the link's: `:target` and `hashchange`
-        // follow. Set to what it is already, it scrolls nowhere by itself.
-        try { location.hash = href; } catch (_) {}
-        partOf(href.slice(1))?.scrollIntoView();
-        return;
-      }
-      if (link.hasAttribute('download')) return;
-      let url;
-      try {
-        url = new URL(href.startsWith('//') ? `https:${href}` : href);
-      } catch (_) {
-        return;
-      }
-      if (/^(about|blob|data):$/.test(url.protocol)) return;
-      open(url.href, '_blank');
-    };
-    const first = (event) => {
-      if (event.type === 'auxclick' && event.button !== 1) return;
-      if (!linkOf(event)) return;
-      window.addEventListener(event.type, follow, { once: true });
-      for (const name of ['stopPropagation', 'stopImmediatePropagation']) {
-        const stop = event[name];
-        event[name] = () => {
-          stop.call(event);
-          window.removeEventListener(event.type, follow);
-          queueMicrotask(() => follow(event));
-        };
-      }
-    };
-    window.addEventListener('click', first, true);
-    window.addEventListener('auxclick', first, true);
-  })();
+/// One that leads out of the page asks for a window, which the host opens or
+/// not by its own rules (`web_embed_policy.dart`).
+final String webEmbedBlockedLinksScript =
+    '''
+(() => {
+  const open = window.open.bind(window);
+  ($pageLinksFunction)((url) => open(url, '_blank'));
+})();
 ''';
 
 /// The arguments bootstrap plus [webEmbedAllFrameBootstrapScript].
@@ -306,7 +252,11 @@ String wrapSandboxedHtmlDocument(
   bool fillAvailableHeight = false,
 }) {
   final sandboxedSource = _injectSandboxBootstrap(source, argsText: argsText);
-  final encodedSource = escapeHtmlAttribute(sandboxedSource);
+  final encodedSource = escapeHtmlAttribute(
+    network == WebEmbedNetwork.blocked
+        ? withPageScriptNonces(sandboxedSource)
+        : sandboxedSource,
+  );
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'srcdoc="$encodedSource"',
     policy: network == WebEmbedNetwork.blocked ? _blockedInlinePolicy : null,
@@ -360,7 +310,7 @@ $policyMeta    <style>
         background: transparent;
       }
     </style>
-    <script>
+    <script nonce="$kPageScriptNonce">
       (() => {
         const minHeight = $kWebEmbedMinHeight;
         const maxHeight = $kWebEmbedMaxHeight;

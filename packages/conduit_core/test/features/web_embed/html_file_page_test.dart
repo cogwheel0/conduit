@@ -6,6 +6,8 @@ import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:test/test.dart';
 
+import '../../support/composed_page.dart';
+
 void main() {
   test('a file is HTML by its name or its type', () {
     for (final (name, type, html) in [
@@ -93,6 +95,28 @@ void main() {
     }
   });
 
+  test('a page runs its own script elements and handlers, and no other '
+      'script', () {
+    final page = ComposedPage(
+      htmlFilePage(
+        '<!doctype html><head><SCRIPT nonce="own">a()</SCRIPT></head>'
+        '<!-- <script>no()</script> --><p title="<script>">'
+        '<script type=module>b()</script><textarea><script></textarea>'
+        '<svg><script>c()</script></svg>',
+      ).document,
+    );
+    expect(page.sandbox, {'allow-scripts', 'allow-forms', 'allow-popups'});
+    page.expectOnlyItsScripts();
+    expect(
+      page.frame,
+      '<!doctype html><head><SCRIPT nonce="conduit" data-nonce="own">a()</SCRIPT>'
+      '</head><!-- <script>no()</script> --><p title="<script>">'
+      '<script nonce="conduit" type=module>b()</script>'
+      '<textarea><script></textarea>'
+      '<svg><script nonce="conduit">c()</script></svg>',
+    );
+  });
+
   test('a file whose words are an address is no page of that site', () {
     const address = 'https://harbour.example/tides';
     final page = htmlFilePage(address).document;
@@ -140,8 +164,9 @@ void main() {
       'data': '',
       'blob': '',
       'about': '',
-      // The page's own code, and no link at all.
-      'script': 'left',
+      'script': 'run show("a b") conduit',
+      'script in capitals': 'run go() conduit',
+      // No link at all.
       'no link': 'left',
       'cancelled': '',
       'kept from the window': 'hash #end, scroll end',

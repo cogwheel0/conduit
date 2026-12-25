@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:conduit_core/features/web_embed/page_scripts.dart'
+    show pageMadeScriptsScript;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show webEmbedBlockedNetworkScript;
 import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
@@ -23,12 +27,36 @@ List<ContentBlocker> heldContentBlockers({
       ContentBlocker.fromMap(rule),
 ];
 
-/// Takes WebRTC out of every frame ([webEmbedBlockedNetworkScript]). On Android
+/// Takes WebRTC out of every frame ([webEmbedBlockedNetworkScript]), and lets
+/// the page's scripts make others ([pageMadeScriptsScript]). On Android
 /// it is certain to come before the page's own scripts only with a web view
 /// that has the document-start feature: a page is not shown without it.
 UserScript heldNetworkScript() => UserScript(
-  source: webEmbedBlockedNetworkScript,
+  source: '$webEmbedBlockedNetworkScript\n$pageMadeScriptsScript',
   injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
   forMainFrameOnly: false,
   allowedOriginRules: const {'*'},
 );
+
+/// A JavaScript expression for a function that hands the app one message as
+/// text, through the plugin's handler [handlerName] with [token]. What is sent
+/// before the plugin is ready waits for it.
+String nativeBridgeScript({
+  required String handlerName,
+  required String token,
+}) =>
+    '''
+(() => {
+  const name = ${jsonEncode(handlerName)};
+  const token = ${jsonEncode(token)};
+  const queue = [];
+  const bridge = () => window.flutter_inappwebview;
+  const ready = () => bridge() && typeof bridge().callHandler === 'function';
+  window.addEventListener('flutterInAppWebViewPlatformReady', () => {
+    while (queue.length) bridge().callHandler(name, token, queue.shift());
+  }, { once: true });
+  return (payload) => {
+    if (ready()) bridge().callHandler(name, token, payload);
+    else queue.push(payload);
+  };
+})()''';

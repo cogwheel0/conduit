@@ -284,7 +284,7 @@ void main() {
         );
         expect(view.initialData, isNotNull);
         final script = view.initialUserScripts!.single;
-        expect(script.source, webEmbedBlockedNetworkScript);
+        expect(script.source, contains(webEmbedBlockedNetworkScript));
         expect(script.forMainFrameOnly, isFalse);
         await tester.pumpWidget(const SizedBox());
       } finally {

@@ -188,7 +188,10 @@ void main() {
       expect(view.widget.params.initialSettings!.blockNetworkLoads, isTrue);
       expect(
         view.widget.params.initialUserScripts!.map((script) => script.source),
-        containsAll([webEmbedBlockedNetworkScript, webEmbedBlockedLinksScript]),
+        containsAll([
+          contains(webEmbedBlockedNetworkScript),
+          webEmbedBlockedLinksScript,
+        ]),
       );
       final navigate = view.widget.params.shouldOverrideUrlLoading!;
       for (final (url, policy) in [

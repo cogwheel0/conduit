@@ -16,11 +16,14 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import '../web_embed/page_scripts.dart' show kPageScriptNonce;
 import '../web_embed/web_embed_document.dart' show escapeHtmlAttribute;
 
-/// The frame's content security policy (`VISUALIZATION_CSP`).
+/// The frame's content security policy: `VISUALIZATION_CSP`, but only its
+/// script elements run ([kPageScriptNonce]), not every inline script.
 const String kVisualizationFramePolicy =
-    "default-src 'none'; script-src 'unsafe-inline'; script-src-attr 'none'; "
+    "default-src 'none'; script-src 'nonce-$kPageScriptNonce'; "
+    "script-src-attr 'none'; "
     "style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; "
     "font-src 'none'; media-src 'none'; frame-src 'none'; "
     "object-src 'none'; worker-src 'none'; base-uri 'none'; "
@@ -29,7 +32,8 @@ const String kVisualizationFramePolicy =
 /// The host page's policy. A srcdoc frame inherits it on top of its own, so
 /// it allows what the frame needs and, besides, only the frame itself.
 const String _hostPolicy =
-    "default-src 'none'; script-src 'unsafe-inline'; "
+    "default-src 'none'; script-src 'nonce-$kPageScriptNonce'; "
+    "script-src-attr 'none'; "
     "style-src 'unsafe-inline'; img-src data: blob:; frame-src about:; "
     "child-src about:; connect-src 'none'; font-src 'none'; "
     "media-src 'none'; object-src 'none'; worker-src 'none'; "
@@ -76,7 +80,7 @@ const String _frameStyles =
 /// The frame's own script: Open WebUI's `visualizationRuntime`, given
 /// preview HTML already cut ([visualizationPreviewHtml]) and the host's
 /// colours with its context.
-const String _frameRuntime = r'''
+final String _frameRuntime = r'''
 (() => {
   'use strict';
   const root = document.getElementById('visualization-root');
@@ -91,6 +95,7 @@ const String _frameRuntime = r'''
 
   function appendScript(source, placeholder) {
     const script = document.createElement('script');
+    script.nonce = '__NONCE__';
     script.textContent = source;
     if (placeholder) placeholder.replaceWith(script);
     else document.head.append(script);
@@ -295,7 +300,8 @@ const String _frameRuntime = r'''
   window.addEventListener('resize', scheduleHeight);
   parent.postMessage({ type: 'visualization:connect-ready' }, '*');
 })();
-''';
+'''
+    .replaceFirst('__NONCE__', kPageScriptNonce);
 
 /// The frame's document: the policy, the styles and the runtime, with no
 /// content. Content arrives over the port.
@@ -306,7 +312,7 @@ String visualizationFrameDocument() =>
     '<meta name="viewport" content="width=device-width, initial-scale=1">'
     '<style>$_frameStyles</style></head>'
     '<body><main id="visualization-root" inert></main>'
-    '<script>$_frameRuntime</script></body></html>';
+    '<script nonce="$kPageScriptNonce">$_frameRuntime</script></body></html>';
 
 /// The page a host loads in its web view: [visualizationFrameDocument] in a
 /// sandboxed frame named [title], and a relay between the frame's port and
@@ -361,7 +367,8 @@ String visualizationHostPage({
       '<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;'
       'background:transparent}#visualization-frame{display:block;'
       'width:100%;height:100%;border:0;background:transparent}</style>'
-      '<script>${script.replaceAll('</', r'<\/')}</script></head>'
+      '<script nonce="$kPageScriptNonce">'
+      '${script.replaceAll('</', r'<\/')}</script></head>'
       '<body><iframe id="visualization-frame" sandbox="allow-scripts" '
       'referrerpolicy="no-referrer" title="${escapeHtmlAttribute(title)}" '
       'srcdoc="$frame"></iframe></body></html>';

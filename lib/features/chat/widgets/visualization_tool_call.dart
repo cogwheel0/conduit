@@ -235,29 +235,6 @@ Future<bool> sendVisualizationMessage({
   return send(text);
 }
 
-/// The host page's bridge to Conduit: hands each message to the handler
-/// [handlerName] with [token], holding them until the plugin's bridge is up.
-@visibleForTesting
-String visualizationBridgeScript({
-  required String handlerName,
-  required String token,
-}) =>
-    '''
-(() => {
-  const name = ${jsonEncode(handlerName)};
-  const token = ${jsonEncode(token)};
-  const queue = [];
-  const bridge = () => window.flutter_inappwebview;
-  const ready = () => bridge() && typeof bridge().callHandler === 'function';
-  window.addEventListener('flutterInAppWebViewPlatformReady', () => {
-    while (queue.length) bridge().callHandler(name, token, queue.shift());
-  }, { once: true });
-  return (payload) => {
-    if (ready()) bridge().callHandler(name, token, payload);
-    else queue.push(payload);
-  };
-})()''';
-
 /// A chart, diagram or explainer the model drew with Open WebUI's
 /// `render_visualization` tool, in its place in the answer, as the web
 /// client's `VisualizationToolCall.svelte` draws it.
@@ -869,7 +846,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         initialData: InAppWebViewInitialData(
           data: visualizationHostPage(
             title: title,
-            bridge: visualizationBridgeScript(
+            bridge: nativeBridgeScript(
               handlerName: page.handlerName,
               token: page.token,
             ),

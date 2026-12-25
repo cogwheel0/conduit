@@ -24,7 +24,11 @@ const part = (id, localName = 'p') => ({
 });
 const parts = { end: part('end'), 'café': part('café') };
 globalThis.document = {
-  documentElement: part('top', 'html'),
+  documentElement: {
+    ...part('top', 'html'),
+    append: (script) => told.push(`run ${script.textContent} ${script.nonce}`),
+  },
+  createElement: (localName) => ({ localName, remove() {} }),
   getElementById: (id) => parts[id] ?? null,
   getElementsByName: (name) => name === 'old' ? [part('field', 'input'), part('old', 'a')] : [],
 };
@@ -83,7 +87,8 @@ const cases = {
   data: [{ href: 'data:text/html,hi' }],
   blob: [{ href: 'blob:null/1' }],
   about: [{ href: 'about:blank' }],
-  script: [{ href: 'javascript:void 0' }],
+  script: [{ href: 'javascript:show("a%20b")' }],
+  'script in capitals': [{ href: 'JavaScript:go()' }],
   'no link': [{}],
   cancelled: [{ href: '#end' }, { onLink: (e) => e.preventDefault() }],
   'kept from the window': [{ href: '#end' }, { onLink: (e) => e.stopPropagation() }],
