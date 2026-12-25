@@ -6,7 +6,7 @@
 //!   (`apple.refresh`), as the phone's Apple rows. Private Cloud Compute is
 //!   never offered: this build has no entitlement for it.
 //! * **Open WebUI History**: keep direct chats on this Mac or save them to
-//!   the account (`direct.setHistory`), when the server allows it.
+//!   the account (`direct.setHistory`), while they could be saved there.
 //! * **Open WebUI Server**: the connections kept in the account
 //!   (`ui.directConnections`), listed, edited and switched like this Mac's;
 //!   read again each time the pane opens (`direct.reload`).
@@ -22,6 +22,8 @@
 //! Each connection and server opens in a sheet ([`DirectEditorSheet`],
 //! [`McpServerSheet`]); its switch turns it on or off in place.
 
+mod history;
+
 use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
@@ -33,7 +35,7 @@ use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppleAvailability, AppleModelKind, AppleModelStatus, AppleModels, AppleUnavailableReason,
     DirectConnectionList, DirectConnectionSummary, DirectContextLimit, DirectEnable, DirectHistory,
-    DirectImagesPerRequest, DirectKind, DirectOptions, McpAuth, McpEnable, McpServerList,
+    DirectImagesPerRequest, DirectKind, DirectOptions, Event, McpAuth, McpEnable, McpServerList,
     McpServerSummary, NoParams, WebSearchSettings, WebSearchSettingsPatch, methods,
 };
 use gpui_kit::prelude::*;
@@ -46,6 +48,7 @@ use super::editor::{DirectEditorSheet, OnChange};
 use super::mcp::McpServerSheet;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
+use crate::stores::connection::ConnectionEvent;
 use crate::views::forms;
 use crate::views::model_logo;
 use crate::views::settings::controls::{self, Choice};
@@ -78,6 +81,9 @@ pub struct DirectPane {
     history_confirmed: Option<bool>,
     /// History switches sent and not yet answered.
     history_out: u32,
+    /// Goes up as a history switch is sent and as it is answered: a list
+    /// asked for before the latest may hold the setting from before it.
+    history_writes: u64,
     /// Apple Intelligence on this Mac, once asked; and whether it is being
     /// asked (again) now. An ask that failed reads as unknown, which keeps
     /// Check Again on screen.
@@ -100,11 +106,28 @@ impl DirectPane {
             reloading: false,
             history_confirmed: None,
             history_out: 0,
+            history_writes: 0,
             apple: None,
             apple_checking: false,
             apple_ask: 0,
         };
         this.refresh(window, cx);
+        // Signing in or out, or the account's store opening, changes what the
+        // list offers; so may what was missed while the daemon was away.
+        let connection = this.stores.connection.clone();
+        cx.subscribe(&connection, |this: &mut Self, _, event, cx| {
+            let changed = match event {
+                ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => true,
+                ConnectionEvent::Daemon(event) => {
+                    matches!(event.as_ref(), Event::CapabilitiesChanged)
+                }
+                _ => false,
+            };
+            if changed {
+                this.refresh_quietly(cx);
+            }
+        })
+        .detach();
         this
     }
 
@@ -123,12 +146,13 @@ impl DirectPane {
         let apple = cfg!(target_os = "macos").then(|| rpc.call::<methods::AppleStatus>(&NoParams));
         let ask = self.ask_apple(apple.is_some());
         self.reloading = true;
+        let asked = self.history_writes;
         // Each answer lands on its own: a slow one (Apple's, or the models
         // of every connection) holds back none of the others.
-        self.land(list, window, cx, |s, list, _| {
+        self.land(list, window, cx, move |s, list, _| {
             s.reloading = false;
             match list {
-                Ok(l) => s.adopt_list(l),
+                Ok(l) => s.adopt_list(l, asked),
                 Err(e) => {
                     log::warn!("direct.reload: {e}");
                     s.list_failed = true;
@@ -249,20 +273,6 @@ impl DirectPane {
     }
 
     /// [`Self::refresh`] without a window at hand (after a sheet).
-    /// A list the daemon read out: where chats go, as it says, is what a
-    /// refused history switch goes back to; a switch still out keeps
-    /// showing its own setting until it is answered.
-    fn adopt_list(&mut self, mut list: DirectConnectionList) {
-        self.history_confirmed = Some(list.local_history);
-        if self.history_out > 0
-            && let Some(shown) = self.list.as_ref().map(|l| l.local_history)
-        {
-            list.local_history = shown;
-        }
-        self.list = Some(list);
-        self.list_failed = false;
-    }
-
     pub fn refresh_quietly(&mut self, cx: &mut Context<Self>) {
         let rpc = self.rpc(cx);
         let list = rpc.call::<methods::DirectList>(&NoParams);
@@ -287,6 +297,7 @@ impl DirectPane {
             )
             .detach();
         }
+        let asked = self.history_writes;
         // The list lands on its own (Connections waits for it), not behind
         // the MCP servers' read.
         cx.spawn(
@@ -294,7 +305,7 @@ impl DirectPane {
                 let list = list.await;
                 let _ = this.update(cx, |s, cx| {
                     match list {
-                        Ok(l) => s.adopt_list(l),
+                        Ok(l) => s.adopt_list(l, asked),
                         Err(_) => s.list_failed = true,
                     }
                     cx.notify();
@@ -353,6 +364,7 @@ impl DirectPane {
             self.history_confirmed = self.list.as_ref().map(|l| l.local_history);
         }
         self.history_out += 1;
+        self.history_writes += 1;
         if let Some(l) = self.list.as_mut() {
             l.local_history = !sync;
         }
@@ -363,8 +375,9 @@ impl DirectPane {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.history_out = s.history_out.saturating_sub(1);
+                    s.history_writes += 1;
                     match result {
-                        Ok(l) => s.adopt_list(l),
+                        Ok(l) => s.adopt_list(l, s.history_writes),
                         Err(e) => {
                             // Where chats go is what the daemon says: the
                             // setting it last confirmed once no other switch
@@ -398,6 +411,7 @@ impl DirectPane {
         let call = self
             .rpc(cx)
             .call::<methods::DirectSetEnabled>(&DirectEnable { id, enabled: on });
+        let asked = self.history_writes;
         let session = self.stores.session.clone();
         cx.spawn_in(
             window,
@@ -406,7 +420,7 @@ impl DirectPane {
                 session.update(cx, |s, cx| s.refresh(cx));
                 let _ = this.update(cx, |s, cx| {
                     match result {
-                        Ok(l) => s.list = Some(l),
+                        Ok(l) => s.adopt_list(l, asked),
                         Err(e) => log::warn!("direct.setEnabled: {e}"),
                     }
                     cx.notify();
@@ -1280,39 +1294,10 @@ impl Render for DirectPane {
         {
             sections.push(self.apple_section(&apple, &l10n, cx));
         }
+        if list.history_offered {
+            sections.push(self.history_section(!list.local_history, &l10n, cx));
+        }
         if list.open_web_ui_available {
-            let sync = !list.local_history;
-            sections.push(
-                settings_section(
-                    "",
-                    Some(
-                        if sync {
-                            l10n.sync_direct_history_subtitle()
-                        } else {
-                            crate::l10n::mac_or_pc(
-                                l10n.desktop_direct_history_local_help(),
-                                l10n.desktop_direct_history_local_help_pc(),
-                            )
-                        }
-                        .into(),
-                    ),
-                    vec![
-                        settings_row(
-                            Some(IconName::Cloud),
-                            l10n.sync_direct_history(),
-                            None,
-                            Switch::new("direct-history", l10n.sync_direct_history(), sync)
-                                .on_click(
-                                    self.listener(cx, move |s, w, cx| s.set_history(!sync, w, cx)),
-                                ),
-                            cx,
-                        )
-                        .into_any_element(),
-                    ],
-                    cx,
-                )
-                .into_any_element(),
-            );
             let mut owui = vec![self.connections(
                 Connections {
                     title: Some(l10n.open_web_ui_direct_connections_section_title()),

@@ -258,6 +258,18 @@ pub fn open_setup(cx: &mut App) {
     }
 }
 
+/// Tells the sign-in form when `w` is the setup window, and closes by hand:
+/// the app's state goes on holding its view.
+pub(crate) fn closing_setup(w: AnyWindowHandle, cx: &mut App) {
+    let setup = cx
+        .try_global::<AppState>()
+        .and_then(|s| s.setup_window.clone());
+    if let Some((_, view)) = setup.filter(|(handle, _)| *handle == w) {
+        let form = view.read(cx).sign_in.clone();
+        form.update(cx, |form, cx| form.window_closes(cx));
+    }
+}
+
 /// Closes the setup window (once the main window is up).
 fn close_setup(cx: &mut App) {
     let Some((handle, _)) = cx
