@@ -69,18 +69,53 @@ const _everyLoad = [
 ];
 
 String? _hostPattern(String declared) {
+  final read = _readDeclared(declared);
+  if (read == null) return null;
+  return [
+    if (read.under) r'[^/]*\.',
+    read.host.replaceAllMapped(
+      RegExp(r'[.\[\]]'),
+      (special) => '\\${special[0]}',
+    ),
+    // An address leaves its scheme's own port out.
+    if (read.port != _standardPort(read.scheme)) ':${read.port}',
+    '/',
+  ].join();
+}
+
+/// Whether an MCP app that declared [hosts] may go to [address], by the same
+/// reading of them as [webViewHostRules]: for a web view that asks about each
+/// request, or has no such rules.
+bool declaredHostsAllow(Iterable<String> hosts, Uri address) {
+  if (address.userInfo.isNotEmpty) return false;
+  final host = address.host.contains(':') ? '[${address.host}]' : address.host;
+  // Dart knows the standard port of http and https alone.
+  final port = address.hasPort ? address.port : _standardPort(address.scheme);
+  return hosts.map(_readDeclared).nonNulls.any(
+    (read) =>
+        read.scheme == address.scheme &&
+        read.port == port &&
+        (read.under ? host.endsWith('.${read.host}') : host == read.host),
+  );
+}
+
+int _standardPort(String scheme) =>
+    const {'https', 'wss'}.contains(scheme) ? 443 : 80;
+
+/// A host as an app declares it; `under` for every host under it, not itself.
+/// Null for one that is not written so.
+({String scheme, bool under, String host, int port})? _readDeclared(
+  String declared,
+) {
   final match = _declaredHost.firstMatch(declared.trim().toLowerCase());
   if (match == null) return null;
   final [scheme!, wildcard, host!, port] = match.groups([1, 2, 3, 4]);
-  final number = port == null ? null : int.parse(port);
-  final standard = const {'https', 'wss'}.contains(scheme) ? 443 : 80;
-  return [
-    if (wildcard != null) r'[^/]*\.',
-    host.replaceAllMapped(RegExp(r'[.\[\]]'), (special) => '\\${special[0]}'),
-    // An address leaves its scheme's own port out.
-    if (number != null && number != standard) ':$number',
-    '/',
-  ].join();
+  return (
+    scheme: scheme,
+    under: wildcard != null,
+    host: host,
+    port: port == null ? _standardPort(scheme) : int.parse(port),
+  );
 }
 
 final _declaredHost = RegExp(
