@@ -1248,10 +1248,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// The native page sends the draft of [chatId]: its saved recordings are
   /// noted, read as the composer's own send reads them, and the input empties
   /// as the page's field does.
-  void _nativeSendStarted(int send, String? chatId) {
+  void _nativeSendStarted(int send, String? chatId, {required bool queued}) {
     final origin = ref.read(composerDraftContextProvider);
     if (origin.chatId != (chatId ?? '')) return;
-    if (origin.store case final store? when !origin.temporary) {
+    if (origin.store case final store? when !queued && !origin.temporary) {
       _nativeSendRecordings.note(
         send,
         _savedRecordingIds(origin),
@@ -6739,8 +6739,8 @@ final class _NativeComposer implements NativeComposerPort {
   Future<void> cancelDictation() => _input._cancelVoice();
 
   @override
-  void sendStarted(int send, String? chatId) =>
-      _input._nativeSendStarted(send, chatId);
+  void sendStarted(int send, String? chatId, {required bool queued}) =>
+      _input._nativeSendStarted(send, chatId, queued: queued);
 
   @override
   void sendSettled(int send, bool accepted) =>

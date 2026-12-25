@@ -47,8 +47,9 @@
       /// as it was.
       case cancelDictation
       /// The page sends the draft of the chat `chatId` (nil: a new chat) as
-      /// its send `number`, and empties its field for that.
-      case sendStarted(Int, chatId: String?)
+      /// its send `number`, and empties its field for that. `queued`: to the
+      /// queue or a running turn, which leave the draft's recordings.
+      case sendStarted(Int, chatId: String?, queued: Bool)
       /// The page's send `number` was taken, or refused.
       case sendSettled(Int, accepted: Bool)
       /// Run the attach panel's action `id`, as the standard page's panel

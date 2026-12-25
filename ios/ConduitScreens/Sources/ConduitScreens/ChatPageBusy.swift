@@ -338,10 +338,10 @@ extension ComposerRules {
     /// Empties the field for a send of the draft, whose number this is. The
     /// app is told first: emptied by hand, a draft under what the field had
     /// comes back.
-    func emptyForSend() -> Int {
+    func emptyForSend(queued: Bool = false) -> Int {
       Self.sends += 1
       let number = Self.sends
-      handOff?(.sendStarted(number, chatId: draft.chatId))
+      handOff?(.sendStarted(number, chatId: draft.chatId, queued: queued))
       composer.text = ""
       edited("")
       return number
@@ -358,17 +358,19 @@ extension ComposerRules {
       let tray = facts.tray.map(\.key)
       let conversation = model.conversation
       let shown = (chatId: model.chatId, conversation: conversation)
-      let number = emptyForSend()
+      let number = emptyForSend(queued: true)
       let report = appHandOff
       Task { [weak self] in
-        // Never as taken: the queue and a steer leave the draft's recordings.
-        defer { report?(.sendSettled(number, accepted: false)) }
+        var taken = false
+        defer { report?(.sendSettled(number, accepted: taken)) }
         var back: String?
         var notice: String?
         switch tap {
         case .queue(let words):
           switch await queue.add(words, tray: tray, shown: shown) {
-          case .queued(let first): if first { notice = self?.strings.queuedDraftsSessionNote }
+          case .queued(let first):
+            taken = true
+            if first { notice = self?.strings.queuedDraftsSessionNote }
           case .refused(let reason):
             back = SendRecovery.textBack(reason, typed: typed, words: words, sameConversation: true)
             // The files changed under the press: they are to be looked at
@@ -380,7 +382,8 @@ extension ComposerRules {
           let redirects = if case .redirect = tap { true } else { false }
           let steers = if case .sendNext = tap { false } else { true }
           switch await queue.steer(words, steer: steers, redirect: redirects, shown: shown) {
-          case .done, .ignored: break
+          case .done: taken = true
+          case .ignored: break
           case .uncertain:
             back = typed
             notice = self?.strings.hermesSteerUncertain

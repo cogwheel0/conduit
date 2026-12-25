@@ -594,9 +594,9 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .dictate: PlatformNativeChatPageHandOff(kind: .dictate)
         case .stopDictation: PlatformNativeChatPageHandOff(kind: .stopDictation)
         case .cancelDictation: PlatformNativeChatPageHandOff(kind: .cancelDictation)
-        case .sendStarted(let number, let chatId):
+        case .sendStarted(let number, let chatId, let queued):
           PlatformNativeChatPageHandOff(
-            kind: .sendStarted, revision: Int64(number), chatId: chatId)
+            kind: .sendStarted, revision: Int64(number), chatId: chatId, queued: queued)
         case .sendSettled(let number, let accepted):
           PlatformNativeChatPageHandOff(
             kind: .sendSettled, revision: Int64(number), accepted: accepted)

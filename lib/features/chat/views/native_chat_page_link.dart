@@ -329,9 +329,9 @@ abstract interface class NativeComposerPort {
   Future<void> cancelDictation();
 
   /// The page sends the draft of the chat [chatId] (null: a new chat) as its
-  /// send [send]: the draft's saved recordings are noted for it, and the
-  /// composer empties until the send is settled.
-  void sendStarted(int send, String? chatId);
+  /// send [send]: the draft's saved recordings are noted for it, unless it is
+  /// [queued], and the composer empties until the send is settled.
+  void sendStarted(int send, String? chatId, {required bool queued});
 
   /// The page's send [send] was taken ([accepted]): the noted recordings
   /// are discarded, as the composer's own send discards them, and a draft
