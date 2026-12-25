@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
-    show CNPopupMenuDivider, CNPopupMenuSubmenu, CNPopupMenuSubmenuStyle;
+    show
+        CNPopupMenuDivider,
+        CNPopupMenuSubmenu,
+        CNPopupMenuSubmenuStyle,
+        PlatformVersion;
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,6 +111,106 @@ void main() {
     expect(value, 41);
     await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  // The package keeps the native button of the colours before for a while and
+  // shows it again when they come back. The appearance and the tint each
+  // change alone, too. Each case has a size of its own: a kept button outlives
+  // its test, and the next one with the same looks would get it.
+  const items = [AdaptivePopupMenuItem<int>(label: 'Export', value: 7)];
+  Widget Function(Color? tint) icon(double size) =>
+      (tint) => AdaptivePopupMenuButton.icon<int>(
+        icon: 'ellipsis',
+        size: size,
+        tint: tint,
+        // A plain button without a tint takes the theme's.
+        buttonStyle: tint == null
+            ? PopupButtonStyle.glass
+            : PopupButtonStyle.plain,
+        items: items,
+        onSelected: (_, _) {},
+      );
+  Widget text(Color? tint) => AdaptivePopupMenuButton.text<int>(
+    label: 'Speed',
+    height: 41,
+    tint: tint,
+    items: items,
+    onSelected: (_, _) {},
+  );
+  const white = Color(0xFFFFFFFF);
+  const black = Color(0xFF000000);
+  for (final (name, menu, one, other)
+      in <
+        (
+          String,
+          Widget Function(Color? tint),
+          (Brightness, Color?),
+          (Brightness, Color?),
+        )
+      >[
+        (
+          'an icon menu button, by the appearance and its tint',
+          icon(41),
+          (Brightness.dark, white),
+          (Brightness.light, black),
+        ),
+        (
+          'a text menu button, by the appearance and its tint',
+          text,
+          (Brightness.dark, white),
+          (Brightness.light, black),
+        ),
+        (
+          'a menu button without a tint, by the appearance',
+          icon(42),
+          (Brightness.dark, null),
+          (Brightness.light, null),
+        ),
+        (
+          'a menu button in one appearance, by its tint',
+          icon(43),
+          (Brightness.dark, white),
+          (Brightness.dark, black),
+        ),
+      ]) {
+    testWidgets('the right colours after every change: $name', (tester) async {
+      final native = _NativeMenuButtons();
+      PlatformVersion.debugForceFallbacks = false;
+      addTearDown(() => PlatformVersion.debugForceFallbacks = true);
+      State? before;
+      for (final (brightness, tint) in [one, other, one, other, one]) {
+        await tester.pumpWidget(
+          host(
+            CupertinoTheme(
+              data: CupertinoThemeData(brightness: brightness),
+              child: menu(tint),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state(find.byType(CNPopupMenuButton));
+        expect(state, isNot(same(before)));
+        before = state;
+        // Elsewhere the package draws its fallback, with no native button.
+        if (Platform.isMacOS) {
+          final id = tester
+              .renderObject<RenderUiKitView>(
+                find.byWidgetPredicate(
+                  (w) => w.runtimeType.toString() == '_DarwinView',
+                ),
+              )
+              .viewController
+              .id;
+          expect(native.shown[id], (
+            isDark: brightness == Brightness.dark,
+            tint: tint?.toARGB32(),
+          ));
+        }
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
 
   const sectionedItems = [
     AdaptivePopupMenuSection<int>(
@@ -459,3 +565,43 @@ final _transparentPixel = Uint8List.fromList(const [
   0x00, 0x05, 0x00, 0x01, 0x7A, 0x5E, 0xAB, 0x3F, 0x00, 0x00, 0x00, 0x00,
   0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ]);
+
+/// The native side of the menu buttons: what each was last told to show.
+final class _NativeMenuButtons {
+  _NativeMenuButtons() {
+    final messenger =
+        TestWidgetsFlutterBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method != 'create') return null;
+      final arguments = call.arguments as Map;
+      final id = arguments['id'] as int;
+      final params =
+          const StandardMessageCodec().decodeMessage(
+                ByteData.sublistView(arguments['params'] as Uint8List),
+              )
+              as Map;
+      shown[id] = (
+        isDark: params['isDark'] as bool,
+        tint: (params['style'] as Map)['tint'] as int?,
+      );
+      messenger.setMockMethodCallHandler(
+        MethodChannel('${arguments['viewType']}_$id'),
+        (call) async {
+          final now = shown[id]!;
+          final arguments = call.arguments;
+          if (call.method == 'setBrightness') {
+            shown[id] = (isDark: arguments['isDark'] as bool, tint: now.tint);
+          } else if (call.method == 'setStyle' && arguments['tint'] != null) {
+            shown[id] = (isDark: now.isDark, tint: arguments['tint'] as int);
+          }
+          return null;
+        },
+      );
+      return null;
+    });
+  }
+
+  final shown = <int, ({bool isDark, int? tint})>{};
+}

@@ -187,7 +187,8 @@ void main() {
     expect(await result, isNull);
   });
 
-  test('popup adapter keeps subtitles native and item images in Flutter', () {
+  testWidgets('popup adapter keeps subtitles native and item images in '
+      'Flutter', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
@@ -216,11 +217,17 @@ void main() {
       onSelected: (_, _) {},
     );
 
-    expect(subtitled, isA<CNPopupMenuButton>());
+    final native = find.byType(CNPopupMenuButton);
+    Future<void> show(Widget menu) =>
+        tester.pumpWidget(CupertinoApp(home: Center(child: menu)));
+
+    await show(subtitled);
     final item =
-        (subtitled as CNPopupMenuButton).items.single as CNPopupMenuItem;
+        tester.widget<CNPopupMenuButton>(native).items.single
+            as CNPopupMenuItem;
     expect(item.subtitle, 'Metadata that must not be dropped');
-    expect(withImage, isNot(isA<CNPopupMenuButton>()));
+    await show(withImage);
+    expect(native, findsNothing);
   });
 
   testWidgets('disabled Cupertino popup items are non-interactive', (
