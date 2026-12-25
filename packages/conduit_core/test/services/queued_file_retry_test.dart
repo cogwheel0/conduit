@@ -14,6 +14,7 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
@@ -41,14 +42,15 @@ final class _Selected extends SelectedModel {
   Model? build() => null;
 }
 
-final class _Token extends Notifier<String?> {
+final class _Account extends Notifier<String?> {
   @override
   String? build() => 'first';
 
-  set token(String value) => state = value;
+  set now(String? value) => state = value;
 }
 
-final _token = NotifierProvider<_Token, String?>(_Token.new);
+/// The account in use, on whichever server.
+final _account = NotifierProvider<_Account, String?>(_Account.new);
 
 final class _MemoryStore implements LibreChatSessionStore {
   @override
@@ -168,7 +170,13 @@ final class _Rig {
         appDatabaseProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWithValue(false),
         apiServiceProvider.overrideWithValue(null),
-        authTokenProvider3.overrideWith((ref) => ref.watch(_token)),
+        authTokenProvider3.overrideWith((ref) => ref.watch(_account)),
+        activeLibreChatAccountProvider.overrideWith(
+          (ref) => switch (ref.watch(_account)) {
+            final id? => LibreChatAccount(id: id, server: server, userId: id),
+            null => null,
+          },
+        ),
         selectedModelProvider.overrideWith(_Selected.new),
         directModelRegistryProvider.overrideWithValue(registry),
         libreChatApiServiceProvider.overrideWithValue(
@@ -186,6 +194,8 @@ final class _Rig {
 
   void choose(_For to) =>
       container.read(selectedModelProvider.notifier).set(models[to]!);
+
+  void use(String? account) => container.read(_account.notifier).now = account;
 
   /// Attaches a picture that can't be taken, as it is gone or its model reads
   /// none, and queues it.
@@ -252,14 +262,37 @@ void main() {
     });
   }
 
-  test('a file attached under one account is not sent to the next', () async {
-    final rig = await _Rig.open();
-    rig.choose(_For.openWebUi);
-    await rig.attachFailing();
-    rig.container.read(_token.notifier).token = 'second';
-    await rig.retry();
-    check(rig.sent).isEmpty();
-    check(rig.queued.upload.refusal?.reason)
-        .equals(FileRefusalReason.attachedForAnotherModel);
-  });
+  for (final place in uploaded) {
+    test('a file attached under one account is not sent to the next '
+        '(${place.name})', () async {
+      final rig = await _Rig.open();
+      rig.choose(place);
+      await rig.attachFailing();
+      rig.use('second');
+      await rig.retry();
+      check(rig.sent).isEmpty();
+      check(rig.queued.upload.refusal?.reason)
+          .equals(FileRefusalReason.attachedForAnotherModel);
+    });
+
+    test('a file attached before its account was known goes to the one its '
+        'message is tried again under, and no other (${place.name})', () async {
+      final rig = await _Rig.open();
+      rig.choose(place);
+      rig.use(null);
+      await rig.attachFailing();
+      rig.use('first');
+      rig.file.deleteSync();
+      await rig.retry();
+      check(rig.queued.upload.refusal).isNull();
+
+      rig.file.writeAsBytesSync([1, 2, 3]);
+      rig.use('second');
+      await rig.retry();
+      check(rig.sent).isEmpty();
+      rig.use('first');
+      await rig.retry();
+      check(rig.sent).deepEquals([place]);
+    });
+  }
 }

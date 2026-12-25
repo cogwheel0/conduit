@@ -12,8 +12,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show openWebUiSessionKeyProvider;
+import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -1066,7 +1065,7 @@ class MediaUploadCoordinator {
     AttachedFor? place;
     try {
       final asked = chatTurnModel(_ref, _ref.read(activeConversationProvider));
-      if (asked is! Future<Model?>) place = _placeFor(asked);
+      if (asked is! Future<Model?>) place = attachedForNow(_ref.read, asked);
     } catch (_) {
       // Not known: it is not tried again, only taken off.
     }
@@ -1138,6 +1137,10 @@ class MediaUploadCoordinator {
       return Future<void>.value();
     }
 
+    // An account still loading when the file was attached is the one in use
+    // now: only that account's own queue offers Retry. Settled at the press,
+    // before any wait in which another could come.
+    final attachedFor = failed.attachedFor!;
     final restarted = FileUploadState(
       file: failed.file,
       fileName: failed.fileName,
@@ -1146,7 +1149,9 @@ class MediaUploadCoordinator {
       status: FileUploadStatus.pending,
       isImage: failed.isImage,
       base64DataUrl: failed.base64DataUrl,
-      attachedFor: failed.attachedFor,
+      attachedFor: attachedFor.settledBy(
+        attachedAtNow(_ref.read, attachedFor.destination),
+      ),
     );
     if (!_ref
         .read(queuedDraftAttachmentsProvider.notifier)

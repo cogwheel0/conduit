@@ -29,6 +29,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -91,6 +92,15 @@ class _Messages extends ChatMessagesNotifier {
       state.last.copyWith(isStreaming: false),
     ];
   }
+}
+
+class _Selected extends SelectedModel {
+  _Selected(this._first);
+
+  final Model _first;
+
+  @override
+  Model? build() => _first;
 }
 
 class _Settings extends AppSettingsNotifier {
@@ -204,6 +214,17 @@ List<ChatMessage> _comparisonTurn({required Set<String> running}) =>
         ),
     ];
 
+/// A model of this device, whose files go nowhere.
+Model _directModel() => DirectModelRegistry().replaceProfileModels(
+  DirectConnectionProfile(
+    id: 'harbour',
+    name: 'Harbour',
+    adapterKey: kOllamaAdapterKey,
+    baseUrl: 'http://localhost:11434',
+  ),
+  [DirectRemoteModel(id: 'tides')],
+).single;
+
 class _Rig {
   _Rig(this.tester, this.db, this.api, this.sent);
 
@@ -298,7 +319,7 @@ Future<_Rig> _pump(
           ),
         ),
         chatMessagesProvider.overrideWith(_Messages.new),
-        selectedModelProvider.overrideWithValue(model),
+        selectedModelProvider.overrideWith(() => _Selected(model)),
         reviewerModeProvider.overrideWithValue(false),
         isOnlineProvider.overrideWithValue(true),
         currentUserProvider2.overrideWithValue(
@@ -833,8 +854,11 @@ void main() {
       await tester.pump();
       expect(uploads.retried, [(held.queueId, held.id)]);
 
-      // Its message would go elsewhere now: it says so, and can be tried again
-      // once the model is chosen again.
+      // Its message would go elsewhere now: it says so while that is so, and
+      // can be tried again.
+      final models = rig.container.read(selectedModelProvider.notifier);
+      final server = rig.container.read(selectedModelProvider)!;
+      models.set(_directModel());
       final files = rig.container.read(queuedDraftAttachmentsProvider.notifier);
       files.replaceUpload(
         rig.container.read(queuedDraftAttachmentsProvider).single.upload,
@@ -858,8 +882,49 @@ void main() {
         findsOneWidget,
       );
       expect(retry, findsOneWidget);
+      models.set(server);
+      await tester.pump();
+      expect(
+        find.text(en.queuedFileForAnotherModel('shared.txt')),
+        findsNothing,
+      );
+      expect(find.text('shared.txt'), findsOneWidget);
+      expect(retry, findsOneWidget);
     });
   }
+
+  testQueue('a message refused for a file of another model says so until that '
+      'model is chosen again', (tester) async {
+    final rig = await _pump(tester);
+    rig.container.read(attachedFilesProvider.notifier).state = [
+      FileUploadState(
+        file: File('/private/tides.txt'),
+        fileName: 'tides.txt',
+        fileSize: 1,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: 'direct-local:tides',
+        isImage: false,
+        attachedFor: const AttachedFor(AttachmentDestination.device),
+      ),
+    ];
+    await rig.type('with a file');
+    await tester.tap(find.text(queueLabel));
+    await tester.pump();
+    await rig.container
+        .read(chatDraftQueueProvider.notifier)
+        .sendNow(rig.drafts.single.id);
+    await openQueue(tester);
+    await tester.pumpAndSettle();
+    final words = find.text(en.queuedFileForAnotherModel('tides.txt'));
+    // In the row above the message box and in its sheet.
+    expect(words, findsNWidgets(2));
+
+    rig.container.read(selectedModelProvider.notifier).set(_directModel());
+    await tester.pump();
+    expect(words, findsNothing);
+    expect(find.byKey(const Key('chat-draft-queue-retry')), findsOneWidget);
+  });
 
   testQueue('after a failed answer the queue says so and waits; Send lets it '
       'go', (tester) async {
