@@ -19,7 +19,7 @@ final class TranscriptGroupingTests: XCTestCase {
   func testTheCoresCasesHold() throws {
     let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture)) as! [String: Any]
     let cases = file["cases"] as! [[String: Any]]
-    XCTAssertEqual(cases.count, 18)
+    XCTAssertEqual(cases.count, 21)
     for testCase in cases {
       let name = testCase["name"] as! String
       let rows = (testCase["messages"] as! [[String: Any]]).map { message in

@@ -687,13 +687,13 @@ final class ChatsService {
       final window = page.reset
           ? null
           : turns?.openMessages(id) ?? await _hermes.transcript(sessionId);
-      // An answer the page brings earlier parts of, whose row's owner the
-      // window holds already: that owner goes again, acting on them all.
-      final owners = window == null
+      // An answer the page brings earlier parts of, whose later ones the
+      // window holds already: those go again, each with its place in it all.
+      final across = window == null
           ? const <String>{}
-          : ownersAcross(
+          : answersAcross(
               messages,
-              _answerParts(window, botTitle: hermes.bot?.title),
+              _answerPlaces(window, botTitle: hermes.bot?.title),
             );
       Future<List<ChatMessageDto>> read(List<core.ChatMessage> of) => _messages(
         of,
@@ -706,9 +706,9 @@ final class ChatsService {
       return ChatOlderResult(
         messages: [
           ...await read(messages),
-          if (owners.isNotEmpty)
+          if (across.isNotEmpty)
             for (final m in await read(window!))
-              if (owners.contains(m.id)) m,
+              if (across.contains(m.id)) m,
         ],
         hasOlder: page.hasOlder,
         reset: page.reset,
@@ -1827,7 +1827,7 @@ final class ChatsService {
       botTitle = chatHermesBotPresentation(conversation)?.title;
     }
     // A grouped answer is read whole, from its row's part, as the phone does.
-    final parts = _answerParts(messages, botTitle: botTitle)[messageId];
+    final parts = _answerPlaces(messages, botTitle: botTitle).parts[messageId];
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText(messages, parts);
@@ -3379,7 +3379,7 @@ final class ChatsService {
       mergeTarget: turns?.mergeTarget(chatId),
       chatModel: conversation?.model,
     );
-    final parts = _answerParts(
+    final places = _answerPlaces(
       messages,
       botTitle: answers.botTitle,
       within: within,
@@ -3396,7 +3396,8 @@ final class ChatsService {
           queued: queued[messages[i].id],
           states: states,
           written: written,
-          answerParts: parts[messages[i].id],
+          answerParts: places.parts[messages[i].id],
+          regenerateFrom: places.from[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
           parsedMessage: messageEntryIndex[i] >= 0
@@ -3415,15 +3416,15 @@ final class ChatsService {
     directModelRegistry: _container.read(directModelRegistryProvider),
   );
 
-  /// The parts each answer's row acts on ([answerPartsOf]), its model names
-  /// resolved as the row shows them: `chats.get` and Read Aloud both ask.
-  Map<String, List<String>> _answerParts(
+  /// Each answer's place ([answerPlacesOf]), its model names resolved as the
+  /// row shows them: `chats.get` and Read Aloud both ask.
+  AnswerPlaces _answerPlaces(
     List<core.ChatMessage> messages, {
     required String? botTitle,
     List<core.ChatMessage>? within,
   }) {
     final catalog = _catalog();
-    return answerPartsOf(
+    return answerPlacesOf(
       messages,
       models: catalog,
       lookup: _lookup(catalog),
