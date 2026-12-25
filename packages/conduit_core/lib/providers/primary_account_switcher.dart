@@ -136,7 +136,7 @@ final class PrimaryAccountSwitcher {
   final Ref _ref;
   Future<void> _lastSwitch = Future<void>.value();
 
-  /// The addition whose Cancel put its account away and could not remove it.
+  /// The addition whose Cancel put its account away and did not get to its end.
   String? _cancelling;
 
   Future<T> _afterLastSwitch<T>(Future<T> Function() run) {
@@ -295,8 +295,6 @@ final class PrimaryAccountSwitcher {
         await _preferBackend(backend);
       }
       if (!await _isInCharge(account)) return false;
-      await PrimarySwitchIntent.clear();
-      return true;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'primary-switch-undo-failed',
@@ -306,6 +304,18 @@ final class PrimaryAccountSwitcher {
       );
       return false;
     }
+    try {
+      await PrimarySwitchIntent.clear();
+    } catch (error, stackTrace) {
+      // It is in charge all the same.
+      DebugLogger.error(
+        'primary-switch-intent-clear-failed',
+        scope: 'accounts/primary',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    return true;
   }
 
   /// Read where it is kept: a switch that failed leaves what is in memory
@@ -458,13 +468,16 @@ final class PrimaryAccountSwitcher {
       }
       _cancelling = accountId;
     }
-    await _ref
-        .read(openWebUiAccountsControllerProvider)
-        .signOut(accountId, force: true);
-    _cancelling = null;
+    final saved = await storage.getServerConfigsStrict();
+    if (saved.any((server) => server.id == accountId)) {
+      await _ref
+          .read(openWebUiAccountsControllerProvider)
+          .signOut(accountId, force: true);
+    }
     // Signed out of meanwhile, there is none to go back to: whoever has the
     // chats keeps them.
     final back = await _useLibreChat(backTo, force: true);
+    _cancelling = null;
     return back == PrimarySwitchResult.unknownAccount
         ? PrimarySwitchResult.done
         : back;

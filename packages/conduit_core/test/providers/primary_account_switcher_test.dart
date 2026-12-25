@@ -113,6 +113,7 @@ final class _Accounts extends OpenWebUiAccountsController {
   bool failSwitches = false;
   final List<String> signOuts = <String>[];
   bool failSignOut = false;
+  Future<void> Function(String accountId)? onSignOut;
 
   @override
   Future<OpenWebUiAccountChangeResult> signOut(
@@ -124,6 +125,7 @@ final class _Accounts extends OpenWebUiAccountsController {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
     signOuts.add(accountId);
+    await onSignOut?.call(accountId);
     return OpenWebUiAccountChangeResult.done;
   }
 
@@ -613,6 +615,59 @@ void main() {
     check(container.read(primaryAccountProvider)).equals(
       PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
     );
+  });
+
+  test('a switch undone, whose intent stays on disk: who had the chats keeps '
+      'them', () async {
+    failWrites(
+      (key, value) =>
+          key == PreferenceKeys.preferredBackend &&
+              value == PreferredBackend.libreChat.name ||
+          key == PreferenceKeys.primarySwitchIntent && value == null,
+    );
+    await check(
+      switcher().useLibreChat(libreChatAccount.id),
+    ).throws<StateError>();
+    check(container.read(primaryAccountProvider)).equals(
+      const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'owui'),
+    );
+    check(await storage.getEffectiveActiveServerId()).equals('owui');
+  });
+
+  test('Cancel that failed once the account was gone goes on when asked again, '
+      'and is over for the next addition', () async {
+    await switcher().useLibreChat(libreChatAccount.id);
+    await storage.switchActiveServer(toServerId: 'owui');
+    Future<PrimarySwitchResult?> cancel(String accountId) =>
+        switcher().cancelAddition(
+          accountId,
+          backTo: libreChatAccount.id,
+          stillAdding: () => true,
+        );
+    final backTo = PrimaryAccountRef(
+      PrimaryAccountKind.libreChat,
+      libreChatAccount.id,
+    );
+
+    // Signed in to, it has the chats: going back is a switch.
+    await switcher().openWebUiSignedIn('owui');
+    accounts.onSignOut = (id) => storage.removeInactiveAccount(id);
+    failWrites((key, _) => key == PreferenceKeys.primarySwitchIntent);
+    await check(cancel('owui')).throws<StateError>();
+    check(accounts.signOuts).deepEquals(['owui']);
+
+    failWrites((_, _) => false);
+    check(await cancel('owui')).equals(PrimarySwitchResult.done);
+    check(accounts.signOuts).deepEquals(['owui']);
+    check(container.read(primaryAccountProvider)).equals(backTo);
+
+    await storage.saveServerConfigs(const [
+      ServerConfig(id: 'next', name: 'next', url: 'https://next.example.com'),
+    ]);
+    check(await cancel('next')).isNull();
+    await storage.setActiveServerId('next');
+    check(await cancel('next')).equals(PrimarySwitchResult.done);
+    check(accounts.signOuts).deepEquals(['owui', 'next']);
   });
 
   test('a switch that can neither be made nor undone is finished at the next '
