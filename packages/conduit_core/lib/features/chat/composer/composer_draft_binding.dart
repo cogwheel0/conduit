@@ -42,6 +42,10 @@ class _Draft {
   /// Whether [shown] went out, though the input still has it.
   bool sent = false;
 
+  /// Where [shown] was sent from, while it goes along into the chat that its
+  /// send makes.
+  ComposerDraftContext? sentFrom;
+
   /// The send the input was emptied for, while its answer is awaited: a
   /// refused one brings its words back over [under], which waits for that.
   int? emptiedFor;
@@ -378,9 +382,12 @@ class ComposerDraftBinding {
     // The host supplies an exact send handle when a new comparison receives
     // its stored identity. Keep that input until admission returns.
     if (preserveInput && previous?.owner == next.owner) {
+      // What its row holds is this very text, saved on the way.
       draft
         ..shown = snapshot
-        ..known = true;
+        ..read = draft.known = true
+        ..sentFrom = from!.sentFrom ?? from.context
+        ..sent = from.sent;
       _edited = edited;
       return;
     }
@@ -770,14 +777,33 @@ class ComposerDraftBinding {
     await _save();
   }
 
+  /// The text of [origin] that went along into the chat its send made, and is
+  /// still in the box, is sent there too.
+  void _markSentAlong(ComposerDraftContext origin, String sentSnapshot) {
+    final draft = _draft;
+    final from = draft?.sentFrom;
+    if (_disposed ||
+        from == null ||
+        draft!.shown != sentSnapshot ||
+        composerDraftKey(from) != composerDraftKey(origin)) {
+      return;
+    }
+    draft
+      ..sent = true
+      ..queued = null;
+  }
+
   Future<void> markSent(
     ComposerDraftContext origin,
     String sentSnapshot,
   ) async {
+    // Before anything is awaited: the box can be left right away.
+    _markSentAlong(origin, sentSnapshot);
     if (!_disposed &&
         _context != null &&
         composerDraftKey(_context!) == composerDraftKey(origin)) {
       await _save();
+      _markSentAlong(origin, sentSnapshot);
     }
     if (_disposed ? null : _find(origin) case final draft?) {
       if (draft.shown != sentSnapshot) {

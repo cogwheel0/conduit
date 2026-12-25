@@ -22,6 +22,9 @@ class PreferredBackendController extends Notifier<PreferredBackend> {
   PreferredBackend build() =>
       _parse(PreferencesStore.getString(PreferenceKeys.preferredBackend));
 
+  /// For `PrimaryAccountSwitcher` and what runs in its queue alone: set from
+  /// elsewhere (`chooseBackend`), it would change who has the chats under a
+  /// switch.
   Future<void> set(PreferredBackend backend) async {
     state = backend;
     await PreferencesStore.put(PreferenceKeys.preferredBackend, backend.name);
