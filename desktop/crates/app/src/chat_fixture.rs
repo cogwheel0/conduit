@@ -175,6 +175,7 @@ fn chat_value() -> Value {
                 server_rows: vec![],
                 server_written: None,
                 answer_parts: None,
+                regenerate_from: None,
                 hidden: false,
             }
         })
