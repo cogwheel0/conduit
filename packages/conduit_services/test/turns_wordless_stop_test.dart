@@ -132,12 +132,17 @@ void main() {
   }
 
   /// Asks 'Answer slow' in [chatId], and returns once the server runs it
-  /// with no word written.
-  Future<void> askSlow(String chatId) async {
+  /// with no word written, or with one still on its way here ([unheard]).
+  Future<void> askSlow(String chatId, {bool unheard = false}) async {
     final chats = owui.chats
       ..seed(chatId, userId: 'user-ada')
       ..taskStarted = Completer<void>()
-      ..holdFirstWord = Completer<void>();
+      ..firstWordUnheard = unheard;
+    if (unheard) {
+      chats.holdStream = Completer<void>();
+    } else {
+      chats.holdFirstWord = Completer<void>();
+    }
     await clock.during(
       turns.send(
         SendTurn(chatId: chatId, model: 'kettle-model', text: 'Answer slow'),
@@ -152,21 +157,26 @@ void main() {
       (completion['user_message'] as Map?)?['content'],
   ];
 
-  test('Stop & Send before the first word sends the message at once', () async {
-    const chatId = 'chat-kitchen';
-    await askSlow(chatId);
-    final queue = turns.queueAdd(
-      QueueAdd(chatId: chatId, text: 'And the north side?'),
+  for (final (what, unheard) in [('is written', false), ('is here', true)]) {
+    test(
+      'Stop & Send before the first word $what sends the message at once',
+      () async {
+        const chatId = 'chat-kitchen';
+        await askSlow(chatId, unheard: unheard);
+        final queue = turns.queueAdd(
+          QueueAdd(chatId: chatId, text: 'And the north side?'),
+        );
+        final now = await clock.during(
+          turns.queueSendNow(
+            QueueDraftRef(chatId: chatId, draftId: queue.drafts.single.id),
+          ),
+        );
+        expect(now.outcome, 'admitted');
+        await until(() => !turns.isRunning(chatId) && asked().length == 2);
+        expect(asked(), <String>['Answer slow', 'And the north side?']);
+      },
     );
-    final now = await clock.during(
-      turns.queueSendNow(
-        QueueDraftRef(chatId: chatId, draftId: queue.drafts.single.id),
-      ),
-    );
-    expect(now.outcome, 'admitted');
-    await until(() => !turns.isRunning(chatId) && asked().length == 2);
-    expect(asked(), <String>['Answer slow', 'And the north side?']);
-  });
+  }
 
   test('Stop & Send before the request has gone out sends the message at '
       'once', () async {
