@@ -3419,6 +3419,13 @@
   "terminalShellsFailed": "Nie udało się wyświetlić działających powłok.",
   "terminalShellUnnamed": "Powłoka",
   "terminalShellStarted": "Uruchomiono: {when}",
+  "@terminalShellStarted": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
   "terminalShellShown": "Wyświetlana",
   "terminalEndShell": "Zakończ powłokę",
   "terminalEndShellTitle": "Zakończyć tę powłokę?",
