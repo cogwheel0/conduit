@@ -12728,7 +12728,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "words",
   "listen": 2,
   "text": "When does the tide turn",
-  "done": true
+  "done": true,
+  "language": "en-GB"
 }''',
 
   'callReportAnswer': r'''

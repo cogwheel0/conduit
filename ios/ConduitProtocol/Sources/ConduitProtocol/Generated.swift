@@ -9638,6 +9638,9 @@ public struct CallReport: Codable, Equatable, Sendable {
   public var done: Bool
   public var level: Double?
   public var failure: CallListenFailure?
+  /// With [CallReportKind.words], the language this computer's own
+  /// recognizer listened in (`de-DE`). Null for words of a server.
+  public var language: String?
 
   public init(
     id: Int? = nil,
@@ -9649,7 +9652,8 @@ public struct CallReport: Codable, Equatable, Sendable {
     text: String? = nil,
     done: Bool = false,
     level: Double? = nil,
-    failure: CallListenFailure? = nil
+    failure: CallListenFailure? = nil,
+    language: String? = nil
   ) {
     self.id = id
     self.ok = ok
@@ -9661,6 +9665,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     self.done = done
     self.level = level
     self.failure = failure
+    self.language = language
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9674,6 +9679,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     case done
     case level
     case failure
+    case language
   }
 
   public init(from decoder: Decoder) throws {
@@ -9688,6 +9694,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     self.done = try container.decodeIfPresent(Bool.self, forKey: .done) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level)
     self.failure = try container.decodeIfPresent(CallListenFailure.self, forKey: .failure)
+    self.language = try container.decodeIfPresent(String.self, forKey: .language)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9702,6 +9709,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     try container.encode(self.done, forKey: .done)
     try container.encodeIfPresent(self.level, forKey: .level)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.language, forKey: .language)
   }
 }
 
@@ -59231,7 +59239,7 @@ let wireEntries: [UInt64] = [
   0x53cb5cdc23a3, // dto CalendarVisibility
   0x69a839b4dc60, // dto CalendarWallTime
   0xc947d7b3c0e4, // dto CallCommand
-  0xd1ca5c701947, // dto CallReport
+  0x15224416dc82, // dto CallReport
   0xc7f9cf7ac020, // dto CallStart
   0x5347c96dd772, // dto CallState
   0x7ba30e87b971, // dto CallStopWork
