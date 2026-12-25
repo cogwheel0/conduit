@@ -238,6 +238,8 @@ impl Render for CapabilitiesPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
+        let hint = l.desktop_hermes_capabilities_search();
+        crate::views::forms::follow_placeholder(&self.search, hint, window, cx);
         settings_hermes::load_capabilities(&self.stores, cx);
         let admin = self.stores.hermes_admin.read(cx);
         let gateway = admin.active().is_some_and(|c| c.mode == "desktop");
