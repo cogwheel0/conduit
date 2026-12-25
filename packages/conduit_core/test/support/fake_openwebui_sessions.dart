@@ -216,7 +216,12 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
           'status': true,
           'name': 'Open WebUI',
           'version': version,
-          'features': {'auth_sessions': bearerSessions},
+          'features': {
+            'auth_sessions': bearerSessions,
+            // A token that ran out is not refused here: it is answered as
+            // nobody.
+            if (_authorized(bearer) != null) 'enable_calendar': true,
+          },
         });
       case ('POST', '/api/v1/auths/signin' || '/api/v1/auths/ldap'):
         // LDAP names its user `user`, by the same address here.

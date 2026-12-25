@@ -368,6 +368,62 @@ void main() {
     check(sent.skip(4)).deepEquals(['Bearer ${token(3)}']);
   });
 
+  test('server settings answered as to nobody are asked for again as the '
+      'account, once its session is renewed', () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+    var renewals = 0;
+    String? next = token(2);
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        renewals++;
+        if (next case final renewed?) api.updateAuthToken(renewed);
+        return next;
+      },
+    );
+    // As Open WebUI 0.14.3: a token that ran out is not refused here.
+    final asked = <String>[];
+    api.dio.httpClientAdapter = _ConfigAdapter((bearer) {
+      asked.add(bearer);
+      return bearer == 'Bearer ${token(2)}';
+    });
+
+    final config = await api.getBackendConfig(withAudio: false);
+    check(config?.enableCalendar).equals(true);
+    check(renewals).equals(1);
+    check(asked).deepEquals(['Bearer ${token(1)}', 'Bearer ${token(2)}']);
+
+    // Read as the account: nothing to renew.
+    await api.getBackendConfig(withAudio: false);
+    check(renewals).equals(1);
+
+    // Nothing renews it: the answer stands, with what anybody is told.
+    api.updateAuthToken(token(3));
+    next = null;
+    final bare = await api.getBackendConfig(withAudio: false);
+    check(bare?.version).equals('0.14.3');
+    check(bare?.enableCalendar).isNull();
+
+    // A server before 0.14.2 has no session to renew.
+    api.updateAuthToken(legacyToken(user: 'user-1'));
+    await api.getBackendConfig(withAudio: false);
+    check(renewals).equals(2);
+  });
+
   test('a 401 that refuses something other than the token is neither '
       'renewed nor sent again, streamed or not, and is handed on whole',
       () async {
@@ -796,6 +852,43 @@ final class _GatedAdapter implements HttpClientAdapter {
       code,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// `/api/config` as Open WebUI answers it: with what an account is told only
+/// where [knows] takes the bearer.
+class _ConfigAdapter implements HttpClientAdapter {
+  _ConfigAdapter(this.knows);
+
+  final bool Function(String bearer) knows;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final account = knows(
+      options.headers[HttpHeaders.authorizationHeader] as String,
+    );
+    return ResponseBody.fromString(
+      jsonEncode({
+        'status': true,
+        'version': '0.14.3',
+        'features': {
+          'auth': true,
+          'enable_websocket': true,
+          if (account) ...{'enable_calendar': true, 'enable_automations': true},
+        },
+      }),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
       },
     );
   }

@@ -403,6 +403,16 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     ref.watch(openWebUiCertifiedDatabaseServerProvider);
     ref.watch(activeServerProvider);
     final api = ref.watch(apiServiceProvider);
+    // A token renewed for the same session rebuilds nothing. Where the last
+    // answer was as to nobody, as its token had run out and could not be
+    // renewed then, it is asked for again.
+    ref.listen<String?>(apiAuthTokenMirrorProvider, (_, next) {
+      final told = state.value;
+      if (next == null || told == null) return;
+      if (told.hasAppSessions && told.enableCalendar == null) {
+        _refreshInBackground();
+      }
+    });
     final cached = await _storage.getLocalBackendConfig();
     if (ref.mounted) {
       // The saved answer tells a send the server's memory default before
@@ -418,22 +428,21 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       // server switch whose stored configs cannot be read, a storage write)
       // with nobody waiting on it, so it is logged rather than left to
       // escape. `refresh()` callers still get their error.
-      unawaited(
-        _refreshBackendConfig().catchError((
-          Object error,
-          StackTrace stackTrace,
-        ) {
-          DebugLogger.error(
-            'refresh-failed',
-            scope: 'settings/backend-config',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }),
-      );
+      _refreshInBackground();
     }
     return cached;
   }
+
+  void _refreshInBackground() => unawaited(
+    _refreshBackendConfig().catchError((Object error, StackTrace stackTrace) {
+      DebugLogger.error(
+        'refresh-failed',
+        scope: 'settings/backend-config',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }),
+  );
 
   Future<void> refresh() => _refreshBackendConfig();
 

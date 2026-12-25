@@ -58,6 +58,8 @@ void main() {
     server.offline = !online;
     await beforeStart?.call();
     final process = await device.start(openWebUi: server);
+    // As the sidebar reads the server's settings, from the start on.
+    process.container.listen(backendConfigProvider, (_, _) {});
     // Past the start's own check of the token, retries included.
     await Future<void>.delayed(const Duration(seconds: 30));
     return (process: process, began: began);
@@ -128,6 +130,9 @@ void main() {
         check(sameOpenWebUiSession(token, began)).isTrue();
         check(process.current.status).equals(AuthStatus.authenticated);
         check(process.current.user?.id).equals('user-a');
+        // What the server tells only an account is read with the renewal.
+        final settings = process.container.read(backendConfigProvider).value;
+        check(settings?.enableCalendar).equals(true);
         check(server.refreshes).length.equals(1);
       });
     });
@@ -148,6 +153,11 @@ void main() {
       check(process.current.user?.id).equals('user-a');
       check((await device.secure.readAll())['auth_token_v2']).equals(began);
       check(server.refreshes).isEmpty();
+      final settings = process.container.listen(
+        backendConfigProvider,
+        (_, _) {},
+      );
+      check(settings.read().value?.enableCalendar).isNull();
 
       server.refreshOffline = false;
       await Future<void>.delayed(const Duration(minutes: 13));
@@ -157,6 +167,7 @@ void main() {
       check(sameOpenWebUiSession(renewed, began)).isTrue();
       check(process.current.status).equals(AuthStatus.authenticated);
       check(process.current.user?.id).equals('user-a');
+      check(settings.read().value?.enableCalendar).equals(true);
     });
   });
 

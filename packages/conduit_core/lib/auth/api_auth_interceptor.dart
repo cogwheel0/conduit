@@ -588,13 +588,56 @@ class ApiAuthInterceptor extends Interceptor {
         _targetsServerOrigin(response.requestOptions)) {
       _noteServerVersion(response);
     }
-    if (_resend == null ||
-        response.statusCode != 401 ||
-        !_targetsServerOrigin(response.requestOptions)) {
+    if (_resend == null || !_targetsServerOrigin(response.requestOptions)) {
       handler.next(response);
-      return;
+    } else if (response.statusCode == 401) {
+      unawaited(_answerAcceptedRefusal(response, handler));
+    } else if (_configForNobody(response)) {
+      unawaited(_answerConfigForNobody(response, handler));
+    } else {
+      handler.next(response);
     }
-    unawaited(_answerAcceptedRefusal(response, handler));
+  }
+
+  /// Whether [response] is `/api/config` as anybody gets it, although its
+  /// request went with a session's token: Open WebUI refuses none there. One
+  /// that ran out (they last 15 minutes) gets an answer without what only an
+  /// account is told, such as whether it has a calendar.
+  bool _configForNobody(Response<dynamic> response) {
+    final options = response.requestOptions;
+    final sent = options.extra[_requestAuthTokenExtraKey];
+    if (response.statusCode != 200 ||
+        _endpointPath(options.path) != '/api/config' ||
+        sent is! String ||
+        openWebUiSessionKey(sent) == sent) {
+      return false;
+    }
+    final features = _configIn(response)?['features'];
+    return features is Map &&
+        !const [
+          'enable_calendar',
+          'enable_channels',
+          'enable_memories',
+        ].any(features.containsKey);
+  }
+
+  /// Asks once more with the session's token of now, renewed if need be. The
+  /// answer stands when there is none: every other request says what is wrong
+  /// with the session.
+  Future<void> _answerConfigForNobody(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) async {
+    final options = response.requestOptions;
+    final renew = renewSession;
+    if (_refusedAnEarlierToken(options, response, refused: true)) {
+      await _resendAcceptedOnce(response, _resend!, handler);
+    } else if (renew != null &&
+        _refusedTheSessionToken(options, response, refused: true)) {
+      await _renewAndResendAcceptedOnce(response, renew, _resend!, handler);
+    } else {
+      handler.next(response);
+    }
   }
 
   Future<void> _answerAcceptedRefusal(
@@ -796,17 +839,21 @@ class ApiAuthInterceptor extends Interceptor {
   /// of its server ([OpenWebUiServerVersions]), a JSON object or its text.
   void _noteServerVersion(Response<dynamic> response) {
     if (response.statusCode != 200) return;
+    if (_configIn(response) case final config?) {
+      OpenWebUiServerVersions.heard(_serverUri.toString(), config['version']);
+    }
+  }
+
+  static Map<dynamic, dynamic>? _configIn(Response<dynamic> response) {
     var data = response.data;
     if (data is String) {
       try {
         data = jsonDecode(data);
       } catch (_) {
-        return;
+        return null;
       }
     }
-    if (data is Map) {
-      OpenWebUiServerVersions.heard(_serverUri.toString(), data['version']);
-    }
+    return data is Map ? data : null;
   }
 
   bool get _beforeSessions =>
