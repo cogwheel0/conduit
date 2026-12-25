@@ -27,6 +27,7 @@
 //! [`ComposerStore::take_turn`] collects the turn's options and clears what
 //! applies to one message only (the `@` model, `#` context, attachments).
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -1432,6 +1433,36 @@ impl ComposerStore {
                 });
             }),
         );
+    }
+
+    /// The list a picker opens with, for [`Self::picker_list`].
+    pub fn opened_list(&self) -> Option<OpenedList> {
+        Some(OpenedList {
+            list: self.models.clone()?,
+            scope: self.scope,
+            query: self.models_for.clone(),
+        })
+    }
+
+    /// What a picker that opened with `opened` shows now
+    /// ([`list_while_open`]); another chat's or account's list replaces it.
+    pub fn picker_list<'a>(&'a self, opened: Option<&'a OpenedList>) -> Option<Cow<'a, ModelList>> {
+        let opened = opened.filter(|o| o.scope == self.scope && o.query == self.models_for);
+        let live = self.models.as_ref()?;
+        Some(list_while_open(opened.map(|o| &o.list), live))
+    }
+
+    /// The model picker opened: what it shows is asked for again, and the
+    /// daemon reads the servers' lists behind it once they are a minute old
+    /// (`models.changed` tells of a new one).
+    pub fn picker_opened(&mut self, cx: &mut Context<Self>) {
+        let read = self
+            .rpc
+            .call::<methods::ModelsRefresh>(&conduit_protocol::RefreshModels { asked: false });
+        cx.background_spawn(read).detach();
+        self.refresh_models(cx);
+        self.refresh_model_options(cx);
+        self.refresh_approval_mode(cx);
     }
 
     /// The open chat (None for a new or temporary chat): a reasoning pick
@@ -5425,6 +5456,35 @@ pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> Stri
     }
 }
 
+/// The list a picker opened with, and whose it is.
+pub struct OpenedList {
+    list: ModelList,
+    scope: u64,
+    query: Option<conduit_protocol::ModelListQuery>,
+}
+
+/// The list an open picker shows: `live`, but `opened`, the one it opened
+/// with, once `live` offers other models or another order. A row never moves
+/// under the pointer; what is new is there when the picker opens again. Pins
+/// are the person's own and follow `live`. A picker that opened with nothing
+/// to pick has no row to move.
+fn list_while_open<'a>(opened: Option<&'a ModelList>, live: &'a ModelList) -> Cow<'a, ModelList> {
+    let ids = |list: &'a ModelList| list.models.iter().chain(&list.agents).map(|m| &m.id);
+    let Some(opened) = opened.filter(|o| ids(o).next().is_some()) else {
+        return Cow::Borrowed(live);
+    };
+    if ids(opened).eq(ids(live)) {
+        return Cow::Borrowed(live);
+    }
+    let mut kept = opened.clone();
+    for m in kept.models.iter_mut().chain(&mut kept.agents) {
+        if let Some(now) = find_model(live, &m.id) {
+            m.pinned = now.pinned;
+        }
+    }
+    Cow::Owned(kept)
+}
+
 /// One row of the model picker's list.
 // A picker holds a few dozen rows for as long as it is open: boxing every
 // model to shrink the heading would buy nothing.
@@ -5781,6 +5841,40 @@ mod tests {
             }),
             ..summary(id, false)
         }
+    }
+
+    /// The list read again while the picker is open waits for the next
+    /// opening; a pin made in it shows at once.
+    #[test]
+    fn an_open_picker_keeps_its_rows() {
+        let opened = laid_out();
+        let ids = |list: &ModelList| -> Vec<String> {
+            picker_rows(list, "", true, "Agents")
+                .into_iter()
+                .filter_map(|row| match row {
+                    PickerRow::Model(m) => Some(m.id),
+                    PickerRow::Heading(_) => None,
+                })
+                .collect()
+        };
+        let mut live = opened.clone();
+        live.models.retain(|m| m.id != "a");
+        live.models.insert(0, summary("new", false));
+        live.featured_ids.insert(0, "new".into());
+        let c = live.models.iter_mut().find(|m| m.id == "c").unwrap();
+        c.pinned = !c.pinned;
+        let pinned = c.pinned;
+        let kept = list_while_open(Some(&opened), &live);
+        assert_eq!(ids(&kept), ids(&opened));
+        assert_eq!(find_model(&kept, "c").unwrap().pinned, pinned);
+
+        // The same models: laid out as the daemon says now.
+        let mut pinned = opened.clone();
+        pinned.featured_ids.reverse();
+        assert_eq!(*list_while_open(Some(&opened), &pinned), pinned);
+        // Opened with nothing to pick, or not told yet: no row to move.
+        assert_eq!(*list_while_open(Some(&ModelList::default()), &live), live);
+        assert_eq!(*list_while_open(None, &live), live);
     }
 
     /// A model the chat was saved with and the server hid since comes in

@@ -787,6 +787,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'accessPrincipals': AccessPrincipals.fromJson,
       'modelListFeatured': ModelList.fromJson,
       'modelSection': ModelSection.fromJson,
+      'refreshModels': RefreshModels.fromJson,
       'setModelPinned': SetModelPinned.fromJson,
       'modelOptionsQuery': ModelOptionsQuery.fromJson,
       'reasoningOptions': ReasoningOptions.fromJson,

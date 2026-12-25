@@ -49,126 +49,32 @@ String _modelBackendForDiagnostics(Model? model) {
   return 'openwebui';
 }
 
-/// How long a send with no model picked waits for the default once the models
-/// are listed, and a shared file for its new chat's: more than the three
-/// seconds the default itself gives the server before it takes the one last
-/// used on this device.
-const kDefaultModelWait = Duration(seconds: 5);
+/// Why the list is read, which says what a failure or an empty answer does.
+enum _ListRead {
+  /// Something changed: the answer is taken as it is.
+  changed,
 
-/// The model a send takes when none is picked: the default model's answer,
-/// waited for, which is also what the chat's header shows. With LibreChat in
-/// charge, its catalog is waited for first. Null when there is none to take,
-/// it can't be worked out, or a server that listed its models doesn't name its
-/// default in time; the header still shows it when it comes.
-///
-/// An open Hermes chat takes no default but goes on with its gateway's model,
-/// also before that is listed: whether Hermes can take the turn is asked of
-/// Hermes itself, which waits for its saved secrets.
-Future<Model?> modelForUnpickedSend(
-  T Function<T>(ProviderListenable<T> provider) read,
-) async {
-  if (isNativeHermesConversation(read(activeConversationProvider))) {
-    return hermesChatModelNow(read);
-  }
-  if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
-    try {
-      await read(libreChatModelCatalogProvider.future);
-    } catch (_) {
-      // A refresh that failed keeps the models it last listed: one of
-      // those is taken, when there are any.
-    }
-  }
-  final answer = read(defaultModelProvider.future);
-  if (!read(modelsProvider.notifier).openWebUiHasAnswered) {
-    try {
-      // Reading an account's first list has limits of its own.
-      await Future.any<Object?>([answer, read(modelsProvider.future)]);
-    } catch (_) {
-      // Without a list the default may still have an answer.
-    }
-  }
-  try {
-    return await answer.timeout(kDefaultModelWait);
-  } catch (error, stackTrace) {
-    DebugLogger.error(
-      'default-for-send-failed',
-      scope: 'models/default',
-      error: error,
-      stackTrace: stackTrace,
-    );
-    return null;
-  }
+  /// Behind the list kept on the device. An empty answer is asked about once
+  /// more ([Models._holdsEmpty]).
+  behindCache,
+
+  /// Somebody looks at the list ([Models.readAgain]): as [behindCache], and a
+  /// failure leaves the list as it is.
+  again,
 }
 
-/// The model a Hermes session's chat goes on with when none is selected: the
-/// first Hermes one listed ([hermesSessionChatModel]), else the connection's
-/// agent, which is not listed until Hermes is ready.
-Model hermesChatModelNow(
-  T Function<T>(ProviderListenable<T> provider) read,
-) =>
-    hermesSessionChatModel(read(modelsProvider).value ?? const <Model>[]) ??
-    hermesSyntheticModel(name: read(hermesConfigProvider).name);
-
-/// The one of [models] to use where nobody picked one and no default is set:
-/// the first of the [preferred] backend, or with an Open WebUI account in use
-/// ([openWebUiAccount]) the first of its server.
-///
-/// An account's chats never go to another service unasked: only when its
-/// server's last answer was that it has no models ([openWebUiHasNone]) does
-/// another service's stand in, as the default everyone sees.
-Model? automaticModelAmong(
-  Iterable<Model> models, {
-  required PreferredBackend preferred,
-  required bool openWebUiAccount,
-  required bool openWebUiHasNone,
-}) {
-  final own = _modelForPreferredBackend(models, preferred);
-  if (own != null || preferred == PreferredBackend.libreChat) return own;
-  if (openWebUiAccount) {
-    final servers = models
-        .where((model) => ModelService.of(model).isOpenWebUi)
-        .firstOrNull;
-    if (servers != null || !openWebUiHasNone) return servers;
-    return models.firstOrNull;
-  }
-  return switch (preferred) {
-    PreferredBackend.owui || PreferredBackend.unset => models.firstOrNull,
-    _ => null,
-  };
+/// For Sync Now's equals on the phones, pulling a list down: reads the models
+/// again too ([Models.readAgain]), where anything shows them.
+void readModelsAgain(ProviderContainer container) {
+  if (!container.read(modelsProvider.exists)) return;
+  unawaited(container.read(modelsProvider.notifier).readAgain(asked: true));
 }
 
-/// [automaticModelAmong] for the account and backend in use now.
-Model? automaticModel(
-  T Function<T>(ProviderListenable<T> provider) read,
-  Iterable<Model> models,
-) {
-  if (models.isEmpty) return null;
-  final libreChat =
-      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
-  if (!libreChat && read(reviewerModeProvider)) return models.first;
-  return automaticModelAmong(
-    models,
-    preferred: libreChat
-        ? PreferredBackend.libreChat
-        : read(preferredBackendProvider),
-    openWebUiAccount: !libreChat && _openWebUiAccountInUse(read),
-    openWebUiHasNone: read(modelsProvider.notifier).openWebUiHasNone,
-  );
-}
+/// How old the list is when opening the picker reads it again.
+const Duration _listFreshFor = Duration(minutes: 1);
 
-/// Signed in to Open WebUI, or not known to be signed out.
-bool _openWebUiAccountInUse(
-  T Function<T>(ProviderListenable<T> provider) read,
-) {
-  final auth = read(_modelAuthReadinessProvider);
-  return !_shouldUseAccountlessModelSelection(
-    isAuthenticated: auth.authenticated,
-    isAuthLoading: auth.loading,
-    authStatus: auth.status,
-    preferredBackend: read(preferredBackendProvider),
-    hasApiService: read(apiServiceProvider) != null,
-  );
-}
+/// How long after an empty answer the server is asked once more.
+const Duration _emptyListWait = Duration(seconds: 5);
 
 @Riverpod(keepAlive: true)
 class Models extends _$Models {
@@ -178,6 +84,16 @@ class Models extends _$Models {
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
   ({OpenWebUiCacheOwnershipSnapshot owner, bool saidNone})? _answered;
+
+  /// When the list was last asked for, and in which session. No time once the
+  /// server answered with nothing: that is never too fresh to ask again.
+  ({DateTime? at, Object session})? _askedFor;
+
+  /// The empty answer not taken yet, and when the server is asked once more.
+  ({OpenWebUiCacheOwnershipSnapshot owner, Timer timer})? _heldEmpty;
+
+  /// The Desktop gateway's list last read, and the service it came from.
+  ({Object? service, List<Model> models})? _hermesListed;
 
   /// Whether the Open WebUI server's last answer in the session in use was a
   /// list with nothing in it. Not one whose models are all hidden, and not a
@@ -214,6 +130,8 @@ class Models extends _$Models {
     // The synthetic Hermes model carries the active connection's name, so a
     // rename or a switch to a differently named connection rebuilds the list.
     ref.watch(hermesConfigProvider.select((config) => config.name));
+    // The first build of a session reads every list.
+    if (_askedFor?.session != _listSession) _noteAsked();
     if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
       // Watched, not waited for: the models usable now (Direct, Hermes) are
       // listed while a slow server answers, and the list is built again with
@@ -391,7 +309,7 @@ class Models extends _$Models {
           Future.microtask(() async {
             if (!ref.mounted) return;
             try {
-              await refresh();
+              await _read(_ListRead.behindCache);
             } catch (error, stackTrace) {
               DebugLogger.error(
                 'warm-refresh-failed',
@@ -544,6 +462,21 @@ class Models extends _$Models {
         const <Model>[];
   }
 
+  /// The Desktop gateway's list. A read that failed keeps the one this
+  /// gateway last answered with.
+  List<Model> _hermesDesktopModelsKept() {
+    final service = ref.read(hermesApiServiceProvider);
+    final listed = ref.read(hermesDesktopModelsProvider);
+    if (listed.asData case final data?) {
+      _hermesListed = (service: service, models: data.value);
+      return data.value;
+    }
+    final last = _hermesListed;
+    return listed.hasError && last != null && identical(last.service, service)
+        ? last.models
+        : const <Model>[];
+  }
+
   /// Appends locally minted direct/Hermes models after the OpenWebUI list has
   /// been sanitized and persisted. Local transport models remain runtime-only.
   List<Model> _withLocalModels(
@@ -577,7 +510,7 @@ class Models extends _$Models {
       allowSyntheticHermesModel: true,
       hermesConnectionName: hermesConfig.name,
       hermesModels: hermesConfig.mode == HermesBackendMode.desktopGateway
-          ? ref.read(hermesDesktopModelsProvider).asData?.value ?? const []
+          ? _hermesDesktopModelsKept()
           : const [],
     );
   }
@@ -787,15 +720,88 @@ class Models extends _$Models {
   /// Reads the list again. A read already under way, which may have asked
   /// before the server's list changed, is superseded rather than joined.
   /// Completes once the newest read has finished.
-  Future<void> refresh() async {
+  Future<void> refresh() => _read(_ListRead.changed);
+
+  Future<void> _read(_ListRead why) async {
     _retryOwnership = null;
     final load = _loads.start();
     try {
-      await _refresh(load);
+      await _refresh(load, why);
     } finally {
       load.finish();
     }
     await _loads.settled();
+  }
+
+  /// Reads the list again behind the one shown, for somebody who looks at it:
+  /// once it is a minute old where a picker opens, at once where they [asked]
+  /// for it (Sync Now, pulling down). Joins a read under way, asks nothing
+  /// while the device is offline, and never throws: a failed read leaves the
+  /// list as it is.
+  Future<void> readAgain({bool asked = false}) async {
+    try {
+      if (ref.read(reviewerModeProvider) || !ref.read(isOnlineProvider)) return;
+      if (_loads.underWay) return await _loads.settled();
+      if (state.isLoading) {
+        await future;
+        return;
+      }
+      if (!asked && _isFresh) return;
+      await _read(_ListRead.again);
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'read-again-failed',
+        scope: 'models',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  /// Whose lists are read: the account in charge, as it is signed in.
+  Object get _listSession {
+    final kind = ref.read(primaryAccountKindProvider);
+    return (
+      kind,
+      kind == PrimaryAccountKind.libreChat
+          ? ref.read(libreChatApiServiceProvider)
+          : ref.read(openWebUiAuthSessionEpochProvider),
+    );
+  }
+
+  bool get _isFresh {
+    final asked = _askedFor;
+    final at = asked?.at;
+    return at != null &&
+        asked!.session == _listSession &&
+        clock.now().difference(at) < _listFreshFor;
+  }
+
+  void _noteAsked() => _askedFor = (at: clock.now(), session: _listSession);
+
+  /// Whether an empty answer of [owner]'s server waits before it is taken. A
+  /// server that is starting answers with nothing until its own model
+  /// providers are there, so one that had models is asked once more, and that
+  /// answer is taken.
+  bool _holdsEmpty(OpenWebUiCacheOwnershipSnapshot owner) {
+    final held = _heldEmpty;
+    if (held != null && _sameModelCacheOwnership(held.owner, owner)) {
+      return held.timer.isActive;
+    }
+    final hadModels =
+        state.value?.any((model) => ModelService.of(model).isOpenWebUi) ??
+        false;
+    if (!hadModels) return false;
+    held?.timer.cancel();
+    _heldEmpty = (
+      owner: owner,
+      timer: Timer(_emptyListWait, () {
+        if (ref.mounted && openWebUiCacheOwnershipIsCurrent(ref, owner)) {
+          unawaited(readAgain(asked: true));
+        }
+      }),
+    );
+    return true;
   }
 
   /// The server can return without any device connectivity change. Only
@@ -811,18 +817,25 @@ class Models extends _$Models {
     _retryOwnership = null;
     final load = _loads.start();
     try {
-      await _refreshOpenWebUi(owner.api, load);
+      await _refreshOpenWebUi(owner.api, load, _ListRead.changed);
     } finally {
       load.finish();
     }
   }
 
-  Future<void> _refresh(ListLoad load) async {
+  Future<void> _refresh(ListLoad load, _ListRead why) async {
     if (ref.read(reviewerModeProvider)) {
       state = AsyncData<List<Model>>(_reconcileLocalSelection(_demoModels()));
       return;
     }
-    await ref.read(directModelDiscoveryProvider.notifier).refresh();
+    _noteAsked();
+    // Its own refresh starts one under way over.
+    final direct = ref.read(directModelDiscoveryProvider);
+    final readingDirect =
+        direct.isLoading || (direct.value?.isRefreshing ?? false);
+    if (why != _ListRead.again || !readingDirect) {
+      await ref.read(directModelDiscoveryProvider.notifier).refresh();
+    }
     if (!ref.mounted || !load.isNewest) return;
     final hermesConfig = ref.read(hermesConfigProvider);
     if (hermesConfig.isUsable &&
@@ -833,7 +846,10 @@ class Models extends _$Models {
     // LibreChat's catalog is fetched again too: models, agents or specs
     // added on the server since show up without restarting.
     if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
-      ref.invalidate(libreChatModelCatalogProvider);
+      if (why != _ListRead.again ||
+          !ref.read(libreChatModelCatalogProvider).isLoading) {
+        ref.invalidate(libreChatModelCatalogProvider);
+      }
       try {
         await ref.read(libreChatModelCatalogProvider.future);
       } catch (error, stackTrace) {
@@ -881,11 +897,15 @@ class Models extends _$Models {
       _persistModelsAsync(const <Model>[], load: load);
       return;
     }
-    await _refreshOpenWebUi(api, load);
+    await _refreshOpenWebUi(api, load, why);
   }
 
-  Future<void> _refreshOpenWebUi(ApiService api, ListLoad load) async {
-    final result = await AsyncValue.guard(() => _load(api, load));
+  Future<void> _refreshOpenWebUi(
+    ApiService api,
+    ListLoad load,
+    _ListRead why,
+  ) async {
+    final result = await AsyncValue.guard(() => _load(api, load, why));
     if (!ref.mounted || !load.isNewest) return;
     final loaded = result.value;
     if (result.hasValue &&
@@ -897,6 +917,7 @@ class Models extends _$Models {
       (owned) => _reconcileLocalSelection(_withLocalModels(owned!.models)),
     );
     if (withLocal.hasError) {
+      if (why == _ListRead.again && state.hasValue) return;
       final owner = _retryOwnership;
       if (owner != null &&
           _sameModelCacheOwnership(_warmRefreshOwnership, owner) &&
@@ -989,7 +1010,13 @@ class Models extends _$Models {
         ),
       );
 
-  Future<_OwnedModels?> _load(ApiService api, ListLoad load) async {
+  /// The server's list, or null when it is not to be taken: another read or
+  /// account came, or it is an empty one that is asked about again.
+  Future<_OwnedModels?> _load(
+    ApiService api,
+    ListLoad load, [
+    _ListRead why = _ListRead.changed,
+  ]) async {
     final ownership = captureOpenWebUiCacheOwnership(
       ref,
       api: api,
@@ -1016,6 +1043,12 @@ class Models extends _$Models {
         },
       );
       _warmRefreshOwnership = ownership;
+      if (models.isEmpty) {
+        _askedFor = (at: null, session: _listSession);
+        if (why != _ListRead.changed && _holdsEmpty(ownership)) return null;
+      }
+      _heldEmpty?.timer.cancel();
+      _heldEmpty = null;
       _answered = (owner: ownership, saidNone: models.isEmpty);
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
@@ -1098,40 +1131,6 @@ class Models extends _$Models {
       supportedParameters: ['max_tokens', 'stream'],
     ),
   ];
-}
-
-/// Whether [model] is a Direct or Hermes model that can still send.
-bool _localModelStillSends(Ref ref, Model model) =>
-    (isLocallyMintedDirectModel(model) &&
-        ref.read(directModelRegistryProvider).resolve(model) != null) ||
-    (isHermesModel(model) && ref.read(hermesConfigProvider).isUsable);
-
-/// Whether [current], a Direct or Hermes model, stays selected while
-/// LibreChat owns the Chats tab: they stay on offer beside LibreChat's
-/// models, so one the user chose, or the open chat's, stays while it can
-/// still send.
-bool _keepsLocalModelBesideLibreChat(Ref ref, Model? current) =>
-    current != null &&
-    ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
-    _localModelStillSends(ref, current) &&
-    (ref.read(isManualModelSelectionProvider) ||
-        ref.read(activeConversationProvider) != null);
-
-/// What takes the place of [current], a selected model that is no longer
-/// listed: another of its service, else the [automatic] one. A missing Open
-/// WebUI model (its list failed to load, or it was removed) is replaced only
-/// by another of its server's.
-@visibleForTesting
-Model? replacementForUnavailableLocalModel({
-  required Iterable<Model> models,
-  required Model current,
-  required Model? automatic,
-}) {
-  final service = ModelService.of(current);
-  return models
-          .where((model) => ModelService.of(model) == service)
-          .firstOrNull ??
-      (service.isOpenWebUi ? null : automatic);
 }
 
 typedef _OwnedModels = ({

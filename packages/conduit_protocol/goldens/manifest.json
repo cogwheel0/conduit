@@ -825,6 +825,7 @@
   "recordingStarted": "RecordingStarted",
   "recordingTarget": "RecordingTarget",
   "recordingTranscribe": "RecordingTranscribe",
+  "refreshModels": "RefreshModels",
   "regenerateTurn": "RegenerateTurn",
   "regenerateTurnWithComposer": "RegenerateTurn",
   "regenerateWithoutEffort": "RegenerateTurn",

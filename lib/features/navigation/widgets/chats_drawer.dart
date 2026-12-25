@@ -137,6 +137,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   }
 
   Future<void> _refreshChats() async {
+    readModelsAgain(ProviderScope.containerOf(context, listen: false));
     try {
       if (_query.trim().isEmpty) {
         // Refresh main conversations list. The database stream delivers rows.

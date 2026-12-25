@@ -56,6 +56,9 @@ final class ListLoads {
     return ListLoad._(this, quiet ? _newest : -1, null, current);
   }
 
+  /// Whether the newest read is still under way.
+  bool get underWay => !_newestDone.isCompleted;
+
   /// Completes once every cache write asked for so far has ended.
   Future<void> get written => _writes;
 

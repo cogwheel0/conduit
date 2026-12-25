@@ -811,3 +811,158 @@ Model? resolveSafeRemoteDefaultModel(
   }
   return models.first;
 }
+
+/// How long a send with no model picked waits for the default once the models
+/// are listed, and a shared file for its new chat's: more than the three
+/// seconds the default itself gives the server before it takes the one last
+/// used on this device.
+const kDefaultModelWait = Duration(seconds: 5);
+
+/// The model a send takes when none is picked: the default model's answer,
+/// waited for, which is also what the chat's header shows. With LibreChat in
+/// charge, its catalog is waited for first. Null when there is none to take,
+/// it can't be worked out, or a server that listed its models doesn't name its
+/// default in time; the header still shows it when it comes.
+///
+/// An open Hermes chat takes no default but goes on with its gateway's model,
+/// also before that is listed: whether Hermes can take the turn is asked of
+/// Hermes itself, which waits for its saved secrets.
+Future<Model?> modelForUnpickedSend(
+  T Function<T>(ProviderListenable<T> provider) read,
+) async {
+  if (isNativeHermesConversation(read(activeConversationProvider))) {
+    return hermesChatModelNow(read);
+  }
+  if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+    try {
+      await read(libreChatModelCatalogProvider.future);
+    } catch (_) {
+      // A refresh that failed keeps the models it last listed: one of
+      // those is taken, when there are any.
+    }
+  }
+  final answer = read(defaultModelProvider.future);
+  if (!read(modelsProvider.notifier).openWebUiHasAnswered) {
+    try {
+      // Reading an account's first list has limits of its own.
+      await Future.any<Object?>([answer, read(modelsProvider.future)]);
+    } catch (_) {
+      // Without a list the default may still have an answer.
+    }
+  }
+  try {
+    return await answer.timeout(kDefaultModelWait);
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'default-for-send-failed',
+      scope: 'models/default',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return null;
+  }
+}
+
+/// The model a Hermes session's chat goes on with when none is selected: the
+/// first Hermes one listed ([hermesSessionChatModel]), else the connection's
+/// agent, which is not listed until Hermes is ready.
+Model hermesChatModelNow(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    hermesSessionChatModel(read(modelsProvider).value ?? const <Model>[]) ??
+    hermesSyntheticModel(name: read(hermesConfigProvider).name);
+
+/// The one of [models] to use where nobody picked one and no default is set:
+/// the first of the [preferred] backend, or with an Open WebUI account in use
+/// ([openWebUiAccount]) the first of its server.
+///
+/// An account's chats never go to another service unasked: only when its
+/// server's last answer was that it has no models ([openWebUiHasNone]) does
+/// another service's stand in, as the default everyone sees.
+Model? automaticModelAmong(
+  Iterable<Model> models, {
+  required PreferredBackend preferred,
+  required bool openWebUiAccount,
+  required bool openWebUiHasNone,
+}) {
+  final own = _modelForPreferredBackend(models, preferred);
+  if (own != null || preferred == PreferredBackend.libreChat) return own;
+  if (openWebUiAccount) {
+    final servers = models
+        .where((model) => ModelService.of(model).isOpenWebUi)
+        .firstOrNull;
+    if (servers != null || !openWebUiHasNone) return servers;
+    return models.firstOrNull;
+  }
+  return switch (preferred) {
+    PreferredBackend.owui || PreferredBackend.unset => models.firstOrNull,
+    _ => null,
+  };
+}
+
+/// [automaticModelAmong] for the account and backend in use now.
+Model? automaticModel(
+  T Function<T>(ProviderListenable<T> provider) read,
+  Iterable<Model> models,
+) {
+  if (models.isEmpty) return null;
+  final libreChat =
+      read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
+  if (!libreChat && read(reviewerModeProvider)) return models.first;
+  return automaticModelAmong(
+    models,
+    preferred: libreChat
+        ? PreferredBackend.libreChat
+        : read(preferredBackendProvider),
+    openWebUiAccount: !libreChat && _openWebUiAccountInUse(read),
+    openWebUiHasNone: read(modelsProvider.notifier).openWebUiHasNone,
+  );
+}
+
+/// Signed in to Open WebUI, or not known to be signed out.
+bool _openWebUiAccountInUse(
+  T Function<T>(ProviderListenable<T> provider) read,
+) {
+  final auth = read(_modelAuthReadinessProvider);
+  return !_shouldUseAccountlessModelSelection(
+    isAuthenticated: auth.authenticated,
+    isAuthLoading: auth.loading,
+    authStatus: auth.status,
+    preferredBackend: read(preferredBackendProvider),
+    hasApiService: read(apiServiceProvider) != null,
+  );
+}
+
+/// Whether [model] is a Direct or Hermes model that can still send.
+bool _localModelStillSends(Ref ref, Model model) =>
+    (isLocallyMintedDirectModel(model) &&
+        ref.read(directModelRegistryProvider).resolve(model) != null) ||
+    (isHermesModel(model) && ref.read(hermesConfigProvider).isUsable);
+
+/// Whether [current], a Direct or Hermes model, stays selected while
+/// LibreChat owns the Chats tab: they stay on offer beside LibreChat's
+/// models, so one the user chose, or the open chat's, stays while it can
+/// still send.
+bool _keepsLocalModelBesideLibreChat(Ref ref, Model? current) =>
+    current != null &&
+    ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
+    _localModelStillSends(ref, current) &&
+    (ref.read(isManualModelSelectionProvider) ||
+        ref.read(activeConversationProvider) != null);
+
+/// What takes the place of [current], a selected model that is no longer
+/// listed: another of its service, else the [automatic] one. A missing Open
+/// WebUI model (its list failed to load, or it was removed) is replaced only
+/// by another of its server's.
+@visibleForTesting
+Model? replacementForUnavailableLocalModel({
+  required Iterable<Model> models,
+  required Model current,
+  required Model? automatic,
+}) {
+  final service = ModelService.of(current);
+  return models
+          .where((model) => ModelService.of(model) == service)
+          .firstOrNull ??
+      (service.isOpenWebUi ? null : automatic);
+}

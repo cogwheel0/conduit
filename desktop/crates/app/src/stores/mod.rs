@@ -74,7 +74,7 @@ pub mod tasks;
 pub mod toasts;
 pub mod ui_requests;
 
-use conduit_protocol::{Event, NoticeLevel, events};
+use conduit_protocol::{Event, NoticeLevel, RefreshModels, events, methods};
 use gpui_kit::{App, AppContext as _, Entity};
 
 use accounts::{AccountsEvent, AccountsStore};
@@ -353,6 +353,10 @@ impl Stores {
         });
         self.areas.update(cx, |a, cx| a.refresh_all(cx));
         self.hermes_rooms.update(cx, |h, cx| h.refresh(cx));
+        // The models too, behind the lists shown (`models.changed`).
+        let rpc = self.connection.read(cx).rpc();
+        let read = rpc.call::<methods::ModelsRefresh>(&RefreshModels { asked: true });
+        cx.background_spawn(read).detach();
         // Of what had failed, somebody waits for these reads.
         self.look_at_hermes(cx);
     }
@@ -474,7 +478,7 @@ impl Stores {
 
 #[cfg(test)]
 pub(crate) mod event_tests {
-    use conduit_protocol::{AccountsChanged, methods};
+    use conduit_protocol::AccountsChanged;
     use gpui_kit::TestAppContext;
 
     use super::*;

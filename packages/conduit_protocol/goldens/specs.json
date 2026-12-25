@@ -827,6 +827,11 @@
       "result": "ModelList"
     },
     {
+      "name": "models.refresh",
+      "params": "RefreshModels",
+      "result": null
+    },
+    {
       "name": "models.select",
       "params": "SelectModel",
       "result": "ModelList"

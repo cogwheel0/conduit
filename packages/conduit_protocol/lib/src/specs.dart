@@ -927,6 +927,10 @@ abstract final class ConduitMethodSpecs {
     params: ModelListQuery.fromJson,
     result: ModelList.fromJson,
   );
+  static const modelsRefresh = ConduitMethodSpec<RefreshModels, void>(
+    ConduitMethods.modelsRefresh,
+    params: RefreshModels.fromJson,
+  );
   static const modelsSelect = ConduitMethodSpec<SelectModel, ModelList>(
     ConduitMethods.modelsSelect,
     params: SelectModel.fromJson,
@@ -3226,6 +3230,7 @@ abstract final class ConduitMethodSpecs {
         messagesEditAnswer,
         messagesAddPair,
         modelsList,
+        modelsRefresh,
         modelsSelect,
         modelsSetPinned,
         modelsOptions,

@@ -456,6 +456,12 @@ final class ModelsService {
     }
   }
 
+  /// `models.refresh`: read behind the list shown. The answer waits for
+  /// nothing, and [_announce] tells what changed.
+  Future<void> refresh(RefreshModels request) async => unawaited(
+    _container.read(modelsProvider.notifier).readAgain(asked: request.asked),
+  );
+
   /// Numbers each model pick: a pick writes only while it is the newest.
   int _pickTickets = 0;
 

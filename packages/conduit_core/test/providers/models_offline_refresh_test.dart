@@ -6,11 +6,19 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show hermesDesktopModel;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show libreChatCatalog;
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatApiServiceProvider;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -18,6 +26,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../support/on_fake_time.dart';
 import 'model_catalog_fixture.dart';
 
 const _server = ServerConfig(
@@ -49,6 +58,9 @@ final class _Api extends ApiService {
   var calls = 0;
   List<Model>? response;
   int? status;
+
+  /// What the next answers wait for.
+  Completer<void>? held;
   final started = Completer<void>();
 
   @override
@@ -57,8 +69,10 @@ final class _Api extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     calls++;
+    final answer = response;
+    await held?.future;
     if (!started.isCompleted) started.complete();
-    if (response case final models?) return models;
+    if (answer case final models?) return models;
     if (status case final code?) {
       final request = RequestOptions(path: '/api/models');
       throw DioException.badResponse(
@@ -80,12 +94,16 @@ final class _Preferred extends PreferredBackendController {
 }
 
 final class _Hermes extends HermesConfigController {
-  _Hermes(this.enabled);
+  _Hermes(this.enabled, {this.gateway = false});
   final bool enabled;
+  final bool gateway;
 
   @override
   HermesConfig build() => HermesConfig(
     enabled: enabled,
+    mode: gateway
+        ? HermesBackendMode.desktopGateway
+        : HermesBackendMode.responsesApi,
     baseUrl: 'https://hermes.example/v1',
     apiKey: 'synthetic',
   );
@@ -104,6 +122,9 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
   required bool hermes,
   List<Model> cached = const [_cached],
   String Function()? token,
+  bool Function()? online,
+  Future<List<Model>> Function()? gateway,
+  Future<List<Model>> Function()? libreChat,
 }) async {
   final workerManager = WorkerManager();
   final api = _Api(workerManager);
@@ -122,7 +143,21 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
         activeServerProvider.overrideWith((ref) async => _server),
         apiServiceProvider.overrideWithValue(api),
         optimizedStorageServiceProvider.overrideWithValue(_Storage(cached)),
-        hermesConfigProvider.overrideWith(() => _Hermes(hermes)),
+        hermesConfigProvider.overrideWith(
+          () => _Hermes(hermes, gateway: gateway != null),
+        ),
+        isOnlineProvider.overrideWith((_) => online?.call() ?? true),
+        if (gateway != null) ...[
+          hermesApiServiceProvider.overrideWithValue(null),
+          hermesDesktopModelsProvider.overrideWith((_) => gateway()),
+        ],
+        if (libreChat != null) ...[
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatApiServiceProvider.overrideWithValue(null),
+          libreChatModelCatalogProvider.overrideWith((_) => libreChat()),
+        ],
         directModelDiscoveryProvider.overrideWith(_Discovery.new),
       ],
     );
@@ -238,4 +273,163 @@ void main() {
       },
     );
   }
+
+  group('read again for the picker', () {
+    const fresh = Model(id: 'new', name: 'Fresh');
+    List<String> shown(ProviderContainer container) => [
+      for (final model in container.read(modelsProvider).value!) model.id,
+    ];
+
+    /// The list from the device, and behind it the server's: [first].
+    Future<(ProviderContainer, _Api, Models)> opened({
+      List<Model> first = const [_cached],
+      String Function()? token,
+      bool Function()? online,
+    }) async {
+      final (container, api, _) = await _setup(
+        hermes: false,
+        token: token,
+        online: online,
+      );
+      api.response = first;
+      await container.read(modelsProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      check(api.calls).equals(1);
+      return (container, api, container.read(modelsProvider.notifier));
+    }
+
+    test('once it is a minute old, at once where it is asked for, and once '
+        'for all who ask together', () {
+      onFakeTime(() async {
+        final (container, api, models) = await opened();
+        api.response = const [_cached, fresh];
+        await Future<void>.delayed(const Duration(seconds: 50));
+        await models.readAgain();
+        check(api.calls).equals(1);
+        await Future<void>.delayed(const Duration(seconds: 10));
+        await Future.wait([models.readAgain(), models.readAgain()]);
+        check(api.calls).equals(2);
+        check(shown(container)).deepEquals(['cached-model', 'new']);
+        await models.readAgain();
+        check(api.calls).equals(2);
+        await models.readAgain(asked: true);
+        check(api.calls).equals(3);
+      });
+    });
+
+    test('not while the device is offline', () {
+      onFakeTime(() async {
+        final (_, api, models) = await opened(online: () => false);
+        await Future<void>.delayed(const Duration(minutes: 2));
+        await models.readAgain(asked: true);
+        check(api.calls).equals(1);
+      });
+    });
+
+    for (final status in [null, 403, 503]) {
+      test('a read that fails (${status ?? 'no answer'}) leaves the list, and '
+          'is not asked for again within the minute', () {
+        onFakeTime(() async {
+          final (container, api, models) = await opened();
+          api
+            ..response = null
+            ..status = status;
+          await Future<void>.delayed(const Duration(minutes: 2));
+          await models.readAgain();
+          await models.readAgain();
+          check(api.calls).equals(2);
+          check(container.read(modelsProvider).hasError).isFalse();
+          check(shown(container)).deepEquals(['cached-model']);
+        });
+      });
+    }
+
+    test('an answer for the account before is not taken', () {
+      onFakeTime(() async {
+        var token = 'first';
+        final (container, api, models) = await opened(token: () => token);
+        await Future<void>.delayed(const Duration(minutes: 2));
+        final held = api.held = Completer<void>();
+        api.response = const [Model(id: 'theirs', name: 'Theirs')];
+        final reading = models.readAgain();
+        await Future<void>.delayed(Duration.zero);
+        check(api.calls).equals(2);
+        token = 'second';
+        container.invalidate(authTokenProvider3);
+        await container.read(modelsProvider.future);
+        api
+          ..held = null
+          ..response = const [fresh];
+        held.complete();
+        await reading;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(shown(container)).not((it) => it.contains('theirs'));
+        await models.readAgain(asked: true);
+        check(shown(container)).deepEquals(['new']);
+      });
+    });
+
+    test('a server that had models and answers with none is asked once more '
+        'before that is taken', () {
+      for (final comesBack in [true, false]) {
+        onFakeTime(() async {
+          // As the app starts beside the server.
+          final (container, api, models) = await opened(first: const []);
+          check(shown(container)).deepEquals(['cached-model']);
+          check(models.openWebUiHasNone).isFalse();
+          if (comesBack) api.response = const [_cached, fresh];
+          await Future<void>.delayed(const Duration(seconds: 6));
+          check(api.calls).equals(2);
+          check(shown(container))
+              .deepEquals(comesBack ? ['cached-model', 'new'] : []);
+          check(models.openWebUiHasNone).equals(!comesBack);
+          // With none, the next look at the list waits for no minute.
+          await models.readAgain();
+          check(api.calls).equals(comesBack ? 2 : 3);
+        });
+      }
+    });
+
+    test('LibreChat\'s and a Hermes gateway\'s lists too, each kept when its '
+        'read fails', () {
+      final own = libreChatCatalog(
+        endpoints: const {'openAI': <String, dynamic>{}},
+        startupConfig: const {},
+        models: const {
+          'openAI': ['harbor'],
+        },
+      ).single;
+      final agent = hermesDesktopModel(
+        modelId: 'gull',
+        name: 'Gull',
+        provider: 'nest',
+      );
+      for (final (backend, model) in [('librechat', own), ('hermes', agent)]) {
+        onFakeTime(() async {
+          var reads = 0;
+          var fails = false;
+          Future<List<Model>> list() async {
+            reads++;
+            return fails ? throw StateError('unreachable') : [model];
+          }
+
+          final (container, _, _) = await _setup(
+            hermes: backend == 'hermes',
+            cached: const [],
+            libreChat: backend == 'librechat' ? list : null,
+            gateway: backend == 'hermes' ? list : null,
+          );
+          container.listen(modelsProvider, (_, _) {}, onError: (_, _) {});
+          await Future<void>.delayed(const Duration(minutes: 2));
+          check(because: backend, shown(container)).contains(model.id);
+          final before = reads;
+          fails = true;
+          await container.read(modelsProvider.notifier).readAgain();
+          await Future<void>.delayed(const Duration(seconds: 1));
+          check(because: backend, reads).equals(before + 1);
+          check(because: backend, shown(container)).contains(model.id);
+        });
+      }
+    });
+  });
 }

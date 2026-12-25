@@ -198,6 +198,20 @@ abstract class ModelSection with _$ModelSection {
       _$ModelSectionFromJson(json);
 }
 
+/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
+/// answer waits for no list: `models.changed` tells what the reading brought.
+@freezed
+abstract class RefreshModels with _$RefreshModels {
+  const factory RefreshModels({
+    /// The person asked for it (Sync Now): read now, not only once the list is
+    /// a minute old, as for a picker that opens.
+    @Default(false) bool asked,
+  }) = _RefreshModels;
+
+  factory RefreshModels.fromJson(Map<String, dynamic> json) =>
+      _$RefreshModelsFromJson(json);
+}
+
 /// Params for `models.setPinned`.
 @freezed
 abstract class SetModelPinned with _$SetModelPinned {
