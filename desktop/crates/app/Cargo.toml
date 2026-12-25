@@ -113,11 +113,12 @@ libc = "0.2"
 
 [features]
 # The test harness: the `--e2e` passes, the `--capture` screenshots,
-# `--probe` and the `--fixture` runs, with their modules. Dev and test
-# builds turn it on (crates/app/run.sh, perf.sh, hc-capture.sh, and
-# `cargo test` through the dev-dependency below); release bundles leave it
-# off (packaging/macos/bundle.sh), and a build without it refuses those
-# flags.
+# `--probe` and the `--fixture` runs, with their modules. Dev builds turn it
+# on (crates/app/run.sh, perf.sh, hc-capture.sh), and tests are started with
+# it (`--features conduit-desktop/harness`); release bundles leave it off
+# (packaging/macos/bundle.sh), and a build without it refuses those flags.
+# Not a dev-dependency of the crate on itself: that compiles the whole app
+# twice for its tests.
 harness = []
 
 [build-dependencies]
@@ -127,9 +128,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
-# The integration tests run the binary's fixtures, and some unit tests
-# build stores the fixtures' way: tests always build with the harness.
-conduit-desktop = { path = ".", features = ["harness"] }
 # The vendored mermaid's pin check (views/chat/preview.rs).
 sha2 = "0.10"
 # A fresh folder per test that writes files (prefs.rs).
@@ -138,6 +136,23 @@ tempfile = "3"
 # signed with keys made in the test (updates::feed).
 ring = "0.17"
 roxmltree = "0.21"
+
+# These run the binary's fixtures.
+[[test]]
+name = "a11y"
+required-features = ["harness"]
+
+[[test]]
+name = "chat_a11y"
+required-features = ["harness"]
+
+[[test]]
+name = "shell_a11y"
+required-features = ["harness"]
+
+[[test]]
+name = "web_media"
+required-features = ["harness"]
 
 [lints]
 workspace = true

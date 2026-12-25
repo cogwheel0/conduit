@@ -161,8 +161,10 @@ the runs over canned data (`--fixture`, `--chat-fixture` and the other
 
 - `crates/app/run.sh`, `perf.sh`, `e2e-offline.sh`, `e2e-dictation.sh` and
   `hc-capture.sh` build with it;
-- `cargo test` and `cargo clippy --all-targets` build with it (the crate's
-  dev-dependency on itself turns it on);
+- `cargo test` and `cargo clippy --all-targets` need
+  `--features conduit-desktop/harness` whenever they build the app's tests,
+  and stop with a sentence that says so without it.
+  `dart tool/check_changed.dart` adds it by itself;
 - release bundles (`packaging/macos/bundle.sh`) build without it. A build
   without it refuses those flags (exit status 64), and `bundle.sh verify`
   runs `packaging/macos/harness_check.sh`, which checks the binary's symbols
@@ -178,9 +180,9 @@ For a plain cargo build with the harness:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
 cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings   # without the harness, as released
-cargo test --workspace --locked
+cargo test --workspace --features conduit-desktop/harness --locked
 ```
 
 Some tests open real windows (the AccessKit walks of the gallery, the chat
