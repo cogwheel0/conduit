@@ -244,12 +244,20 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// save into [ending], the session a sign-out, removal or wipe of it ends,
   /// when it is a later token of that session. A renewal of it answered from
   /// now on ends it itself.
-  void _takeUpUnsavedRenewal(_EndingSession ending, String? accountId) {
+  void _takeUpUnsavedRenewal(
+    _EndingSession ending,
+    String? accountId, {
+    List<void Function()>? takeBack,
+  }) {
     if (accountId == null) return;
-    final unsaved = _unsavedRenewals[this]?.remove(accountId);
+    final renewals = _unsavedRenewals[this];
+    final unsaved = renewals?.remove(accountId);
+    if (unsaved != null) {
+      takeBack?.add(() => renewals!.putIfAbsent(accountId, () => unsaved));
+    }
     ending.observeLater(unsaved);
     if (unsaved != null && ending.newest == unsaved) {
-      _rememberRemotelyRevokedToken(unsaved);
+      _rememberRemotelyRevokedToken(unsaved, takeBack: takeBack);
     }
     final ended = ending.newest;
     final Future<void>? running;
@@ -263,6 +271,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     if (ended == null || running == null) return;
     final signedOut = (_sessionsSignedOut[this] ??= {})[accountId] ??= [];
     signedOut.add(ended);
+    takeBack?.add(() => signedOut.remove(ended));
     if (signedOut.length > _signedOutKept) signedOut.removeAt(0);
     running.whenComplete(() => signedOut.remove(ended)).ignore();
   }

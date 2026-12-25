@@ -2900,6 +2900,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         hasText: _displayedContent.trim().isNotEmpty,
         textLooksLikeError: _displayedContentLooksLikeError,
         hasMessageId: messageId.isNotEmpty,
+        readAloudPermitted: true,
         ttsInitialized: ttsState.initialized,
         ttsAvailable: ttsState.available,
         ttsActiveHere: ttsState.activeMessageId == messageId,

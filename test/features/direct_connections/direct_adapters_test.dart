@@ -1624,7 +1624,7 @@ void main() {
     final refinement = http.requests.first.data as Map;
     expect(refinement['input'], 'Create an image');
     expect(refinement['instructions'], isA<String>());
-    expect((http.requests[1].data as Map)['model'], 'openai/gpt-5-image');
+    expect((http.requests[1].data as Map)['model'], 'openai/gpt-5.4-image-2');
     expect(events.whereType<DirectGeneratedImage>(), hasLength(1));
     expect(
       events.whereType<DirectContentDelta>().single.content,

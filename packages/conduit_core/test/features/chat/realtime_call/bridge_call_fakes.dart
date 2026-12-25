@@ -178,8 +178,8 @@ final class FakeDelegatedTurn implements DelegatedTurn {
   var cancelled = false;
   Completer<void>? cancelGate;
 
-  /// Whether the chat would stop this answer, and not another one.
-  var stops = true;
+  /// What comes of a stop.
+  var stop = DelegatedStop.stopped;
 
   @override
   final String? assistantMessageId;
@@ -208,13 +208,12 @@ final class FakeDelegatedTurn implements DelegatedTurn {
   var owed = false;
 
   @override
-  Future<bool> cancel({bool owed = false}) async {
+  Future<DelegatedStop> cancel({bool owed = false}) async {
     cancelled = true;
     this.owed = owed;
     await cancelGate?.future;
-    if (!stops) return false;
-    move(DelegatedTurnState.cancelled);
-    return true;
+    if (stop != DelegatedStop.notAsked) move(DelegatedTurnState.cancelled);
+    return stop;
   }
 }
 

@@ -33,6 +33,7 @@ void main() {
           hasText: f['hasText'] as bool,
           textLooksLikeError: f['textLooksLikeError'] as bool,
           hasMessageId: f['hasMessageId'] as bool,
+          readAloudPermitted: f['readAloudPermitted'] as bool,
           ttsInitialized: f['ttsInitialized'] as bool,
           ttsAvailable: f['ttsAvailable'] as bool,
           ttsActiveHere: f['ttsActiveHere'] as bool,

@@ -159,10 +159,28 @@ Map<String, dynamic> directLocalDocumentDescriptor(
   return descriptor;
 }
 
+/// The document [descriptor] describes, when it is this device's own
+/// ([directLocalDocumentDescriptor]).
 DirectPreparedDocument? trustedDirectDocumentFromDescriptor(
   Map<String, dynamic> descriptor, {
   required List<int> verificationKey,
 }) {
+  final document = untrustedDirectDocumentFromDescriptor(descriptor);
+  if (document == null) return null;
+  final expected = _directDocumentSignature(
+    document,
+    attachmentId: descriptor['url'] as String,
+    key: verificationKey,
+  );
+  final signature = descriptor[_directDocumentSignatureKey] as String;
+  return _constantTimeStringEquals(signature, expected) ? document : null;
+}
+
+/// The document [descriptor] describes, whoever wrote that: to measure it,
+/// never to send it.
+DirectPreparedDocument? untrustedDirectDocumentFromDescriptor(
+  Map<String, dynamic> descriptor,
+) {
   if (descriptor['source'] != 'direct_local') {
     return null;
   }
@@ -195,7 +213,7 @@ DirectPreparedDocument? trustedDirectDocumentFromDescriptor(
       signature.length > 64) {
     return null;
   }
-  final document = DirectPreparedDocument(
+  return DirectPreparedDocument(
     id: id,
     name: name,
     mimeType: mimeType,
@@ -203,13 +221,16 @@ DirectPreparedDocument? trustedDirectDocumentFromDescriptor(
     extractedText: text,
     truncated: truncated,
   );
-  final expected = _directDocumentSignature(
-    document,
-    attachmentId: attachmentId,
-    key: verificationKey,
-  );
-  return _constantTimeStringEquals(signature, expected) ? document : null;
 }
+
+/// [text] with the text of its [documents] behind it, as a prompt has them.
+String withDirectDocuments(
+  String text,
+  Iterable<DirectPreparedDocument> documents,
+) => [
+  if (text.trim().isNotEmpty) text,
+  for (final document in documents) document.renderForPrompt(),
+].join('\n\n');
 
 String _directDocumentSignature(
   DirectPreparedDocument document, {

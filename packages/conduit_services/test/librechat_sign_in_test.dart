@@ -749,15 +749,13 @@ void main() {
 
     // Another switch holds the queue while both are asked for, over avery.
     final release = Completer<void>();
-    var holding = true;
     final queued = bench.container
         .read(primaryAccountSwitcherProvider)
-        .handOverUnclaimedTab(
-          unclaimed: () => holding,
-          candidates: () async {
+        .useOpenWebUi(
+          'owui-2',
+          mayLeave: () async {
             await release.future;
-            holding = false;
-            return (libreChatId: null, openWebUiId: null);
+            return false;
           },
         );
     final first = bench.accounts.switchTo(
@@ -779,7 +777,7 @@ void main() {
     await pumpEventQueue();
     expect(bench.owuiSwitches, isEmpty, reason: 'both wait their turn');
     release.complete();
-    expect(await queued, isFalse);
+    expect(await queued, PrimarySwitchResult.blockedByActiveReply);
 
     await first;
     await refusedLater;

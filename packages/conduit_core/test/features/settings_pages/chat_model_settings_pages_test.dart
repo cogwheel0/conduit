@@ -250,7 +250,7 @@ void main() {
       ..has(
         (row) => row.placeholder,
         'placeholder',
-      ).equals('openai/gpt-5-image');
+      ).equals('openai/gpt-5.4-image-2');
     check(_only(page('studio/canvas')).value)
         .equals(const SettingsValue.text('studio/canvas'));
     check(page(null).sections.single.footer)

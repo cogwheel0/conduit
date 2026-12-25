@@ -1004,6 +1004,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
                 cx.stop_propagation();
             })
             .size_full()
+            .child(crate::views::chat::inline_web::frame_start())
             .flex()
             .flex_col()
             .font_family(ui_font())
@@ -1065,6 +1066,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
                         .child(footer_probe),
                 )
             })
+            .child(crate::views::chat::inline_web::frame_end())
     }
 }
 

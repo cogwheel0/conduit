@@ -1517,6 +1517,13 @@ abstract final class ConduitMethodSpecs {
         result: ArtifactDocument.fromJson,
       );
 
+  static const embedsArtifactMessage =
+      ConduitMethodSpec<ArtifactPageMessage, ArtifactPageAnswer>(
+        ConduitMethods.embedsArtifactMessage,
+        params: ArtifactPageMessage.fromJson,
+        result: ArtifactPageAnswer.fromJson,
+      );
+
   // diagrams.*
 
   static const diagramsRender =
@@ -1600,8 +1607,9 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.callsSkip,
     result: CallState.fromJson,
   );
-  static const callsStopWork = ConduitMethodSpec<void, CallState>(
+  static const callsStopWork = ConduitMethodSpec<CallStopWork, CallState>(
     ConduitMethods.callsStopWork,
+    params: CallStopWork.fromJson,
     result: CallState.fromJson,
   );
   // apple.*
@@ -3366,6 +3374,7 @@ abstract final class ConduitMethodSpecs {
         mcpAppsClose,
         embedsDocument,
         embedsArtifact,
+        embedsArtifactMessage,
         diagramsRender,
         speechGet,
         speechToggle,

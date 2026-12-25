@@ -4302,7 +4302,7 @@
   "personalizationSubtitle": "Personal prompt and memories",
   "defaultImageGenerationModel": "Default Image Generation Model",
   "defaultImageGenerationModelDescription": "Enter an OpenRouter image model ID. Leave blank to use OpenRouter's default.",
-  "openRouterDefaultImageGenerationModel": "OpenRouter Default (openai/gpt-5-image)",
+  "openRouterDefaultImageGenerationModel": "OpenRouter Default (openai/gpt-5.4-image-2)",
   "@defaultImageGenerationModel": {
     "description": "Label for choosing the default image generation model."
   },
@@ -13730,6 +13730,30 @@
   "@artifactWebViewTooOld": {
     "description": "Shown on Android after a tap on a page a model made (an artifact), when the device's web view can't keep the page contained. An Open in Browser button is beside it. Android System WebView is a product name."
   },
+  "artifactNoTools": "This page can't use your tools here. Open it in a browser for that.",
+  "@artifactNoTools": {
+    "description": "Shown once under a page (an artifact a model made) when that page tries to use one of the user's tools, which it can't in this app."
+  },
+  "artifactSaveOffline": "A change wasn't saved, because your server can't be reached.",
+  "@artifactSaveOffline": {
+    "description": "Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached."
+  },
+  "artifactSaveUnknown": "It isn't known whether a change was saved, because your server didn't answer. Check it once your server can be reached.",
+  "@artifactSaveUnknown": {
+    "description": "Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change."
+  },
+  "artifactSaveNotAllowed": "Changes aren't saved. This account can open this page, but not change it.",
+  "@artifactSaveNotAllowed": {
+    "description": "Shown under a page (an artifact a model made) when the user changes something in it, but their account may only open it."
+  },
+  "artifactSaveDeclined": "Changes aren't saved, as you chose. To allow it, close this page and open it again.",
+  "@artifactSaveDeclined": {
+    "description": "Shown under a page (an artifact a model made) after the user didn't allow it to save changes, when they change something in it."
+  },
+  "artifactSaveFailed": "A change wasn't saved.",
+  "@artifactSaveFailed": {
+    "description": "Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, for a reason not known."
+  },
   "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
@@ -13813,6 +13837,15 @@
   "answerErrorModelUnavailable": "This model isn't available on {name}. Pick another model.",
   "@answerErrorModelUnavailable": {
     "description": "Shown under an answer that failed. The server does not have the chosen model. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorImageModelUnavailable": "{name} doesn't have this image generation model. Choose another one in Settings, under Default Image Generation Model.",
+  "@answerErrorImageModelUnavailable": {
+    "description": "Shown under an answer that failed. A picture was asked for, and the server does not have the model that was to make it. {name} is the name the person gave the connection, such as 'My OpenRouter', or its kind, 'OpenRouter'. The end is the setting's own title (defaultImageGenerationModel): keep the two the same.",
     "placeholders": {
       "name": {
         "type": "String"

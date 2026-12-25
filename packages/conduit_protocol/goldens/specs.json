@@ -1342,6 +1342,11 @@
       "result": "ArtifactDocument"
     },
     {
+      "name": "embeds.artifactMessage",
+      "params": "ArtifactPageMessage",
+      "result": "ArtifactPageAnswer"
+    },
+    {
       "name": "diagrams.render",
       "params": "DiagramQuery",
       "result": "DiagramSceneDto"
@@ -1428,7 +1433,7 @@
     },
     {
       "name": "calls.stopWork",
-      "params": null,
+      "params": "CallStopWork",
       "result": "CallState"
     },
     {

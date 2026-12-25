@@ -4,7 +4,10 @@
   "hosts": [
     "https://chat.example.com"
   ],
-  "anySite": true,
+  "anySite": false,
+  "frameScripts": "(() => {})();",
+  "contentRules": "[]",
   "loadsOtherSites": true,
-  "webAddress": "https://chat.example.com/artifacts/artifact-1"
+  "webAddress": "https://chat.example.com/artifacts/artifact-1",
+  "pageId": "page-1"
 }
