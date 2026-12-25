@@ -30,6 +30,7 @@ import 'settings_option_picker.dart';
 import 'settings_profile_editors.dart';
 import 'settings_rows.dart';
 import 'settings_symbols.dart';
+import 'voice_samples.dart';
 
 /// Space between two groups of rows.
 const _sectionGap = SizedBox(height: Spacing.lg);
@@ -594,10 +595,15 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       case NativeSheetItemKind.dropdown:
       case NativeSheetItemKind.searchablePicker:
         final current = _chosen[item.id] ?? item.value;
+        final voiceList = item.id == voicePickerId ? Object() : null;
         final picked = await showSettingsOptionPicker(
           context,
           item: item,
           selectedId: current is String ? current : null,
+          notice: voiceList == null ? null : VoiceSampleNotice(list: voiceList),
+          optionAction: voiceList == null
+              ? null
+              : (option) => VoiceSampleButton(option: option, list: voiceList),
         );
         if (picked == null || !mounted) return;
         _changed(item, picked);

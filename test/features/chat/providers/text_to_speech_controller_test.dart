@@ -473,7 +473,11 @@ class _Speech extends Fake implements TextToSpeechService {
   ];
 
   @override
-  Future<void> speak(String text, {bool seekable = false}) async {
+  Future<void> speak(
+    String text, {
+    bool seekable = false,
+    ({String? voice})? sample,
+  }) async {
     spoken.add(text);
     onStart?.call();
   }

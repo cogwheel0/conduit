@@ -49,6 +49,8 @@ class NativeTtsBridge(private val activity: MainActivity) : MethodChannel.Method
     private val pendingInitCallbacks = mutableListOf<(Boolean) -> Unit>()
     private var eventSink: EventChannel.EventSink? = null
     private var tts: TextToSpeech? = null
+    /** What the engine spoke with before any voice was set. */
+    private var startVoice: Voice? = null
     private var initState = InitState.NOT_STARTED
     private data class FileSynthesis(
         val id: String,
@@ -104,10 +106,7 @@ class NativeTtsBridge(private val activity: MainActivity) : MethodChannel.Method
                 }
                 // Each render keeps the voice, rate and pitch it was asked
                 // with: the engine reads them as the request is queued.
-                call.argument<String>("voiceIdentifier")?.let { voice ->
-                    resolveVoice(engine, voice)?.let { engine.voice = it }
-                        ?: parseLocale(voice)?.let { engine.language = it }
-                }
+                applyVoice(engine, call.argument<String>("voiceIdentifier"))
                 engine.setSpeechRate(rateArgument(call))
                 engine.setPitch(floatArgument(call, "pitch", 1f, 0.1f, 2f))
                 val id = UUID.randomUUID().toString()
@@ -224,6 +223,7 @@ class NativeTtsBridge(private val activity: MainActivity) : MethodChannel.Method
                 initState = if (ready) InitState.READY else InitState.FAILED
                 if (ready) {
                     tts?.setOnUtteranceProgressListener(progressListener)
+                    startVoice = runCatching { tts?.voice }.getOrNull()
                 }
                 val callbacks = pendingInitCallbacks.toList()
                 pendingInitCallbacks.clear()
@@ -413,10 +413,7 @@ class NativeTtsBridge(private val activity: MainActivity) : MethodChannel.Method
         activeUtterance?.id?.let { suppressStopForUtteranceId = it }
         engine.stop()
 
-        request.voiceIdentifier?.let { requested ->
-            resolveVoice(engine, requested)?.let { engine.voice = it }
-                ?: parseLocale(requested)?.let { engine.language = it }
-        }
+        applyVoice(engine, request.voiceIdentifier)
 
         applyAudioRouting(engine, request.voiceCall)
         engine.setSpeechRate(request.rate)
@@ -573,6 +570,25 @@ class NativeTtsBridge(private val activity: MainActivity) : MethodChannel.Method
                     "features" to voice.features?.toList().orEmpty()
                 )
             }
+    }
+
+    /**
+     * Sets the voice of the next request. The engine keeps the last one it was
+     * given, so a request that names none, or one the engine does not have,
+     * sets the default again.
+     */
+    private fun applyVoice(engine: TextToSpeech, requested: String?) {
+        if (requested != null) {
+            val voice = resolveVoice(engine, requested)
+            if (voice != null && engine.setVoice(voice) == TextToSpeech.SUCCESS) return
+            val locale = parseLocale(requested)
+            if (locale != null && engine.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE) return
+        }
+        // Asked each time: it follows the system's speech settings. Some engines
+        // name none, or fail when asked.
+        val default = runCatching { engine.defaultVoice }.getOrNull() ?: startVoice
+        if (default != null && engine.setVoice(default) == TextToSpeech.SUCCESS) return
+        engine.setLanguage(Locale.getDefault())
     }
 
     private fun resolveVoice(engine: TextToSpeech, requested: String): Voice? {
