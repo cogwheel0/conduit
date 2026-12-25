@@ -182,7 +182,14 @@ extension _ChatPageMoreMenu on _ChatPageState {
 
   /// Says why a file waits in the tray unsent.
   void _sayNotReady(ChatBackendNotReady reason) {
-    if (mounted) showChatBackendNotReady(context, reason);
+    if (!mounted) return;
+    final message = chatBackendNotReadyMessage(
+      AppLocalizations.of(context)!,
+      reason,
+    );
+    // Under the native chat page a snack bar would be drawn under it.
+    if (_nativePage?.composerNotice(message) ?? false) return;
+    showChatBackendNotReady(context, reason);
   }
 }
 

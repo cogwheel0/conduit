@@ -379,8 +379,12 @@ impl Console {
             move || {
                 let _ = opened.unbounded_send(Wake::Opened);
             },
-            move |bytes| {
-                if feeder.feed(bytes) {
+            move |bytes, replay| {
+                let wakes = match replay {
+                    true => feeder.replay(bytes),
+                    false => feeder.feed(bytes),
+                };
+                if wakes {
                     let _ = output.unbounded_send(Wake::Output);
                 }
             },

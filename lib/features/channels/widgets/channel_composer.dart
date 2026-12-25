@@ -59,10 +59,10 @@ class ChannelComposer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepts = channelAcceptsPostsHere(ref.watch, channelId);
-    if (accepts == false) return const ChannelReadOnlyNotice();
     final enabled = accepts ?? lookupFailed;
-    final input = RepaintBoundary(
-      child: ProviderScope(
+    final input = ChannelReadOnlyGate(
+      accepts: accepts,
+      input: (onHasWords) => ProviderScope(
         overrides: [
           composerDraftContextProvider.overrideWithValue(
             ephemeralComposerDraftContext(
@@ -78,11 +78,17 @@ class ChannelComposer extends ConsumerWidget {
         child: ModernChatInput(
           onSendMessage: onSendMessage,
           onPostDraft: onSendMessage,
+          onHasWords: onHasWords,
           placeholder: placeholder,
           // The input's own button honours `enabled`; this one would not.
-          overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
+          overflowButtonBuilder: accepts == false
+              ? noComposerOverflowButton
+              : enabled
+              ? overflowButtonBuilder
+              : null,
           bottomPadding: 0,
-          enabled: enabled,
+          enabled: accepts != null || lookupFailed,
+          canSend: accepts != false,
         ),
       ),
     );
@@ -97,6 +103,58 @@ class ChannelComposer extends ConsumerWidget {
         else
           const SizedBox.shrink(),
         input,
+      ],
+    );
+  }
+}
+
+/// In a box that takes no posts. Without a builder the box would have the
+/// button of a chat's.
+Widget noComposerOverflowButton(double size) => const SizedBox.shrink();
+
+/// A message box, or [ChannelReadOnlyNotice] in its place while [accepts] is
+/// false. A box that holds words as that becomes so stays under the notice
+/// until they are gone: the server may have refused them, and nobody else has
+/// them.
+class ChannelReadOnlyGate extends StatefulWidget {
+  const ChannelReadOnlyGate({
+    super.key,
+    required this.accepts,
+    required this.input,
+  });
+
+  final bool? accepts;
+  final Widget Function(ValueChanged<bool> onHasWords) input;
+
+  @override
+  State<ChannelReadOnlyGate> createState() => _ChannelReadOnlyGateState();
+}
+
+class _ChannelReadOnlyGateState extends State<ChannelReadOnlyGate> {
+  bool _words = false;
+
+  void _onHasWords(bool words) {
+    if (words == _words) return;
+    _words = words;
+    if (mounted && widget.accepts == false) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final readOnly = widget.accepts == false;
+    if (readOnly && !_words) return const ChannelReadOnlyNotice();
+    // One shape with and without the notice: the box keeps its words.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (readOnly)
+          const Padding(
+            padding: EdgeInsets.only(bottom: Spacing.sm),
+            child: ChannelReadOnlyNotice(),
+          )
+        else
+          const SizedBox.shrink(),
+        RepaintBoundary(child: widget.input(_onHasWords)),
       ],
     );
   }

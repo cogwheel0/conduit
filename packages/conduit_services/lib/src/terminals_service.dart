@@ -9,6 +9,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -627,13 +628,15 @@ final class TerminalsService {
   /// before upgrading.
   bool knows(String handle) => _handles.containsKey(handle);
 
-  /// Joins [window] to a new shell on the handle's server.
+  /// Joins [window] to the page's shell on the handle's server, or a new one
+  /// ([TerminalShell]).
   ///
   /// The daemon opens the session, connects, and sends the credential as
   /// the first frame. After that it is a pipe: the window's keystrokes go
   /// up as binary frames, its `resize` and `ping` messages as text, and
-  /// the shell's output comes back unchanged. Either end closing closes
-  /// the other.
+  /// the shell's output comes back unchanged. What a joined shell said before
+  /// comes between `{"type":"replay","on":true}` and the same with false.
+  /// Either end closing closes the other.
   Future<void> tunnel(String handle, StreamChannel<dynamic> window) async {
     final h = _handles[handle];
     if (h == null) {
@@ -644,53 +647,32 @@ final class TerminalsService {
     // with the service that gives the address: after a switch they are
     // another account's, for another server.
     final opened = _token(h.server);
-    WebSocketChannel? upstream;
+    final TerminalShell shell;
     try {
       final link = _link();
-      final session = await link.service.createSession(
-        h.server,
+      shell = await TerminalShell.open(
+        service: link.service,
+        server: h.server,
         sessionScopeId: h.scopeId,
-      );
-      final uri = link.service.buildWebSocketUri(h.server, session.sessionId);
-      upstream = _connect(h.server, uri, link);
-      await upstream.ready;
-      _requireSession(link.account);
-      // A renewal of that session may have landed during the waits.
-      final token = latestOfSession(opened, _token(h.server));
-      if (token == null || token.isEmpty) {
-        throw StateError('no credential for this terminal');
-      }
-      upstream.sink.add(
-        jsonEncode(
-          buildTerminalWebSocketAuthPayload(
-            h.server,
-            token: token,
-            sessionScopeId: h.scopeId,
-          ),
-        ),
+        mayJoin: h.server.listsOwnShells(h.features),
+        openChannel: (uri) => _connect(h.server, uri, link),
+        // A renewal of that session may have landed during the waits.
+        token: () => latestOfSession(opened, _token(h.server)),
+        requireCurrent: () => _requireSession(link.account),
       );
     } on Object catch (error) {
       DebugLogger.warning(
         'terminal connect failed: $error',
         scope: 'daemon/terminals',
       );
-      // A socket that never opened may never finish closing: the window is
-      // told at once.
-      final failed = upstream;
-      if (failed != null) {
-        unawaited(
-          failed.sink.close().then<void>((_) {}, onError: (Object _) {}),
-        );
-      }
       await _closeWith(window, 4502, 'could not reach the terminal');
       return;
     }
-    final up = upstream;
     final done = Completer<void>();
     void finish() {
       if (done.isCompleted) return;
       done.complete();
-      unawaited(up.sink.close());
+      unawaited(shell.close());
       unawaited(window.sink.close());
     }
 
@@ -699,15 +681,24 @@ final class TerminalsService {
         // Keystrokes are bytes; `resize` and `ping` are JSON text. Both
         // are passed on as they came.
         if (message is String || message is List<int>) {
-          up.sink.add(message);
+          shell.send(message as Object);
         }
       },
       onDone: finish,
       onError: (Object _) => finish(),
       cancelOnError: true,
     );
-    final fromShell = up.stream.listen(
-      window.sink.add,
+    var replay = false;
+    final fromShell = shell.output.listen(
+      (output) {
+        if (output.replay != replay) {
+          replay = output.replay;
+          window.sink.add(
+            jsonEncode(<String, Object>{'type': 'replay', 'on': replay}),
+          );
+        }
+        window.sink.add(output.data);
+      },
       onDone: finish,
       onError: (Object _) => finish(),
       cancelOnError: true,
