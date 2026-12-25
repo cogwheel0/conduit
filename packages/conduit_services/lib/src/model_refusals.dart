@@ -37,3 +37,12 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
     ),
   };
 }
+
+/// The reason [backendRefusal] made [error] of, or null for any other error.
+ChatBackendNotReady? backendRefusalReason(RpcError error) =>
+    switch (error.args['reason']) {
+      final reason? => ChatBackendNotReady.values.asNameMap()[reason],
+      null when error.args.containsKey('model') =>
+        ChatBackendNotReady.modelUnavailable,
+      null => null,
+    };

@@ -253,6 +253,7 @@
   "chatListFoldersOff": "ChatList",
   "chatMenuAbilities": "ChatMenuAbilities",
   "chatMessage": "ChatMessageDto",
+  "chatMessageAnswerParts": "ChatMessageDto",
   "chatMessageCompared": "ChatMessageDto",
   "chatMessageServerWritten": "ChatMessageDto",
   "chatMessageVersionDto": "ChatMessageVersionDto",
