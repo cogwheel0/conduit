@@ -870,7 +870,12 @@
   "addresses": {
     "hosts": [
       "https://map.example",
-      "https://*.chart.example:8443"
+      "https://*.chart.example:8443",
+      "https://quay.example:000443",
+      "https://quay.example:",
+      "wss://live.example",
+      "ws://live.example:80",
+      "http://[::1]:3000"
     ],
     "cases": [
       {
@@ -924,6 +929,38 @@
       {
         "address": "https://harbour@a.chart.example:8443/",
         "allowed": false
+      },
+      {
+        "address": "https://quay.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://quay.example:443/",
+        "allowed": false
+      },
+      {
+        "address": "wss://live.example/tides",
+        "allowed": true
+      },
+      {
+        "address": "wss://live.example:443/tides",
+        "allowed": true
+      },
+      {
+        "address": "ws://live.example/tides",
+        "allowed": true
+      },
+      {
+        "address": "wss://live.example:80/tides",
+        "allowed": false
+      },
+      {
+        "address": "https://live.example/",
+        "allowed": false
+      },
+      {
+        "address": "http://[::1]:3000/",
+        "allowed": true
       },
       {
         "address": "data:text/html,x",

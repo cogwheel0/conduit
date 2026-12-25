@@ -64,6 +64,7 @@ fn a_refused_page_shows_the_code_at_once(cx: &mut gpui_kit::TestAppContext) {
     });
     let renderer = Renderer {
         view: None,
+        _refused: None,
         loaded: false,
         load_by: Instant::now() + LOAD_TIMEOUT,
         queue: VecDeque::from([job]),

@@ -86,9 +86,8 @@ void main() {
         reason: blocked,
       );
     }
-  });
 
-  test('an address is allowed as in the cases every UI shares', () {
+    // The cases every UI shares.
     final fixture =
         jsonDecode(
               File(

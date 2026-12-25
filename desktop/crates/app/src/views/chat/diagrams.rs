@@ -367,6 +367,9 @@ struct Job {
 /// One window's renderer.
 struct Renderer {
     view: Option<Rc<InlineWebView>>,
+    /// Waits for word that its page is refused, and goes with it: what an
+    /// older renderer of the window hears is not this one's.
+    _refused: Option<gpui_kit::Task<()>>,
     loaded: bool,
     /// A page that has not loaded by then never will.
     load_by: Instant,
@@ -506,11 +509,20 @@ fn enqueue(job: Job, window: &mut Window, cx: &mut App) {
     if !has {
         follow_window_closes(cx);
         let view = make_renderer(window.window_handle(), window, cx);
+        let refused = view.as_ref().and_then(|view| view.refused());
+        let _refused = refused.map(|refused| {
+            cx.spawn(async move |cx| {
+                if refused.await.is_ok() {
+                    cx.update(|cx| page_refused(wk, cx));
+                }
+            })
+        });
         RENDERERS.with(|r| {
             r.borrow_mut().insert(
                 wk,
                 Renderer {
                     view,
+                    _refused,
                     loaded: false,
                     load_by: Instant::now() + LOAD_TIMEOUT,
                     queue: VecDeque::new(),
@@ -626,14 +638,6 @@ fn make_renderer(
     let view = InlineWebView::held(builder, window, &[], &[])?;
     view.load(&renderer_page());
     let wk = window_key(window);
-    if let Some(refused) = view.refused() {
-        cx.spawn(async move |cx| {
-            if refused.await.is_ok() {
-                cx.update(|cx| page_refused(wk, cx));
-            }
-        })
-        .detach();
-    }
     let renderer = cx.svg_renderer();
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
@@ -1503,6 +1507,7 @@ mod tests {
                     wk,
                     Renderer {
                         view: None,
+                        _refused: None,
                         loaded: true,
                         load_by: Instant::now() + LOAD_TIMEOUT,
                         queue: VecDeque::from([Job {
