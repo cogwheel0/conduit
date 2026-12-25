@@ -105,7 +105,7 @@ final class _Settings extends AppSettingsNotifier {
   @override
   AppSettings build() => AppSettings(temporaryChatByDefault: _byDefault);
 
-  void turnOff() => state = AppSettings();
+  void turn(bool on) => state = AppSettings(temporaryChatByDefault: on);
 }
 
 final class _Selected extends SelectedModel {
@@ -417,13 +417,21 @@ void main() {
     test('is what a new chat is once emptied, by the setting of now', () async {
       box.text = 'H';
       await denied();
-      (c.read(appSettingsProvider.notifier) as _Settings).turnOff();
+      final settings = c.read(appSettingsProvider.notifier) as _Settings;
+      settings.turn(false);
       pick(_direct(DirectModelSource.device));
       await c.pump();
       check(on()).isTrue();
       box.text = '';
       await pumpEventQueue();
       check(on()).isFalse();
+      settings.turn(true);
+      box.text = 'H';
+      await pumpEventQueue();
+      check(on()).isFalse();
+      box.text = '';
+      await pumpEventQueue();
+      check(on()).isTrue();
     });
 
     // The native page empties the box before the message is handed over.

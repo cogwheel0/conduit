@@ -60,9 +60,8 @@ bool newChatStartsTemporary(
 /// temporary chats ([newChatStartsTemporary]).
 @riverpod
 class TemporaryChatEnabled extends _$TemporaryChatEnabled {
-  /// The setting asked for a temporary chat as this one began, and the switch
-  /// is not the user's own yet.
-  bool _bySetting = false;
+  /// The switch is the user's own in this chat: it follows nothing.
+  bool _moved = false;
 
   /// Whether anything of the user's is in the new chat now.
   bool get _begun =>
@@ -86,10 +85,8 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     // switch as it shows, which stays: nothing begun as temporary is ever saved
     // unasked. Emptied, it follows them again.
     void follow() {
-      if (_bySetting &&
-          !_begun &&
-          ref.read(activeConversationProvider) == null) {
-        state = _newChatValue();
+      if (!_moved && !_begun && ref.read(activeConversationProvider) == null) {
+        state = _newChatValue;
       }
     }
 
@@ -99,24 +96,26 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
       ..listen(attachedFilesProvider, (_, _) => follow())
       ..listen(contextAttachmentsProvider, (_, _) => follow())
       ..onDispose(ref.read(messageBoxesProvider).whenEmpty(follow));
-    return _newChatValue();
+    _moved = false;
+    return _newChatValue;
   }
 
   // Use ref.read (not watch) so settings changes don't reset
   // the ephemeral toggle state mid-conversation.
-  bool _newChatValue() {
-    _bySetting = ref.read(appSettingsProvider).temporaryChatByDefault;
-    return newChatStartsTemporary(ref.read, ref.read(selectedModelProvider));
-  }
+  bool get _newChatValue =>
+      newChatStartsTemporary(ref.read, ref.read(selectedModelProvider));
 
   void set(bool value) {
-    _bySetting = false;
+    _moved = true;
     state = value;
   }
 
   /// Sets the state a new chat starts in: temporary when the user's setting
   /// asks for it or the server enforces it.
-  void startNewChat() => state = _newChatValue();
+  void startNewChat() {
+    _moved = false;
+    state = _newChatValue;
+  }
 }
 
 /// Whether the chat on show is a temporary one. An open chat answers for itself;

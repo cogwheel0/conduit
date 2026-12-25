@@ -408,6 +408,11 @@ final class ShareImport {
   final _rollbackRegistry = _DeferredSharedRollbackRegistry();
   final _receipts = _NativeShareReceiptRegistry();
 
+  /// Clears the files left out of a share, by its id. Not before the native
+  /// side has let go of it: until then it hands over the whole share again, or
+  /// none of it where a file is missing. Nothing else clears them.
+  final _clearLeftOut = <String, Future<void> Function()>{};
+
   /// The server's model a native share went to the queue for, until all of its
   /// files are in: a retry sends the rest there too, while the same account
   /// ([openWebUiAuthSessionEpochProvider]) is signed in.
@@ -463,6 +468,7 @@ final class ShareImport {
       return false;
     }
     final id = payload.id!;
+    await _clearLeftOut.remove(id)?.call();
     final keys = _receipts.keysFor(id);
     if (keys.isEmpty) return true;
     try {
@@ -674,8 +680,7 @@ final class ShareImport {
               if (error.refusal != ChatSendRefusal.temporaryChatNotAllowed) {
                 rethrow;
               }
-              // Another attempt would not change it. Its file stays until the
-              // others are in: a retry tells them apart by their place.
+              // Another attempt would not change it.
               refused.add(attachment);
               continue;
             }
@@ -705,12 +710,14 @@ final class ShareImport {
           _receipts.retain(nativePayloadId, receiptKeys);
           _queuedFor.remove(nativePayloadId);
           if (refused.isNotEmpty) {
-            for (final LocalAttachment(:file) in refused) {
-              await deleteShareStagingFileWithResult(
-                file.path,
-                nativeStagingRootResolver: nativeStagingRootResolver,
-              );
-            }
+            _clearLeftOut[nativePayloadId] = () async {
+              for (final LocalAttachment(:file) in refused) {
+                await deleteShareStagingFileWithResult(
+                  file.path,
+                  nativeStagingRootResolver: nativeStagingRootResolver,
+                );
+              }
+            };
             onTemporaryChatNotAllowed?.call([
               for (final attachment in refused) attachment.displayName,
             ]);

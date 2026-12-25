@@ -174,51 +174,58 @@ void main() {
 
   test('are left out of a share, which names them and is over', () async {
     await open();
+    const id = '11111111-2222-4333-8444-555555555555';
     container.read(isManualModelSelectionProvider.notifier).set(true);
     container
         .read(sharedAttachmentImportStatusProvider.notifier)
         .set(
           const SharedAttachmentImportStatus(
-            id: 'share-1',
+            id: id,
             expectedFileCount: 2,
             isInProgress: false,
             preparedComposer: true,
           ),
         );
-    final sources = [
-      for (final name in ['tides.txt', 'reeds.txt'])
-        (File('${directory.path}/$name')..writeAsStringSync('Hi!')).path,
+    // As the native side stages them.
+    final staging = Directory('${directory.path}/$shareStagingDirectoryName')
+      ..createSync();
+    final files = [
+      for (final (i, name) in ['tides.txt', 'reeds.txt'].indexed)
+        File('${staging.path}/$id-$id-$i-$name')..writeAsStringSync('Hi!'),
     ];
+    final share = IncomingShare(
+      id: id,
+      text: 'Which first?',
+      filePaths: [for (final file in files) file.path],
+    );
+    final imports = container.read(shareImportProvider);
     final named = <List<String>>[];
-    final result = await container
-        .read(shareImportProvider)
-        .process(
-          IncomingShare(
-            id: 'share-1',
-            text: 'Which first?',
-            filePaths: sources,
-          ),
-          attachmentsAvailable: () => true,
-          nativeStagingRootResolver: () async => null,
-          incomingFileStager: (path) async =>
-              (file: await File(path).copy('$path.staged'), copied: true),
-          stagedFileRollback: (path) async {
-            await File(path).delete();
-            return ShareStagingFileCleanupResult.removed;
-          },
-          uploads: () => container.read(_coordinator),
-          onTemporaryChatNotAllowed: named.add,
-        );
+    final result = await imports.process(
+      share,
+      attachmentsAvailable: () => true,
+      nativeStagingRootResolver: () async => staging,
+      uploads: () => container.read(_coordinator),
+      onTemporaryChatNotAllowed: named.add,
+    );
     check(result).equals(SharedPayloadProcessResult.processed);
     check(named).deepEquals([
       ['tides.txt', 'reeds.txt'],
     ]);
     check(tray()).isEmpty();
-    // Its own copies are gone; those shared are not its to delete.
-    check(
-      directory.listSync().map((f) => f.path).toList()..sort(),
-    ).deepEquals([...sources]..sort());
     check(container.read(prefilledInputTextProvider)).equals('Which first?');
     check(uploaded).isEmpty();
+
+    // Until the native side has let go of the share, it needs every file.
+    List<bool> there() => [for (final file in files) file.existsSync()];
+    Future<bool> acknowledge(bool taken) => imports.acknowledge(
+      payload: share,
+      result: result,
+      send: (_) async => taken,
+      release: (_) async {},
+    );
+    check(await acknowledge(false)).isFalse();
+    check(there()).deepEquals([true, true]);
+    check(await acknowledge(true)).isTrue();
+    check(there()).deepEquals([false, false]);
   });
 }
