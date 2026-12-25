@@ -46,6 +46,7 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 export 'package:conduit_core/sync/sync_status.dart';
 
 part 'sync_engine.g.dart';
+part 'sync_engine_notes.dart';
 
 /// Debounce window for [SyncEngine.requestPull] (RFC §7.6).
 const Duration kSyncPullDebounce = Duration(milliseconds: 300);
@@ -514,18 +515,6 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   Future<void> makeWaitingDue() => _whileOpen(() async {
     if (!_refreshBoundDependencies() || _inert) return;
     await _ensureDrainer()?.resetBackoff();
-  });
-
-  /// Sends what was written in an open note and waits for the note to rest
-  /// (`OutboxTimedDeferral.letNoteRest`): the note is left, or the app is.
-  Future<void> sendRestingNotes() => _whileOpen(() async {
-    if (!_refreshBoundDependencies() || _inert) return;
-    final db = _boundDb;
-    if (db == null) return;
-    final waited = await db.outboxDao.endNoteRests(
-      nowEpochSeconds: ref.read(syncClockProvider).nowEpochSeconds(),
-    );
-    if (waited) await _drainOutbox();
   });
 
   /// Inbuilt Tailscale is ready: what its refusal put off goes now, and
