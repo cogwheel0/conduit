@@ -144,6 +144,7 @@ import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
 import '../widgets/file_attachment_widget.dart';
+import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
 import '../services/clipboard_attachment_service.dart';
@@ -4968,15 +4969,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       currentUserProvider2.select((user) => user?.id),
                     ),
                   )) {
-                    return _buildReadOnlyNotice(context);
+                    return ComposerNoticeArea(
+                      child: _buildReadOnlyNotice(context),
+                    );
                   }
                   final readOnlyHermesSource = watchHermesReadOnlySessionSource(
                     composerRef,
                     activeConversation,
                   );
                   if (readOnlyHermesSource != null) {
-                    return HermesReadOnlySessionNotice(
-                      source: readOnlyHermesSource,
+                    return ComposerNoticeArea(
+                      child: HermesReadOnlySessionNotice(
+                        source: readOnlyHermesSource,
+                      ),
                     );
                   }
                   final selectedModelName = composerRef.watch(
