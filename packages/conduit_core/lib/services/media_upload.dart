@@ -128,6 +128,11 @@ final class NativeShareUploadAcceptance {
 const String kDirectChatOtherModelMessage =
     'On-device direct chats can only continue with a direct connection model.';
 
+/// What a file says whose message is a new temporary chat the account may not
+/// have.
+const String kTemporaryChatNotAllowedMessage =
+    'This account may not have temporary chats; turn it off to send.';
+
 /// A file of a message its chat's send will refuse, for [refusal]: it is
 /// uploaded nowhere.
 final class AttachmentRouteRefusedException implements Exception {
@@ -143,6 +148,7 @@ final class AttachmentRouteRefusedException implements Exception {
       'A LibreChat model can only continue a LibreChat chat.',
     ChatSendRefusal.libreChatTemporaryChat =>
       'LibreChat keeps every chat; turn off temporary chat to send',
+    ChatSendRefusal.temporaryChatNotAllowed => kTemporaryChatNotAllowedMessage,
     ChatSendRefusal.directModelUnavailable => kDirectModelUnavailableMessage,
     ChatSendRefusal.directChatOtherModel ||
     ChatSendRefusal.noModel => kDirectChatOtherModelMessage,

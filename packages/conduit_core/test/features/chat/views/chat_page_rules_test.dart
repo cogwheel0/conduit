@@ -41,6 +41,7 @@ void main() {
           held: flag(inputs, 'held'),
           temporary: flag(inputs, 'temporary'),
           temporaryChatEnforced: flag(inputs, 'temporaryChatEnforced'),
+          temporaryChatAllowed: !flag(inputs, 'temporaryChatNotAllowed'),
           hermes: flag(inputs, 'hermes'),
           libreChat: flag(inputs, 'libreChat'),
           reservedDirect: flag(inputs, 'reservedDirect'),

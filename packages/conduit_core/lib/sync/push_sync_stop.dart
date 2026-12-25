@@ -282,8 +282,9 @@ enum _Missing {
   answers,
 
   /// All that was left out: the server keeps no such message, an old version
-  /// again by now, and needs the whole chat. One of several missing was
-  /// deleted elsewhere, and stays so.
+  /// again by now, and needs the whole chat; or they were deleted elsewhere,
+  /// as one of several missing was, and stay so. Its version tells
+  /// ([SyncApiClient.keepsAnswersLeftOut]).
   all,
 }
 

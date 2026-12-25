@@ -1,0 +1,338 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show hermesSessionWatchWithoutPush;
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_hermes_gateway.dart';
+
+const _session = 'stored-1';
+const _chat = 'local:hermes_$_session';
+
+/// One Desktop Gateway of the two, with a session of the id both have.
+final class _Gateway {
+  _Gateway(this.name, this.fake, {required this.listed}) {
+    rows = [
+      {'id': 1, 'role': 'user', 'content': '$name question'},
+      {'id': 2, 'role': 'assistant', 'content': '$name answer'},
+    ];
+    fake.rest['GET /api/sessions'] = (uri, _) => (
+      200,
+      {
+        'sessions': [
+          if (listed && uri.queryParameters['archived'] != 'only')
+            {'id': _session, 'title': '$name title'},
+        ],
+      },
+    );
+    fake.rest['GET /api/sessions/$_session/messages'] = (uri, _) => (
+      200,
+      {'messages': uri.queryParameters['offset'] == '0' ? rows : <Object?>[]},
+    );
+    fake.answers['config.get'] = (_) => {'value': 'medium'};
+    fake.answers['session.create'] = (params) => {
+      'session_id': 'rt-new-$name',
+      'stored_session_id': 'new-$name',
+      'info': {'desktop_contract': 8},
+    };
+    fake.answers['prompt.submit'] = (params) {
+      final runtime = '${params['session_id']}';
+      scheduleMicrotask(() {
+        fake
+          ..event(runtime, 'message.start', {})
+          ..event(runtime, 'message.complete', {'text': '$name again'})
+          ..event(runtime, 'session.info', {'running': false});
+      });
+      return {'status': 'streaming'};
+    };
+  }
+
+  final String name;
+  final FakeHermesGateway fake;
+
+  /// Whether its list has the session.
+  bool listed;
+  late List<Map<String, Object?>> rows;
+
+  /// What it was sent that names the session, or anything of [other]'s.
+  Iterable<String> mentions(_Gateway other) => [
+    for (final (method, params) in fake.calls)
+      if ('$params'.contains(_session) || '$params'.contains(other.name))
+        '$method $params',
+    for (final (method, uri, body) in fake.restCalls)
+      if ('$uri'.contains(_session) || '$body'.contains(other.name))
+        '$method $uri $body',
+  ];
+}
+
+final class _Bench {
+  _Bench._(
+    this.harbour,
+    this.orchard,
+    this.hermes,
+    this.admin,
+    this.turns,
+    this.chats,
+    this.model,
+    this._ids,
+    this._finished,
+  );
+
+  final _Gateway harbour;
+  final _Gateway orchard;
+  final HermesService hermes;
+  final HermesAdminService admin;
+  final TurnsService turns;
+  final ChatsService chats;
+  final String model;
+  final Map<_Gateway, String> _ids;
+  final Stream<TurnFinished> _finished;
+
+  /// The offers, each answered with [accept].
+  final asked = <Map<String, String>>[];
+  bool accept = true;
+
+  /// Harbour in use, with its chat read.
+  static Future<_Bench> start({
+    bool listed = false,
+    Map<String, Object?> orchardReady = const {},
+  }) async {
+    final temporary = Directory.systemTemp.createTempSync('hermes-same-id');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final linger = TurnsService.lingerAfterTurn;
+    TurnsService.lingerAfterTurn = Duration.zero;
+    addTearDown(() => TurnsService.lingerAfterTurn = linger);
+    final runtime = await startTestCore(
+      temporary,
+      overrides: hermesSessionWatchWithoutPush(),
+    );
+    addTearDown(runtime.dispose);
+    final container = runtime.container;
+    Future<_Gateway> gateway(String name, {required bool listed}) async {
+      final fake = await FakeHermesGateway.start();
+      addTearDown(fake.close);
+      return _Gateway(name, fake, listed: listed);
+    }
+
+    final harbour = await gateway('Harbour', listed: true);
+    final orchard = await gateway('Orchard', listed: listed);
+    orchard.fake.ready = orchardReady;
+    final events = EventBus();
+    final broker = UiRequestsService(events);
+    runtime.window.uiRequests.attach(broker);
+    final hermes = HermesService(container, events: events);
+    final turns = TurnsService(
+      container,
+      events,
+      uiRequests: broker,
+      hermes: hermes,
+    );
+    addTearDown(turns.dispose);
+    final admin = HermesAdminService(container, hermes: hermes);
+    addTearDown(admin.dispose);
+    final chats = ChatsService(container, events: events, hermes: hermes)
+      ..turns = turns;
+    addTearDown(chats.dispose);
+    final finished = StreamController<TurnFinished>.broadcast();
+    addTearDown(finished.close);
+    final ids = <_Gateway, String>{};
+    for (final gateway in [harbour, orchard]) {
+      ids[gateway] = (await admin.saveConnection(
+        HermesConnectionEdit(
+          name: gateway.name,
+          baseUrl: gateway.fake.baseUrl,
+          mode: 'desktop',
+          legacyToken: 'token',
+        ),
+      )).savedId!;
+    }
+    await admin.activate(ids[harbour]!);
+    await readSettled(container, modelsProvider.future);
+    final model = (await ModelsService(container).list()).models
+        .firstWhere((m) => m.id.startsWith('hermes:'))
+        .id;
+    await ModelsService(container).select(model);
+    final bench = _Bench._(
+      harbour,
+      orchard,
+      hermes,
+      admin,
+      turns,
+      chats,
+      model,
+      ids,
+      finished.stream,
+    );
+    events.attach('window', (envelope) {
+      if (envelope.event == ConduitEvents.turnFinished) {
+        finished.add(TurnFinished.fromJson(envelope.payload));
+      }
+      if (envelope.event == ConduitEvents.uiRequest) {
+        final request = UiRequest.fromJson(envelope.payload);
+        bench.asked.add(request.messageArgs);
+        scheduleMicrotask(
+          () => broker.respond(
+            UiResponse(
+              requestId: request.requestId,
+              choice: bench.accept ? 'allow' : 'deny',
+            ),
+          ),
+        );
+      }
+    });
+    await hermes.sessions();
+    expect(await bench.shown(), ['Harbour question', 'Harbour answer']);
+    return bench;
+  }
+
+  Future<void> remove(_Gateway gateway) =>
+      admin.deleteConnection(_ids[gateway]!);
+
+  Future<void> use(_Gateway gateway) => admin.activate(_ids[gateway]!);
+
+  Future<List<String>> shown() async => [
+    for (final message in (await chats.get(_chat))!.messages) message.content,
+  ];
+
+  /// A message in the chat; the messages shown once it is answered.
+  Future<void> send(String text) async {
+    final done = _finished.first;
+    await turns.send(SendTurn(chatId: _chat, text: text, model: model));
+    await done;
+    await pumpEventQueue();
+  }
+}
+
+/// Two gateways whose sessions share an id: nothing of one is shown, asked
+/// or sent as the other's.
+void main() {
+  test('a chat left behind is shown and read aloud as it was, and the '
+      'connection in use hears nothing of it', () async {
+    final bench = await _Bench.start();
+    await bench.use(bench.orchard);
+    final chat = (await bench.chats.get(_chat))!;
+    expect(chat.summary.title, 'Harbour title');
+    expect(chat.messages.map((m) => m.content), [
+      'Harbour question',
+      'Harbour answer',
+    ]);
+    final answer = await bench.chats.answerFor(_chat, chat.messages.last.id);
+    expect(answer.content, 'Harbour answer');
+    for (final asked in <Future<Object?> Function()>[
+      () => bench.chats.loadOlder(_chat),
+      () => bench.chats.export(
+        const ExportChat(chatId: _chat, format: ChatExportFormat.json),
+      ),
+    ]) {
+      await expectLater(asked(), throwsA(isA<RpcError>()));
+    }
+    expect(bench.orchard.mentions(bench.harbour), isEmpty);
+  });
+
+  test('a session the connection in use lists is its own', () async {
+    final bench = await _Bench.start(listed: true);
+    await bench.use(bench.orchard);
+    expect(await bench.shown(), ['Orchard question', 'Orchard answer']);
+    await bench.send('And tomorrow');
+    expect(bench.asked, isEmpty);
+    expect(bench.orchard.fake.paramsOf('prompt.submit'), hasLength(1));
+    expect(bench.orchard.mentions(bench.harbour).join(), isNot(contains('Harbour')));
+    // Its scope is gone, and nothing of it was read since the turn.
+    expect(await bench.shown(), ['Orchard question', 'Orchard answer']);
+    // Opened for another turn right after one, before it is read again.
+    await bench.send('And on Sunday');
+    await bench.send('And on Monday');
+    expect(bench.asked, isEmpty);
+    expect(bench.orchard.fake.paramsOf('prompt.submit'), hasLength(3));
+    expect(bench.harbour.fake.paramsOf('prompt.submit'), isEmpty);
+  });
+
+  test('a turn whose transcript was never read is its connection\'s, also '
+      'once the client is rebuilt', () async {
+    final bench = await _Bench.start(listed: true);
+    await bench.use(bench.orchard);
+    await bench.send('And tomorrow');
+    await bench.admin.setEnabled(false);
+    await bench.admin.setEnabled(true);
+    await bench.send('And on Sunday');
+    expect(bench.asked, isEmpty);
+    expect(bench.orchard.fake.paramsOf('prompt.submit'), hasLength(2));
+    expect(bench.harbour.fake.paramsOf('prompt.submit'), isEmpty);
+  });
+
+  test('a turn that ends after the switch is filed under the connection it '
+      'ran on', () async {
+    final bench = await _Bench.start();
+    final submitted = Completer<void>();
+    bench.harbour.fake.answers['prompt.submit'] = (_) {
+      submitted.complete();
+      return {'status': 'streaming'};
+    };
+    final done = bench._finished.first;
+    final sending = bench.turns.send(
+      SendTurn(chatId: _chat, text: 'And tomorrow', model: bench.model),
+    );
+    await submitted.future;
+    await bench.use(bench.orchard);
+    await sending;
+    await done;
+    await pumpEventQueue();
+    expect(await bench.shown(), contains('And tomorrow'));
+    bench.orchard.listed = true;
+    bench.hermes.announceSessions();
+    expect(await bench.shown(), ['Orchard question', 'Orchard answer']);
+    expect(bench.orchard.mentions(bench.harbour).join(), isNot(contains('Harbour')));
+  });
+
+  for (final (removed, authority, how) in [
+    for (final removed in [false, true]) ...[
+      (removed, false, 'the messages so far go to the new session'),
+      (
+        removed,
+        true,
+        'the question says that the messages so far do not go along',
+      ),
+    ],
+  ]) {
+    test('${removed ? 'its connection removed, going on with' : 'kept on'} a '
+        'gateway ${authority ? 'with' : 'without'} a session '
+        'authority, $how', () async {
+      final bench = await _Bench.start(
+        orchardReady: {if (authority) 'session_authority': true},
+      );
+      // A no to the switch, a yes to going on without the connection.
+      bench.accept = removed;
+      await bench.use(bench.orchard);
+      if (removed) await bench.remove(bench.harbour);
+      if (authority) {
+        // Only what was asked and made is of interest here.
+        bench.orchard.fake.answers['session.create'] = (_) =>
+            const FakeRpcRefusal(-32000, 'busy');
+      }
+      await bench.send('And tomorrow');
+      final message = bench.asked.single['message']!;
+      expect(message.contains('without the chat'), authority);
+      expect(message.contains('is sent to Orchard'), removed && !authority);
+      final created = bench.orchard.fake.paramsOf('session.create').single;
+      expect(
+        created['messages'],
+        authority
+            ? isNull
+            : [
+                {'role': 'user', 'content': 'Harbour question'},
+                {'role': 'assistant', 'content': 'Harbour answer'},
+              ],
+      );
+      expect('${bench.orchard.fake.calls}', isNot(contains(_session)));
+      expect(bench.harbour.fake.paramsOf('prompt.submit'), isEmpty);
+    });
+  }
+}

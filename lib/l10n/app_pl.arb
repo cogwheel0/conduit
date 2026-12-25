@@ -8601,6 +8601,28 @@
       }
     }
   },
+  "hermesKeepCurrentWithoutHistory": "Nowa sesja zacznie się bez wcześniejszych wiadomości czatu, ponieważ nie można ich przekazać temu połączeniu.",
+  "hermesConnectionRemovedPromptTitle": "Kontynuować z połączeniem „{name}”?",
+  "@hermesConnectionRemovedPromptTitle": {
+    "description": "Title of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
+  "hermesConnectionRemovedPromptMessage": "Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.",
+  "hermesConnectionRemovedSendsHistory": "Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „{name}”, które rozpocznie z tym nową sesję.",
+  "@hermesConnectionRemovedSendsHistory": {
+    "description": "Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
   "hermesSwitchConnectionConfirm": "Przełącz",
   "hermesKeepCurrentConnection": "Zostań przy obecnym",
   "hermesModelSwitchConfirmTitle": "Przełączyć na „{model}”?",
@@ -9029,6 +9051,8 @@
   "computerTypeText": "Pisz na komputerze",
   "computerSend": "Wyślij",
   "computerZoom": "Powiększ",
+  "temporaryChatsTurnedOff": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta.",
+  "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
@@ -10536,6 +10560,8 @@
   "hermesFilesOnlyForHermesModels": "Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń.",
   "fileRefusalImagesNotTaken": "Ten serwer Hermes nie odczytuje obrazów. Usuń je, aby wysłać wiadomość.",
   "fileRefusalModelReadsNoImages": "Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje.",
+  "fileRefusalImageModelTakesNoImages": "Model generowania obrazów tworzy obrazy tylko na podstawie słów. Usuń obraz lub wybierz w Ustawieniach inny model generowania obrazów.",
+  "fileRefusalPictureNeedsWords": "Napisz, co ma przedstawiać obraz. Model generowania obrazów nie może pracować na samym załączonym obrazie.",
   "fileRefusalPdfNotTaken": "Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Możesz załączyć 1 obraz.} few{Możesz załączyć maksymalnie {count} obrazy.} many{Możesz załączyć maksymalnie {count} obrazów.} other{Możesz załączyć maksymalnie {count} obrazu.}}",
   "@fileRefusalTooManyImages": {

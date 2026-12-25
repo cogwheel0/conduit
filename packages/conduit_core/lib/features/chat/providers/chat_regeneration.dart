@@ -293,15 +293,18 @@ Future<void> _regenerateHermesMessage(
     originalUserContent: originalUserContent,
     previousUserContent: previousUserContent,
   );
-  final rewind = await hermesDesktopRewindTarget(
-    service: serviceGeneration,
-    conversation: activeAtStart,
-    messages: existingMessages,
-    replayedUserIndex: replayedUserIndex,
-    originalText: texts.originalText,
-    previousText: texts.previousText,
-    promptNeverSent: promptNeverSent,
-  );
+  // The session of another connection is not this one's to cut.
+  final rewind = openChatIsOnAnotherHermesConnection(ref)
+      ? null
+      : await hermesDesktopRewindTarget(
+          service: serviceGeneration,
+          conversation: activeAtStart,
+          messages: existingMessages,
+          replayedUserIndex: replayedUserIndex,
+          originalText: texts.originalText,
+          previousText: texts.previousText,
+          promptNeverSent: promptNeverSent,
+        );
   if (overtaken()) return;
   requireWanted?.call();
 
@@ -405,6 +408,14 @@ Future<void> _regenerateDirectMessage(
     }
   }
   if (userIndex < 0) return;
+
+  // Before the answer there is replaced: refused, it stays.
+  final imageModel = _imageModelFor(
+    ref,
+    route,
+    existing[userIndex],
+    enableImageGeneration: enableImageGeneration,
+  );
 
   final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
       ? existing.last
@@ -595,6 +606,7 @@ Future<void> _regenerateDirectMessage(
       preflightCancelToken: preflightCancelToken,
       enableWebSearch: enableWebSearch,
       enableImageGeneration: enableImageGeneration,
+      imageGenerationModel: imageModel,
       reasoningEffort: reasoningEffort,
       localMcpToolIds: localMcpToolIds,
     );

@@ -6,8 +6,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
@@ -145,6 +149,19 @@ void main() {
     ]);
     final ended = await calls.end();
     expect(ended.chatId, chatId);
+
+    // Opened again it still says whose it is, for a call once another
+    // connection is in use.
+    final reopening = TurnsService(runtime.container, events, hermes: hermes);
+    final held = await reopening.holdForCall(chatId: chatId, model: agent.id);
+    final open = held.scope.container.read(activeConversationProvider)!;
+    expect(hermes.connection.identity, isNotNull);
+    expect(
+      open.metadata[kHermesConnectionIdentityMetadataKey],
+      hermes.connection.identity,
+    );
+    held.release();
+    await reopening.dispose();
 
     // The same words typed ask the same, but for the turns before them.
     final runs = hermesServer.runRequests.length;
