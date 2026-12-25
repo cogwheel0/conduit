@@ -72,6 +72,13 @@ def rfc8291() -> dict:
 DEBUG_SID = wp.b64u_encode(b"conduit-debug-v1")
 
 
+def _reply_time(payload_obj):
+    """The time a device compares with when the server says it was read."""
+    kind = payload_obj["k"]
+    message = kind == "channel" and "thread" not in payload_obj["ids"]
+    return payload_obj["ts"] if kind in ("reply", "reply_failed") or message else None
+
+
 def _case(name, sid_label, scope, payload_obj, *, sid=None, keys=None):
     ua_private, ua_public = _keypair(f"{keys or name}:ua")
     auth = _seed(f"{keys or name}:auth", 16)
@@ -96,6 +103,7 @@ def _case(name, sid_label, scope, payload_obj, *, sid=None, keys=None):
         "bucket": len(body) - wp.HEADER_LEN,
         "app_dedup_key": f"{scope}|{payload_obj['dk']}",
         "topic": wp.topic(auth, payload_obj["dk"]),
+        "reply_time": _reply_time(payload_obj),
     }
 
 

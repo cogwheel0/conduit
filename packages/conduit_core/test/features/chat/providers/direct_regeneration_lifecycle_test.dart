@@ -14,6 +14,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -94,6 +95,7 @@ final class _FailingDirectAdapter implements DirectProviderAdapter {
 
 final class _RecordingDirectAdapter implements DirectProviderAdapter {
   var startCount = 0;
+  DirectCompletionRequest? lastRequest;
 
   @override
   String get key => kOllamaAdapterKey;
@@ -113,6 +115,7 @@ final class _RecordingDirectAdapter implements DirectProviderAdapter {
     DirectCompletionRequest request,
   ) {
     startCount++;
+    lastRequest = request;
     return DirectCompletionRun(
       id: 'recording-run',
       profileId: profile.id,
@@ -207,6 +210,7 @@ _makeDirectRegenerationContainer({
   required DirectProviderAdapter adapter,
   String remoteModelId = 'model-one',
   bool isMultimodal = false,
+  Map<String, dynamic> capabilities = const {},
   DirectConnectionProfilesController Function(DirectConnectionProfile)?
   profilesController,
   DirectRunRegistry? runRegistry,
@@ -220,7 +224,11 @@ _makeDirectRegenerationContainer({
   );
   final modelRegistry = DirectModelRegistry();
   final model = modelRegistry.replaceProfileModels(profile, [
-    DirectRemoteModel(id: remoteModelId, isMultimodal: isMultimodal),
+    DirectRemoteModel(
+      id: remoteModelId,
+      isMultimodal: isMultimodal,
+      capabilities: capabilities,
+    ),
   ]).single;
   final effectiveRunRegistry = runRegistry ?? DirectRunRegistry();
   final container = ProviderContainer(
@@ -283,60 +291,78 @@ void main() {
 
     await expectLater(
       regenerateMessage(container, 'retry', null),
-      throwsA(isA<StateError>()),
+      throwsA(
+        isA<ChatBackendNotReadyException>().having(
+          (error) => error.reason,
+          'reason',
+          ChatBackendNotReady.directChatOtherModel,
+        ),
+      ),
     );
   });
 
-  test(
-    'device direct regeneration stays on the native direct adapter',
-    () async {
-      final adapter = _RecordingDirectAdapter();
-      final setup = _makeDirectRegenerationContainer(adapter: adapter);
-      final container = setup.container;
-      final model = setup.model;
-      final binding = container
-          .read(directModelRegistryProvider)
-          .resolve(model);
-      expect(binding?.source, DirectModelSource.device);
+  for (final searches in [true, false]) {
+    test(
+      'device direct regeneration stays on the native direct adapter, and '
+      '${searches ? 'searches' : 'does not search'} the web as its model can',
+      () async {
+        final adapter = _RecordingDirectAdapter();
+        final setup = _makeDirectRegenerationContainer(
+          adapter: adapter,
+          capabilities: {'ollama_cloud': true, 'web_search': searches},
+          extraOverrides: [
+            webSearchEnabledProvider.overrideWithBuild((_, _) => true),
+            // What the composer offers does not decide.
+            webSearchAvailableProvider.overrideWithValue(!searches),
+          ],
+        );
+        final container = setup.container;
+        final model = setup.model;
+        final binding = container
+            .read(directModelRegistryProvider)
+            .resolve(model);
+        expect(binding?.source, DirectModelSource.device);
 
-      final now = DateTime.utc(2026, 7, 15);
-      final user = ChatMessage(
-        id: 'device-user',
-        role: 'user',
-        content: 'Regenerate locally',
-        timestamp: now,
-      );
-      final previousAssistant = ChatMessage(
-        id: 'device-assistant',
-        role: 'assistant',
-        content: 'Previous answer',
-        timestamp: now,
-        model: model.id,
-      );
-      final conversation = Conversation(
-        // A temporary chat, stored nowhere.
-        id: 'local:device-route',
-        title: 'Device direct route',
-        createdAt: now,
-        updatedAt: now,
-        messages: <ChatMessage>[user, previousAssistant],
-        metadata: const <String, dynamic>{'backend': kDirectTransport},
-      );
-      container.read(activeConversationProvider.notifier).set(conversation);
-      container
-          .read(chatMessagesProvider.notifier)
-          .setMessages(conversation.messages);
+        final now = DateTime.utc(2026, 7, 15);
+        final user = ChatMessage(
+          id: 'device-user',
+          role: 'user',
+          content: 'Regenerate locally',
+          timestamp: now,
+        );
+        final previousAssistant = ChatMessage(
+          id: 'device-assistant',
+          role: 'assistant',
+          content: 'Previous answer',
+          timestamp: now,
+          model: model.id,
+        );
+        final conversation = Conversation(
+          // A temporary chat, stored nowhere.
+          id: 'local:device-route',
+          title: 'Device direct route',
+          createdAt: now,
+          updatedAt: now,
+          messages: <ChatMessage>[user, previousAssistant],
+          metadata: const <String, dynamic>{'backend': kDirectTransport},
+        );
+        container.read(activeConversationProvider.notifier).set(conversation);
+        container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(conversation.messages);
 
-      await regenerateMessage(container, user.content, null);
+        await regenerateMessage(container, user.content, null);
 
-      expect(adapter.startCount, 1);
-      final completed = container.read(chatMessagesProvider).last;
-      expect(completed.id, previousAssistant.id);
-      expect(completed.content, 'Native completion');
-      expect(completed.isStreaming, isFalse);
-      expect(completed.error, isNull);
-    },
-  );
+        expect(adapter.startCount, 1);
+        expect(adapter.lastRequest?.enableWebSearch, searches);
+        final completed = container.read(chatMessagesProvider).last;
+        expect(completed.id, previousAssistant.id);
+        expect(completed.content, 'Native completion');
+        expect(completed.isStreaming, isFalse);
+        expect(completed.error, isNull);
+      },
+    );
+  }
 
   test(
     'direct regeneration cannot retarget after route resolution await',

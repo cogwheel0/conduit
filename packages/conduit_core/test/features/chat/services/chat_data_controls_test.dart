@@ -326,6 +326,26 @@ void main() {
         ..not((it) => it.contains('Harbour home'));
     });
 
+    test('leaves out the text of a document only this device read', () async {
+      final blob = _branchedBlob();
+      final messages = (blob['history'] as Map)['messages'] as Map;
+      (messages.values.first as Map)['files'] = [
+        {
+          'source': 'direct_local',
+          'name': 'tides.txt',
+          'direct_extracted_text': 'High tide at six.',
+        },
+      ];
+      await seed('c1', blob);
+      api.rawFailure = _noAnswer();
+
+      final export = await service().exportChat('c1');
+
+      check(export.toJson())
+        ..contains('tides.txt')
+        ..not((it) => it.contains('High tide at six.'));
+    });
+
     test('a clean chat the server holds is read from the server, so fields '
         'the app does not model come with it', () async {
       await seed('c1', _branchedBlob());

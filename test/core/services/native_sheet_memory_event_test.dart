@@ -710,7 +710,7 @@ void main() {
       native.api.permissions = const {
         'features': {'memories': false},
       };
-      native.container.invalidate(memoriesPermittedProvider);
+      await native.container.read(userPermissionsRereadsProvider).changed();
 
       await native.detailAppeared('ai-memory');
       expect(

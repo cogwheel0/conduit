@@ -46,12 +46,36 @@ CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) {
     return CodeInterpreterBlock.notOpenWebUi;
   }
   return _evaluateCodeInterpreterSupport(
-    config: ref.watch(backendConfigProvider).asData?.value,
+    config: settledServerAnswer<BackendConfig?>(
+      ref.watch(backendConfigProvider),
+    ),
     serverId: api.serverConfig.id,
     user: ref.watch(currentUserProvider2),
-    permissions: ref.watch(userPermissionsProvider).asData?.value,
+    permissions: ref.watch(accountPermissionsProvider),
     model: model,
     terminalId: ref.watch(selectedTerminalIdProvider),
+  );
+}
+
+/// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
+/// one selected.
+CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
+  final ChatModelRead read = ref.read;
+  final api = read(apiServiceProvider);
+  if (api == null ||
+      !read(isAuthenticatedProvider2) ||
+      isHermesModel(model) ||
+      isLibreChatModel(model) ||
+      hasReservedDirectIdentity(model)) {
+    return CodeInterpreterBlock.notOpenWebUi;
+  }
+  return _evaluateCodeInterpreterSupport(
+    config: settledServerAnswer<BackendConfig?>(read(backendConfigProvider)),
+    serverId: api.serverConfig.id,
+    user: read(currentUserProvider2),
+    permissions: read(accountPermissionsProvider),
+    model: model,
+    terminalId: read(selectedTerminalIdProvider),
   );
 }
 
@@ -183,10 +207,12 @@ final codeInterpreterAvailableProvider = Provider<bool>((ref) {
     return false;
   }
   return codeInterpreterServerBlock(
-        config: ref.watch(backendConfigProvider).asData?.value,
+        config: settledServerAnswer<BackendConfig?>(
+          ref.watch(backendConfigProvider),
+        ),
         serverId: api.serverConfig.id,
         user: ref.watch(currentUserProvider2),
-        permissions: ref.watch(userPermissionsProvider).asData?.value,
+        permissions: ref.watch(accountPermissionsProvider),
       ) ==
       null;
 });

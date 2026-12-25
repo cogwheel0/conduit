@@ -22,7 +22,8 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor, Value;
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -68,6 +69,36 @@ class _Client extends FakeSyncApiClient {
   /// Chats whose pin is refused, and nothing else.
   final pinRefused = <String>{};
 
+  /// Chats whose pin is taken, and refused to whoever reads it after.
+  final pinReadRefused = <String>{};
+  final _pinTaken = <String>{};
+
+  /// A pin is answered with a 404: nothing was pinned.
+  bool pinMissing = false;
+
+  @override
+  Future<bool> getChatPinned(String id) =>
+      _pinTaken.contains(id) ? throw _refusal : super.getChatPinned(id);
+
+  /// Thrown for a new folder while set.
+  Object? folderError;
+
+  @override
+  Future<Map<String, dynamic>> createFolder({
+    required String name,
+    String? parentId,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+  }) async {
+    if (folderError case final error?) throw error;
+    return super.createFolder(
+      name: name,
+      parentId: parentId,
+      data: data,
+      meta: meta,
+    );
+  }
+
   /// While set, a read waits for it; [reading] says one does.
   Completer<void>? holdRead;
   Completer<void> reading = Completer<void>();
@@ -78,8 +109,11 @@ class _Client extends FakeSyncApiClient {
   );
 
   @override
-  Future<Map<String, dynamic>?> togglePin(String id) =>
-      pinRefused.contains(id) ? throw _refusal : super.togglePin(id);
+  Future<Map<String, dynamic>?> togglePin(String id) {
+    if (pinRefused.contains(id)) throw _refusal;
+    if (pinReadRefused.contains(id)) _pinTaken.add(id);
+    return pinMissing ? Future.value() : super.togglePin(id);
+  }
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
@@ -100,6 +134,22 @@ class _Client extends FakeSyncApiClient {
         data: {'detail': words},
       ),
     );
+  }
+}
+
+/// Says when what the server has of a chat's pin is stored.
+final class _PinStored extends QueryInterceptor {
+  void Function()? then;
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runUpdate(statement, args);
+    if (statement.startsWith('UPDATE "chats" SET "pinned"')) then?.call();
+    return rows;
   }
 }
 
@@ -131,6 +181,7 @@ void main() {
   late FakeOpenWebUiServer server;
   late _Client client;
   late AppDatabase db;
+  late _PinStored pinStored;
   late IdRemapper remapper;
   late _Clock clock;
   late _Answers answers;
@@ -143,7 +194,8 @@ void main() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000)
       ..seedFolder('marsh');
     client = _Client(server);
-    db = AppDatabase(NativeDatabase.memory());
+    pinStored = _PinStored();
+    db = AppDatabase(NativeDatabase.memory().interceptWith(pinStored));
     remapper = IdRemapper(db);
     clock = _Clock();
     answers = _Answers();
@@ -422,6 +474,152 @@ void main() {
           .deepEquals([if (sameSession) (ChatRefusal.gone, 'About the heron')]);
       check(await queued())
           .deepEquals(['updateChat ${sameSession ? 'failed' : 'pending'}']);
+    });
+  }
+
+  test('a pin the server took is not told as refused when it cannot be read '
+      'after', () async {
+    client.pinReadRefused.add('heron');
+    await change(pinned: const Value(true));
+
+    await drainer.drain();
+
+    check(server.getChatById('heron')!['pinned']).equals(true);
+    check((await chat())!.pinned).isTrue();
+    check(told).isEmpty();
+    check(await queued()).isEmpty();
+  });
+
+  test('a pin the server answers with a 404 is not taken for one it '
+      'took', () async {
+    client
+      ..pinMissing = true
+      ..pinReadRefused.add('heron');
+    await change(pinned: const Value(true));
+
+    await drainer.drain();
+
+    check((await chat())!.pinned).isFalse();
+    check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+  });
+
+  test('a chat goes into a folder made while the server is asked for the '
+      'chat', () async {
+    final hold = client.holdRead = Completer<void>();
+    await db.foldersDao.upsertFolderWithOutbox(
+      id: 'local:reeds',
+      name: 'Reeds',
+      createIfAbsent: true,
+    );
+    await change(folderId: const Value('local:reeds'));
+    final made = db.foldersDao.watchFolders().firstWhere(
+      (folders) =>
+          folders.any((f) => f.name == 'Reeds' && f.id != 'local:reeds'),
+    );
+    final drained = drainer.drain();
+    await client.reading.future;
+    await made;
+    client.holdRead = null;
+    hold.complete();
+    await drained;
+
+    final reeds = server.getFolders().singleWhere((f) => f['name'] == 'Reeds');
+    check(server.getChatById('heron')!['folder_id']).equals(reeds['id']);
+    check(await queued()).isEmpty();
+  });
+
+  test('a refused pin waits when the session changes as it is put '
+      'back', () async {
+    client.pinRefused.add('heron');
+    await change(pinned: const Value(true));
+    pinStored.then = () => session = Object();
+
+    await drainer.drain();
+
+    check(told).isEmpty();
+    check((await chat())!.pinned).isTrue();
+    check(await queued()).deepEquals(['updateChat pending']);
+  });
+
+  test('a refused pin is put back at once, also with a newer change '
+      'behind it', () async {
+    client.pinRefused.add('heron');
+    final hold = client.holdRead = Completer<void>();
+    await change(pinned: const Value(true));
+    final drained = drainer.drain();
+    await client.reading.future;
+    await change(title: const Value('Nests'));
+    client
+      ..holdRead = null
+      ..terminalWriteIds.add('heron');
+    hold.complete();
+    await drained;
+
+    check((await chat())!.pinned).isFalse();
+    check((await chat())!.title).equals('Nests');
+  });
+
+  test('a pin made anew while its refusal is looked into stands', () async {
+    client.pinRefused.add('heron');
+    final hold = client.holdRead = Completer<void>();
+    await change(pinned: const Value(true));
+    final drained = drainer.drain();
+    await client.reading.future;
+    client.pinRefused.clear();
+    await change(pinned: const Value(false));
+    await change(pinned: const Value(true));
+    client.holdRead = null;
+    hold.complete();
+    await drained;
+
+    check((await chat())!.pinned).isTrue();
+    check(server.getChatById('heron')!['pinned']).equals(true);
+  });
+
+  for (final (what, error) in <(String, Object)>[
+    (
+      'for good',
+      const SyncTerminalException(statusCode: 403, message: 'refused'),
+    ),
+    (
+      'as one there already',
+      DioException.badResponse(
+        statusCode: 400,
+        requestOptions: RequestOptions(path: '/api/v1/folders/'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/api/v1/folders/'),
+          statusCode: 400,
+        ),
+      ),
+    ),
+  ]) {
+    test('a chat that is gone is told so though its new folder is refused '
+        '$what', () async {
+      client
+        ..folderError = error
+        ..terminalWriteIds.add('heron')
+        ..readRefusals['heron'] = _gone;
+      await db.foldersDao.upsertFolderWithOutbox(
+        id: 'local:reeds',
+        name: 'Reeds',
+        createIfAbsent: true,
+      );
+      await writes('And in spring?');
+      await change(folderId: const Value('local:reeds'));
+      await ask();
+
+      for (var i = 0; i < 3; i++) {
+        await drainer.drain();
+        clock.now += 3600;
+      }
+
+      check(told).deepEquals([(ChatRefusal.gone, 'About the heron')]);
+      check(await queued()).deepEquals([
+        'folderUpsert ${what == 'for good' ? 'failed' : 'pending'}',
+        'updateChat failed',
+        'requestCompletion pending',
+      ]);
+      check(await db.messagesDao.getForChat('heron')).length.equals(2);
     });
   }
 

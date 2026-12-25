@@ -3,6 +3,8 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/media_upload.dart'
+    show kDirectChatOtherModelMessage;
 
 /// What a [file] in the message box that failed says, beside its name: a
 /// refusal leaves the name out.
@@ -15,6 +17,7 @@ String failedFileText(AppLocalizations l10n, FileUploadState file) {
     // A share, a shortcut or a retry refused for Hermes here.
     kHermesFilesOnlyInHermesChatsMessage => l10n.hermesFilesOnlyInHermesChats,
     kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
+    kDirectChatOtherModelMessage => l10n.chatStaysOnDeviceNeedsDirectModel,
     '' => 'Upload failed',
     _ => error,
   };
@@ -47,6 +50,9 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.tooMuchText => l10n.fileRefusalTooMuchText,
     FileRefusalReason.tooMuchChatPdfText => l10n.fileRefusalTooMuchChatPdfText,
     FileRefusalReason.attachedElsewhere => l10n.fileRefusalAttachedElsewhere,
+    FileRefusalReason.attachedForAnotherModel =>
+      l10n.fileRefusalAttachedForAnotherModel(name),
+    FileRefusalReason.notSentWithEdit => l10n.fileRefusalNotSentWithEdit(name),
     FileRefusalReason.notRegenerated => l10n.fileRefusalNotRegenerated,
   };
 }

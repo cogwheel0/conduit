@@ -185,6 +185,55 @@ void main() {
     });
   });
 
+  test('the server answers only when it has itself since being asked for: not '
+      'by an answer already on its way, by none, or for another client', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      Future<bool> answers() => process.container
+          .read(proxySignInNeededProvider.notifier)
+          .serverAnswers();
+      final asks = proxyAnswers['a 401 with an empty object'];
+      server
+        ..proxy = asks
+        ..proxied = ((path) => path == '/api/models');
+      check(await answers()).isTrue();
+      server.openWebUi.userChecksOffline = true;
+      check(await answers()).isFalse();
+      check(needed(process)).isNull();
+
+      // Asked as the session there still held; it ends before the answer.
+      final held = server.openWebUi
+        ..userChecksOffline = false
+        ..holdUserChecks = Completer<void>()
+        ..userCheckAsked = Completer<void>();
+      await later();
+      await ask(process);
+      await held.userCheckAsked.future;
+      server.proxied = null;
+      final refusedSince = [answers(), answers()];
+      server.openWebUiAndProxyRequests.clear();
+      held.holdUserChecks!.complete();
+      check(await Future.wait(refusedSince)).deepEquals([false, false]);
+      check(sessionChecks()).equals(1);
+      check(needed(process)).equals('a');
+
+      server
+        ..proxy = null
+        ..held = null;
+      held.holdUserChecks = null;
+      await later();
+      await ask(process);
+      check(needed(process)).isNull();
+      held.holdUserChecks = Completer<void>();
+      final before = [answers(), answers()];
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await use(process, account.copyWith(url: 'https://moved.example'));
+      held.holdUserChecks!.complete();
+      check(await Future.wait(before)).deepEquals([false, false]);
+      check(needed(process)).isNull();
+    });
+  });
+
   test('an address the proxy lets through does not end it: asked again only '
       'after a while', () {
     onFakeTime(() async {

@@ -50,6 +50,7 @@
   "autoSelect": "По умолчанию сервера",
   "loadingModels": "Загрузка моделей...",
   "failedToLoadModels": "Не удалось загрузить модели",
+  "attachmentLoadFailed": "Не удалось загрузить этот файл.",
   "failedToLoadFiles": "Не удалось загрузить файлы",
   "availableModels": "Доступные модели",
   "noResults": "Нет результатов",
@@ -4677,6 +4678,10 @@
   "accountsAddressConfirmTitle": "Проверить этот адрес?",
   "accountsAddressConfirmMessage": "Чтобы убедиться, что {host} — это тот же сервер, Conduit отправит туда сеанс аккаунта, сохранённого на этом устройстве. Продолжайте, только если доверяете этому адресу.",
   "accountsAddressConfirmAction": "Проверить адрес",
+  "serverHttpsOfferTitle": "Использовать https?",
+  "serverHttpsOfferMessage": "Этот сервер отвечает по адресу {address}. Только там можно отправлять сообщения и просматривать изображения, а данные входа передаются в зашифрованном виде.",
+  "serverHttpsOfferAccept": "Использовать https",
+  "serverHttpsOfferDecline": "Оставить http",
   "chatHandoffPromptTitle": "Переключиться на {model}?",
   "chatHandoffPromptMessage": "Сервер предлагает продолжить в новом чате с {model}. Предложенное сообщение останется в поле ввода, пока вы его не отправите.",
   "chatHandoffStartNewChat": "Начать новый чат",
@@ -5628,6 +5633,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Этот чат остаётся на вашем устройстве. Выберите модель прямого подключения.",
   "chatBackendHermesTurnedOff": "Агент Hermes выключен. Включите его в разделе Настройки → Агент Hermes и повторите попытку.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5794,6 +5800,8 @@
   "fileRefusalTooMuchText": "В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче.",
   "fileRefusalTooMuchChatPdfText": "В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны.",
   "fileRefusalAttachedElsewhere": "Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.",
+  "fileRefusalAttachedForAnotherModel": "Файл {name} был приложен для другой модели. Удалите его и приложите ещё раз.",
+  "fileRefusalNotSentWithEdit": "Файл {name} нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл.",
   "fileRefusalNotRegenerated": "Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.",
   "answerErrorUnreachable": "Не удалось связаться с {name}. Проверьте подключение и повторите попытку.",
   "answerErrorTimedOut": "{name} слишком долго не отвечает. Повторите попытку.",
@@ -5819,6 +5827,8 @@
   "answerErrorHermesTooOld": "Эта версия Hermes слишком старая для этого. Обновите Hermes и повторите попытку.",
   "answerErrorHermesSavedMessage": "Hermes сохранил ваше сообщение и выполнит его, когда снова заработает. Не отправляйте его повторно.",
   "answerErrorUnknown": "С этим ответом что-то пошло не так. Повторите попытку.",
+  "answerErrorCallCutOff": "Звонок прервался. Чтобы продолжить, начните новый.",
+  "answerErrorCallRefused": "Голосовая служба не приняла звонок. Проверьте её модели и голос в настройках.",
   "answerErrorServerSays": "{name} сообщает: «{words}»",
   "labsTitle": "Лаборатория",
   "labsArchivedChats": "Нативные архивные чаты",
@@ -5940,6 +5950,7 @@
   "commandLost": "Связь с командой потеряна",
   "commandNoOutput": "Нет вывода",
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
+  "serverTakesHttpsOnly": "Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",
   "savedServersUnread": "Conduit не может подключиться, потому что не удалось прочитать список сохранённых серверов: перезапустите Conduit или выберите для этого сервера в «Маршрутизация Tailscale» вариант «Только напрямую».",

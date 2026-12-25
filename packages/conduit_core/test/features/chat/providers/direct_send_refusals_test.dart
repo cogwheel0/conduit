@@ -5,12 +5,19 @@ import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -34,6 +41,15 @@ final class _Attached extends AttachedFilesNotifier {
 
   @override
   List<FileUploadState> build() => files;
+}
+
+final class _Listed extends Models {
+  _Listed(this.models);
+
+  final List<Model> models;
+
+  @override
+  Future<List<Model>> build() async => models;
 }
 
 final class _Profiles extends DirectConnectionProfilesController {
@@ -86,7 +102,11 @@ FileUploadState _uploaded(File file, String id, {bool isImage = false}) =>
       isImage: isImage,
     );
 
-ProviderContainer _container(List<FileUploadState> files, {ApiService? api}) {
+ProviderContainer _container(
+  List<FileUploadState> files, {
+  ApiService? api,
+  Model? picked,
+}) {
   final db = AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
   final profile = DirectConnectionProfile(
@@ -103,7 +123,10 @@ ProviderContainer _container(List<FileUploadState> files, {ApiService? api}) {
     overrides: [
       secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
       activeConversationProvider.overrideWith(_NoConversation.new),
-      selectedModelProvider.overrideWithValue(model),
+      if (picked == null)
+        selectedModelProvider.overrideWithValue(model)
+      else
+        modelsProvider.overrideWith(() => _Listed([model, picked])),
       reviewerModeProvider.overrideWithValue(false),
       isAuthenticatedProvider2.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(api),
@@ -120,13 +143,16 @@ ProviderContainer _container(List<FileUploadState> files, {ApiService? api}) {
   container
       .read(activeConversationProvider.notifier)
       .set(
-        Conversation(
-          id: 'direct-local:refusals',
-          title: 'Tides',
-          createdAt: now,
-          updatedAt: now,
-          model: model.id,
-          metadata: const {'backend': 'direct', 'storage': 'direct-local'},
+        withChatStorageProvenance(
+          Conversation(
+            id: 'direct-local:refusals',
+            title: 'Tides',
+            createdAt: now,
+            updatedAt: now,
+            model: model.id,
+            metadata: const {'backend': 'direct'},
+          ),
+          ChatStorageKind.directLocal,
         ),
       );
   return container;
@@ -174,6 +200,21 @@ void main() {
     );
   });
 
+  test('a document on a server was attached for another model', () {
+    final files = [_uploaded(File('/tides.txt'), 'server-file')];
+    return expectLater(
+      sendMessageWithContainer(_container(files), 'Read this', const [
+        'server-file',
+      ]),
+      _refused(
+        const FileRefusal(
+          FileRefusalReason.attachedForAnotherModel,
+          name: 'tides.txt',
+        ),
+      ),
+    );
+  });
+
   test('a server\'s picture over the limit is too large, not unreadable', () {
     final files = [
       _uploaded(File('/tides.png'), 'server-image', isImage: true),
@@ -193,4 +234,70 @@ void main() {
       ),
     );
   });
+
+  // The picker offers every model in every chat: the refusal has to say why,
+  // and to leave the chat as it is.
+  final now = DateTime.utc(2026, 7, 11);
+  const server = Model(id: 'server-model', name: 'Server model');
+  final transcript = [
+    ChatMessage(
+      id: 'question',
+      role: 'user',
+      content: 'When is low tide?',
+      timestamp: now,
+    ),
+    ChatMessage(
+      id: 'answer',
+      role: 'assistant',
+      content: 'At noon.',
+      timestamp: now,
+      model: 'direct:openrouter:vision',
+    ),
+  ];
+  for (final (what, turn)
+      in <(String, Future<Object?> Function(ProviderContainer))>[
+        ('Send', (c) => durableSend(c, 'And high tide?', null)),
+        (
+          'the send it hands over to',
+          (c) => sendMessageWithContainer(c, 'And?', null),
+        ),
+        (
+          'Edit',
+          (c) => resendEditedUserMessage(
+            c,
+            messageId: 'question',
+            newText: 'When is high tide?',
+          ),
+        ),
+        ('Regenerate', (c) => regenerateHistoricalMessageById(c, 'answer')),
+      ]) {
+    test('$what with a server\'s model in a chat kept on the device says why '
+        'and changes nothing', () async {
+      final container = _container(
+        const [],
+        api: _LargeImageApi(),
+        picked: server,
+      );
+      container.read(chatMessagesProvider.notifier).setMessages(transcript);
+      await container.read(modelsProvider.future);
+      applyChatModelPick(
+        container,
+        server,
+        target: captureChatModelPickTarget(container),
+      );
+      expect(container.read(selectedModelProvider), server);
+
+      await expectLater(
+        turn(container),
+        throwsA(
+          isA<ChatBackendNotReadyException>().having(
+            (error) => error.reason,
+            'reason',
+            ChatBackendNotReady.directChatOtherModel,
+          ),
+        ),
+      );
+      expect(container.read(chatMessagesProvider), transcript);
+    });
+  }
 }

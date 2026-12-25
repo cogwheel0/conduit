@@ -127,6 +127,50 @@ bool isImageFileRecord(Map<String, dynamic> record) {
   return name.contains('.') && isDrawableImageName(name);
 }
 
+/// The name to show for [file], a message's or a server's own record of one;
+/// null when it has none. The one a person gave comes first: a server can keep
+/// an upload under a `filename` of its own, with the person's in `meta.name`.
+/// For showing only: it may lack the ending that tells what the file is.
+String? chatFileName(Object? file) {
+  if (file is! Map) return null;
+  final meta = file['meta'];
+  for (final value in [
+    file['name'],
+    if (meta is Map) meta['name'],
+    file['filename'],
+  ]) {
+    final name = value?.toString().trim() ?? '';
+    if (name.isNotEmpty) return name;
+  }
+  return chatFileName(file['file']);
+}
+
+/// A web page or a video a message refers to, as [webReferenceOf] reads it.
+/// [address] is null for one that must not be opened.
+typedef WebReference = ({String? title, Uri? address});
+
+/// [file] as a web reference, null when it is a file. Its `url` is an address
+/// out on the web, which no server knows as a file's id: a page that was
+/// attached (`type: text`), or any other that is not where Open WebUI keeps a
+/// file. That one is a file on whichever host, as a server can be reached by
+/// several addresses. It is a remote text: only http and https are opened.
+WebReference? webReferenceOf(Object? file) {
+  final url = getFileUrl(file)?.trim();
+  if (file is! Map || url == null) return null;
+  final uri = Uri.tryParse(url);
+  final page = file['type'] == 'text' && (uri?.hasScheme ?? true);
+  if (!page && _openWebUiFileUrl.hasMatch(uri?.path ?? url)) return null;
+  final web =
+      uri != null &&
+      const {'http', 'https'}.contains(uri.scheme) &&
+      uri.host.isNotEmpty;
+  if (!web && !page) return null;
+  return (
+    title: chatFileName(file['file']) ?? chatFileName(file),
+    address: web ? uri : null,
+  );
+}
+
 /// Extracts the file URL or ID from a file map.
 /// OpenWebUI stores either a full URL, data URL, or just the file ID.
 ///

@@ -257,6 +257,10 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "This file could not be loaded.",
+  "@attachmentLoadFailed": {
+    "description": "On a file in a chat message, when the server could not give it: in place of the file's name and size, or under the name when it could not be opened."
+  },
   "failedToLoadFiles": "Failed to load files",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
@@ -10277,6 +10281,28 @@
   "@accountsAddressConfirmAction": {
     "description": "Confirms sending a saved account's session to a new address of an Open WebUI server, to check that it reaches the same server."
   },
+  "serverHttpsOfferTitle": "Use https?",
+  "@serverHttpsOfferTitle": {
+    "description": "Title of the question shown when an Open WebUI server typed or saved with an http:// address also answers at https:// on the same host."
+  },
+  "serverHttpsOfferMessage": "This server answers at {address}. Sending messages and showing pictures only work there, and your sign-in is encrypted on the way.",
+  "@serverHttpsOfferMessage": {
+    "description": "Body of the question about an Open WebUI server's https address, and the text under the Use https row on the server's Addresses page. {address} is the full https address.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
+  "serverHttpsOfferAccept": "Use https",
+  "@serverHttpsOfferAccept": {
+    "description": "Button, and row on a server's Addresses page, that changes the server's http:// address to its https:// one. Keep https in lower case."
+  },
+  "serverHttpsOfferDecline": "Keep http",
+  "@serverHttpsOfferDecline": {
+    "description": "Button that leaves an Open WebUI server's http:// address as it is and carries on with it. Keep http in lower case."
+  },
   "chatHandoffPromptTitle": "Switch to {model}?",
   "@chatHandoffPromptTitle": {
     "description": "Title of the dialog asking whether to follow the Open WebUI server's suggestion to continue in a new chat with another model.",
@@ -13160,6 +13186,10 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "This chat stays on your device. Choose a model of a direct connection.",
+  "@chatStaysOnDeviceNeedsDirectModel": {
+    "description": "Shown on a file that is not uploaded: its chat with a model of a direct connection is kept only on this device, and a server's model, or none, is chosen."
+  },
   "chatBackendHermesTurnedOff": "Hermes Agent is turned off. Turn it on in Settings → Hermes Agent, then try again.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -13447,6 +13477,24 @@
   "@fileRefusalAttachedElsewhere": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it."
   },
+  "fileRefusalAttachedForAnotherModel": "{name} was attached for another model. Remove it, then attach it again.",
+  "@fileRefusalAttachedForAnotherModel": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalNotSentWithEdit": "{name} can't go with an edit to this model. Send a new message with the file attached.",
+  "@fileRefusalNotSentWithEdit": {
+    "description": "Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalNotRegenerated": "Files can't be sent again with Regenerate. Send your message again with the files attached.",
   "@fileRefusalNotRegenerated": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."
@@ -13611,6 +13659,14 @@
   "answerErrorUnknown": "Something went wrong with this answer. Try again.",
   "@answerErrorUnknown": {
     "description": "Shown under an answer that failed. Nothing more is known about why."
+  },
+  "answerErrorCallCutOff": "The call was cut off. Start a new one to go on.",
+  "@answerErrorCallCutOff": {
+    "description": "Shown on a voice call that ended. The connection was lost or the call reached its time limit."
+  },
+  "answerErrorCallRefused": "The voice service didn't take the call. Check its models and voice in Settings.",
+  "@answerErrorCallRefused": {
+    "description": "Shown on a voice call that ended. The voice service refused to set the call up. Its models are the Realtime Model and the Transcription Model of the Voice settings."
   },
   "answerErrorServerSays": "{name} says: \"{words}\"",
   "@answerErrorServerSays": {
@@ -14065,6 +14121,10 @@
   "tailscaleAlwaysNotConnected": "This server is set to always use Tailscale, and Tailscale isn't connected.",
   "@tailscaleAlwaysNotConnected": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error)."
+  },
+  "serverTakesHttpsOnly": "This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.",
+  "@serverTakesHttpsOnly": {
+    "description": "Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case."
   },
   "tailscaleAlwaysNotInBuild": "This server is set to always use Tailscale, which isn't included in this build.",
   "@tailscaleAlwaysNotInBuild": {

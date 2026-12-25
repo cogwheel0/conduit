@@ -146,6 +146,8 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "tooMuchText" => l10n.file_refusal_too_much_text(),
         "tooMuchChatPdfText" => l10n.file_refusal_too_much_chat_pdf_text(),
         "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),
+        "attachedForAnotherModel" => l10n.file_refusal_attached_for_another_model(&name),
+        "notSentWithEdit" => l10n.file_refusal_not_sent_with_edit(&name),
         "notRegenerated" => l10n.file_refusal_not_regenerated(),
         _ => return None,
     })

@@ -1,5 +1,7 @@
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady;
+import 'package:conduit_core/services/media_upload.dart'
+    show kDirectChatOtherModelMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 /// Why a turn has no model to run with, or its backend cannot take it, as the
@@ -21,6 +23,11 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
       code: ConduitErrorCodes.notFound,
       args: <String, String>{'model': model},
       debugMessage: 'that model is not available',
+    ),
+    ChatBackendNotReady.directChatOtherModel => RpcError(
+      code: ConduitErrorCodes.unsupported,
+      args: <String, String>{'reason': reason.name},
+      debugMessage: kDirectChatOtherModelMessage,
     ),
     ChatBackendNotReady.modelsUnread => RpcError(
       code: ConduitErrorCodes.serverError,

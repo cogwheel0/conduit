@@ -5,6 +5,8 @@ import 'package:conduit_core/features/librechat/models/librechat_capabilities.da
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
@@ -464,7 +466,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     } catch (error) {
       if (session != _session) return;
       _listNotice = error is LibreChatApiException
-          ? error.message
+          ? libreChatRefusalText(error)
           : l10n.errorMessage;
     }
     if (session != _session) return;
@@ -522,7 +524,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     } catch (error) {
       if (session != _session || !_sameAccount) return;
       _notices[pageId] = error is LibreChatApiException
-          ? error.message
+          ? libreChatRefusalText(error)
           : l10n.errorMessage;
       await _applyPage(l10n, pageId, memory, draft);
       return;

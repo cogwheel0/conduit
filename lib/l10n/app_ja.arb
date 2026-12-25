@@ -98,6 +98,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "このファイルを読み込めませんでした。",
   "failedToLoadFiles": "ファイルの読み込みに失敗しました",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
@@ -6471,6 +6472,10 @@
   "accountsAddressConfirmTitle": "このアドレスを確認しますか？",
   "accountsAddressConfirmMessage": "{host} がこのサーバーであることを確かめるため、Conduit はこのデバイスに保存されたアカウントのセッションをそこへ送信します。このアドレスを信頼できる場合のみ続行してください。",
   "accountsAddressConfirmAction": "アドレスを確認",
+  "serverHttpsOfferTitle": "https を使用しますか？",
+  "serverHttpsOfferMessage": "このサーバーは {address} で応答します。メッセージの送信と画像の表示はこのアドレスでのみ行え、サインイン情報は暗号化されて送信されます。",
+  "serverHttpsOfferAccept": "https を使用",
+  "serverHttpsOfferDecline": "http のままにする",
   "chatHandoffPromptTitle": "{model} に切り替えますか？",
   "chatHandoffPromptMessage": "サーバーが {model} との新しいチャットで続けることを提案しています。提案されたメッセージは、送信するまで入力欄に残ります。",
   "chatHandoffStartNewChat": "新しいチャットを開始",
@@ -7422,6 +7427,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "このチャットはこのデバイスにのみ保存されます。ダイレクト接続のモデルを選択してください。",
   "chatBackendHermesTurnedOff": "Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -7588,6 +7594,8 @@
   "fileRefusalTooMuchText": "ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。",
   "fileRefusalTooMuchChatPdfText": "このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。",
   "fileRefusalAttachedElsewhere": "Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。",
+  "fileRefusalAttachedForAnotherModel": "{name} は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。",
+  "fileRefusalNotSentWithEdit": "編集したメッセージでは {name} をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。",
   "fileRefusalNotRegenerated": "「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。",
   "answerErrorUnreachable": "{name} に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "answerErrorTimedOut": "{name} の応答に時間がかかりすぎました。もう一度お試しください。",
@@ -7613,6 +7621,8 @@
   "answerErrorHermesTooOld": "この Hermes は古すぎるため対応していません。Hermes を更新してから、もう一度お試しください。",
   "answerErrorHermesSavedMessage": "Hermes はメッセージを保存しました。復帰後に実行します。もう一度送信しないでください。",
   "answerErrorUnknown": "この回答で問題が発生しました。もう一度お試しください。",
+  "answerErrorCallCutOff": "通話が切れました。続けるには新しい通話を始めてください。",
+  "answerErrorCallRefused": "音声サービスが通話を受け付けませんでした。設定で各モデルと音声を確認してください。",
   "answerErrorServerSays": "{name} からのメッセージ：「{words}」",
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
@@ -7734,6 +7744,7 @@
   "commandLost": "コマンドとの接続切れ",
   "commandNoOutput": "出力なし",
   "tailscaleAlwaysNotConnected": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。",
+  "serverTakesHttpsOnly": "このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "tailscaleAlwaysNotInBuild": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。",
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",
   "savedServersUnread": "保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。",

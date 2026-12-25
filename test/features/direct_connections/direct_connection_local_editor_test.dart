@@ -1,4 +1,6 @@
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit/features/direct_connections/views/direct_connections_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -61,4 +63,30 @@ void main() {
       expect(find.text('Connection editor'), findsOneWidget);
     },
   );
+
+  testWidgets('where new chats are kept is asked without connections on the '
+      'server', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directConnectionProfilesProvider.overrideWith(
+            () => DirectTestStaticDirectProfiles(const []),
+          ),
+          directHistoryPolicyProvider.overrideWith(
+            DirectTestStaticHistoryPolicy.new,
+          ),
+          directChatsReachOpenWebUiProvider.overrideWithValue(true),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: DirectConnectionsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open WebUI History'), findsOneWidget);
+    expect(find.text('Open WebUI Server'), findsNothing);
+  });
 }

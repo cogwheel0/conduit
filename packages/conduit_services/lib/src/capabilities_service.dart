@@ -55,6 +55,10 @@ final class CapabilitiesService {
       libreChatCapabilitiesProvider,
       (_, _) => _updateSoon(),
     );
+    _temporaryOnly = _container.listen<bool>(
+      temporaryChatEnforcedProvider,
+      (_, _) => _updateSoon(),
+    );
     _primary = _container.listen<PrimaryAccountKind>(
       primaryAccountKindProvider,
       (_, _) => _updateSoon(),
@@ -87,6 +91,7 @@ final class CapabilitiesService {
   late final ProviderSubscription<AsyncValue<LibreChatCapabilities>>
   _libreChat;
   late final ProviderSubscription<PrimaryAccountKind> _primary;
+  late final ProviderSubscription<bool> _temporaryOnly;
   late final ProviderSubscription<bool> _apple;
   late final ProviderSubscription<bool> _appleOn;
   late final ProviderSubscription<int> _devices;
@@ -106,9 +111,10 @@ final class CapabilitiesService {
   var _disposed = false;
 
   void _update() {
-    final libreChat =
+    final ownedByLibreChat =
         _container.read(primaryAccountKindProvider) ==
-            PrimaryAccountKind.libreChat
+        PrimaryAccountKind.libreChat;
+    final libreChat = ownedByLibreChat
         ? _container.read(libreChatCapabilitiesProvider).asData?.value
         : null;
     final account = capabilitiesOf(
@@ -122,6 +128,9 @@ final class CapabilitiesService {
       appleOnDeviceModels:
           _container.read(applePccPlatformSupportedProvider) &&
           _container.read(appleOnDeviceEnabledProvider),
+      // Not LibreChat's chats, though Open WebUI can be signed in beside it.
+      temporaryChatsOnly:
+          !ownedByLibreChat && _container.read(temporaryChatEnforcedProvider),
       notOffered: _notOffered,
     );
     if (next == _current) return;
@@ -137,7 +146,7 @@ final class CapabilitiesService {
   BackendConfig? _activeServersConfig() {
     if (!_container.read(openWebUiAccountAvailableProvider)) return null;
     final active = _container.read(activeServerProvider).asData?.value?.id;
-    final config = _container.read(backendConfigProvider).asData?.value;
+    final config = settledServerAnswer(_container.read(backendConfigProvider));
     if (active == null || config == null || config.serverId != active) {
       return null;
     }
@@ -151,6 +160,7 @@ final class CapabilitiesService {
     _server.close();
     _libreChat.close();
     _primary.close();
+    _temporaryOnly.close();
     _apple.close();
     _appleOn.close();
     _devices.close();

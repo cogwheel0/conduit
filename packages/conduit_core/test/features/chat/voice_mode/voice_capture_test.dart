@@ -671,6 +671,62 @@ void main() {
     });
   }
 
+  // Neither phone's recognizer finishes the last words when it is stopped.
+  for (final (what, text, cancelled, complete) in [
+    ('words never final', 'two herons', false, true),
+    ('nothing heard', '', false, false),
+    ('a Cancel', 'two herons', true, false),
+  ]) {
+    test('a listen stopped by hand with $what is ${complete ? '' : 'not '}'
+        'heard to the end, and nothing comes after', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      final heard = <String>[];
+      (await capture.beginListeningEvents()).listen((e) => heard.add(e.text));
+      void hears(String text) => capture.speech.events.add(
+        NativeSttEvent(type: 'result', text: text, isFinal: false),
+      );
+      if (text.isNotEmpty) hears(text);
+      await pumpEventQueue();
+
+      final stopping = cancelled
+          ? capture.cancelListening()
+          : capture.stopListening();
+      hears('two herons and an egret');
+      await stopping;
+
+      expect(capture.heardToTheEnd, complete);
+      expect(heard.toSet(), {if (text.isNotEmpty) text});
+    });
+  }
+
+  test('a stop asked for after the recognizer ended by itself finishes none of '
+      'its words', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final gate = capture.speech.stopGate = Completer<void>();
+    final ended = Completer<void>();
+    (await capture.beginListeningEvents()).listen(
+      (_) {},
+      onDone: ended.complete,
+    );
+    capture.speech.events
+      ..add(const NativeSttEvent(type: 'result', text: 'two', isFinal: false))
+      ..add(const NativeSttEvent(type: 'done'));
+    // Still shown as recording while the first stop takes its time.
+    await pumpEventQueue();
+    expect((capture.speech.stops, ended.isCompleted), (1, false));
+    final stopping = capture.stopListening();
+    gate.complete();
+    await stopping;
+    await ended.future;
+    expect(capture.heardToTheEnd, isFalse);
+  });
+
   test('a recognizer that heard words works, so its failure is another',
       () async {
     expect(
