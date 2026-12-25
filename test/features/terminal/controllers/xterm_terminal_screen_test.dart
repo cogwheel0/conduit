@@ -47,4 +47,39 @@ void main() {
       }
     }
   });
+
+  /// What the emulator shows, history included, lines that wrapped joined.
+  String shown(XtermTerminalScreen screen) {
+    final lines = screen.terminal.buffer.lines;
+    final text = StringBuffer();
+    for (var y = 0; y < lines.length; y++) {
+      if (y > 0 && !lines[y].isWrapped) text.write('\n');
+      text.write(lines[y].getText(0, screen.columns));
+    }
+    return text.toString().trimRight();
+  }
+
+  for (final (what, clear, left) in [
+    // Its first line had scrolled out, and stays in the history.
+    ('the screen', '\x1b[2J\x1b[H', '${'A' * 45}\nb'),
+    ('the screen and the history', '\x1b[H\x1b[2J\x1b[3J', 'b'),
+  ]) {
+    test('$what cleared at one width stays so at another', () {
+      final screen = XtermTerminalScreen();
+      screen.terminal.resize(45, 10);
+      screen.write('${'A' * 45}\r\n${'A' * 45}\r\nA');
+      screen.terminal.resize(34, 10);
+      screen.write('${clear}b');
+      screen.terminal.resize(42, 10);
+      check(shown(screen)).equals(left);
+    });
+  }
+
+  test('output longer than the history keeps its end at another width', () {
+    final screen = XtermTerminalScreen(maxLines: 60);
+    screen.terminal.resize(40, 10);
+    screen.write([for (var i = 0; i < 90; i++) 'line $i'].join('\r\n'));
+    screen.terminal.resize(30, 10);
+    check(shown(screen)).endsWith('line 87\nline 88\nline 89');
+  });
 }
