@@ -335,14 +335,24 @@ abstract class _ApiServiceBase {
   final Map<Object, Future<Response<dynamic>>> _sharedReads = {};
   final Map<Object, Future<BackendConfig?>> _sharedConfigReads = {};
 
+  /// Counts the reads that had to begin anew ([getBackendConfig] without `join`).
+  /// A read is shared only within its round: whoever asks after such a read
+  /// began never gets what an earlier one saw.
+  int _readRound = 0;
+
   /// GET [path], or the answer of the same read when one is under way for the
   /// same session: many ask at a start. Nothing is kept once it has answered.
-  /// Not for a read that must see what the server just changed.
+  /// [round] is the one the reads before it belong to ([_readRound]).
   Future<Response<dynamic>> _sharedGet(
     String path, {
     ApiAuthSnapshot? authSnapshot,
+    int? round,
   }) {
-    final key = (path, _authInterceptor.requestIdentity(authSnapshot));
+    final key = (
+      path,
+      round ?? _readRound,
+      _authInterceptor.requestIdentity(authSnapshot),
+    );
     return _sharedReads[key] ??= _dio
         .get<dynamic>(path, options: _withAuthSnapshot(Options(), authSnapshot))
         .whenComplete(() {
@@ -570,9 +580,11 @@ abstract class _ApiServiceBase {
   Future<BackendConfig> _enrichBackendConfigWithAudioConfig(
     BackendConfig config, {
     ApiAuthSnapshot? authSnapshot,
+    int? round,
   }) async {
     final audioConfig = await _loadServerAudioConfig(
       authSnapshot: authSnapshot,
+      round: round,
     );
     return config.copyWith(
       ttsVoice: audioConfig.voice ?? config.ttsVoice,
@@ -1421,7 +1433,7 @@ abstract class _ApiServiceBase {
 
   // Audio
   Future<({String? voice, String? splitOn, List<BackendTtsVoice> voices})>
-  _loadServerAudioConfig({ApiAuthSnapshot? authSnapshot}) async {
+  _loadServerAudioConfig({ApiAuthSnapshot? authSnapshot, int? round}) async {
     String? voice;
     String? splitOn;
 
@@ -1430,6 +1442,7 @@ abstract class _ApiServiceBase {
       final response = await _sharedGet(
         '/api/v1/audio/config',
         authSnapshot: authSnapshot,
+        round: round,
       );
       final data = response.data;
       final config = _coerceJsonMap(data);
@@ -1449,16 +1462,19 @@ abstract class _ApiServiceBase {
 
     final voices = await _loadServerTtsVoicesOrEmpty(
       authSnapshot: authSnapshot,
+      round: round,
     );
     return (voice: voice, splitOn: splitOn, voices: voices);
   }
 
   Future<List<BackendTtsVoice>> _loadServerTtsVoicesOrEmpty({
     ApiAuthSnapshot? authSnapshot,
+    int? round,
   }) async {
     try {
       return await _loadServerTtsVoicesFromAudioEndpoint(
         authSnapshot: authSnapshot,
+        round: round,
       );
     } catch (e, stackTrace) {
       DebugLogger.error(
@@ -1473,11 +1489,13 @@ abstract class _ApiServiceBase {
 
   Future<List<BackendTtsVoice>> _loadServerTtsVoicesFromAudioEndpoint({
     ApiAuthSnapshot? authSnapshot,
+    int? round,
   }) async {
     _traceApi('Fetching server TTS voices');
     final response = await _sharedGet(
       '/api/v1/audio/voices',
       authSnapshot: authSnapshot,
+      round: round,
     );
     final data = response.data;
     if (data is Map<String, dynamic>) {

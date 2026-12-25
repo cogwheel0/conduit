@@ -352,16 +352,28 @@ mixin _HealthApi on _ApiServiceBase {
   /// The server's `/api/config`, enriched by its audio config and voices
   /// unless [withAudio] is false (for a caller that needs only the
   /// config's own flags, and shouldn't wait on the audio reads).
+  ///
+  /// The answer is to a read that begins now, so it shows what the caller may
+  /// know to have changed. Only one that waits for the session's first answer,
+  /// as many do at a start, may [join] the read under way.
   Future<BackendConfig?> getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
     bool withAudio = true,
+    bool join = false,
   }) {
+    if (!join) _readRound++;
+    final round = _readRound;
     // As [_sharedGet], for the whole of it: the audio reads follow the first.
-    final key = (withAudio, _authInterceptor.requestIdentity(authSnapshot));
+    final key = (
+      withAudio,
+      round,
+      _authInterceptor.requestIdentity(authSnapshot),
+    );
     return _sharedConfigReads[key] ??=
         _readBackendConfig(
           authSnapshot: authSnapshot,
           withAudio: withAudio,
+          round: round,
         ).whenComplete(() {
           _sharedConfigReads.remove(key);
         });
@@ -370,6 +382,7 @@ mixin _HealthApi on _ApiServiceBase {
   Future<BackendConfig?> _readBackendConfig({
     required ApiAuthSnapshot? authSnapshot,
     required bool withAudio,
+    required int round,
   }) {
     final answered = Completer<void>();
     _backendConfigReads.add(answered.future);
@@ -382,6 +395,7 @@ mixin _HealthApi on _ApiServiceBase {
       authSnapshot: authSnapshot,
       onAnswered: settle,
       withAudio: withAudio,
+      round: round,
     );
     unawaited(
       read.then<void>((_) => settle(), onError: (Object _) => settle()),
@@ -393,11 +407,13 @@ mixin _HealthApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
     required void Function() onAnswered,
     required bool withAudio,
+    required int round,
   }) async {
     try {
       final response = await _sharedGet(
         '/api/config',
         authSnapshot: authSnapshot,
+        round: round,
       );
       final data = response.data;
       Map<String, dynamic>? jsonMap;
@@ -419,6 +435,7 @@ mixin _HealthApi on _ApiServiceBase {
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(jsonMap),
         authSnapshot: authSnapshot,
+        round: round,
       );
     } on DioException catch (e, stackTrace) {
       _traceApi('Backend config request failed: $e');

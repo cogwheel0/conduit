@@ -38,7 +38,9 @@ Future<T> readServerRule<T>(
   var value = read();
   if (stale(value)) {
     try {
-      await container.read(backendConfigProvider.notifier).refresh();
+      await container
+          .read(backendConfigProvider.notifier)
+          .refreshOnceAnswered();
     } on Object {
       // Still off, then.
     }

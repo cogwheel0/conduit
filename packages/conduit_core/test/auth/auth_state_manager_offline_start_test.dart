@@ -145,6 +145,34 @@ void main() {
     });
   }
 
+  test('a refresh shows what changed after an earlier read began, and that '
+      'read does not put the old state back when it ends', () {
+    onFakeTime(() async {
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+      );
+      bool? calendar() =>
+          process.container.read(backendConfigProvider).value?.enableCalendar;
+      final settings = process.container.read(backendConfigProvider.notifier);
+      check(calendar()).equals(true);
+
+      final voices = server.holdVoices = Completer<void>();
+      final earlier = settings.refresh();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      server
+        ..holdVoices = null
+        ..calendar = false;
+      final later = settings.refresh();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(calendar()).equals(false);
+
+      voices.complete();
+      await (earlier, later).wait;
+      check(calendar()).equals(false);
+    });
+  });
+
   test('settings read as anybody are read again when another read of them '
       'renews the session', () {
     onFakeTime(() async {

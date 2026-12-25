@@ -202,6 +202,7 @@ final class _GatedBackendConfigApi extends ApiService {
   Future<BackendConfig?> getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
     bool withAudio = true,
+    bool join = false,
   }) {
     requestCount += 1;
     if (!requestStarted.isCompleted) requestStarted.complete();

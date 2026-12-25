@@ -476,9 +476,19 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
   /// session, without another read.
   ({ApiService api, Object session, BackendConfig config})? _untaken;
 
+  /// The session whose answer was last taken, and the client that got it.
+  (ApiService, Object)? _takenFor;
+
+  /// Reads in the order they were asked for, and the newest one taken: one
+  /// that ends late never puts what it saw over a newer one's.
+  int _reads = 0;
+  int _newestTaken = 0;
+
   Future<BackendConfig?> _ask(
     ApiService api, {
     required bool takeUntaken,
+    required int read,
+    bool fresh = false,
   }) async {
     final session = api.session;
     if (_untaken case final answer?
@@ -488,8 +498,8 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
             _answersSession(answer.config)) {
       return answer.config;
     }
-    final config = await api.getBackendConfig();
-    if (config != null && api.session == session) {
+    final config = await api.getBackendConfig(join: !fresh);
+    if (config != null && api.session == session && read >= _newestTaken) {
       _untaken = (api: api, session: session, config: config);
     }
     return config;
@@ -498,7 +508,7 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
   /// What the server says to the session [api] sends as, for a caller that
   /// finds nothing held for it: the account may still be settling.
   Future<BackendConfig?> answerFor(ApiService api) =>
-      _ask(api, takeUntaken: true);
+      _ask(api, takeUntaken: true, read: ++_reads);
 
   /// Whether [config] is an answer to a session, and not one as to nobody.
   static bool _answersSession(BackendConfig? config) =>
@@ -507,7 +517,17 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
           config.enableCalendar != null ||
           config.enableMemories != null);
 
-  Future<void> refresh() => _refreshBackendConfig();
+  /// Asks the server anew: the answer is to a read that began after this call.
+  Future<void> refresh() => _refreshBackendConfig(fresh: true);
+
+  /// As [refresh], but while the session has had no answer yet the first one
+  /// will do, and the read for it is shared: many ask at a start.
+  Future<void> refreshOnceAnswered() {
+    final api = ref.read(apiServiceProvider);
+    return _refreshBackendConfig(
+      fresh: api != null && _takenFor == (api, api.session),
+    );
+  }
 
   /// Stores a configuration that was just verified while connecting to
   /// [serverId]. This avoids a stale global cache hiding server-specific
@@ -530,29 +550,43 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     final options = _resolveTransportAvailability(tagged);
     await _storage.saveLocalTransportOptions(options);
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+    _newestTaken = ++_reads;
     state = AsyncData(tagged);
   }
 
-  Future<void> _refreshBackendConfig({bool takeUntaken = false}) async {
+  Future<void> _refreshBackendConfig({
+    bool takeUntaken = false,
+    bool fresh = false,
+  }) async {
+    final read = ++_reads;
     final loaded = await _loadBackendConfig(
       ref,
-      ask: (api) => _ask(api, takeUntaken: takeUntaken),
+      ask: (api) =>
+          _ask(api, takeUntaken: takeUntaken, read: read, fresh: fresh),
+      isOutdated: () => read < _newestTaken,
     );
     if (loaded == null || !ref.mounted) {
       return;
     }
     final config = loaded.config;
     final ownership = loaded.ownership;
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+    bool current() =>
+        read >= _newestTaken &&
+        openWebUiCacheOwnershipIsCurrent(ref, ownership);
+    if (!current()) return;
+    _newestTaken = read;
 
     await _storage.saveLocalBackendConfig(config);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+    if (!current()) return;
 
     // Persist resolved transport options based on backend config
     final options = _resolveTransportAvailability(config);
     await _storage.saveLocalTransportOptions(options);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+    if (!current()) return;
     _untaken = null;
+    if (ref.read(apiServiceProvider) case final api?) {
+      _takenFor = (api, api.session);
+    }
     state = AsyncData(config);
   }
 }
@@ -565,6 +599,7 @@ typedef _OwnedBackendConfig = ({
 Future<_OwnedBackendConfig?> _loadBackendConfig(
   Ref ref, {
   required Future<BackendConfig?> Function(ApiService api) ask,
+  required bool Function() isOutdated,
 }) async {
   if (!ref.mounted) return null;
   // The notifier's build method owns dependency subscriptions. Refresh can
@@ -590,7 +625,9 @@ Future<_OwnedBackendConfig?> _loadBackendConfig(
 
   try {
     final config = await ask(api);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
+    if (isOutdated() || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+      return null;
+    }
     if (config != null) {
       final forcedMode = config.enforcedTransportMode;
       if (forcedMode != null) {
