@@ -259,15 +259,13 @@ void main() {
       });
     });
 
-    test('an older page sends again the later parts whose place it moves: the '
-        "row's owner, and one that failed", () {
+    test('an older page sends again the later parts whose place it moves', () {
       final messages = [
         message('q', 'user'),
         for (final id in ['a1', 'a2', 'a3', 'a4']) message(id, 'assistant'),
+        message('s', 'user', serverWritten: 'timer'),
+        message('a5', 'assistant'),
       ];
-      messages[3] = messages[3].copyWith(
-        error: const ChatMessageError(content: 'It failed.'),
-      );
       final places = answerPlacesOf(
         messages,
         models: const [],
@@ -275,8 +273,9 @@ void main() {
         botTitle: null,
       );
       check(places.from).deepEquals({'a2': 'a1', 'a3': 'a1', 'a4': 'a1'});
-      check(answersAcross(messages.sublist(0, 2), messages, places))
-          .unorderedEquals(['a3', 'a4']);
+      // The owner acts on them all, though it starts at itself.
+      check(answersAcross(messages.sublist(0, 2), places))
+          .unorderedEquals(['a2', 'a3', 'a4', 'a5']);
     });
 
     test('an older page is placed in the window it joins: an answer running '

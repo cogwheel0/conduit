@@ -687,13 +687,12 @@ final class ChatsService {
       final window = page.reset
           ? null
           : turns?.openMessages(id) ?? await _hermes.transcript(sessionId);
-      // An answer the page brings earlier parts of, whose row's owner the
-      // window holds already: that owner goes again, acting on them all.
+      // An answer the page brings earlier parts of, whose later ones the
+      // window holds already: those go again, each with its place in it all.
       final across = window == null
           ? const <String>{}
           : answersAcross(
               messages,
-              window,
               _answerPlaces(window, botTitle: hermes.bot?.title),
             );
       Future<List<ChatMessageDto>> read(List<core.ChatMessage> of) => _messages(

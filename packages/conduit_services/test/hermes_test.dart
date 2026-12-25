@@ -1124,7 +1124,7 @@ void main() {
   });
 
   test('an older page that brings earlier parts of an answer already shown '
-      'sends its row\'s owner again, acting on every part', () async {
+      'sends its later ones again, each with its place in it all', () async {
     await connect();
     // One answer of 399 rows, longer than a page and the look-back: the
     // tail starts inside it.
@@ -1144,19 +1144,15 @@ void main() {
     addTearDown(chats.dispose);
     final chatId = hermesChatId('sess-1');
     final tail = (await chats.get(chatId))!.messages;
-    final owner = tail.last.id;
     expect(tail.last.answerParts, [for (final m in tail) m.id]);
     final older = await chats.loadOlder(chatId);
     expect(older.hasOlder, isTrue);
-    final page = [
-      for (final m in older.messages)
-        if (m.id != owner) m.id,
-    ];
-    expect(older.messages.last.id, owner);
-    expect(older.messages.last.answerParts, [
-      ...page,
-      for (final m in tail) m.id,
-    ]);
+    final held = [for (final m in tail) m.id];
+    final ids = [for (final m in older.messages) m.id];
+    expect(ids.sublist(ids.length - held.length), held);
+    expect(older.messages.last.answerParts, ids);
+    final from = {for (final m in older.messages.skip(1)) m.regenerateFrom};
+    expect(from, {ids.first});
   });
 
   test('Desktop Gateway chats.get opens on the tail and chats.loadOlder prepends older pages', () async {

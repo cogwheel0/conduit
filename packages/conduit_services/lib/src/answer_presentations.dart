@@ -69,23 +69,16 @@ AnswerPlaces answerPlacesOf(
   );
 }
 
-/// The messages of a [window] an older [page] joined that go again with it,
-/// their answers running on past its edge: those whose rows act on a part of
-/// the page, and those whose error offers Retry from one.
-Set<String> answersAcross(
-  List<ChatMessage> page,
-  List<ChatMessage> window,
-  AnswerPlaces places,
-) {
+/// The messages of a window an older [page] joined that are not in it, though
+/// their [places] name a part of the page: their answers run on past the
+/// page's edge, so they go again with it.
+Set<String> answersAcross(List<ChatMessage> page, AnswerPlaces places) {
   final paged = {for (final m in page) m.id};
   return {
     for (final MapEntry(key: owner, value: ids) in places.parts.entries)
       if (!paged.contains(owner) && ids.any(paged.contains)) owner,
-    for (final m in window)
-      if (m.error != null &&
-          !paged.contains(m.id) &&
-          paged.contains(places.from[m.id]))
-        m.id,
+    for (final MapEntry(key: answer, value: from) in places.from.entries)
+      if (!paged.contains(answer) && paged.contains(from)) answer,
   };
 }
 
