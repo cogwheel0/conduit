@@ -410,6 +410,14 @@ final class ShareImport {
   /// goes into that chat, with the model chosen there meanwhile.
   Object? _openedFor;
 
+  /// Whether [payload], tried before, would find its new chat's default model
+  /// still being worked out and none chosen by hand. A host tries it again only
+  /// once that is over: an attempt brings the chat to the front.
+  bool waitsForDefault(IncomingShare payload) =>
+      _openedFor == (payload.id ?? payload) &&
+      !ref.read(isManualModelSelectionProvider) &&
+      ref.read(defaultModelProvider).isLoading;
+
   /// Release the queue receipts only after native storage has removed this
   /// exact import. A failed release leaves terminal rows for orphan cleanup.
   Future<bool> acknowledge({
@@ -444,7 +452,10 @@ final class ShareImport {
   }
 
   /// Waits for the new chat's default model while it is being worked out, or
-  /// until the user chooses one.
+  /// until the user chooses one. Not for ever: a change of account can leave
+  /// the default's future without an answer, and no other share is taken in
+  /// meanwhile. Throws then, whatever model is shown: it may be the last
+  /// chat's. Where the default fails, the one shown is the new chat's.
   Future<void> _defaultSettled() async {
     if (ref.read(isManualModelSelectionProvider)) return;
     final chosen = Completer<void>();
@@ -454,13 +465,18 @@ final class ShareImport {
     ) {
       if (manual && !chosen.isCompleted) chosen.complete();
     });
+    var stillUnknown = false;
     try {
-      await Future.any([ref.read(defaultModelProvider.future), chosen.future]);
+      await Future.any<void>([
+        ref.read(defaultModelProvider.future),
+        chosen.future,
+      ]).timeout(kDefaultModelWait, onTimeout: () => stillUnknown = true);
     } catch (_) {
       // Said where models are listed; one may still be chosen.
     } finally {
       byHand.close();
     }
+    if (stillUnknown) throw StateError('The default model is not known yet.');
   }
 
   Future<SharedPayloadProcessResult> process(
@@ -539,8 +555,8 @@ final class ShareImport {
           attachments.isNotEmpty &&
               ref.read(activeConversationProvider) != null) {
         startNewChat(ref);
-        _openedFor = share;
       }
+      _openedFor = share;
 
       // Prefer attaching files to the composer so user can add text before sending
       if (attachments.isNotEmpty) {

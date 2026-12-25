@@ -874,6 +874,9 @@ void main() {
             selectedModelProvider.overrideWith(
               () => _ShareSelectedModel(hermesSyntheticModel()),
             ),
+            defaultModelProvider.overrideWith(
+              (ref) async => hermesSyntheticModel(),
+            ),
           ],
         );
         addTearDown(container.dispose);
@@ -956,6 +959,9 @@ void main() {
           attachmentUploadQueueProvider.overrideWithValue(queue),
           selectedModelProvider.overrideWith(
             () => _ShareSelectedModel(hermesSyntheticModel()),
+          ),
+          defaultModelProvider.overrideWith(
+            (ref) async => hermesSyntheticModel(),
           ),
         ],
       );

@@ -82,6 +82,9 @@ final class _Share {
 
   void Function()? whileCopied;
 
+  /// Lets the time run out that a share waits for the default.
+  void Function() endWait = () {};
+
   void openAnotherChat() => container
       .read(activeConversationProvider.notifier)
       .set(
@@ -194,6 +197,43 @@ final _cases = [
     arrange: (_) {},
     meanwhile: (share) => share.pick(share.onDevice),
     uploaded: false,
+  ),
+  _Case(
+    '4: a default that never answers, as after a change of account, holds up '
+    'no other share',
+    shown: (_) => null,
+    arrange: (_) {},
+    meanwhile: (share) {
+      share.container.invalidate(openWebUiAuthSessionEpochProvider);
+      share.container.invalidate(defaultModelProvider);
+      share.endWait();
+    },
+    handedBack: (share) => share.standard.complete(share.onDevice),
+    uploaded: false,
+  ),
+  _Case(
+    "4: past the time a share waits, the server's model of the chat before is "
+    'no answer',
+    shown: (_) => _served,
+    arrange: (_) {},
+    meanwhile: (share) => share.endWait(),
+    handedBack: (share) => share.standard.complete(share.onDevice),
+    uploaded: false,
+  ),
+  _Case(
+    '4: nor does it wait any longer once a model is chosen by hand',
+    shown: (_) => _served,
+    arrange: (_) {},
+    meanwhile: (share) => share.endWait(),
+    handedBack: (share) => share.pick(share.onDevice),
+    uploaded: false,
+  ),
+  _Case(
+    '4: where the default fails, the model on screen counts',
+    shown: (_) => _served,
+    arrange: (_) {},
+    meanwhile: (share) => share.standard.completeError(StateError('None.')),
+    uploaded: true,
   ),
   for (final id in [null, 'share-1'])
     _Case(
@@ -359,8 +399,23 @@ void main() {
       ];
       final payload = IncomingShare(id: row.id, filePaths: files);
       var copies = 0;
-      Future<SharedPayloadProcessResult> process() =>
-          container.read(shareImportProvider).process(
+      // The wait for the default ends when the case says so, not by the clock.
+      final held = ZoneSpecification(
+        createTimer: (self, parent, zone, duration, run) {
+          if (duration != kDefaultModelWait) {
+            return parent.createTimer(zone, duration, run);
+          }
+          final timer = parent.createTimer(zone, const Duration(days: 1), () {});
+          share.endWait = () {
+            timer.cancel();
+            run();
+          };
+          return timer;
+        },
+      );
+      Future<SharedPayloadProcessResult> process() => runZoned(
+        zoneSpecification: held,
+        () => container.read(shareImportProvider).process(
             payload,
             attachmentsAvailable: () => true,
             nativeStagingRootResolver: () async => null,
@@ -374,7 +429,8 @@ void main() {
               return ShareStagingFileCleanupResult.removed;
             },
             uploads: () => container.read(uploads),
-          );
+          ),
+      );
 
       List<FileUploadState> attached() => container.read(attachedFilesProvider);
       final settled = Completer<void>();
@@ -402,7 +458,27 @@ void main() {
         check(uploaded).isEmpty();
         // Its copies are gone, its files are not.
         check(root.listSync()).length.equals(row.files);
+        // As the receiver does, which looks again when one of these changes.
+        final imports = container.read(shareImportProvider);
+        final letIn = Completer<void>();
+        void look() {
+          final admission = imports.fence.admit(
+            payload,
+            ready: () => !imports.waitsForDefault(payload),
+          );
+          if (admission == ShareAdmission.process && !letIn.isCompleted) {
+            letIn.complete();
+          }
+        }
+
+        look();
+        check(letIn.isCompleted).equals(share.standard.isCompleted);
+        container
+          ..listen(defaultModelProvider, weak: true, (_, _) => look())
+          ..listen(isManualModelSelectionProvider, (_, _) => look());
         handedBack(share);
+        look();
+        await letIn.future;
         result = process();
       }
       check(await result).equals(SharedPayloadProcessResult.processed);

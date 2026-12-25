@@ -487,7 +487,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (pending == null) return;
     final admission = nativeProcessingFence.admit(
       pending,
-      ready: composerReady,
+      ready: () => composerReady() && !imports.waitsForDefault(pending),
     );
     if (admission == ShareAdmission.wait) return;
 
@@ -656,6 +656,17 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   );
   ref.listen(
     selectedModelProvider,
+    (prev, next) => unawaited(maybeProcessPending()),
+  );
+  // A share handed back waits for either ([ShareImport.waitsForDefault]). The
+  // app keeps the default model alive; weak, as this must not start it.
+  ref.listen(
+    defaultModelProvider,
+    weak: true,
+    (prev, next) => unawaited(maybeProcessPending()),
+  );
+  ref.listen(
+    isManualModelSelectionProvider,
     (prev, next) => unawaited(maybeProcessPending()),
   );
   ref.listen<SharedPayload?>(
