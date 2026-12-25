@@ -39,6 +39,7 @@ import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/search_index_build.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/sync/server_print.dart' show messagePrintsOn;
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
@@ -690,7 +691,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         debugLabel: 'pull.assembleConversation',
       ),
       rowsParseOffload: (response) => workerManager.schedule(
-        parseChatRowsWorker,
+        parsePulledChatWorker,
         response,
         debugLabel: 'pull.normalizeChatRows',
       ),
@@ -741,6 +742,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       clock: clock,
       remapper: remapper,
       folderIdNow: folderIdNow,
+      printsOffload: messagePrintsOn(() => ref.read(workerManagerProvider)),
     );
   }
 
