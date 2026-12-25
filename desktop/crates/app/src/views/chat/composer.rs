@@ -1141,11 +1141,12 @@ impl ChatComposer {
         self.prompt_request += 1;
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.menu = None;
+        let after = self.composer.read(cx).takes_recordings_after();
         self.along.draft = self.composer.update(cx, |c, cx| c.clear_draft(cx));
         // The draft's recordings go with it, as on the phone, once it is
         // taken ([`Self::take_along`]).
         if let Some(store) = self.dictation.clone() {
-            self.along.recordings = store.update(cx, |s, cx| s.sent(cx));
+            self.along.recordings = store.update(cx, |s, cx| s.sent(after, cx));
         }
         (text, mentions)
     }
