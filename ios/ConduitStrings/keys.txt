@@ -173,6 +173,7 @@ chatBackendSignInRequired
 chatBackendHermesNotSetUp
 chatBackendHermesTurnedOff
 chatStaysOnDeviceNeedsDirectModel
+chatModelCannotAnswer
 libreChatTitle
 nativeChatPageSelectText
 nativeChatPageFormula

@@ -7741,6 +7741,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Tento model nemôže v tomto chate odpovedať. Vyberte iný model a skúste to znova.",
   "chatStaysOnDeviceNeedsDirectModel": "Tento chat zostáva vo vašom zariadení. Vyberte model priameho pripojenia.",
   "chatBackendHermesTurnedOff": "Hermes Agent je vypnutý. Zapnite ho v časti Nastavenia → Hermes Agent a skúste to znova.",
   "@chatBackendHermesTurnedOff": {

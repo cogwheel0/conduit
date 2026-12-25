@@ -9,7 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show openWebUiChatSettingsAccessProvider;
+    show chatMessagesProvider, openWebUiChatSettingsAccessProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -17,6 +17,10 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesSyntheticModel, kHermesModelIdPrefix;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show libreChatCatalog;
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -26,6 +30,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountKind;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -787,6 +792,63 @@ void main() {
           'reason': 'hermesTurnedOff',
         }),
     );
+  });
+
+  test('Regenerate with another service\'s model says that it cannot answer in '
+      'the chat', () async {
+    // A LibreChat model in a Hermes chat.
+    final libreChat = libreChatCatalog(
+      endpoints: const {'openAI': <String, dynamic>{}},
+      startupConfig: const {},
+      models: const {
+        'openAI': ['harbor'],
+      },
+    ).single;
+    final now = DateTime.utc(2026);
+    const chatId = '${kHermesSessionConversationIdPrefix}s1';
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiAccountAvailableProvider.overrideWithValue(false),
+        modelsProvider.overrideWith(() => _Listed([libreChat])),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery()),
+        activeConversationProvider.overrideWith(_OpenChat.new),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    container.listen(modelsProvider, (_, _) {});
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
+              id: chatId,
+              title: 'Harbour',
+              createdAt: now,
+              updatedAt: now,
+              metadata: const {'backend': 'hermes', 'hermesSessionId': 's1'},
+              messages: [
+                for (final (id, role) in [('u1', 'user'), ('a1', 'assistant')])
+                  ChatMessage(id: id, role: role, content: id, timestamp: now),
+              ],
+            ),
+          ),
+        );
+    container.listen(chatMessagesProvider, (_, _) {});
+    final turns = TurnsService(container, EventBus(), followsAppChat: true);
+    addTearDown(turns.dispose);
+    await check(
+      turns.regenerate(
+        RegenerateTurn(chatId: chatId, messageId: 'a1', model: libreChat.id),
+      ),
+    ).throws<RpcError>(
+      (it) => it
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported)
+        ..has((e) => e.args, 'args').deepEquals({'reason': 'modelCannotAnswer'}),
+    );
+    check(container.read(chatMessagesProvider)).length.equals(2);
   });
 
   group('beside the app\'s open chat', () {

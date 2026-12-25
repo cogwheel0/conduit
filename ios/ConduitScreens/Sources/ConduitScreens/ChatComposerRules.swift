@@ -298,7 +298,9 @@ public enum NotSent: Equatable, Sendable {
       switch error.args["reason"] {
       case "libreChatTemporaryChat": self = .libreChatTemporary
       case "contextNotOffered": self = .contextNotOffered
-      default: self = .noModels
+      // The one refusal of a turn that names none: a server without models.
+      case nil: self = .noModels
+      default: self = .failed
       }
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     case .invalidParams where error.args["reason"] == "fileRefused":

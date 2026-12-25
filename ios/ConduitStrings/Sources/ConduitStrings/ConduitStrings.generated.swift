@@ -134,6 +134,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent není nastaven. Připojte ho v části Nastavení → Hermes Agent a zkuste to znovu."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent je vypnutý. Zapněte ho v části Nastavení → Hermes Agent a zkuste to znovu."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Tento chat zůstává ve vašem zařízení. Vyberte model přímého připojení."),
+        "chatModelCannotAnswer": .text("Tento model nemůže v tomto chatu odpovídat. Vyberte jiný model a zkuste to znovu."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Vybrat text"),
         "nativeChatPageFormula": .text("Vzorec"),
@@ -761,6 +762,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent ist nicht eingerichtet. Verbinde ihn unter Einstellungen → Hermes Agent und versuche es dann erneut."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Dieser Chat bleibt auf deinem Gerät. Wähle ein Modell einer Direktverbindung."),
+        "chatModelCannotAnswer": .text("Dieses Modell kann in diesem Chat nicht antworten. Wähle ein anderes Modell und versuche es dann erneut."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Text auswählen"),
         "nativeChatPageFormula": .text("Formel"),
@@ -1388,6 +1390,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("El Agente Hermes no está configurado. Conéctalo en Ajustes → Agente Hermes y vuelve a intentarlo."),
         "chatBackendHermesTurnedOff": .text("El Agente Hermes está desactivado. Actívalo en Ajustes → Agente Hermes y vuelve a intentarlo."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Este chat permanece en tu dispositivo. Elige un modelo de una conexión directa."),
+        "chatModelCannotAnswer": .text("Este modelo no puede responder en este chat. Elige otro modelo y vuelve a intentarlo."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Seleccionar texto"),
         "nativeChatPageFormula": .text("Fórmula"),
@@ -2015,6 +2018,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("L'Agent Hermes n'est pas configuré. Connectez-le dans Réglages → Agent Hermes, puis réessayez."),
         "chatBackendHermesTurnedOff": .text("L'Agent Hermes est désactivé. Activez-le dans Réglages → Agent Hermes, puis réessayez."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Ce chat reste sur votre appareil. Choisissez un modèle d'une connexion directe."),
+        "chatModelCannotAnswer": .text("Ce modèle ne peut pas répondre dans ce chat. Choisissez un autre modèle, puis réessayez."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Sélectionner le texte"),
         "nativeChatPageFormula": .text("Formule"),
@@ -2642,6 +2646,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent non è configurato. Collegalo in Impostazioni → Hermes Agent, poi riprova."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent è disattivato. Attivalo in Impostazioni → Hermes Agent, poi riprova."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Questa chat resta sul tuo dispositivo. Scegli un modello di una connessione diretta."),
+        "chatModelCannotAnswer": .text("Questo modello non può rispondere in questa chat. Scegli un altro modello, poi riprova."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Seleziona testo"),
         "nativeChatPageFormula": .text("Formula"),
@@ -3269,6 +3274,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent が設定されていません。設定 → Hermes Agent で接続してから、もう一度お試しください。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。"),
         "chatStaysOnDeviceNeedsDirectModel": .text("このチャットはこのデバイスにのみ保存されます。ダイレクト接続のモデルを選択してください。"),
+        "chatModelCannotAnswer": .text("このモデルはこのチャットでは回答できません。別のモデルを選んでから、もう一度お試しください。"),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("テキストを選択"),
         "nativeChatPageFormula": .text("数式"),
@@ -3896,6 +3902,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent가 설정되지 않았습니다. 설정 → Hermes Agent에서 연결한 후 다시 시도하세요."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent가 꺼져 있습니다. 설정 → Hermes Agent에서 켠 후 다시 시도하세요."),
         "chatStaysOnDeviceNeedsDirectModel": .text("이 채팅은 이 기기에만 저장됩니다. 직접 연결의 모델을 선택하세요."),
+        "chatModelCannotAnswer": .text("이 모델은 이 채팅에서 답변할 수 없습니다. 다른 모델을 선택한 후 다시 시도하세요."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("텍스트 선택"),
         "nativeChatPageFormula": .text("수식"),
@@ -4523,6 +4530,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent is niet ingesteld. Verbind hem in Instellingen → Hermes Agent en probeer het opnieuw."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent staat uit. Zet hem aan in Instellingen → Hermes Agent en probeer het opnieuw."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Deze chat blijft op je apparaat. Kies een model van een directe verbinding."),
+        "chatModelCannotAnswer": .text("Dit model kan in deze chat niet antwoorden. Kies een ander model en probeer het opnieuw."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Tekst selecteren"),
         "nativeChatPageFormula": .text("Formule"),
@@ -5150,6 +5158,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent nie jest skonfigurowany. Połącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent jest wyłączony. Włącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Ten czat pozostaje na Twoim urządzeniu. Wybierz model z połączenia bezpośredniego."),
+        "chatModelCannotAnswer": .text("Ten model nie może odpowiadać w tym czacie. Wybierz inny model, a potem spróbuj ponownie."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Zaznacz tekst"),
         "nativeChatPageFormula": .text("Wzór"),
@@ -5777,6 +5786,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Агент Hermes не настроен. Подключите его в разделе Настройки → Агент Hermes и повторите попытку."),
         "chatBackendHermesTurnedOff": .text("Агент Hermes выключен. Включите его в разделе Настройки → Агент Hermes и повторите попытку."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Этот чат остаётся на вашем устройстве. Выберите модель прямого подключения."),
+        "chatModelCannotAnswer": .text("Эта модель не может отвечать в этом чате. Выберите другую модель и повторите попытку."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Выбрать текст"),
         "nativeChatPageFormula": .text("Формула"),
@@ -6404,6 +6414,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent nie je nastavený. Pripojte ho v časti Nastavenia → Hermes Agent a skúste to znova."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent je vypnutý. Zapnite ho v časti Nastavenia → Hermes Agent a skúste to znova."),
         "chatStaysOnDeviceNeedsDirectModel": .text("Tento chat zostáva vo vašom zariadení. Vyberte model priameho pripojenia."),
+        "chatModelCannotAnswer": .text("Tento model nemôže v tomto chate odpovedať. Vyberte iný model a skúste to znova."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Vybrať text"),
         "nativeChatPageFormula": .text("Vzorec"),
@@ -7031,6 +7042,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent 尚未设置。请在“设置 → Hermes Agent”中连接，然后重试。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent 已关闭。请在“设置 → Hermes Agent”中开启，然后重试。"),
         "chatStaysOnDeviceNeedsDirectModel": .text("此聊天仅保留在您的设备上。请选择直接连接的模型。"),
+        "chatModelCannotAnswer": .text("此模型无法在此聊天中回答。请选择其他模型，然后重试。"),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("选择文本"),
         "nativeChatPageFormula": .text("公式"),
@@ -7658,6 +7670,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent 尚未設定。請在「設定 → Hermes Agent」中連線，然後再試一次。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent 已關閉。請在「設定 → Hermes Agent」中開啟，然後再試一次。"),
         "chatStaysOnDeviceNeedsDirectModel": .text("此聊天僅保留在您的裝置上。請選擇直接連線的模型。"),
+        "chatModelCannotAnswer": .text("此模型無法在此聊天中回答。請選擇其他模型，然後再試一次。"),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("選取文字"),
         "nativeChatPageFormula": .text("公式"),
@@ -8285,6 +8298,7 @@ extension ConduitStrings {
         "chatBackendHermesNotSetUp": .text("Hermes Agent isn't set up. Connect it in Settings → Hermes Agent, then try again."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent is turned off. Turn it on in Settings → Hermes Agent, then try again."),
         "chatStaysOnDeviceNeedsDirectModel": .text("This chat stays on your device. Choose a model of a direct connection."),
+        "chatModelCannotAnswer": .text("This model can't answer in this chat. Choose another model, then try again."),
         "libreChatTitle": .text("LibreChat"),
         "nativeChatPageSelectText": .text("Select Text"),
         "nativeChatPageFormula": .text("Formula"),
@@ -8911,6 +8925,7 @@ extension ConduitStrings {
     ("chatBackendHermesNotSetUp", \.chatBackendHermesNotSetUp),
     ("chatBackendHermesTurnedOff", \.chatBackendHermesTurnedOff),
     ("chatStaysOnDeviceNeedsDirectModel", \.chatStaysOnDeviceNeedsDirectModel),
+    ("chatModelCannotAnswer", \.chatModelCannotAnswer),
     ("libreChatTitle", \.libreChatTitle),
     ("nativeChatPageSelectText", \.nativeChatPageSelectText),
     ("nativeChatPageFormula", \.nativeChatPageFormula),
@@ -9960,6 +9975,11 @@ extension ConduitStrings {
   ///
   /// Shown on a file that is not uploaded: its chat with a model of a direct connection is kept only on this device, and a server's model, or none, is chosen.
   public var chatStaysOnDeviceNeedsDirectModel: String { self.table.text("chatStaysOnDeviceNeedsDirectModel") }
+
+  /// This model can't answer in this chat. Choose another model, then try again.
+  ///
+  /// Shown when Regenerate is refused because the chosen model belongs to another service than the chat (for example a Hermes model in an Open WebUI chat); the answer stays as it was.
+  public var chatModelCannotAnswer: String { self.table.text("chatModelCannotAnswer") }
 
   /// LibreChat
   ///

@@ -1896,14 +1896,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _actOn(session).read(activeConversationProvider),
         model,
       )) {
-        throw RpcError(
-          code: ConduitErrorCodes.unsupported,
-          // With a reason: a `model` alone says that it is gone.
-          args: <String, String>{
-            'model': model.id,
-            'reason': 'modelCannotAnswer',
-          },
-          debugMessage: 'that model cannot answer in this chat',
+        throw backendRefusal(
+          ChatBackendNotReady.modelCannotAnswer,
+          model: model.id,
         );
       }
       await _requireBackendFor(model, session.chatId);

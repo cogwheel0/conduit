@@ -7435,6 +7435,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "このモデルはこのチャットでは回答できません。別のモデルを選んでから、もう一度お試しください。",
   "chatStaysOnDeviceNeedsDirectModel": "このチャットはこのデバイスにのみ保存されます。ダイレクト接続のモデルを選択してください。",
   "chatBackendHermesTurnedOff": "Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。",
   "@chatBackendHermesTurnedOff": {
