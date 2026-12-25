@@ -10,6 +10,8 @@
 //! waited for here, and handed to GPUI.
 
 use std::ffi::OsStr;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 /// Whether to leave Wayland for XWayland: the session has both (`DISPLAY`
 /// and `WAYLAND_DISPLAY` set), and `CONDUIT_WAYLAND` isn't `1`.
@@ -40,7 +42,7 @@ fn scale_in(settings: &[u8]) -> Option<f32> {
             u32::from_le_bytes(b)
         })
     };
-    let padded = |len: u32| len.next_multiple_of(4) as usize;
+    let padded = |len: u32| (len as usize).next_multiple_of(4);
     let mut at = 12;
     for _ in 0..u32_at(8)? {
         // The type, a byte unused, the name's length in two, the name.
@@ -73,8 +75,8 @@ fn scale_in(settings: &[u8]) -> Option<f32> {
 ///
 /// # Safety
 ///
-/// Changes the environment: the process's first step, before any thread that
-/// could read it starts.
+/// Changes the environment: no other thread may read it meanwhile, except
+/// through `std::env`, which takes turns.
 #[cfg(target_os = "linux")]
 pub unsafe fn enter() {
     use std::env::{remove_var, set_var, var_os};
@@ -91,7 +93,8 @@ pub unsafe fn enter() {
     let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| is_gnome(&d));
     if gnome
         && var_os(SCALE).is_none_or(|v| v.is_empty())
-        && let Some(scale) = gnomes_scale()
+        && let Ok(display) = std::env::var("DISPLAY")
+        && let Some(scale) = gnomes_scale(display, Duration::from_secs(2))
     {
         // SAFETY: the caller's.
         unsafe { set_var(SCALE, scale.to_string()) };
@@ -100,13 +103,26 @@ pub unsafe fn enter() {
 
 /// The size GNOME's settings daemon gives X11 apps, once it has: a fraction of
 /// a second after the first of them started XWayland, else at once. None if it
-/// doesn't within two seconds; GPUI then takes what it finds.
+/// isn't known within `limit`; GPUI then takes what it finds.
+///
+/// Nothing ends a wait for an X server that takes the connection and says
+/// nothing, so a thread of its own asks, and is left behind then. It reads the
+/// environment (the key to the display) only through `std::env`.
 #[cfg(target_os = "linux")]
-fn gnomes_scale() -> Option<f32> {
-    use std::time::{Duration, Instant};
+fn gnomes_scale(display: String, limit: Duration) -> Option<f32> {
+    let until = Instant::now() + limit;
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .spawn(move || tell.send(ask_for_scale(&display, until)))
+        .ok()?;
+    told.recv_timeout(limit).ok()?
+}
+
+#[cfg(target_os = "linux")]
+fn ask_for_scale(display: &str, until: Instant) -> Option<f32> {
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
 
-    let (x, screen) = x11rb::connect(None).ok()?;
+    let (x, screen) = x11rb::connect(Some(display)).ok()?;
     let atom = |name: &str| {
         Some(
             x.intern_atom(false, name.as_bytes())
@@ -124,7 +140,6 @@ fn gnomes_scale() -> Option<f32> {
         let found = x.get_property(false, owner, settings, AtomEnum::ANY, 0, all);
         scale_in(&found.ok()?.reply().ok()?.value)
     };
-    let until = Instant::now() + Duration::from_secs(2);
     loop {
         let scale = read();
         if scale.is_some() || Instant::now() >= until {
@@ -208,5 +223,21 @@ mod tests {
         for end in 0..whole.len() {
             assert_eq!(scale_in(&whole[..end]), None, "cut at {end}");
         }
+        // One string that claims to be as long as a length can say.
+        let endless = [&[0; 8][..], &[1, 0, 0, 0, 1, 0, 0, 0], &[0; 4], &[255; 4]].concat();
+        assert_eq!(scale_in(&endless), None);
+    }
+
+    /// An X server that takes the connection and says nothing doesn't hold up
+    /// the start.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_silent_x_server_is_given_up() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let display = format!("127.0.0.1:{}", port - 6000);
+        assert_eq!(gnomes_scale(display, Duration::from_millis(200)), None);
+        assert!(server.accept().is_ok(), "it was asked");
     }
 }

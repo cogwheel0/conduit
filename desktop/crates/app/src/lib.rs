@@ -573,16 +573,6 @@ fn claim_instance(
 pub static HARNESS_MARKER: &[u8; 35] = b"conduit-desktop: test harness build";
 
 pub fn run() {
-    // D2: the web views embed only in X11 windows, so on Linux the app runs
-    // on XWayland where the session has it, however it was started (a run
-    // script, a registered `conduit://` link, the desktop entry), before
-    // GPUI picks its backend. `CONDUIT_WAYLAND=1` keeps Wayland's windows.
-    #[cfg(target_os = "linux")]
-    // SAFETY: the process's first step, before any thread that could read
-    // the environment starts.
-    unsafe {
-        xwayland::enter()
-    };
     // Read natively: a file's name need not be UTF-8 (std::env::args
     // would panic on it). Options are read as text.
     let args_os: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -685,6 +675,17 @@ pub fn run() {
             }
             None => (vec![], None),
         };
+    // D2: the web views embed only in X11 windows, so on Linux the app runs
+    // on XWayland where the session has it, however it was started (a run
+    // script, a registered `conduit://` link, the desktop entry), before
+    // GPUI picks its backend. `CONDUIT_WAYLAND=1` keeps Wayland's windows.
+    // A launch that only handed over has ended by now: it needs no display.
+    #[cfg(target_os = "linux")]
+    // SAFETY: the only other threads are the claim's runtime, with nothing
+    // to do before `instance.serve`.
+    unsafe {
+        xwayland::enter()
+    };
     shell::logger::install(&app_paths.logs);
     log::info!(
         "Conduit Desktop {VERSION} ({flavor:?}), userData {}",
