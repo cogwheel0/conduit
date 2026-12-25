@@ -164,9 +164,7 @@ class TerminalSessionController {
     _shell = null;
 
     pingTimer?.cancel();
-    try {
-      await shellSubscription?.cancel();
-    } catch (_) {}
+    unawaited(shellSubscription?.cancel() ?? Future<void>.value());
     try {
       await shell?.close();
     } catch (_) {}
