@@ -40,7 +40,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, pressed_fill, radio_option_id,
 };
 use conduit_components::views::kit::{IconButton, icon_tile, overlay_shadow};
-use conduit_components::views::overlays::{popover_above, popover_marker};
+use conduit_components::views::overlays::popover_marker;
 use conduit_components::views::primitives::{DiscState, SendDisc};
 use conduit_components::views::shell::ModelPickerButton;
 use conduit_protocol::{
@@ -3829,7 +3829,7 @@ impl ChatComposer {
             })
             .children(rows);
         let at = gpui_kit::point(px(left), px(bottom));
-        Some(popover_above(at, t.overlay_radius(), menu).into_any_element())
+        Some(Self::hung_menu(at, menu, t, cx))
     }
 
     fn form_view(

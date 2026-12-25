@@ -16,6 +16,25 @@ pub struct Hole {
     pub radius: Pixels,
 }
 
+impl Hole {
+    /// Whether the point `x`, `y` from the container's top left is in it, as
+    /// its round corners leave it out.
+    fn contains(&self, x: f32, y: f32) -> bool {
+        let f = |p: Pixels| f32::from(p);
+        let (half_w, half_h) = (
+            f(self.bounds.size.width) / 2.,
+            f(self.bounds.size.height) / 2.,
+        );
+        let from_middle = |at: f32, start: Pixels, half: f32| (at - f(start) - half).abs();
+        let dx = from_middle(x, self.bounds.origin.x, half_w);
+        let dy = from_middle(y, self.bounds.origin.y, half_h);
+        let radius = f(self.radius);
+        // How far into a corner's square, seen from where its curve turns.
+        let (cx, cy) = (dx - (half_w - radius), dy - (half_h - radius));
+        dx < half_w && dy < half_h && (cx <= 0. || cy <= 0. || cx.hypot(cy) < radius)
+    }
+}
+
 /// What `overlays` take of a container shown at `visible` (both in the
 /// window). A corner keeps its curve only where the whole overlay has room.
 pub fn holes(visible: Bounds<Pixels>, overlays: &[Overlay]) -> Vec<Hole> {
@@ -111,15 +130,9 @@ mod mac {
                 unsafe {
                     let above: Option<Retained<NSView>> = msg_send![self, superview];
                     let own: NSPoint = msg_send![self, convertPoint: at, fromView: above.as_deref()];
-                    let height = self.bounds().size.height;
-                    let inside = self.ivars().holes.borrow().iter().any(|hole| {
-                        let r = rect(hole, height);
-                        own.x >= r.origin.x
-                            && own.x < r.origin.x + r.size.width
-                            && own.y >= r.origin.y
-                            && own.y < r.origin.y + r.size.height
-                    });
-                    if inside {
+                    let (x, y) = (own.x as f32, (self.bounds().size.height - own.y) as f32);
+                    let holes = self.ivars().holes.borrow();
+                    if holes.iter().any(|hole| hole.contains(x, y)) {
                         return std::ptr::null_mut();
                     }
                     msg_send![super(self), hitTest: at]
@@ -238,5 +251,32 @@ mod tests {
             ],
             "not the two beside it"
         );
+    }
+
+    /// A click takes the hole as it is drawn: in the corner beside a round
+    /// button the page shows, and has the click.
+    #[test]
+    fn a_click_takes_a_holes_round_corners() {
+        let hole = |w: f32, h: f32, radius: f32| Hole {
+            bounds: Bounds::new(point(px(100.), px(50.)), size(px(w), px(h))),
+            radius: px(radius),
+        };
+        let button = hole(36., 36., 18.);
+        let card = hole(200., 100., 12.);
+        for (hole, x, y, inside) in [
+            (button, 118., 68., true),
+            (button, 101., 68., true),
+            (button, 103., 53., false),
+            (button, 133., 83., false),
+            (button, 99., 68., false),
+            (card, 102., 52., false),
+            (card, 104., 54., true),
+            (card, 113., 50.5, true),
+            (card, 298., 148., false),
+            (card, 200., 151., false),
+            (hole(200., 100., 0.), 100.5, 50.5, true),
+        ] {
+            assert_eq!(hole.contains(x, y), inside, "{hole:?} at {x}, {y}");
+        }
     }
 }
