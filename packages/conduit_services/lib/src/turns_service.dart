@@ -932,12 +932,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // it were still written; a window that met the turn just now has
         // heard them.
         if (turn?.told?.end case final end?) {
-          if (!startedNow) {
-            // The chat's task list as it is now: another answer may have
-            // changed it since.
-            final tasks = _tasksOf(_sessionOf(chatId)!);
-            _emitEndTo(sessionId, chatId, wants, end, tasks: tasks);
-          }
+          if (!startedNow) _emitEndTo(sessionId, chatId, wants, end);
         } else {
           if (wants(ConduitEvents.turnDelta)) {
             _events.emitTo(
@@ -4853,7 +4848,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
     session.ended = ended;
-    if (!identical(told, before)) _tellOwnEnd(turn, ended);
+    if (!identical(told, before)) _tellOwnEnd(session, turn, ended);
     final failed = ended.failed != null;
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
       _hermes?.setRunning(sessionId, false);

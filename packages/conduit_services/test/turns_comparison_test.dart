@@ -381,39 +381,60 @@ void main() {
     ], containsAll(<String>['status', 'sources']));
   });
 
-  test('a window that comes later gets the task list as it is now, not as it '
-      'was when the first column ended', () async {
-    final c = await comparing();
-    final app = c.runtime.container;
-    void tasks(String status) {
-      final chat = app.read(activeConversationProvider)!;
-      app
-          .read(activeConversationProvider.notifier)
-          .set(
-            chat.copyWith(
-              metadata: {
-                kOpenWebUiTasksMetadataKey: [
-                  {'id': 't1', 'content': 'Plant', 'status': status},
-                ],
-              },
-            ),
-          );
-    }
+  for (final finished in [false, true]) {
+    for (final (what, last, told) in [
+      ('changed', 'completed', ['completed']),
+      ('removed', null, <String>[]),
+    ]) {
+      test('a window that comes ${finished ? 'after a comparison' : 'later'} '
+          'gets no task list from when the first column ended: it was $what '
+          'since', () async {
+        final c = await comparing();
+        final app = c.runtime.container;
+        void tasks(String? status) {
+          final chat = app.read(activeConversationProvider)!;
+          app
+              .read(activeConversationProvider.notifier)
+              .set(
+                chat.copyWith(
+                  metadata: {
+                    if (status != null)
+                      kOpenWebUiTasksMetadataKey: [
+                        {'id': 't1', 'content': 'Plant', 'status': status},
+                      ],
+                  },
+                ),
+              );
+        }
 
-    tasks('pending');
+        tasks('pending');
+        final first = c.answer(0).copyWith(isStreaming: false);
+        c.show(first, c.answer(1));
+        tasks(last);
+        if (finished) c.show(first, c.answer(1).copyWith(isStreaming: false));
+        expect(c.turns.isRunning('wood'), !finished);
+        final late = <EventEnvelope>[];
+        c.follow('late', late.add);
+        final blocks = late.firstWhere(
+          (e) =>
+              e.event == ConduitEvents.turnBlocks &&
+              e.payload['messageId'] == 'slot-0',
+        );
+        expect([
+          for (final task in blocks.payload['tasks'] as List)
+            (task as Map)['status'],
+        ], told);
+      });
+    }
+  }
+
+  test('a comparison without a task list says nothing of one to a window '
+      'that comes later', () async {
+    final c = await comparing();
     c.show(c.answer(0).copyWith(isStreaming: false), c.answer(1));
-    tasks('completed');
     final late = <EventEnvelope>[];
     c.follow('late', late.add);
-    final first = late.firstWhere(
-      (e) =>
-          e.event == ConduitEvents.turnBlocks &&
-          e.payload['messageId'] == 'slot-0',
-    );
-    expect(
-      (first.payload['tasks'] as List).single,
-      containsPair('status', 'completed'),
-    );
+    expect(told(late, ConduitEvents.turnBlocks, 'tasks'), everyElement(isNull));
   });
 
   test('the first window to follow a comparison hears the end of a column '

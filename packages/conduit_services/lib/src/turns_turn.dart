@@ -122,14 +122,25 @@ final class _Merge {
 
 /// How a turn ended, kept for a window that subscribes afterwards.
 final class _Ended {
-  _Ended({required TurnBlocks this.blocks, this.completed, this.failed})
-    : held = const <TurnFinished>[];
+  _Ended({required TurnBlocks blocks, this.completed, this.failed})
+    : blocks = blocks.copyWith(tasks: null),
+      hadTasks = blocks.tasks != null,
+      held = const <TurnFinished>[];
 
   /// A turn whose question the server holds ([TurnsService._endHeld]): its
   /// answers are gone, so a window is told only that each ended held.
-  _Ended.held(this.held) : blocks = null, completed = null, failed = null;
+  _Ended.held(this.held)
+    : blocks = null,
+      hadTasks = false,
+      completed = null,
+      failed = null;
 
+  /// Without the chat's task list, which is read as a window is told
+  /// ([_TurnColumns._blocksOf]).
   final TurnBlocks? blocks;
+
+  /// Whether the chat had a task list then.
+  final bool hadTasks;
   final TurnCompleted? completed;
   final TurnFailed? failed;
   final List<TurnFinished> held;

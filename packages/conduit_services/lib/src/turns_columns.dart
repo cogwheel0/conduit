@@ -108,7 +108,7 @@ extension _TurnColumns on TurnsService {
     final before = turn.told;
     final told = _ownEnd(session, turn, answer);
     turn.told = told;
-    if (!identical(told, before)) _tellOwnEnd(turn, told.end);
+    if (!identical(told, before)) _tellOwnEnd(session, turn, told.end);
   }
 
   /// How [turn]'s own answer ends, by [answer] as it is now and [failure],
@@ -212,9 +212,26 @@ extension _TurnColumns on TurnsService {
     }
   }
 
-  void _tellOwnEnd(_Turn turn, _Ended ended) {
+  /// The blocks [end] ended with, and the chat's task list as it is now: an
+  /// empty one when it had one then and has none any more. A copy of the chat
+  /// without one says nothing else: another device may have made one since.
+  TurnBlocks? _blocksOf(_ChatSession session, _Ended end) {
+    final readable =
+        !session.scope.isDisposed && session.scope.conversation != null;
+    return end.blocks?.copyWith(
+      tasks:
+          _tasksOf(session) ??
+          (readable && end.hadTasks ? const <ChatTaskDto>[] : null),
+    );
+  }
+
+  void _tellOwnEnd(_ChatSession session, _Turn turn, _Ended ended) {
     final scope = turn.chatId;
-    _events.emit(ConduitEventSpecs.turnBlocks, ended.blocks!, scope: scope);
+    _events.emit(
+      ConduitEventSpecs.turnBlocks,
+      _blocksOf(session, ended)!,
+      scope: scope,
+    );
     if (ended.failed case final payload?) {
       _events.emit(ConduitEventSpecs.turnFailed, payload, scope: scope);
     }
@@ -224,19 +241,19 @@ extension _TurnColumns on TurnsService {
   }
 
   /// An answer's last blocks and its end, as they went out but for the chat's
-  /// [tasks], to a window that subscribes later.
+  /// task list ([_blocksOf]), to a window that subscribes later.
   void _emitEndTo(
     String sessionId,
     String chatId,
     bool Function(String event) wants,
-    _Ended end, {
-    List<ChatTaskDto>? tasks,
-  }) {
-    if (end.blocks case final blocks? when wants(ConduitEvents.turnBlocks)) {
+    _Ended end,
+  ) {
+    final blocks = _blocksOf(_sessionOf(chatId)!, end);
+    if (blocks != null && wants(ConduitEvents.turnBlocks)) {
       _events.emitTo(
         sessionId,
         ConduitEventSpecs.turnBlocks,
-        tasks == null ? blocks : blocks.copyWith(tasks: tasks),
+        blocks,
         scope: chatId,
       );
     }
