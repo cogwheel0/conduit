@@ -2529,7 +2529,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pageId": "p2",
   "markdown": "- [ ] Sow beans",
   "recoveredFrom": "n0",
-  "conflictCopyId": "n3"
+  "conflictCopyId": "n3",
+  "conflictCopyFill": 4,
+  "conflictFills": 5
 }''',
 
   'noteOpen': r'''
