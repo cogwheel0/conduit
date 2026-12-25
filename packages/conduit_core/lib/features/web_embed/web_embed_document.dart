@@ -14,6 +14,7 @@ library;
 
 import 'dart:convert';
 
+import 'html_tags.dart' show leadingDoctype;
 import 'page_scripts.dart';
 
 // ---------------------------------------------------------------------------
@@ -116,13 +117,15 @@ enum WebEmbedNetwork {
 /// page ([webEmbedBaseUrl]).
 const String kWebEmbedBaseUrl = 'https://embed.conduit.local/';
 
-/// The address [source]'s page is loaded at: [kWebEmbedBaseUrl], or its
-/// `http://` twin when [source] resolves to an `http://` page, which a web
-/// view would block as mixed content in an `https://` page. Only the page's
-/// own scheme changes: its document, sandbox and policy do not.
+const String kWebEmbedHttpBaseUrl = 'http://embed.conduit.local/';
+
+/// The address [source]'s page is loaded at: [kWebEmbedBaseUrl], or
+/// [kWebEmbedHttpBaseUrl] when [source] resolves to an `http://` page, which a
+/// web view would block as mixed content in an `https://` page. Only the
+/// page's own scheme changes: its document, sandbox and policy do not.
 String webEmbedBaseUrl(String source) =>
     resolveRemoteWebEmbedUri(source)?.scheme == 'http'
-    ? 'http://embed.conduit.local/'
+    ? kWebEmbedHttpBaseUrl
     : kWebEmbedBaseUrl;
 
 /// The page [source] is shown as, to load at [webEmbedBaseUrl]: a web page
@@ -237,6 +240,15 @@ final String webEmbedBlockedLinksScript =
 })();
 ''';
 
+/// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
+/// part of it scroll there ([pageLinksFunction]). Others reach the host's
+/// navigation rules by themselves.
+String _withPartLinks(String source) {
+  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
+  final script = '($pageLinksFunction)(null);'.replaceAll('</', r'<\/');
+  return source.replaceRange(start, start, '<script>$script</script>');
+}
+
 /// The arguments bootstrap plus [webEmbedAllFrameBootstrapScript].
 String webEmbedFrameBootstrapScript(String argsText) {
   return '''
@@ -254,7 +266,11 @@ String wrapSandboxedHtmlDocument(
   bool fillAvailableHeight = false,
 }) {
   final sandboxedSource = _injectSandboxBootstrap(source, argsText: argsText);
-  final encodedSource = escapeHtmlAttribute(sandboxedSource);
+  final encodedSource = escapeHtmlAttribute(
+    network == WebEmbedNetwork.blocked
+        ? sandboxedSource
+        : _withPartLinks(sandboxedSource),
+  );
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'srcdoc="$encodedSource"',
     policies: [

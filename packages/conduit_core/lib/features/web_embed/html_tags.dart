@@ -126,3 +126,11 @@ bool _isLetter(int unit) {
   final lower = unit | 0x20;
   return lower >= 0x61 && lower <= 0x7A;
 }
+
+/// The doctype a page starts with, which has to stay first for the page to be
+/// laid out as written. Comments may come before it and it still counts, so
+/// they are in the match.
+final RegExp leadingDoctype = RegExp(
+  r'^\s*(?:<!--[^-]*(?:-(?!->)[^-]*)*-->\s*)*<!doctype[^>]*>',
+  caseSensitive: false,
+);
