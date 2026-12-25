@@ -1532,25 +1532,30 @@ final class ChatsService {
 
   Future<ChatList> delete(String id) async {
     if (_moved(id) case final moved?) id = await moved;
-    id = _temporary.currentId(
+    await _deleteNow(id);
+    return _refresh();
+  }
+
+  /// Deletes the chat [id] names now ([TemporaryChats.now]).
+  Future<void> _deleteNow(String id) async {
+    final now = _temporary.now(
       id,
       isOpen: (id) => _container.read(activeConversationProvider)?.id == id,
     );
-    // Never on the server: forgetting it here is the whole delete.
-    if (_temporary.contains(id)) {
-      _temporary.delete(id);
-      await directFiles?.releaseChat(id);
-      _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id));
-      return _refresh();
+    switch (now) {
+      // Never on the server: forgetting it here is the whole delete.
+      case TemporaryChatKept(:final chatId):
+        _temporary.delete(chatId);
+        await directFiles?.releaseChat(chatId);
+        _events?.emit(
+          ConduitEventSpecs.chatsChanged,
+          ChatsChanged(chatId: chatId),
+        );
+      case TemporaryChatEnded(:final chatId):
+        await directFiles?.releaseChat(chatId);
+      case NoTemporaryChat(:final chatId):
+        await _deleteConversation(chatId);
     }
-    // Deleted already, or handed over to a chat that is gone: no server ever
-    // had it, and none hears of it.
-    if (_temporary.isDeleted(id)) {
-      await directFiles?.releaseChat(id);
-      return _refresh();
-    }
-    await _deleteConversation(id);
-    return _refresh();
   }
 
   /// Deletes through the core, with [id] scoped to LibreChat when this
@@ -1606,7 +1611,7 @@ final class ChatsService {
           case BulkChatAction.unarchive:
             await _archive(id, false);
           case BulkChatAction.delete:
-            await _deleteConversation(id);
+            await _deleteNow(id);
           case BulkChatAction.move:
             final session = _container.read(openWebUiAuthSessionEpochProvider);
             await _moveToFolder(id, request.folderId);

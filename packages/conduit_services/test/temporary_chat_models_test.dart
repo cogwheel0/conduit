@@ -287,9 +287,7 @@ void main() {
           check(switch (by) {
             _By.direct => _wordsOf(provider.requests.last),
             _By.apple => appleRequests.last,
-            _By.openWebUi => _wordsOf(
-              owui.chats.completions.last['messages'],
-            ),
+            _By.openWebUi => _wordsOf(owui.chats.completions.last['messages']),
           }).deepEquals(said);
           said.add(_answer(by, 'Egrets?'));
           check(turns.openMessages(chatId)!.map(_words)).deepEquals(said);
@@ -308,7 +306,10 @@ void main() {
     );
     Future<String> agreement() => turns
         .send(turn('Egrets?'))
-        .then((_) => '', onError: (Object e) => (e as RpcError).args['agreement']!);
+        .then(
+          (_) => '',
+          onError: (Object e) => (e as RpcError).args['agreement']!,
+        );
     final early = await agreement();
     final more = await turns.send(
       SendTurn(model: models[_By.direct], text: 'And owls?', chatId: chatId),
@@ -329,13 +330,16 @@ void main() {
       'a yes to its Send', () async {
     final chatId = await begunWith(_By.direct);
     final running = await turns.send(
-      SendTurn(model: models[_By.direct], text: 'hold:owls Two', chatId: chatId),
+      SendTurn(
+        model: models[_By.direct],
+        text: 'hold:owls Two',
+        chatId: chatId,
+      ),
     );
     turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
     final scope = turns.scopeOf(chatId)!;
-    final account = (await scope.read(modelsProvider.future)).firstWhere(
-      (model) => model.id == models[_By.openWebUi],
-    );
+    final account = (await scope.read(modelsProvider.future))
+        .firstWhere((model) => model.id == models[_By.openWebUi]);
     scope.read(isManualModelSelectionProvider.notifier).set(true);
     scope.read(selectedModelProvider.notifier).set(account);
     final before = owui.chats.completions.length;
@@ -344,7 +348,8 @@ void main() {
     // The batch goes once the chat has settled after the answer.
     final waiting = await queueOf(chatId, (queue) => queue.admissionFailed);
     check(waiting.drafts.single.text).equals('Egrets?');
-    check(waiting.refusalArgs).isNotNull()['reason']
+    check(waiting.refusalArgs)
+        .isNotNull()['reason']
         .equals('earlierMessagesNotSent');
     late final String agreement;
     await check(turns.queueRetry(QueueRetry(id: chatId))).throws<RpcError>(
@@ -558,24 +563,6 @@ void main() {
     await turns.settled(next);
   });
 
-  test('a delete by an old id after its account signed out goes to no '
-      'server', () async {
-    final chatId = await begunWith(_By.direct);
-    final gone = await ask(_By.openWebUi, 'Egrets?', chatId);
-    await endOf(gone.assistantMessageId).future;
-    await turns.settled(gone.chatId);
-    turns.forgetIdle(gone.chatId);
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
-    await pumpEventQueue();
-    check(turns.temporary.contains(gone.chatId)).isFalse();
-    final before = owui.requests.length;
-    await chats.delete(chatId);
-    check(owui.requests.skip(before).where((r) => r.startsWith('DELETE')))
-        .isEmpty();
-  });
-
   test('a delete by the old id reaches the chat the app went on with itself, '
       'and what is held for it', () async {
     final container = runtime.container;
@@ -599,9 +586,58 @@ void main() {
     open.set(asTheAccounts(chat.copyWith(id: 'local:next')));
     await pumpEventQueue();
 
+    final asked = owui.requests.length;
     await chats.delete('local:page');
+    check(owui.requests.skip(asked).where((r) => r.startsWith('DELETE')))
+        .isEmpty();
     check(container.read(activeConversationProvider)).isNull();
     check(held()).length.equals(before);
+  });
+
+  group('a delete goes to no server', () {
+    Future<Iterable<String>> deletesAt(Future<void> Function() delete) async {
+      final before = owui.requests.length;
+      await delete();
+      return owui.requests.skip(before).where((r) => r.startsWith('DELETE'));
+    }
+
+    for (final (how, delete) in <(String, Future<void> Function(String))>[
+      ('one', (id) => chats.delete(id)),
+      (
+        'many',
+        (id) =>
+            chats.bulk(BulkChats(chatIds: [id], action: BulkChatAction.delete)),
+      ),
+    ]) {
+      test('for a chat its account took along, by either id ($how)', () async {
+        final chatId = await begunWith(_By.direct);
+        final gone = await ask(_By.openWebUi, 'Egrets?', chatId);
+        await endOf(gone.assistantMessageId).future;
+        await turns.settled(gone.chatId);
+        turns.forgetIdle(gone.chatId);
+        await auth.loginWithPassword(
+          const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+        );
+        await pumpEventQueue();
+        check(turns.temporary.contains(gone.chatId)).isFalse();
+        for (final id in [chatId, gone.chatId]) {
+          check(await deletesAt(() => delete(id))).isEmpty();
+        }
+      });
+
+      test('for one still here ($how)', () async {
+        final chatId = await begunWith(_By.direct);
+        check(await deletesAt(() => delete(chatId))).isEmpty();
+        check(turns.temporary.isDeleted(chatId)).isTrue();
+      });
+    }
+
+    test('but to its own for a saved chat, by the id it had before', () async {
+      final chatId = await begunWith(_By.direct);
+      final saved = (await turns.saveTemporary(chatId)).chatId;
+      check(await deletesAt(() => chats.delete(chatId)))
+          .deepEquals(['DELETE /api/v1/chats/$saved']);
+    });
   });
 
   test('a call in it asks too, and holding the chat for it moves '
@@ -614,10 +650,12 @@ void main() {
     );
     late final String agreement;
     await check(call()).throws<RpcError>(
-      (it) => it.has((e) {
-        agreement = e.args['agreement']!;
-        return e.args['reason'];
-      }, 'reason').equals('earlierMessagesNotSent'),
+      (it) => it
+          .has((e) {
+            agreement = e.args['agreement']!;
+            return e.args['reason'];
+          }, 'reason')
+          .equals('earlierMessagesNotSent'),
     );
     // Its own start takes the chat, once it listens.
     final hold = await call(agreement);

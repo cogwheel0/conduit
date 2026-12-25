@@ -789,7 +789,10 @@ final class DirectFilesService {
   /// The chat [chatId] goes on as [next]: what is held for it is that one's,
   /// and what is still on its way to it.
   void goesOnAs(String chatId, String next) {
-    _successors[chatId] = next;
+    // Each old id names the chat itself, never one in between.
+    _successors
+      ..updateAll((_, now) => now == chatId ? next : now)
+      ..[chatId] = next;
     if (_successors.length <= _maxFences) return;
     for (final old in _successors.keys) {
       if (_chatUploads.containsKey(old) ||
@@ -801,10 +804,7 @@ final class DirectFilesService {
     }
   }
 
-  String? _currentId(String? chatId) => switch (_successors[chatId]) {
-    final next? => _currentId(next),
-    null => chatId,
-  };
+  String? _currentId(String? chatId) => _successors[chatId] ?? chatId;
 
   /// Lets go of every file held for [chatId], and refuses any still on its
   /// way to it: the chat is gone, by whichever id it is named.

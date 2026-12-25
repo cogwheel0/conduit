@@ -2980,7 +2980,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the chat could not be saved (${outcome.name})',
         );
       }
-      temporary.forget(chatId);
+      temporary.goesOnAs(chatId, saved.id);
+      _directFiles?.goesOnAs(chatId, saved.id);
       _events.emit(
         ConduitEventSpecs.routeRemap,
         RouteRemap(fromId: chatId, toId: saved.id),
@@ -6066,6 +6067,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           : temporary.ownerOf(id, temporary.transcript(id));
       if (accountChangeEndsChat(change, owner)) temporary.forget(id);
     }
+    temporary.leaveAccount();
   }
 
   /// Account changes waiting on a stopped answer to settle before their
@@ -6831,6 +6833,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
   RpcError _rpcErrorFor(Object error) {
     if (error is EarlierMessagesNotSent) {
       return _notAgreed(error.earlier);
+    }
+    if (error is TemporaryChatNeedsConnectionException) {
+      return const RpcError(
+        code: ConduitErrorCodes.offline,
+        debugMessage: 'a temporary chat needs a live connection to its server',
+      );
+    }
+    if (error is ChatSendNotSent) {
+      return RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: const <String, String>{'reason': 'changed'},
+        debugMessage: error.message,
+      );
     }
     if (_toldRefusal(error) case final told?) return told;
     if (fileRefusalOf(error) case final refusal?) {

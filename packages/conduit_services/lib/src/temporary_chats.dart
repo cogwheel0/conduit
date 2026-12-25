@@ -36,8 +36,12 @@ final class TemporaryChats {
   /// still lingering, would otherwise write a deleted chat back.
   final Set<String> _deleted = <String>{};
 
-  /// The chat that took a deleted one's place, by the old id.
+  /// The chat that took another's place, by the old id: a temporary one, or
+  /// the stored one it was saved as.
   final Map<String, String> _successors = <String, String>{};
+
+  /// Ids whose chat is kept here no more, for whatever reason.
+  final Set<String> _ended = <String>{};
 
   static bool isTemporary(String? chatId) => isTemporaryChat(chatId);
 
@@ -127,9 +131,7 @@ final class TemporaryChats {
   void forget(String chatId) {
     _transcripts.remove(chatId);
     _chats.remove(chatId);
-    // Its old ids name nothing any more, least of all a chat of the next
-    // account's.
-    _successors.removeWhere((_, next) => next == chatId);
+    _ended.add(chatId);
   }
 
   /// Forgets [chatId] for good: the user deleted it.
@@ -151,20 +153,52 @@ final class TemporaryChats {
     }
   }
 
-  /// The id [chatId] goes by now: a window can still name the chat by the one
-  /// it had before [goesOnAs]. Its own, once the chat it went on as is gone:
-  /// neither kept here nor, where [isOpen] says so, open in the app.
-  String currentId(String chatId, {bool Function(String id)? isOpen}) {
-    final next = _successors[chatId];
-    if (next == null) return chatId;
-    return contains(next) || (isOpen?.call(next) ?? false) ? next : chatId;
+  /// Which chat [id] names now, and where it is: the one answer for a request
+  /// that names a chat by an id it may no longer have. [isOpen] says whether the
+  /// app has a chat open.
+  TemporaryChatNow now(String id, {required bool Function(String id) isOpen}) {
+    final chatId = _successors[id] ?? id;
+    if (contains(chatId)) return TemporaryChatKept(chatId);
+    if (!isTemporaryChat(chatId) || isOpen(chatId)) {
+      return NoTemporaryChat(chatId);
+    }
+    return _ended.contains(chatId) || _successors.containsKey(id)
+        ? TemporaryChatEnded(chatId)
+        : NoTemporaryChat(chatId);
   }
+
+  /// The account in charge changed: a chat saved under the last one is not the
+  /// next one's to name.
+  void leaveAccount() =>
+      _successors.removeWhere((_, next) => !isTemporaryChat(next));
 
   /// Forgets them all: the account they were had under is no longer the
   /// one in use, and the next must not read or continue them.
   void clear() {
-    _transcripts.clear();
-    _chats.clear();
-    _successors.clear();
+    ids.forEach(forget);
+    leaveAccount();
   }
+}
+
+/// What an id names now ([TemporaryChats.now]).
+sealed class TemporaryChatNow {
+  const TemporaryChatNow(this.chatId);
+
+  /// The id the chat goes by now.
+  final String chatId;
+}
+
+/// A temporary chat kept here.
+final class TemporaryChatKept extends TemporaryChatNow {
+  const TemporaryChatKept(super.chatId);
+}
+
+/// One that was, and is nowhere any more: no server ever had it.
+final class TemporaryChatEnded extends TemporaryChatNow {
+  const TemporaryChatEnded(super.chatId);
+}
+
+/// None kept here: a stored chat, or one the app has open.
+final class NoTemporaryChat extends TemporaryChatNow {
+  const NoTemporaryChat(super.chatId);
 }
