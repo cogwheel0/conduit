@@ -38400,8 +38400,8 @@ public struct RecordingDto: Codable, Equatable, Sendable {
   }
 }
 
-/// Reply to `recordings.list` and `recordings.discard`: the draft's
-/// recordings, oldest first.
+/// Reply to `recordings.list`, `recordings.discard` and
+/// `recordings.clearFailure`: the draft's recordings, oldest first.
 public struct RecordingList: Codable, Equatable, Sendable {
   /// False when the draft keeps none (a temporary or read-only chat).
   public var stored: Bool
@@ -38578,6 +38578,58 @@ public struct RecordingRef: Codable, Equatable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encode(self.openChat, forKey: .openChat)
+  }
+}
+
+/// Params for `recordings.clearFailure`: a recording was transcribed outside
+/// the services, by the Mac's own recognizer.
+public struct RecordingFailureRef: Codable, Equatable, Sendable {
+  public var id: String
+  public var chatId: String?
+  public var folderId: String?
+  /// The [RecordingDto.failureNoted] that is over: one noted since stays.
+  public var noted: Int
+  /// As [RecordingTarget.openChat].
+  public var openChat: Bool
+
+  public init(
+    id: String,
+    chatId: String? = nil,
+    folderId: String? = nil,
+    noted: Int,
+    openChat: Bool = false
+  ) {
+    self.id = id
+    self.chatId = chatId
+    self.folderId = folderId
+    self.noted = noted
+    self.openChat = openChat
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case chatId
+    case folderId
+    case noted
+    case openChat
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+    self.noted = try container.decode(Int.self, forKey: .noted)
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encode(self.noted, forKey: .noted)
     try container.encode(self.openChat, forKey: .openChat)
   }
 }
@@ -55542,6 +55594,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.VoiceTranscript
   }
 
+  /// Forgets a saved recording's failure, for every window's next list.
+  ///
+  /// `recordings.clearFailure`: RecordingFailureRef -> RecordingList.
+  public enum RecordingsClearFailure: ConduitMethod {
+    public static let name = "recordings.clearFailure"
+    public typealias Params = ConduitProtocol.RecordingFailureRef
+    public typealias Result = ConduitProtocol.RecordingList
+  }
+
   /// Checks an address for a LibreChat server and how to sign in there.
   ///
   /// `librechat.probe`: LibreChatProbe -> LibreChatProbeResult.
@@ -56212,6 +56273,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "recordings.close", params: "RecordingRef", result: "RecordingSaved"),
   MethodSpec(name: "recordings.discard", params: "RecordingRef", result: "RecordingList"),
   MethodSpec(name: "recordings.transcribe", params: "RecordingTranscribe", result: "VoiceTranscript"),
+  MethodSpec(name: "recordings.clearFailure", params: "RecordingFailureRef", result: "RecordingList"),
   MethodSpec(name: "librechat.probe", params: "LibreChatProbe", result: "LibreChatProbeResult"),
   MethodSpec(name: "librechat.signIn", params: "LibreChatSignIn", result: "LibreChatSignInResult"),
   MethodSpec(name: "librechat.verify", params: "LibreChatVerify", result: "LibreChatSignInResult"),
@@ -57613,6 +57675,7 @@ public enum Conformance {
     "ReasoningOptions",
     "RecordingChunk",
     "RecordingDto",
+    "RecordingFailureRef",
     "RecordingList",
     "RecordingRef",
     "RecordingSaved",
@@ -58479,6 +58542,7 @@ public enum Conformance {
     case "ReasoningOptions": return try json.roundTrip(ReasoningOptions.self)
     case "RecordingChunk": return try json.roundTrip(RecordingChunk.self)
     case "RecordingDto": return try json.roundTrip(RecordingDto.self)
+    case "RecordingFailureRef": return try json.roundTrip(RecordingFailureRef.self)
     case "RecordingList": return try json.roundTrip(RecordingList.self)
     case "RecordingRef": return try json.roundTrip(RecordingRef.self)
     case "RecordingSaved": return try json.roundTrip(RecordingSaved.self)
@@ -59357,6 +59421,7 @@ let wireEntries: [UInt64] = [
   0x8bffa8fe804a, // dto ReasoningOptions
   0x975d1bff6d8c, // dto RecordingChunk
   0xa4c5bada9a38, // dto RecordingDto
+  0xb3f5aad2aa32, // dto RecordingFailureRef
   0x12a02a15c0b1, // dto RecordingList
   0x70d2289f92b8, // dto RecordingRef
   0xe8080295da5f, // dto RecordingSaved
@@ -60194,6 +60259,7 @@ let wireEntries: [UInt64] = [
   0x320dc86ce008, // method queue.sendNow
   0xaec6e858e574, // method recordings.append
   0x943f6082c91b, // method recordings.begin
+  0x98384163ae9b, // method recordings.clearFailure
   0xcaf9257ec264, // method recordings.close
   0x5035f095a1e9, // method recordings.discard
   0xfedfd8140dba, // method recordings.list
@@ -60876,6 +60942,7 @@ let wireEntries: [UInt64] = [
   0xebc2a48f0cec, // name ConduitMethods.queueSendNow
   0xc7206fcf4d3c, // name ConduitMethods.recordingsAppend
   0xe4a91f4391ec, // name ConduitMethods.recordingsBegin
+  0x25dddeae6a3c, // name ConduitMethods.recordingsClearFailure
   0xbcb98497bab5, // name ConduitMethods.recordingsClose
   0xc86142d81ab5, // name ConduitMethods.recordingsDiscard
   0x8734f14aefb6, // name ConduitMethods.recordingsList
