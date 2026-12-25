@@ -459,6 +459,9 @@ pub struct RowItem {
     /// A message Open WebUI's server wrote, rows or none: never the
     /// person's, and it offers no action.
     pub server_written: bool,
+    /// The answer may be run again, as the core decides for it (Regenerate,
+    /// Regenerate With, Retry).
+    pub runs_again: bool,
 }
 
 impl RowItem {
@@ -2716,6 +2719,7 @@ impl ChatStore {
         item.group = self.answer_group(row);
         item.group_hovered = self.answer_hovered(&item.key);
         item.turn_running = self.in_running_turn(row);
+        item.runs_again = self.runs_again(row);
         item.server_written = item.role == Role::User
             && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
@@ -2882,6 +2886,7 @@ impl ChatStore {
                     group_hovered: false,
                     turn_running: false,
                     server_written: false,
+                    runs_again: false,
                 })
             }
             Row::Pending => {

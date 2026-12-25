@@ -3,15 +3,9 @@
 use super::*;
 use crate::shared_cases::{bool_at, cases_at, same, str_at, verdict};
 
-/// Cases on which the desktop differs from the core, each with its row in
-/// docs/parity/desktop.md.
-const GATE_DIFFERENCES: &[(&str, &str)] = &[(
-    "Open WebUI: a coding agent's answer in another chat is not regenerated",
-    "the desktop decides Regenerate by the chat (ComposerOptions.agentChat) \
-     only, so a coding agent's answer in an ordinary chat can be regenerated; \
-     the core also refuses an answer whose model is an agent:… id. Its row is in docs/parity/desktop.md",
-)];
-
+/// The gates hold for a row: a question is edited by the chat, an answer run
+/// again by the chat and by what the daemon lists for it, which it takes from
+/// the core's rule (`answer_presentations.dart`).
 #[test]
 fn the_core_shared_gate_cases() {
     let results = cases_at("transcript/message_gates.json", "gates")
@@ -23,7 +17,7 @@ fn the_core_shared_gate_cases() {
                 "answerModel",
                 "expected",
             ]);
-            // The answer's model has no part in the desktop's rule.
+            // The core reads the answer's model.
             let _ = str_at(f, "answerModel");
             let flags = RowFlags {
                 can_branch: true,
@@ -31,10 +25,17 @@ fn the_core_shared_gate_cases() {
                 ..Default::default()
             };
             let want = f["expected"].as_object().unwrap();
+            let item = RowItem {
+                runs_again: bool_at(want, "regenerate", false),
+                ..Default::default()
+            };
             (
                 case.name.clone(),
                 same(
-                    (flags.can_edit(), flags.can_regenerate()),
+                    (
+                        flags.can_edit(),
+                        crate::views::chat::actions::runs_again(&flags, &item),
+                    ),
                     (
                         bool_at(want, "editable", false),
                         bool_at(want, "regenerate", false),
@@ -43,9 +44,33 @@ fn the_core_shared_gate_cases() {
             )
         })
         .collect();
-    verdict(
-        "transcript/message_gates.json (gates)",
-        results,
-        GATE_DIFFERENCES,
-    );
+    verdict("transcript/message_gates.json (gates)", results, &[]);
+}
+
+/// An answer that is not run again offers no way to: not Regenerate, another
+/// model, or Retry Without Reasoning Effort.
+#[test]
+fn an_answer_that_is_not_run_again_offers_none_of_the_ways() {
+    let l10n = crate::l10n::L10n::new("en");
+    let flags = RowFlags {
+        can_branch: true,
+        ..Default::default()
+    };
+    for runs_again in [true, false] {
+        let item = RowItem {
+            role: MessageRole::Assistant,
+            retry_without_effort: true,
+            runs_again,
+            ..Default::default()
+        };
+        let offer = AnswerActions::of(&item, &flags, true, &l10n);
+        assert_eq!(
+            (
+                offer.available.contains(&MessageAction::Regenerate),
+                offer.available.contains(&MessageAction::RetryWithoutEffort),
+                offer.regenerate_with,
+            ),
+            (runs_again, runs_again, runs_again)
+        );
+    }
 }

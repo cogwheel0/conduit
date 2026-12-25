@@ -550,6 +550,7 @@ impl AssistantRow {
         l10n: &L10n,
         cx: &App,
     ) -> Option<(String, super::hermes_blocks::Run)> {
+        let again = super::actions::runs_again(&self.flags, &self.item) && !self.item.streaming;
         let idle = !self.item.streaming;
         let store = self.host.store.clone();
         let pane = self.host.pane.clone();
@@ -559,13 +560,13 @@ impl AssistantRow {
                 continue;
             };
             let run: super::hermes_blocks::Run = match action.as_str() {
-                "retry" if idle && self.flags.can_branch => {
+                "retry" if again => {
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
                         let _ = store.update(cx, |s, cx| s.regenerate(&key, None, cx));
                     })
                 }
-                "switchModel" if idle && self.flags.can_branch => {
+                "switchModel" if again => {
                     let model = error.switch_to.as_ref()?.model_id.clone();
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
@@ -1413,9 +1414,8 @@ impl AssistantRow {
             }
             MessageBlockKind::Error => {
                 let text = error_text(block, &l10n);
-                let retry = self.flags.can_regenerate()
-                    && !self.item.streaming
-                    && !self.item.may_have_run();
+                let retry =
+                    super::actions::runs_again(&self.flags, &self.item) && !self.item.streaming;
                 div()
                     .id(ElementId::Name(format!("error-{key}-{i}").into()))
                     .role(Role::Alert)

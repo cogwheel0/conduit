@@ -118,27 +118,82 @@ fn copy_last_answer_and_regenerate_take_the_whole_newest_answer(cx: &mut TestApp
     });
 }
 
+/// The actions the daemon lists for an answer (`answer.footerActions`),
+/// none of them possible right now.
+fn listed(ids: &[&str]) -> conduit_protocol::AnswerPresentationDto {
+    let actions: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({"id": id, "enabled": false, "showsStop": false}))
+        .collect();
+    serde_json::from_value(serde_json::json!({"canRegenerate": false, "footerActions": actions}))
+        .unwrap()
+}
+
+/// The core says whether an answer may be run again: by its action, also
+/// where that is off for the moment. A copy without actions goes by its error.
 #[gpui_kit::test]
-fn an_answer_that_may_have_done_its_work_is_not_run_again(cx: &mut TestAppContext) {
-    for (kind, again) in [
-        ("failure.hermesUnsure", None),
-        ("failure.serverProblem", Some("a1")),
+fn an_answer_is_run_again_only_where_the_core_lists_it(cx: &mut TestAppContext) {
+    for (name, actions, error, again) in [
+        ("listed", Some(listed(&["copy", "retry"])), None, Some("a1")),
+        ("not listed", Some(listed(&["copy"])), None, None),
+        (
+            "no actions",
+            None,
+            Some("failure.serverProblem"),
+            Some("a1"),
+        ),
+        ("may have run", None, Some("failure.hermesUnsure"), None),
     ] {
         let daemon = FakeDaemon::new();
         let mut messages = chat_with_a_turn_of_three();
-        let mut error = empty_block(MessageBlockKind::Error);
-        error.r#type = Some(kind.into());
-        messages.last_mut().unwrap().blocks.push(error);
+        let newest = messages.last_mut().unwrap();
+        newest.answer = actions;
+        if let Some(kind) = error {
+            let mut error = empty_block(MessageBlockKind::Error);
+            error.r#type = Some(kind.into());
+            newest.blocks.push(error);
+        }
         daemon.returns::<methods::ChatsGet>(chat("c1", messages));
         let (store, _) = open(&daemon, "c1", cx);
 
-        assert_eq!(
-            item(&store, 5, cx).may_have_run(),
-            again.is_none(),
-            "{kind}"
-        );
+        assert_eq!(item(&store, 5, cx).runs_again, again.is_some(), "{name}");
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.last_answer_to_regenerate().as_deref(), again, "{name}");
+        });
+    }
+}
+
+/// Until the copy with a failed answer is fetched, only the live row has it:
+/// Regenerate goes by that one, never by the answer before it.
+#[gpui_kit::test]
+fn a_failed_answer_not_fetched_yet_is_the_one_regenerate_names(cx: &mut TestAppContext) {
+    for (kind, again) in [
+        ("failure.hermesUnsure", None),
+        ("failure.serverProblem", Some("a2")),
+    ] {
+        let daemon = FakeDaemon::new();
+        let before = vec![
+            message("u1", "user", "Is the harbour open?"),
+            message("a1", "assistant", "It is."),
+        ];
+        daemon.returns::<methods::ChatsGet>(chat("c1", before));
+        let (store, _) = open(&daemon, "c1", cx);
+        let _fetch = daemon.hold::<methods::ChatsGet>();
+        store.update(cx, |s, cx| s.on_event(&turn_started("a2", &[]), cx));
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.last_answer_to_regenerate(), None, "still answering");
+        });
+        store.update(cx, |s, cx| {
+            let Event::TurnFailed(mut failed) = turn_failed("a2", "") else {
+                unreachable!()
+            };
+            failed.args.insert("type".into(), kind.into());
+            s.on_event(&Event::TurnFailed(failed), cx);
+        });
+        cx.run_until_parked();
         store.read_with(cx, |s, _| {
             assert_eq!(s.last_answer_to_regenerate().as_deref(), again, "{kind}");
+            assert_eq!(s.item(Row::Live).unwrap().runs_again, again.is_some());
         });
     }
 }
