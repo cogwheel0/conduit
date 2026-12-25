@@ -74,6 +74,19 @@ void main() {
           .equals('openid email profile offline_access');
     });
 
+    test('asks for groups only when the provider lists it', () {
+      final without = _request(
+        metadata: _metadata(scopes: ['openid', 'email']),
+      );
+      check(without.scope).equals('openid email profile');
+      final request = _request(
+        metadata: _metadata(scopes: ['openid', 'groups', 'offline_access']),
+      );
+      check(request.scope).equals('openid email profile groups offline_access');
+      check(request.url.queryParameters['scope'])
+          .equals('openid email profile groups offline_access');
+    });
+
     test('asks Google for offline access its own way', () {
       final request = _request(
         provider: 'google',
