@@ -142,7 +142,7 @@ extension _UploadExecution on MediaUploadCoordinator {
 
     // The model decides where the file goes: that of the chat it was added in.
     final chat = _ref.read(activeConversationProvider);
-    final asked = chatTurnModel(_ref, chat);
+    final asked = nativeShareIdentity?.model ?? chatTurnModel(_ref, chat);
     final selectedModel = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
     if (nativeShareIdentity != null &&

@@ -5,6 +5,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   required _ResolvedDirectRoute route,
   required Conversation? expectedConversation,
   required String? expectedConversationId,
+  required Object? draft,
   required ChatMessage userMessage,
   required ChatMessage assistantMessage,
   required List<ChatMessage> allMessages,
@@ -24,6 +25,10 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   final rights = active == null && !startsTemporary
       ? accountRightsForNewChat(ref, route.model, openWebUiAuthSessionEpoch)
       : null;
+  // Two empty drafts look alike: New Chat, pressed on the way, began another.
+  bool isShown() =>
+      _isDirectSendConversationOwnerActive(ref, expectedConversationId) &&
+      (active != null || identical(_readChatDraft(ref), draft));
   if (rights != null) await rights;
   final isTemporary = active == null
       ? startsTemporary ||
@@ -65,7 +70,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
       remapEvents: remapEvents,
     );
     if (!bindOwner(owner)) return null;
-    if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
+    if (isShown()) {
       final open =
           ref.read(activeConversationProvider) as Conversation? ??
           Conversation(
@@ -217,7 +222,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
       // Bind its exact durable owner before the post-commit fence so the
       // caller can settle the streaming placeholder if this check throws.
       _requireDirectOwnerAuthSession(ref, owner);
-      if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
+      if (isShown()) {
         ref.read(activeConversationProvider.notifier).set(conversation);
         ref.read(pendingFolderIdProvider.notifier).clear();
       }
@@ -295,7 +300,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
     // See the new-chat branch above: cleanup ownership must escape the helper
     // before a post-commit auth failure escapes it.
     _requireDirectOwnerAuthSession(ref, owner);
-    if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
+    if (isShown()) {
       final open = ref.read(activeConversationProvider) as Conversation;
       ref
           .read(activeConversationProvider.notifier)
@@ -1851,7 +1856,10 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       error: accumulator.error != null
           ? _directAnswerError(accumulator.error!, route.profile)
           : terminalFailure != null && !accumulator.hasGeneratedImages
-          ? chatMessageErrorFor(terminalFailure, AnswerSource.direct(route.profile))
+          ? chatMessageErrorFor(
+              terminalFailure,
+              AnswerSource.direct(route.profile),
+            )
           : base.error,
       isStreaming: false,
     );
@@ -1992,29 +2000,5 @@ Future<void> _announceDirectRunCompletion(
       error: error,
       stackTrace: stackTrace,
     );
-  }
-}
-
-/// The stored title of chat [conversationId] in [database], for the
-/// notification about its reply. The title only names the chat: a lookup
-/// that fails or takes over two seconds answers null, and the reply is
-/// announced without one.
-@visibleForTesting
-Future<String?> directCompletionChatTitle(
-  AppDatabase database,
-  String conversationId,
-) async {
-  try {
-    final row = await database.chatsDao
-        .getChat(conversationId)
-        .timeout(const Duration(seconds: 2));
-    return row?.title;
-  } catch (error) {
-    DebugLogger.warning(
-      'completion-title-lookup-failed',
-      scope: 'direct-connections/chat',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-    return null;
   }
 }
