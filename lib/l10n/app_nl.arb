@@ -5783,6 +5783,8 @@
   "fileRefusalAttachedForAnotherModel": "{name} is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.",
   "fileRefusalNotSentWithEdit": "{name} kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.",
   "fileRefusalNotRegenerated": "Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.",
+  "attachmentLeftOut": "Het model heeft {name} van eerder in de chat niet gekregen.",
+  "attachmentsLeftOut": "{count, plural, one{Het model heeft 1 bijlage van eerder in de chat niet gekregen.} other{Het model heeft {count} bijlagen van eerder in de chat niet gekregen.}}",
   "artifactNoChanges": "Wijzigingen hier worden niet opgeslagen en de pagina kan je tools niet gebruiken. Open de pagina daarvoor in een browser.",
   "answerErrorUnreachable": "{name} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
   "answerErrorTimedOut": "{name} deed te lang over het antwoord. Probeer het opnieuw.",
