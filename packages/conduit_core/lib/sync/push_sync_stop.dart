@@ -68,6 +68,22 @@ final class _ChatStop {
       }();
 }
 
+/// The answers [rows] sent finished that [response], the chat as the
+/// server stored it, still holds as not done.
+Set<String> _answersKeptUnfinished(
+  ChatRows rows,
+  Map<String, dynamic> response,
+) {
+  final stored = PushSync._serverMessages(rows.chat.id, response['chat']);
+  return {
+    for (final message in rows.messages)
+      if (message.role == 'assistant' &&
+          message.payload['done'] == true &&
+          stored[message.id]?.payload['done'] == false)
+        message.id,
+  };
+}
+
 /// Those of the answers [ids], finished here, that a save of [rows] can only
 /// harm: over the server's [copies] they say nothing new. Between that read and
 /// the save the server may write the rest of one, and a save that names a
@@ -98,20 +114,29 @@ bool _finishedShort(
 );
 
 /// Whether [message] has anything for the server's finished [copy] of it: more
-/// or other text, or something shown with it. Fields of this app's own, and
-/// those the server drops, are nothing to it.
+/// or other text, or something shown with it, as it goes out
+/// ([withoutDeviceText], [withoutAnswerFailures]). Fields of this app's own,
+/// and those the server drops, are nothing to it.
 bool _addsTo(MessageRowData message, MessageRowData copy) {
   final sent = PushSync._finishedOver(message, copy);
+  final payload =
+      withoutDeviceText(withoutAnswerFailures(sent.payload))! as Map;
   return PushSync._showsOther(sent, copy) ||
-      _shownBeside.any(
-        (field) => switch (sent.payload[field]) {
-          null || '' || [] => false,
-          final value => !PushSync._deepEquality.equals(
-            value,
-            copy.payload[field],
-          ),
-        },
-      );
+      _shownBeside.any((field) => !_holds(copy.payload[field], payload[field]));
+}
+
+/// Whether the server's [stored] field has all of [ours]: of a list, each of
+/// its entries.
+bool _holds(Object? stored, Object? ours) {
+  const equality = PushSync._deepEquality;
+  return switch (ours) {
+    null || '' || [] => true,
+    final Map map when map.values.every((v) => v == null || v == '') => true,
+    final List list when stored is List => list.every(
+      (entry) => stored.any((other) => equality.equals(entry, other)),
+    ),
+    _ => equality.equals(ours, stored),
+  };
 }
 
 const _shownBeside = [
@@ -123,15 +148,13 @@ const _shownBeside = [
   ...answerParts,
 ];
 
-/// Takes [answers] out of [blob]. The server keeps a message a save leaves
-/// out, in its place.
-void _leaveOut(Map<String, dynamic> blob, List<MessageRowData> answers) {
+/// Takes the messages [ids] out of [blob]. The server keeps a message a save
+/// leaves out, in its place.
+void _leaveOut(Map<String, dynamic> blob, Set<String> ids) {
   final history = blob['history'];
   final messages = history is Map ? history['messages'] : null;
   if (messages is! Map) return;
-  for (final answer in answers) {
-    messages.remove(answer.id);
-  }
+  ids.forEach(messages.remove);
 }
 
 /// A push whose answers the server still holds unfinished until the chat's

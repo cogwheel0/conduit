@@ -4,6 +4,9 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
     show MessageRowData;
+import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart'
+    show kDirectDocumentTextKey;
+import 'package:conduit_core/models/answer_failure.dart' show kAnswerFailureKey;
 import 'package:conduit_core/models/chat_comparison.dart'
     show kSettledHereMetadataKey, kStoppedHereMetadataKey;
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -12,6 +15,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -22,18 +26,42 @@ class _Clock implements SyncClock {
 
 const _chatId = 'srv-kiln';
 
+/// Of an Open WebUI that may be an old one again by now ([rolledBack]): what a
+/// save leaves out is gone there.
+class _Client extends FakeSyncApiClient {
+  _Client(super.server);
+
+  bool rolledBack = false;
+
+  @override
+  Future<Map<String, dynamic>?> updateChat(
+    String id,
+    Map<String, dynamic> fullBlob,
+  ) async {
+    final response = await super.updateChat(id, fullBlob);
+    if (!rolledBack) return response;
+    final blob = server.getChatById(id)!['chat'] as Map<String, dynamic>;
+    final sent = (fullBlob['history'] as Map)['messages'] as Map;
+    ((blob['history'] as Map)['messages'] as Map).removeWhere(
+      (key, _) => !sent.containsKey(key),
+    );
+    server.seedChat(id: id, blob: blob, createdAt: 100, updatedAt: 7000);
+    return server.getChatById(id);
+  }
+}
+
 /// The server writes the rest of an answer finished here after a save of the
 /// chat has read it, and before that save arrives.
 void main() {
   late FakeOpenWebUiServer server;
-  late FakeSyncApiClient client;
+  late _Client client;
   late AppDatabase db;
   late PushSync push;
   late PullSync pull;
 
   setUp(() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
-    client = FakeSyncApiClient(server);
+    client = _Client(server);
     db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final locks = ConversationLocks();
@@ -73,7 +101,11 @@ void main() {
 
   /// A comparison on the server, pulled here: its first answer as [content]
   /// and [done], its second finished.
-  Future<void> seed({String content = '', required bool done}) async {
+  Future<void> seed({
+    String content = '',
+    required bool done,
+    Map<String, dynamic> beside = const {},
+  }) async {
     server.seedChat(
       id: _chatId,
       blob: {
@@ -85,7 +117,10 @@ void main() {
               children: ['a1', 'a2'],
               content: 'Which glaze?',
             ),
-            'a1': message('a1', parent: 'q1', content: content, done: done),
+            'a1': {
+              ...message('a1', parent: 'q1', content: content, done: done),
+              ...beside,
+            },
             'a2': message('a2', parent: 'q1', content: 'Celadon.', done: true),
           },
           'currentId': 'a2',
@@ -98,7 +133,11 @@ void main() {
   }
 
   /// The first answer finished here with [text]: [stopped], or cut off.
-  Future<void> finishHere(String text, {required bool stopped}) async {
+  Future<void> finishHere(
+    String text, {
+    required bool stopped,
+    Map<String, dynamic> beside = const {},
+  }) async {
     final row = (await db.messagesDao.getMessage(_chatId, 'a1'))!;
     await db.chatsDao.appendMessagesWithUpdateOp(
       chatId: _chatId,
@@ -116,6 +155,7 @@ void main() {
             ...jsonDecode(row.payload) as Map<String, dynamic>,
             'content': text,
             'done': true,
+            ...beside,
             'metadata': {
               if (stopped) kStoppedHereMetadataKey: true,
               kSettledHereMetadataKey: true,
@@ -128,15 +168,19 @@ void main() {
     );
   }
 
+  void serverWrites(String text, {String to = 'a1'}) {
+    final blob = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+    (((blob['history'] as Map)['messages'] as Map)[to] as Map).addAll(
+      <String, Object>{'content': text, 'done': true},
+    );
+    server.saveFromTask(_chatId, blob);
+  }
+
   /// The server finishes the first answer with [text] as the next save is on
   /// its way.
   void serverWritesBeforeTheSave(String text) => client.onUpdateChat = (_, _) {
     client.onUpdateChat = null;
-    final blob = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
-    (((blob['history'] as Map)['messages'] as Map)['a1'] as Map).addAll(
-      <String, Object>{'content': text, 'done': true},
-    );
-    server.saveFromTask(_chatId, blob);
+    serverWrites(text);
   };
 
   /// The comparison as it was, but for the first answer's [text].
@@ -191,6 +235,110 @@ void main() {
     },
   );
 
+  for (final before in [true, false]) {
+    test('words the server saved ${before ? 'as' : 'after'} the chat was saved '
+        'outlast a new title saved before any pull', () async {
+      await seed(done: true);
+      await finishHere('', stopped: true);
+      if (before) serverWritesBeforeTheSave('Tenmoku, reduced.');
+      await push.pushUpdateChat(_chatId);
+      if (!before) serverWrites('Tenmoku, reduced.');
+
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        _chatId,
+        title: const Value('Glazes'),
+        enqueue: true,
+      );
+      await push.pushUpdateChat(_chatId);
+
+      check(server.getChatById(_chatId)!['title']).equals('Glazes');
+      checkKept('Tenmoku, reduced.');
+      // Read here, it is an answer like any other.
+      await pull.pullChat(_chatId);
+      final row = (await db.messagesDao.getMessage(_chatId, 'a1'))!;
+      check(row.content).equals('Tenmoku, reduced.');
+      check(row.payload).not((it) => it.contains(kSettledHereMetadataKey));
+    });
+  }
+
+  test('an answer with fewer sources here than on the server takes none of '
+      'them away', () async {
+    const kiln = {
+      'source': {'id': 'kiln', 'name': 'Kiln log'},
+    };
+    const clay = {
+      'source': {'id': 'clay', 'name': 'Clay notes'},
+    };
+    await seed(
+      content: 'Tenmoku.',
+      done: true,
+      beside: {
+        'sources': [kiln, clay],
+      },
+    );
+    await finishHere(
+      'Tenmoku.',
+      stopped: true,
+      beside: {
+        'sources': [kiln],
+      },
+    );
+
+    await push.pushUpdateChat(_chatId);
+
+    check((stored()['a1'] as Map)['sources'] as List).length.equals(2);
+  });
+
+  const busy = {'content': 'The model is busy.'};
+  const reason = {
+    'content': '',
+    kAnswerFailureKey: {'code': 'other'},
+  };
+  const pdf = {
+    'type': 'file',
+    'id': 'f1',
+    'name': 'glazes.pdf',
+    'source': 'direct_local',
+  };
+  for (final (what, there, here) in [
+    (
+      'why it failed, beside the server\'s own error',
+      {'error': busy},
+      {
+        'error': {...reason, ...busy},
+      },
+    ),
+    (
+      'why it failed, and no other error',
+      <String, Object>{},
+      {'error': reason},
+    ),
+    (
+      'the text of its file',
+      {
+        'files': [pdf],
+      },
+      {
+        'files': [
+          {...pdf, kDirectDocumentTextKey: 'Celadon, 1280 °C'},
+        ],
+      },
+    ),
+  ]) {
+    test('an answer of which only this device has $what has nothing to '
+        'send', () async {
+      await seed(done: true, beside: there);
+      await finishHere('', stopped: false, beside: here);
+      serverWritesBeforeTheSave('Tenmoku, reduced.');
+
+      await push.pushUpdateChat(_chatId);
+
+      checkKept('Tenmoku, reduced.');
+      check(jsonEncode((stored()['a1'] as Map)['error']))
+          .equals(jsonEncode(there['error']));
+    });
+  }
+
   test('an answer cut off here that holds more than the server finishes '
       'meanwhile goes to it after all', () async {
     await seed(done: false);
@@ -200,5 +348,36 @@ void main() {
     await push.pushUpdateChat(_chatId);
 
     checkKept('Tenmoku, reduced.');
+  });
+
+  test('an answer sent after all takes no words from another one the server '
+      'goes on with', () async {
+    await seed(done: false);
+    await finishHere('Tenmoku, reduced.', stopped: false);
+    client.onUpdateChat = (_, _) {
+      serverWrites('Tenmoku');
+      client.onUpdateChat = (_, _) {
+        client.onUpdateChat = null;
+        serverWrites('Celadon, thinly.', to: 'a2');
+      };
+    };
+
+    await push.pushUpdateChat(_chatId);
+
+    check(client.onUpdateChat).isNull();
+    check((stored()['a1'] as Map)['content']).equals('Tenmoku, reduced.');
+    check((stored()['a2'] as Map)['content']).equals('Celadon, thinly.');
+  });
+
+  test('an answer left out goes at once to a server that dropped it: it was '
+      'taken back to an old version while the app ran', () async {
+    client.rolledBack = true;
+    await seed(content: 'Tenmoku, reduced.', done: true);
+    await finishHere('Tenmoku', stopped: true);
+
+    await push.pushUpdateChat(_chatId);
+
+    check(stored().keys).unorderedEquals(['q1', 'a1', 'a2']);
+    check((stored()['a1'] as Map)['content']).equals('Tenmoku, reduced.');
   });
 }

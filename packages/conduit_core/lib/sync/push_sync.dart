@@ -10,6 +10,9 @@ import 'package:conduit_core/database/daos/outbox_update_edits.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/database/mappers/device_text.dart';
+import 'package:conduit_core/models/answer_failure.dart'
+    show withoutAnswerFailures;
 import 'package:conduit_core/models/chat_comparison.dart'
     show
         kCompletionHeldMetadataKey,
@@ -20,9 +23,7 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart'
     show openWebUiChatStopRejectsPrompt;
 import 'package:conduit_core/services/answer_copies.dart'
     show showsMoreTextThan, storedAnswerHoldsMoreThan, storedAnswerShows;
-
 import 'package:conduit_core/utils/debug_logger.dart';
-
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
     show answerAt, withDerivedChildren;
@@ -326,7 +327,7 @@ class PushSync {
         for (final message in rows.messages)
           if (_isStoppedHere(message) || _isSettledHere(message)) message.id,
       };
-      final keepsLeftOut =
+      var keepsLeftOut =
           settled.isNotEmpty && await client.keepsAnswersLeftOut();
       var leftOut = const <MessageRowData>[];
       rows = (await _withSettledAnswers(
@@ -337,12 +338,18 @@ class PushSync {
         stop,
       )).withHistoryFromMessagesList();
 
-      Map<String, dynamic> updateBlob() {
+      // With [repair] the save before took all but those of its answers.
+      Map<String, dynamic> updateBlob({Set<String>? repair}) {
         final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
-        if (keepsLeftOut) {
-          leftOut = _addingNothing(rows, settled, stop.copies);
-          _leaveOut(blob, leftOut);
-        }
+        leftOut = keepsLeftOut
+            ? _addingNothing(rows, repair ?? settled, stop.copies)
+            : const [];
+        _leaveOut(blob, {
+          for (final answer in leftOut) answer.id,
+          if (keepsLeftOut && repair != null)
+            for (final m in rows.messages)
+              if (!repair.contains(m.id)) m.id,
+        });
         if (renamed) blob['title'] = chat.title;
         if (!edit.legacy) {
           if (!edit.title) blob.remove('title');
@@ -385,7 +392,11 @@ class PushSync {
       final recovered = {...settled, ...kept};
       final stopNow = kept.isNotEmpty && !stop.asked;
       final before = _serverMessages(chatId, resp['chat']);
-      if (stopNow || _finishedShort(leftOut, before)) {
+      // An older server again by now, which keeps nothing left out.
+      final dropped =
+          before.isNotEmpty && leftOut.any((m) => !before.containsKey(m.id));
+      if (stopNow || dropped || _finishedShort(leftOut, before)) {
+        keepsLeftOut = !dropped && await client.keepsAnswersLeftOut();
         if (stopNow) {
           final outcome = await stop.ask(resp);
           if (outcome != _StopOutcome.taken) {
@@ -398,9 +409,12 @@ class PushSync {
           rows,
           stop,
           before: before,
-          ours: {...settled, ...kept},
+          ours: recovered,
         );
-        final again = await client.updateChat(chatId, updateBlob());
+        final again = await client.updateChat(
+          chatId,
+          updateBlob(repair: recovered),
+        );
         if (again == null) {
           DebugLogger.warning(
             'update-404',
@@ -579,7 +593,10 @@ class PushSync {
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
-        await _clearSettledMarks(chatId, sent.where(recovered.contains));
+        // One left out is weighed again by each later save, until a pull has
+        // stored the server's copy, which has no mark.
+        final named = recovered.difference({for (final m in leftOut) m.id});
+        await _clearSettledMarks(chatId, sent.where(named.contains));
         await _clearMarks(
           chatId,
           sent.where(taken.contains),
@@ -1005,22 +1022,6 @@ class PushSync {
 
   static bool _differs(MessageRowData a, MessageRowData b) =>
       a.content != b.content || !_deepEquality.equals(a.payload, b.payload);
-
-  /// The answers [rows] sent finished that [response], the chat as the
-  /// server stored it, still holds as not done.
-  static Set<String> _answersKeptUnfinished(
-    ChatRows rows,
-    Map<String, dynamic> response,
-  ) {
-    final stored = _serverMessages(rows.chat.id, response['chat']);
-    return {
-      for (final message in rows.messages)
-        if (message.role == 'assistant' &&
-            message.payload['done'] == true &&
-            stored[message.id]?.payload['done'] == false)
-          message.id,
-    };
-  }
 
   /// The messages of [chat], a chat's blob as the server sent it, by id.
   static Map<String, MessageRowData> _serverMessages(
