@@ -241,6 +241,18 @@ impl ChatStore {
         Some(first.unwrap_or(id))
     }
 
+    /// Runs the answer `part` belongs to again whole, from its first message,
+    /// so that none of the earlier ones is left above the new one.
+    pub fn regenerate_whole(&mut self, part: &str, model: Option<String>, cx: &mut Context<Self>) {
+        let answer = self
+            .messages()
+            .iter()
+            .filter_map(|m| m.answer_parts.as_ref())
+            .find(|parts| parts.iter().any(|p| p == part));
+        let first = answer.and_then(|parts| parts.first()).cloned();
+        self.regenerate(first.as_deref().unwrap_or(part), model, cx);
+    }
+
     /// Answer `parts`' words as stored, part by part (`messages.answerText`,
     /// never the drawn form, which escapes them and links their citations),
     /// joined in drawn order; a part with none stored gives its text blocks'

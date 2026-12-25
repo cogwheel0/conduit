@@ -543,7 +543,7 @@ pub(super) fn embed_ids(blocks: &[MessageBlockDto]) -> std::collections::HashSet
 impl AssistantRow {
     /// The one fix a Hermes failure's card offers here: the first of the
     /// daemon's that this chat can perform, with what pressing it does.
-    fn hermes_error_action(
+    pub(super) fn hermes_error_action(
         &self,
         error: &conduit_protocol::HermesErrorDto,
         key: &str,
@@ -563,15 +563,15 @@ impl AssistantRow {
                 "retry" if again => {
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
-                        let _ = store.update(cx, |s, cx| s.regenerate(&key, None, cx));
+                        let _ = store.update(cx, |s, cx| s.regenerate_whole(&key, None, cx));
                     })
                 }
                 "switchModel" if again => {
                     let model = error.switch_to.as_ref()?.model_id.clone();
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
-                        let _ =
-                            store.update(cx, |s, cx| s.regenerate(&key, Some(model.clone()), cx));
+                        let model = Some(model.clone());
+                        let _ = store.update(cx, |s, cx| s.regenerate_whole(&key, model, cx));
                     })
                 }
                 "continueReply" if idle && self.flags.can_follow_up => {
