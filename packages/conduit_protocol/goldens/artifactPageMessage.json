@@ -1,0 +1,5 @@
+{
+  "pageId": "page-1",
+  "payload": "one message of the page, as JSON",
+  "closed": false
+}

@@ -1,5 +1,8 @@
 import 'package:meta/meta.dart';
 
+import '../../utils/undisguised_name.dart';
+import '../../utils/utf16_sanitizer.dart';
+
 /// An artifact a model made or changed in an answer with Open WebUI's
 /// `manage_artifact` tool (0.14): a page its server keeps.
 @immutable
@@ -19,6 +22,17 @@ final class MadeArtifact {
 
   @override
   int get hashCode => Object.hash(id, title);
+}
+
+/// A title of the server's, or of a model's, as the app shows it: on one line.
+String artifactTitle(Object? title) {
+  if (title is! String) return '';
+  final line = undisguisedName(
+    sanitizeUtf16(title).replaceAll(RegExp(r'\s+'), ' ').trim(),
+  );
+  return line.length <= 200
+      ? line
+      : '${sanitizeUtf16(line.substring(0, 200)).trimRight()}…';
 }
 
 /// Whether [id] is one the server gives an artifact.
