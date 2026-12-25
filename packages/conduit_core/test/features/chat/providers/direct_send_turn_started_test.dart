@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -19,7 +20,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show DirectChatInputException;
+    show DirectChatInputException, DirectFileRefusedException;
+import 'package:conduit_core/features/direct_connections/services/openrouter_image_route.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
@@ -37,6 +39,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -61,7 +64,7 @@ final class _FixedProfiles extends DirectConnectionProfilesController {
 
 /// A provider whose reply streams until the test ends it, as one does while
 /// a tool approval holds it open.
-final class _WaitingAdapter implements DirectProviderAdapter {
+base class _WaitingAdapter implements DirectProviderAdapter {
   StreamController<DirectStreamEvent> events =
       StreamController<DirectStreamEvent>();
   Completer<void> done = Completer<void>();
@@ -112,6 +115,23 @@ final class _WaitingAdapter implements DirectProviderAdapter {
   Future<void> finish() async {
     await events.close();
     if (!done.isCompleted) done.complete();
+  }
+}
+
+/// OpenRouter whose default image model takes [takes] pictures.
+final class _ImageModelAdapter extends _WaitingAdapter
+    implements OpenRouterImageInputs {
+  _ImageModelAdapter(this.takes) : super(key: kOpenAiCompatibleAdapterKey);
+
+  final int takes;
+  var listed = 0;
+
+  @override
+  Future<Map<String, int>> openRouterImageLimits(
+    DirectConnectionProfile profile,
+  ) async {
+    listed++;
+    return {openRouterImageModel(null): takes};
   }
 }
 
@@ -903,6 +923,141 @@ void main() {
       await turn2;
     },
   );
+
+  const image = 'data:image/png;base64,AAAA';
+  final photo = FileUploadState(
+    file: File('/synthetic/tray/photo.png'),
+    fileName: 'photo.png',
+    fileSize: 3,
+    progress: 1,
+    status: FileUploadStatus.completed,
+    fileId: image,
+    isImage: true,
+    base64DataUrl: image,
+  );
+  Condition<DirectFileRefusedException> isRefusedFor(
+    FileRefusalReason reason,
+  ) =>
+      (it) => it.has((e) => e.refusal.reason, 'reason').equals(reason);
+
+  /// The composer is open, with Image Generation on.
+  Future<void> composing(ProviderContainer container) async {
+    final open = container.listen(openRouterImageListNeededProvider, (_, _) {});
+    addTearDown(open.close);
+    await container.read(directConnectionProfilesProvider.future);
+    await pumpEventQueue();
+  }
+
+  test('a picture the image model cannot take is refused before the message '
+      'shows', () async {
+    for (final (takes, words, reason) in [
+      (0, 'Make it snow', FileRefusalReason.imageModelTakesNoImages),
+      (1, '', FileRefusalReason.pictureNeedsWords),
+    ]) {
+      final adapter = _ImageModelAdapter(takes);
+      final container = _directContainer(
+        adapter,
+        drawsOnOpenRouter: true,
+        tray: [photo],
+      );
+      await composing(container);
+      final steps = <String>[];
+      await check(
+        durableSend(
+          container,
+          words,
+          [image],
+          onAssistantPlaceholderCreated: (_) => steps.add('placeholder'),
+          // A queue lets go of its messages with this.
+          onCommitted: () => steps.add('committed'),
+          onTurnStarted: () => steps.add('started'),
+        ),
+      ).throws<DirectFileRefusedException>(isRefusedFor(reason));
+      check(steps).isEmpty();
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(activeConversationProvider)).isNull();
+      check((adapter.runs, adapter.listed)).equals((0, 1));
+    }
+  });
+
+  test('a picture goes while it is not known what the image model '
+      'takes', () async {
+    final adapter = _ImageModelAdapter(0);
+    final container = _directContainer(
+      adapter,
+      drawsOnOpenRouter: true,
+      tray: [photo],
+    );
+    final send = durableSend(container, 'Make it snow', [image]);
+    await adapter.asked.future;
+    check(adapter.requests.single.imageGenerationModel)
+        .equals(openRouterImageModel(null));
+    // Known the next time.
+    check(adapter.listed).equals(1);
+    adapter.events.add(const DirectStreamDone());
+    await adapter.finish();
+    await send;
+  });
+
+  test('the list of image models is asked for only with Image Generation '
+      'on', () async {
+    final adapter = _ImageModelAdapter(1);
+    final container = _directContainer(adapter, drawsOnOpenRouter: true);
+    container.read(imageGenerationEnabledProvider.notifier).set(false);
+    await composing(container);
+    check(adapter.listed).equals(0);
+    container.read(imageGenerationEnabledProvider.notifier).set(true);
+    await pumpEventQueue();
+    check(adapter.listed).equals(1);
+  });
+
+  test('a refused Regenerate leaves the answer', () async {
+    final adapter = _ImageModelAdapter(0);
+    final container = _directContainer(adapter, drawsOnOpenRouter: true);
+    await composing(container);
+    final messages = [
+      ChatMessage(
+        id: 'question',
+        role: 'user',
+        content: 'Make it snow',
+        timestamp: DateTime.utc(2026),
+        attachmentIds: const [image],
+      ),
+      ChatMessage(
+        id: 'answer',
+        role: 'assistant',
+        content: 'Snow, as asked.',
+        timestamp: DateTime.utc(2026),
+        model: container.read(selectedModelProvider)!.id,
+      ),
+    ];
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'local:snow',
+            title: 'Snow',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            messages: messages,
+            metadata: const {'backend': 'direct'},
+          ),
+        );
+    container.read(chatMessagesProvider.notifier).setMessages(messages);
+
+    await check(regenerateHistoricalMessageById(container, 'answer'))
+        .throws<DirectFileRefusedException>(
+          isRefusedFor(FileRefusalReason.imageModelTakesNoImages),
+        );
+    final shown = container.read(chatMessagesProvider);
+    check(shown.map((m) => m.id)).deepEquals(['question', 'answer']);
+    check(shown.last)
+      ..has((m) => m.content, 'content').equals('Snow, as asked.')
+      ..has((m) => m.error, 'error').isNull()
+      ..has((m) => m.versions, 'versions').isEmpty()
+      ..has((m) => m.metadata?['archivedVariant'], 'archived').isNull();
+    check(adapter.runs).equals(0);
+  });
 
   test('a picture asked for on OpenRouter names the earlier one that its '
       'request, words alone, does not carry', () async {

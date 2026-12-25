@@ -5775,6 +5775,8 @@
   "hermesFilesOnlyForHermesModels": "Bestanden die voor Hermes zijn toegevoegd, gaan alleen naar Hermes. Kies een Hermes-model of verwijder ze.",
   "fileRefusalImagesNotTaken": "Deze Hermes-server kan geen afbeeldingen lezen. Verwijder ze om je bericht te versturen.",
   "fileRefusalModelReadsNoImages": "Dit model leest geen afbeeldingen. Verwijder de afbeelding of kies een model dat ze leest.",
+  "fileRefusalImageModelTakesNoImages": "Het model voor afbeeldingsgeneratie maakt afbeeldingen alleen uit woorden. Verwijder de afbeelding of kies in Instellingen een ander model voor afbeeldingsgeneratie.",
+  "fileRefusalPictureNeedsWords": "Schrijf wat de afbeelding moet laten zien. Het model voor afbeeldingsgeneratie kan niet met alleen een bijgevoegde afbeelding werken.",
   "fileRefusalPdfNotTaken": "Deze Hermes-server kan geen pdf's lezen. Voeg in plaats daarvan een tekst- of DOCX-bestand toe.",
   "fileRefusalTooManyImages": "{count, plural, one{Je kunt 1 afbeelding toevoegen.} other{Je kunt maximaal {count} afbeeldingen toevoegen.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Je kunt 1 bestand toevoegen.} other{Je kunt maximaal {count} bestanden toevoegen.}}",
