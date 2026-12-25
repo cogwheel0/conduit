@@ -271,6 +271,10 @@ directModelTooManyImages
 # (packages/conduit_services, calls_service.dart).
 voiceCallNotAllowed
 
+# The line of an answer whose request left out an earlier attachment
+# (features/direct_connections/services/direct_left_out_attachments.dart).
+attachmentLeftOut
+attachmentsLeftOut
 # What an artifact's page says when it can't save
 # (features/artifacts/artifact_page.dart).
 artifactNoChanges

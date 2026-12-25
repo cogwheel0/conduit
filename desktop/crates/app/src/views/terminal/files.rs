@@ -21,8 +21,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Action, AnyElement, App, ClickEvent, Context, Entity, ExternalPaths, FocusHandle, Focusable,
-    FontWeight, MouseButton, PathPromptOptions, Role, SharedString, Subscription, Task,
+    Action, AnyElement, App, ClickEvent, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
+    Focusable, FontWeight, MouseButton, PathPromptOptions, Role, SharedString, Subscription, Task,
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
@@ -138,6 +138,15 @@ pub struct FilesView {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The page needs its terminal attached again: the session of the one it has
+/// is over, or it has none.
+pub struct NeedsTerminal {
+    /// Somebody asked for the files, rather than the page by itself.
+    pub asked: bool,
+}
+
+impl EventEmitter<NeedsTerminal> for FilesView {}
+
 impl Focusable for FilesView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -189,15 +198,29 @@ impl FilesView {
     pub fn open(&mut self, handle: String, cwd: String, cx: &mut Context<Self>) {
         self.handle = Some(handle);
         self.home = as_dir(&cwd);
-        self.navigate(self.home.clone(), cx);
+        self.go(self.home.clone(), false, cx);
+    }
+
+    /// There is no terminal to show the files of.
+    pub fn lost(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.handle = None;
+        self.entries.clear();
+        self.loading = false;
+        self.failed = true;
+        cx.notify();
     }
 
     pub fn navigate(&mut self, path: String, cx: &mut Context<Self>) {
+        self.go(path, true, cx);
+    }
+
+    fn go(&mut self, path: String, asked: bool, cx: &mut Context<Self>) {
         self.path = as_dir(&path);
         self.selected = None;
         self.editing = None;
         self.entries.clear();
-        self.load(cx);
+        self.load(asked, cx);
         // The live watch follows the folder shown.
         if let Some(handle) = self.handle.clone() {
             let rpc = self.stores.connection.read(cx).rpc();
@@ -212,11 +235,14 @@ impl FilesView {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.load(cx);
+        self.load(true, cx);
     }
 
-    fn load(&mut self, cx: &mut Context<Self>) {
+    fn load(&mut self, asked: bool, cx: &mut Context<Self>) {
         let Some(handle) = self.handle.clone() else {
+            if self.failed {
+                cx.emit(NeedsTerminal { asked });
+            }
             return;
         };
         self.generation += 1;
@@ -250,6 +276,9 @@ impl FilesView {
                     Err(e) => {
                         log::warn!("terminal.list: {e}");
                         f.failed = true;
+                        if e.code.as_str() == super::viewer::SESSION_ENDED {
+                            cx.emit(NeedsTerminal { asked });
+                        }
                         if !over(&began, &e, cx) {
                             let text = cx.l10n().terminal_failed_to_load_files();
                             f.toast(text, cx);
@@ -948,7 +977,7 @@ impl Render for FilesView {
                     l.desktop_terminal_refresh(),
                 )
                 .size(28., 15.)
-                .disabled(!ready)
+                .disabled(!ready && !self.failed)
                 .on_click(act(|f, _, cx| f.refresh(cx))),
             );
 
@@ -984,7 +1013,7 @@ impl Render for FilesView {
         .flex_1()
         .min_h_0();
         let empty = if self.entries.is_empty() && self.editing.is_none() {
-            let text = if !ready || (self.loading && self.entries.is_empty()) {
+            let text = if (!ready && !self.failed) || self.loading {
                 Some(l.desktop_loading())
             } else if self.failed {
                 Some(l.terminal_failed_to_load_files())

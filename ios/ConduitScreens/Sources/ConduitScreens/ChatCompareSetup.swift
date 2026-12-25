@@ -124,8 +124,8 @@ public final class ChatCompareStart {
   private let client: ScreenHostClient
   /// The page's conversation (`TranscriptModel.conversation`).
   private let current: () -> Int
-  private var accounts = 0
-  private var watching: AnyObject?
+  private var changes: AccountChanges?
+  private var accounts: Int { changes?.count ?? 0 }
   private var loading = false
   private var opened = 0
   /// The sheet whose Compare may still go.
@@ -140,9 +140,8 @@ public final class ChatCompareStart {
   public init(client: ScreenHostClient, current: @escaping () -> Int) {
     self.client = client
     self.current = current
-    watching = client.watch { [weak self] event in
-      guard let self, case .event(_, .success(.accountsChanged)) = event else { return }
-      accounts += 1
+    changes = AccountChanges(client) { [weak self] in
+      guard let self else { return }
       if open != nil {
         open = nil
         onOwnerGone?()

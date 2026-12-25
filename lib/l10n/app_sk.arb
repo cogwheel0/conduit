@@ -7921,6 +7921,8 @@
   "fileRefusalAttachedForAnotherModel": "Súbor {name} bol priložený pre iný model. Odstráňte ho a priložte ho znova.",
   "fileRefusalNotSentWithEdit": "Súbor {name} nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.",
   "fileRefusalNotRegenerated": "Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.",
+  "attachmentLeftOut": "Model nedostal súbor {name}, ktorý bol v chate skôr.",
+  "attachmentsLeftOut": "{count, plural, one{Model nedostal 1 skoršiu prílohu z tohto chatu.} few{Model nedostal {count} skoršie prílohy z tohto chatu.} many{Model nedostal {count} skoršej prílohy z tohto chatu.} other{Model nedostal {count} skorších príloh z tohto chatu.}}",
   "artifactNoChanges": "Zmeny sa tu neukladajú a stránka nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.",
   "artifactMissingFiles": "Niektoré súbory tejto stránky sa tu nepodarilo načítať, takže niektoré časti môžu chýbať.",
   "artifactLeft": "Táto stránka chcela prejsť na inú adresu, čo tu nie je možné. Na to ju otvorte v prehliadači.",

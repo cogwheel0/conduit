@@ -419,7 +419,7 @@ final class ChatFilesTests: XCTestCase {
     let otherChat = await open { _ in shown = ("lighthouse", 2) }
     XCTAssertEqual(otherChat, .ignored)
     let otherAccount = await open { _ in
-      host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
+      host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-b")), named: "accounts.changed")
     }
     XCTAssertEqual(otherAccount, .ignored)
     let ended = await open { _ in
