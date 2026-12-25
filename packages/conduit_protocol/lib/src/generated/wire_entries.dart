@@ -909,7 +909,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum CallPhase': 0xe968ddb4b5f9,
   'enum CallRefusal': 0x6a7c3121bbc1,
   'enum CallReportKind': 0x305b1581fdb7,
-  'enum CallStandardReason': 0x4095d4acc191,
+  'enum CallStandardReason': 0x0fe990cbaccd,
   'enum ChannelAppReplyKind': 0x352aa8698da2,
   'enum ChannelKind': 0x89bc1d323092,
   'enum ChannelMemberChangeResult': 0xe12577b2cf60,

@@ -9054,6 +9054,9 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
   case noSessionToken
   case hermesVoiceLiveOff
   case noAudio
+  /// The chat's Hermes session is on another saved connection than the one
+  /// in use; the call's first words offer to switch.
+  case hermesOtherConnection
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9068,6 +9071,7 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
     case "noSessionToken": self = .noSessionToken
     case "hermesVoiceLiveOff": self = .hermesVoiceLiveOff
     case "noAudio": self = .noAudio
+    case "hermesOtherConnection": self = .hermesOtherConnection
     default: self = .unknown(rawValue)
     }
   }
@@ -9084,6 +9088,7 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
     case .noSessionToken: return "noSessionToken"
     case .hermesVoiceLiveOff: return "hermesVoiceLiveOff"
     case .noAudio: return "noAudio"
+    case .hermesOtherConnection: return "hermesOtherConnection"
     case .unknown(let raw): return raw
     }
   }
@@ -59704,7 +59709,7 @@ let wireEntries: [UInt64] = [
   0xe968ddb4b5f9, // enum CallPhase
   0x6a7c3121bbc1, // enum CallRefusal
   0x305b1581fdb7, // enum CallReportKind
-  0x4095d4acc191, // enum CallStandardReason
+  0x0fe990cbaccd, // enum CallStandardReason
   0x352aa8698da2, // enum ChannelAppReplyKind
   0x89bc1d323092, // enum ChannelKind
   0xe12577b2cf60, // enum ChannelMemberChangeResult
