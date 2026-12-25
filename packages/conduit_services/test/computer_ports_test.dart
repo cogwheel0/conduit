@@ -137,6 +137,7 @@ void main() {
           TerminalPortRef(handle: attached.handle, port: 5173),
         );
         check(preview.url).startsWith('http://127.0.0.1:');
+        check(preview.server).startsWith(server.url);
       }
     }
   });

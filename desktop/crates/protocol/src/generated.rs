@@ -4108,6 +4108,15 @@ pub struct CallState {
     /// was done was. False while the voice still speaks.
     #[serde(default)]
     pub answered_by_voice: bool,
+    /// In a realtime call, whether the voice kept what the user said last to
+    /// itself while the chat's model works on an earlier request, which goes
+    /// on unchanged. False while somebody speaks.
+    #[serde(default)]
+    pub model_missed_words: bool,
+    /// Whether the chat's model works on a request of a realtime call:
+    /// `calls.stopWork` stops it and no other answer, and the call goes on.
+    #[serde(default)]
+    pub can_stop_work: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4154,6 +4163,8 @@ impl Default for CallState {
             transcript: Default::default(),
             reply: Default::default(),
             answered_by_voice: Default::default(),
+            model_missed_words: Default::default(),
+            can_stop_work: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -9123,6 +9134,10 @@ pub struct EmbedDocument {
     pub html: String,
     /// The address to load `html` at.
     pub base_url: String,
+    /// Runs in every frame before the page's own scripts
+    /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
+    #[serde(default)]
+    pub page_script: String,
 }
 
 /// Params for `embeds.artifact`: an artifact as an answer's block named it.
@@ -14402,6 +14417,17 @@ pub struct ModelSection {
     pub ids: Vec<String>,
 }
 
+/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
+/// answer waits for no list: `models.changed` tells what the reading brought.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshModels {
+    /// The person asked for it (Sync Now): read now, not only once the list is
+    /// a minute old, as for a picker that opens.
+    #[serde(default)]
+    pub asked: bool,
+}
+
 /// Params for `models.setPinned`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -16247,10 +16273,9 @@ pub enum ServerReachability {
 
 /// The live state of the active server, as opposed to its stored config.
 ///
-/// One call serves two screens that otherwise duplicate each other: the
-/// version gate needs `version` and `isVersionSupported`, the connection-issue
-/// page needs `reachability` and `errorCode`, and both need to know whether
-/// there is an active server at all.
+/// One call serves the notice about a newer server (`versionNotice`) and the
+/// connection-issue page (`reachability` and `errorCode`); both need to know
+/// whether there is an active server at all.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerStatus {
@@ -16269,6 +16294,12 @@ pub struct ServerStatus {
     /// than letting them through.
     #[serde(default = "default_server_status_is_version_supported")]
     pub is_version_supported: bool,
+    /// Whether to say that this server is newer than `maxSupportedVersion`:
+    /// it is, and the notice was not put away for this server and version
+    /// (`servers.dismissVersionNotice`). A notice only: the server is used all
+    /// the same.
+    #[serde(default)]
+    pub version_notice: bool,
     /// The newest server version this build is known to work with, so the
     /// warning can name it rather than saying "too new".
     pub max_supported_version: String,
@@ -16297,6 +16328,16 @@ fn default_server_status_is_version_supported() -> bool {
 
 fn default_server_status_takes_pasted_token() -> bool {
     true
+}
+
+/// Params for `servers.dismissVersionNotice`: `ServerStatus.activeServerId`
+/// and `ServerStatus.version` of the status whose notice was put away.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerVersionRef {
+    pub server_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// Why an address of a saved server cannot be used, or why it was not
@@ -18682,6 +18723,11 @@ pub struct TailscaleWebViewProxyDto {
     pub match_domains: Vec<String>,
     #[serde(default)]
     pub excluded_domains: Vec<String>,
+    /// Runs in every frame before the page's own scripts: it keeps a page of
+    /// a server set to Always off WebRTC, which the proxy doesn't carry.
+    /// Empty when no server is.
+    #[serde(default)]
+    pub page_script: String,
 }
 
 impl std::fmt::Debug for TailscaleWebViewProxyDto {
@@ -18700,6 +18746,7 @@ impl Default for TailscaleWebViewProxyDto {
             password: Default::default(),
             match_domains: Default::default(),
             excluded_domains: Default::default(),
+            page_script: Default::default(),
         }
     }
 }
@@ -18959,6 +19006,10 @@ pub struct TerminalPreview {
     /// page (the core's `terminalPreviewNavigationScript`).
     #[serde(default)]
     pub scripts: Vec<String>,
+    /// The terminal the page comes from, which `url` doesn't say: what a web
+    /// view showing the preview asks `tailscale.webviewProxy` with.
+    #[serde(default)]
+    pub server: String,
 }
 
 /// Payload of `terminal.displayFile`: a model's tool asks to show a file
@@ -21557,10 +21608,7 @@ pub mod methods {
     }
 
     /// Live state of the active server: capabilities, version, reachability.
-    ///
-    /// Distinct from `accounts.list`, which reports stored configuration. This
-    /// one is about what the server is doing right now, and is what the version
-    /// gate and the connection-issue page both read.
+    /// `accounts.list` reports what is stored; this asks the server.
     ///
     /// `servers.status`: no params -> ServerStatus.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -21570,6 +21618,18 @@ pub mod methods {
         const NAME: &'static str = "servers.status";
         type Params = NoParams;
         type Result = super::ServerStatus;
+    }
+
+    /// Puts `ServerStatus.versionNotice` away for one server and version.
+    ///
+    /// `servers.dismissVersionNotice`: ServerVersionRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ServersDismissVersionNotice;
+
+    impl RpcMethod for ServersDismissVersionNotice {
+        const NAME: &'static str = "servers.dismissVersionNotice";
+        type Params = super::ServerVersionRef;
+        type Result = super::OkResult;
     }
 
     /// The current session, without a token.
@@ -23325,6 +23385,18 @@ pub mod methods {
         type Result = super::ModelList;
     }
 
+    /// Reads the lists behind `models.list` again (`RefreshModels`).
+    ///
+    /// `models.refresh`: RefreshModels -> no result.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ModelsRefresh;
+
+    impl RpcMethod for ModelsRefresh {
+        const NAME: &'static str = "models.refresh";
+        type Params = super::RefreshModels;
+        type Result = NoResult;
+    }
+
     /// Chooses the model new turns use. Persisted with the account, so the
     /// choice survives a restart and agrees with the mobile app.
     ///
@@ -23338,8 +23410,7 @@ pub mod methods {
         type Result = super::ModelList;
     }
 
-    /// Pins a model to the top of the picker, or unpins it, in the account's
-    /// settings (as mobile's picker does).
+    /// Pins a model in the account's settings, or unpins it, as mobile does.
     ///
     /// `models.setPinned`: SetModelPinned -> ModelList.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -23402,8 +23473,7 @@ pub mod methods {
         type Result = super::ModelControlList;
     }
 
-    /// Picks an option of a model's control, or clears the pick, in the
-    /// account's Open WebUI settings.
+    /// Picks or clears an option of a model's control, for the account.
     ///
     /// `models.setControl`: SetModelControl -> ModelControlList.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -24791,7 +24861,7 @@ pub mod methods {
         type Result = super::CallState;
     }
 
-    /// Stops the answer being said and listens again.
+    /// Stops the answer being said; the request a realtime call waits for.
     ///
     /// `calls.skip`: no params -> CallState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -24799,6 +24869,16 @@ pub mod methods {
 
     impl RpcMethod for CallsSkip {
         const NAME: &'static str = "calls.skip";
+        type Params = NoParams;
+        type Result = super::CallState;
+    }
+
+    /// `calls.stopWork`: no params -> CallState.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct CallsStopWork;
+
+    impl RpcMethod for CallsStopWork {
+        const NAME: &'static str = "calls.stopWork";
         type Params = NoParams;
         type Result = super::CallState;
     }
@@ -27937,6 +28017,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ServerStatus"),
     },
     MethodSpec {
+        name: "servers.dismissVersionNotice",
+        params: Some("ServerVersionRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "auth.status",
         params: None,
         result: Some("AuthSnapshot"),
@@ -28637,6 +28722,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ModelList"),
     },
     MethodSpec {
+        name: "models.refresh",
+        params: Some("RefreshModels"),
+        result: None,
+    },
+    MethodSpec {
         name: "models.select",
         params: Some("SelectModel"),
         result: Some("ModelList"),
@@ -29223,6 +29313,11 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "calls.skip",
+        params: None,
+        result: Some("CallState"),
+    },
+    MethodSpec {
+        name: "calls.stopWork",
         params: None,
         result: Some("CallState"),
     },
@@ -32142,6 +32237,7 @@ pub mod conformance {
         "RecordingStarted",
         "RecordingTarget",
         "RecordingTranscribe",
+        "RefreshModels",
         "RegenerateTurn",
         "ReleaseNoteBullet",
         "ReleaseNoteDto",
@@ -32178,6 +32274,7 @@ pub mod conformance {
         "ServerRef",
         "ServerStatus",
         "ServerSummary",
+        "ServerVersionRef",
         "ServerWrittenRowDto",
         "ServersChanged",
         "SetChatFlag",
@@ -33023,6 +33120,7 @@ pub mod conformance {
             "RecordingStarted" => roundtrip::<super::RecordingStarted>(json),
             "RecordingTarget" => roundtrip::<super::RecordingTarget>(json),
             "RecordingTranscribe" => roundtrip::<super::RecordingTranscribe>(json),
+            "RefreshModels" => roundtrip::<super::RefreshModels>(json),
             "RegenerateTurn" => roundtrip::<super::RegenerateTurn>(json),
             "ReleaseNoteBullet" => roundtrip::<super::ReleaseNoteBullet>(json),
             "ReleaseNoteDto" => roundtrip::<super::ReleaseNoteDto>(json),
@@ -33059,6 +33157,7 @@ pub mod conformance {
             "ServerRef" => roundtrip::<super::ServerRef>(json),
             "ServerStatus" => roundtrip::<super::ServerStatus>(json),
             "ServerSummary" => roundtrip::<super::ServerSummary>(json),
+            "ServerVersionRef" => roundtrip::<super::ServerVersionRef>(json),
             "ServerWrittenRowDto" => roundtrip::<super::ServerWrittenRowDto>(json),
             "ServersChanged" => roundtrip::<super::ServersChanged>(json),
             "SetChatFlag" => roundtrip::<super::SetChatFlag>(json),
@@ -33256,6 +33355,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x61047fdbc0c6, // constant kMinUiFontSize
     0x2985ed73dc40, // constant negotiatedSubprotocol
     0xf3c6cae3e470, // constant redactedOutsideDart
+    0xf87a215298e1, // constant reservedMethodPrefixes
     0x68f8dc2cad75, // dto AboutInfo
     0xe5cf6c16a7e9, // dto AcceptedResult
     0x11e0c5c77d99, // dto AccessEdit
@@ -33398,7 +33498,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
-    0x811b233ad7e3, // dto CallState
+    0x8c28e1992e78, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0x6302af5462a0, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
@@ -33550,7 +33650,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1952e91eafd0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
-    0x62f4d947aace, // dto EmbedDocument
+    0xd7f9d2c2fc75, // dto EmbedDocument
     0x4654565a69cc, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
@@ -33897,6 +33997,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x77a0d4a9c73c, // dto RecordingStarted
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
+    0x15b55aa3d42c, // dto RefreshModels
     0xb50467801fdd, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto
@@ -33931,8 +34032,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa73633c7fcf6, // dto ServerFile
     0x3523c80c2e85, // dto ServerFileList
     0x4dd05af60b7d, // dto ServerRef
-    0xdc9b38a40bcf, // dto ServerStatus
+    0xc658b646802c, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
+    0x52d8c5a35582, // dto ServerVersionRef
     0x9055f5085510, // dto ServerWrittenRowDto
     0x13b7186f2aad, // dto ServersChanged
     0xabcb9579a28d, // dto SetChatFlag
@@ -33981,7 +34083,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1bf8655acbea, // dto TailscalePeerDto
     0xa6a28a568ab1, // dto TailscaleSnapshotDto
     0x1ca43c120a97, // dto TailscaleStatusDto
-    0x6ee8217708ee, // dto TailscaleWebViewProxyDto
+    0x75f666920a9d, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
     0x7a62b805dabb, // dto TerminalAttach
@@ -33997,7 +34099,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xe3c46244959d, // dto TerminalPort
     0x6f341bc545c1, // dto TerminalPortRef
     0xbfe789f68674, // dto TerminalPorts
-    0xd61f5d3c6bbb, // dto TerminalPreview
+    0x29b4f54234c3, // dto TerminalPreview
     0xa39aef50716f, // dto TerminalScope
     0xc06b0dcbce08, // dto TerminalSelect
     0x7cd119d5d2d5, // dto TerminalServerDto
@@ -34400,6 +34502,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x898eb475f035, // method calls.resume
     0x3dfd0ac85e27, // method calls.skip
     0xb0a9a9f8d502, // method calls.start
+    0xe9acd95acbfb, // method calls.stopWork
     0x0594ce050c7a, // method channels.addMembers
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete
@@ -34669,6 +34772,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xb77420f50ccc, // method models.controls
     0xa30f7a362393, // method models.list
     0x851f1f63e23d, // method models.options
+    0xba23614d4f2e, // method models.refresh
     0x137ddd50a15a, // method models.select
     0xc5fff4048d1b, // method models.setControl
     0xbb9ac7b6039d, // method models.setFastTier
@@ -34733,6 +34837,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xac3bf658bd32, // method servers.addresses.remove
     0x94bf731cf962, // method servers.addresses.reorder
     0x779aada036e4, // method servers.addresses.save
+    0xd8c0dcd7d2c8, // method servers.dismissVersionNotice
     0xf368fa557358, // method servers.status
     0x25a4cf5ffff0, // method servers.update
     0x29b65fe3cf6c, // method settings.about
@@ -35044,6 +35149,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9c2fd21daa8a, // name ConduitMethods.callsResume
     0x4fd553314185, // name ConduitMethods.callsSkip
     0xf9556f7ed6e2, // name ConduitMethods.callsStart
+    0x1c9a5aa6e0c1, // name ConduitMethods.callsStopWork
     0x119bdda76579, // name ConduitMethods.capabilitiesPrefix
     0xe6a0a263d301, // name ConduitMethods.channelsAddMembers
     0x852b1601bb6d, // name ConduitMethods.channelsAppAction
@@ -35342,6 +35448,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf7256890e606, // name ConduitMethods.modelsList
     0x52fb2b3f83a0, // name ConduitMethods.modelsOptions
     0x77d39a07fda4, // name ConduitMethods.modelsPrefix
+    0x0ce1bdb4d366, // name ConduitMethods.modelsRefresh
     0x00a902ce7650, // name ConduitMethods.modelsSelect
     0x214130925faa, // name ConduitMethods.modelsSetControl
     0xfc7a887848e8, // name ConduitMethods.modelsSetFastTier
@@ -35412,6 +35519,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xed593c321ff8, // name ConduitMethods.serversAddressesRemove
     0x7032e6af0bc8, // name ConduitMethods.serversAddressesReorder
     0x6c463157a5e6, // name ConduitMethods.serversAddressesSave
+    0xb1cf5939989c, // name ConduitMethods.serversDismissVersionNotice
     0x2a78c5321a1c, // name ConduitMethods.serversPrefix
     0x752dae552af1, // name ConduitMethods.serversStatus
     0x561e046f7da2, // name ConduitMethods.serversUpdate

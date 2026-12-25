@@ -10,7 +10,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, brand_tile, icon};
 use conduit_components::theme::{mono_font, with_alpha};
-use conduit_components::views::kit::{Button, ClickHandler, heading};
+use conduit_components::views::kit::{Button, ClickHandler, IconButton, heading};
 use conduit_components::views::onboarding::first_run_frame;
 use conduit_components::views::overlays::card_marker;
 use gpui_kit::prelude::*;
@@ -19,6 +19,7 @@ use gpui_kit::{AnyElement, App, Div, Entity, FontWeight, Role, SharedString, div
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::connection::{ConnectionStore, Diagnostics, KeychainFailure, Status};
+use crate::stores::session::SessionStore;
 
 /// The word beside the composer's Send while it can't send: the state the
 /// window's banner shows for the same connection ("Reconnecting…",
@@ -416,6 +417,48 @@ pub fn reconnect_banner(text: SharedString, cx: &App) -> Div {
 /// The banner over the main frame while the active server is out of reach:
 /// what is shown is what the daemon stored, and sending waits.
 pub fn offline_banner(text: SharedString, cx: &App) -> Div {
+    let danger = cx.conduit().roles.danger;
+    notice_banner(
+        "offline-banner",
+        icon(IconName::CloudOff, 14., danger),
+        text,
+        None,
+        cx,
+    )
+}
+
+/// The banner over the main frame while the account's server is newer than
+/// this app is known to work with, in the phone's words, until it is put away.
+pub fn server_version_banner(session: &Entity<SessionStore>, cx: &App) -> Option<Div> {
+    let (version, max_supported) = session.read(cx).version_notice(cx)?;
+    let l10n = cx.l10n();
+    let close = IconButton::new(
+        "server-version-dismiss",
+        IconName::X,
+        l10n.desktop_release_dismiss(),
+    )
+    .size(22., 12.)
+    .on_click(Rc::new({
+        let session = session.clone();
+        move |_, _, cx| session.update(cx, |s, cx| s.dismiss_version_notice(cx))
+    }));
+    Some(notice_banner(
+        "server-version-banner",
+        icon(IconName::TriangleAlert, 14., cx.conduit().roles.warning),
+        l10n.server_incompatible_message(version, max_supported)
+            .into(),
+        Some(close.into_any_element()),
+        cx,
+    ))
+}
+
+fn notice_banner(
+    id: &'static str,
+    mark: gpui_kit::Svg,
+    text: SharedString,
+    close: Option<AnyElement>,
+    cx: &App,
+) -> Div {
     let t = cx.conduit();
     let r = t.roles;
     div()
@@ -430,12 +473,13 @@ pub fn offline_banner(text: SharedString, cx: &App) -> Div {
         .px(px(16.))
         .child(
             div()
-                .id("offline-banner")
+                .id(id)
                 .role(Role::Status)
                 .aria_label(text.clone())
                 .max_w(px(560.))
                 .min_h(px(28.))
-                .px(px(12.))
+                .pl(px(12.))
+                .pr(px(if close.is_some() { 5. } else { 12. }))
                 .py(px(5.))
                 .flex()
                 .items_center()
@@ -450,10 +494,11 @@ pub fn offline_banner(text: SharedString, cx: &App) -> Div {
                 .text_size(px(t.metrics.small))
                 .text_color(r.text)
                 .child(card_marker(px(14.)))
-                .child(icon(IconName::CloudOff, 14., r.danger).flex_none())
-                // A status alone is silent: going offline is heard.
+                .child(mark.flex_none())
+                // A status alone is silent: this one is heard.
                 .child(live_text("live", Some(text.clone()), Priority::Medium))
-                .child(div().min_w_0().child(text)),
+                .child(div().min_w_0().child(text))
+                .children(close),
         )
 }
 

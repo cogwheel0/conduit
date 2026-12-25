@@ -133,7 +133,7 @@ class _ServerApi extends ApiService {
   bool answersOnce = false;
 
   @override
-  Future<String?> getDefaultModel() {
+  Future<String?> getDefaultModel({List<Model>? listed}) {
     if (!defaultAsked.isCompleted) defaultAsked.complete();
     return ++defaultAsks > 1 && answersOnce
         ? Completer<String?>().future
@@ -871,6 +871,8 @@ void main() {
 
           final started = restoreFolderDraftModel(c, 'f-1');
           if (wait == _Wait.serverDefault) {
+            // Asked for once the models are there to check it against.
+            modelsGate.complete(_offered);
             await api.defaultAsked.future;
           } else {
             await settle();
@@ -880,7 +882,7 @@ void main() {
             api.defaultAnswer.complete(_fallback.id);
           }
           if (wait == _Wait.folderDetail) api.release();
-          modelsGate.complete(_offered);
+          if (!modelsGate.isCompleted) modelsGate.complete(_offered);
           await started;
           await settle();
 

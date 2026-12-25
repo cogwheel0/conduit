@@ -291,53 +291,6 @@ jobs:
             exit 1
           }
 
-  # The protocol crate is plain serde, so it builds everywhere; Windows and
-  # Linux check it (and run its conformance tests) ahead of shipping there.
-  protocol:
-    name: Protocol crate (${{ matrix.os }})
-    needs: changes
-    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.protocol != 'false') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: desktop
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install && rustup show active-toolchain
-      - name: Restore the Cargo cache
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            desktop/target
-          key: desktop-protocol-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
-          restore-keys: desktop-protocol-${{ runner.os }}-
-      - run: cargo check -p conduit-protocol --locked
-      - run: cargo test -p conduit-protocol --locked
-      - name: Leave only dependencies in the target folder
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: cargo clean -p conduit-protocol
-      - name: Save the Cargo cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            desktop/target
-          key: desktop-protocol-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml') }}
-
   # Windows and Linux: the whole workspace, checked as the macOS job checks
   # it, so it keeps compiling there ahead of shipping (the Windows/Linux
   # plan's phase 0). These runners are free, so every pull request this
@@ -417,7 +370,7 @@ jobs:
             cargo clean -p gpui-pre
           fi
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
       - name: Clippy without the test harness (as a release would build)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
@@ -431,10 +384,10 @@ jobs:
           for f in crates/components/tests/*.rs crates/daemon/tests/*.rs crates/protocol/tests/*.rs; do
             args+=(--test "$(basename "$f" .rs)")
           done
-          cargo test --workspace --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
+          cargo test --workspace --features conduit-desktop/harness --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
           cargo test -p conduit-protocol --doc --locked
-      # The dev run scripts build the app (with the harness, as the tests
-      # already did) and print the binary: they parse, and their path works.
+      # The dev run scripts build the app (with the harness) and print the
+      # binary: they parse, and their path works.
       - name: The dev run script builds the app (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -537,10 +490,9 @@ jobs:
         run: packaging/macos/release_test.sh ${{ needs.changes.outputs.disk-images == 'false' && '--without-disk-images' || '' }}
         background: true
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # Tests build the app with its test harness (`harness`, through the
-      # crate's dev-dependency on itself); the release bundle builds it
-      # without. Lint that configuration too.
+      - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
+      # Tests build the app with its test harness (the `harness` feature); the
+      # release bundle builds it without. Lint that configuration too.
       - name: Clippy without the test harness (as the release bundle builds)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
@@ -554,7 +506,7 @@ jobs:
           for f in crates/components/tests/*.rs crates/daemon/tests/*.rs crates/protocol/tests/*.rs; do
             args+=(--test "$(basename "$f" .rs)")
           done
-          cargo test --workspace --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
+          cargo test --workspace --features conduit-desktop/harness --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
           cargo test -p conduit-protocol --doc --locked
       - name: Wait for release script checks
         wait-all:

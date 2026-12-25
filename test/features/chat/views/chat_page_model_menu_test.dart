@@ -57,6 +57,9 @@ class _Models extends Models {
 
   @override
   Future<List<Model>> build() => pending ?? Future.value(models);
+
+  @override
+  Future<void> readAgain({bool asked = false}) async {}
 }
 
 class _SelectedModel extends SelectedModel {

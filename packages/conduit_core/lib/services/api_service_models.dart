@@ -180,8 +180,15 @@ mixin _ModelsApi on _ApiServiceBase {
     return agents;
   }
 
-  // Get default model configuration from OpenWebUI user settings
-  Future<String?> getDefaultModel() async {
+  /// The default model of the account's Open WebUI settings, else the
+  /// server's.
+  ///
+  /// [listed] are the models the account can use, where they were just read;
+  /// without them the server is asked, once.
+  Future<String?> getDefaultModel({List<Model>? listed}) async {
+    late final usable = listed == null
+        ? getModels()
+        : Future<List<Model>>.value(listed);
     try {
       final settings = ServerUserSettings.fromJson(await getUserSettings());
       final defaultModel = settings.defaultModelId;
@@ -208,10 +215,10 @@ mixin _ModelsApi on _ApiServiceBase {
       // Open WebUI 0.13.5 sends a group's defaults without checking the
       // account can use them, with the site's own as a fallback.
       if (config != null && config.containsKey('fallback_default_models')) {
-        defaultModels = await _usableModelIds([
+        defaultModels = _usableModelIds([
           ...defaultModels,
           ..._coerceConfigStringList(config['fallback_default_models']),
-        ]);
+        ], await usable);
       }
       if (defaultModels.isNotEmpty) {
         final defaultModel = defaultModels.first;
@@ -231,12 +238,12 @@ mixin _ModelsApi on _ApiServiceBase {
     }
 
     DebugLogger.log('default-model-fallback', scope: 'api/user-settings');
-    return _getFirstAvailableModelId();
+    return _getFirstAvailableModelId(usable);
   }
 
   /// [ids] the account can use, in order.
-  Future<List<String>> _usableModelIds(List<String> ids) async {
-    final usable = {for (final model in await getModels()) model.id};
+  List<String> _usableModelIds(List<String> ids, List<Model> models) {
+    final usable = {for (final model in models) model.id};
     return [
       for (final id in ids)
         if (usable.contains(id)) id,

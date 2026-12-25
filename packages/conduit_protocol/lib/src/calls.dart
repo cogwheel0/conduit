@@ -103,6 +103,15 @@ abstract class CallState with _$CallState {
     /// was done was. False while the voice still speaks.
     @Default(false) bool answeredByVoice,
 
+    /// In a realtime call, whether the voice kept what the user said last to
+    /// itself while the chat's model works on an earlier request, which goes
+    /// on unchanged. False while somebody speaks.
+    @Default(false) bool modelMissedWords,
+
+    /// Whether the chat's model works on a request of a realtime call:
+    /// `calls.stopWork` stops it and no other answer, and the call goes on.
+    @Default(false) bool canStopWork,
+
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     @Default(0.0) double level,

@@ -64,8 +64,8 @@ use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
     Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, Trigger,
-    TriggerKind, UploadState, match_models, match_prompts, mentions_in, model_description,
-    model_label, trigger_at,
+    TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
+    model_description, model_label, trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
 
@@ -2146,7 +2146,7 @@ impl ChatComposer {
             return vec![];
         };
         let query = picker.search.read(cx).value().to_string();
-        let Some(list) = &self.composer.read(cx).models else {
+        let Some(list) = self.composer.read(cx).picker_list() else {
             return vec![];
         };
         crate::stores::composer::picker_rows(
@@ -2410,6 +2410,7 @@ impl ChatComposer {
                     cx.notify();
                 }
             }));
+        self.composer.update(cx, |c, cx| c.picker_opened(cx));
         self.picker = Some(Picker {
             search,
             highlighted: 0,
@@ -2422,11 +2423,6 @@ impl ChatComposer {
         {
             p.highlighted = i;
         }
-        self.composer.update(cx, |c, cx| {
-            c.refresh_models(cx);
-            c.refresh_model_options(cx);
-            c.refresh_approval_mode(cx);
-        });
         cx.emit(ChatComposerEvent::PickerChanged);
         cx.notify();
     }
@@ -4051,10 +4047,7 @@ impl ChatComposer {
         let selected = store.selected_model().map(|m| m.id.clone());
         let can_pin = store.models.as_ref().is_some_and(|l| l.can_pin);
         let searching = !picker.search.read(cx).value().trim().is_empty();
-        let has_more = store
-            .models
-            .as_ref()
-            .is_some_and(crate::stores::composer::has_more_models);
+        let has_more = store.picker_list().is_some_and(has_more_models);
         let options = store.answered_model_options().cloned();
         // A model with an effort control of its own (a coding agent's)
         // takes it from that control, below; the app's would contradict it.

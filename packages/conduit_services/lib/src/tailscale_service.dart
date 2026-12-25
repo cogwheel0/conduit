@@ -6,6 +6,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_page_script.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
@@ -148,6 +149,11 @@ final class TailscaleService {
         : ServerTailscaleRouting.fromStorage(request.routing);
     final draftAlways = draft == ServerTailscaleRouting.always;
     final always = {...router.alwaysHosts, if (draftAlways) draftHost!};
+    final pageScript = tailscalePageScript(
+      router,
+      page: targetUri,
+      alsoAlways: [if (draftAlways) draftHost!],
+    );
     // Excluded domains name the hosts under them: Always wins beneath one.
     bool shields(String domain) =>
         always.any((host) => TailscaleRouter.webViewDomainNames(domain, host));
@@ -162,6 +168,7 @@ final class TailscaleService {
           config.enabled && status.isConnected && status.proxyPort > 0;
       return TailscaleWebViewProxyDto(
         enabled: true,
+        pageScript: pageScript,
         port: ready ? status.proxyPort : kRefusingLoopbackPort,
         username: ready ? status.proxyTailnetUsername ?? '' : '',
         password: ready ? status.proxyPassword ?? '' : '',
@@ -193,6 +200,7 @@ final class TailscaleService {
           !matched.any((domain) => domain == page || domain.endsWith('.$page'));
       return TailscaleWebViewProxyDto(
         enabled: true,
+        pageScript: pageScript,
         port: kRefusingLoopbackPort,
         matchDomains: matched,
         excludedDomains: <String>{
@@ -257,6 +265,7 @@ final class TailscaleService {
 
     return TailscaleWebViewProxyDto(
       enabled: true,
+      pageScript: pageScript,
       host: '127.0.0.1',
       port: status.proxyPort,
       // The node knows the saved servers set to Always by host, not this one,

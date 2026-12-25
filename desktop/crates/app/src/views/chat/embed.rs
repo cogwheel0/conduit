@@ -913,6 +913,7 @@ mod tests {
         let l10n = cx.update(|cx| cx.l10n().clone());
         let page = "https://board.tailnet-example.test/view";
         let refusing = TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,

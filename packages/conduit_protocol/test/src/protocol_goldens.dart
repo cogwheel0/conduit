@@ -2025,7 +2025,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "localhost",
     "127.0.0.1",
     "::1"
-  ]
+  ],
+  "pageScript": ""
 }''',
 
   'settingsValueFlag': r'''
@@ -3889,7 +3890,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "http://127.0.0.1:41234/k1",
   "scripts": [
     "addEventListener(1)"
-  ]
+  ],
+  "server": "https://terminal.example.com"
 }''',
 
   'hermesSettings': r'''
@@ -8385,6 +8387,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "reachability": "unknown",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
@@ -8435,6 +8438,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "reachable",
   "version": "0.11.3",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
@@ -8484,6 +8488,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "reachability": "unreachable",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
@@ -8535,9 +8540,16 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "reachable",
   "version": "0.99.0",
   "isVersionSupported": false,
+  "versionNotice": true,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
+}''',
+
+  'serverVersionRef': r'''
+{
+  "serverId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "version": "99.0.0"
 }''',
 
   'appPreferencesDefault': r'''
@@ -9560,7 +9572,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'embedDocument': r'''
 {
   "html": "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
-  "baseUrl": "https://embed.conduit.local/"
+  "baseUrl": "https://embed.conduit.local/",
+  "pageScript": ""
 }''',
 
   'madeArtifact': r'''
@@ -10430,6 +10443,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "ids": [
     "agent-1"
   ]
+}''',
+
+  'refreshModels': r'''
+{
+  "asked": true
 }''',
 
   'setModelPinned': r'''
@@ -12370,6 +12388,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "When does the tide turn",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.5,
   "muted": false,
   "canPause": true,
@@ -12390,6 +12410,28 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "Is the harbour note there",
   "reply": "Yes, it is.",
   "answeredByVoice": true,
+  "modelMissedWords": false,
+  "canStopWork": false,
+  "level": 0.0,
+  "muted": false,
+  "canPause": true,
+  "canResume": false,
+  "noticeCount": 0
+}''',
+
+  'callStateModelMissedWords': r'''
+{
+  "phase": "sending",
+  "call": 4,
+  "mode": "realtime",
+  "chatId": "chat-harbour",
+  "modelId": "fake-model",
+  "modelName": "Kestrel 8B",
+  "transcript": "No, stop",
+  "reply": "",
+  "answeredByVoice": false,
+  "modelMissedWords": true,
+  "canStopWork": true,
   "level": 0.0,
   "muted": false,
   "canPause": true,
@@ -12404,6 +12446,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12421,6 +12465,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12437,6 +12483,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,

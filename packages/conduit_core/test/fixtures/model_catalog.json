@@ -10,7 +10,7 @@
     {"case":"offline", "failure":"connection", "after":["first","preferred"], "retry":["fresh"], "final":["fresh"], "calls":2},
     {"case":"temporary failure", "status":503, "after":["first","preferred"], "retry":["fresh"], "final":["fresh"], "calls":2},
     {"case":"permission refused", "status":403, "after":["first","preferred"], "retry":["fresh"], "final":["first","preferred"], "calls":1},
-    {"case":"successful empty catalog", "response":[], "after":[], "retry":["fresh"], "final":[], "calls":1},
+    {"case":"empty catalog, taken only when the server says so again", "response":[], "after":["first","preferred"], "retry":["fresh"], "final":["first","preferred"], "calls":1},
     {"case":"replacement preserves order", "response":["beta","alpha"], "after":["beta","alpha"], "retry":["fresh"], "final":["beta","alpha"], "calls":1}
   ],
   "defaults": [

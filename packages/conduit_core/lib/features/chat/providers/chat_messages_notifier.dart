@@ -2392,10 +2392,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       versions.addAll(_answersThisAccountRuns(inMessage: message.id));
     }
     final settled = settleStoppedSlotMessages(ids, stopAccepted: false);
+    final ends = _storeStoppedEnds(ids);
     // Only once the answers shown are settled: those are stored only while
     // they still show running.
     if (versions.isNotEmpty) _finishAnswersWithoutTask(versions);
-    return settled;
+    return Future.wait([settled, ends]).then((all) => all.every((ok) => ok));
   }
 
   /// Keeps answer [answerId], stopped here, finished once the server has
@@ -2571,7 +2572,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         active == null ||
         chatId == null ||
         chatId.isEmpty ||
-        isTemporaryChat(chatId) ||
+        isUnstoredChat(active) ||
         db == null ||
         locks == null ||
         updatedAt == null) {
@@ -2814,13 +2815,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     required bool asEdits,
   }) async {
     final db = owed.db;
-    final chatId = owed.chatId;
     var updatedAt = owed.updatedAt;
     try {
       updatedAt = ref.read(syncClockProvider).nowEpochSeconds();
     } catch (_) {}
     try {
-      await owed.locks.runExclusive(chatId, () async {
+      await _withChatNow(db, owed.locks, owed.chatId, (chatId) async {
         final rows = <MessageRowData>[];
         for (final ended in owed.answers) {
           final shown = _withOutputAsShown(ended);
@@ -2857,13 +2857,17 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           // error added, unless it is still exactly what this stop stored here
           // before the server accepted it. One that holds less is Open WebUI
           // finishing an answer that no task runs with the text it had
-          // stored, often none.
+          // stored, often none. One that only has this stop's own end so far
+          // ([_storeStoppedEnds]) is still to be stored as an edit, and one
+          // marked as waiting for the stop, now that it is accepted.
           final storedByThisStop = _isStoredByThisStop(
             owed.storedHere[shown.id],
             stored,
           );
           if (current['done'] == true &&
               !storedByThisStop &&
+              (stored.dirty && !(asEdits && _isStoppedHere(current)) ||
+                  !_isSettledHere(current)) &&
               !answerHoldsMoreThan(shownNow, null, storedNow, null)) {
             continue;
           }
@@ -2872,47 +2876,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           final answer = storedHoldsMore
               ? shown.copyWith(content: stored.content, output: storedOutput)
               : shown;
-          final settled = localEchoRowForMessage(chatId, answer).payload;
-          final metadata = <String, dynamic>{
-            if (current['metadata'] is Map)
-              ...Map<String, dynamic>.from(current['metadata'] as Map),
-            if (settled['metadata'] is Map)
-              ...Map<String, dynamic>.from(settled['metadata'] as Map),
-          };
-          // Kept on this device until the server accepts the stop: a push of
-          // the chat carries the answer as the server holds it ([PushSync]).
-          if (asEdits) {
-            metadata.remove(kStoppedHereMetadataKey);
-          } else {
-            metadata[kStoppedHereMetadataKey] = true;
-          }
-          metadata[kSettledHereMetadataKey] = true;
-          final payload = <String, dynamic>{
-            // Fields this build does not model stay as the server has them.
-            ...current,
-            ...settled,
-            // Where the answer sits in the graph is the stored row's.
-            for (final key in const ['parentId', 'childrenIds', 'timestamp'])
-              if (current.containsKey(key)) key: current[key],
-            if (metadata.isNotEmpty) 'metadata': metadata,
-          };
-          // The text is read from the output when there is one: an older
-          // output of the stored row's would replace the answer's text.
-          if (!settled.containsKey('output')) {
-            payload.remove('output');
-          }
           rows.add(
-            MessageRowData(
-              id: stored.id,
-              chatId: chatId,
-              parentId: stored.parentId,
-              role: stored.role,
-              content: persistedMessageContent(answer),
-              model: answer.model ?? stored.model,
-              createdAt: stored.createdAt,
-              orderIndex: stored.orderIndex,
-              payload: payload,
-            ),
+            _endedAnswerRow(stored, current, answer, stoppedHere: !asEdits),
           );
         }
         if (rows.isEmpty) return;
@@ -2951,7 +2916,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         scope: 'chat/providers',
         error: error,
         stackTrace: stackTrace,
-        data: {'chatId': chatId},
+        data: {'chatId': owed.chatId},
       );
       return false;
     }
@@ -3359,6 +3324,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final next = Map<String, dynamic>.from(metadata);
     next
       ..remove('responseDone')
+      ..remove(kSettledHereMetadataKey)
       ..remove('tasksCancelled');
     return next.isEmpty ? null : next;
   }
