@@ -934,9 +934,7 @@ impl ChatPane {
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
                     return;
                 };
-                let alone = this
-                    .composer
-                    .update(cx, |c, cx| c.start_outside(&prompt, window, cx));
+                let alone = this.start_outside(&prompt, window, cx);
                 this.composer_store.update(cx, |c, cx| {
                     if let Some(model) = model {
                         c.suggest_model(&model, cx);
@@ -949,6 +947,16 @@ impl ChatPane {
             });
         })
         .detach();
+    }
+
+    /// [`ChatComposer::start_outside`], apart from a first message on its way:
+    /// neither this nor what was typed since goes to the chat that one makes.
+    fn start_outside(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.first_send_pending(cx) && self.composer_store.read(cx).from_outside() {
+            self.composer_store.update(cx, |c, _| c.new_round());
+        }
+        self.composer
+            .update(cx, |c, cx| c.start_outside(text, window, cx))
     }
 
     /// What came from outside gives way to the draft: it was emptied, or New
@@ -3112,9 +3120,7 @@ impl ChatPane {
             self.focus_composer(window, cx);
             return true;
         }
-        let alone = self
-            .composer
-            .update(cx, |c, cx| c.start_outside(&text, window, cx));
+        let alone = self.start_outside(&text, window, cx);
         if !paths.is_empty() {
             self.composer_store
                 .update(cx, |c, cx| c.add_checked_files(&paths, cx));

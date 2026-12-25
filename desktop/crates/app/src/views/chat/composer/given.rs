@@ -55,7 +55,7 @@ impl ChatComposer {
             Given::Files(paths) => self.composer.update(cx, |c, cx| c.add_paths(&paths, cx)),
             Given::Refused(text, used) => {
                 let mentions = used.mentions.clone();
-                self.composer.update(cx, |c, cx| c.put_draft(*used, cx));
+                self.composer.update(cx, |c, cx| c.put_refused(*used, cx));
                 self.restore_with(&text, &mentions, window, cx);
             }
         }

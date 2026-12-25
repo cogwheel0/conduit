@@ -85,6 +85,11 @@ impl ComposerStore {
                 return false;
             }
             self.start_over(cx);
+            // A handoff's model went with its message.
+            if self.draft_model.is_some() {
+                self.draft_model = self.aside.as_ref().and_then(|aside| aside.model.clone());
+                self.ask_shown_models_options(cx);
+            }
         } else {
             let read = self.draft_reading.is_none();
             if let Some(key) = self.draft.clone()
@@ -231,6 +236,15 @@ impl ComposerStore {
         self.outside = None;
         self.discard_message(cx);
         self.show_new_chat(cx);
+        self.ask_shown_models_options(cx);
+    }
+
+    /// Files and Send wait for what the model shown now takes.
+    fn ask_shown_models_options(&mut self, cx: &mut Context<Self>) {
+        if !self.options_answered() {
+            self.refresh_options(cx);
+            self.follow_model_options(cx);
+        }
     }
 
     /// Its chat was made: the draft waits for New Chat.
@@ -328,17 +342,32 @@ impl ComposerStore {
         self.holds(ticket) || ticket.scope == self.scope && aside == Some(ticket.round)
     }
 
+    /// A refused message is back in the box. In a draft it never was, it adds
+    /// what it had, but its models were chosen for it alone.
+    pub fn put_refused(&mut self, mut used: OneShot, cx: &mut Context<Self>) {
+        if used.from_outside && !self.from_outside() {
+            (used.mention, used.compare_with) = (None, vec![]);
+            for item in std::mem::take(&mut used.knowledge) {
+                self.add_knowledge(item, cx);
+            }
+            for item in std::mem::take(&mut used.context) {
+                self.add_context(item, cx);
+            }
+        }
+        self.put_draft(used, cx);
+    }
+
     /// The composition a refused message goes back to: its own, or the draft
     /// when what came from outside has gone.
     pub fn goes_back_to(&self, used: &OneShot) -> CompositionTicket {
+        let gone = used.from_outside && used.draft != self.draft_round;
+        let draft = match &self.aside {
+            Some(aside) => Some(aside.used.draft),
+            None => self.in_new_chat().then_some(self.draft_round),
+        };
         CompositionTicket {
             scope: used.scope,
-            round: match &self.aside {
-                Some(aside) if used.from_outside && used.draft != self.draft_round => {
-                    aside.used.draft
-                }
-                _ => used.draft,
-            },
+            round: draft.filter(|_| gone).unwrap_or(used.draft),
         }
     }
 }

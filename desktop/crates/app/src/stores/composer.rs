@@ -4643,7 +4643,7 @@ impl ComposerStore {
 
     /// Another composition is shown from now: what was asked for in the last
     /// one, and a send on its way from it, reach this one no more.
-    fn new_round(&mut self) {
+    pub fn new_round(&mut self) {
         self.rounds += 1;
         self.draft_round = self.rounds;
     }
