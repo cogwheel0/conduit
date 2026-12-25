@@ -431,14 +431,17 @@ class NotePushSync {
       final saves = includeData
           ? _contentSaves(noteId, data)
           : const <_NoteContentSave>[];
-      await _noteSent(noteId, data, saves);
       // An update always names the title: one not changed here is the one
       // there.
       final Object? titleThere = note.dirtyTitle ? null : there?['title'];
       final title = titleThere is String ? titleThere : note.title;
       Map<String, dynamic>? resp;
       if (saves.isEmpty) {
-        resp = await client.updateNote(noteId, {'title': title});
+        // It leaves the text there as it is here.
+        final page = noteSinglePageId(data);
+        resp = await _save(client, noteId, {
+          'title': title,
+        }, text: page == null ? null : noteSentText(data, page));
       }
       for (final save in saves) {
         // A retry after a later page failed sends the earlier ones again,
@@ -481,27 +484,42 @@ class NotePushSync {
     return base != null && updatedAt != null && updatedAt > base;
   }
 
-  /// Notes what [saves] are about to put on the server, before the first goes
-  /// out ([kNoteSentTextsKey]). A rename leaves [data] there as it is.
-  Future<void> _noteSent(
+  /// Sends one save. [text] is what the server's note says if it is taken
+  /// ([kNoteSentTextsKey]): noted before it goes out, and forgotten when the
+  /// server refuses it, as the same words there are somebody else's then.
+  Future<Map<String, dynamic>?> _save(
+    SyncApiClient client,
     String noteId,
-    Map<String, dynamic> data,
-    List<_NoteContentSave> saves,
-  ) async {
+    Map<String, dynamic> body, {
+    required String? text,
+  }) async {
+    if (text == null) return client.updateNote(noteId, body);
+    final before = await _setSentTexts(noteId, (sent) => {...sent, text});
+    try {
+      return await client.updateNote(noteId, body);
+    } on Exception catch (error) {
+      if (error is SyncRejectedException || error is SyncTerminalException) {
+        await _setSentTexts(noteId, (_) => before);
+      }
+      rethrow;
+    }
+  }
+
+  /// Returns the texts noted before.
+  Future<List<String>> _setSentTexts(
+    String noteId,
+    Iterable<String> Function(List<String> sent) change,
+  ) => _db.transaction(() async {
     final note = await _db.notesDao.getNote(noteId);
-    if (note == null) return;
+    if (note == null) return const [];
     final extra = decodeJsonMap(note.rawExtra);
-    extra[kNoteSentTextsKey] = <String>{
-      ...noteSentTexts(extra),
-      for (final save in saves) ...save.texts,
-      if (saves.isEmpty)
-        for (final id in noteEditedPageIds(data) ?? const <String>[])
-          noteSentText(data, id),
-    }.toList();
+    final sent = noteSentTexts(extra);
+    extra[kNoteSentTextsKey] = change(sent).toList();
     await (_db.update(_db.notes)..where((t) => t.id.equals(noteId))).write(
       NotesCompanion(rawExtra: Value(jsonEncode(extra))),
     );
-  }
+    return sent;
+  });
 
   /// The content saves that send the edits stored in [data].
   List<_NoteContentSave> _contentSaves(
@@ -592,17 +610,24 @@ class NotePushSync {
     String title,
     _NoteContentSave save,
   ) async {
+    Future<Map<String, dynamic>?> send(Map<String, dynamic> body) => _save(
+      client,
+      noteId,
+      {'title': title, ...body},
+      text: noteSentText(body['data'] as Map<String, dynamic>, save.pageId),
+    );
     try {
-      return await client.updateNote(noteId, {'title': title, ...save.body});
+      return await send(save.body);
     } on SyncRejectedException catch (error) {
       final fallback = save.ifRejected;
-      if (fallback == null) rethrow;
+      // A conflict is about the page, not the shape of the save.
+      if (fallback == null || error.statusCode == 409) rethrow;
       DebugLogger.log(
         'update-files-moved-into-content',
         scope: 'sync/notes',
         data: {'noteId': noteId, 'status': error.statusCode},
       );
-      return client.updateNote(noteId, {'title': title, ...fallback});
+      return send(fallback);
     }
   }
 
@@ -822,12 +847,6 @@ class _NoteContentSave {
   final Map<String, dynamic>? ifRejected;
 
   String get pageId => body['page_id'] as String;
-
-  /// The texts the server has after this save, whichever body it takes.
-  Iterable<String> get texts => [
-    for (final sent in [body, ?ifRejected])
-      noteSentText(sent['data'] as Map<String, dynamic>, pageId),
-  ];
 
   /// This save for the page as [there] has it: Open WebUI 0.12.5 and later
   /// refuse it (409) if the page's text was changed since, and the next try

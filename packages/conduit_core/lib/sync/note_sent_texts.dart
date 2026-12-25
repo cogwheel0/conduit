@@ -14,24 +14,47 @@ List<String> noteSentTexts(Map<String, dynamic> raw) => switch (raw) {
   _ => const <String>[],
 };
 
-/// What page [pageId] says in [data]: its markdown and, for a note in the
-/// older shape, the files listed beside it.
+/// The file list of paged [data], which an earlier build left beside the
+/// pages: the push still has to write it into the main page.
+List<Object?>? _filesBeside(Map<String, dynamic> data) => switch (data) {
+  {'files': final List files} when files.isNotEmpty && noteDataHasPages(data) =>
+    files,
+  _ => null,
+};
+
+/// What page [pageId] of [data] says: its markdown, the files its content
+/// attaches, and those listed beside it.
 String noteSentText(Map<String, dynamic> data, String pageId) {
+  var content = notePageContent(data, pageId) ?? const <String, dynamic>{};
+  final beside = pageId == kNoteMainPageId ? _filesBeside(data) : null;
+  if (beside != null) content = noteContentWithLinkedFiles(content, beside);
+  final Object? listed = noteDataHasPages(data) ? null : data['files'];
+  final files = {
+    ...noteContentFileIds(content),
+    if (listed is List)
+      for (final file in listed)
+        if (file is Map) '${file['id'] ?? file['url']}',
+  };
   final hash = noteCreateContentHash(
     title: '',
     data: {
-      'content': {'md': notePageMarkdown(data, pageId)},
-      if (!noteDataHasPages(data)) 'files': data['files'],
+      'content': {
+        'md': content['md'] is String ? content['md'] : '',
+        'files': files.toList()..sort(),
+      },
     },
   );
   return '$pageId:$hash';
 }
 
-/// The pages of [data] edited here. Null when the edit belongs to no page.
+/// The pages of [data] with an edit to send. Null when it belongs to no page.
 List<String>? noteEditedPageIds(Map<String, dynamic> data) {
   if (noteDataIsMultiPage(data) && noteCombinedContentEdited(data)) return null;
-  final dirty = noteDirtyPageIds(data);
-  if (dirty.isNotEmpty) return dirty;
+  final edited = {
+    ...noteDirtyPageIds(data),
+    if (_filesBeside(data) != null) kNoteMainPageId,
+  };
+  if (edited.isNotEmpty) return edited.toList();
   final single = noteSinglePageId(data);
   return single == null ? null : [single];
 }
@@ -73,7 +96,8 @@ NoteTextThere noteTextThere(NoteRow note, Object? serverData) {
   return same ? NoteTextThere.same : NoteTextThere.kept;
 }
 
-/// [there], the server's note data, with the text edited here in [here].
+/// [there], the server's note data, with the text edited here in [here] and
+/// the files still beside its pages.
 Map<String, dynamic> noteDataWithEditsOf(
   Map<String, dynamic> here,
   Map<String, dynamic> there,
@@ -87,10 +111,13 @@ Map<String, dynamic> noteDataWithEditsOf(
   }
   // The push writes an older-shape note's files into its text.
   if (!noteDataHasPages(here)) return here;
-  return [...?noteEditedPageIds(here)].fold(
-    there,
-    (data, id) => applyNoteContentEdit(data, {
-      'content': notePageContent(here, id),
-    }, pageId: id),
-  );
+  return {
+    ...[...?noteEditedPageIds(here)].fold(
+      there,
+      (data, id) => applyNoteContentEdit(data, {
+        'content': notePageContent(here, id),
+      }, pageId: id),
+    ),
+    'files': ?_filesBeside(here),
+  };
 }

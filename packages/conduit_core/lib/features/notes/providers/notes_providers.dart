@@ -387,7 +387,7 @@ Future<Note?> durableUpdateNote(
       // 0.12.5+) the content goes to page [pageId], or the only page; a note
       // with several pages refuses content that names none.
       final patch = <String, dynamic>{...?data, ...?dataFrom?.call(existing)};
-      if (patch.isNotEmpty && !noteDataSays(existing, patch, pageId: pageId)) {
+      if (patch.isNotEmpty) {
         mergedData = applyNoteContentEdit(existing, patch, pageId: pageId);
       }
     }

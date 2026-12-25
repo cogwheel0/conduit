@@ -339,6 +339,192 @@ void main() {
     ]);
   });
 
+  group('files', () {
+    const link = '/api/v1/files/rec-1/content';
+    const recording = {'type': 'file', 'id': 'rec-1', 'name': 'Reeds.m4a'};
+    const picture = {
+      'type': 'image',
+      'id': 'pic-1',
+      'url': 'https://a.test/h.png',
+    };
+
+    Map<String, dynamic> dataHere(NoteRow row) => decodeNoteData(row.data);
+    Future<NoteRow> row() async => (await db.notesDao.getNote('n1'))!;
+    Future<void> store(Map<String, dynamic> data) =>
+        locks.runExclusive('n1', () async {
+          await db.notesDao.updateNoteWithOutbox(
+            'n1',
+            data: Value(jsonEncode(data)),
+            localUpdatedAtNs: _t1 + 1,
+            enqueue: true,
+          );
+        });
+
+    for (final (what, content) in [
+      (
+        'its HTML',
+        {
+          'json': null,
+          'html':
+              '<p>One</p><div data-file-id="rec-1"><a href="$link">R</a></div>',
+          'md': 'One',
+        },
+      ),
+      (
+        'its editor JSON',
+        {
+          'json': {
+            'type': 'doc',
+            'content': [
+              {
+                'type': 'fileAttachment',
+                'attrs': {'id': 'rec-1', 'name': 'Reeds.m4a'},
+              },
+            ],
+          },
+          'html': '',
+          'md': 'One',
+        },
+      ),
+    ]) {
+      for (final paged in [false, true]) {
+        test('a recording that only $what names stays removed, '
+            '${paged ? 'with' : 'without'} pages', () async {
+          server.notePagesEnabled = paged;
+          await seed('', data: {'content': content});
+          final data = dataHere(await row());
+          await store(
+            applyNoteContentEdit(
+              data,
+              noteDataWithoutFile(data, 'rec-1'),
+              pageId: kNoteMainPageId,
+            ),
+          );
+          editThere(title: 'Grey herons');
+
+          await send();
+
+          final notes = await db.select(db.notes).get();
+          // Without pages nobody can tell what was changed there: a copy.
+          final edited = notes.firstWhere(
+            (note) => paged || note.isConflictCopy,
+          );
+          check(edited.data).not((it) => it.contains('rec-1'));
+          check(notes).length.equals(paged ? 1 : 2);
+          if (paged) {
+            check(jsonEncode(server.getNoteById('n1')))
+                .not((it) => it.contains('rec-1'));
+          }
+        });
+      }
+    }
+
+    for (final edited in [false, true]) {
+      test(
+        'a recording an earlier build listed beside the pages goes out after '
+        'a rename there${edited ? ', with the text' : ''}',
+        () async {
+          server.notePagesEnabled = true;
+          await seed('One');
+          var data = {
+            ...dataHere(await row()),
+            'files': [recording, picture],
+          };
+          if (edited) {
+            data = applyNoteContentEdit(data, {
+              'content': {'json': null, 'html': '', 'md': 'Two'},
+            });
+          }
+          await store(data);
+          editThere(title: 'Grey herons');
+
+          await send();
+
+          check(server.getNoteById('n1')!['title']).equals('Grey herons');
+          check(textThere()).startsWith(edited ? 'Two' : 'One');
+          check(textThere()).contains(link);
+          check(await db.select(db.notes).get()).length.equals(1);
+        },
+      );
+    }
+
+    test(
+      'a picture and a recording added here stay beside an edit there',
+      () async {
+        await seed('One');
+        await store({
+          ...dataHere(await row()),
+          'files': [recording, picture],
+        });
+        editThere(md: 'One there');
+
+        await send();
+
+        final copy = (await db.select(db.notes).get()).firstWhere(
+          (note) => note.isConflictCopy,
+        );
+        check(dataHere(copy)['files']).isA<List>().length.equals(2);
+        check(textThere()).equals('One there');
+      },
+    );
+
+    test('an added picture is no lost answer of a text alone', () async {
+      await seed('One');
+      await store({
+        ...dataHere(await row()),
+        'files': [picture],
+      });
+      server
+        ..tickNoteNs()
+        ..updateNote('n1', {'title': 'Grey herons'});
+
+      await send();
+
+      final kept = await db.select(db.notes).get();
+      check(kept.map((note) => note.data).join()).contains('pic-1');
+    });
+  });
+
+  test('a save the server refused is no word on whose text is there', () async {
+    server.notePagesEnabled = true;
+    await seed('One');
+    await editHere(md: 'Two');
+    client.beforeSave = () => editThere(md: 'Two');
+    await check(send()).throws<Object>();
+    check(
+      noteSentTexts(decodeJsonMap((await db.notesDao.getNote('n1'))!.rawExtra)),
+    ).isEmpty();
+
+    await editHere(md: 'Three');
+    await send();
+
+    check(textThere()).equals('Two');
+    check(await here()).unorderedEquals([
+      'Herons: Two',
+      'Herons$kNoteConflictCopySuffix: Three (to send)',
+    ]);
+  });
+
+  test('a refused save forgets only its own text', () async {
+    server.notePagesEnabled = true;
+    await seed('One');
+    await editHere(md: 'Two');
+    client.failNoteWriteIds.add('n1');
+    await check(send()).throws<StateError>();
+    client.failNoteWriteIds.clear();
+    final before = noteSentTexts(
+      decodeJsonMap((await db.notesDao.getNote('n1'))!.rawExtra),
+    );
+    check(before).length.equals(1);
+
+    await editHere(md: 'Three');
+    client.beforeSave = () => editThere(md: 'Four');
+    await check(send()).throws<Object>();
+
+    final after = decodeJsonMap((await db.notesDao.getNote('n1'))!.rawExtra);
+    check(noteSentTexts(after)).deepEquals(before);
+  });
+
   group('a note with two pages', () {
     setUp(() async {
       server.notePagesEnabled = true;
