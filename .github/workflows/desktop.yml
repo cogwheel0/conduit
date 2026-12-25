@@ -329,13 +329,11 @@ jobs:
             working-directory: .
             run: |
               df -h / | tail -1
-              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
-              rm_pid=$!
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
                 libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
                 libwayland-dev libfontconfig-dev libfreetype-dev
-              wait "$rm_pid"
               df -h / | tail -1
           - name: Install the pinned Rust toolchain
             run: rustup toolchain install && rustup show active-toolchain
@@ -786,14 +784,12 @@ jobs:
           - name: Install the build and packaging tools
             run: |
               df -h / | tail -1
-              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
-              rm_pid=$!
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
                 libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
                 libwayland-dev libfontconfig-dev libfreetype-dev \
                 dpkg-dev desktop-file-utils lintian rpm rpmlint
-              wait "$rm_pid"
               df -h / | tail -1
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:

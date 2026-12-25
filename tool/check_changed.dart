@@ -214,6 +214,15 @@ class DesktopWorkspace {
   }
 
   static DesktopWorkspace? read(String root) {
+    try {
+      return _read(root);
+    } on FileSystemException {
+      // Every run reads this, also one that changes nothing in `desktop/`.
+      return null;
+    }
+  }
+
+  static DesktopWorkspace? _read(String root) {
     final rootFile = File('$root/desktop/Cargo.toml');
     if (!rootFile.existsSync()) return null;
     final rootToml = rootFile.readAsStringSync();
