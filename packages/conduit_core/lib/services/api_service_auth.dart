@@ -1,5 +1,39 @@
 part of 'api_service.dart';
 
+/// Throws what a password sent through [api] would get from an http address
+/// that sends the app on to https, before it is sent: such a redirect is never
+/// followed with one, so it would only go out in the clear. Asked anew each
+/// time, with nothing of the user's. An address that gives no answer fails
+/// here as it would have.
+Future<void> _refusePasswordBeforeHttps(_ApiServiceBase api) async {
+  final url = api.serverConfig.url;
+  final address = Uri.parse(url);
+  if (!address.isScheme('http') || address.port != 80) return;
+  final asking = Dio(
+    BaseOptions(
+      baseUrl: url,
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+      followRedirects: false,
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      headers: ConduitUserAgent.mergeHeaders(),
+    ),
+  )..httpClientAdapter = api._dio.httpClientAdapter;
+  final response = await asking.get<String>('/health');
+  // Without the server's headers a proxy may lead to its own page, and take
+  // the password with them.
+  if (redirectsToHttps(response) ||
+      api.serverConfig.customHeaders.isEmpty &&
+          leadsToHttpsOfItsHost(response)) {
+    throw DioException.badResponse(
+      statusCode: response.statusCode!,
+      requestOptions: response.requestOptions,
+      response: response,
+    );
+  }
+}
+
 mixin _AuthApi on _ApiServiceBase {
   void updateAuthToken(String? token) {
     _authInterceptor.updateAuthToken(token);
@@ -33,9 +67,18 @@ mixin _AuthApi on _ApiServiceBase {
     }
   }
 
+  static const _redirectDetected =
+      'Server redirect detected. Please check your server URL configuration.';
+
+  static bool _isRedirect(Response<dynamic>? response) =>
+      leadsToHttpsOfItsHost(response) ||
+      (response?.statusCode == 307 || response?.statusCode == 308) &&
+          response?.headers.value('location') != null;
+
   // Authentication
   Future<Map<String, dynamic>> login(String username, String password) async {
     try {
+      await _refusePasswordBeforeHttps(this);
       final response = await _dio.post(
         '/api/v1/auths/signin',
         data: {'email': username, 'password': password},
@@ -45,14 +88,7 @@ mixin _AuthApi on _ApiServiceBase {
     } catch (e) {
       if (e is DioException) {
         // Handle specific redirect cases
-        if (e.response?.statusCode == 307 || e.response?.statusCode == 308) {
-          final location = e.response?.headers.value('location');
-          if (location != null) {
-            throw Exception(
-              'Server redirect detected. Please check your server URL configuration.',
-            );
-          }
-        }
+        if (_isRedirect(e.response)) throw Exception(_redirectDetected);
       }
       rethrow;
     }
@@ -200,6 +236,7 @@ mixin _AuthApi on _ApiServiceBase {
     String password,
   ) async {
     try {
+      await _refusePasswordBeforeHttps(this);
       final response = await _dio.post(
         '/api/v1/auths/ldap',
         data: {'user': username, 'password': password},
@@ -218,14 +255,7 @@ mixin _AuthApi on _ApiServiceBase {
           throw Exception('LDAP authentication failed');
         }
         // Handle specific redirect cases
-        if (e.response?.statusCode == 307 || e.response?.statusCode == 308) {
-          final location = e.response?.headers.value('location');
-          if (location != null) {
-            throw Exception(
-              'Server redirect detected. Please check your server URL configuration.',
-            );
-          }
-        }
+        if (_isRedirect(e.response)) throw Exception(_redirectDetected);
       }
       rethrow;
     }
@@ -874,6 +904,7 @@ mixin _AuthApi on _ApiServiceBase {
     required String password,
     required String newPassword,
   }) async {
+    await _refusePasswordBeforeHttps(this);
     await _dio.post(
       '/api/v1/auths/update/password',
       data: {'password': password, 'new_password': newPassword},

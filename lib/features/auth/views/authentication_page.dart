@@ -26,6 +26,7 @@ import '../../profile/widgets/account_actions.dart'
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/pasted_token_notice.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
@@ -41,11 +42,14 @@ import '../../../platform/webview_cookie_helper.dart' show isWebViewSupported;
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../widgets/auth_grouped_form.dart';
+import '../services/https_address_question.dart';
+import '../services/server_address_wording.dart';
 import '../services/sign_in_field_wording.dart';
 import '../utils/browser_sign_in_messages.dart';
 import '../utils/sign_in_failure_messages.dart';
 import '../widgets/browser_sign_in_section.dart';
 import '../widgets/browser_sign_in_settings_sheet.dart';
+import '../widgets/https_sign_in.dart';
 import '../widgets/manage_accounts_row.dart';
 import '../widgets/openwebui_two_step_form.dart';
 import '../widgets/server_sign_in_methods_pending.dart';
@@ -519,6 +523,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       // Don't clear server config on auth failure - user should be able to retry
       // The server config is valid (passed OpenWebUI verification), only the
       // credentials were wrong or there was a network issue
+      ref.invalidate(httpsSignInAddressProvider);
       setState(() {
         _loginError = _formatLoginError(e);
       });
@@ -657,7 +662,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         largeTitle: true,
         backNavigation: backNavigation,
         bottomAction: twoStep == null && _methodsKnown
-            ? (cupertino ? _buildCupertinoSignInButton() : _buildSignInButton())
+            ? _signInAction(cupertino)
             : null,
         body: Form(
           key: _formKey,
@@ -772,6 +777,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   Widget _buildCupertinoAuthForm(AppLocalizations l10n) {
     final error = _isSigningIn ? null : _loginError;
     final visibilityToggle = _buildVisibilityToggle(l10n);
+    if (_httpsForPassword case final address?) {
+      return HttpsSignInNotice(address: address, error: error);
+    }
     switch (_authMode) {
       case AuthMode.credentials when _hasLoginFormEnabled:
         return AutofillGroup(
@@ -1008,6 +1016,19 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     );
   }
 
+  Future<void> _useHttps(String address) async {
+    setState(() {
+      _isSigningIn = true;
+      _loginError = null;
+    });
+    final problem = await _moveToHttps(address);
+    if (!mounted) return;
+    setState(() {
+      _isSigningIn = false;
+      _loginError = problem;
+    });
+  }
+
   void _leaveTwoStep() {
     ref.read(authStateManagerProvider.notifier).cancelTwoStepSignIn();
     setState(() {
@@ -1101,11 +1122,15 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       AuthMode.sso => _buildSsoSection(),
       _ => const SizedBox.shrink(),
     };
+    final https = _httpsForPassword;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InsetGroupedSection(flat: true, child: form),
+        InsetGroupedSection(
+          flat: true,
+          child: https == null ? form : HttpsSignInNotice(address: https),
+        ),
         if (_attemptState.isVisible) ...[
           const SizedBox(height: Spacing.md),
           ConnectionAttemptBanner(state: _attemptState),

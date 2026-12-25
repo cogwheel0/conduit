@@ -4671,6 +4671,7 @@
   "serverHttpsOfferMessage": "Este servidor responde en {address}. Solo ahí se pueden enviar mensajes y mostrar imágenes, y tu inicio de sesión viaja cifrado.",
   "serverHttpsOfferAccept": "Usar https",
   "serverHttpsOfferDecline": "Mantener http",
+  "signInHttpsNeeded": "Este servidor redirige la app a {address}. Solo ahí se puede usar una contraseña, que viaja cifrada.",
   "chatHandoffPromptTitle": "¿Cambiar a {model}?",
   "chatHandoffPromptMessage": "Tu servidor sugiere continuar en una nueva conversación con {model}. Cualquier mensaje sugerido esperará en el cuadro de texto hasta que lo envíes.",
   "chatHandoffStartNewChat": "Iniciar nueva conversación",

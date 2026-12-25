@@ -1193,6 +1193,11 @@ final class ServerAddressNotSaved extends ServerAddressSave {
 /// ([sessionAccount]) is kept for that account alone, once its own session
 /// proved the address: else the address is not saved
 /// ([ServerAddressProblem.needsSignIn]).
+///
+/// [servesRedirect] says that the address being edited, an http one, redirects
+/// to [verified] on its host. No session left to prove it with then keeps
+/// nothing back: a password would go to that host over http, and can't be sent
+/// before the address is saved.
 Future<ServerAddressSave> saveVerifiedServerAddress(
   ProviderContainer container, {
   required String serverId,
@@ -1207,6 +1212,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
   required Future<bool> Function() confirmChangingInUse,
   required bool Function() stillWanted,
   bool Function()? replyArrives,
+  bool servesRedirect = false,
 }) async {
   final storage = container.read(optimizedStorageServiceProvider);
   final registry = await storage.getOpenWebUiRegistryStrict();
@@ -1245,6 +1251,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     endpointId: endpointId,
     accountIds: accountIds,
   );
+  var answeredWhose = false;
   final (:found, :activeAccountId) = await checkSavedServerAddress(
     container,
     registry: registry,
@@ -1273,6 +1280,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
         final user = await probe.getCurrentUser(
           suppressAuthFailureNotification: true,
         );
+        answeredWhose = true;
         return user.id;
       } finally {
         probe.dispose();
@@ -1281,6 +1289,10 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
   );
   final (result: check, :provedBy) = found;
   switch (check) {
+    case OpenWebUiAddressCheck.differentServer ||
+            OpenWebUiAddressCheck.needsSignIn
+        when servesRedirect && !answeredWhose:
+      break;
     case OpenWebUiAddressCheck.differentServer:
       return const ServerAddressNotSaved(ServerAddressProblem.differentServer);
     case OpenWebUiAddressCheck.needsSignIn:

@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/https_address_offer.dart';
+import 'package:conduit_core/auth/server_address_problem.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
@@ -137,17 +138,13 @@ void main() {
           check(network.asked).isEmpty();
         }
 
-        // Connected to, for another account: one saved joins its server at
-        // the address it has. One not saved is offered, though its https
-        // address is: the account joins that server.
-        final joins = server.endpoints.single.url == address;
-        if (savedToo == null) {
-          final typed = await HttpOverrides.runWithHttpOverrides(
-            () => httpsAddressToOffer(container, config),
-            network,
-          );
-          check(typed).equals(joins ? null : example['offer'] as String?);
-        }
+        // Connected to, for another account: whatever is saved.
+        final typed = await HttpOverrides.runWithHttpOverrides(
+          () => httpsAddressToOffer(container, config),
+          network,
+        );
+        check(typed)
+            .equals((example['connect'] ?? example['offer']) as String?);
 
         // Whatever is found, nothing of the user's went out for it.
         for (final (:url, :gate, :cookie, :session) in network.asked) {
@@ -165,6 +162,154 @@ void main() {
       },
     );
   }
+
+  test('a password goes to https wherever http leads there, but not to the '
+      "page of a proxy the server's headers pass", () async {
+    for (final (headers, secure, address) in [
+      (false, 'openWebUi', 'https://chat.example'),
+      (false, 'signInPage', 'https://chat.example'),
+      (true, 'openWebUi', 'https://chat.example'),
+      (true, 'signInPage', null),
+    ]) {
+      final (container, _) = await signedIn(
+        const ServerConfig(id: 'a', name: 'Chat', url: 'http://chat.example'),
+      );
+      final found = await HttpOverrides.runWithHttpOverrides(
+        () => container.read(
+          httpsSignInAddressProvider((
+            url: 'http://chat.example',
+            routing: ServerTailscaleRouting.auto,
+            selfSigned: false,
+            headers: headers,
+          )).future,
+        ),
+        await _Network.start({
+          'location': 'https://chat.example/gate',
+          'secure': secure,
+        }),
+      );
+      check(because: '$headers $secure', found).equals(address);
+    }
+  });
+
+  /// Moves http://chat.example to https, which says that the kept session is
+  /// [user]'s, or refuses it.
+  Future<(ServerAddressFailure?, List<String>, int)> moved(
+    ProviderContainer container, {
+    String? user,
+    String secure = 'openWebUi',
+    bool agrees = true,
+    bool joining = false,
+  }) async {
+    var asked = 0;
+    final failure = await HttpOverrides.runWithHttpOverrides(
+      () => moveSavedAddressToHttps(
+        container,
+        from: 'http://chat.example/',
+        to: 'https://chat.example',
+        joining: joining,
+        confirmSendingSession: (address) async {
+          asked++;
+          return agrees;
+        },
+        confirmChangingInUse: () async => true,
+        stillWanted: () => true,
+      ),
+      await _Network.start({
+        'location': 'https://chat.example/health',
+        'secure': secure,
+        'user': user,
+      }),
+    );
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    return (
+      failure,
+      [
+        for (final server in registry.servers)
+          for (final endpoint in server.endpoints) endpoint.url,
+      ],
+      asked,
+    );
+  }
+
+  const http = ServerConfig(id: 'a', name: 'Chat', url: 'http://chat.example');
+  const https = 'https://chat.example';
+
+  test('a saved http address moves to https once its account is known '
+      'there', () async {
+    final (container, _) = await signedIn(http);
+    final (failure, urls, asked) = await moved(container, user: 'user-a');
+    check(failure).isNull();
+    check(urls).deepEquals([https]);
+    check(asked).equals(1);
+  });
+
+  test('it moves too when the account has no session that counts any '
+      'more', () async {
+    // Refused at https; the password can't be sent before the move.
+    final (container, _) = await signedIn(http);
+    final (failure, urls, _) = await moved(container);
+    check(failure).isNull();
+    check(urls).deepEquals([https]);
+  });
+
+  test("another account's https, and one that isn't Open WebUI, are not "
+      'taken', () async {
+    final (container, _) = await signedIn(http);
+    for (final (user, secure, problem) in [
+      ('user-b', 'openWebUi', ServerAddressProblem.differentServer),
+      ('user-a', 'anotherApp', ServerAddressProblem.notOpenWebUi),
+    ]) {
+      final (failure, urls, _) = await moved(
+        container,
+        user: user,
+        secure: secure,
+      );
+      check(failure).equals(ServerAddressProblemFailure(problem));
+      check(urls).deepEquals([http.url]);
+    }
+  });
+
+  test('a no keeps it, and says nothing went wrong', () async {
+    final (container, _) = await signedIn(http);
+    await check(moved(container, user: 'user-a', agrees: false))
+        .throws<HttpsMoveDeclined>();
+    check(
+      (await storage.getOpenWebUiRegistryStrict())
+          .servers.single.endpoints.single.url,
+    ).equals(http.url);
+  });
+
+  test('where another server has https, only an account being added goes '
+      'on there', () async {
+    final (container, _) = await signedIn(http, savedToo: '$https/');
+    for (final joining in [true, false]) {
+      final (failure, urls, asked) = await moved(container, joining: joining);
+      check(failure).equals(
+        joining
+            ? null
+            : const ServerAddressProblemFailure(
+                ServerAddressProblem.differentServer,
+              ),
+      );
+      check(urls).unorderedEquals([http.url, '$https/']);
+      check(asked).equals(0);
+    }
+  });
+
+  test('a server that has both is asked at https first', () async {
+    final (container, server) = await signedIn(http);
+    await storage.editServerEndpoints(
+      server.id,
+      (endpoints) => [
+        ...endpoints,
+        OpenWebUiEndpoint(id: 'away', url: https),
+      ],
+    );
+    final (failure, urls, _) = await moved(container);
+    check(failure).isNull();
+    check(urls).deepEquals([https, http.url]);
+  });
 
   test('an address whose port is no number a port can be is offered '
       'nothing', () async {
@@ -339,6 +484,23 @@ final class _Network extends HttpOverrides {
       response
         ..statusCode = HttpStatus.movedPermanently
         ..headers.set(HttpHeaders.locationHeader, location);
+    } else if (request.uri.path.contains('/auths')) {
+      final user = _case['user'] as String?;
+      response
+        ..statusCode = user == null ? HttpStatus.unauthorized : HttpStatus.ok
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode(
+            user == null
+                ? {'detail': '401 Unauthorized'}
+                : {
+                    'id': user,
+                    'email': 'ada@example.test',
+                    'name': 'Ada',
+                    'role': 'user',
+                  },
+          ),
+        );
     } else if (_case['secure'] == 'signInPage') {
       response
         ..headers.contentType = ContentType.html

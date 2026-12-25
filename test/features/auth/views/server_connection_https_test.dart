@@ -102,15 +102,57 @@ void main() {
     });
   }
 
-  // An account joins the saved server that has its very address.
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('on ${platform.name} the sign-in page has no fields for a '
+        'password that http would only send on, and goes on at '
+        'https', (tester) async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = _RedirectsToHttps();
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+      const server = ServerConfig(
+        id: 'server-1',
+        name: 'Harbour',
+        url: 'http://chat.example',
+      );
+      final harness = AdaptiveAuthHarness(server: server, platform: platform);
+      addTearDown(harness.dispose);
+      saved(harness, OpenWebUiRegistry.empty);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.authentication),
+      );
+      await settle(tester);
+
+      final password = find.byKey(const ValueKey('credentials_form'));
+      final notice = find.text(l10n.signInHttpsNeeded('https://chat.example'));
+      expect(notice, findsOneWidget);
+      expect(password, findsNothing);
+
+      // A pasted token has a way of its own.
+      await tester.tap(find.text(l10n.jwt));
+      await settle(tester);
+      expect(notice, findsNothing);
+      await tester.tap(find.text(l10n.credentials));
+      await settle(tester);
+
+      await tester.tap(find.text(l10n.serverHttpsOfferAccept));
+      await settle(tester);
+      expect(notice, findsNothing);
+      expect(password, findsOneWidget);
+      expect(find.textContaining('http://chat.example'), findsNothing);
+      await harness.unmount(tester);
+    });
+  }
+
+  // Kept at http, an account joins the saved server that has its very address.
   for (final (way, typed) in [
     ('the page', null),
     ('the account sheet', null),
     ('the page', 'http://other.example'),
   ]) {
     testWidgets('an account added on a saved server from $way '
-        '${typed == null ? 'joins it at its http address, with no question' : 'is '
-                  'asked about another address typed there'}', (tester) async {
+        '${typed == null ? 'joins it at its http address when that is '
+                  'kept' : 'is asked about another address typed '
+                  'there'}', (tester) async {
       debugIsWebViewSupportedOverride = true;
       addTearDown(() => debugIsWebViewSupportedOverride = null);
       final previousOverrides = HttpOverrides.current;
@@ -155,10 +197,12 @@ void main() {
       await settle(tester);
 
       final asked = find.text(l10n.serverHttpsOfferTitle);
-      if (typed != null) {
-        expect(asked, findsOneWidget);
-      } else {
-        expect(asked, findsNothing);
+      expect(asked, findsOneWidget);
+      if (typed == null) {
+        await tester.tap(find.text(l10n.serverHttpsOfferDecline));
+        await settle(tester);
+        await tester.runAsync(() async {});
+        await settle(tester);
         final added = tester
             .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
             .config!

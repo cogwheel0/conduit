@@ -15,6 +15,66 @@ extension _SignInServer on _AuthenticationPageState {
                 false));
   }
 
+  /// Where a password has to go when the server only sends the app on from its
+  /// http address; null in the other methods.
+  String? get _httpsForPassword {
+    if (_authMode != AuthMode.credentials && _authMode != AuthMode.ldap) {
+      return null;
+    }
+    final server = _resolvedServerConfig;
+    if (server == null) return null;
+    return ref
+        .watch(
+          httpsSignInAddressProvider((
+            url: server.url,
+            routing: server.tailscaleRouting,
+            selfSigned: server.allowSelfSignedCertificates,
+            headers: server.customHeaders.isNotEmpty,
+          )),
+        )
+        .value;
+  }
+
+  Widget _signInAction(bool cupertino) => switch (_httpsForPassword) {
+    final address? => HttpsSignInButton(
+      busy: _isSigningIn,
+      onPressed: () => _useHttps(address),
+    ),
+    null when cupertino => _buildCupertinoSignInButton(),
+    null => _buildSignInButton(),
+  };
+
+  /// Goes on at [address], the https one of the server; why it couldn't, or
+  /// null.
+  Future<String?> _moveToHttps(String address) async {
+    final l10n = AppLocalizations.of(context)!;
+    final server = _serverConfig ?? ref.read(activeServerProvider).value;
+    if (server == null) return l10n.errorMessage;
+    try {
+      final failure = await moveToHttps(
+        context,
+        ProviderScope.containerOf(context, listen: false),
+        from: server.url,
+        to: address,
+        joining: _serverConfig != null && !_serverConfigSaved,
+      );
+      if (failure != null) return serverAddressFailureText(failure, l10n);
+      if (_serverConfig case final added?) {
+        _serverConfig = atHttps(added, address);
+      }
+      return null;
+    } on HttpsMoveDeclined {
+      return null;
+    } catch (error) {
+      DebugLogger.error(
+        'sign-in-https-failed',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return l10n.errorMessage;
+    }
+  }
+
   Future<void> _saveServerConfig(ServerConfig config) async {
     // Saved for an added account, the server is that addition's. Left while
     // the save is slow -- Back is then only Back, with the account it was

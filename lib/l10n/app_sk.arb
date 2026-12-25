@@ -6808,6 +6808,7 @@
   "serverHttpsOfferMessage": "Tento server odpovedá na adrese {address}. Len tam možno odosielať správy a zobrazovať obrázky a vaše prihlásenie sa prenáša šifrovane.",
   "serverHttpsOfferAccept": "Použiť https",
   "serverHttpsOfferDecline": "Ponechať http",
+  "signInHttpsNeeded": "Tento server presmeruje aplikáciu na {address}. Heslo možno použiť len tam, kde sa prenáša šifrovane.",
   "chatHandoffPromptTitle": "Prepnúť na {model}?",
   "chatHandoffPromptMessage": "Váš server navrhuje pokračovať v novom chate s modelom {model}. Navrhnutá správa počká v poli na písanie, kým ju neodošlete.",
   "chatHandoffStartNewChat": "Začať nový chat",
