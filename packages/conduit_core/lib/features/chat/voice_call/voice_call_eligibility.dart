@@ -12,6 +12,8 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatModelIsGone;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -176,8 +178,12 @@ VoiceCallEligibility voiceCallEligibilityFor(
 /// Resolves transient startup state before returning the current admission
 /// decision. Native entry points can arrive before secure storage, auth, or
 /// default-model selection has finished hydrating.
+///
+/// A call in a [newChat] takes the default where the open chat's own model is
+/// gone ([_callModel]).
 Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   Ref ref, {
+  bool newChat = false,
   Duration readinessTimeout = const Duration(seconds: 3),
   Future<void>? cancellationSignal,
   bool Function()? cancellationRequested,
@@ -256,46 +262,68 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     }
 
     if (ref.read(authNavigationStateProvider) == AuthNavigationState.loading &&
-        !voiceCallCanResolveWithoutOpenWebUiAuth(ref)) {
+        !_callResolvesWithoutOpenWebUiAuth(ref, _callModel(ref, newChat))) {
       final changed = await _waitForOpenWebUiStateChange(
         ref,
+        newChat,
         deadline,
         cancellation,
       );
       cancellation.throwIfRequested();
       if (changed) continue;
-      return ref.read(voiceCallEligibilityProvider);
+      return _callEligibility(ref, newChat);
     }
 
-    await _resolveDefaultModelIfNeeded(ref, deadline, cancellation);
+    await _resolveDefaultModelIfNeeded(ref, newChat, deadline, cancellation);
     cancellation.throwIfRequested();
-    await _resolvePermissionsIfNeeded(ref, deadline, cancellation);
+    await _resolvePermissionsIfNeeded(ref, newChat, deadline, cancellation);
     cancellation.throwIfRequested();
-    final eligibility = ref.read(voiceCallEligibilityProvider);
+    final eligibility = _callEligibility(ref, newChat);
     if (eligibility.canStart ||
         ref.read(authNavigationStateProvider) != AuthNavigationState.loading ||
-        voiceCallCanResolveWithoutOpenWebUiAuth(ref)) {
+        _callResolvesWithoutOpenWebUiAuth(ref, _callModel(ref, newChat))) {
       return eligibility;
     }
 
     final changed = await _waitForOpenWebUiStateChange(
       ref,
+      newChat,
       deadline,
       cancellation,
     );
     cancellation.throwIfRequested();
-    if (!changed) return ref.read(voiceCallEligibilityProvider);
+    if (!changed) return _callEligibility(ref, newChat);
   }
+}
+
+/// The model the call runs on: the one selected or, in a [newChat], the
+/// default where the open chat's own is gone, shown still or not.
+Model? _callModel(Ref ref, bool newChat) {
+  final selected = ref.read(selectedModelProvider);
+  if (!newChat) return selected;
+  final chat = ref.read(activeConversationProvider);
+  return selected == null || chat != null && chatModelIsGone(ref.read, chat)
+      ? ref.read(defaultModelProvider).value
+      : selected;
+}
+
+VoiceCallEligibility _callEligibility(Ref ref, bool newChat) {
+  final model = _callModel(ref, newChat);
+  return identical(model, ref.read(selectedModelProvider))
+      ? ref.read(voiceCallEligibilityProvider)
+      : voiceCallEligibilityFor(ref.read, model);
 }
 
 /// Whether the current voice launch can become ready without OpenWebUI auth.
 ///
 /// This is also used by cold-start quick actions so accountless transports can
 /// proceed while an unrelated OpenWebUI session is still hydrating.
-bool voiceCallCanResolveWithoutOpenWebUiAuth(Ref ref) {
+bool voiceCallCanResolveWithoutOpenWebUiAuth(Ref ref) =>
+    _callResolvesWithoutOpenWebUiAuth(ref, ref.read(selectedModelProvider));
+
+bool _callResolvesWithoutOpenWebUiAuth(Ref ref, Model? model) {
   if (ref.read(reviewerModeProvider)) return true;
 
-  final model = ref.read(selectedModelProvider);
   if (model == null) {
     final preferredBackend = ref.read(preferredBackendProvider);
     if (preferredBackend == PreferredBackend.hermes) return true;
@@ -336,11 +364,12 @@ Duration _remainingReadinessTime(DateTime deadline) {
 
 Future<void> _resolveDefaultModelIfNeeded(
   Ref ref,
+  bool newChat,
   DateTime deadline,
   _VoiceCallEligibilityCancellation cancellation,
 ) async {
   cancellation.throwIfRequested();
-  if (ref.read(selectedModelProvider) != null) return;
+  if (_callModel(ref, newChat) != null) return;
   final remaining = _remainingReadinessTime(deadline);
   if (remaining == Duration.zero) return;
   try {
@@ -361,10 +390,11 @@ Future<void> _resolveDefaultModelIfNeeded(
 /// that reason. Unread in time, they switch nothing off.
 Future<void> _resolvePermissionsIfNeeded(
   Ref ref,
+  bool newChat,
   DateTime deadline,
   _VoiceCallEligibilityCancellation cancellation,
 ) async {
-  final model = ref.read(selectedModelProvider);
+  final model = _callModel(ref, newChat);
   if (model == null ||
       isLibreChatModel(model) ||
       !voiceCallUsesOpenWebUiTransport(ref, model) ||
@@ -473,14 +503,15 @@ Future<bool> _waitForHermesStateChange(
 
 Future<bool> _waitForOpenWebUiStateChange(
   Ref ref,
+  bool newChat,
   DateTime deadline,
   _VoiceCallEligibilityCancellation cancellation,
 ) async {
   cancellation.throwIfRequested();
-  if (ref.read(authNavigationStateProvider) != AuthNavigationState.loading ||
-      voiceCallCanResolveWithoutOpenWebUiAuth(ref)) {
-    return true;
-  }
+  bool ready() =>
+      ref.read(authNavigationStateProvider) != AuthNavigationState.loading ||
+      _callResolvesWithoutOpenWebUiAuth(ref, _callModel(ref, newChat));
+  if (ready()) return true;
 
   final completer = Completer<bool>();
   void completeOnChange(Object? previous, Object? next) {
@@ -498,11 +529,7 @@ Future<bool> _waitForOpenWebUiStateChange(
   final timer = Timer(_remainingReadinessTime(deadline), () {
     if (!completer.isCompleted) completer.complete(false);
   });
-  if ((ref.read(authNavigationStateProvider) != AuthNavigationState.loading ||
-          voiceCallCanResolveWithoutOpenWebUiAuth(ref)) &&
-      !completer.isCompleted) {
-    completer.complete(true);
-  }
+  if (ready() && !completer.isCompleted) completer.complete(true);
 
   try {
     return await cancellation.wait(completer.future);

@@ -384,7 +384,7 @@ void main() {
     check((await db.notesDao.getNote('fresh'))!.isPinned).isTrue();
   });
 
-  test('field-LWW does not spawn another copy from a conflict copy', () async {
+  test('a conflict copy the server has is copied as any note is', () async {
     await db
         .into(db.notes)
         .insert(
@@ -419,19 +419,17 @@ void main() {
       },
     );
 
-    check(result.mustPush).isTrue();
+    check(result.mustPush).isFalse();
     final notes = await allNotes();
-    check(notes).length.equals(1);
-    final row = notes.single;
-    check(row.id).equals('copy-1');
+    check(notes).length.equals(2);
+    final row = notes.firstWhere((note) => note.id == 'copy-1');
     check(row.isConflictCopy).isTrue();
-    check(row.dirtyData).isTrue();
-    check(row.updatedAt).equals(kT2);
+    check(row.dirtyData).isFalse();
     check(row.serverUpdatedAt).equals(kT2);
-    check(row.data).contains('local copy edit');
-    final pending = await db.outboxDao.pendingForChat('copy-1');
-    check(pending.map((op) => op.kind))
-        .deepEquals([OutboxKind.noteUpdate.name]);
+    check(row.data).contains('remote copy edit');
+    final copy = notes.firstWhere((note) => note.id != 'copy-1');
+    check(copy.data).contains('local copy edit');
+    check(copy.conflictOf).equals('copy-1');
   });
 
   test('fast-forward preserves conflict-copy metadata', () async {
@@ -495,9 +493,7 @@ void main() {
               createdAt: kT1,
               updatedAt: kT1,
               serverUpdatedAt: const Value(kT1),
-              dirtyData: const Value(true),
-              isConflictCopy: const Value(true),
-              conflictOf: const Value('n1'),
+              dirtyTitle: const Value(true),
             ),
           );
       await db.transaction(() {

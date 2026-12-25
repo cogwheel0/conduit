@@ -88,6 +88,13 @@ class TerminalServerInfo {
 
   bool get isDirect => kind == TerminalServerKind.direct;
 
+  /// Whether the server's list of live shells is the account's own. Open
+  /// Terminal 0.15.0, the first with [TerminalServerFeatures.events], lists
+  /// them by user (one before 0.12.4 lists everyone's), and only Open WebUI
+  /// names the user: a direct terminal has one key for all who use it.
+  bool listsOwnShells(TerminalServerFeatures features) =>
+      isSystem && features.events;
+
   bool get isSystem => kind == TerminalServerKind.system;
 
   /// One of the user's own devices, which the server reaches through Tether.

@@ -40,11 +40,12 @@ enum TranscriptCompare {
   }
 
   /// The row's columns; for an answer of a run still streaming as its own
-  /// row (`inRun`), its Stop alone. Stop is offered (`stops`) on the
+  /// row (`inRun`), its Stop alone. With `cutShort` none is being written,
+  /// whatever the message says. Stop is offered (`stops`) on the
   /// answer the chat itself runs, as Flutter's page offers it: never on a
   /// version, whose task is not this page's to read.
   static func columns(
-    _ message: ChatMessageDto?, id: String, version: Int?, running: Bool, inRun: Bool, stops: Bool,
+    _ message: ChatMessageDto?, id: String, version: Int?, running: Bool, inRun: Bool, cutShort: Bool = false, stops: Bool,
     name: (String?, String?) -> String?
   ) -> TranscriptColumns? {
     guard let message, !message.comparison.isEmpty else {
@@ -57,7 +58,7 @@ enum TranscriptCompare {
       let version = message.versions.first { $0.id == answerId }
       let isMessage = answerId == message.id
       let failed = isMessage ? message.errorCode != nil : version?.errorCode != nil
-      let streaming = isMessage ? message.streaming : version?.streaming == true
+      let streaming = !cutShort && (isMessage ? message.streaming : version?.streaming == true)
       if slot.answerIds.contains(shown) { strip.shown = strip.columns.count }
       strip.columns.append(
         .init(
