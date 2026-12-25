@@ -127,7 +127,7 @@ void main() {
       check(syncEngine.reconcileNowCalls).equals(1);
     });
 
-    test('manual refresh reads a list anew that failed', () async {
+    test('manual refresh reads a list anew that failed, once it can be read', () async {
       final container = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWith((ref) => db),
@@ -145,9 +145,14 @@ void main() {
       check(
         container.read(notesListProvider),
       ).has((it) => it.hasError, 'hasError').isTrue();
+      final notes = container.read(notesListProvider.notifier);
+      await notes.refresh();
+      check(
+        container.read(notesListProvider),
+      ).has((it) => it.hasError, 'hasError').isTrue();
       await db.customStatement('ALTER TABLE notes_away RENAME TO notes');
 
-      await container.read(notesListProvider.notifier).refresh();
+      await notes.refresh();
 
       check(container.read(notesListProvider))
         ..has((it) => it.hasError, 'hasError').isFalse()
