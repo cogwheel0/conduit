@@ -18,10 +18,14 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart'
     show libreChatAwaitingApprovalProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show activeLibreChatAccountProvider, libreChatDatabaseProvider;
+    show
+        activeLibreChatAccountProvider,
+        libreChatCapabilitiesProvider,
+        libreChatDatabaseProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatActiveGenerationsProvider;
 import 'package:conduit_core/models/conversation.dart';
@@ -207,6 +211,42 @@ void main() {
       await service.list();
       await pumpEventQueue();
     }
+
+    test('has the list read again once the account\'s rights are known, not '
+        'each time they cannot be read', () {
+      fakeAsync((async) {
+        var away = true;
+        var reads = 0;
+        final container = ProviderContainer(
+          parent: scoped,
+          retry: daemonProviderRetry,
+          overrides: [
+            libreChatCapabilitiesProvider.overrideWith((ref) async {
+              reads++;
+              if (away) throw const SocketException('No route to host');
+              return LibreChatCapabilities.minimal;
+            }),
+          ],
+        );
+        final events = EventBus();
+        var said = 0;
+        events.attach('window', (e) {
+          if (e.event == ConduitEvents.chatsChanged) said++;
+        });
+        ChatsService(container, events: events);
+        // The list itself, as it is first there.
+        async.elapse(const Duration(seconds: 1));
+        said = 0;
+        async.elapse(const Duration(seconds: 20));
+        check(reads).isGreaterThan(5);
+        check(said).equals(0);
+        away = false;
+        async.elapse(const Duration(seconds: 20));
+        check(said).equals(1);
+        container.dispose();
+        async.flushMicrotasks();
+      });
+    });
 
     for (final inFlight in [false, true]) {
       test(
