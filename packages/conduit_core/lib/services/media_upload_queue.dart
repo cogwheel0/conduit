@@ -132,65 +132,6 @@ extension _UploadExecution on MediaUploadCoordinator {
       _ref.read(activeConversationProvider) == null &&
       _ref.read(temporaryChatEnabledProvider);
 
-  /// Starts [failed] again once its message could be sent: it was refused, and
-  /// went nowhere, for a new temporary chat the account may not have
-  /// ([ChatSendRefusal.temporaryChatNotAllowed]). The switch is turned off
-  /// then, or another model chosen. Not once it is taken off.
-  void _restartOnceAllowed(FileUploadState failed, String? mimeType) {
-    final container = _ref.container;
-    final watched = <ProviderSubscription<Object?>>[];
-    void look() {
-      if (watched.isEmpty) return;
-      final inTray = _inTray(failed);
-      if (inTray && _refusedAsTemporary(_ref.read(selectedModelProvider))) {
-        return;
-      }
-      for (final subscription in watched) {
-        subscription.close();
-      }
-      watched.clear();
-      final filePath = failed.file.path;
-      if (!inTray || !canRetryQueuedUpload(failed, _inflight[filePath])) return;
-      final again = FileUploadState(
-        file: failed.file,
-        fileName: failed.fileName,
-        fileSize: failed.fileSize,
-        progress: 0.0,
-        status: FileUploadStatus.pending,
-        isImage: failed.isImage,
-        base64DataUrl: failed.base64DataUrl,
-      );
-      _ref
-          .read(attachedFilesProvider.notifier)
-          .updateFileState(filePath, again, of: failed);
-      // A failure shows on the file.
-      _startUpload(
-        filePath: filePath,
-        fileName: failed.fileName,
-        fileSize: failed.fileSize,
-        mimeType: mimeType,
-        checksum: null,
-        attachment: again,
-      ).inflight.terminalFuture.ignore();
-    }
-
-    // After the change has reached every provider.
-    void lookSoon(Object? _, Object? _) => scheduleMicrotask(() {
-      if (_ref.mounted) look();
-    });
-    watched.addAll([
-      container.listen(temporaryChatEnabledProvider, lookSoon),
-      container.listen(temporaryChatAllowedProvider, lookSoon),
-      container.listen(selectedModelProvider, lookSoon),
-      container.listen(attachedFilesProvider, lookSoon),
-    ]);
-    _ref.onDispose(() {
-      for (final subscription in watched) {
-        subscription.close();
-      }
-    });
-  }
-
   Future<void> _uploadInner({
     required String filePath,
     required String fileName,
@@ -467,6 +408,17 @@ extension _UploadExecution on MediaUploadCoordinator {
           'upload-source-checksum-refreshed',
           scope: 'media/upload',
           data: {'fileName': uploadFileName},
+        );
+      }
+
+      // Asked again after all that waited: a right taken away meanwhile
+      // refuses the message, and its file must not be ahead of that.
+      if (chat == null &&
+          _refusedAsTemporary(
+            nativeShareIdentity?.model ?? _ref.read(selectedModelProvider),
+          )) {
+        throw const AttachmentRouteRefusedException(
+          ChatSendRefusal.temporaryChatNotAllowed,
         );
       }
 

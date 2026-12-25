@@ -447,9 +447,6 @@ class ModernChatInput extends ConsumerStatefulWidget {
   /// Told whether there are words, each time they change.
   final ValueChanged<bool>? onHasWords;
 
-  /// As [onHasWords], and while it hears words, for a new chat's own box.
-  final ValueChanged<bool>? onHoldsWords;
-
   /// Acknowledges admission before the composer retires its local draft.
   /// [files] are the tray's files the send took when it was asked for: the
   /// message carries exactly these, and the host retires exactly these.
@@ -522,7 +519,6 @@ class ModernChatInput extends ConsumerStatefulWidget {
     required this.onSendMessage,
     this.onPostDraft,
     this.onHasWords,
-    this.onHoldsWords,
     this.onSendDraft,
     this.onCompareSend,
     this.enabled = true,
@@ -859,6 +855,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     WidgetsBinding.instance.addObserver(this);
     _draftBinding = ComposerDraftBinding(
       _controller,
+      boxes: ref.read(messageBoxesProvider),
+      listening: () => _isRecording || _isTranscribing,
       // The native chat page waits for the chat the composer holds, which
       // a bind between two empty drafts would not tell as a text change.
       onBound: _tellNativePageDraft,
@@ -2181,7 +2179,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _observedText = _controller.text;
       _editGeneration++;
       widget.onHasWords?.call(_observedText.trim().isNotEmpty);
-      widget.onHoldsWords?.call(_observedText.isNotEmpty || _isRecording);
     }
     if (!mounted || _isDeactivated) return;
     _lastEditTime = DateTime.now();
@@ -6381,7 +6378,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingListenable = _voiceInputService.transcribing
         ..addListener(_handleTranscribingChanged);
       setState(() => _isRecording = true);
-      widget.onHoldsWords?.call(true);
       _textSub?.cancel();
       _textSub = stream
           .asyncMap<void>(

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -43,6 +45,46 @@ final class _ActiveConversation extends ActiveConversationNotifier {
 
   @override
   Conversation? build() => _initial;
+}
+
+/// A composer's input and its draft binding, as the app's composer has them.
+final class _Box implements ComposerDraftInput {
+  _Box(ProviderContainer container, {String chatId = ''}) {
+    binding = ComposerDraftBinding(
+      this,
+      onFailure: (_, _) {},
+      boxes: container.read(messageBoxesProvider),
+      listening: () => listening,
+    );
+    addTearDown(binding.dispose);
+    unawaited(
+      binding.bind(
+        ephemeralComposerDraftContext(
+          scope: 'test',
+          chatId: chatId,
+          session: container,
+        ),
+      ),
+    );
+  }
+
+  late final ComposerDraftBinding binding;
+  String text = '';
+  bool listening = false;
+
+  @override
+  void addListener(void Function() listener) {}
+  @override
+  void removeListener(void Function() listener) {}
+  @override
+  void replacePlainText(String value) => text = value;
+  @override
+  String snapshotDraft() => text;
+  @override
+  bool restoreDraft(String snapshot) {
+    text = snapshot;
+    return true;
+  }
 }
 
 final class _Settings extends AppSettingsNotifier {
@@ -214,9 +256,12 @@ void main() {
   group('a new chat the setting started temporary', () {
     late ProviderContainer c;
     late Completer<Map<String, dynamic>> permissions;
+    late _Box box;
     bool on() => c.read(temporaryChatEnabledProvider);
+    void pick(Model? model) =>
+        (c.read(selectedModelProvider.notifier) as _Selected).pick(model);
 
-    setUp(() {
+    setUp(() async {
       permissions = Completer<Map<String, dynamic>>();
       c = containerWith(
         permissions: () => permissions.future,
@@ -224,6 +269,8 @@ void main() {
       );
       c.listen(temporaryChatEnabledProvider, (_, _) {});
       check(on()).isTrue();
+      box = _Box(c);
+      await pumpEventQueue();
     });
 
     Future<void> denied() async {
@@ -235,7 +282,8 @@ void main() {
     // Words begun as temporary are never saved unasked: the switch stays on,
     // and the send is refused.
     for (final (what, begin) in <(String, void Function())>[
-      ('a letter', () => c.read(messageBoxHoldsWordsProvider.notifier).set(true)),
+      ('a letter', () => box.text = 'H'),
+      ('dictation', () => box.listening = true),
       (
         'a file',
         () => c.read(attachedFilesProvider.notifier).addFiles([
@@ -260,14 +308,7 @@ void main() {
         begin();
         await denied();
         check(on()).isTrue();
-        // Nor does another model turn it off, or an emptied box.
-        (c.read(selectedModelProvider.notifier) as _Selected).pick(
-          _direct(DirectModelSource.openWebUi),
-        );
-        c.read(messageBoxHoldsWordsProvider.notifier).set(false);
-        c.read(attachedFilesProvider.notifier).clearAll();
-        c.read(contextAttachmentsProvider.notifier).clear();
-        (c.read(selectedModelProvider.notifier) as _Selected).pick(_gpt);
+        pick(_direct(DirectModelSource.openWebUi));
         await c.pump();
         check(on()).isTrue();
 
@@ -279,13 +320,55 @@ void main() {
         await denied();
         check(on()).isFalse();
         begin();
-        (c.read(selectedModelProvider.notifier) as _Selected).pick(
-          _direct(DirectModelSource.device),
-        );
+        pick(_direct(DirectModelSource.device));
         await c.pump();
         check(on()).isFalse();
       });
     }
+
+    // Asked of the boxes there are, as they are: nothing of an earlier one
+    // stays behind.
+    for (final (what, left) in <(String, Future<void> Function())>[
+      (
+        'dictation that ended without words',
+        () async {
+          box.listening = true;
+          check(c.read(messageBoxesProvider).beginNewChat).isTrue();
+          box.listening = false;
+        },
+      ),
+      (
+        'words taken out again',
+        () async {
+          box.text = 'H';
+          check(c.read(messageBoxesProvider).beginNewChat).isTrue();
+          box.text = '';
+        },
+      ),
+      (
+        'a composer that has gone with its words',
+        () async {
+          box.text = 'H';
+          check(c.read(messageBoxesProvider).beginNewChat).isTrue();
+          await box.binding.dispose();
+          _Box(c);
+          await pumpEventQueue();
+        },
+      ),
+    ]) {
+      test('follows the account after $what', () async {
+        await left();
+        await denied();
+        check(on()).isFalse();
+      });
+    }
+
+    test("follows the account whatever another chat's box holds", () async {
+      _Box(c, chatId: 'chat-1').text = 'And egrets?';
+      await pumpEventQueue();
+      await denied();
+      check(on()).isFalse();
+    });
   });
 
   test('a new chat starts temporary once the permissions arrive', () async {

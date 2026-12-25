@@ -124,6 +124,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         showChatModel;
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show messageBoxesProvider;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show attachedFilesProvider;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'

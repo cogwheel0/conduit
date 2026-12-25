@@ -128,6 +128,17 @@ final class NativeShareUploadAcceptance {
 const String kDirectChatOtherModelMessage =
     'On-device direct chats can only continue with a direct connection model.';
 
+/// What a file says whose message is a new temporary chat the account may not
+/// have.
+const String kTemporaryChatNotAllowedMessage =
+    'This account may not have temporary chats; turn it off to send.';
+
+/// Whether [file] went nowhere for that reason, and can be tried again as the
+/// message box stands now ([MediaUploadCoordinator.retryRefusedAttachment]).
+bool isRefusedAsTemporary(FileUploadState file) =>
+    file.status == FileUploadStatus.failed &&
+    file.error == kTemporaryChatNotAllowedMessage;
+
 /// A file of a message its chat's send will refuse, for [refusal]: it is
 /// uploaded nowhere.
 final class AttachmentRouteRefusedException implements Exception {
@@ -143,8 +154,7 @@ final class AttachmentRouteRefusedException implements Exception {
       'A LibreChat model can only continue a LibreChat chat.',
     ChatSendRefusal.libreChatTemporaryChat =>
       'LibreChat keeps every chat; turn off temporary chat to send',
-    ChatSendRefusal.temporaryChatNotAllowed =>
-      'This account may not have temporary chats; turn it off to send',
+    ChatSendRefusal.temporaryChatNotAllowed => kTemporaryChatNotAllowedMessage,
     ChatSendRefusal.directModelUnavailable => kDirectModelUnavailableMessage,
     ChatSendRefusal.directChatOtherModel ||
     ChatSendRefusal.noModel => kDirectChatOtherModelMessage,
@@ -826,12 +836,6 @@ class MediaUploadCoordinator {
             base64DataUrl: existing.base64DataUrl,
           ),
         );
-        final failed = _ownedAttachment(filePath, inflight);
-        if (failed != null &&
-            error is AttachmentRouteRefusedException &&
-            error.refusal == ChatSendRefusal.temporaryChatNotAllowed) {
-          _restartOnceAllowed(failed, mimeType);
-        }
       }
       // Do not delete an app-owned source when preparation failed before a
       // durable queue/local owner accepted it. The composer already references
@@ -1140,6 +1144,38 @@ class MediaUploadCoordinator {
         onError: (Object _) => failOncePlaced(),
       ),
     );
+  }
+
+  /// Tries a file of the tray again that [isRefusedAsTemporary], for the model
+  /// chosen now, as it went to none. Only the user asks for it: a switch that
+  /// turned by itself, or for another draft, is no word on this file.
+  Future<void> retryRefusedAttachment(FileUploadState failed) {
+    final filePath = failed.file.path;
+    if (!_inTray(failed) ||
+        !isRefusedAsTemporary(failed) ||
+        !canRetryQueuedUpload(failed, _inflight[filePath])) {
+      return Future<void>.value();
+    }
+    final again = FileUploadState(
+      file: failed.file,
+      fileName: failed.fileName,
+      fileSize: failed.fileSize,
+      progress: 0.0,
+      status: FileUploadStatus.pending,
+      isImage: failed.isImage,
+      base64DataUrl: failed.base64DataUrl,
+    );
+    _ref
+        .read(attachedFilesProvider.notifier)
+        .updateFileState(filePath, again, of: failed);
+    return _startUpload(
+      filePath: filePath,
+      fileName: failed.fileName,
+      fileSize: failed.fileSize,
+      mimeType: null,
+      checksum: null,
+      attachment: again,
+    ).inflight.terminalFuture;
   }
 
   /// Retries the failed upload of a file held by a queued draft as an upload of

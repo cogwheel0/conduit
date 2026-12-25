@@ -52,19 +52,6 @@ bool newChatStartsTemporary(
     read(appSettingsProvider).temporaryChatByDefault &&
         mayStartTemporaryChat(read, model);
 
-/// Whether the message box on show holds words, or is hearing them, as the host
-/// that draws it says. Its files and context are the core's to see.
-final messageBoxHoldsWordsProvider = NotifierProvider<MessageBoxWords, bool>(
-  MessageBoxWords.new,
-);
-
-class MessageBoxWords extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void set(bool holds) => state = holds;
-}
-
 /// Whether the current chat session is temporary (not persisted to server).
 ///
 /// When true, conversations use `local:{socketId}` IDs and skip all
@@ -73,14 +60,13 @@ class MessageBoxWords extends Notifier<bool> {
 /// temporary chats ([newChatStartsTemporary]).
 @riverpod
 class TemporaryChatEnabled extends _$TemporaryChatEnabled {
-  /// The setting asked for a temporary chat as this one began, and nothing of
-  /// the user's is in it yet. What they begin to write is written for the
-  /// switch they see: from then on it is theirs, and only they change it, so
-  /// that nothing begun as temporary is ever saved unasked.
+  /// The setting asked for a temporary chat as this one began, and the switch
+  /// is not the user's own yet.
   bool _bySetting = false;
 
+  /// Whether anything of the user's is in the new chat now.
   bool get _begun =>
-      ref.read(messageBoxHoldsWordsProvider) ||
+      ref.read(messageBoxesProvider).beginNewChat ||
       ref.read(attachedFilesProvider).isNotEmpty ||
       ref.read(contextAttachmentsProvider).isNotEmpty;
 
@@ -95,14 +81,12 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
         state = true;
       }
     });
-    void begin() {
-      if (_begun) _bySetting = false;
-    }
-
     // The model and the rights arrive after a new chat began, or change
-    // before anything is in it.
+    // before its first message. What is in it by then was written for the
+    // switch as it shows: that is the user's own from here on, so that nothing
+    // begun as temporary is ever saved unasked.
     void follow() {
-      begin();
+      if (_begun) _bySetting = false;
       if (_bySetting && ref.read(activeConversationProvider) == null) {
         state =
             ref.read(temporaryChatEnforcedProvider) ||
@@ -111,9 +95,6 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     }
 
     ref
-      ..listen(messageBoxHoldsWordsProvider, (_, _) => begin())
-      ..listen(attachedFilesProvider, (_, _) => begin())
-      ..listen(contextAttachmentsProvider, (_, _) => begin())
       ..listen(temporaryChatAllowedProvider, (_, _) => follow())
       ..listen(selectedModelProvider, (_, _) => follow());
     return _newChatValue();

@@ -1,5 +1,5 @@
 /// The files of a new temporary chat the account may not have: its message is
-/// refused, so they go nowhere until it could be sent.
+/// refused, so they go nowhere until the user tries them again.
 library;
 
 import 'dart:async';
@@ -25,6 +25,15 @@ final class _Selected extends SelectedModel {
   Model? build() => _servers;
 
   void pick(Model? model) => state = model;
+}
+
+final _mayHaveThem = NotifierProvider<_Right, bool>(_Right.new);
+
+final class _Right extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool may) => state = may;
 }
 
 final _coordinator = Provider(
@@ -68,11 +77,15 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         directModelRegistryProvider.overrideWithValue(registry),
         selectedModelProvider.overrideWith(_Selected.new),
-        temporaryChatAllowedProvider.overrideWithValue(false),
+        temporaryChatAllowedProvider.overrideWith(
+          (ref) => ref.watch(_mayHaveThem),
+        ),
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
     );
     addTearDown(container.dispose);
+    // As the page does.
+    container.listen(temporaryChatEnabledProvider, (_, _) {});
     container.read(temporaryChatEnabledProvider.notifier).set(true);
   }
 
@@ -111,27 +124,38 @@ void main() {
     expect(tray().single.status, FileUploadStatus.failed);
   }
 
-  Future<void> completed() {
-    final done = Completer<void>();
-    container.listen(attachedFilesProvider, (_, files) {
-      if (files.single.status == FileUploadStatus.completed &&
-          !done.isCompleted) {
-        done.complete();
-      }
-    }, fireImmediately: true);
-    return done.future;
-  }
+  Future<void> retry() =>
+      container.read(_coordinator).retryRefusedAttachment(tray().single);
 
   for (final pasted in [false, true]) {
-    test('go up once the switch is turned off (pasted: $pasted)', () async {
-      await open();
-      await attach(pasted: pasted);
-      switchOff();
-      await completed();
-      expect(uploaded, ['tides.txt']);
-      expect(tray().single.fileId, 'server-tides.txt');
-    });
+    test(
+      'go up when tried again with the switch off (pasted: $pasted)',
+      () async {
+        await open();
+        await attach(pasted: pasted);
+        expect(isRefusedAsTemporary(tray().single), isTrue);
+        await expectLater(retry(), refused);
+        switchOff();
+        await retry();
+        expect(uploaded, ['tides.txt']);
+        expect(tray().single.fileId, 'server-tides.txt');
+      },
+    );
   }
+
+  // The switch goes back to the setting's default for the next draft, and the
+  // file is in the tray still: that is no word on it.
+  test('never go up by themselves, not in the next new chat either', () async {
+    await open();
+    await attach();
+    container.read(temporaryChatEnabledProvider.notifier).startNewChat();
+    expect(container.read(temporaryChatEnabledProvider), isFalse);
+    pick(null);
+    pick(_servers);
+    await pumpEventQueue();
+    expect(uploaded, isEmpty);
+    expect(tray().single.status, FileUploadStatus.failed);
+  });
 
   test('stay on this device for a model of its own', () async {
     await open();
@@ -147,39 +171,35 @@ void main() {
         [DirectRemoteModel(id: 'reed')],
       ).single,
     );
-    await completed();
+    await retry();
     expect(uploaded, isEmpty);
     expect(tray().single.fileId, startsWith('direct-local:'));
   });
 
-  test(
-    'wait on while no model is chosen, and none goes up without one',
-    () async {
-      await open();
-      await attach();
-      pick(null);
-      await pumpEventQueue();
-      expect(uploaded, isEmpty);
-      expect(tray().single.status, FileUploadStatus.failed);
-      container.read(attachedFilesProvider.notifier).clearAll();
-      await attach();
-      pick(_servers);
-      switchOff();
-      await completed();
-      expect(uploaded, ['tides.txt']);
-    },
-  );
-
-  test('go nowhere once taken off', () async {
+  test('go nowhere while no model is chosen', () async {
     await open();
+    pick(null);
     await attach();
-    await container
-        .read(_coordinator)
-        .removeAttachment(tray().single.file.path);
-    switchOff();
-    await pumpEventQueue();
+    await expectLater(retry(), refused);
     expect(uploaded, isEmpty);
-    expect(tray(), isEmpty);
+  });
+
+  test('are refused when the right goes before the queue has them', () async {
+    await open();
+    container.read(_mayHaveThem.notifier).set(true);
+    final file = picked();
+    container.read(attachedFilesProvider.notifier).addFiles([file]);
+    final upload = container
+        .read(_coordinator)
+        .upload(
+          filePath: file.file.path,
+          fileName: file.displayName,
+          fileSize: 3,
+        );
+    container.read(_mayHaveThem.notifier).set(false);
+    await expectLater(upload, refused);
+    expect(uploaded, isEmpty);
+    expect(isRefusedAsTemporary(tray().single), isTrue);
   });
 
   // An intent hands its picture over before it is in the box.
