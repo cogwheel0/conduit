@@ -99,7 +99,6 @@ files:
   packages/conduit_core/lib/features/chat/providers/chat_comparison_controller.dart: 1926
   packages/conduit_core/lib/features/chat/providers/chat_direct_turns.dart: 2021
   packages/conduit_core/lib/features/chat/providers/chat_hermes_turns.dart: 3172
-  packages/conduit_core/lib/features/chat/providers/chat_librechat_turns.dart: 1611
   packages/conduit_core/lib/features/chat/providers/chat_messages_notifier.dart: 4739
   packages/conduit_core/lib/features/chat/providers/chat_regeneration.dart: 2090
   packages/conduit_core/lib/features/chat/providers/chat_send_message.dart: 1967
