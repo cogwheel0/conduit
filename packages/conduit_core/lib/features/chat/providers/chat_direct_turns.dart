@@ -885,6 +885,21 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       .read(directProviderAdapterRegistryProvider)
       .require(route.binding.adapterKey);
   _requireDirectOwnerAuthSession(ref, owner);
+  if (enableImageGeneration &&
+      route.profile.supportsOpenRouterImageGeneration) {
+    await _awaitDirectPreflightOrCancellation(
+      registry: registry,
+      reservation: reservation,
+      cancelToken: preflightCancelToken,
+      operation: () => ensureOpenRouterImageRouteTakes(
+        adapter: adapter,
+        profile: route.profile,
+        imageModel: ref.read(appSettingsProvider).openRouterImageGenerationModel,
+        messages: directMessages,
+      ),
+    );
+    _requireDirectOwnerAuthSession(ref, owner);
+  }
   final sensitiveProviderValues = directProfileSensitiveValues(route.profile);
   final streamLimits = ref.read(directNormalizedStreamLimitsProvider);
   if (streamLimits.firstEventTimeout <= Duration.zero) {

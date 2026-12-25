@@ -19,7 +19,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show DirectChatInputException;
+    show DirectChatInputException, DirectFileRefusedException;
+import 'package:conduit_core/features/direct_connections/services/openrouter_image_route.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
@@ -35,6 +36,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -59,7 +61,7 @@ final class _FixedProfiles extends DirectConnectionProfilesController {
 
 /// A provider whose reply streams until the test ends it, as one does while
 /// a tool approval holds it open.
-final class _WaitingAdapter implements DirectProviderAdapter {
+base class _WaitingAdapter implements DirectProviderAdapter {
   StreamController<DirectStreamEvent> events =
       StreamController<DirectStreamEvent>();
   Completer<void> done = Completer<void>();
@@ -75,8 +77,10 @@ final class _WaitingAdapter implements DirectProviderAdapter {
     asked = Completer<void>();
   }
 
+  _WaitingAdapter({this.key = kOllamaAdapterKey});
+
   @override
-  String get key => kOllamaAdapterKey;
+  final String key;
 
   @override
   Future<List<DirectRemoteModel>> listModels(
@@ -111,6 +115,18 @@ final class _WaitingAdapter implements DirectProviderAdapter {
   }
 }
 
+/// OpenRouter with an image model that takes no pictures.
+final class _WordsAloneAdapter extends _WaitingAdapter
+    implements OpenRouterImageInputs {
+  _WordsAloneAdapter() : super(key: kOpenAiCompatibleAdapterKey);
+
+  @override
+  Future<int?> openRouterInputImageLimit(
+    DirectConnectionProfile profile,
+    String imageModel,
+  ) async => 0;
+}
+
 final class _NoWebSearch extends WebSearchEnabledNotifier {
   @override
   bool build() => false;
@@ -119,6 +135,15 @@ final class _NoWebSearch extends WebSearchEnabledNotifier {
 final class _NoImageGeneration extends ImageGenerationEnabledNotifier {
   @override
   bool build() => false;
+}
+
+final class _ImageGeneration extends ImageGenerationEnabledNotifier {
+  _ImageGeneration({required this.on});
+
+  final bool on;
+
+  @override
+  bool build() => on;
 }
 
 final class _NoCodeInterpreter extends CodeInterpreterEnabledNotifier {
@@ -139,12 +164,15 @@ ProviderContainer _directContainer(
   List<FileUploadState> tray = const [],
   Future<List<int>> Function()? trustKey,
   _Account? account,
+  bool drawsOnOpenRouter = false,
 }) {
   final profile = DirectConnectionProfile(
     id: 'profile-one',
     name: 'Local provider',
-    adapterKey: kOllamaAdapterKey,
-    baseUrl: 'http://localhost:11434',
+    adapterKey: adapter.key,
+    baseUrl: drawsOnOpenRouter
+        ? 'https://openrouter.ai/api/v1'
+        : 'http://localhost:11434',
   );
   final models = DirectModelRegistry();
   final model = models.replaceProfileModels(profile, [
@@ -191,7 +219,9 @@ ProviderContainer _directContainer(
       if (trustKey != null)
         directDeviceTrustKeyProvider.overrideWith((ref) => trustKey()),
       webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
-      imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+      imageGenerationEnabledProvider.overrideWith(
+        () => _ImageGeneration(on: drawsOnOpenRouter),
+      ),
       codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
     ],
   );
@@ -885,6 +915,40 @@ void main() {
       await turn2;
     },
   );
+
+  test('a picture for a model that makes them from words alone is refused '
+      'before the send', () async {
+    const image = 'data:image/png;base64,AAAA';
+    final adapter = _WordsAloneAdapter();
+    final container = _directContainer(
+      adapter,
+      drawsOnOpenRouter: true,
+      tray: [
+        FileUploadState(
+          file: File('/synthetic/tray/photo.png'),
+          fileName: 'photo.png',
+          fileSize: 3,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          fileId: image,
+          isImage: true,
+          base64DataUrl: image,
+        ),
+      ],
+    );
+    var turnStarted = false;
+    await check(
+      durableSend(container, 'Make it snow', [
+        image,
+      ], onTurnStarted: () => turnStarted = true),
+    ).throws<DirectFileRefusedException>(
+      (it) => it
+          .has((error) => error.refusal.reason, 'reason')
+          .equals(FileRefusalReason.imageModelTakesNoImages),
+    );
+    check(turnStarted).isFalse();
+    check(adapter.runs).equals(0);
+  });
 
   test(
     'temporary Direct sends keep placeholder ownership across turns',

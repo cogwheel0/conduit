@@ -30,6 +30,8 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
   return switch (refusal.reason) {
     FileRefusalReason.imagesNotTaken => l10n.fileRefusalImagesNotTaken,
     FileRefusalReason.modelReadsNoImages => l10n.fileRefusalModelReadsNoImages,
+    FileRefusalReason.imageModelTakesNoImages =>
+      l10n.fileRefusalImageModelTakesNoImages,
     FileRefusalReason.pdfNotTaken => l10n.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => l10n.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => l10n.fileRefusalTooManyFiles(limit),

@@ -20,3 +20,4 @@ export 'package:conduit_core/features/direct_connections/services/openwebui_dire
 export 'package:conduit_core/features/direct_connections/services/openwebui_direct_completion_relay.dart';
 export 'package:conduit_core/features/direct_connections/services/openai_compatible_adapter.dart';
 export 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart';
+export 'package:conduit_core/features/direct_connections/services/openrouter_image_route.dart';

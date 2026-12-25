@@ -209,6 +209,7 @@ chatDataControlsForbidden
 attachmentLabel
 fileRefusalImagesNotTaken
 fileRefusalModelReadsNoImages
+fileRefusalImageModelTakesNoImages
 fileRefusalPdfNotTaken
 fileRefusalTooManyImages
 fileRefusalTooManyFiles

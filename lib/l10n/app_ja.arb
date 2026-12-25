@@ -7597,6 +7597,7 @@
   "hermesFilesOnlyForHermesModels": "Hermes 用に追加したファイルは Hermes にのみ送信されます。Hermes のモデルを選ぶか、ファイルを削除してください。",
   "fileRefusalImagesNotTaken": "この Hermes サーバーは画像を読み取れません。メッセージを送信するには画像を削除してください。",
   "fileRefusalModelReadsNoImages": "このモデルは画像を読み込めません。画像を削除するか、画像を読み込めるモデルを選んでください。",
+  "fileRefusalImageModelTakesNoImages": "この画像生成モデルは言葉だけから画像を作ります。画像を削除するか、設定で別の画像生成モデルを選んでください。",
   "fileRefusalPdfNotTaken": "この Hermes サーバーは PDF を読み取れません。代わりにテキストまたは DOCX ファイルを添付してください。",
   "fileRefusalTooManyImages": "{count, plural, other{添付できる画像は {count} 枚までです。}}",
   "fileRefusalTooManyFiles": "{count, plural, other{添付できるファイルは {count} 件までです。}}",

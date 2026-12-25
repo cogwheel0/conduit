@@ -13420,6 +13420,10 @@
   "@fileRefusalModelReadsNoImages": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures."
   },
+  "fileRefusalImageModelTakesNoImages": "The image generation model makes pictures from words alone. Remove the picture, or choose another image generation model in Settings.",
+  "@fileRefusalImageModelTakesNoImages": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. A picture was asked for with a picture attached, and the model chosen in Settings (Default Image Generation Model) can't take one."
+  },
   "fileRefusalPdfNotTaken": "This Hermes server can't read PDFs. Attach a text or DOCX file instead.",
   "@fileRefusalPdfNotTaken": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it."
