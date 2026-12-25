@@ -572,10 +572,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       scope: 'auth/connection',
     );
 
-    if (!_formKey.currentState!.validate()) {
-      if (_urlFocusNode.context case final field?) revealInScrollable(field);
-      return;
-    }
+    if (!validateAndReveal(_formKey.currentState!)) return;
 
     final mutualTlsValidationError = _validateMutualTlsSelection();
     if (mutualTlsValidationError != null) {

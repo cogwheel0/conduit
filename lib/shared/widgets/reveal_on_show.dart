@@ -40,19 +40,39 @@ class _RevealOnShowState extends State<RevealOnShow> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Scrolls the list around [context] just far enough to show all of it,
-/// clear of the bar a page on iOS scrolls under. Moves nothing that shows.
+/// Whether every field of [form] is valid; if not, the first that isn't comes
+/// into view with what is said under it.
+bool validateAndReveal(FormState form) {
+  final failed = form.validateGranularly().firstOrNull;
+  if (failed == null) return true;
+  // The message is laid out with the next frame.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (failed.mounted) revealInScrollable(failed.context);
+  });
+  return false;
+}
+
+/// Scrolls the list around [context] just far enough to show all of it, clear
+/// of the bar a page on iOS scrolls under and of the home indicator, where the
+/// list reaches them. Moves nothing that shows.
 void revealInScrollable(BuildContext context) {
   final position = Scrollable.maybeOf(context)?.position;
   final box = context.findRenderObject();
   final viewport = RenderAbstractViewport.maybeOf(box);
   if (position == null || box == null || viewport == null) return;
+  final insets = MediaQuery.viewPaddingOf(context);
   final bar = context.usesCupertinoChrome
-      ? MediaQuery.viewPaddingOf(context).top +
-            conduitAdaptiveToolbarHeightOf(context)
+      ? insets.top + conduitAdaptiveToolbarHeightOf(context)
       : 0.0;
-  final atTop = viewport.getOffsetToReveal(box, 0).offset - bar - Spacing.sm;
-  final atBottom = viewport.getOffsetToReveal(box, 1).offset + Spacing.sm;
+  final list = MatrixUtils.transformRect(
+    viewport.getTransformTo(null),
+    viewport.paintBounds,
+  );
+  final screenEnd = MediaQuery.sizeOf(context).height - insets.bottom;
+  final above = math.max(0, bar - list.top) + Spacing.sm;
+  final below = math.max(0, list.bottom - screenEnd) + Spacing.sm;
+  final atTop = viewport.getOffsetToReveal(box, 0).offset - above;
+  final atBottom = viewport.getOffsetToReveal(box, 1).offset + below;
   final target = math
       .min(math.max(position.pixels, atBottom), atTop)
       .clamp(position.minScrollExtent, position.maxScrollExtent);

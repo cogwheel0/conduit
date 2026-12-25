@@ -21,6 +21,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../../shared/widgets/reveal_on_show.dart';
 import '../../profile/widgets/account_actions.dart'
     show abandonAddedAccount, confirmLeavingActiveAccount;
 
@@ -440,7 +441,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (_isSigningIn) return;
 
     final l10n = AppLocalizations.of(context)!;
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndReveal(_formKey.currentState!)) return;
     // Sign in with what was validated and submitted: the method and fields
     // can change while the sign-in waits on a confirmation or the server.
     final mode = _authMode;
