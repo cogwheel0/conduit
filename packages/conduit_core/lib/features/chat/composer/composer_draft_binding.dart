@@ -616,6 +616,12 @@ class ComposerDraftBinding {
       ..postRewritten = false;
   }
 
+  /// The post of [origin]'s draft is over; refused, its words stay.
+  void postEnds(ComposerDraftContext origin) {
+    if (_disposed) return;
+    (_shows(origin) ? _draft : _find(origin))?.withoutPost = null;
+  }
+
   /// Takes what was sent out of [origin]'s draft, whichever draft the input
   /// shows now: [without] is that draft without it. Words written in its place
   /// since [postBegins] stay whole.

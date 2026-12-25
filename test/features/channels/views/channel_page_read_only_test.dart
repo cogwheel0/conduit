@@ -13,8 +13,14 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -115,6 +121,15 @@ class _Api extends ApiService {
   ];
 }
 
+/// The chat left open behind the channel, as the test sets it.
+class _ChatBehind extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => const [];
+
+  @override
+  void setMessages(List<ChatMessage> messages) => state = messages;
+}
+
 class _Listed extends ChannelsList {
   _Listed(this.channels);
 
@@ -141,6 +156,8 @@ Future<_Api> _pump(
         (ref) async => const <String, dynamic>{},
       ),
       channelsListProvider.overrideWith(() => _Listed(listed)),
+      openChatAnswersProvider.overrideWithValue(const {}),
+      chatMessagesProvider.overrideWith(_ChatBehind.new),
     ],
   );
   addTearDown(container.dispose);
@@ -430,7 +447,11 @@ void main() {
       expect(_notice, findsOneWidget);
       expect(find.text('Low tide at six'), findsOneWidget);
 
-      // Nothing is sent there any more, by the button or by the keys.
+      // Nothing is sent or put in there any more, by the buttons or the keys.
+      expect(
+        find.byKey(const ValueKey('composer-overflow-button')),
+        findsNothing,
+      );
       await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
       await tester.tap(field);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -447,6 +468,77 @@ void main() {
       expect(find.byType(ModernChatInput), findsNothing);
     });
   }
+
+  testWidgets('a chat that answers behind the channel gets none of its words, '
+      'and is not stopped from there', (tester) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ModernChatInput)),
+    );
+    // Opening a channel leaves the chat open.
+    final now = DateTime(2026, 12, 20);
+    container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'kestrel', name: 'Kestrel'));
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'chat-1',
+            title: 'Tides',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'q',
+        role: 'user',
+        content: 'When is low tide?',
+        timestamp: now,
+      ),
+      ChatMessage(
+        id: 'a',
+        role: 'assistant',
+        content: 'Low tide',
+        timestamp: now,
+        isStreaming: true,
+      ),
+    ]);
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'See you at six');
+    await tester.pump();
+    final busy = container.read(composerBusyFactsProvider);
+    expect(busy, (
+      answering: true,
+      stop: true,
+      queue: true,
+      hermes: ComposerBusyHermes.none,
+    ));
+
+    expect(find.byKey(const ValueKey('primary-btn-stop')), findsNothing);
+    expect(find.byKey(const ValueKey('composer-busy-controls')), findsNothing);
+    api.onPost = () async => {
+      'id': 'm-2',
+      'user_id': 'ash',
+      'content': 'See you at six',
+      'created_at': 2,
+    };
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(container.read(chatDraftQueueProvider), isEmpty);
+    expect(api.posted.single.content, 'See you at six');
+  });
 
   testWidgets('the expanded editor, which holds its own copy of the words, '
       'cannot be opened while they are being posted', (tester) async {

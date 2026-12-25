@@ -315,7 +315,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                                 onHasWords: onHasWords,
                                 placeholder: l10n.replyInputPlaceholder,
                                 overflowButtonBuilder: accepts == false
-                                    ? null
+                                    ? noComposerOverflowButton
                                     : widget.overflowButtonBuilder,
                                 bottomPadding: 0,
                                 canSend: accepts != false,

@@ -1136,7 +1136,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// Whether the typed message would be queued behind the running response
   /// rather than sent. Enter, the expanded editor's Send and the Queue action
   /// all follow it, so none of them starts a second turn mid-response.
-  bool get _queuesInsteadOfSending => ref.read(chatDraftQueueOfferProvider);
+  bool get _queuesInsteadOfSending => _busyFacts(ref.read).queue;
 
   late final _nativeComposer = _NativeComposer(this);
 
@@ -1337,7 +1337,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // but a Desktop Gateway, which takes a busy turn's messages itself, as
     // the next message, as Enter sends them.
     switch (composerBusyActions(
-      ref.read(composerBusyFactsProvider),
+      _busyFacts(ref.read),
       typed: text.isNotEmpty,
       files: files.isNotEmpty,
       uploading:
@@ -1903,6 +1903,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _focusNode.unfocus();
       unawaited(_hideAttachmentPanels());
     } finally {
+      _draftBinding?.postEnds(origin);
       _sendingDraft = false;
       _posting = false;
       if (mounted) setState(() {});
@@ -4106,7 +4107,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // What the open chat's answer allows (the core's busy rule): any reply
     // running, in a shared chat another person's too, has a message typed
     // now queued behind it, and only this account's own has Stop.
-    final busy = ref.watch(composerBusyFactsProvider);
+    final busy = _busyFacts(ref.watch);
     final stopGeneration = ref.read(stopGenerationProvider);
 
     // Watch only upload send-state booleans so metadata/progress churn does not

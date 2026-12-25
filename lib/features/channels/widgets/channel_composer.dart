@@ -81,7 +81,11 @@ class ChannelComposer extends ConsumerWidget {
           onHasWords: onHasWords,
           placeholder: placeholder,
           // The input's own button honours `enabled`; this one would not.
-          overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
+          overflowButtonBuilder: accepts == false
+              ? noComposerOverflowButton
+              : enabled
+              ? overflowButtonBuilder
+              : null,
           bottomPadding: 0,
           enabled: accepts != null || lookupFailed,
           canSend: accepts != false,
@@ -103,6 +107,10 @@ class ChannelComposer extends ConsumerWidget {
     );
   }
 }
+
+/// In a box that takes no posts. Without a builder the box would have the
+/// button of a chat's.
+Widget noComposerOverflowButton(double size) => const SizedBox.shrink();
 
 /// A message box, or [ChannelReadOnlyNotice] in its place while [accepts] is
 /// false. A box that holds words as that becomes so stays under the notice
