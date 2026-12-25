@@ -999,7 +999,7 @@ final class FakeOwuiChats {
       stored[id] = copy;
       return json(copy);
     }
-    if (post) {
+    if (post || request.method == 'DELETE') {
       final row = await fakeOwuiEnvelopeRoute(request, path, stored);
       if (row != null) return json(row);
     }

@@ -104,7 +104,7 @@ class ChatWeb implements HttpClientAdapter {
     }
     if (server case final server?) return _answer(server, options);
     if (settings && options.path == '/api/v1/users/user/settings') {
-      return _json(const <String, Object?>{});
+      return _json(const <String, Object?>{'ui': <String, Object?>{}});
     }
     if (options.path == '/api/chat/completions') {
       answersAskedIn.add((options.data as Map)['chat_id']);
@@ -116,7 +116,7 @@ class ChatWeb implements HttpClientAdapter {
   }
 
   ResponseBody _answer(FakeOpenWebUiServer server, RequestOptions options) {
-    Object? body = const <String, Object?>{};
+    Object? body = const <String, Object?>{'ui': <String, Object?>{}};
     if (options.path == '/api/chat/completions') {
       final {'chat_id': String chatId, 'id': String answerId} =
           options.data as Map;

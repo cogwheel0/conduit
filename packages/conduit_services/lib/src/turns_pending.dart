@@ -206,6 +206,9 @@ final class _Companion {
   List<ArtifactDto> lastArtifacts = const <ArtifactDto>[];
   bool finished = false;
 
+  /// The answer it was last told over with.
+  ChatMessage? over;
+
   /// How it ended, once [finished], for a window that subscribes while the
   /// turn runs on.
   _Ended? end;

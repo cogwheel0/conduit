@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// A chat's folder, pin and archive, as Open WebUI's `POST /{id}/folder`,
-/// `/{id}/pin` and `/{id}/archive` change them, over [stored] (the fake's
+/// A chat's folder, pin, archive and link, as Open WebUI's
+/// `POST /{id}/folder`, `/{id}/pin`, `/{id}/archive` and `/{id}/share` (or its
+/// `DELETE`) change them, over [stored] (the fake's
 /// chats by id): the chat as it is now, or null when [path] is none of
 /// them, or names a chat it does not hold.
 Future<Map<String, dynamic>?> fakeOwuiEnvelopeRoute(
@@ -43,6 +44,12 @@ Future<Map<String, dynamic>?> fakeOwuiEnvelopeRoute(
     final row = stored[archive[1]]!;
     row['archived'] = row['archived'] != true;
     return row;
+  }
+  final share = RegExp(r'^/api/v1/chats/([^/]+)/share$').firstMatch(path);
+  if (share != null && stored.containsKey(share[1])) {
+    await request.drain<void>();
+    return stored[share[1]]!
+      ..['share_id'] = request.method == 'DELETE' ? null : 'share-1';
   }
   return null;
 }

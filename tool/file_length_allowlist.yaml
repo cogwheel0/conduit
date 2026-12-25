@@ -200,7 +200,7 @@ files:
   test/features/hermes/hermes_run_transport_test.dart: 4073
   test/features/hermes/hermes_session_tile_test.dart: 2511
   test/features/navigation/views/folder_page_test.dart: 3480
-  test/features/notes/views/note_editor_permissions_test.dart: 2787
+  test/features/notes/views/note_editor_permissions_test.dart: 2734
   test/features/settings/chat_data_settings_pages_test.dart: 1699
   test/features/settings/direct_connection_settings_pages_test.dart: 2266
   test/features/settings/hermes_settings_pages_test.dart: 1974
