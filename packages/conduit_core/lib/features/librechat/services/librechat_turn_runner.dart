@@ -93,7 +93,8 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
   final bool aborted;
 
   /// The server, asked about a connection that dropped or went silent, says
-  /// it no longer writes the reply: nothing says how the reply ended.
+  /// it no longer writes the reply, or still did and was done before the next
+  /// connection opened: nothing says how the reply ended.
   final bool lostTrack;
 }
 
@@ -231,6 +232,8 @@ final class LibreChatTurnRunner {
     // What the server said of a stream closed for its silence.
     Future<_Asked>? silent;
     var heard = 0;
+    // Whether the server's word that it writes the reply is the last of it.
+    var onlyAsked = status != null;
 
     var asking = false;
 
@@ -294,6 +297,7 @@ final class LibreChatTurnRunner {
           )) {
             heard++;
             watch.heard();
+            if (event is! LibreChatStreamFinal) onlyAsked = false;
             if (!reached) {
               reached = true;
               yield const LibreChatTurnReach(reached: true);
@@ -322,6 +326,7 @@ final class LibreChatTurnRunner {
                   conversationId: conversationId,
                   frame: event.reconcile ? null : event,
                   aborted: event.aborted,
+                  lostTrack: event.reconcile && onlyAsked,
                 );
                 return;
               case LibreChatStreamFailed(:final message):
@@ -393,6 +398,7 @@ final class LibreChatTurnRunner {
           // The stream may never get as far as its snapshot, and the run may
           // wait for the user: the status carries the same one.
           if (status != null) {
+            onlyAsked = true;
             yield* Stream.fromIterable(_snapshot(reducer, _syncOf(status)));
           }
           if (asked != null) {

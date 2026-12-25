@@ -467,8 +467,8 @@ impl ChatComposer {
                         cx.notify();
                     }
                     // The draft read landed: the stored draft goes into the
-                    // field, before the words of a new chat that became one
-                    // that keeps a draft. It never writes over text.
+                    // field, before the words of a new chat that was opened as
+                    // temporary. It never writes over text.
                     ComposerEvent::DraftLoaded { key, text }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
@@ -765,7 +765,7 @@ impl ChatComposer {
             chat_id: key.as_ref().and_then(|k| k.chat_id.clone()),
             folder_id: key.as_ref().and_then(|k| k.folder_id.clone()),
             model_id: composer.selected_model().map(|m| m.id.clone()),
-            keeps_recordings: key.is_some(),
+            keeps_recordings: key.is_some() && !composer.is_temporary(),
         };
         let scope = composer.scope();
         store.update(cx, |s, cx| s.set_target_in(scope, target, cx));
@@ -1346,7 +1346,7 @@ impl ChatComposer {
         self.text_changed(cx);
     }
 
-    fn text_changed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn text_changed(&mut self, cx: &mut Context<Self>) {
         let state = self.input.read(cx);
         let value = state.value().to_string();
         let cursor = state.cursor();
@@ -5960,7 +5960,7 @@ mod tests {
         // The new chat's draft is being read, and a prompt rendered in it.
         view.update(cx, |c, cx| {
             c.composer
-                .update(cx, |s, cx| s.switch_new_chat(None, false, "", cx))
+                .update(cx, |s, cx| s.switch_new_chat(None, false, false, "", cx))
         });
         view.update_in(cx, |c, window, cx| {
             let prompt = serde_json::from_value(serde_json::json!({
@@ -5999,7 +5999,7 @@ mod tests {
         let (view, cx, _) = composer_on(daemon, cx);
         view.update(cx, |c, cx| {
             c.composer
-                .update(cx, |s, cx| s.switch_new_chat(None, false, "", cx))
+                .update(cx, |s, cx| s.switch_new_chat(None, false, false, "", cx))
         });
         cx.run_until_parked();
         (view, cx, read)
@@ -6155,7 +6155,7 @@ mod tests {
         let (view, cx, _) = composer_on(daemon, cx);
         view.update(cx, |c, cx| {
             c.composer
-                .update(cx, |s, cx| s.switch_new_chat(None, false, "", cx))
+                .update(cx, |s, cx| s.switch_new_chat(None, false, false, "", cx))
         });
         view.update_in(cx, |c, window, cx| {
             start_fresh_request(c, "Shared text", window, cx);

@@ -25,7 +25,11 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         terminalAgentSelectionGuardProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
-    show ChatBackendNotReady, chatBackendNotReady, openWebUiSignedIn;
+    show
+        ChatBackendNotReady,
+        chatBackendNotReady,
+        openWebUiSignedIn,
+        whyModelIsGone;
 import 'package:conduit_core/features/chat/services/chat_model_service.dart'
     show ModelService;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'

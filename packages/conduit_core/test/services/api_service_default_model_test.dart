@@ -22,7 +22,7 @@ final class _Server implements HttpClientAdapter {
     Future<void>? cancelOnError,
   ) async {
     final Object body = switch (options.path) {
-      '/api/v1/users/user/settings' => <String, dynamic>{},
+      '/api/v1/users/user/settings' => <String, dynamic>{'ui': null},
       '/api/config' => config,
       '/api/models' => {
         'data': [

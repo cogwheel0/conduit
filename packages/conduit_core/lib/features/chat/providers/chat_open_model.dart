@@ -74,11 +74,15 @@ Model? _knownIn(ChatModelRead read, Conversation? chat) {
 }
 
 /// Whether [model] is the one the open chat was saved with or that was picked
-/// in it, or the chat has none yet.
+/// in it, a new chat's too, or a chat that is open has none yet. A new chat
+/// with no pick is on none: what is selected is still the last chat's.
 bool openChatIsOn(ChatModelRead read, Model? model) {
   final chat = read(activeConversationProvider);
-  final id = _knownIn(read, chat)?.id ?? _savedModelId(chat);
-  return id.isEmpty || id == model?.id;
+  final known =
+      read(isManualModelSelectionProvider.notifier).pickIn(chat) ??
+      _knownIn(read, chat);
+  final id = known?.id ?? _savedModelId(chat);
+  return id.isEmpty ? chat != null : id == model?.id;
 }
 
 /// Whether [chat]'s own model is gone, whatever takes its place.
@@ -597,7 +601,7 @@ ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
             openChatDecides: true,
           )
         : null) ??
-    ChatBackendNotReady.modelUnavailable;
+    whyModelIsGone(ref, _savedModelId(chat));
 
 /// Has the selection show what the open chat uses. A gone model keeps its
 /// name while it is shown; none takes its place. [relisted] says the lists

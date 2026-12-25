@@ -16,8 +16,12 @@ pub(super) struct Aside {
     text: Option<String>,
     used: OneShot,
     model: Option<String>,
-    /// What is stored for it.
+    /// Its Chat Settings, and whose they are.
+    params: (serde_json::Value, Option<ParamsOwner>),
+    /// What is stored for it, with words from outside in front of it or
+    /// without.
     saved: String,
+    alone: String,
     unknown: bool,
 }
 
@@ -85,6 +89,7 @@ impl ComposerStore {
                 return false;
             }
             self.start_over(cx);
+            self.set_params(serde_json::Value::Null);
             // A handoff's model went with its message.
             if self.draft_model.is_some() {
                 self.draft_model = self.aside.as_ref().and_then(|aside| aside.model.clone());
@@ -95,9 +100,10 @@ impl ComposerStore {
             if let Some(key) = self.draft.clone()
                 && read
                 && !self.draft_unknown
+                && self.may_store(text)
                 && text != self.draft_saved
             {
-                self.save_now(&key, text);
+                self.save_now(&key, text, cx);
                 self.draft_saved = text.to_string();
             }
             let empty = text.is_empty() && self.beside_the_words().is_empty();
@@ -107,10 +113,13 @@ impl ComposerStore {
                     .selected_model()
                     .filter(|_| !empty)
                     .map(|m| m.id.clone()),
+                params: (self.draft_params.clone(), self.params_owner.clone()),
+                alone: self.draft_saved.clone(),
                 saved: std::mem::take(&mut self.draft_saved),
                 unknown: self.draft_unknown || self.draft.is_none(),
                 used: self.take_draft(cx).with_mentions(mentions),
             });
+            self.set_params(serde_json::Value::Null);
             self._draft = None;
             self._draft_read = None;
             self.draft_unknown = true;
@@ -128,17 +137,14 @@ impl ComposerStore {
         let Some(key) = self.draft.clone() else {
             return;
         };
-        let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
-            chat_id: key.chat_id,
-            folder_id: key.folder_id,
-        });
+        let call = self.get_draft(&key, cx);
         self._draft_read = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let draft = call.await;
                 let _ = this.update(cx, |s, _| match (&mut s.aside, draft) {
                     (Some(aside), Ok(draft)) => {
-                        aside.saved = draft.text.clone();
-                        aside.text = Some(draft.text);
+                        (aside.saved, aside.alone) = (draft.clone(), draft.clone());
+                        aside.text = Some(draft);
                     }
                     (Some(aside), Err(e)) => {
                         log::warn!("drafts.get: {e}");
@@ -167,21 +173,26 @@ impl ComposerStore {
                         .timer(Duration::from_millis(400))
                         .await;
                 }
-                let _ = this.update(cx, |s, _| s.store_with_aside(&text));
+                let _ = this.update(cx, |s, cx| s.store_with_aside(&text, cx));
             }),
         );
     }
 
     /// Stores the draft put aside, behind `text` from outside when the user
     /// changed that.
-    pub(super) fn store_with_aside(&mut self, text: &str) {
-        let (Some(aside), Some(outside), Some(key)) = (&self.aside, &self.outside, &self.draft)
+    fn store_with_aside(&mut self, text: &str, cx: &mut Context<Self>) {
+        let (Some(aside), Some(outside), Some(key)) =
+            (&self.aside, &self.outside, self.draft.clone())
         else {
             return;
         };
-        let Some(draft) = aside.text.as_deref().filter(|_| !aside.unknown) else {
+        if aside.unknown || !self.may_store(text) {
+            return;
+        }
+        let Some(typed) = aside.text.as_deref() else {
             return;
         };
+        let draft = if self.temporary { &aside.alone } else { typed };
         let as_it_came = outside.came.as_ref().is_some_and(|(came, _)| came == text);
         let row = match (as_it_came || text.trim().is_empty(), draft.is_empty()) {
             (true, _) => draft.to_string(),
@@ -189,7 +200,7 @@ impl ComposerStore {
             (false, false) => format!("{text}\n\n{draft}"),
         };
         if row != aside.saved {
-            self.save_now(key, &row);
+            self.save_now(&key, &row, cx);
             self.aside.as_mut().expect("just read").saved = row;
         }
     }
@@ -199,6 +210,14 @@ impl ComposerStore {
         let beside = self.beside_the_words();
         if let Some(outside) = &mut self.outside {
             outside.came = Some((text.to_string(), beside));
+        }
+    }
+
+    /// What is in the box from outside stays there when more comes in, as if it
+    /// had been changed.
+    pub fn keep_outside(&mut self) {
+        if let Some(outside) = &mut self.outside {
+            outside.came = None;
         }
     }
 
@@ -233,6 +252,7 @@ impl ComposerStore {
 
     /// The composition from outside goes, and the draft is back.
     pub fn end_outside(&mut self, cx: &mut Context<Self>) {
+        self.store_with_aside("", cx);
         self.outside = None;
         self.discard_message(cx);
         self.show_new_chat(cx);
@@ -241,16 +261,17 @@ impl ComposerStore {
 
     /// Files and Send wait for what the model shown now takes.
     fn ask_shown_models_options(&mut self, cx: &mut Context<Self>) {
-        if !self.options_answered() {
+        // Pending: asked for the model that has gone, whose answer is dropped.
+        if self.route_pending || !self.options_answered() {
             self.refresh_options(cx);
             self.follow_model_options(cx);
         }
     }
 
     /// Its chat was made: the draft waits for New Chat.
-    pub(super) fn outside_sent(&mut self) {
+    pub(super) fn outside_sent(&mut self, cx: &mut Context<Self>) {
         if self.from_outside() {
-            self.store_with_aside("");
+            self.store_with_aside("", cx);
         }
         self.outside = None;
     }
@@ -260,7 +281,7 @@ impl ComposerStore {
         if !self.from_outside() {
             return;
         }
-        self.store_with_aside(text);
+        self.store_with_aside(text, cx);
         if self.outside_ends(false, text) {
             self.outside = None;
         } else if let Some(outside) = &mut self.outside {
@@ -304,20 +325,41 @@ impl ComposerStore {
         self.draft_saved = aside.saved;
         self.draft_unknown = aside.unknown;
         self.draft_model = aside.model;
+        (self.draft_params, self.params_owner) = aside.params;
+        let unread = aside.unknown || aside.text.is_none();
         let mentions = std::mem::take(&mut aside.used.mentions);
         self.put_draft(aside.used, cx);
         self.follow_model_options(cx);
         cx.notify();
         match aside.text {
             Some(text) => cx.emit(ComposerEvent::DraftBack(text, mentions)),
-            None => {
-                cx.emit(ComposerEvent::DraftBack(String::new(), vec![]));
-                if let Some(key) = self.draft.clone() {
-                    self.read_draft(key, cx);
-                }
-            }
+            None => cx.emit(ComposerEvent::DraftBack(String::new(), vec![])),
+        }
+        // Not read before: it goes in front of the words that are back.
+        if unread && let Some(key) = self.draft.clone() {
+            self.read_draft(key, cx);
         }
         true
+    }
+
+    /// The settings `sent` with a message of the draft put aside went with it.
+    pub(super) fn forget_asides_params(&mut self, sent: Option<&ParamsOwner>) {
+        if let Some(aside) = &mut self.aside
+            && sent.is_some()
+            && sent == aside.params.1.as_ref()
+        {
+            aside.params = (serde_json::Value::Null, None);
+        }
+    }
+
+    /// Another account: the draft put aside goes, and the daemon lets go of
+    /// the files it holds for it.
+    pub(super) fn drop_aside(&mut self, cx: &mut Context<Self>) {
+        self.outside = None;
+        if let Some(aside) = self.aside.take() {
+            let held = aside.used.attachments.iter();
+            self.release_held_ids(held.filter_map(Attachment::held_id).collect(), cx);
+        }
     }
 
     /// The draft's own ticket, while something from outside has the box too.

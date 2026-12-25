@@ -37,7 +37,7 @@ class _SettingsServer implements HttpClientAdapter {
       updates.add(settings);
     }
     return ResponseBody.fromBytes(
-      utf8.encode(jsonEncode(settings)),
+      utf8.encode(jsonEncode({'ui': const {}, ...settings})),
       200,
       headers: {
         'content-type': ['application/json'],
