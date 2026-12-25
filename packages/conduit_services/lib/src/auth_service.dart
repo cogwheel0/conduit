@@ -1132,7 +1132,9 @@ final class AuthService {
               failure == SignInFailure.openWebUiSessionEnded ||
               failure == SignInFailure.openWebUiAppSessionsDisabled ||
               failure == SignInFailure.openWebUiSignInTooOld ||
-              failure == SignInFailure.accountArchived =>
+              failure == SignInFailure.accountArchived ||
+              failure == SignInFailure.twoStepRequired ||
+              failure == SignInFailure.accountPendingApproval =>
         _signInFailureCode(failure),
       _ => ConduitErrorCodes.invalidCredentials,
     },

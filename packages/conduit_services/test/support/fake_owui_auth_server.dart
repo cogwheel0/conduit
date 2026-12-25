@@ -469,7 +469,10 @@ final class FakeOwuiAuthServer {
     final email = token == null ? null : _tokens[token];
     if (email == null) {
       await request.drain<void>();
-      return json(<String, dynamic>{'detail': 'Not authenticated'}, 401);
+      // `utils/auth.py`: no token, or one it no longer takes.
+      return json(<String, dynamic>{
+        'detail': token == null ? 'Not authenticated' : '401 Unauthorized',
+      }, 401);
     }
     // Open WebUI's `routers/utils.py`: 403 while code execution is off,
     // 400 for any engine but Jupyter.

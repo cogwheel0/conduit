@@ -10,6 +10,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   required ChatMessage assistantMessage,
   required List<ChatMessage> allMessages,
   required bool Function(_DirectConversationOwner owner) bindOwner,
+  required void Function() beforeStoring,
   required Object? sourceApi,
   required ApiAuthSnapshot? sourceAuthSnapshot,
   required Object? sourceAuthSessionEpoch,
@@ -69,6 +70,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
       sourceAuthSessionEpoch: sourceAuthSessionEpoch,
       remapEvents: remapEvents,
     );
+    beforeStoring();
     if (!bindOwner(owner)) return null;
     if (isShown()) {
       final open =
@@ -172,6 +174,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
           location: newLocation,
           capturedEpoch: openWebUiAuthSessionEpoch,
         );
+        beforeStoring();
         await repository.persistNewDirectChat(
           newLocation,
           rows,
@@ -268,6 +271,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
         location: existingLocation,
         capturedEpoch: openWebUiAuthSessionEpoch,
       );
+      beforeStoring();
       await repository.persistDirectMessages(
         existingLocation,
         chatId: chatId,

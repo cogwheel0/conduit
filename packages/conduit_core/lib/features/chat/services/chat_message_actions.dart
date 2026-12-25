@@ -337,6 +337,8 @@ Future<bool> resendEditedUserMessage(
   bool Function()? isStillCurrent,
   bool Function()? isCancelled,
   void Function()? onTaken,
+  void Function(ChatSendPlaceholderHandle handle)?
+  onAssistantPlaceholderCreated,
 }) async {
   var told = false;
   void taken() {
@@ -476,6 +478,7 @@ Future<bool> resendEditedUserMessage(
         pendingSend = handle..takenBackUnlessAccepted = true;
         (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
             .storeOnlyOnceAccepted(handle);
+        onAssistantPlaceholderCreated?.call(handle);
       },
       // A Direct or Hermes answer is stored by then, and runs on.
       onTurnStarted: taken,
