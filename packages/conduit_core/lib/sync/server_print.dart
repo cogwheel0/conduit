@@ -10,6 +10,8 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kStoppedHereMetadataKey,
         kTakenFromServerMetadataKey;
 import 'package:conduit_core/services/worker_manager.dart' show WorkerManager;
+import 'package:conduit_core/models/chat_message.dart'
+    show kCompletionViaTetherKey, kTetherRelayErrorKey;
 import 'package:conduit_core/sync/id_remapper.dart' show sentMessageHash;
 
 /// What [message], the JSON of one, says to the server: without what this
@@ -26,10 +28,18 @@ Map<String, dynamic> asSent(Map<String, dynamic> message) {
     };
     rest.isEmpty ? sent.remove('metadata') : sent['metadata'] = rest;
   }
+  if (sent['error'] case final Map error
+      when error.containsKey(kTetherRelayErrorKey)) {
+    sent['error'] = {...error}..remove(kTetherRelayErrorKey);
+  }
   return sent;
 }
 
+/// What this device notes in a message's metadata: of its own saves, and of a
+/// request to one of the user's devices, which a pull puts back
+/// (`withStoredTetherRecord`).
 const _ownMarks = {
+  kCompletionViaTetherKey,
   kSettledHereMetadataKey,
   kStoppedHereMetadataKey,
   kTakenFromServerMetadataKey,

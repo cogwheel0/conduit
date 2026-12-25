@@ -20,25 +20,21 @@ extension ServerPrints on MessagesDao {
           variables: [Variable.withString(chatId), copy],
         );
         await customUpdate(
+          // Not materialized, the prints are read through for each message.
+          'WITH copy AS MATERIALIZED (SELECT key, value FROM json_each(?)) '
           'UPDATE messages SET server_print = copy.value '
-          'FROM json_each(?) AS copy WHERE messages.chat_id = ? '
+          'FROM copy WHERE messages.chat_id = ? '
           'AND messages.id = copy.key '
           'AND messages.server_print IS NOT copy.value',
           variables: [copy, Variable.withString(chatId)],
         );
       });
 
-  /// The server's copy of the messages [ids] is about to change, and whether
-  /// it does may never be heard.
-  Future<void> forgetServerCopy(String chatId, List<String> ids) async {
-    if (ids.isEmpty) return;
-    await customUpdate(
-      'UPDATE messages SET server_print = NULL WHERE chat_id = ? '
-      'AND id IN (SELECT value FROM json_each(?))',
-      variables: [
-        Variable.withString(chatId),
-        Variable.withString(jsonEncode(ids)),
-      ],
-    );
-  }
+  /// The server's copy of chat [chatId] is about to change, and whether it does
+  /// may never be heard.
+  Future<void> forgetServerCopy(String chatId) => customUpdate(
+    'UPDATE messages SET server_print = NULL WHERE chat_id = ? '
+    'AND server_print IS NOT NULL',
+    variables: [Variable.withString(chatId)],
+  );
 }

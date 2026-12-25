@@ -10,7 +10,12 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart'
     show kDirectDocumentTextKey;
 import 'package:conduit_core/models/chat_comparison.dart'
-    show kSettledHereMetadataKey;
+    show
+        kCompletionHeldMetadataKey,
+        kSettledHereMetadataKey,
+        kStoppedHereMetadataKey;
+import 'package:conduit_core/models/chat_message.dart'
+    show kCompletionViaTetherKey, kTetherRelayErrorKey;
 import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -163,7 +168,7 @@ void main() {
       check(await changed()).isEmpty();
     });
 
-    test('that fails knows nothing of what it was to change', () async {
+    test('that fails knows nothing of the chat it was to change', () async {
       await seed();
       await edit('Edited here');
       // It reached the server, and its answer never came.
@@ -172,10 +177,10 @@ void main() {
         throw StateError('connection reset');
       };
       await check(push.pushUpdateChat(_chatId)).throws<StateError>();
-      check(await unknown()).deepEquals({'a1'});
+      check(await unknown()).deepEquals(ids.toSet());
       // Back to what the server had before: it has the edit by now.
       await edit('Said in a1');
-      check(await changed()).deepEquals({'a1'});
+      check(await changed()).contains('a1');
     });
 
     test('knows nothing of a message the server holds otherwise', () async {
@@ -189,7 +194,7 @@ void main() {
       check(await unknown()).deepEquals({'a1'});
     });
 
-    test('that lands but for its pin knows nothing of the edit', () async {
+    test('that lands but for its pin knows nothing of the chat', () async {
       await seed();
       await edit('Edited here');
       final failing = PushSync(
@@ -206,6 +211,108 @@ void main() {
         enqueue: true,
       );
       await check(failing.pushUpdateChat(_chatId)).throws<StateError>();
+      check(await unknown()).deepEquals(ids.toSet());
+    });
+  });
+
+  /// Stores [id] with [change] made to its JSON, as no write that marks it.
+  Future<void> store(String id, Map<String, dynamic> change) async {
+    final row = (await db.messagesDao.getMessage(_chatId, id))!;
+    await (db.update(db.messages)..where((t) => t.id.equals(id))).write(
+      MessagesCompanion(
+        payload: Value(
+          jsonEncode({
+            ...jsonDecode(row.payload) as Map<String, dynamic>,
+            ...change,
+          }),
+        ),
+      ),
+    );
+  }
+
+  test('what a pull keeps of this device\'s own is no change', () async {
+    await seed();
+    await store('a1', {
+      'metadata': {kCompletionViaTetherKey: true},
+      'error': {'content': 'Offline', kTetherRelayErrorKey: 'unavailable'},
+    });
+    final chat = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+    final messages = (chat['history'] as Map)['messages'] as Map;
+    (messages['a1'] as Map)['error'] = {'content': 'Offline'};
+    server.seedChat(id: _chatId, blob: chat, createdAt: 100, updatedAt: 6500);
+    await pull.pullChat(_chatId);
+
+    final row = (await db.messagesDao.getMessage(_chatId, 'a1'))!;
+    check(row.payload).contains(kCompletionViaTetherKey);
+    check(row.payload).contains('"$kTetherRelayErrorKey"');
+    check(await changed()).isEmpty();
+  });
+
+  test('an answer a save takes up from the server is known as taken', () async {
+    await seed();
+    await store('a1', {'content': '', 'done': false});
+    await store('a2', {
+      'metadata': {kSettledHereMetadataKey: true},
+    });
+    await push.pushUpdateChat(_chatId);
+    check((await db.messagesDao.getMessage(_chatId, 'a1'))!.content)
+        .equals('Said in a1');
+    check(await changed()).isEmpty();
+  });
+
+  group('what the server may have otherwise is not known', () {
+    /// Changes the server's copy as another device does.
+    void elsewhere(void Function(Map<String, dynamic> messages) change) {
+      final chat = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+      change((chat['history'] as Map)['messages'] as Map<String, dynamic>);
+      server.seedChat(id: _chatId, blob: chat, createdAt: 100, updatedAt: 6500);
+    }
+
+    // The answer before it waits for its turn on the server and is left out:
+    // the question goes out behind the one before.
+    for (final answered in [true, false]) {
+      test('after a message went out in another place, '
+          '${answered ? 'answered' : 'and nothing came back'}', () async {
+        await seed();
+        await store('a1', {
+          'metadata': {kCompletionHeldMetadataKey: true},
+        });
+        late Map<dynamic, dynamic> sent;
+        client.onUpdateChat = (id, blob) {
+          sent = (blob['history'] as Map)['messages'] as Map;
+          if (answered) return;
+          server.updateChat(id, blob);
+          throw StateError('connection reset');
+        };
+        final save = push.pushUpdateChat(_chatId);
+        answered ? await save : await check(save).throws<StateError>();
+        check((sent['q2'] as Map)['parentId']).equals('q1');
+        check(await unknown()).contains('q2');
+      });
+    }
+
+    test('after a Stop whose answer was lost', () async {
+      await seed();
+      elsewhere((messages) => (messages['a2'] as Map)['done'] = false);
+      await store('a2', {
+        'metadata': {
+          kStoppedHereMetadataKey: true,
+          kSettledHereMetadataKey: true,
+        },
+      });
+      check(await unknown()).isEmpty();
+      client.failChatStopIds.add(_chatId);
+      await check(push.pushUpdateChat(_chatId)).throws<StateError>();
+      check(await unknown()).deepEquals(ids.toSet());
+    });
+
+    test('after a save the server answers with another text', () async {
+      await seed();
+      elsewhere((messages) => (messages['a1'] as Map)['content'] = 'Newer');
+      // It takes no save of this one, as of another person's answer.
+      client.onUpdateChat = (_, blob) =>
+          ((blob['history'] as Map)['messages'] as Map).remove('a1');
+      await push.pushUpdateChat(_chatId);
       check(await unknown()).deepEquals({'a1'});
     });
   });

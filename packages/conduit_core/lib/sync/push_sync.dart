@@ -233,7 +233,6 @@ class PushSync {
         await _db.transaction(() async {
           await _afterSave(
             pushed.serverId,
-            messages,
             rows,
             prints,
             _serverMessages(pushed.serverId, resp['chat']),
@@ -335,6 +334,7 @@ class PushSync {
       final stop = _ChatStop(
         client,
         chatId,
+        onAsking: () => _db.messagesDao.forgetServerCopy(chatId),
         onTaken: () => _db.chatsDao.notePushLanded(chatId),
       );
       final stored = chatRowsFromDb(chat, messages);
@@ -626,14 +626,7 @@ class PushSync {
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
-        await _afterSave(
-          chatId,
-          messages,
-          stored,
-          prints,
-          landed,
-          finishedHere: recovered,
-        );
+        await _afterSave(chatId, stored, prints, landed, sent: rows.messages);
         // One left out is weighed again by each later save, until a pull has
         // stored the server's copy, which has no mark.
         final named = recovered.difference(leftOut);
