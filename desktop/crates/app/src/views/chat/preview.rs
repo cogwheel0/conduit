@@ -33,7 +33,7 @@ pub(crate) static CHART_JS: &str = include_str!("../../../../../../assets/chartj
 pub const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
     style-src 'unsafe-inline'; img-src data: blob:; font-src data:; \
     media-src data: blob:; frame-src 'self' about:; child-src 'self' about:; \
-    connect-src 'none'; form-action 'none'; base-uri 'none'";
+    connect-src 'none'; form-action 'none'; base-uri about:";
 
 /// What a code block previews as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,31 +164,17 @@ fn page(theme: &PreviewTheme, head: &str, body: &str) -> String {
     )
 }
 
-/// Follows a link to a part of a page in a `srcdoc` frame. The browser reads
-/// `#end` there as an address of the page around it, which is blank. A link to
-/// nothing (`href=""`) leads to the top, one to a blank page nowhere: either
-/// would put an empty page in this one's place. The page's own handlers
-/// come first, and one that cancels the click has handled it: so this decides
-/// in a listener added for that click, after all of theirs, or right after one
-/// that keeps the click from getting there. The address alone would not scroll
-/// to the part a second time.
-const PART_LINKS_SCRIPT: &str = "addEventListener('click',(e)=>{\
-if(e.button||e.metaKey)return;\
+/// Goes first in a page shown in a `srcdoc` frame. The frame's base is the
+/// blank page around it, so a link to `#end` would put an empty page in this
+/// one's place; with its own address as the base, the browser follows and
+/// scrolls such a link itself, once the page's own handlers are through. A link
+/// to nothing or to a blank page would still empty it: with a `#`, one leads to
+/// the top and the other nowhere ([`own_document`]).
+const PART_LINKS_HEAD: &str = "<base href=\"about:srcdoc\"><script>\
+addEventListener('click',(e)=>{\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
-const part=a.getAttribute('href').trim();\
-const blank=/^about:blank/i.test(part);if(part&&!blank&&!part.startsWith('#'))return;\
-let over=false;\
-const end=(seen)=>{if(seen!==e||over)return;over=true;removeEventListener('click',end);\
-if(e.defaultPrevented)return;e.preventDefault();if(blank)return;\
-location.hash=part;const at=part.slice(1);let id=at;\
-try{id=decodeURIComponent(at);}catch(_){}\
-const to=document.getElementById(at)||document.getElementById(id)||document.getElementsByName(id)[0]\
-||(/^(top)?$/i.test(at)?document.documentElement:null);\
-if(to)to.scrollIntoView();};\
-addEventListener('click',end);\
-for(const name of ['stopPropagation','stopImmediatePropagation']){const stop=e[name];\
-e[name]=()=>{stop.call(e);queueMicrotask(()=>end(e));};}\
-},true);";
+const to=a.getAttribute('href').trim();\
+if(/^(about:blank)?$/i.test(to))a.setAttribute('href',to+'#');},true);</script>";
 
 /// Whether a page made here may go to `url`: its own document and its frame's.
 /// Not a part of the blank page around the frame, which would take the
@@ -240,7 +226,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
                 bg = theme.background,
                 fg = theme.text,
             );
-            head.push_str(&format!("<script>{PART_LINKS_SCRIPT}</script>"));
+            head.push_str(PART_LINKS_HEAD);
             // Chart.js is offered to pages that use it (its CDN is blocked).
             if code.contains("Chart") || code.contains("chart.js") {
                 head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
@@ -400,9 +386,8 @@ pub fn embed_document(source: &str, args_text: &str, theme: &PreviewTheme) -> St
             js_string(args_text)
         ));
     }
-    head.push_str(&format!(
-        "<script>{EMBED_FRAME_SCRIPT}{PART_LINKS_SCRIPT}</script>"
-    ));
+    head.push_str(PART_LINKS_HEAD);
+    head.push_str(&format!("<script>{EMBED_FRAME_SCRIPT}</script>"));
     if source.contains("Chart") || source.contains("chart.js") {
         head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
     }
@@ -1182,8 +1167,8 @@ mod tests {
         assert!(chart.contains("Chart.js v4"));
     }
 
-    /// `#end` in a `srcdoc` frame leads to the blank page around it: the
-    /// page follows such a link itself, and the frame may not go there.
+    /// `#end` in a `srcdoc` frame leads to the blank page around it, unless
+    /// the page's base is its own address; and the frame may not go there.
     #[test]
     fn a_link_to_a_part_of_a_page_never_takes_the_pages_place() {
         for (url, may) in [
@@ -1203,7 +1188,9 @@ mod tests {
             preview_document(PreviewKind::Html, source, &theme),
             embed_document(source, "", &theme),
         ] {
-            assert!(page.contains(&escape_html(PART_LINKS_SCRIPT)));
+            assert!(page.contains(&escape_html(PART_LINKS_HEAD)));
+            // Without this the browser ignores the base.
+            assert!(page.contains("base-uri about:"));
         }
     }
 
