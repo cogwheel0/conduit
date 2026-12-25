@@ -1337,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shell",
+  "terminalShellsNote": "即使頁面已關閉，Shell 仍會在伺服器上持續執行，直到你將其結束。",
+  "terminalShellsNone": "此頁面沒有正在執行的 Shell。",
+  "terminalShellsFailed": "無法列出正在執行的 Shell。",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "開始時間：{when}",
+  "terminalShellShown": "目前顯示",
+  "terminalEndShell": "結束 Shell",
+  "terminalEndShellTitle": "要結束此 Shell 嗎？",
+  "terminalEndShellMessage": "其中執行的所有內容都會停止，且無法還原。",
+  "terminalEndShellFailed": "無法結束此 Shell。",
+  "terminalOpenShellFailed": "無法開啟該 Shell。它可能已經結束。",
+  "terminalShellStillRuns": "Shell 仍在伺服器上執行。",
   "terminalUploadAction": "上傳",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

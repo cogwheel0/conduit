@@ -61,10 +61,14 @@ pub enum TerminalEnd {
 }
 
 impl TerminalEnd {
-    /// Whether the socket went and not the shell: it broke off, or the daemon
-    /// gave up on a window that didn't answer its pings (going away).
+    /// Whether the socket went and not the shell: it never opened, it broke
+    /// off, or the daemon gave up on a window that didn't answer its pings
+    /// (going away).
     pub fn is_lost(&self) -> bool {
-        matches!(self, Self::Lost | Self::Closed(Some(1001)))
+        matches!(
+            self,
+            Self::Refused(_) | Self::Lost | Self::Closed(Some(1001))
+        )
     }
 }
 
@@ -105,22 +109,55 @@ impl TerminalLink {
 const PING_EVERY: Duration = Duration::from_secs(25);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// What is known of a shell before the first it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShellNews {
+    /// The daemon took the socket.
+    Opened,
+    /// Which shell it is, and whether it goes on without the window.
+    Is(String, bool),
+}
+
+/// Which of a terminal's shells a socket is for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ShellAsk {
+    /// The page's newest, or a new one.
+    #[default]
+    Any,
+    /// The one the page had, if it still runs; else any.
+    Last(String),
+    /// The one somebody chose, or none.
+    Chosen(String),
+}
+
+impl ShellAsk {
+    fn query(&self) -> String {
+        match self {
+            Self::Any => String::new(),
+            Self::Last(id) => format!("?last={}", encode_component(id)),
+            Self::Chosen(id) => format!("?shell={}", encode_component(id)),
+        }
+    }
+}
+
 /// Opens `handle`'s shell through the daemon `http` names, and pumps it
 /// until either end closes. `initial` (the grid's size, say) goes out
-/// first; `on_open` hears that the daemon took the socket.
+/// first; `on_news` hears of the shell before `on_output` does.
 pub fn spawn(
     http: &HttpClient,
     handle: &str,
+    ask: &ShellAsk,
     initial: Vec<TerminalInput>,
-    on_open: impl FnOnce() + Send + 'static,
+    mut on_news: impl FnMut(ShellNews) + Send + 'static,
     mut on_output: impl FnMut(&[u8], bool) + Send + 'static,
     on_closed: impl FnOnce(TerminalEnd) + Send + 'static,
 ) -> TerminalLink {
     let (tx, mut rx) = mpsc::unbounded_channel::<Command>();
     let url = format!(
-        "{}/terminal/{}",
+        "{}/terminal/{}{}",
         http.base().replacen("http://", "ws://", 1),
-        encode_component(handle)
+        encode_component(handle),
+        ask.query()
     );
     let token = http.token().to_string();
     runtime::shared().spawn(async move {
@@ -134,7 +171,7 @@ pub fn spawn(
             Ok(Err(e)) => return on_closed(TerminalEnd::Refused(e.to_string())),
             Err(_) => return on_closed(TerminalEnd::Refused("connect timed out".into())),
         };
-        on_open();
+        on_news(ShellNews::Opened);
         for input in initial {
             if ws.send(input.message()).await.is_err() {
                 return on_closed(TerminalEnd::Lost);
@@ -170,6 +207,8 @@ pub fn spawn(
                             on_output(text.as_bytes(), replay);
                         } else if let Some(on) = replay_mark(&text) {
                             replay = on;
+                        } else if let Some((id, keeps)) = shell_named(&text) {
+                            on_news(ShellNews::Is(id, keeps));
                         }
                     }
                     Some(Ok(Message::Close(frame))) => {
@@ -189,6 +228,14 @@ pub fn spawn(
 fn replay_mark(text: &str) -> Option<bool> {
     let mark: serde_json::Value = serde_json::from_str(text).ok()?;
     (mark["type"] == "replay").then(|| mark["on"].as_bool())?
+}
+
+/// The shell the daemon names with `text`, and whether it goes on without the
+/// window.
+fn shell_named(text: &str) -> Option<(String, bool)> {
+    let mark: serde_json::Value = serde_json::from_str(text).ok()?;
+    let id = mark["id"].as_str().filter(|_| mark["type"] == "shell")?;
+    Some((id.to_string(), mark["keeps"] == true))
 }
 
 fn connect_request(
@@ -236,6 +283,24 @@ mod tests {
         assert_eq!(replay_mark(r#"{"type":"replay","on":false}"#), Some(false));
         assert_eq!(replay_mark(r#"{"type":"pong"}"#), None);
         assert_eq!(replay_mark("{ not json"), None);
+    }
+
+    #[test]
+    fn a_socket_says_which_shell_it_is_for_and_hears_which_it_is() {
+        for (ask, query) in [
+            (ShellAsk::Any, ""),
+            (ShellAsk::Last("s 1".into()), "?last=s%201"),
+            (ShellAsk::Chosen("a&b".into()), "?shell=a%26b"),
+        ] {
+            assert_eq!(ask.query(), query);
+        }
+        assert_eq!(
+            shell_named(r#"{"type":"shell","id":"s-1","keeps":true}"#),
+            Some(("s-1".to_string(), true))
+        );
+        for other in [r#"{"type":"pong"}"#, r#"{"type":"replay","on":true}"#, "{"] {
+            assert_eq!(shell_named(other), None);
+        }
     }
 
     #[test]

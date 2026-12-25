@@ -1336,6 +1336,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Een shell blijft op de server actief totdat je hem beëindigt, ook als de pagina gesloten is.",
+  "terminalShellsNone": "Er zijn geen actieve shells voor deze pagina.",
+  "terminalShellsFailed": "De actieve shells kunnen niet worden weergegeven.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Gestart: {when}",
+  "terminalShellShown": "Nu getoond",
+  "terminalEndShell": "Shell beëindigen",
+  "terminalEndShellTitle": "Deze shell beëindigen?",
+  "terminalEndShellMessage": "Alles wat erin actief is, stopt. Dit kan niet ongedaan worden gemaakt.",
+  "terminalEndShellFailed": "De shell kan niet worden beëindigd.",
+  "terminalOpenShellFailed": "Die shell kan niet worden geopend. Mogelijk is hij beëindigd.",
+  "terminalShellStillRuns": "De shell is nog actief op de server.",
   "terminalUploadAction": "Uploaden",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
