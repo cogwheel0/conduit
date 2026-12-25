@@ -327,7 +327,11 @@ class PushSync {
       // still be here, its settle unfinished.
       final heldAnswers = {
         ...await _db.outboxDao.unsentMessageDeletes(chatId),
-        ...waiting.all,
+        ...waiting.answers,
+        // A server that replaces its messages with the save loses what it is
+        // not sent.
+        if (waiting.below.isNotEmpty && await client.keepsAnswersLeftOut())
+          ...waiting.below,
         for (final m in messages)
           if (_isHeldAnswer(m)) m.id,
       };

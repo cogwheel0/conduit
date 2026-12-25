@@ -34,6 +34,39 @@ Map<String, dynamic> _message(String id, String? parent, String content) => {
   if (id.startsWith('a')) ...{'model': 'kettle-model', 'done': true},
 };
 
+/// A server that can be one before 0.12: a save replaces the chat's messages.
+class _Chats extends FakeOpenWebUiServer {
+  _Chats(this._now) : super(nowEpochSeconds: _now);
+
+  final int Function() _now;
+
+  bool replaces = false;
+
+  /// The messages a save has taken from the chat.
+  final lost = <String>{};
+
+  @override
+  Map<String, dynamic>? updateChat(String id, Map<String, dynamic> blob) {
+    Map<String, dynamic> messages(Map<String, dynamic> chat) =>
+        (chat['history'] as Map)['messages'] as Map<String, dynamic>;
+    final before = getChatById(id)!;
+    final taken = super.updateChat(id, blob);
+    if (!replaces || blob['history'] == null) return taken;
+    final sent = messages(blob);
+    lost.addAll(
+      messages(before['chat'] as Map<String, dynamic>).keys
+          .where((message) => !sent.containsKey(message)),
+    );
+    seedChat(
+      id: id,
+      blob: {...before['chat'] as Map<String, dynamic>, ...blob},
+      createdAt: before['created_at'] as int,
+      updatedAt: _now(),
+    );
+    return getChatById(id);
+  }
+}
+
 /// Answers as Open WebUI does (`insert_chat_turn`, 0.13.5 to 0.14.3): a
 /// question it has keeps the parent it has, a new one needs a parent the chat
 /// has, or the request is refused.
@@ -132,7 +165,8 @@ class _Server implements RequestCompletionRunner {
 /// running, and so its answer goes with no save.
 void main() {
   late AppDatabase db;
-  late FakeOpenWebUiServer server;
+  late _Chats server;
+  late FakeSyncApiClient client;
   late _Server answers;
   late PullSync pull;
   late OutboxDrainer outbox;
@@ -142,9 +176,9 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     clock = _Clock();
-    server = FakeOpenWebUiServer(nowEpochSeconds: () => clock.now);
+    server = _Chats(() => clock.now);
     answers = _Server(server, db, clock);
-    final client = FakeSyncApiClient(server);
+    client = FakeSyncApiClient(server);
     final locks = ConversationLocks();
     final remapper = IdRemapper(db);
     addTearDown(remapper.dispose);
@@ -216,6 +250,23 @@ void main() {
     ),
   );
 
+  /// Question [n] with other words, sent again as an edit is: beside the old
+  /// one, and never to be held.
+  Future<void> edit(int n) => db.chatsDao.appendMessagesWithUpdateOp(
+    chatId: _chatId,
+    messages: [
+      row(_message('q${n}b', 'a${n - 1}', 'Question $n, edited')),
+      row({..._message('a${n}b', 'q${n}b', '')..remove('done')}),
+    ],
+    currentMessageId: 'a${n}b',
+    updatedAt: clock.now,
+    enqueueCompletion: true,
+    completion: RequestCompletionPayload(
+      assistantMessageId: 'a${n}b',
+      model: 'kettle-model',
+    ),
+  );
+
   Future<void> sync() async {
     for (var i = 0; i < 4; i++) {
       await outbox.drain();
@@ -271,6 +322,82 @@ void main() {
           .isEmpty();
     },
   );
+
+  for (final later in [false, true]) {
+    test(
+      'take nothing from the chat of a server that replaces it with each '
+      'save${later ? ', put in the place of a newer one meanwhile' : ''}',
+      () async {
+        void older() {
+          client.keepsLeftOut = false;
+          server.replaces = true;
+        }
+
+        if (!later) older();
+        for (final n in [2, 3, 4]) {
+          await send(n);
+        }
+        if (later) {
+          // The save goes to the newer server, and the turns to the older one.
+          final asking = answers.unsendable..add('a2');
+          await outbox.drain();
+          check(server.lost).isEmpty();
+          older();
+          asking.clear();
+          for (final op in await db.select(db.outboxOps).get()) {
+            await db.outboxDao.requeueParked(
+              op.seq,
+              nowEpochSeconds: clock.now,
+            );
+          }
+        }
+        await sync();
+
+        check(server.lost).isEmpty();
+        check(parentsOnServer()).deepEquals(inARow);
+        check(await parentsHere()).deepEquals(inARow);
+        for (final (n, content) in [(2, 'Reply to q2'), (3, 'Reply to q3')]) {
+          check((answers.messages()['a$n'] as Map)['content']).equals(content);
+        }
+        check(await db.select(db.outboxOps).get()).isEmpty();
+      },
+    );
+  }
+
+  test('stay on such a server where an earlier save put them there', () async {
+    client.keepsLeftOut = false;
+    server.replaces = true;
+    await send(2);
+    await send(3);
+    answers.store({
+      ...answers.messages(),
+      'q3': _message('q3', 'a1', 'Question 3'),
+    }, 'q3');
+    answers.unsendable.add('a2');
+    await outbox.drain();
+
+    check(server.lost).isEmpty();
+    check(parentsOnServer()).containsKey('q3');
+  });
+
+  test('wait beside the one they edit, for the answer both follow', () async {
+    await send(2);
+    await send(3);
+    await edit(3);
+    await sync();
+
+    final parents = {...inARow, 'q3b': 'a2', 'a3b': 'q3b'}
+      ..removeWhere((id, _) => id == 'q4' || id == 'a4');
+    check(parentsOnServer()).deepEquals(parents);
+    check(await parentsHere()).deepEquals(parents);
+    check(answers.heard.last).deepEquals([
+      'Is the net dry?',
+      'It is.',
+      'Question 2',
+      'Reply to q2',
+      'Question 3, edited',
+    ]);
+  });
 
   /// What the save alone leaves on the server, the first answer not asked for.
   Future<void> savedAlone() async {

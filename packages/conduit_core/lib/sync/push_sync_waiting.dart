@@ -2,18 +2,17 @@ part of 'push_sync.dart';
 
 /// Messages sent one after the other while the server was away.
 extension WaitingMessages on PushSync {
-  /// The answers of [messages], chat [chatId]'s, that a push leaves out as
+  /// The [answers] of [messages], chat [chatId]'s, that a push leaves out as
   /// their turn will ask to be held (the server would move the question below
-  /// its own answer), and all that is [below] them. That stays here with them:
-  /// under another message the model would never hear the answer it follows.
-  /// A pull keeps both while the turns are queued.
-  Future<({Set<String> all, Set<String> below})> _answersToCome(
+  /// its own answer), and all that is [below] them. That is owed until its own
+  /// turn: under another message the model would never hear the answer it
+  /// follows. A pull keeps both while the turns are queued.
+  Future<({Set<String> answers, Set<String> below})> _answersToCome(
     String chatId,
     List<MessageRow> messages,
   ) async {
     final answers = await _db.outboxDao.answersKeptForQueue(chatId);
-    final below = _below(answers, messages);
-    return (all: {...answers, ...below}, below: below);
+    return (answers: answers, below: _below(answers, messages));
   }
 
   /// What follows [ids] among [messages], however far down.
@@ -47,8 +46,10 @@ extension WaitingMessages on PushSync {
   /// it and the server never had goes too, such as an answer taken back before
   /// it was asked for: Open WebUI refuses a question whose parent it lacks
   /// (`insert_chat_turn`). Any answer it has is left alone, whatever is here.
+  /// A server that would lose what is not sent gets the whole chat.
   Future<void> pushWaitingQuestion(String chatId, String answerId) async {
     final client = _ownedClient(chatId);
+    if (!await client.keepsAnswersLeftOut()) return pushUpdateChat(chatId);
     await _chatLocks.runExclusive(chatId, () async {
       final chat = await _db.chatsDao.getChat(chatId);
       final question = await _questionOf(chatId, answerId);
