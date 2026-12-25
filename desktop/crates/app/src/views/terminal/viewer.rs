@@ -7,6 +7,7 @@
 //! A model's `display_file` (`terminal.displayFile`) opens the same, a PDF
 //! at the page the model names.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,10 +18,12 @@ use conduit_components::views::kit::Button;
 use conduit_protocol::{TerminalFileContent, TerminalPath, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, FocusHandle, Role, SharedString, Window, div, px,
+    AnyElement, AnyWindowHandle, App, ClipboardItem, Context, FocusHandle, Global, Role,
+    SharedString, Task, Window, WindowId, div, px,
 };
 
 use super::files;
+use super::names::undisguised_name;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::views::sheet::{self, SheetBody};
@@ -63,16 +66,49 @@ pub fn shown(content: &TerminalFileContent) -> Shown {
     }
 }
 
-/// Reads `path` through `handle` and shows it. `page` is where a PDF
-/// opens (1-based; the first when none).
+/// The file being opened, by window, and whether someone clicked it: the next
+/// one takes its place, and with its task goes all it would have shown or said.
+#[derive(Default)]
+struct Openings(HashMap<WindowId, (bool, Task<()>)>);
+
+impl Global for Openings {}
+
+/// `opening` is the file `window` opens now; one nobody clicked does not take
+/// the place of a clicked one.
+pub fn opens(window: AnyWindowHandle, clicked: bool, opening: Task<()>, cx: &mut App) {
+    let openings = &mut cx.default_global::<Openings>().0;
+    let id = window.window_id();
+    if clicked
+        || openings
+            .get(&id)
+            .is_none_or(|(clicked, t)| !clicked || t.is_ready())
+    {
+        openings.insert(id, (clicked, opening));
+    }
+}
+
+/// The daemon's word for an account that changed: nothing is shown or said.
+pub const SESSION_ENDED: &str = "auth.sessionExpired";
+
+/// A file to show.
+pub struct Asked {
+    pub path: String,
+    /// Where a PDF opens (1-based; the first when none).
+    pub page: Option<i64>,
+    /// What is said when it cannot be read.
+    pub failed: String,
+}
+
+/// Reads a file through `handle` and shows it. Read too late for `still`, it
+/// shows and says nothing; the task dropped, neither.
 pub fn show(
     stores: Stores,
     handle: String,
-    path: String,
-    page: Option<i64>,
+    Asked { path, page, failed }: Asked,
+    still: impl Fn(&App) -> bool + 'static,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> Task<()> {
     let rpc = stores.connection.read(cx).rpc();
     let call = rpc.call::<methods::TerminalRead>(&TerminalPath {
         handle: handle.clone(),
@@ -80,14 +116,20 @@ pub fn show(
     });
     let window_handle = window.window_handle();
     cx.spawn(async move |cx| {
-        let content = match call.await {
+        let read = call.await;
+        if !cx.update(|cx| still(cx)) {
+            return;
+        }
+        let content = match read {
             Ok(content) => content,
+            Err(e) if e.code.as_str() == SESSION_ENDED => {
+                return cx.update(|cx| super::chat::forget_handle(&handle, cx));
+            }
             Err(e) => {
                 log::warn!("terminal.read: {e}");
                 cx.update(|cx| {
-                    let text = cx.l10n().terminal_failed_to_load_files();
                     stores.toasts.update(cx, |t, cx| {
-                        t.show(conduit_protocol::NoticeLevel::Error, text, cx)
+                        t.show(conduit_protocol::NoticeLevel::Error, failed, cx)
                     });
                 });
                 return;
@@ -98,6 +140,10 @@ pub fn show(
         } else {
             content.name.clone()
         };
+        let name = undisguised_name(&name);
+        // Download… takes this very file, wherever the shell has gone since;
+        // one that isn't known, none.
+        let path = content.path.clone();
         let bytes = content
             .base64
             .as_deref()
@@ -158,14 +204,14 @@ pub fn show(
             }
         }
     })
-    .detach();
 }
 
 /// A text file (or one with no preview) in a sheet.
 pub struct FileSheet {
     stores: Stores,
     handle: String,
-    path: String,
+    /// The file that was read, where the terminal said which.
+    path: Option<String>,
     name: String,
     text: Option<String>,
     copied: bool,
@@ -176,7 +222,7 @@ impl FileSheet {
     fn new(
         stores: Stores,
         handle: String,
-        path: String,
+        path: Option<String>,
         name: String,
         text: Option<String>,
         window: &mut Window,
@@ -236,10 +282,11 @@ impl SheetBody for FileSheet {
             "terminal-file-download",
             format!("{}\u{2026}", l.download()),
         )
+        .disabled(self.path.is_none())
         .on_click(Rc::new({
             let view = view.clone();
             move |_, _, cx| {
-                let Some((stores, handle, path)) = view
+                let Some((stores, handle, Some(path))) = view
                     .update(cx, |v, cx| {
                         v.done(cx);
                         (v.stores.clone(), v.handle.clone(), v.path.clone())
@@ -337,14 +384,14 @@ impl Render for FileSheet {
                     .truncate()
                     .child(SharedString::from(self.name.clone())),
             )
-            .child(
+            .children(self.path.as_deref().map(|path| {
                 div()
                     .text_size(px(m.small))
                     .font_family(mono_font())
                     .text_color(r.text_subtle)
                     .truncate()
-                    .child(SharedString::from(self.path.clone())),
-            )
+                    .child(SharedString::from(undisguised_name(path)))
+            }))
             .child(body)
     }
 }
@@ -353,10 +400,44 @@ impl Render for FileSheet {
 mod tests {
     use super::*;
 
+    /// A file asked for by its name alone: the sheet, and with it Download…,
+    /// goes by the path that was read, or none where the terminal names none,
+    /// and shows neither name nor path in disguise.
+    #[gpui_kit::test]
+    fn the_sheet_is_of_the_file_that_was_read(cx: &mut gpui_kit::TestAppContext) {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        for read in [Some("/srv/report\u{202e}gnp.exe"), None] {
+            daemon.returns::<methods::TerminalRead>(TerminalFileContent {
+                name: "report\u{202e}gnp.exe".into(),
+                path: read.map(Into::into),
+                ..content("text/plain", Some("High water"), None)
+            });
+            let stores = stores.clone();
+            vcx.update(|window, cx| {
+                let asked = Asked {
+                    path: "report".into(),
+                    page: None,
+                    failed: String::new(),
+                };
+                show(stores, "h1".into(), asked, |_| true, window, cx).detach();
+            });
+            vcx.run_until_parked();
+            vcx.update(|_, cx| {
+                let sheet = sheet::current::<FileSheet>(cx).expect("no sheet");
+                assert_eq!(sheet.read(cx).path.as_deref(), read);
+                assert_eq!(sheet.read(cx).name(), "report_gnp.exe");
+                sheet::dismiss(cx);
+            });
+            vcx.run_until_parked();
+        }
+    }
+
     fn content(kind: &str, text: Option<&str>, b64: Option<&str>) -> TerminalFileContent {
         TerminalFileContent {
             name: "f".into(),
             content_type: kind.into(),
+            path: None,
             text: text.map(Into::into),
             base64: b64.map(Into::into),
         }

@@ -373,6 +373,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
   bool _retryLoadScheduled = false;
   _EmbedLoadFailure? _loadError;
   int _loadRequestId = 0;
+  Timer? _startTimer;
   late bool _isExpanded;
   bool _debugHasSeededController = false;
   bool _shouldRenderWebView = false;
@@ -498,6 +499,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
   @override
   void dispose() {
+    _startTimer?.cancel();
     _disposePopupWebViews();
     super.dispose();
   }
@@ -791,6 +793,14 @@ class _WebContentFrameState extends State<WebContentFrame> {
     return true;
   }
 
+  void _failUnlessLoading(int requestId) {
+    _startTimer?.cancel();
+    _startTimer = Timer(
+      const Duration(seconds: 30),
+      () => _surfaceLoadError(requestId, const _EmbedLoadFailure()),
+    );
+  }
+
   void _surfaceLoadError(int requestId, _EmbedLoadFailure failure) {
     if (!mounted || requestId != _loadRequestId) {
       return;
@@ -987,7 +997,11 @@ class _WebContentFrameState extends State<WebContentFrame> {
           child: widget.offline
               ? HeldWebViewTurn(
                   key: ValueKey<int>(requestId),
-                  builder: (_, loading) => page(loading),
+                  onTurn: () => _failUnlessLoading(requestId),
+                  builder: (_, loading) => page(() {
+                    _startTimer?.cancel();
+                    loading();
+                  }),
                 )
               : page(),
         ),

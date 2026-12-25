@@ -267,6 +267,22 @@ void main() {
     }
   });
 
+  testWidgets('a page that never starts to load says so', (tester) async {
+    const failed = 'Unable to load embedded content.';
+    await show(tester, preview('<h1>Tides</h1>'));
+    await tester.pump(const Duration(seconds: 31));
+    expect(find.text(failed), findsOneWidget);
+
+    await show(tester, preview('<h1>Harbour</h1>'));
+    final view = webViews.shown.single;
+    view.widget.params.onLoadStart!(
+      InAppWebViewController.fromPlatform(platform: view.page),
+      WebUri(kWebEmbedBaseUrl),
+    );
+    await tester.pump(const Duration(seconds: 31));
+    expect(find.text(failed), findsNothing);
+  });
+
   testWidgets('where scripts may run after the page\'s own, it is not drawn, '
       'and its source says why', (tester) async {
     webViews.scriptsFirst = false;

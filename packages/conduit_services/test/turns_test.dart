@@ -946,12 +946,14 @@ void main() {
     scope.container.read(terminalDisplayFileProvider.notifier).handleEvent(
       'terminal:display_file',
       const {'path': '/work/notes.md'},
+      modelId: 'otter',
     );
     final shown = TerminalDisplayFile.fromJson(
       of('prompted', ConduitEvents.terminalDisplayFile).single.payload,
     );
     expect(shown.chatId, accepted.chatId);
     expect(shown.path, '/work/notes.md');
+    expect(shown.modelId, 'otter');
 
     provider.release('prompt');
     await until(() => ended('prompted', accepted.assistantMessageId));

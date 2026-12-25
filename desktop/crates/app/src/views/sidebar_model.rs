@@ -777,6 +777,9 @@ pub enum AreaHint {
     /// Hermes's archived sessions could not be read (its conversations
     /// still show): Try Again.
     ArchivedFailed,
+    /// Hermes's bots, or its rooms, could not be read: Try Again.
+    BotsFailed,
+    RoomsFailed,
 }
 
 /// What the areas other than Chats list (`None`: not listed yet).
@@ -794,6 +797,9 @@ pub struct AreaLists<'a> {
     pub bots: &'a [HermesBotDto],
     /// Hermes's Group Chats (`None`, or not available: no Rooms group).
     pub rooms: Option<&'a HermesRooms>,
+    /// The bots, or the rooms, could not be read.
+    pub bots_failed: bool,
+    pub rooms_failed: bool,
     /// The closed sections, by key (none: every section open).
     pub collapsed: Option<&'a BTreeSet<String>>,
     /// Show Archived is ticked in Hermes's filter menu.
@@ -1150,7 +1156,16 @@ fn hermes_rows<Tz: TimeZone>(
         .into_iter()
         .collect();
     // Bots and Rooms first, as on the phone.
-    out.extend(hermes_groups(lists));
+    out.extend(hermes_groups::hermes_groups(lists));
+    // Conversations that could not be read: above all of them still known,
+    // the pinned too, where no closed heading hides it.
+    let failed = missing == AreaHint::Failed;
+    if failed {
+        out.push(SidebarItem::AreaHint {
+            area,
+            hint: missing,
+        });
+    }
     let pinned: Vec<&HermesSessionDto> = lists
         .hermes
         .map(|h| h.sessions.iter().filter(|s| s.pinned).collect())
@@ -1170,6 +1185,7 @@ fn hermes_rows<Tz: TimeZone>(
     });
     if open {
         match lists.hermes {
+            None if failed => {}
             None => out.push(SidebarItem::AreaHint {
                 area,
                 hint: missing,
@@ -1191,7 +1207,7 @@ fn hermes_rows<Tz: TimeZone>(
                     // Only runs left out: the row says so, rather than "no
                     // conversations".
                     out.push(SidebarItem::HermesScheduledHidden { count: hidden_runs });
-                } else if pinned.is_empty() {
+                } else if pinned.is_empty() && !failed {
                     out.push(SidebarItem::AreaHint {
                         area,
                         hint: AreaHint::Empty,
@@ -1204,8 +1220,10 @@ fn hermes_rows<Tz: TimeZone>(
         let archived = &hermes.archived;
         // Ticked with nothing archived: no section. A read that failed says
         // so, with Try Again, as a failed area does, under the archived
-        // sessions the daemon still knows.
-        if hermes.archived_failed || !archived.is_empty() {
+        // sessions the daemon still knows, unless the conversations' message
+        // speaks for it: one read brings both.
+        let archived_failed = hermes.archived_failed && !failed;
+        if archived_failed || !archived.is_empty() {
             let open = !lists.closed(HermesGroup::Archived.key());
             out.push(SidebarItem::HermesGroup {
                 group: HermesGroup::Archived,
@@ -1215,7 +1233,7 @@ fn hermes_rows<Tz: TimeZone>(
             });
             if open {
                 out.extend(archived.iter().map(|s| SidebarItem::AreaRow(session(s))));
-                if hermes.archived_failed {
+                if archived_failed {
                     out.push(SidebarItem::AreaHint {
                         area,
                         hint: AreaHint::ArchivedFailed,
@@ -1246,53 +1264,6 @@ pub fn hermes_dated<'a, Tz: TimeZone>(
         }
     }
     out.sort_by_key(|(b, _)| b.order());
-    out
-}
-
-/// Hermes's Bots and Rooms groups: each under its heading (with its
-/// count), its rows while it is open. Bots only on a gateway with Bot Mode;
-/// Rooms where Hermes hosts Group Chats and there are rooms or one can be
-/// made (its heading then carries New Room).
-fn hermes_groups(lists: &AreaLists) -> Vec<SidebarItem> {
-    let mut out = vec![];
-    let bots_open = !lists.closed(HermesGroup::Bots.key());
-    let rooms_open = !lists.closed(HermesGroup::Rooms.key());
-    if !lists.bots.is_empty() {
-        out.push(SidebarItem::HermesGroup {
-            group: HermesGroup::Bots,
-            count: lists.bots.len(),
-            expanded: bots_open,
-            can_create: false,
-        });
-        if bots_open {
-            out.extend(lists.bots.iter().map(|bot| {
-                SidebarItem::AreaRow(AreaRow {
-                    title: bot.title.clone(),
-                    updated_at_ms: bot.last_active_ms,
-                    bot: Some(Box::new(bot.clone())),
-                    ..AreaRow::of(AreaItem::HermesBot(bot.name.clone()))
-                })
-            }));
-        }
-    }
-    if let Some(rooms) = lists.rooms.filter(|r| r.available) {
-        out.push(SidebarItem::HermesGroup {
-            group: HermesGroup::Rooms,
-            count: rooms.rooms.len(),
-            expanded: rooms_open,
-            can_create: rooms.can_create,
-        });
-        if rooms_open {
-            out.extend(rooms.rooms.iter().map(|room| {
-                SidebarItem::AreaRow(AreaRow {
-                    title: room.name.clone(),
-                    updated_at_ms: room.updated_at_ms,
-                    room: Some(Box::new(room.clone())),
-                    ..AreaRow::of(AreaItem::HermesRoom(room.id.clone()))
-                })
-            }));
-        }
-    }
     out
 }
 
@@ -1685,6 +1656,8 @@ pub fn parse_snippet(snippet: &str) -> (String, Vec<std::ops::Range<usize>>) {
     }
     (text, ranges)
 }
+
+mod hermes_groups;
 
 #[cfg(test)]
 mod tests {
@@ -2737,7 +2710,7 @@ mod tests {
         assert_eq!(rows(None, &[], false), ["[Conversations]", "Loading"]);
         assert_eq!(
             rows(None, &[Area::Hermes], false),
-            ["[Conversations]", "Failed"]
+            ["Failed", "[Conversations]"]
         );
         let empty = HermesSessions::default();
         assert_eq!(rows(Some(&empty), &[], false), ["[Conversations]", "Empty"]);
@@ -2784,6 +2757,18 @@ mod tests {
         let archive_failed = archive_failed_base();
         let shown = rows(Some(&archive_failed), &[], true);
         assert_eq!(shown[shown.len() - 2..], ["[Archived]", "ArchivedFailed"]);
+        // The conversations failed since: one read brings both, and their
+        // message speaks for it.
+        let shown = rows(Some(&failed_with_rows), &[Area::Hermes], true);
+        assert_eq!(
+            (shown[0].as_str(), shown[shown.len() - 1].as_str()),
+            ("Failed", "a1")
+        );
+        let shown = rows(Some(&archive_failed), &[Area::Hermes], true);
+        assert!(
+            !shown.iter().any(|row| row.contains("Archived")),
+            "{shown:?}"
+        );
         assert_eq!(
             rows(Some(&archive_failed), &[], false)
                 .last()
