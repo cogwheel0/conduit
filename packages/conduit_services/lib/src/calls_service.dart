@@ -709,7 +709,13 @@ final class CallInputBridge implements VoiceModeInput {
       case CallReportKind.words:
         final text = report.text ?? '';
         if (report.done && text.trim().isNotEmpty) _sendable = true;
-        words?.add(VoiceTranscriptEvent(text: text, isFinal: report.done));
+        words?.add(
+          VoiceTranscriptEvent(
+            text: text,
+            isFinal: report.done,
+            language: report.language,
+          ),
+        );
       case CallReportKind.level:
         final level = report.level ?? 0;
         _intensity.add((level * 10).round().clamp(0, 10));

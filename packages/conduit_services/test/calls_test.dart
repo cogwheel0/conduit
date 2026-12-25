@@ -577,6 +577,21 @@ void main() {
     await urchins;
   });
 
+  test('a sound in the language this computer listens in is no message, and '
+      'from a server it is one', () async {
+    bool asked() => provider.requests.any(
+      (messages) => messages.any((m) => '${m['content']}'.contains('Oh.')),
+    );
+    await calls.start(CallStart(model: model));
+    await window.until(() => window.listens.length == 1);
+    window.say(window.listens.last.listen, 'Oh.', language: 'en-GB');
+    await window.until(() => window.listens.length == 2);
+    expect(asked(), isFalse);
+
+    window.say(window.listens.last.listen, 'Oh.');
+    await window.until(asked);
+  });
+
   test('with barge-in the user talks over the answer', () async {
     await runtime.container
         .read(appSettingsProvider.notifier)
