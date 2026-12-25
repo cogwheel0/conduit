@@ -252,6 +252,29 @@ class _NotesListTabState extends ConsumerState<NotesListTab>
     return entries;
   }
 
+  /// [list], which scrolls by [_scrollController], pulled down to refresh.
+  Widget _refreshable(Widget list) {
+    final primary = PrimaryScrollController(
+      controller: _scrollController,
+      child: RefreshIndicator.adaptive(
+        edgeOffset: sidebarRefreshIndicatorEdgeOffset(context),
+        onRefresh: () => _refreshNotes(includeHaptic: true),
+        child: list,
+      ),
+    );
+    return context.usesCupertinoChrome
+        ? CupertinoScrollbar(controller: _scrollController, child: primary)
+        : Scrollbar(controller: _scrollController, child: primary);
+  }
+
+  /// [child] over the whole page, which can still be pulled.
+  Widget _filling(Widget child) => CustomScrollView(
+    controller: _scrollController,
+    primary: false,
+    physics: platformAlwaysScrollablePhysics(context),
+    slivers: [SliverFillRemaining(child: child)],
+  );
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -274,8 +297,12 @@ class _NotesListTabState extends ConsumerState<NotesListTab>
         return notes.when(
           data: (noteList) {
             if (noteList.isEmpty) {
-              return _buildEmptyState(
-                query.isEmpty ? l10n.noNotesYet : l10n.noNotesFound,
+              return _refreshable(
+                _filling(
+                  _buildEmptyState(
+                    query.isEmpty ? l10n.noNotesYet : l10n.noNotesFound,
+                  ),
+                ),
               );
             }
             final pinnedNotes = noteList
@@ -290,35 +317,24 @@ class _NotesListTabState extends ConsumerState<NotesListTab>
               otherNotes: otherNotes,
             );
 
-            final list = ListView.builder(
-              controller: _scrollController,
-              primary: false,
-              padding: EdgeInsets.only(
-                top: sidebarTabContentTopPadding(context),
-                bottom: sidebarTabContentBottomPadding(context),
+            return _refreshable(
+              ListView.builder(
+                controller: _scrollController,
+                primary: false,
+                padding: EdgeInsets.only(
+                  top: sidebarTabContentTopPadding(context),
+                  bottom: sidebarTabContentBottomPadding(context),
+                ),
+                physics: platformAlwaysScrollablePhysics(context),
+                itemCount: entries.length,
+                itemBuilder: (context, index) => entries[index](),
               ),
-              physics: platformAlwaysScrollablePhysics(context),
-              itemCount: entries.length,
-              itemBuilder: (context, index) => entries[index](),
             );
-            final refreshable = RefreshIndicator.adaptive(
-              edgeOffset: sidebarRefreshIndicatorEdgeOffset(context),
-              onRefresh: () => _refreshNotes(includeHaptic: true),
-              child: list,
-            );
-            final primary = PrimaryScrollController(
-              controller: _scrollController,
-              child: refreshable,
-            );
-            return context.usesCupertinoChrome
-                ? CupertinoScrollbar(
-                    controller: _scrollController,
-                    child: primary,
-                  )
-                : Scrollbar(controller: _scrollController, child: primary);
           },
           loading: () => const Center(child: AdaptiveProgressIndicator()),
-          error: (err, _) => Center(child: Text(l10n.failedToLoadNotes)),
+          error: (err, _) => _refreshable(
+            _filling(Center(child: Text(l10n.failedToLoadNotes))),
+          ),
         );
       },
     );
