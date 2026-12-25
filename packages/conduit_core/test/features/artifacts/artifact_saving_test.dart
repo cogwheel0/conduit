@@ -18,17 +18,22 @@ final class _Server implements ApiService {
   Map<String, dynamic> state = {'items': 2};
   bool mayWrite = true;
   ArtifactRefusal? refuses;
+
+  /// What it says instead of an answer once it saved.
+  ArtifactRefusal? losesAnswer;
+  bool unreachable = false;
   Completer<void>? holds;
   final saved = <(String, Object?)>[];
   final clients = <String>{};
 
   @override
   Future<({String title, bool mayWrite})> getArtifactAccess(String id) async =>
-      (title: 'Packing', mayWrite: mayWrite);
+      unreachable
+      ? throw const ArtifactRefusedException(ArtifactRefusal.offline)
+      : (title: 'Packing', mayWrite: mayWrite);
 
   @override
-  Future<Map<String, dynamic>> getArtifactState(String id) async =>
-      refuses == ArtifactRefusal.offline
+  Future<Map<String, dynamic>> getArtifactState(String id) async => unreachable
       ? throw const ArtifactRefusedException(ArtifactRefusal.offline)
       : state;
 
@@ -44,6 +49,7 @@ final class _Server implements ApiService {
     saved.add((key, value));
     clients.add(client);
     state = {...state, key: value};
+    if (losesAnswer case final reason?) throw ArtifactRefusedException(reason);
   }
 
   @override
@@ -175,18 +181,32 @@ void main() {
     check(asked).isEmpty();
   });
 
+  Map<String, Object?> change(Map<String, Object?> changes) => {
+    'type': 'change',
+    'changes': changes,
+  };
+  List<Object?> unknown(int id) => [
+    {
+      'type': 'result',
+      'id': id,
+      'error': strings.artifactSaveUnknown,
+      'kept': true,
+    },
+    {'type': 'saving', 'note': strings.artifactSaveUnknown},
+  ];
+
   test('a refused save is not tried again, and one that was waiting shows '
       'once it is saved', () async {
     await set('items', 3);
     server
-      ..refuses = ArtifactRefusal.offline
+      ..refuses = ArtifactRefusal.failed
       ..holds = Completer();
     final lost = set('items', 4);
     final waiting = set('done', true);
     await pumpEventQueue();
     server.holds!.complete();
     check(await lost)
-        .deepEquals(refused(2, strings.artifactSaveOffline, {'items': 3}));
+        .deepEquals(refused(2, strings.artifactSaveFailed, {'items': 3}));
     // It was asked before the page was put back.
     server.refuses = null;
     check(await waiting).deepEquals([
@@ -241,6 +261,104 @@ void main() {
     },
   );
 
+  test(
+    'a server that is not there before anything is sent refuses it',
+    () async {
+      server.unreachable = true;
+      check(await set('items', 3))
+          .deepEquals(refused(1, strings.artifactSaveOffline, {'items': 2}));
+      server.unreachable = false;
+      check(await set('items', 3)).deepEquals(kept(2));
+    },
+  );
+
+  test('a save whose answer is lost is saved when the server says so, and '
+      'else is not', () async {
+    for (final reason in [ArtifactRefusal.offline, ArtifactRefusal.failed]) {
+      server.losesAnswer = reason;
+      check(await set('items', [3, reason.name])).deepEquals(kept(sequence));
+      server
+        ..losesAnswer = null
+        ..refuses = reason;
+      final has = server.state;
+      check(await set('items', 9))
+          .deepEquals(refused(sequence, strings.artifactSaveFailed, has));
+      server.refuses = null;
+    }
+  });
+
+  test('where the server can not say, the page keeps its value until it '
+      'can', () async {
+    await set('items', 3);
+    server
+      ..losesAnswer = ArtifactRefusal.offline
+      ..unreachable = true;
+    check(await set('items', 4)).deepEquals(unknown(2));
+    server.losesAnswer = null;
+    // Another is saved, which does not say what became of the first.
+    check(await set('note', 'a')).deepEquals([
+      {'type': 'result', 'id': 3, 'value': null},
+      {'type': 'saving', 'note': strings.artifactSaveUnknown},
+    ]);
+    server.refuses = ArtifactRefusal.notAllowed;
+    check(await set('note', 'b')).deepEquals(
+      refused(4, strings.artifactSaveNotAllowed, {'items': 4, 'note': 'a'}),
+    );
+    // Somebody else saved it since.
+    server
+      ..refuses = null
+      ..unreachable = false
+      ..state = {'items': 7, 'note': 'a'}
+      ..holds = Completer();
+    final settles = set('done', true);
+    final waiting = set('items', 8);
+    await pumpEventQueue();
+    server.holds!.complete();
+    check(await settles).deepEquals([
+      change({'items': 7}),
+      ...kept(5),
+    ]);
+    check(await waiting).deepEquals([
+      change({'items': 8}),
+      ...kept(6),
+    ]);
+  });
+
+  test('a page that was put back shows again what is not known to be '
+      'saved', () async {
+    server
+      ..refuses = ArtifactRefusal.notAllowed
+      ..holds = Completer();
+    final first = set('items', 3);
+    final lost = set('items', 4);
+    await pumpEventQueue();
+    server.holds!.complete();
+    await first;
+    server
+      ..refuses = ArtifactRefusal.offline
+      ..unreachable = true;
+    check(await lost).deepEquals([
+      change({'items': 4}),
+      ...unknown(2),
+    ]);
+  });
+
+  test('a save that is refused at once is, in its turn', () async {
+    server.holds = Completer();
+    final first = set('items', 3);
+    final long = set('items', 'a' * kArtifactSaveMaxLength);
+    final last = set('items', 5);
+    await pumpEventQueue();
+    server.holds!.complete();
+    check(await first).deepEquals(kept(1));
+    check(await long)
+        .deepEquals(refused(2, strings.artifactSaveFailed, {'items': 3}));
+    check(await last).deepEquals([
+      change({'items': 5}),
+      ...kept(3),
+    ]);
+  });
+
   test('what is no save, or is too long, reaches no server', () async {
     for (final payload in [
       'x',
@@ -287,8 +405,7 @@ void main() {
     check(away.saved).deepEquals([3]);
 
     use(client('s2', 'http://home.example'));
-    check(await set('items', 4)).deepEquals(
-      refused(2, strings.artifactSaveFailed, {'items': 3}),
-    );
+    check(await set('items', 4))
+        .deepEquals(refused(2, strings.artifactSaveFailed, {'items': 3}));
   });
 }

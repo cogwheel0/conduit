@@ -113,11 +113,13 @@ final class _Server {
         authToken: 'signed-in',
       );
 
-  Future<ArtifactPage> open() => container.read(openArtifactProvider)(
-    const MadeArtifact(id: _id, title: 'Gift "card"'),
-    dark: true,
-    language: 'en',
-  );
+  Future<ArtifactPage> open({ArtifactBridge? bridge}) =>
+      container.read(openArtifactProvider)(
+        const MadeArtifact(id: _id, title: 'Gift "card"'),
+        dark: true,
+        language: 'en',
+        bridge: bridge,
+      );
 }
 
 /// The policies of the page [html], in order.
@@ -156,7 +158,7 @@ const passes = (time) => {
   waits = waits.filter((wait) => wait.at > now);
   for (const wait of due) wait.run();
 };
-const parts = {}, heard = [], got = [], closed = [];
+const parts = {}, heard = [], got = [], closed = [], pages = [];
 const inFrame = {postMessage: () => got.push('by the window')};
 const frame = parts.artifact = {contentWindow: inFrame, srcdoc: 'page',
   remove() { this.removed = true; }};
@@ -177,6 +179,9 @@ const start = () => new Function('document', 'parent', 'addEventListener',
   ({data, ports}) => {
     got.push(data.type + ' ' + JSON.stringify(data.state).includes('Ada'));
     ports[0].on('close', () => closed.push(got.length));
+    const page = {port: ports[0], state: data.state, told: []};
+    ports[0].on('message', (message) => page.told.push(message));
+    pages.push(page);
     ports[0].start();
   },
   function (_, init) { Object.assign(this, init); });
@@ -365,6 +370,76 @@ ${_running((await server.open()).document)}
     });
   });
 
+  test('a page that loaded itself again hears what was saved before, but not '
+      'over what it asked to save since', () async {
+    final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
+    final did = runNode('''
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(JSON.parse(message));
+${_running(page.document)}
+(async () => {
+  const tick = async () => {
+    for (let n = 0; n < 20; n++) await new Promise(setImmediate);
+  };
+  const connect = async () => {
+    start();
+    await asks();
+    passes(500);
+    await tick();
+    return pages.at(-1);
+  };
+  const set = async (page, id, key, value) => {
+    page.port.postMessage({type: 'set', id, key, value});
+    await tick();
+    return sent.at(-1).id;
+  };
+  const deliver = async (message) => {
+    window.deliver(JSON.stringify(message));
+    await tick();
+  };
+  const first = await connect();
+  const shown = await set(first, 1, 'shown', 1);
+  const over = await set(first, 2, 'over', 1);
+  const lost = await set(first, 3, 'lost', 1);
+  say('conduit:left');
+  const second = await connect();
+  const later = await set(second, 1, 'over', 2);
+  second.told.length = 0;
+  await deliver({type: 'result', id: shown, value: null});
+  await deliver({type: 'result', id: over, value: null});
+  await deliver({type: 'result', id: lost, error: 'who knows', kept: true});
+  await deliver({type: 'result', id: later, value: null});
+  await deliver({type: 'change', changes: {gone: null, name: null, more: 5}});
+  say('conduit:left');
+  const third = await connect();
+  console.log(JSON.stringify({told: second.told, state: third.state}));
+  process.exit();
+})();''');
+    if (did == null) return;
+    check(did as Map<String, dynamic>).deepEquals({
+      'told': [
+        {
+          'type': 'change',
+          'changes': {'shown': 1},
+        },
+        {
+          'type': 'change',
+          'changes': {'lost': 1},
+        },
+        {'type': 'result', 'id': 1, 'value': null},
+        {
+          'type': 'change',
+          'changes': {'gone': null, 'name': null, 'more': 5},
+        },
+      ],
+      'state': {'shown': 1, 'over': 2, 'lost': 1, 'more': 5},
+    });
+  });
+
   test('a frame may do what the app and every policy allow', () async {
     final server = await _Server.start();
     const all = 'allow-scripts allow-forms allow-modals allow-popups';
@@ -451,6 +526,25 @@ ${_running((await server.open()).document)}
         },
       ],
     ]);
+  });
+
+  test('what a page saves arrives as it is, also under names the app keeps '
+      'things of its own under in a chat', () async {
+    final server = await _Server.start();
+    const value = {
+      'z': 1,
+      'metadata': {'openrouterFileAnnotationsV1': 'example'},
+      'files': [
+        {'name': 'a.txt', 'direct_extracted_text': 'example'},
+      ],
+      'error': {'conduitError': 'example'},
+      'a': [1e21, 0.1, 9007199254740991, -1, null, '\u2028'],
+    };
+    await server.container
+        .read(apiServiceProvider)!
+        .saveArtifactState(_id, 'metadata', value, client: 'page-1');
+    final changes = (server.asked.single.last! as Map)['changes'] as Map;
+    check(jsonEncode(changes['metadata'])).equals(jsonEncode(value));
   });
 
   test('each refusal says why, and nothing of the address', () async {

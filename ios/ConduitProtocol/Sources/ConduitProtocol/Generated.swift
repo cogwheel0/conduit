@@ -21627,6 +21627,9 @@ public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConver
 /// [ArtifactPageAnswer.closed]. A message with nothing in it asks just that, as
 /// `accounts.changed` comes for less.
 ///
+/// A page belongs to the window that opened it: it closes with that window, and
+/// for another one it is closed.
+///
 /// It holds what the page saves: no description of it prints that.
 public struct ArtifactPageMessage: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "ArtifactPageMessage(<redacted>)" }
@@ -21634,7 +21637,8 @@ public struct ArtifactPageMessage: Codable, Equatable, Sendable, CustomStringCon
 
   public var pageId: String
   /// What the page posted to the web view's message handler `conduitHost`,
-  /// from its main frame.
+  /// from its main frame. Taken only for a page opened with
+  /// [ArtifactDocumentQuery.saves].
   public var payload: String?
   /// The user's answer to [ArtifactPageAnswer.ask].
   public var allow: Bool?

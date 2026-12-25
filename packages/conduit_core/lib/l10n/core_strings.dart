@@ -1288,6 +1288,11 @@ abstract base class CoreStrings {
   ///
   /// Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached.
   String get artifactSaveOffline;
+
+  /// It isn't known whether your last change was saved, because your server didn't answer. Check it once your server can be reached.
+  ///
+  /// Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change.
+  String get artifactSaveUnknown;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -2048,6 +2053,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Your last change wasn\'t saved, because your server can\'t be reached.';
+
+  @override
+  String get artifactSaveUnknown => 'It isn\'t known whether your last change was saved, because your server didn\'t answer. Check it once your server can be reached.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2808,6 +2816,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Poslední změna se neuložila, protože server není dostupný.';
+
+  @override
+  String get artifactSaveUnknown => 'Není známo, zda se poslední změna uložila, protože server neodpověděl. Zkontrolujte ji, až bude server dostupný.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3568,6 +3579,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Deine letzte Änderung wurde nicht gespeichert, weil dein Server nicht erreichbar ist.';
+
+  @override
+  String get artifactSaveUnknown => 'Es ist nicht bekannt, ob deine letzte Änderung gespeichert wurde, weil dein Server nicht geantwortet hat. Prüfe sie, sobald dein Server erreichbar ist.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4328,6 +4342,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Tu último cambio no se guardó porque no se puede acceder a tu servidor.';
+
+  @override
+  String get artifactSaveUnknown => 'No se sabe si tu último cambio se guardó, porque tu servidor no respondió. Compruébalo cuando se pueda acceder a tu servidor.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -5088,6 +5105,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Votre dernière modification n\'a pas été enregistrée, car votre serveur est injoignable.';
+
+  @override
+  String get artifactSaveUnknown => 'On ne sait pas si votre dernière modification a été enregistrée, car votre serveur n\'a pas répondu. Vérifiez-la dès que votre serveur est joignable.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5848,6 +5868,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'L\'ultima modifica non è stata salvata perché il tuo server non è raggiungibile.';
+
+  @override
+  String get artifactSaveUnknown => 'Non si sa se la tua ultima modifica è stata salvata, perché il server non ha risposto. Controllala quando il server sarà raggiungibile.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6608,6 +6631,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'サーバーに接続できないため、最後の変更は保存されませんでした。';
+
+  @override
+  String get artifactSaveUnknown => 'サーバーから応答がなかったため、最後の変更が保存されたかどうかわかりません。サーバーに接続できるようになったら確認してください。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7368,6 +7394,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get artifactSaveOffline => '서버에 연결할 수 없어 마지막 변경 내용이 저장되지 않았습니다.';
+
+  @override
+  String get artifactSaveUnknown => '서버가 응답하지 않아 마지막 변경 사항이 저장되었는지 알 수 없습니다. 서버에 연결할 수 있게 되면 확인하세요.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -8128,6 +8157,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Je laatste wijziging is niet opgeslagen, omdat je server niet bereikbaar is.';
+
+  @override
+  String get artifactSaveUnknown => 'Het is niet bekend of je laatste wijziging is opgeslagen, omdat je server niet antwoordde. Controleer dit zodra je server bereikbaar is.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8888,6 +8920,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Ostatnia zmiana nie została zapisana, ponieważ serwer jest nieosiągalny.';
+
+  @override
+  String get artifactSaveUnknown => 'Nie wiadomo, czy ostatnia zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9648,6 +9683,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Последнее изменение не сохранено, потому что сервер недоступен.';
+
+  @override
+  String get artifactSaveUnknown => 'Неизвестно, сохранилось ли последнее изменение: сервер не ответил. Проверьте его, когда сервер станет доступен.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -10408,6 +10446,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get artifactSaveOffline => 'Posledná zmena sa neuložila, pretože server nie je dostupný.';
+
+  @override
+  String get artifactSaveUnknown => 'Nie je známe, či sa posledná zmena uložila, pretože server neodpovedal. Skontrolujte ju, keď bude server dostupný.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -11168,6 +11209,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get artifactSaveOffline => '由于无法连接你的服务器，上次更改未保存。';
+
+  @override
+  String get artifactSaveUnknown => '服务器没有响应，因此不清楚你上次的更改是否已保存。请在能够连接服务器后检查。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11928,4 +11972,7 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get artifactSaveOffline => '由於無法連線至你的伺服器，上次變更未儲存。';
+
+  @override
+  String get artifactSaveUnknown => '伺服器沒有回應，因此不清楚你上次的變更是否已儲存。請在能夠連線到伺服器後檢查。';
 }

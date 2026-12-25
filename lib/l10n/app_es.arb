@@ -5796,6 +5796,7 @@
   "artifactWebViewTooOld": "La vista web de este dispositivo es demasiado antigua para mostrar la página de forma segura. Actualizar Android System WebView puede ayudar.",
   "artifactNoTools": "Esta página no puede usar tus herramientas aquí. Para eso, ábrela en un navegador.",
   "artifactSaveOffline": "Tu último cambio no se guardó porque no se puede acceder a tu servidor.",
+  "artifactSaveUnknown": "No se sabe si tu último cambio se guardó, porque tu servidor no respondió. Compruébalo cuando se pueda acceder a tu servidor.",
   "artifactSaveNotAllowed": "Los cambios no se guardan. Esta cuenta puede abrir esta página, pero no cambiarla.",
   "artifactSaveDeclined": "Los cambios no se guardan, como elegiste. Para permitirlo, cierra esta página y vuelve a abrirla.",
   "artifactSaveFailed": "Tu último cambio no se guardó.",

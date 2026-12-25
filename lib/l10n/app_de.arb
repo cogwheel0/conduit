@@ -5796,6 +5796,7 @@
   "artifactWebViewTooOld": "Die Webansicht dieses Geräts ist zu alt, um die Seite sicher anzuzeigen. Eine Aktualisierung von Android System WebView kann helfen.",
   "artifactNoTools": "Diese Seite kann deine Tools hier nicht verwenden. Öffne sie dafür in einem Browser.",
   "artifactSaveOffline": "Deine letzte Änderung wurde nicht gespeichert, weil dein Server nicht erreichbar ist.",
+  "artifactSaveUnknown": "Es ist nicht bekannt, ob deine letzte Änderung gespeichert wurde, weil dein Server nicht geantwortet hat. Prüfe sie, sobald dein Server erreichbar ist.",
   "artifactSaveNotAllowed": "Änderungen werden nicht gespeichert. Dieses Konto darf diese Seite öffnen, aber nicht ändern.",
   "artifactSaveDeclined": "Änderungen werden nicht gespeichert, wie du es gewählt hast. Um es zu erlauben, schließe diese Seite und öffne sie erneut.",
   "artifactSaveFailed": "Deine letzte Änderung wurde nicht gespeichert.",

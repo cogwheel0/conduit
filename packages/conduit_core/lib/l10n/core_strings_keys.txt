@@ -287,3 +287,4 @@ artifactSaveDeclined
 artifactSaveFailed
 artifactSaveNotAllowed
 artifactSaveOffline
+artifactSaveUnknown

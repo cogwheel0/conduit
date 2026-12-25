@@ -5796,6 +5796,7 @@
   "artifactWebViewTooOld": "此裝置的網頁檢視版本過舊，無法安全顯示該頁面。更新 Android System WebView 可能會有幫助。",
   "artifactNoTools": "此頁面無法在此處使用你的工具。如需使用，請在瀏覽器中開啟。",
   "artifactSaveOffline": "由於無法連線至你的伺服器，上次變更未儲存。",
+  "artifactSaveUnknown": "伺服器沒有回應，因此不清楚你上次的變更是否已儲存。請在能夠連線到伺服器後檢查。",
   "artifactSaveNotAllowed": "變更不會儲存。此帳號可以開啟此頁面，但無法變更。",
   "artifactSaveDeclined": "依照你的選擇，變更不會儲存。如需允許，請關閉此頁面後重新開啟。",
   "artifactSaveFailed": "上次變更未儲存。",

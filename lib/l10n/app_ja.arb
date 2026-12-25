@@ -7627,6 +7627,7 @@
   "artifactWebViewTooOld": "このデバイスの WebView は古く、ページを安全に表示できません。Android System WebView を更新すると解決する場合があります。",
   "artifactNoTools": "このページはここではツールを使えません。必要な場合はブラウザで開いてください。",
   "artifactSaveOffline": "サーバーに接続できないため、最後の変更は保存されませんでした。",
+  "artifactSaveUnknown": "サーバーから応答がなかったため、最後の変更が保存されたかどうかわかりません。サーバーに接続できるようになったら確認してください。",
   "artifactSaveNotAllowed": "変更は保存されません。このアカウントはこのページを開けますが、変更はできません。",
   "artifactSaveDeclined": "選択どおり、変更は保存されません。許可するには、このページを閉じてもう一度開いてください。",
   "artifactSaveFailed": "最後の変更は保存されませんでした。",

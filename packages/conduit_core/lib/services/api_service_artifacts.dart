@@ -84,10 +84,13 @@ mixin _ArtifactsApi on _ApiServiceBase {
   }) => _refusingArtifact(
     () => _dio.post(
       '${_artifactAddress(id)}/state/update',
-      data: {
+      // As text: from a map, every request leaves out what Conduit keeps in
+      // chats for itself, by names a page can use for its own data.
+      data: jsonEncode({
         'changes': {key: value},
         'client_id': client,
-      },
+      }),
+      options: Options(contentType: Headers.jsonContentType),
     ),
   );
 

@@ -13623,6 +13623,10 @@
   "@artifactSaveOffline": {
     "description": "Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached."
   },
+  "artifactSaveUnknown": "It isn't known whether your last change was saved, because your server didn't answer. Check it once your server can be reached.",
+  "@artifactSaveUnknown": {
+    "description": "Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change."
+  },
   "artifactSaveNotAllowed": "Changes aren't saved. This account can open this page, but not change it.",
   "@artifactSaveNotAllowed": {
     "description": "Shown under a page (an artifact a model made) when the user changes something in it, but their account may only open it."

@@ -231,13 +231,23 @@ String artifactHostPage(
       } else if (message.type === 'result') {
         const save = saves.get(message.id);
         saves.delete(message.id);
-        if (message.error === undefined) {
+        if (message.error === undefined || message.kept) {
           state = {...state, [save.key]: save.value};
           if (save.value === null) delete state[save.key];
+          // It loaded itself again meanwhile, and shows what was there before.
+          // One it asked to save since then stays.
+          if (port !== save.port && ![...saves.values()]
+              .some((later) => later.port === port && later.key === save.key)) {
+            port?.postMessage({type: 'change', changes: {[save.key]: save.value}});
+          }
         }
         save.port.postMessage({...message, id: save.id});
       } else {
         if (message.type === 'state') state = message.state;
+        if (message.type === 'change') {
+          state = Object.fromEntries(Object.entries({...state, ...message.changes})
+            .filter(([, value]) => value !== null));
+        }
         port?.postMessage(message);
       }
     },

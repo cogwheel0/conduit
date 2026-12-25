@@ -123,6 +123,9 @@ abstract class ArtifactDocument with _$ArtifactDocument {
 /// [ArtifactPageAnswer.closed]. A message with nothing in it asks just that, as
 /// `accounts.changed` comes for less.
 ///
+/// A page belongs to the window that opened it: it closes with that window, and
+/// for another one it is closed.
+///
 /// It holds what the page saves: no description of it prints that.
 @freezed
 @redactedOutsideDart
@@ -133,7 +136,8 @@ abstract class ArtifactPageMessage with _$ArtifactPageMessage {
     required String pageId,
 
     /// What the page posted to the web view's message handler `conduitHost`,
-    /// from its main frame.
+    /// from its main frame. Taken only for a page opened with
+    /// [ArtifactDocumentQuery.saves].
     String? payload,
 
     /// The user's answer to [ArtifactPageAnswer.ask].

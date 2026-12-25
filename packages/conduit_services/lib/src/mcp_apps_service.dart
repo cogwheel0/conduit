@@ -83,9 +83,12 @@ final class McpAppsService {
   late final ProviderSubscription<Object> _epoch;
   final Map<String, _Running> _running = <String, _Running>{};
 
-  final Map<String, OpenArtifactPage> _artifacts = {};
+  final Map<String, ({String window, OpenArtifactPage page})> _artifacts = {};
 
   static const Uuid _uuid = Uuid();
+
+  /// How many pages one window has open: its next takes the place of its
+  /// oldest, and of no other window's.
   static const int _maxArtifacts = 20;
 
   static const String _pageToHost =
@@ -324,8 +327,12 @@ final class McpAppsService {
   }
 
   /// `embeds.artifact`: the page of an artifact the server keeps, opened for
-  /// the account in use.
-  Future<ArtifactDocument> openArtifact(ArtifactDocumentQuery request) async {
+  /// the account in use. It is [window]'s alone, and goes with it
+  /// ([forgetWindow]).
+  Future<ArtifactDocument> openArtifact(
+    ArtifactDocumentQuery request, {
+    required String window,
+  }) async {
     final api = _container.read(apiServiceProvider);
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     try {
@@ -357,13 +364,18 @@ final class McpAppsService {
         throw const ArtifactRefusedException(ArtifactRefusal.signedOut);
       }
       final pageId = _uuid.v4();
-      // A window that went without a word leaves its pages here.
-      while (_artifacts.length >= _maxArtifacts) {
-        _artifacts.remove(_artifacts.keys.first)!.close();
-      }
-      _artifacts[pageId] = OpenArtifactPage(
-        _container.read(artifactSavingProvider),
-        page,
+      // A page the window took away without a word stays here.
+      final own = [
+        for (final MapEntry(:key, :value) in _artifacts.entries)
+          if (value.window == window) key,
+      ];
+      if (own.length >= _maxArtifacts) _closeArtifact(own.first);
+      _artifacts[pageId] = (
+        window: window,
+        page: OpenArtifactPage(
+          page,
+          request.saves ? _container.read(artifactSavingProvider) : null,
+        ),
       );
       return ArtifactDocument(
         html: page.document,
@@ -406,13 +418,15 @@ final class McpAppsService {
   /// `embeds.artifactMessage`: a message of an open artifact page, the user's
   /// answer to its question, or its end.
   Future<ArtifactPageAnswer> artifactMessage(
-    ArtifactPageMessage request,
-  ) async {
+    ArtifactPageMessage request, {
+    required String window,
+  }) async {
+    final open = _artifacts[request.pageId];
+    final page = open?.window == window ? open!.page : null;
     if (request.closed) {
-      _artifacts.remove(request.pageId)?.close();
+      if (page != null) _closeArtifact(request.pageId);
       return const ArtifactPageAnswer();
     }
-    final page = _artifacts[request.pageId];
     if (page == null) return const ArtifactPageAnswer(closed: true);
     if (request.allow case final allow?) return page.answered(allow);
     if (request.link case final link?) return page.link(link);
@@ -439,12 +453,15 @@ final class McpAppsService {
     }
   }
 
-  void _closeArtifacts() {
-    for (final page in _artifacts.values) {
-      page.close();
-    }
-    _artifacts.clear();
-  }
+  /// The window is gone: what its pages still wanted to save is not sent.
+  void forgetWindow(String window) => [
+    for (final MapEntry(:key, :value) in _artifacts.entries)
+      if (value.window == window) key,
+  ].forEach(_closeArtifact);
+
+  void _closeArtifact(String pageId) => _artifacts.remove(pageId)?.page.close();
+
+  void _closeArtifacts() => _artifacts.keys.toList().forEach(_closeArtifact);
 
   void dispose() {
     _session.close();

@@ -5796,6 +5796,7 @@
   "artifactWebViewTooOld": "La vue web de cet appareil est trop ancienne pour afficher la page en toute sécurité. Mettre à jour Android System WebView peut aider.",
   "artifactNoTools": "Cette page ne peut pas utiliser vos outils ici. Pour cela, ouvrez-la dans un navigateur.",
   "artifactSaveOffline": "Votre dernière modification n'a pas été enregistrée, car votre serveur est injoignable.",
+  "artifactSaveUnknown": "On ne sait pas si votre dernière modification a été enregistrée, car votre serveur n'a pas répondu. Vérifiez-la dès que votre serveur est joignable.",
   "artifactSaveNotAllowed": "Les modifications ne sont pas enregistrées. Ce compte peut ouvrir cette page, mais pas la modifier.",
   "artifactSaveDeclined": "Les modifications ne sont pas enregistrées, comme vous l'avez choisi. Pour l'autoriser, fermez cette page et rouvrez-la.",
   "artifactSaveFailed": "Votre dernière modification n'a pas été enregistrée.",

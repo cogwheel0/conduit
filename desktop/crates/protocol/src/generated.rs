@@ -9233,13 +9233,17 @@ impl std::fmt::Debug for ArtifactDocument {
 /// `ArtifactPageAnswer.closed`. A message with nothing in it asks just that, as
 /// `accounts.changed` comes for less.
 ///
+/// A page belongs to the window that opened it: it closes with that window, and
+/// for another one it is closed.
+///
 /// It holds what the page saves: no description of it prints that.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactPageMessage {
     pub page_id: String,
     /// What the page posted to the web view's message handler `conduitHost`,
-    /// from its main frame.
+    /// from its main frame. Taken only for a page opened with
+    /// `ArtifactDocumentQuery.saves`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<String>,
     /// The user's answer to `ArtifactPageAnswer.ask`.
