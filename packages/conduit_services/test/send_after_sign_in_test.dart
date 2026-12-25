@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -34,8 +35,18 @@ void main() {
       return chat;
     },
   };
-  for (final MapEntry(key: name, value: action) in actions.entries) {
-    test('$name once the account\'s store is open', () async {
+  // Chats of another store: nothing there waits for this one.
+  final elsewhere = <String, Future<Object?> Function(TurnsService, ChatsService)>{
+    'a chat kept on this device': (_, chats) => chats.get('direct-local:kiln'),
+    'a chat of LibreChat, which has the chats': (_, chats) => chats.get(chatId),
+  };
+  for (final MapEntry(key: name, value: action) in {
+    ...actions,
+    ...elsewhere,
+  }.entries) {
+    final waits = actions.containsKey(name);
+    test('$name ${waits ? 'once the account\'s store is open' : 'at once'}',
+        () async {
       final temporary = Directory.systemTemp.createTempSync('after-sign-in');
       addTearDown(() => temporary.deleteSync(recursive: true));
       final clearing = Completer<void>();
@@ -48,6 +59,10 @@ void main() {
             if (!clearing.isCompleted) clearing.complete();
             return cleared.future;
           }),
+          if (name.contains('LibreChat'))
+            primaryAccountKindProvider.overrideWithValue(
+              PrimaryAccountKind.libreChat,
+            ),
         ],
       );
       addTearDown(runtime.dispose);
@@ -88,9 +103,9 @@ void main() {
       final acting = action(turns, chats).whenComplete(() => ended = true);
       acting.ignore();
       await pumpEventQueue(times: 200);
-      check(ended).isFalse();
+      check(ended).equals(!waits);
       cleared.complete();
-      await acting;
+      if (waits) await acting;
     });
   }
 }
