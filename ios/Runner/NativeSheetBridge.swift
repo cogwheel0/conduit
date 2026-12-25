@@ -1263,6 +1263,7 @@ private extension PlatformNativeSheetOption {
         payload["filterGroup"] = filterGroup
         payload["swatches"] = swatchesArgb?.map { NSNumber(value: $0) }
         payload["darkSwatches"] = darkSwatchesArgb?.map { NSNumber(value: $0) }
+        payload["sampleLabel"] = sampleLabel
         return payload
     }
 }
@@ -1487,6 +1488,8 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
     private var configuration: NativeSheetConfiguration?
     private var detailPayloads: [String: NativeSheetDetail] = [:]
     private weak var activeDetailTableController: NativeDetailTableViewController?
+    /// The option list whose rows play samples.
+    private weak var samplingSelector: NativeOptionsSelectorTableViewController?
     private weak var activeProfileMenuController: NativeProfileMenuTableViewController?
     private var profileChannel: FlutterMethodChannel?
     private var activeSheetMode: ActiveSheetMode = .profileMenu
@@ -2257,7 +2260,26 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
                 navigation?.popViewController(animated: true)
             }
         )
+        if item.options.contains(where: { $0.sampleLabel != nil }) {
+            controller.onSample = { [weak self] optionId in
+                self?.sendControlChanged(id: "\(item.id)-sample", value: optionId)
+            }
+            controller.onSamplesShown = { [weak self] shown in
+                self?.sendControlChanged(id: "\(item.id)-samples", value: shown)
+            }
+            controller.samplesItemId = item.id
+            samplingSelector = controller
+        }
         navigation.pushViewController(controller, animated: true)
+    }
+
+    func updateOptionSamples(
+        itemId: String, playingId: String?, enabled: Bool, stopLabel: String, notice: String?
+    ) throws {
+        guard let list = samplingSelector, list.samplesItemId == itemId else { return }
+        list.updateSamples(NativeOptionSamples(
+            playingOptionId: playingId, enabled: enabled, stopLabel: stopLabel, notice: notice
+        ))
     }
 
     private func handleResultSheetSelection(_ item: NativeSheetItem) {

@@ -15,6 +15,8 @@ struct NativeSheetOption {
     /// that previews itself as swatches; empty for any other option.
     let swatches: [UIColor]
     let darkSwatches: [UIColor]
+    /// The play button at the row's end, by its accessibility label.
+    let sampleLabel: String?
 
     /// The swatches for the appearance the sheet shows.
     var currentSwatches: [UIColor] {
@@ -42,6 +44,7 @@ struct NativeSheetOption {
         hasMoreSiblings = payload["hasMoreSiblings"] as? Bool ?? false
         swatches = Self.colors(payload["swatches"])
         darkSwatches = Self.colors(payload["darkSwatches"])
+        sampleLabel = payload["sampleLabel"] as? String
     }
 
     private static func colors(_ raw: Any?) -> [UIColor] {
@@ -100,6 +103,14 @@ struct NativeOptionsSelectorConfiguration {
     }
 }
 
+/// What the play buttons of the list show.
+struct NativeOptionSamples {
+    var playingOptionId: String?
+    var enabled = false
+    var stopLabel = ""
+    var notice: String?
+}
+
 final class NativeOptionsSelectorTableViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
     private let configuration: NativeOptionsSelectorConfiguration
     private let onSelect: (String) -> Void
@@ -108,6 +119,15 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
     private let filterButton = UIButton(type: .system)
     private var selectedFilter: String?
     private var query = ""
+    private let noticeCard = NativeOptionsNoticeCard()
+    private var samples = NativeOptionSamples()
+
+    /// The row that opened the list, where its options play samples.
+    var samplesItemId: String?
+    /// A tap on an option's play button. The list stays, and nothing is chosen.
+    var onSample: ((String) -> Void)?
+    /// The list came on screen or is leaving it, by any way.
+    var onSamplesShown: ((Bool) -> Void)?
     private var filteredOptions: [NativeSheetOption]
 
     init(
@@ -170,6 +190,69 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
             navigationItem.searchController = searchController
             navigationItem.hidesSearchBarWhenScrolling = false
         }
+        configureNoticeCard()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        onSamplesShown?(true)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        onSamplesShown?(false)
+    }
+
+    /// Changes the rows on screen in place: a reload would move the list and
+    /// take VoiceOver's place in it away.
+    func updateSamples(_ next: NativeOptionSamples) {
+        let notice = next.notice
+        let isNew = notice != nil && notice != samples.notice
+        samples = next
+        for indexPath in tableView.indexPathsForVisibleRows ?? []
+        where filteredOptions.indices.contains(indexPath.row) {
+            guard let cell = tableView.cellForRow(at: indexPath) as? NativeSheetOptionTableViewCell
+            else { continue }
+            configureSample(of: cell, option: filteredOptions[indexPath.row])
+        }
+        noticeCard.show(notice)
+        if isNew {
+            UIAccessibility.post(notification: .announcement, argument: notice)
+        }
+    }
+
+    private func configureSample(
+        of cell: NativeSheetOptionTableViewCell, option: NativeSheetOption
+    ) {
+        let playing = samples.playingOptionId == option.id
+        cell.configureSample(
+            label: playing ? samples.stopLabel : option.sampleLabel,
+            offered: option.sampleLabel != nil,
+            playing: playing,
+            enabled: samples.enabled,
+            isSelected: option.id == configuration.selectedOptionId
+        ) { [weak self] in
+            NativeSheetHaptics.selection()
+            self?.onSample?(option.id)
+        }
+    }
+
+    /// Over the list's lower edge, so it is seen wherever the list is.
+    private func configureNoticeCard() {
+        noticeCard.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(noticeCard)
+        let bottom = filterButton.superview == nil
+            ? view.keyboardLayoutGuide.topAnchor
+            : filterButton.topAnchor
+        NSLayoutConstraint.activate([
+            noticeCard.leadingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20
+            ),
+            noticeCard.trailingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20
+            ),
+            noticeCard.bottomAnchor.constraint(equalTo: bottom, constant: -8),
+        ])
     }
 
     func tableView(
@@ -205,6 +288,7 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
             isSelected: option.id == configuration.selectedOptionId
         )
         cell.accessoryType = option.id == configuration.selectedOptionId ? .checkmark : .none
+        configureSample(of: cell, option: option)
         return cell
     }
 
@@ -306,6 +390,50 @@ extension NativeOptionsSelectorTableViewController: UISearchResultsUpdating {
     }
 }
 
+/// A line of text over the list, for as long as it has something to say.
+private final class NativeOptionsNoticeCard: UIView {
+    private let label = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isHidden = true
+        isUserInteractionEnabled = false
+        backgroundColor = NativeSheetTheme.shared.elevatedSurface
+        layer.cornerRadius = 12
+        layer.cornerCurve = .continuous
+        // Apart from the rows it lies over, which can have its colour.
+        layer.borderWidth = 1
+        layer.borderColor = NativeSheetTheme.shared.border.cgColor
+        layer.shadowOpacity = 0.15
+        layer.shadowRadius = 8
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = NativeSheetTheme.shared.destructive
+        label.numberOfLines = 0
+        label.accessibilityIdentifier = "options-notice"
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    func show(_ text: String?) {
+        label.text = text
+        isHidden = text == nil
+        superview?.setNeedsUpdateConstraints()
+        superview?.setNeedsLayout()
+    }
+}
+
 private final class NativeSheetOptionTableViewCell: UITableViewCell {
 
     override func layoutSubviews() {
@@ -319,6 +447,10 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
     private let textStack = UIStackView()
     private var hierarchyWidthConstraint: NSLayoutConstraint?
     private var iconWidthConstraint: NSLayoutConstraint?
+    private var textTrailingConstraint: NSLayoutConstraint?
+    private let sampleButton = UIButton(type: .system)
+    private var onSample: (() -> Void)?
+    private static let sampleButtonSide: CGFloat = 44
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -380,6 +512,31 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
         NativeSheetSettingsStyle.applyCellStyle(self)
     }
 
+    /// The play button at the row's end. It and the row are two elements for
+    /// VoiceOver, each with its own name.
+    func configureSample(
+        label: String?,
+        offered: Bool,
+        playing: Bool,
+        enabled: Bool,
+        isSelected: Bool,
+        onTap: @escaping () -> Void
+    ) {
+        onSample = onTap
+        sampleButton.isHidden = !offered
+        sampleButton.isEnabled = enabled
+        sampleButton.accessibilityLabel = label
+        sampleButton.configuration?.image = UIImage(
+            systemName: playing ? "stop.fill" : "play.fill"
+        )
+        textTrailingConstraint?.constant = offered ? -Self.sampleButtonSide : 0
+        textStack.isAccessibilityElement = offered
+        textStack.accessibilityLabel = [titleLabel.text, subtitleLabel.text]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        textStack.accessibilityTraits = isSelected ? [.button, .selected] : .button
+        accessibilityElements = offered ? [textStack, sampleButton] : nil
+    }
+
     private func configureViews() {
         backgroundColor = NativeSheetTheme.shared.surface
 
@@ -409,6 +566,14 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
         contentView.addSubview(iconView)
         contentView.addSubview(textStack)
 
+        sampleButton.configuration = .plain()
+        sampleButton.configuration?.baseForegroundColor = NativeSheetTheme.shared.icon
+        sampleButton.isHidden = true
+        sampleButton.accessibilityIdentifier = "option-sample"
+        sampleButton.translatesAutoresizingMaskIntoConstraints = false
+        sampleButton.addAction(UIAction { [weak self] _ in self?.onSample?() }, for: .touchUpInside)
+        contentView.addSubview(sampleButton)
+
         hierarchyWidthConstraint = hierarchyGuideView.widthAnchor.constraint(equalToConstant: 0)
         hierarchyWidthConstraint?.isActive = true
         iconWidthConstraint = iconView.widthAnchor.constraint(
@@ -416,7 +581,19 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
         )
         iconWidthConstraint?.isActive = true
 
+        textTrailingConstraint = textStack.trailingAnchor.constraint(
+            equalTo: contentView.layoutMarginsGuide.trailingAnchor
+        )
+        textTrailingConstraint?.isActive = true
+
         NSLayoutConstraint.activate([
+            sampleButton.trailingAnchor.constraint(
+                equalTo: contentView.layoutMarginsGuide.trailingAnchor
+            ),
+            sampleButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            sampleButton.widthAnchor.constraint(equalToConstant: Self.sampleButtonSide),
+            sampleButton.heightAnchor.constraint(equalToConstant: Self.sampleButtonSide),
+
             hierarchyGuideView.leadingAnchor.constraint(
                 equalTo: contentView.layoutMarginsGuide.leadingAnchor
             ),
@@ -431,7 +608,6 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
                 equalTo: iconView.trailingAnchor,
                 constant: NativeSheetSettingsStyle.iconSpacing
             ),
-            textStack.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             textStack.topAnchor.constraint(equalTo: contentView.layoutMarginsGuide.topAnchor),
             textStack.bottomAnchor.constraint(equalTo: contentView.layoutMarginsGuide.bottomAnchor),
         ])

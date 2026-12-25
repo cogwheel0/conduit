@@ -1670,12 +1670,11 @@ data class PlatformNativeSheetOption (
   val showBranch: Boolean,
   val hasMoreSiblings: Boolean,
   val filterGroup: String? = null,
-  /**
-   * Colours (ARGB) that preview the option, such as a palette's, in light
-   * and dark appearance. Null for an ordinary option.
-   */
+  /** Colours (ARGB) that preview a palette, in light and dark appearance. */
   val swatchesArgb: List<Long>? = null,
-  val darkSwatchesArgb: List<Long>? = null
+  val darkSwatchesArgb: List<Long>? = null,
+  /** Names the play button at the row's end; null for a row without one. */
+  val sampleLabel: String? = null
 )
  {
   companion object {
@@ -1692,7 +1691,8 @@ data class PlatformNativeSheetOption (
       val filterGroup = pigeonVar_list[9] as String?
       val swatchesArgb = pigeonVar_list[10] as List<Long>?
       val darkSwatchesArgb = pigeonVar_list[11] as List<Long>?
-      return PlatformNativeSheetOption(id, label, subtitle, sfSymbol, enabled, destructive, ancestorHasMoreSiblings, showBranch, hasMoreSiblings, filterGroup, swatchesArgb, darkSwatchesArgb)
+      val sampleLabel = pigeonVar_list[12] as String?
+      return PlatformNativeSheetOption(id, label, subtitle, sfSymbol, enabled, destructive, ancestorHasMoreSiblings, showBranch, hasMoreSiblings, filterGroup, swatchesArgb, darkSwatchesArgb, sampleLabel)
     }
   }
   fun toList(): List<Any?> {
@@ -1709,6 +1709,7 @@ data class PlatformNativeSheetOption (
       filterGroup,
       swatchesArgb,
       darkSwatchesArgb,
+      sampleLabel,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1719,7 +1720,7 @@ data class PlatformNativeSheetOption (
       return true
     }
     val other = other as PlatformNativeSheetOption
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.sfSymbol, other.sfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.ancestorHasMoreSiblings, other.ancestorHasMoreSiblings) && ConduitPlatformApisPigeonUtils.deepEquals(this.showBranch, other.showBranch) && ConduitPlatformApisPigeonUtils.deepEquals(this.hasMoreSiblings, other.hasMoreSiblings) && ConduitPlatformApisPigeonUtils.deepEquals(this.filterGroup, other.filterGroup) && ConduitPlatformApisPigeonUtils.deepEquals(this.swatchesArgb, other.swatchesArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.darkSwatchesArgb, other.darkSwatchesArgb)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.id, other.id) && ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.subtitle, other.subtitle) && ConduitPlatformApisPigeonUtils.deepEquals(this.sfSymbol, other.sfSymbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.ancestorHasMoreSiblings, other.ancestorHasMoreSiblings) && ConduitPlatformApisPigeonUtils.deepEquals(this.showBranch, other.showBranch) && ConduitPlatformApisPigeonUtils.deepEquals(this.hasMoreSiblings, other.hasMoreSiblings) && ConduitPlatformApisPigeonUtils.deepEquals(this.filterGroup, other.filterGroup) && ConduitPlatformApisPigeonUtils.deepEquals(this.swatchesArgb, other.swatchesArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.darkSwatchesArgb, other.darkSwatchesArgb) && ConduitPlatformApisPigeonUtils.deepEquals(this.sampleLabel, other.sampleLabel)
   }
 
   override fun hashCode(): Int {
@@ -1736,10 +1737,11 @@ data class PlatformNativeSheetOption (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.filterGroup)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.swatchesArgb)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.darkSwatchesArgb)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sampleLabel)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeSheetOption(id=$id, label=$label, subtitle=$subtitle, sfSymbol=$sfSymbol, enabled=$enabled, destructive=$destructive, ancestorHasMoreSiblings=$ancestorHasMoreSiblings, showBranch=$showBranch, hasMoreSiblings=$hasMoreSiblings, filterGroup=$filterGroup, swatchesArgb=$swatchesArgb, darkSwatchesArgb=$darkSwatchesArgb)"
+    return "PlatformNativeSheetOption(id=$id, label=$label, subtitle=$subtitle, sfSymbol=$sfSymbol, enabled=$enabled, destructive=$destructive, ancestorHasMoreSiblings=$ancestorHasMoreSiblings, showBranch=$showBranch, hasMoreSiblings=$hasMoreSiblings, filterGroup=$filterGroup, swatchesArgb=$swatchesArgb, darkSwatchesArgb=$darkSwatchesArgb, sampleLabel=$sampleLabel)"
   }
 }
 
@@ -7827,6 +7829,8 @@ interface NativeSheetHostApi {
   fun presentTextEditor(request: PlatformNativeSheetTextEditorRequest, callback: (Result<PlatformNativeSheetActionResult?>) -> Unit)
   fun presentResultSheet(request: PlatformNativeSheetResultRequest, callback: (Result<PlatformNativeSheetActionResult?>) -> Unit)
   fun applyDetailPatch(request: PlatformNativeSheetApplyDetailPatchRequest): Boolean
+  /** What the play buttons of the open list [itemId] show; [notice]: why none plays. */
+  fun updateOptionSamples(itemId: String, playingId: String?, enabled: Boolean, stopLabel: String, notice: String?)
   /**
    * Closes the open page [detailId] of the native Settings sheet, going
    * back to the page that opened it. Returns whether it was open.
@@ -8092,6 +8096,28 @@ interface NativeSheetHostApi {
             val requestArg = args[0] as PlatformNativeSheetApplyDetailPatchRequest
             val wrapped: List<Any?> = try {
               listOf(api.applyDetailPatch(requestArg))
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.updateOptionSamples$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdArg = args[0] as String
+            val playingIdArg = args[1] as String?
+            val enabledArg = args[2] as Boolean
+            val stopLabelArg = args[3] as String
+            val noticeArg = args[4] as String?
+            val wrapped: List<Any?> = try {
+              api.updateOptionSamples(itemIdArg, playingIdArg, enabledArg, stopLabelArg, noticeArg)
+              listOf(null)
             } catch (exception: Throwable) {
               ConduitPlatformApisPigeonUtils.wrapError(exception)
             }

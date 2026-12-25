@@ -1,0 +1,84 @@
+import UIKit
+import XCTest
+
+@testable import Runner
+
+/// The play buttons of the native option list, which leave its choice alone.
+@MainActor
+final class NativeOptionsSelectorTests: XCTestCase {
+  private func makeList() throws -> NativeOptionsSelectorTableViewController {
+    let payload: [String: Any] = [
+      "title": "Voices", "filterAllLabel": "All languages", "selectedOptionId": "iris",
+      "options": [
+        ["id": "iris", "label": "Iris", "sampleLabel": "Play a sample of Iris"],
+        ["id": "maple", "label": "Maple", "sampleLabel": "Play a sample of Maple"],
+        ["id": "plain", "label": "Plain"],
+      ],
+    ]
+    let list = try XCTUnwrap(
+      NativeOptionsSelectorTableViewController.makeForTesting(payload, filterGroup: nil)
+        as? NativeOptionsSelectorTableViewController)
+    // Rows exist only in a list that is laid out in a window.
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+    window.rootViewController = list
+    window.isHidden = false
+    list.view.layoutIfNeeded()
+    addTeardownBlock { @MainActor in window.isHidden = true }
+    return list
+  }
+
+  private func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+    view.subviews.flatMap { ($0 as? T).map { [$0] } ?? views(type, in: $0) }
+  }
+
+  private func button(_ row: Int, in list: UIViewController) throws -> UIButton {
+    let table = try XCTUnwrap(views(UITableView.self, in: list.view).first)
+    let cell = try XCTUnwrap(table.cellForRow(at: IndexPath(row: row, section: 0)))
+    return try XCTUnwrap(
+      views(UIButton.self, in: cell.contentView)
+        .first { $0.accessibilityIdentifier == "option-sample" })
+  }
+
+  func testButtonsFollowWhatPlaysAndSendTheirOption() throws {
+    let list = try makeList()
+    var asked: [String] = []
+    list.onSample = { asked.append($0) }
+    XCTAssertFalse(try button(0, in: list).isEnabled)
+    XCTAssertTrue(try button(2, in: list).isHidden)
+
+    list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop"))
+    let maple = try button(1, in: list)
+    XCTAssertFalse(maple.isHidden)
+    XCTAssertTrue(maple.isEnabled)
+    XCTAssertEqual(maple.accessibilityLabel, "Play a sample of Maple")
+    maple.sendActions(for: .touchUpInside)
+    XCTAssertEqual(asked, ["maple"])
+
+    list.updateSamples(
+      NativeOptionSamples(playingOptionId: "maple", enabled: true, stopLabel: "Stop"))
+    XCTAssertEqual(maple.accessibilityLabel, "Stop")
+    XCTAssertEqual(try button(0, in: list).accessibilityLabel, "Play a sample of Iris")
+  }
+
+  func testTheNoticeShowsUntilItIsTakenBack() throws {
+    let list = try makeList()
+    func notice() -> UILabel? {
+      views(UILabel.self, in: list.view).first { $0.accessibilityIdentifier == "options-notice" }
+    }
+    XCTAssertEqual(notice()?.superview?.isHidden, true)
+    list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop", notice: "Not now."))
+    XCTAssertEqual(notice()?.text, "Not now.")
+    XCTAssertEqual(notice()?.superview?.isHidden, false)
+    list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop"))
+    XCTAssertEqual(notice()?.superview?.isHidden, true)
+  }
+
+  func testTheListSaysWhenItComesAndGoes() throws {
+    let list = try makeList()
+    var shown: [Bool] = []
+    list.onSamplesShown = { shown.append($0) }
+    list.viewWillAppear(false)
+    list.viewWillDisappear(false)
+    XCTAssertEqual(shown, [true, false])
+  }
+}
