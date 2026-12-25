@@ -35339,6 +35339,13 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// alone, until another is filled. Its id can change as it reaches the
   /// server; `notes.get` takes the old one too.
   public var conflictCopyId: String?
+  /// When [conflictCopyId] was last filled, in the order this device filled
+  /// conflict copies: made, or given a newer text.
+  public var conflictCopyFill: Int?
+  /// The last such fill of any copy, also of one that is gone. A window that
+  /// keeps the one it was told first knows by a higher [conflictCopyFill]
+  /// that a text went into the copy since. Null when the answer doesn't say.
+  public var conflictFills: Int?
 
   public init(
     summary: NoteSummary,
@@ -35348,7 +35355,9 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     pageId: String = "main",
     markdown: String = "",
     recoveredFrom: String? = nil,
-    conflictCopyId: String? = nil
+    conflictCopyId: String? = nil,
+    conflictCopyFill: Int? = nil,
+    conflictFills: Int? = nil
   ) {
     self.summary = summary
     self.ops = ops
@@ -35358,6 +35367,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.markdown = markdown
     self.recoveredFrom = recoveredFrom
     self.conflictCopyId = conflictCopyId
+    self.conflictCopyFill = conflictCopyFill
+    self.conflictFills = conflictFills
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35369,6 +35380,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     case markdown
     case recoveredFrom
     case conflictCopyId
+    case conflictCopyFill
+    case conflictFills
   }
 
   public init(from decoder: Decoder) throws {
@@ -35381,6 +35394,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown) ?? ""
     self.recoveredFrom = try container.decodeIfPresent(String.self, forKey: .recoveredFrom)
     self.conflictCopyId = try container.decodeIfPresent(String.self, forKey: .conflictCopyId)
+    self.conflictCopyFill = try container.decodeIfPresent(Int.self, forKey: .conflictCopyFill)
+    self.conflictFills = try container.decodeIfPresent(Int.self, forKey: .conflictFills)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35393,6 +35408,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     try container.encode(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.recoveredFrom, forKey: .recoveredFrom)
     try container.encodeIfPresent(self.conflictCopyId, forKey: .conflictCopyId)
+    try container.encodeIfPresent(self.conflictCopyFill, forKey: .conflictCopyFill)
+    try container.encodeIfPresent(self.conflictFills, forKey: .conflictFills)
   }
 }
 
@@ -35447,38 +35464,30 @@ public struct NotePageDto: Codable, Equatable, Sendable {
 public struct NoteOpen: Codable, Equatable, Sendable {
   public var id: String
   public var pageId: String?
-  /// Only asks after the note, to show it to nobody. A conflict copy that is
-  /// opened is sent to the server at once, and all notes that rest with it.
-  public var peek: Bool
 
   public init(
     id: String,
-    pageId: String? = nil,
-    peek: Bool = false
+    pageId: String? = nil
   ) {
     self.id = id
     self.pageId = pageId
-    self.peek = peek
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case pageId
-    case peek
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
-    self.peek = try container.decodeIfPresent(Bool.self, forKey: .peek) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
-    try container.encode(self.peek, forKey: .peek)
   }
 }
 
@@ -59265,10 +59274,10 @@ let wireEntries: [UInt64] = [
   0x6b55254dcaab, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
   0x1ae7c0b62dd4, // dto NoteDetach
-  0x8a462f44da77, // dto NoteDetail
+  0x482cdef270c6, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
-  0x614a9a367d39, // dto NoteOpen
+  0xee8e2c20dc1e, // dto NoteOpen
   0x63507e5d4803, // dto NotePageDto
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery

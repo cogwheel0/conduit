@@ -103,6 +103,15 @@ abstract class NoteDetail with _$NoteDetail {
     /// alone, until another is filled. Its id can change as it reaches the
     /// server; `notes.get` takes the old one too.
     String? conflictCopyId,
+
+    /// When [conflictCopyId] was last filled, in the order this device filled
+    /// conflict copies: made, or given a newer text.
+    int? conflictCopyFill,
+
+    /// The last such fill of any copy, also of one that is gone. A window that
+    /// keeps the one it was told first knows by a higher [conflictCopyFill]
+    /// that a text went into the copy since. Null when the answer doesn't say.
+    int? conflictFills,
   }) = _NoteDetail;
 
   factory NoteDetail.fromJson(Map<String, dynamic> json) =>
@@ -132,14 +141,7 @@ abstract class NotePageDto with _$NotePageDto {
 /// main page).
 @freezed
 abstract class NoteOpen with _$NoteOpen {
-  const factory NoteOpen({
-    required String id,
-    String? pageId,
-
-    /// Only asks after the note, to show it to nobody. A conflict copy that is
-    /// opened is sent to the server at once, and all notes that rest with it.
-    @Default(false) bool peek,
-  }) = _NoteOpen;
+  const factory NoteOpen({required String id, String? pageId}) = _NoteOpen;
 
   factory NoteOpen.fromJson(Map<String, dynamic> json) =>
       _$NoteOpenFromJson(json);

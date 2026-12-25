@@ -2518,14 +2518,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pageId": "p2",
   "markdown": "- [ ] Sow beans",
   "recoveredFrom": "n0",
-  "conflictCopyId": "n3"
+  "conflictCopyId": "n3",
+  "conflictCopyFill": 4,
+  "conflictFills": 5
 }''',
 
   'noteOpen': r'''
 {
   "id": "n2",
-  "pageId": "p2",
-  "peek": true
+  "pageId": "p2"
 }''',
 
   'notePage': r'''

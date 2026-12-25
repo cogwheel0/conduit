@@ -489,27 +489,49 @@ LIMIT 1
   }
 
   /// The conflict copy of note [noteId] that is left and was filled last on
-  /// this device ([Notes.conflictFill]), or null. The note may be asked for by
-  /// the `local:` id it had.
-  Future<String?> conflictCopyOf(String noteId) async {
+  /// this device, with its [Notes.conflictFill]; both null without one. The
+  /// note may be asked for by the `local:` id it had. `newest` is the last fill
+  /// of any copy here, also of one that is gone: a copy filled after this is
+  /// higher.
+  Future<({String? id, int? fill, int newest})> conflictCopyOf(
+    String noteId,
+  ) async {
     final row = await customSelect(
-      'SELECT id FROM notes WHERE conflict_of IN '
+      'SELECT $_newestConflictFill AS newest, copy.id, copy.conflict_fill '
+      'FROM (SELECT 1) LEFT JOIN ('
+      'SELECT id, conflict_fill FROM notes WHERE conflict_of IN '
       '(?1, (SELECT value FROM sync_meta WHERE "key" = ?2)) '
       'AND is_conflict_copy = 1 AND deleted = 0 AND conflict_fill IS NOT NULL '
-      'ORDER BY conflict_fill DESC LIMIT 1',
+      'ORDER BY conflict_fill DESC LIMIT 1) AS copy',
       variables: [
         Variable.withString(noteId),
         Variable.withString(SyncMetaDao.noteRemapKey(noteId)),
       ],
       readsFrom: {notes, attachedDatabase.syncMeta},
-    ).getSingleOrNull();
-    return row?.read<String>('id');
+    ).getSingle();
+    return (
+      id: row.readNullable<String>('id'),
+      fill: row.readNullable<int>('conflict_fill'),
+      newest: row.read<int>('newest'),
+    );
   }
 
+  /// Counted on past the copies that are left: the last one filled can be
+  /// deleted, and its number is not given again.
+  static const _newestConflictFill =
+      'MAX(COALESCE((SELECT MAX(conflict_fill) FROM notes), 0), '
+      'COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta '
+      "WHERE \"key\" = '${SyncMetaDao.kConflictFillKey}'), 0))";
+
   Future<int> _nextConflictFill() async {
-    final last = notes.conflictFill.max();
-    final row = await (selectOnly(notes)..addColumns([last])).getSingle();
-    return (row.read(last) ?? 0) + 1;
+    final row = await customSelect('SELECT $_newestConflictFill AS newest')
+        .getSingle();
+    final next = row.read<int>('newest') + 1;
+    await attachedDatabase.syncMetaDao.setValue(
+      SyncMetaDao.kConflictFillKey,
+      '$next',
+    );
+    return next;
   }
 
   /// Keeps the local edit of [existing] as a note of its own: a `local:` row
@@ -839,7 +861,11 @@ LIMIT 1
             dirtyTitle: false,
             dirtyData: false,
             dirtyPinned: false,
-            serverUpdatedAt: const Value(null),
+            // Older than the server's, so that the pull takes that one, but
+            // still a base: what is written here before is kept.
+            serverUpdatedAt: Value(
+              row.serverUpdatedAt == null ? null : row.serverUpdatedAt! - 1,
+            ),
           ),
         );
       } else {

@@ -112,7 +112,7 @@ impl NotePane {
                     self.recovered = true;
                 }
                 self.follow_id(&detail.summary.id, cx);
-                self.copy_named(detail.conflict_copy_id.clone(), cx);
+                self.copy.named(&detail);
                 self.saved_ops = ops;
                 self.saved_title = title;
                 // Files the stored page gained meanwhile (a recording
@@ -292,7 +292,7 @@ impl NotePane {
     /// leaving.
     pub fn shown_again(&mut self, cx: &mut Context<Self>) {
         self.leaving = false;
-        self.copy_left();
+        self.copy.told();
         cx.notify();
     }
 

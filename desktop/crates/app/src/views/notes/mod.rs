@@ -153,7 +153,6 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
     let call = rpc.call::<methods::NotesGet>(&NoteOpen {
         id: id.to_string(),
         page_id: None,
-        peek: false,
     });
     let toasts = stores.toasts.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {

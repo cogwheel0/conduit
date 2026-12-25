@@ -31,7 +31,6 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
 import 'package:conduit_services/src/notes_service.dart';
@@ -75,14 +74,6 @@ final class _Certifying extends OpenWebUiAccountStorageIsolation {
     if (!waiting.isCompleted) waiting.complete();
     return ready.future;
   }
-}
-
-/// Counts how often the notes' rest was ended early.
-final class _RestingEngine extends SyncEngine {
-  var restsEnded = 0;
-
-  @override
-  Future<void> sendRestingNotes() async => restsEnded++;
 }
 
 void main() {
@@ -783,10 +774,8 @@ void main() {
     final api = _OfflineApi();
     addTearDown(api.dispose);
     final storage = _Certifying();
-    final engine = _RestingEngine();
     final container = ProviderContainer(
       overrides: [
-        syncEngineProvider.overrideWith(() => engine),
         openWebUiAccountStorageIsolationProvider.overrideWith(() => storage),
         appDatabaseProvider.overrideWith(
           (ref) => storage.ready.isCompleted ? db : null,
@@ -901,6 +890,7 @@ void main() {
     expect((await notes.get(row.id))!.conflictCopyId, copy.id);
     final titled = await notes.save(NoteSave(id: row.id, title: 'Seeds'));
     expect(titled.conflictCopyId, copy.id);
+    expect((titled.conflictCopyFill, titled.conflictFills), (1, 1));
     final attached = await notes.attach(
       NoteAttach(
         noteId: row.id,
@@ -909,12 +899,7 @@ void main() {
     );
     expect(attached.conflictCopyId, copy.id);
     expect(saved.conflictCopyId, copy.id);
-    // Opened, the copy is sent, and what rests with it. Asked after, it isn't.
-    engine.restsEnded = 0;
-    await notes.get(copy.id, peek: true);
-    expect(engine.restsEnded, 0);
     expect((await notes.get(copy.id))!.conflictCopyId, isNull);
-    expect(engine.restsEnded, 1);
 
     // Another one that a rename met, and the editor shows since.
     await syncPuts('Seeds', 'Cress');

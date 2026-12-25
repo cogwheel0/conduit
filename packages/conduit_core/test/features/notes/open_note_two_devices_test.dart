@@ -241,10 +241,10 @@ void main() {
     };
     Future<String?> fill(String md) async {
       await db.notesDao.keepInConflictCopy(note, says(md), beside: says('-'));
-      return db.notesDao.conflictCopyOf('n1');
+      return (await db.notesDao.conflictCopyOf('n1')).id;
     }
 
-    check(await db.notesDao.conflictCopyOf('n1')).isNull();
+    check((await db.notesDao.conflictCopyOf('n1')).id).isNull();
     final first = (await fill('Low'))!;
     // Written in since, it is dated after a copy that comes later.
     await db.notesDao.updateNoteWithOutbox(
@@ -267,14 +267,17 @@ void main() {
       serverCreatedAt: 6,
       serverUpdatedAt: 6,
     );
-    check(await db.notesDao.conflictCopyOf('n1')).equals('s2');
+    check((await db.notesDao.conflictCopyOf('n1')).id).equals('s2');
     // The note goes and comes back, as after a refused deletion of it.
     await db.notesDao.dropRefusedDelete('n1');
     await db.into(db.notes).insert(tides);
-    check(await db.notesDao.conflictCopyOf('n1')).equals('s2');
+    check((await db.notesDao.conflictCopyOf('n1')).id).equals('s2');
     // Deleted, the one filled last before it is left.
+    final (id: _, fill: last, :newest) = await db.notesDao.conflictCopyOf('n1');
+    check(last).equals(newest);
     await db.notesDao.purgeReconciledNote('s2');
-    check(await db.notesDao.conflictCopyOf('n1')).equals(first);
+    check((await db.notesDao.conflictCopyOf('n1')).newest).equals(newest);
+    check((await db.notesDao.conflictCopyOf('n1')).id).equals(first);
     // A pull brought it before its creation was answered.
     await db
         .into(db.notes)
@@ -292,7 +295,10 @@ void main() {
       serverCreatedAt: 7,
       serverUpdatedAt: 7,
     );
-    check(await db.notesDao.conflictCopyOf('n1')).equals('s1');
+    check((await db.notesDao.conflictCopyOf('n1')).id).equals('s1');
+    // The number of the one that is gone is not given again.
+    await fill('Neap');
+    check((await db.notesDao.conflictCopyOf('n1')).fill).equals(newest + 1);
   });
 
   test('a conflict copy whose deletion is refused stays one, and is found by '
@@ -313,7 +319,7 @@ void main() {
       (await db.notesDao.getNote('n1'))!,
       data: server('', 'Slack water')['data'] as Map<String, dynamic>,
     );
-    final made = (await db.notesDao.conflictCopyOf('n1'))!;
+    final made = (await db.notesDao.conflictCopyOf('n1')).id!;
     final remapper = IdRemapper(db);
     addTearDown(remapper.dispose);
     await remapper.remapNote(
@@ -338,7 +344,7 @@ void main() {
     check(await found()).isEmpty();
 
     await db.notesDao.dropRefusedDelete('s1');
-    check(await db.notesDao.conflictCopyOf('n1')).equals('s1');
+    check((await db.notesDao.conflictCopyOf('n1')).id).equals('s1');
     check(await found()).deepEquals(['s1']);
     // The pull that follows brings it as the server has it.
     await db.notesDao.mergeServerNote(
@@ -347,9 +353,24 @@ void main() {
     final back = (await db.notesDao.getNote('s1'))!;
     check(back.data).contains('at noon');
     check(back.isConflictCopy).isTrue();
-    check(await db.notesDao.conflictCopyOf('n1')).equals('s1');
+    check((await db.notesDao.conflictCopyOf('n1')).id).equals('s1');
     // By the id it had before the server's, too.
     check(await db.notesDao.resolveNoteRemapTarget(made)).equals('s1');
+
+    // Written in before that pull, it keeps what was written.
+    await db.notesDao.tombstoneWithOutbox('s1');
+    await db.notesDao.dropRefusedDelete('s1');
+    await db.notesDao.updateNoteWithOutbox(
+      's1',
+      data: Value(jsonEncode(server('', 'Slack water, says I')['data'])),
+      localUpdatedAtNs: 9,
+      enqueue: true,
+    );
+    await db.notesDao.mergeServerNote(
+      serverRaw: server('s1', 'Slack water at noon'),
+    );
+    check([for (final note in await db.select(db.notes).get()) note.data])
+        .any((it) => it.contains('says I'));
   });
 
   test('a note is asked for by its old id, and copies of both ids count by '
@@ -380,7 +401,7 @@ void main() {
         );
     await fill('local:n1', 'Low');
     await fill('n1', 'Slack');
-    final last = await db.notesDao.conflictCopyOf('n1');
+    final last = (await db.notesDao.conflictCopyOf('n1')).id;
     final remapper = IdRemapper(db);
     addTearDown(remapper.dispose);
     await remapper.remapNote(
@@ -390,7 +411,9 @@ void main() {
       serverUpdatedAt: 6,
     );
     for (final id in ['n1', 'local:n1']) {
-      check(await db.notesDao.conflictCopyOf(id)).isNotNull().equals(last!);
+      check((await db.notesDao.conflictCopyOf(id)).id)
+          .isNotNull()
+          .equals(last!);
     }
   });
   late FakeOpenWebUiServer server;

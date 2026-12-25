@@ -543,7 +543,6 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: page,
-            peek: false,
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
@@ -600,7 +599,7 @@ impl NotePane {
             title.trim().to_string()
         };
         self.follow_id(&detail.summary.id, cx);
-        self.copy_named(detail.conflict_copy_id.clone(), cx);
+        self.copy.named(&detail);
         self.detail = Some(detail);
         self.set_load(Load::Ready, cx);
         self.save = SaveState::Saved;
@@ -621,7 +620,9 @@ impl NotePane {
     /// on in, its next save names what it shows, and conduitd keeps the other
     /// text in a conflict copy.
     fn changed_elsewhere(&mut self, cx: &mut Context<Self>) {
-        if let Some(rest) = self.rest_left(cx)
+        // Nor is a change that comes while a save is out dropped.
+        let saving = self.saving_rev.is_some().then_some(SAVE_DELAY);
+        if let Some(rest) = self.rest_left(cx).or(saving)
             && !self.awaiting_rest
         {
             self.awaiting_rest = true;
@@ -661,7 +662,6 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
-            peek: false,
         });
         let revision = self.editor.read(cx).revision();
         let asked = self.page_asked;
@@ -765,7 +765,7 @@ impl NotePane {
         self.editor
             .update(cx, |e, cx| e.set_read_only(read_only, cx));
         self.follow_id(&detail.summary.id, cx);
-        self.copy_named(detail.conflict_copy_id.clone(), cx);
+        self.copy.named(&detail);
         self.detail = Some(detail);
         self.playable_changed(cx);
         cx.notify();

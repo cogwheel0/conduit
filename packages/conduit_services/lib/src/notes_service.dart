@@ -148,11 +148,7 @@ final class NotesService {
     return <String>{for (final row in rows) row.id};
   }
 
-  Future<NoteDetail?> get(
-    String requested, {
-    String? pageId,
-    bool peek = false,
-  }) async {
+  Future<NoteDetail?> get(String requested, {String? pageId}) async {
     var id = requested;
     // This computer's copy first, when it knows something the server does
     // not yet: a deletion or an edit still waiting in the outbox. Online,
@@ -176,7 +172,7 @@ final class NotesService {
       if (row != null && row.deleted) return null;
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
-        if (!peek) sendOpenedCopy(_container, row);
+        sendOpenedCopy(_container, row);
         return _withCopy(
           account,
           db,
@@ -218,7 +214,11 @@ final class NotesService {
     final id = detail.summary.id;
     final copy = await db?.notesDao.conflictCopyOf(id);
     account.require('the conflict copy of note $id was read');
-    return detail.copyWith(conflictCopyId: copy);
+    return detail.copyWith(
+      conflictCopyId: copy?.id,
+      conflictCopyFill: copy?.fill,
+      conflictFills: copy?.newest,
+    );
   }
 
   /// The note as the editor shows page [pageId] of it (the main page when

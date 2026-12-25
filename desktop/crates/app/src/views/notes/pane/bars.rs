@@ -53,7 +53,7 @@ impl NotePane {
                         .into_any_element(),
                 ],
             )
-        } else if self.copy_shown() {
+        } else if self.copy.shown() {
             let (open, dismiss) = (entity.clone(), entity.clone());
             (
                 l.desktop_note_copy_kept(),
