@@ -78,6 +78,9 @@ final class GatedTerminalServer {
   /// The chat scope each of those calls named (`X-Session-Id`), in order.
   final List<String?> sessionIds = <String?>[];
 
+  /// What every file of "box" holds.
+  String content = 'High water';
+
   /// The requests made to the terminal "box".
   int boxAsked = 0;
 
@@ -268,7 +271,7 @@ final class GatedTerminalServer {
         '/api/v1/terminals/box/files/read' ||
             '/api/v1/terminals/box/files/view',
       ):
-        body = <String, dynamic>{'content': 'High water'};
+        body = <String, dynamic>{'content': content};
       case (
         'POST' || 'DELETE',
         '/api/v1/terminals/box/files/cwd' ||
