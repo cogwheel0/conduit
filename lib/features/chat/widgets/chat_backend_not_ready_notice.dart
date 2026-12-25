@@ -30,6 +30,7 @@ String chatBackendNotReadyMessage(
   ChatBackendNotReady.modelUnavailable => l10n.chatBackendModelUnavailable,
   ChatBackendNotReady.directChatOtherModel =>
     l10n.chatStaysOnDeviceNeedsDirectModel,
+  ChatBackendNotReady.modelCannotAnswer => l10n.chatModelCannotAnswer,
   ChatBackendNotReady.modelsUnread => l10n.errorMessage,
 };
 

@@ -369,18 +369,74 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(
       reason(.unsupported, ["reason": "libreChatTemporaryChat"]), .libreChatTemporary,
       "not a missing model")
-    XCTAssertEqual(
-      reason(.unsupported, ["reason": "directChatOtherModel"]), .failed, "not a missing model")
     XCTAssertEqual(reason(.unsupported), .noModels)
+    XCTAssertEqual(reason(.unsupported, ["reason": "aLaterReason"]), .failed, "not a missing model")
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)
-    XCTAssertEqual(reason(.notFound, ["model": "retired"]), .modelGone)
     XCTAssertEqual(reason(.serverError), .failed)
     XCTAssertEqual(reason(.serverError, ["reason": "settingsUnread"]), .settingsUnread)
     XCTAssertEqual(NotSent(CancellationError()), .failed)
     XCTAssertEqual(
       reason(.tailscaleNotConnected, ["routing": "always", "reason": "notInBuild"]), .always(.notInBuild))
     XCTAssertEqual(reason(.tailscaleNotConnected, ["reason": "off"]), .failed, "not set to Always")
+  }
+
+  /// A send, an edit, Regenerate and a queued message say the same of it, with
+  /// the args as the services' `backendRefusal` makes them.
+  func testABackendThatTakesNoTurnIsSaidInTheAppsWords() {
+    let polish = ConduitStrings(languageTag: "pl", preferredLanguages: [])
+    let words = TranscriptWords(polish)
+    let signIn = { (backend: String) in polish.chatBackendSignInRequired(backend: backend) }
+    let cases: [(BackendRefusal, ErrorCode, [String: String], said: String, standardPage: Bool)] = [
+      (.openWebUiSignedOut, .unauthenticated, ["backend": "openWebUi", "reason": "openWebUiSignedOut"],
+        signIn("Open WebUI"), true),
+      (.libreChatSignedOut, .unauthenticated, ["backend": "libreChat", "reason": "libreChatSignedOut"],
+        signIn("LibreChat"), true),
+      (.hermesAwaitsSignIn, .unauthenticated, ["backend": "hermes", "reason": "hermesAwaitsSignIn"],
+        signIn("Hermes"), true),
+      (.hermesNotConfigured, .unauthenticated, ["backend": "hermes", "reason": "hermesNotConfigured"],
+        polish.chatBackendHermesNotSetUp, true),
+      (.hermesTurnedOff, .unauthenticated, ["backend": "hermes", "reason": "hermesTurnedOff"],
+        polish.chatBackendHermesTurnedOff, true),
+      (.directChatOtherModel, .unsupported, ["reason": "directChatOtherModel"],
+        polish.chatStaysOnDeviceNeedsDirectModel, false),
+      (.modelCannotAnswer, .unsupported, ["reason": "modelCannotAnswer"], polish.chatModelCannotAnswer, false),
+      (.modelsUnread, .serverError, ["reason": "modelsUnread"], polish.errorMessage, false),
+      (.modelGone, .notFound, ["model": "retired"], polish.chatBackendModelUnavailable, false),
+    ]
+    XCTAssertEqual(cases.map(\.0), BackendRefusal.allCases)
+    for (refusal, code, args, said, standardPage) in cases {
+      let reason = NotSent(RpcError(code: code, args: args))
+      XCTAssertEqual(reason, .backend(refusal))
+      XCTAssertEqual(words.notSent(reason), "\(polish.nativeChatPageNotSent) · \(said)")
+      XCTAssertEqual(words.refusal(reason), said, "Regenerate")
+      XCTAssertEqual(words.editRefusal(reason), said)
+      XCTAssertEqual(words.queueRefusal(args: args, text: "Sent as text"), said)
+      XCTAssertEqual(reason.opensStandardPage, standardPage, "\(refusal)")
+      XCTAssertTrue(SendRecovery.putsTextBack(reason, sameConversation: true))
+    }
+    // A comparison's `modelUnavailable` names its `models`: another refusal.
+    let compared = NotSent(
+      RpcError(code: .invalidParams, args: ["reason": "modelUnavailable", "models": "[\"retired\"]"]))
+    XCTAssertEqual(compared, .comparison(reason: "modelUnavailable", models: ["retired"], source: nil))
+    XCTAssertEqual(words.refusal(compared), polish.chatCompareErrorModelUnavailable(models: "retired", count: 1))
+  }
+
+  /// The core's shared cases for why a backend takes no turn
+  /// (`packages/conduit_core/test/fixtures/transcript/backend_refusals.json`),
+  /// which the services' own test holds to every reason the core has.
+  func testEveryReasonOfTheCoreIsKnownAndLoggedByItsName() throws {
+    var known: [BackendRefusal] = []
+    for testCase in try TranscriptRulesTests.fixture("backend_refusals") {
+      let name = try XCTUnwrap(testCase["name"] as? String)
+      let args = try XCTUnwrap(testCase["args"] as? [String: String], name)
+      known.append(try XCTUnwrap(BackendRefusal(args: args), name))
+      let line = RefusalLog.line("send", RpcError(code: .unsupported, args: args), answering: false)
+      let logged = args["reason"] == nil ? "none" : name
+      XCTAssertTrue(line.contains(" reason=\(logged) "), "\(name): \(line)")
+    }
+    XCTAssertEqual(Set(known), Set(BackendRefusal.allCases))
+    XCTAssertEqual(known.count, BackendRefusal.allCases.count)
   }
 
   func testAnAlwaysRefusalIsSaidInItsOwnWords() {
@@ -777,9 +833,6 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(words.editRefusal(.composerHolds), english.nativeChatPageNotSent, "said, and the edit stays")
     XCTAssertEqual(words.editRefusal(.notReady), english.nativeChatPageNotSent)
     XCTAssertEqual(words.editRefusal(.replyRunning), english.chatDataControlsResponseRunning)
-    XCTAssertEqual(words.editRefusal(.modelGone), english.chatBackendModelUnavailable)
-    XCTAssertEqual(
-      words.notSent(.modelGone), "\(english.nativeChatPageNotSent) · \(english.chatBackendModelUnavailable)")
     XCTAssertNil(words.editRefusal(.chatClosed))
     XCTAssertNil(words.editRefusal(.stopped))
   }

@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
@@ -1761,10 +1762,12 @@ void main() {
         timestamp: now,
       ),
     ]);
-    await check(regenerateMessage(container, 'Hi', null)).throws<StateError>(
+    await check(
+      regenerateMessage(container, 'Hi', null),
+    ).throws<ChatBackendNotReadyException>(
       (it) => it
-          .has((error) => error.message, 'message')
-          .equals('A LibreChat model can only continue a LibreChat chat.'),
+          .has((error) => error.reason, 'reason')
+          .equals(ChatBackendNotReady.modelCannotAnswer),
     );
     check(
       chatSendRefusalFor(
