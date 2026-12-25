@@ -444,6 +444,9 @@ class ModernChatInput extends ConsumerStatefulWidget {
   /// [onSendMessage]. The words stay in the input until it answers true.
   final Future<bool> Function(String text)? onPostDraft;
 
+  /// Told whether there are words, each time they change.
+  final ValueChanged<bool>? onHasWords;
+
   /// Acknowledges admission before the composer retires its local draft.
   /// [files] are the tray's files the send took when it was asked for: the
   /// message carries exactly these, and the host retires exactly these.
@@ -467,6 +470,9 @@ class ModernChatInput extends ConsumerStatefulWidget {
   )?
   onCompareSend;
   final bool enabled;
+
+  /// False where the words can be edited but not sent.
+  final bool canSend;
   final double? bottomPadding;
 
   /// Keeps the Android IME and attachment keyboard in one fixed bottom region.
@@ -512,9 +518,11 @@ class ModernChatInput extends ConsumerStatefulWidget {
     super.key,
     required this.onSendMessage,
     this.onPostDraft,
+    this.onHasWords,
     this.onSendDraft,
     this.onCompareSend,
     this.enabled = true,
+    this.canSend = true,
     this.bottomPadding,
     this.managesSystemKeyboardInset = false,
     this.placeholder,
@@ -1128,7 +1136,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// Whether the typed message would be queued behind the running response
   /// rather than sent. Enter, the expanded editor's Send and the Queue action
   /// all follow it, so none of them starts a second turn mid-response.
-  bool get _queuesInsteadOfSending => ref.read(chatDraftQueueOfferProvider);
+  bool get _queuesInsteadOfSending => _busyFacts(ref.read).queue;
 
   late final _nativeComposer = _NativeComposer(this);
 
@@ -1318,7 +1326,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       unawaited(_stopVoice());
       return;
     }
-    if (!widget.enabled) return;
+    if (!widget.enabled || !widget.canSend) return;
     final text = _controller.text.trim();
     final files = ref.read(attachedFilesProvider);
     // The core's busy rule. A queued draft may hold files still uploading,
@@ -1329,7 +1337,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // but a Desktop Gateway, which takes a busy turn's messages itself, as
     // the next message, as Enter sends them.
     switch (composerBusyActions(
-      ref.read(composerBusyFactsProvider),
+      _busyFacts(ref.read),
       typed: text.isNotEmpty,
       files: files.isNotEmpty,
       uploading:
@@ -1872,6 +1880,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _sendingDraft = true;
     final origin = ref.read(composerDraftContextProvider);
     final sent = _controller.text;
+    String without(String draft) =>
+        MentionTextEditingController.draftWithoutSent(draft, sent);
+    _draftBinding?.postBegins(origin, without);
     setState(() => _posting = true);
     try {
       if (!await post(wireText) || !mounted) return;
@@ -1879,12 +1890,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       final caret = _controller.selection.extentOffset;
       // The input changes at once; only its saving takes time, in which it
       // can come to show another draft.
-      unawaited(
-        _draftBinding?.takeOutSent(
-          origin,
-          (draft) => MentionTextEditingController.draftWithoutSent(draft, sent),
-        ),
-      );
+      unawaited(_draftBinding?.takeOutSent(origin, without));
       final left = _controller.text;
       if (_isDeactivated || left == shown) return;
       if (left.isNotEmpty) {
@@ -1897,6 +1903,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _focusNode.unfocus();
       unawaited(_hideAttachmentPanels());
     } finally {
+      _draftBinding?.postEnds(origin);
       _sendingDraft = false;
       _posting = false;
       if (mounted) setState(() {});
@@ -2169,6 +2176,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (_controller.text != _observedText) {
       _observedText = _controller.text;
       _editGeneration++;
+      widget.onHasWords?.call(_observedText.trim().isNotEmpty);
     }
     if (!mounted || _isDeactivated) return;
     _lastEditTime = DateTime.now();
@@ -4099,7 +4107,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // What the open chat's answer allows (the core's busy rule): any reply
     // running, in a shared chat another person's too, has a message typed
     // now queued behind it, and only this account's own has Stop.
-    final busy = ref.watch(composerBusyFactsProvider);
+    final busy = _busyFacts(ref.watch);
     final stopGeneration = ref.read(stopGenerationProvider);
 
     // Watch only upload send-state booleans so metadata/progress churn does not
@@ -5572,8 +5580,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
 
     // Don't allow sending until all uploads are complete.
-    final enabled =
-        !isGenerating && hasDraft && widget.enabled && allUploadsComplete;
+    final maySend = widget.enabled && widget.canSend;
+    final enabled = !isGenerating && hasDraft && maySend && allUploadsComplete;
 
     // Generating -> STOP variant, for a reply this account may stop. Another
     // person's reply leaves the draft to Queue, and Send waits for it.

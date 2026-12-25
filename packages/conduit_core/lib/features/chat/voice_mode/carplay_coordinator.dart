@@ -215,6 +215,10 @@ final class CarPlayCoordinator {
     }
     if (!next.isActive) {
       _startedByCarPlay = false;
+      // Ended on the phone, or with its account.
+      if (startResult == ChatVoiceModeStartResult.cancelled) {
+        return _success(next);
+      }
       return _failure('Conduit voice conversation ended before it started.');
     }
 
