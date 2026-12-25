@@ -358,6 +358,7 @@ part 'chat_openwebui_changes.dart';
 part 'chat_openwebui_requests.dart';
 part 'chat_openwebui_settings.dart';
 part 'chat_regeneration.dart';
+part 'chat_send_handle.dart';
 part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
 part 'chat_session_scope.dart';

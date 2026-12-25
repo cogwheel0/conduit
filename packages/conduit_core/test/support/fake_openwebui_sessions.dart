@@ -229,7 +229,7 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         }
         final token = native
             ? _access(_start(user.id, 'API client'))
-            : _token({'id': user.id});
+            : _token({'id': user.id, 'jti': 'access-${++_counter}'});
         return _json({'token': token, 'token_type': 'Bearer', ..._user(user.id)});
       case ('GET', '/api/v1/auths/') when proxyPageOnUserChecks:
         return ResponseBody.fromString(

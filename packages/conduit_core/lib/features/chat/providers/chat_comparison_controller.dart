@@ -530,6 +530,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       activeConversation = localConversation;
       await _whileStored(ref, localConversation, () async {
         await chatLocks.runExclusive(localId, () async {
+          handles.first._beginStoring();
           await db.chatsDao.insertLocalChatWithCreateOp(
             chat: rows.chat,
             messages: rows.messages,
@@ -586,6 +587,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         // The settings were checked before the write; one edited since is
         // caught here, under the lock an edit holds, before anything lands.
         requireCompatibleSettings(storedChatParams);
+        handles.first._beginStoring();
         await db.chatsDao.appendMessagesWithUpdateOp(
           chatId: chatId,
           messages: [userRow, ...assistantRows],
@@ -606,6 +608,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     // The turn and its one completion op are durable from here on. Whatever
     // goes wrong next, the outbox owns the send.
     committed = true;
+    handles.first.accepted = true;
     final presentingTurn = handles.first.ownsActiveChat(ref);
     if (presentingTurn &&
         identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
