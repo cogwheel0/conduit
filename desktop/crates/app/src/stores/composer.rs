@@ -49,6 +49,7 @@ use gpui_kit::{
     AppContext as _, AsyncApp, Context, EventEmitter, Image, ImageFormat, Task, WeakEntity,
 };
 
+mod aside;
 pub(crate) mod tool_sign_in;
 
 use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
@@ -785,6 +786,11 @@ pub enum ComposerEvent {
     /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
     /// when it was read.
     DraftReadEnded,
+    /// New Chat shows this text now, in place of what the box holds: its draft
+    /// that was put aside, or what came from outside.
+    DraftBack(String, Vec<ComposerMentionDto>),
+    /// A file, a knowledge base or a page was removed by hand.
+    ItemRemoved,
 }
 
 /// One of LibreChat's composer switches.
@@ -975,6 +981,11 @@ pub struct ComposerStore {
     /// folder, with the folder's model, prompt and knowledge.
     new_chat_folder: Option<String>,
     draft_saved: String,
+    /// The [`Self::draft_round`] this chat was shown at: a message sent since
+    /// came from its draft.
+    draft_since: u64,
+    aside: Option<aside::Aside>,
+    outside: Option<aside::Outside>,
     /// What the stored draft holds is not known: its read failed. This
     /// composer then writes no draft at all (not while open, not on
     /// leaving): the stored draft stays as it was, and a chat opened again
@@ -1128,6 +1139,9 @@ impl ComposerStore {
             draft: None,
             new_chat_folder: None,
             draft_saved: String::new(),
+            draft_since: 0,
+            aside: None,
+            outside: None,
             draft_unknown: false,
             draft_reading: None,
             _draft_read: None,
@@ -2876,6 +2890,7 @@ impl ComposerStore {
     pub fn remove_context(&mut self, id: &str, cx: &mut Context<Self>) {
         self.context.retain(|c| c.id != id);
         self.say_context_left_out(cx);
+        cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
     }
 
@@ -2890,6 +2905,7 @@ impl ComposerStore {
     pub fn remove_knowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.knowledge.retain(|k| k.id != id);
         self.say_context_left_out(cx);
+        cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
     }
 
@@ -4028,6 +4044,7 @@ impl ComposerStore {
         );
         self.attachments.retain(|a| a.local_id != local_id);
         cx.emit(ComposerEvent::FileGone { id: local_id });
+        cx.emit(ComposerEvent::ItemRemoved);
         self.end_finished_wait();
         self.make_room(cx);
         cx.notify();
@@ -4414,6 +4431,7 @@ impl ComposerStore {
         // The new chat's draft is done with: a sheet still open on it (a
         // temporary chat keeps no draft key to tell it by) saves nowhere.
         self.draft_round += 1;
+        self.outside_sent();
         self.set_params(serde_json::Value::Null);
         self.new_chat_folder = None;
         self.draft_model = None;
@@ -4671,9 +4689,11 @@ impl ComposerStore {
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.draft == key && self.new_chat_folder == folder {
+        let same = self.draft == key && self.new_chat_folder == folder;
+        if same && (self.aside.is_none() || self.from_outside()) {
             return;
         }
+        self.leave_outside(text);
         // Left while its read is on its way, or unknown: nothing is
         // written, and the stored draft stays as it was (what was typed
         // then is not kept).
@@ -4694,6 +4714,7 @@ impl ComposerStore {
         // Another chat's draft: a send still on its way from the last one
         // gives nothing back to this one.
         self.draft_round += 1;
+        self.draft_since = self.draft_round;
         self.forget_hermes_completions();
         // A folder's model belongs to its new chat alone; an opened chat
         // drops a new chat's settings (mobile drops its pending ones).
@@ -4721,9 +4742,14 @@ impl ComposerStore {
         if self.channel.is_none() {
             self.refresh_models(cx);
         }
-        let Some(key) = key else {
-            return;
-        };
+        if !self.show_new_chat(cx)
+            && let Some(key) = key
+        {
+            self.read_draft(key, cx);
+        }
+    }
+
+    fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -4766,6 +4792,10 @@ impl ComposerStore {
 
     /// The text changed: kept 400 ms after it last did.
     pub fn draft_changed(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.from_outside() {
+            self.outside_changed(text, cx);
+            return;
+        }
         let Some(key) = self.draft.clone() else {
             return;
         };
@@ -4977,13 +5007,24 @@ impl ComposerStore {
     /// Every file goes with it, those still reading, uploading or waiting
     /// too: their uploads land in [`Self::parked`] meanwhile.
     pub fn take_draft(&mut self, cx: &mut Context<Self>) -> OneShot {
+        let used = self.set_aside(cx);
+        self.new_round();
+        used
+    }
+
+    /// A send still on its way gives nothing back to what is shown from now.
+    pub fn new_round(&mut self) {
+        self.draft_round += 1;
+    }
+
+    fn set_aside(&mut self, cx: &mut Context<Self>) -> OneShot {
         let mut used = self.one_shot();
         let all = std::mem::take(&mut self.attachments);
         self.files_gone(&all, cx);
         self.parked
             .extend(all.iter().filter(|a| a.in_flight()).cloned());
         used.attachments = all;
-        self.start_over(cx);
+        self.clear_message(cx);
         used
     }
 
@@ -5109,6 +5150,7 @@ impl ComposerStore {
         self.image_generation = false;
         self.code_interpreter = false;
         self.draft = None;
+        (self.aside, self.outside) = (None, None);
         self.new_chat_folder = None;
         self.draft_saved = String::new();
         self.draft_unknown = false;

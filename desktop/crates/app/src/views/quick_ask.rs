@@ -226,6 +226,7 @@ impl QuickAskView {
                     | ChatComposerEvent::SaveAsNote(_)
                     | ChatComposerEvent::MessagePair(_)
                     | ChatComposerEvent::EditLastMessage
+                    | ChatComposerEvent::OutsideEmptied
                     | ChatComposerEvent::CompareModels => {}
                     // A call goes on in the main window, in a new chat.
                     ChatComposerEvent::StartCall => {

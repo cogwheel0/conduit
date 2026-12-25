@@ -27,7 +27,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::ControlNotSaved(_) => "control",
         ComposerEvent::DraftSwitched
         | ComposerEvent::DraftLoaded { .. }
-        | ComposerEvent::DraftReadEnded => "draft",
+        | ComposerEvent::DraftReadEnded
+        | ComposerEvent::DraftBack(..)
+        | ComposerEvent::ItemRemoved => "draft",
     };
     format!("composer:{store}:{kind}")
 }
@@ -73,6 +75,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::DraftSwitched
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded
+        | ComposerEvent::DraftBack(..)
+        | ComposerEvent::ItemRemoved
         | ComposerEvent::FileGone { .. }
         | ComposerEvent::ToolSignInBegun
         | ComposerEvent::ContextBack => return None,

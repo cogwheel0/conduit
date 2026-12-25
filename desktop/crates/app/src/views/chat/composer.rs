@@ -107,6 +107,8 @@ pub enum ChatComposerEvent {
     CompareModels,
     /// The call button: a voice call in this chat.
     StartCall,
+    /// What came from outside was emptied by hand, or kept as a note.
+    OutsideEmptied,
 }
 
 /// What the + menu's items do. The menu is native (NSMenu), as the panel
@@ -241,6 +243,7 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod outside;
 mod picker;
 mod round_button;
 use round_button::RoundButton;
@@ -435,7 +438,10 @@ impl ChatComposer {
                             this.submit(window, cx);
                         }
                     }
-                    InputEvent::Change => this.text_changed(cx),
+                    InputEvent::Change => {
+                        this.text_changed(cx);
+                        this.outside_emptied(cx);
+                    }
                     _ => {}
                 },
             ),
@@ -476,6 +482,12 @@ impl ChatComposer {
                     // However the read ended: what was given meanwhile goes
                     // in now, after the draft.
                     ComposerEvent::DraftReadEnded => this.give_waiting(window, cx),
+                    ComposerEvent::DraftBack(text, mentions) => {
+                        this.input.update(cx, |s, cx| s.set_value("", window, cx));
+                        this.restore_with(text, mentions, window, cx);
+                        this.text_changed(cx);
+                    }
+                    ComposerEvent::ItemRemoved => this.outside_emptied(cx),
                     _ => {}
                 },
             ),
@@ -1224,8 +1236,12 @@ impl ChatComposer {
         if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
+        let its = used.clone();
         if self.composer.update(cx, |c, cx| c.give_back(used, cx)) {
             self.restore_with(text, &mentions, window, cx);
+        } else {
+            self.composer
+                .update(cx, |c, _| c.give_back_aside(text, its));
         }
     }
 
@@ -2076,28 +2092,6 @@ impl ChatComposer {
         self.render_prompt(prompt, at, values, window, cx);
     }
 
-    /// A fresh request's content lands, in the composition its request
-    /// started ([`ComposerStore::await_content`]), even in the new chat
-    /// already shown (the same draft, so no draft switch): `text` alone is
-    /// in the message box, the last composition's prompt form, panel and
-    /// menu go, a prompt still being rendered for it and its dictation land
-    /// nowhere, and what applied to the last message is cleared. (Writing
-    /// the text replaces a draft read still on its way:
-    /// [`ComposerStore::draft_changed`].)
-    pub fn start_fresh(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.discard_message(cx));
-        self.form = None;
-        self.prompt_request += 1;
-        self.panel = None;
-        self.menu = None;
-        // Dictation for the last composition ends: with no base left, its
-        // later words and its cancel write nothing.
-        self.dictation_base = None;
-        self.cancel_dictation(window, cx);
-        self.set_text(text, window, cx);
-        cx.notify();
-    }
-
     /// Another account: drops a prompt form filled for the last one, and
     /// any render still on its way. (A refresh of the same account keeps it.)
     pub fn forget_account(&mut self, cx: &mut Context<Self>) {
@@ -2112,6 +2106,7 @@ impl ChatComposer {
         self.form = None;
         self.prompt_request += 1;
         self.focus_input(window, cx);
+        self.outside_emptied(cx);
         cx.notify();
     }
 
@@ -5642,8 +5637,11 @@ mod tests {
         cx: &mut Context<ChatComposer>,
     ) {
         let ticket = c.composer.update(cx, |s, cx| s.await_content(cx));
-        c.start_fresh(text, window, cx);
-        c.composer.update(cx, |s, cx| s.stop_awaiting(ticket, cx));
+        c.start_outside(text, window, cx);
+        c.composer.update(cx, |s, cx| {
+            s.outside_landed(text);
+            s.stop_awaiting(ticket, cx)
+        });
     }
 
     fn composer(cx: &mut TestAppContext) -> (Entity<ChatComposer>, &mut VisualTestContext, Seen) {
