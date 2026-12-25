@@ -5242,6 +5242,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     listen: 2,
     text: 'When does the tide turn',
     done: true,
+    language: 'en-GB',
   ),
   'callReportAnswer': const CallReport(id: 4, value: true),
   'callReportFailed': const CallReport(
