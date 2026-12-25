@@ -13,8 +13,14 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -115,6 +121,15 @@ class _Api extends ApiService {
   ];
 }
 
+/// The chat left open behind the channel, as the test sets it.
+class _ChatBehind extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => const [];
+
+  @override
+  void setMessages(List<ChatMessage> messages) => state = messages;
+}
+
 class _Listed extends ChannelsList {
   _Listed(this.channels);
 
@@ -141,6 +156,8 @@ Future<_Api> _pump(
         (ref) async => const <String, dynamic>{},
       ),
       channelsListProvider.overrideWith(() => _Listed(listed)),
+      openChatAnswersProvider.overrideWithValue(const {}),
+      chatMessagesProvider.overrideWith(_ChatBehind.new),
     ],
   );
   addTearDown(container.dispose);
@@ -333,6 +350,196 @@ void main() {
     expect(find.text('Replying to Birch'), findsNothing);
   });
 
+  testWidgets('words typed anew while a post is out stay whole, also when they '
+      'begin with the ones sent', (tester) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'hello');
+    await tester.pump();
+    final answer = Completer<Map<String, dynamic>>();
+    api.onPost = () => answer.future;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(api.posted, hasLength(1));
+
+    for (final text in ['', 'h', 'hello', 'hello again']) {
+      await tester.enterText(field, text);
+      await tester.pump();
+    }
+    answer.complete({
+      'id': 'm-2',
+      'user_id': 'ash',
+      'content': 'hello',
+      'created_at': 2,
+    });
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<EditableText>(field).controller.text, 'hello again');
+  });
+
+  for (final inThread in [false, true]) {
+    testWidgets('a ${inThread ? 'thread' : 'channel'} that becomes read-only '
+        'while a message is out keeps the words the server refused', (
+      tester,
+    ) async {
+      final api = await _pump(
+        tester,
+        channel: Future.value({
+          'id': 'dm-1',
+          'name': 'harbour',
+          'write_access': true,
+        }),
+        home: inThread
+            ? Scaffold(
+                body: ThreadPanel(
+                  channelId: 'dm-1',
+                  parentMessage: const ChannelMessage(
+                    id: 'a',
+                    channelId: 'dm-1',
+                    content: 'Thread a',
+                  ),
+                  onClose: () {},
+                  onReactionTap: (_, _) {},
+                ),
+              )
+            : const ChannelPage(channelId: 'dm-1'),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ModernChatInput)),
+      );
+      final field = find.descendant(
+        of: find.byType(ModernChatInput),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(field, 'Low tide at six');
+      await tester.pump();
+      final answer = Completer<Map<String, dynamic>>();
+      api.onPost = () => answer.future;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(api.posted, hasLength(1));
+
+      container
+          .read(activeChannelProvider.notifier)
+          .set(
+            Channel.fromJson(const {
+              'id': 'dm-1',
+              'name': 'harbour',
+              'write_access': false,
+            }),
+          );
+      await tester.pump();
+      answer.completeError(StateError('refused'));
+      await tester.pumpAndSettle();
+
+      expect(_notice, findsOneWidget);
+      expect(find.text('Low tide at six'), findsOneWidget);
+
+      // Nothing is sent or put in there any more, by the buttons or the keys.
+      expect(
+        find.byKey(const ValueKey('composer-overflow-button')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await tester.tap(field);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(api.posted, hasLength(1));
+      expect(find.text('Low tide at six'), findsOneWidget);
+
+      // With the words gone, only the notice is left.
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(_notice, findsOneWidget);
+      expect(find.byType(ModernChatInput), findsNothing);
+    });
+  }
+
+  testWidgets('a chat that answers behind the channel gets none of its words, '
+      'and is not stopped from there', (tester) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ModernChatInput)),
+    );
+    // Opening a channel leaves the chat open.
+    final now = DateTime(2026, 12, 20);
+    container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'kestrel', name: 'Kestrel'));
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'chat-1',
+            title: 'Tides',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'q',
+        role: 'user',
+        content: 'When is low tide?',
+        timestamp: now,
+      ),
+      ChatMessage(
+        id: 'a',
+        role: 'assistant',
+        content: 'Low tide',
+        timestamp: now,
+        isStreaming: true,
+      ),
+    ]);
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'See you at six');
+    await tester.pump();
+    final busy = container.read(composerBusyFactsProvider);
+    expect(busy, (
+      answering: true,
+      stop: true,
+      queue: true,
+      hermes: ComposerBusyHermes.none,
+    ));
+
+    expect(find.byKey(const ValueKey('primary-btn-stop')), findsNothing);
+    expect(find.byKey(const ValueKey('composer-busy-controls')), findsNothing);
+    api.onPost = () async => {
+      'id': 'm-2',
+      'user_id': 'ash',
+      'content': 'See you at six',
+      'created_at': 2,
+    };
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(container.read(chatDraftQueueProvider), isEmpty);
+    expect(api.posted.single.content, 'See you at six');
+  });
+
   testWidgets('the expanded editor, which holds its own copy of the words, '
       'cannot be opened while they are being posted', (tester) async {
     final api = await _pump(
@@ -367,30 +574,33 @@ void main() {
     expect(expand, findsOneWidget);
   });
 
-  testWidgets('a thread, like its channel, shows that it is read-only where the '
-      'user may only read', (tester) async {
-    await _pump(
-      tester,
-      channel: Future.value({
-        'id': 'dm-1',
-        'name': 'harbour',
-        'write_access': false,
-      }),
-    );
-    await tester.pumpAndSettle();
-    expect(_notice, findsOneWidget);
-    expect(find.byType(ModernChatInput), findsNothing);
+  testWidgets(
+    'a thread, like its channel, shows that it is read-only where the '
+    'user may only read',
+    (tester) async {
+      await _pump(
+        tester,
+        channel: Future.value({
+          'id': 'dm-1',
+          'name': 'harbour',
+          'write_access': false,
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(_notice, findsOneWidget);
+      expect(find.byType(ModernChatInput), findsNothing);
 
-    await tester
-        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
-        .actions
-        .singleWhere((action) => action.label == 'Thread')
-        .onSelected();
-    await tester.pumpAndSettle();
-    final thread = find.byType(ThreadPanel);
-    expect(find.descendant(of: thread, matching: _notice), findsOneWidget);
-    expect(find.byType(ModernChatInput), findsNothing);
-  });
+      await tester
+          .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+          .actions
+          .singleWhere((action) => action.label == 'Thread')
+          .onSelected();
+      await tester.pumpAndSettle();
+      final thread = find.byType(ThreadPanel);
+      expect(find.descendant(of: thread, matching: _notice), findsOneWidget);
+      expect(find.byType(ModernChatInput), findsNothing);
+    },
+  );
 
   testWidgets('a reply taken while another thread shows leaves its own thread, '
       'and only what was typed behind it stays there', (tester) async {

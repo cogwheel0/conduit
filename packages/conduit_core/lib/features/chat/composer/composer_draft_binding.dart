@@ -38,6 +38,12 @@ class _Draft {
 
   /// Whether [shown] went out, though the input still has it.
   bool sent = false;
+
+  /// [shown] without the words of a post that is out, and whether they were
+  /// taken out or written over here since: what begins with them after that
+  /// was typed anew.
+  String Function(String snapshot)? withoutPost;
+  bool postRewritten = false;
   String? queued;
 
   /// The draft that the text put in here moved to, and the last write before
@@ -164,6 +170,10 @@ class ComposerDraftBinding {
     _revision++;
     _edited = true;
     _prefill = null;
+    if (_draft?.withoutPost case final without?
+        when without(snapshot) == snapshot) {
+      _draft!.postRewritten = true;
+    }
     _draft
       ?..shown = snapshot
       ..known = true
@@ -591,18 +601,40 @@ class ComposerDraftBinding {
     return true;
   }
 
+  bool _shows(ComposerDraftContext origin) =>
+      _context != null &&
+      composerDraftKey(_context!) == composerDraftKey(origin);
+
+  /// A post of [origin]'s draft goes out: [without] is that draft without it.
+  void postBegins(
+    ComposerDraftContext origin,
+    String Function(String snapshot) without,
+  ) {
+    if (_disposed) return;
+    (_shows(origin) ? _draft : _find(origin))
+      ?..withoutPost = without
+      ..postRewritten = false;
+  }
+
+  /// The post of [origin]'s draft is over; refused, its words stay.
+  void postEnds(ComposerDraftContext origin) {
+    if (_disposed) return;
+    (_shows(origin) ? _draft : _find(origin))?.withoutPost = null;
+  }
+
   /// Takes what was sent out of [origin]'s draft, whichever draft the input
-  /// shows now: [without] is that draft without it.
+  /// shows now: [without] is that draft without it. Words written in its place
+  /// since [postBegins] stay whole.
   Future<void> takeOutSent(
     ComposerDraftContext origin,
     String Function(String snapshot) without,
   ) async {
     if (_disposed) return;
-    final here =
-        _context != null &&
-        composerDraftKey(_context!) == composerDraftKey(origin);
+    final here = _shows(origin);
     final draft = here ? _draft : _find(origin);
     if (draft == null) return;
+    draft.withoutPost = null;
+    if (draft.postRewritten) return;
     final left = without(draft.shown);
     if (left == draft.shown) return;
     draft

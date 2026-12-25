@@ -49,7 +49,9 @@ use gpui_kit::{
     AppContext as _, AsyncApp, Context, EventEmitter, Image, ImageFormat, Task, WeakEntity,
 };
 
+mod aside;
 mod settings;
+pub use aside::RequestTicket;
 pub(crate) mod tool_sign_in;
 
 use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
@@ -346,6 +348,8 @@ pub struct OneShot {
     /// The draft's recordings the message took with it (a dictation hold):
     /// kept if it is refused.
     pub recordings: Option<u64>,
+    /// It came from outside ([`ComposerStore::from_outside`]).
+    from_outside: bool,
 }
 
 impl OneShot {
@@ -461,6 +465,7 @@ impl OneShot {
                 later.compare_with
             },
             recordings: later.recordings.or(first.recordings),
+            from_outside: later.from_outside,
         };
         (text, merged)
     }
@@ -781,6 +786,9 @@ pub enum ComposerEvent {
     ControlNotSaved(String),
     /// `models.select` was refused.
     ModelNotSelected(String),
+    /// What came from outside is left for another chat: the box still shows it
+    /// ([`ComposerStore::leave_mentions`]).
+    OutsideLeft,
     /// Another chat's draft is now the composer's: what it showed goes.
     DraftSwitched,
     /// The draft for [`DraftKey`] was read: the composer shows it.
@@ -789,6 +797,11 @@ pub enum ComposerEvent {
     /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
     /// when it was read.
     DraftReadEnded,
+    /// New Chat shows this text now, in place of what the box holds: its draft
+    /// that was put aside, or what came from outside.
+    DraftBack(String, Vec<ComposerMentionDto>),
+    /// A file, a knowledge base or a page was removed by hand.
+    ItemRemoved,
 }
 
 /// One of LibreChat's composer switches.
@@ -987,6 +1000,12 @@ pub struct ComposerStore {
     /// folder, with the folder's model, prompt and knowledge.
     new_chat_folder: Option<String>,
     draft_saved: String,
+    /// The newest [`Self::draft_round`] given out.
+    rounds: u64,
+    /// How many fresh requests came in ([`Self::await_content`]).
+    fresh_requests: u64,
+    aside: Option<aside::Aside>,
+    outside: Option<aside::Outside>,
     /// What the stored draft holds is not known: its read failed. This
     /// composer then writes no draft at all (not while open, not on
     /// leaving): the stored draft stays as it was, and a chat opened again
@@ -1007,7 +1026,7 @@ pub struct ComposerStore {
     draft_round: u64,
     /// The composition a fresh request started, while its content is on its
     /// way ([`Self::await_content`]): Send waits for it. Never saved.
-    awaiting: Option<CompositionTicket>,
+    awaiting: Option<RequestTicket>,
     _models: Option<Task<()>>,
     /// The newest `models.select`: its own request, which nothing but a
     /// newer pick replaces (a list, a pin, the chat's id moving).
@@ -1146,6 +1165,10 @@ impl ComposerStore {
             draft: None,
             new_chat_folder: None,
             draft_saved: String::new(),
+            rounds: 0,
+            fresh_requests: 0,
+            aside: None,
+            outside: None,
             draft_unknown: false,
             draft_reading: None,
             _draft_read: None,
@@ -2977,6 +3000,7 @@ impl ComposerStore {
     pub fn remove_context(&mut self, id: &str, cx: &mut Context<Self>) {
         self.context.retain(|c| c.id != id);
         self.say_context_left_out(cx);
+        cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
     }
 
@@ -2991,6 +3015,7 @@ impl ComposerStore {
     pub fn remove_knowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.knowledge.retain(|k| k.id != id);
         self.say_context_left_out(cx);
+        cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
     }
 
@@ -4129,6 +4154,7 @@ impl ComposerStore {
         );
         self.attachments.retain(|a| a.local_id != local_id);
         cx.emit(ComposerEvent::FileGone { id: local_id });
+        cx.emit(ComposerEvent::ItemRemoved);
         self.end_finished_wait();
         self.make_room(cx);
         cx.notify();
@@ -4533,7 +4559,8 @@ impl ComposerStore {
     pub fn new_chat_sent(&mut self, cx: &mut Context<Self>) {
         // The new chat's draft is done with: a sheet still open on it (a
         // temporary chat keeps no draft key to tell it by) saves nowhere.
-        self.draft_round += 1;
+        self.new_round();
+        self.outside_sent();
         self.set_params(serde_json::Value::Null);
         self.new_chat_folder = None;
         self.draft_model = None;
@@ -4734,6 +4761,13 @@ impl ComposerStore {
         }
     }
 
+    /// Another composition is shown from now: what was asked for in the last
+    /// one, and a send on its way from it, reach this one no more.
+    pub fn new_round(&mut self) {
+        self.rounds += 1;
+        self.draft_round = self.rounds;
+    }
+
     /// Whether `ticket`'s composition is still the one shown.
     pub fn holds(&self, ticket: CompositionTicket) -> bool {
         self.ticket() == ticket
@@ -4791,9 +4825,11 @@ impl ComposerStore {
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.draft == key && self.new_chat_folder == folder {
+        let same = self.draft == key && self.new_chat_folder == folder;
+        if same && (self.aside.is_none() || self.from_outside()) {
             return;
         }
+        self.leave_outside(text, cx);
         // Left while its read is on its way, or unknown: nothing is
         // written, and the stored draft stays as it was (what was typed
         // then is not kept).
@@ -4813,7 +4849,7 @@ impl ComposerStore {
         self.new_chat_folder = folder.clone();
         // Another chat's draft: a send still on its way from the last one
         // gives nothing back to this one.
-        self.draft_round += 1;
+        self.new_round();
         self.forget_hermes_completions();
         // A folder's model belongs to its new chat alone; an opened chat
         // drops a new chat's settings (mobile drops its pending ones).
@@ -4841,8 +4877,10 @@ impl ComposerStore {
         if self.channel.is_none() {
             self.refresh_models(cx);
         }
-        if let Some(key) = key {
-            self.read_draft(&key, cx);
+        if !self.show_new_chat(cx)
+            && let Some(key) = key
+        {
+            self.read_draft(key, cx);
         }
     }
 
@@ -4876,8 +4914,13 @@ impl ComposerStore {
             }
             self.draft_model = Some(model.id);
         }
+        // What came from outside stays in the box: the draft is put aside.
+        let from_outside = self.from_outside();
         if temporary {
             // The words are the temporary chat's: no stored draft keeps them.
+            if from_outside {
+                self.store_with_aside("");
+            }
             self.clear_draft(cx);
             self.draft = None;
             self.refresh_models(cx);
@@ -4888,13 +4931,15 @@ impl ComposerStore {
             };
             self.draft = Some(key.clone());
             self.refresh_models(cx);
-            self.read_draft(&key, cx);
+            if !from_outside {
+                self.read_draft(key, cx);
+            }
         }
-        self.draft_unknown = false;
+        self.draft_unknown = from_outside;
         cx.notify();
     }
 
-    fn read_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+    fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
@@ -4937,6 +4982,10 @@ impl ComposerStore {
 
     /// The text changed: kept 400 ms after it last did.
     pub fn draft_changed(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.from_outside() {
+            self.outside_changed(text, cx);
+            return;
+        }
         let Some(key) = self.draft.clone() else {
             return;
         };
@@ -5049,6 +5098,7 @@ impl ComposerStore {
             mentions: vec![],
             compare_with: self.compare_with.clone(),
             recordings: None,
+            from_outside: self.from_outside(),
         }
     }
 
@@ -5059,6 +5109,7 @@ impl ComposerStore {
         OneShot {
             scope: self.scope,
             draft: self.draft_round,
+            from_outside: self.from_outside(),
             ..OneShot::default()
         }
     }
@@ -5180,7 +5231,7 @@ impl ComposerStore {
     /// knowledge, context, the `@` model), and a send still on its way gives
     /// nothing back to it.
     pub fn start_over(&mut self, cx: &mut Context<Self>) {
-        self.draft_round += 1;
+        self.new_round();
         self.discard_message(cx);
     }
 
@@ -5199,15 +5250,14 @@ impl ComposerStore {
         self.release_unsent(self.attachments.iter(), cx);
     }
 
-    /// A fresh request came in, its content on its way. The composition is
-    /// the request's from now: a request after it takes the newer ticket,
-    /// and a send still out from the last one gives nothing back to it.
+    /// A fresh request came in, its content on its way: what a request before
+    /// it brings lands nowhere from now.
     /// What is shown stays, and can be edited, until the content lands and
     /// replaces it, or the request is dropped ([`Self::stop_awaiting`]);
     /// Send waits meanwhile ([`Self::awaiting_content`]).
-    pub fn await_content(&mut self, cx: &mut Context<Self>) -> CompositionTicket {
-        self.draft_round += 1;
-        let ticket = self.ticket();
+    pub fn await_content(&mut self, cx: &mut Context<Self>) -> RequestTicket {
+        self.fresh_requests += 1;
+        let ticket = self.request_ticket();
         self.awaiting = Some(ticket);
         cx.notify();
         ticket
@@ -5216,12 +5266,12 @@ impl ComposerStore {
     /// Whether this composition waits for a fresh request's content (none
     /// once another draft or account is in).
     pub fn awaiting_content(&self) -> bool {
-        self.awaiting == Some(self.ticket())
+        self.awaiting == Some(self.request_ticket())
     }
 
     /// The request that took `ticket` is done with: its content landed, or
     /// it was dropped.
-    pub fn stop_awaiting(&mut self, ticket: CompositionTicket, cx: &mut Context<Self>) {
+    pub fn stop_awaiting(&mut self, ticket: RequestTicket, cx: &mut Context<Self>) {
         if self.awaiting == Some(ticket) {
             self.awaiting = None;
             cx.notify();
@@ -5245,7 +5295,7 @@ impl ComposerStore {
         self.scope += 1;
         self.followed_chat = None;
         self.forget_models();
-        self.draft_round += 1;
+        self.new_round();
         self.parked.clear();
         self._searches = [None, None, None, None, None];
         self.prompts = None;
@@ -5280,6 +5330,7 @@ impl ComposerStore {
         self.image_generation = false;
         self.code_interpreter = false;
         self.draft = None;
+        (self.aside, self.outside) = (None, None);
         self.new_chat_folder = None;
         self.draft_saved = String::new();
         self.draft_unknown = false;

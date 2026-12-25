@@ -35576,6 +35576,9 @@ public struct NoteDetach: Codable, Equatable, Sendable {
 /// [baseOps] is that page as the editor last loaded or saved it. A file
 /// the stored page gained since (a recording attached meanwhile) is kept,
 /// and a file link the user took out stays out, as the phone merges them.
+/// It and [baseTitle] are what the editor shows, not only what an answer
+/// brought: a text stored there since is kept in a conflict copy, and a new
+/// title stays unless [title] differs from [baseTitle] too.
 ///
 /// Refusals, as errors: `resource.conflict` with `reason: readOnly` when
 /// the account may no longer edit the note (the text stays in the
@@ -35600,6 +35603,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
   public var markdown: String?
   public var pageId: String?
   public var baseOps: [[String: JSONValue]]?
+  public var baseTitle: String?
   public var accountId: String?
 
   public init(
@@ -35609,6 +35613,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     markdown: String? = nil,
     pageId: String? = nil,
     baseOps: [[String: JSONValue]]? = nil,
+    baseTitle: String? = nil,
     accountId: String? = nil
   ) {
     self.id = id
@@ -35617,6 +35622,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.markdown = markdown
     self.pageId = pageId
     self.baseOps = baseOps
+    self.baseTitle = baseTitle
     self.accountId = accountId
   }
 
@@ -35627,6 +35633,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     case markdown
     case pageId
     case baseOps
+    case baseTitle
     case accountId
   }
 
@@ -35638,6 +35645,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
     self.baseOps = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .baseOps)
+    self.baseTitle = try container.decodeIfPresent(String.self, forKey: .baseTitle)
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
@@ -35649,6 +35657,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
     try container.encodeIfPresent(self.baseOps, forKey: .baseOps)
+    try container.encodeIfPresent(self.baseTitle, forKey: .baseTitle)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
@@ -58739,7 +58748,7 @@ let wireEntries: [UInt64] = [
   0x2f4b4a29dbae, // dto NoteRecordings
   0xf1df1ce7f5b0, // dto NoteRef
   0xabbdfc42705b, // dto NoteResult
-  0xba15c7b1277f, // dto NoteSave
+  0x72d6a75cc9ee, // dto NoteSave
   0xd63b95e96949, // dto NoteSummary
   0x7a9d3fdd8f87, // dto NoteTitle
   0x4ef4844b8ec7, // dto NotesChanged

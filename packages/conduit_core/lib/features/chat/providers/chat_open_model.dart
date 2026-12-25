@@ -73,6 +73,18 @@ Model? _knownIn(ChatModelRead read, Conversation? chat) {
       : null;
 }
 
+/// Whether [model] is the one the open chat was saved with or that was picked
+/// in it, or the chat has none yet.
+bool openChatIsOn(ChatModelRead read, Model? model) {
+  final chat = read(activeConversationProvider);
+  final id = _knownIn(read, chat)?.id ?? _savedModelId(chat);
+  return id.isEmpty || id == model?.id;
+}
+
+/// Whether [chat]'s own model is gone, whatever takes its place.
+bool chatModelIsGone(ChatModelRead read, Conversation? chat) =>
+    chatModelNow(read, chat, standIn: (model: null)) is NoModel;
+
 /// The model [chat] uses (null: a new chat): the one picked in it, else the
 /// one it was saved with, while its backend offers it. Once gone, the default
 /// takes its place, but only one of the same service ([ModelService]): a chat
@@ -182,7 +194,9 @@ ChatModel? offeredNow(
       if (agent != null &&
           identical(read(chatPicksSessionProvider), opening) &&
           read(activeConversationProvider)?.id == chat?.id &&
-          _pickIn(read, chat) == null) {
+          _pickIn(read, chat) == null &&
+          !read(terminalChoiceProvider)
+              .isByHand(read(selectedTerminalIdProvider))) {
         read(selectedTerminalIdProvider.notifier).set(agentTerminal);
       }
       return agent;
@@ -354,15 +368,22 @@ ChatModel? _answer(
   if (known?.answer case final Model model) return UsesModel(model);
   return FindingModel(() {
     if (known?.answer case final Future<void> running) return running;
-    final asking = () async {
+    late final Future<void> asking;
+    // Asked again since, about a newer list, or the agent's terminal left: that
+    // one's answer counts.
+    bool isLatest() => identical(answers[question]?.answer, asking);
+    asking = () async {
       try {
-        answers[question] = (listed: listed, answer: await ask());
+        final answer = await ask();
+        if (isLatest()) answers[question] = (listed: listed, answer: answer);
       } catch (_) {
         // Nobody can say: what was known past an older list still stands.
-        if (last == null || last.answer is Future) {
-          answers.remove(question);
-        } else {
-          answers[question] = (listed: listed, answer: last.answer);
+        if (isLatest()) {
+          if (last == null || last.answer is Future) {
+            answers.remove(question);
+          } else {
+            answers[question] = (listed: listed, answer: last.answer);
+          }
         }
         rethrow;
       }

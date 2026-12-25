@@ -104,13 +104,15 @@ typedef _Place = ({Conversation? chat, ChatOwner owner, String? account});
 final class VoiceCallAccount {
   /// [chat] is the open chat the call is for; null for a new one, for which
   /// [leaving] is the chat still open until the call opens it. [accounts] are
-  /// those there when the call was asked for.
+  /// those there when the call was asked for. [temporary] says whether a new
+  /// chat is, where the caller chose it; null reads the open page's switch.
   VoiceCallAccount(
     this._ref, {
     required Conversation? chat,
     required this.onGone,
     ChatAccounts? accounts,
     this._model,
+    this._temporary,
     Conversation? leaving,
   }) : _leaving = leaving?.id {
     _open = _enter(chat, accounts ?? chatAccountsNow(_ref.read));
@@ -158,6 +160,7 @@ final class VoiceCallAccount {
   final Ref _ref;
   final void Function() onGone;
   Model? _model;
+  final bool? _temporary;
   String? _leaving;
   late _Place _started;
   late _Place _open;
@@ -191,7 +194,11 @@ final class VoiceCallAccount {
   _Place _enter(Conversation? chat, ChatAccounts accounts) {
     final owner = chat != null
         ? chatOwnerOf(chat)
-        : newChatOwner(_ref, _ref.read(selectedModelProvider) ?? _model);
+        : newChatOwner(
+            _ref,
+            _ref.read(selectedModelProvider) ?? _model,
+            temporary: _temporary,
+          );
     return (chat: chat, owner: owner, account: accounts[owner]);
   }
 

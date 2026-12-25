@@ -186,6 +186,12 @@ abstract interface class SyncApiClient {
     Map<String, dynamic> fullBlob,
   );
 
+  /// Whether an [updateChat] that leaves out an answer keeps it as the server
+  /// holds it, and never takes one it holds as not done
+  /// ([ServerVersionCompat.keepsAnswersLeftOut]). False while its version is
+  /// not known.
+  Future<bool> keepsAnswersLeftOut();
+
   /// GET `/api/tasks/chat/{id}`: the tasks the session's account runs in
   /// chat [chatId]. Another device of the account answering there has one.
   Future<List<String>> getChatTaskIds(String chatId);
@@ -454,6 +460,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     String id,
     Map<String, dynamic> fullBlob,
   ) => api.updateChatRaw(id, fullBlob, authSnapshot: _session);
+
+  @override
+  Future<bool> keepsAnswersLeftOut() => api.keepsAnswersLeftOut();
 
   @override
   Future<List<String>> getChatTaskIds(String chatId) =>

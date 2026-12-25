@@ -159,9 +159,20 @@ class ServerVersionCompat {
   /// anything beside its three numbers (a fork's, a pre-release) is not taken
   /// for one that does.
   static bool mergesMessageFields(String? version) =>
+      _isReleaseFrom(version, '0.13.5');
+
+  /// Whether a server that said [version] is known to keep an answer an update
+  /// of a chat leaves out, and its own copy of one it holds as not done
+  /// whatever the update says: Open WebUI from 0.12.0 on
+  /// (`Chats.update_chat_by_id`). From 0.10.0 it does the first alone; before,
+  /// what is left out is gone.
+  static bool keepsAnswersLeftOut(String? version) =>
+      _isReleaseFrom(version, '0.12.0');
+
+  static bool _isReleaseFrom(String? version, String minimum) =>
       version != null &&
       RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version) &&
-      isAtLeast(version, '0.13.5');
+      isAtLeast(version, minimum);
 
   /// Whether [rawVersion] is [minimum] or newer, or null when [rawVersion]
   /// cannot be read. For a choice that must not guess either way.
