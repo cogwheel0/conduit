@@ -7,6 +7,7 @@
 library;
 
 import '../../network/external_link.dart';
+import 'web_embed_document.dart';
 
 // ---------------------------------------------------------------------------
 // User activation.
@@ -30,16 +31,24 @@ bool webEmbedHasUserActivationEvidence({
 // ---------------------------------------------------------------------------
 
 /// Whether an automatic (not user-activated) navigation may load in the
-/// frame: web redirects and the inline document schemes.
-bool webEmbedShouldAllowAutomaticNavigation(String targetUrl) {
+/// frame: web redirects and the inline document schemes. With the network
+/// [WebEmbedNetwork.blocked] the web is only the page's own address, which
+/// the web view asks for itself as it is given the page.
+bool webEmbedShouldAllowAutomaticNavigation(
+  String targetUrl, {
+  WebEmbedNetwork network = WebEmbedNetwork.allowed,
+  bool isForMainFrame = false,
+}) {
   final uri = Uri.tryParse(targetUrl.trim());
   if (uri == null) {
     return false;
   }
 
   final scheme = uri.scheme.toLowerCase();
-  return scheme == 'http' ||
-      scheme == 'https' ||
+  final web = scheme == 'http' || scheme == 'https';
+  return (web &&
+          (network == WebEmbedNetwork.allowed ||
+              isForMainFrame && uri == Uri.parse(kWebEmbedBaseUrl))) ||
       (scheme == 'about' &&
           const {'blank', 'srcdoc'}.contains(uri.path.toLowerCase()));
 }

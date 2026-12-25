@@ -1372,6 +1372,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Pagina",
+  "htmlFileSource": "Sorgente",
+  "htmlFileMissingParts": "Questa pagina usa file che non contiene. Qui non vengono caricati, quindi alcune parti potrebbero mancare.",
+  "htmlFileTooLong": "Questo file è troppo grande per essere mostrato come pagina, quindi ne vedi il codice sorgente.",
+  "htmlFileWebViewTooOld": "La visualizzazione web di questo dispositivo è troppo vecchia per mostrare la pagina in sicurezza, quindi ne vedi il codice sorgente. Aggiornare Android System WebView può aiutare.",
   "terminalFeatureDisabled": "Questo server terminale non espone una shell interattiva.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

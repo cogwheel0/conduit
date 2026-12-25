@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_embed_policy.dart';
 import 'package:test/test.dart';
 
@@ -27,6 +28,10 @@ void main() {
         ),
         'automatic' => webEmbedShouldAllowAutomaticNavigation(
           input['targetUrl'] as String,
+          network: input['network'] == 'blocked'
+              ? WebEmbedNetwork.blocked
+              : WebEmbedNetwork.allowed,
+          isForMainFrame: input['isForMainFrame'] as bool? ?? false,
         ),
         'inlineFragment' => webEmbedShouldAllowInlineFragmentNavigation(
           input['targetUrl'] as String,

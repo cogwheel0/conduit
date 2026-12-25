@@ -1371,6 +1371,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Pagina",
+  "htmlFileSource": "Broncode",
+  "htmlFileMissingParts": "Deze pagina gebruikt bestanden die er niet in zitten. Ze worden hier niet geladen, dus er kunnen delen ontbreken.",
+  "htmlFileTooLong": "Dit bestand is te groot om als pagina te tonen, dus je ziet de broncode.",
+  "htmlFileWebViewTooOld": "De webweergave van dit apparaat is te oud om de pagina veilig te tonen, dus je ziet de broncode. Android System WebView bijwerken kan helpen.",
   "terminalFeatureDisabled": "Deze terminalserver biedt geen interactieve shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
