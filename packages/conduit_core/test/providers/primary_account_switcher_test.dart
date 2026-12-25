@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
+import 'package:conduit_core/features/push/models/push_status.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -27,6 +29,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -102,8 +105,9 @@ final class _Hermes extends HermesConfigController {
 }
 
 final class _Accounts extends OpenWebUiAccountsController {
-  _Accounts(super.ref, this.storage);
+  _Accounts(this._ref, this.storage) : super(_ref);
 
+  final Ref _ref;
   final OptimizedStorageService storage;
   final List<String> switches = <String>[];
   bool failSwitches = false;
@@ -116,6 +120,9 @@ final class _Accounts extends OpenWebUiAccountsController {
     bool force = false,
   }) async {
     if (failSignOut) throw StateError('sign-out failed');
+    if (!force && _ref.read(accountChangeReplyGuardProvider)()) {
+      return OpenWebUiAccountChangeResult.blockedByActiveReply;
+    }
     signOuts.add(accountId);
     return OpenWebUiAccountChangeResult.done;
   }
@@ -133,6 +140,23 @@ final class _Accounts extends OpenWebUiAccountsController {
   }
 }
 
+final class _Push extends PushCoordinator {
+  final calls = <String>[];
+  void Function()? onRelease;
+
+  @override
+  PushState build() => const PushState();
+
+  @override
+  Future<void> releaseOpenWebUiAccounts(Iterable<String> accountIds) async {
+    calls.add('release ${accountIds.join(',')}');
+    onRelease?.call();
+  }
+
+  @override
+  Future<void> setUpAgain(String scope) async => calls.add('set up $scope');
+}
+
 void main() {
   late Directory tempDir;
   late _Storage storage;
@@ -141,6 +165,7 @@ void main() {
   late ProviderContainer container;
   late _Auth auth;
   late _Accounts accounts;
+  late _Push push;
   var replying = false;
   var callsEnded = 0;
   var repliesStopped = 0;
@@ -153,6 +178,7 @@ void main() {
 
   setUp(() async {
     replying = false;
+    push = _Push();
     callsEnded = 0;
     repliesStopped = 0;
     tempDir = await Directory.systemTemp.createTemp('primary-switch-test');
@@ -199,6 +225,7 @@ void main() {
         ),
         endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
         hermesConfigProvider.overrideWith(_Hermes.new),
+        pushCoordinatorProvider.overrideWith(() => push),
       ],
     );
     await container.read(authStateManagerProvider.future);
@@ -469,18 +496,71 @@ void main() {
         .equals(PreferredBackend.libreChat);
   });
 
-  test('a sign-in to Open WebUI has the chats, unless Direct has them',
-      () async {
+  test('a sign-in to Open WebUI has the chats, unless Direct has them or its '
+      'account was left', () async {
     await switcher().chooseBackend(PreferredBackend.hermes);
-    await switcher().openWebUiSignedIn();
+    await switcher().openWebUiSignedIn('owui');
     check(container.read(preferredBackendProvider))
         .equals(PreferredBackend.owui);
 
     await switcher().chooseBackend(PreferredBackend.direct);
-    await switcher().openWebUiSignedIn();
+    await switcher().openWebUiSignedIn('owui');
     check(container.read(preferredBackendProvider))
         .equals(PreferredBackend.direct);
+
+    await switcher().useLibreChat(libreChatAccount.id);
+    await switcher().openWebUiSignedIn('owui');
+    check(container.read(preferredBackendProvider))
+        .equals(PreferredBackend.libreChat);
   });
+
+  test('storage that never says which account is active holds up no later '
+      'change', () {
+    fakeAsync((async) {
+      final stuck = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith(
+            (ref) => Completer<ServerConfig?>().future,
+          ),
+        ],
+      );
+      final switcher = stuck.read(primaryAccountSwitcherProvider);
+      final done = <PreferredBackend>[];
+      for (final backend in [PreferredBackend.direct, PreferredBackend.hermes]) {
+        switcher.chooseBackend(backend).then((_) => done.add(backend));
+      }
+      async.elapse(const Duration(seconds: 20));
+      check(done)
+          .deepEquals([PreferredBackend.direct, PreferredBackend.hermes]);
+      check(stuck.read(accountChangeUnderWayProvider)).isFalse();
+      stuck.dispose();
+      async.flushTimers();
+    });
+  });
+
+  for (final (outcome, setUpAgain) in [
+    ('is refused at its turn, a reply having begun', true),
+    ('fails', true),
+    ('is done', false),
+  ]) {
+    test('a sign-out that $outcome '
+        '${setUpAgain ? 'has push set up again' : 'leaves push off'}',
+        () async {
+      await PreferencesStore.put(PreferenceKeys.pushEnabled, true);
+      push.onRelease = () {
+        replying = outcome.startsWith('is refused');
+        accounts.failSignOut = outcome == 'fails';
+      };
+      await switcher()
+          .signOutOfOpenWebUi('owui')
+          .then<void>((_) {}, onError: (Object _) {});
+      await pumpEventQueue();
+      check(push.calls).deepEquals([
+        'release owui',
+        if (setUpAgain) 'set up owui:owui',
+      ]);
+    });
+  }
 
   test('a switch that is overtaken or fails before it began stops no reply '
       'and no call', () async {

@@ -73,6 +73,10 @@ final primaryAccountSwitcherProvider = Provider<PrimaryAccountSwitcher>(
 /// and the recovery moves it again when it lands.
 const Duration _bootRecoveryRoutingWait = Duration(seconds: 10);
 
+/// How long a change waits, once it is made, for the account it ended on to
+/// be read again.
+const Duration _settledReadLimit = Duration(seconds: 10);
+
 /// Startup's one run of [PrimaryAccountSwitcher.recoverAtStart]. One that
 /// fails is logged and leaves the accounts as they are.
 final primaryBootRecoveryProvider = FutureProvider<void>((ref) async {
@@ -142,10 +146,12 @@ final class PrimaryAccountSwitcher {
           return await run();
         } finally {
           // The next one, and whoever asks who is in charge once this is
-          // done, reads the account it ended on.
+          // done, reads the account it ended on. Storage that does not answer
+          // holds nobody else up.
           await _ref
               .read(activeServerProvider.future)
-              .then<void>((_) {}, onError: (Object _) {});
+              .then<void>((_) {}, onError: (Object _) {})
+              .timeout(_settledReadLimit, onTimeout: () {});
         }
       }),
     );
@@ -168,40 +174,51 @@ final class PrimaryAccountSwitcher {
     return true;
   });
 
-  /// A sign-in to Open WebUI finished: it has the chats, unless Direct has
-  /// them, which an Open WebUI account joins.
-  Future<void> openWebUiSignedIn() => _afterLastSwitch(_preferOpenWebUi);
-
-  Future<void> _preferOpenWebUi() async {
-    if (_ref.read(preferredBackendProvider) == PreferredBackend.direct) return;
-    await _ref
-        .read(preferredBackendProvider.notifier)
-        .set(PreferredBackend.owui);
-  }
+  /// Open WebUI account [accountId] signed in: it has the chats, unless Direct
+  /// has them, which an Open WebUI account joins, or a switch asked for before
+  /// left that account.
+  Future<void> openWebUiSignedIn(String accountId) =>
+      _afterLastSwitch(() async {
+        if (!await _isActiveOpenWebUi(accountId) ||
+            _ref.read(preferredBackendProvider) == PreferredBackend.direct) {
+          return;
+        }
+        await _ref
+            .read(preferredBackendProvider.notifier)
+            .set(PreferredBackend.owui);
+      });
 
   /// Signs out of Open WebUI account [accountId] and removes it: see
   /// [OpenWebUiAccountsController.signOut]. Only what its server does with its
   /// push subscription is waited for before its turn, while the session still
-  /// works: bounded, and never throws.
+  /// works: bounded, and never throws. There it would hold up every change
+  /// behind it; so an account that stays after all, a reply having begun
+  /// meanwhile, subscribes again.
   Future<OpenWebUiAccountChangeResult> signOutOfOpenWebUi(
     String accountId, {
     bool force = false,
   }) async {
-    final push = _ref.read(pushSignOutHookProvider);
-    if (push.inUse) {
-      // One that is refused below keeps its subscription.
-      if (!force &&
-          await _isActiveOpenWebUi(accountId) &&
-          _ref.read(accountChangeReplyGuardProvider)()) {
-        return OpenWebUiAccountChangeResult.blockedByActiveReply;
-      }
-      await push.beforeOpenWebUiSignOut(accountId);
-    }
-    return _afterLastSwitch(
+    Future<OpenWebUiAccountChangeResult> signOut() => _afterLastSwitch(
       () => _ref
           .read(openWebUiAccountsControllerProvider)
           .signOut(accountId, force: force),
     );
+    final push = _ref.read(pushSignOutHookProvider);
+    if (!push.inUse) return signOut();
+    if (!force &&
+        await _isActiveOpenWebUi(accountId) &&
+        _ref.read(accountChangeReplyGuardProvider)()) {
+      return OpenWebUiAccountChangeResult.blockedByActiveReply;
+    }
+    await push.beforeOpenWebUiSignOut(accountId);
+    var stays = true;
+    try {
+      final result = await signOut();
+      stays = result == OpenWebUiAccountChangeResult.blockedByActiveReply;
+      return result;
+    } finally {
+      if (stays) push.openWebUiStays(accountId);
+    }
   }
 
   /// Makes [config] the Open WebUI account to sign in to: see
@@ -452,14 +469,6 @@ final class PrimaryAccountSwitcher {
         ? PrimarySwitchResult.done
         : back;
   });
-
-  /// [accountId], added while LibreChat had the chats, signed in: Open WebUI
-  /// has them now, unless a switch asked for before left that account.
-  Future<void> openWebUiAdditionSignedIn(String accountId) =>
-      _afterLastSwitch(() async {
-        if (!await _isActiveOpenWebUi(accountId)) return;
-        await _preferOpenWebUi();
-      });
 
   Future<bool> _isActiveOpenWebUi(String accountId) async =>
       await _ref

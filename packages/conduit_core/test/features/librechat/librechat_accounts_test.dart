@@ -475,6 +475,27 @@ void main() {
       ).isNull();
     });
 
+    test('a sign-out that ends the session here and can not remove the '
+        'account still has the server end it', () async {
+      final failing = secure = _FailingSessionWrites();
+      final accounts = newContainer().read(libreChatAccountsProvider);
+      final account = await accounts.saveSignedIn(
+        server: server,
+        session: await signIn(),
+      );
+      failing.failRegistry = true;
+      await check(accounts.signOut(account.id)).throws<StateError>();
+      await pumpEventQueue();
+      check(
+        await SecureLibreChatSessionStore(secure, account.id).read(),
+      ).isNull();
+      check(fake.refreshTokens).isEmpty();
+
+      failing.failRegistry = false;
+      await accounts.signOut(account.id);
+      check((await LibreChatRegistryStore(secure).read()).accounts).isEmpty();
+    });
+
     test('a call ends before the server hears of its account\'s sign-out',
         () async {
       callsEnded = 0;

@@ -130,6 +130,8 @@ final class AccountsService {
       _container.listen<bool>(accountChangeUnderWayProvider, (_, underWay) {
         if (underWay) return;
         _nameChange();
+        _changeOver?.complete();
+        _changeOver = null;
         _announceSoon();
       }),
       // LibreChat accounts saved, removed, signed in or out.
@@ -168,6 +170,9 @@ final class AccountsService {
   _InCharge? _owner;
 
   String _inCharge = '';
+
+  /// Done once the change under way is, for a list that waits for it.
+  Completer<void>? _changeOver;
 
   /// Whether the services share an app's container. Its own listeners then
   /// reset the departing account's state, in the order the app needs,
@@ -291,6 +296,20 @@ final class AccountsService {
     // would be another change of who is in charge, and the next list one more.
     if (_movesWithOwner() != owner) return list();
     final primary = _primary();
+    // Another has the chats, but the change can still be undone: who it is,
+    // and what windows know it under, are told once it is over.
+    if (_container.read(accountChangeUnderWayProvider)) {
+      final before = _owner;
+      final id = primary == PrimaryAccount.openWebUi
+          ? activeId
+          : libreChat.activeId;
+      if (before != null &&
+          id != null &&
+          (primary != before.primary || id != before.id)) {
+        await (_changeOver ??= Completer<void>()).future;
+        return list();
+      }
+    }
     return AccountList(
       accounts: accounts,
       // An Open WebUI account parked for a LibreChat one in charge is not
@@ -911,7 +930,7 @@ final class AccountsService {
     try {
       await _container
           .read(primaryAccountSwitcherProvider)
-          .openWebUiAdditionSignedIn(addition.accountId);
+          .openWebUiSignedIn(addition.accountId);
     } on Object catch (error) {
       DebugLogger.warning(
         'librechat-addition-prefer-failed',

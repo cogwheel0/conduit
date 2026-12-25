@@ -461,11 +461,15 @@ extension _SignOut on AuthStateManager {
   bool _endedSession(String token) =>
       _recentlyRevokedTokens.any((ended) => sameOpenWebUiSession(ended, token));
 
-  void _rememberRemotelyRevokedToken(String? token) {
+  void _rememberRemotelyRevokedToken(
+    String? token, {
+    List<void Function()>? takeBack,
+  }) {
     if (token == null || token.isEmpty) return;
-    _recentlyRevokedTokens
-      ..remove(token)
-      ..add(token);
+    if (!_recentlyRevokedTokens.remove(token)) {
+      takeBack?.add(() => _recentlyRevokedTokens.remove(token));
+    }
+    _recentlyRevokedTokens.add(token);
     if (_recentlyRevokedTokens.length > 8) _recentlyRevokedTokens.removeAt(0);
   }
 
@@ -526,17 +530,46 @@ extension _SignOut on AuthStateManager {
   /// held: read before storage forgets them, for [_endRemovedSessions]. A
   /// renewal of one answered from now on ends it itself
   /// ([_takeUpUnsavedRenewal]). Best effort: one that can't be read is left
-  /// to lapse.
-  Future<List<({ServerConfig config, String token})>> _sessionsToEnd(
+  /// to lapse. `takeBack` undoes what this marks, and nothing marked before,
+  /// for a removal that fails.
+  Future<
+    ({
+      List<({ServerConfig config, String token})> sessions,
+      void Function() takeBack,
+    })
+  >
+  _sessionsToEnd(
     OptimizedStorageService storage,
     String accountId, {
     required bool active,
+  }) async {
+    final undos = <void Function()>[];
+    return (
+      sessions: await _markSessionsToEnd(
+        storage,
+        accountId,
+        active: active,
+        takeBack: undos,
+      ),
+      takeBack: () {
+        for (final undo in undos) {
+          undo();
+        }
+      },
+    );
+  }
+
+  Future<List<({ServerConfig config, String token})>> _markSessionsToEnd(
+    OptimizedStorageService storage,
+    String accountId, {
+    required bool active,
+    required List<void Function()> takeBack,
   }) async {
     final api = active ? _ref.read(apiServiceProvider) : null;
     final ending = _EndingSession(api?.authToken);
     var config = api?.serverConfig;
     // Remembered before anything is awaited, as a sign-out's is.
-    _rememberRemotelyRevokedToken(ending.newest);
+    _rememberRemotelyRevokedToken(ending.newest, takeBack: takeBack);
     try {
       if (!active) {
         // The token and where it was kept for, read together: a server edit
@@ -547,7 +580,11 @@ extension _SignOut on AuthStateManager {
             (
               config: session.config,
               token:
-                  _newestOf(_EndingSession(session.token), accountId) ??
+                  _newestOf(
+                    _EndingSession(session.token),
+                    accountId,
+                    takeBack,
+                  ) ??
                   session.token,
             ),
         ];
@@ -560,14 +597,18 @@ extension _SignOut on AuthStateManager {
     } catch (error) {
       _logAuthenticationFailure('removal-session-read-failed', error);
     }
-    final token = _newestOf(ending, accountId);
+    final token = _newestOf(ending, accountId, takeBack);
     return [
       if (token != null && config != null) (config: config, token: token),
     ];
   }
 
-  String? _newestOf(_EndingSession ending, String accountId) {
-    _takeUpUnsavedRenewal(ending, accountId);
+  String? _newestOf(
+    _EndingSession ending,
+    String accountId,
+    List<void Function()> takeBack,
+  ) {
+    _takeUpUnsavedRenewal(ending, accountId, takeBack: takeBack);
     return ending.newest;
   }
 

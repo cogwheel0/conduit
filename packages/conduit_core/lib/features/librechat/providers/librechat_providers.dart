@@ -575,9 +575,9 @@ final class LibreChatAccounts {
     }
   }
 
-  /// Signs [accountId] out: forgets it with its local database, then has its
-  /// server end the session (best effort). That answer is not waited for: the
-  /// account is gone here whatever it is.
+  /// Signs [accountId] out: forgets it with its local database, and has its
+  /// server end the session once that is off this device (best effort). The
+  /// answer is not waited for: the account is gone here whatever it is.
   Future<void> signOut(String accountId) async {
     if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
         _ref.read(activeLibreChatAccountProvider)?.id == accountId) {
@@ -600,10 +600,12 @@ final class LibreChatAccounts {
       await _store.retireSessionStores(accountId);
       // Through a store handed out now: the one read above is retired.
       await _store.sessionStore(accountId).clear();
+      // Nothing here knows the session from now on: asked also when the
+      // account can't be removed, which a later try could not make up for.
+      if (account != null && session != null) _endOnServer(account, session);
       await _ref.read(libreChatRegistryProvider.notifier).remove(accountId);
       // Its replies' notifications name its chats: they go with it.
       _scopeEnded(NotificationScope.libreChat(accountId).value);
-      if (account != null && session != null) _endOnServer(account, session);
       try {
         await _ref.read(libreChatDatabaseManagerProvider).deleteFor(accountId);
       } catch (error) {

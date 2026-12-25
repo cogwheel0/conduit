@@ -2174,7 +2174,7 @@ class AuthStateManager extends _$AuthStateManager {
       );
 
       final bool signedIn;
-      final sessions = await _sessionsToEnd(
+      final (:sessions, :takeBack) = await _sessionsToEnd(
         storage,
         accountId,
         active: await isActive(),
@@ -2187,7 +2187,12 @@ class AuthStateManager extends _$AuthStateManager {
         // A sign-in can make it active meanwhile. Storage then declines, and
         // it is removed below as the active account, behind a boundary, so
         // auth does not go on holding the token of an account that is gone.
-        removedInactive = await storage.removeInactiveAccount(accountId);
+        try {
+          removedInactive = await storage.removeInactiveAccount(accountId);
+        } catch (_) {
+          takeBack();
+          rethrow;
+        }
       }
       if (removedInactive) {
         releaseRenewals();
@@ -2203,10 +2208,7 @@ class AuthStateManager extends _$AuthStateManager {
           );
         } catch (error, stackTrace) {
           releaseRenewals();
-          // Not ended after all.
-          for (final session in sessions) {
-            _recentlyRevokedTokens.remove(session.token);
-          }
+          takeBack();
           _logAuthenticationFailure(
             'account-sign-out-failed',
             error,

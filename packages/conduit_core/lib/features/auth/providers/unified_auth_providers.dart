@@ -13,6 +13,7 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
 
 /// Unified auth providers using the new auth state manager
 /// These replace the old auth providers for better efficiency
@@ -53,9 +54,16 @@ class AuthActions {
   Future<bool> _completeOpenWebUiAuth(Future<bool> Function() authenticate) =>
       completeOpenWebUiAuthentication(
         authenticate: authenticate,
-        persistPreference: _ref
-            .read(primaryAccountSwitcherProvider)
-            .openWebUiSignedIn,
+        persistPreference: () async {
+          // None: a switch to LibreChat put it away since.
+          final accountId = await _ref
+              .read(optimizedStorageServiceProvider)
+              .getEffectiveActiveServerId();
+          if (accountId == null) return;
+          await _ref
+              .read(primaryAccountSwitcherProvider)
+              .openWebUiSignedIn(accountId);
+        },
       );
 
   Future<bool> login(
