@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/features/artifacts/artifact_opener.dart';
+import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
@@ -297,6 +299,39 @@ final class McpAppsService {
       );
     }
     return EmbedDocument(html: page, baseUrl: webEmbedBaseUrl(source));
+  }
+
+  /// `embeds.artifact`: the page of an artifact the server keeps, opened for
+  /// the account in use.
+  Future<ArtifactDocument> openArtifact(ArtifactDocumentQuery request) async {
+    try {
+      final page = await _container.read(openArtifactProvider)(
+        MadeArtifact(id: request.artifact.id, title: request.artifact.title),
+        dark: request.theme == 'dark',
+        language: request.locale,
+      );
+      if (!(await embedReady?.call(Uri.parse(page.hosts.single)) ?? true)) {
+        throw const ArtifactRefusedException(ArtifactRefusal.offline);
+      }
+      return ArtifactDocument(
+        html: page.document,
+        baseUrl: page.baseUrl,
+        hosts: page.hosts,
+        loadsOtherSites: page.loadsOtherSites,
+        webAddress: '${page.webAddress}',
+      );
+    } on ArtifactRefusedException catch (refused) {
+      throw RpcError(
+        code: switch (refused.reason) {
+          ArtifactRefusal.offline => ConduitErrorCodes.offline,
+          ArtifactRefusal.signedOut => ConduitErrorCodes.unauthenticated,
+          ArtifactRefusal.gone => ConduitErrorCodes.notFound,
+          _ => ConduitErrorCodes.serverError,
+        },
+        args: <String, String>{'reason': refused.reason.name},
+        debugMessage: 'the artifact was not opened',
+      );
+    }
   }
 
   /// `mcpApps.close`: the app hears it is going, then its host stops.

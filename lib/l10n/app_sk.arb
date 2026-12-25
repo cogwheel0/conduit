@@ -7920,6 +7920,7 @@
   "fileRefusalAttachedForAnotherModel": "Súbor {name} bol priložený pre iný model. Odstráňte ho a priložte ho znova.",
   "fileRefusalNotSentWithEdit": "Súbor {name} nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.",
   "fileRefusalNotRegenerated": "Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.",
+  "artifactNoChanges": "Zmeny sa tu neukladajú a stránka nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.",
   "answerErrorUnreachable": "{name} nie je dostupný. Skontrolujte pripojenie a skúste to znova.",
   "answerErrorTimedOut": "{name} odpovedal príliš dlho. Skúste to znova.",
   "answerErrorCutOff": "Odpoveď sa zastavila skôr, než bola hotová. Skúste to znova.",

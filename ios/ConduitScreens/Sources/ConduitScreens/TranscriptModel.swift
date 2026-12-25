@@ -1483,9 +1483,9 @@ public final class TranscriptModel {
       case .files: (block.files ?? []).isEmpty ? nil : .block(block)
       case .changedFiles: (block.changedFiles ?? []).isEmpty ? nil : .block(block)
       case .embeds: (block.embeds ?? []).isEmpty ? nil : .block(block)
-      // In the row, not among its parts; a kind this build does not know
+      // In the row, not among its parts; a kind this build does not show
       // is skipped, as the wire says.
-      case .sources, .followUps, .unknown: nil
+      case .sources, .followUps, .madeArtifacts, .unknown: nil
       }
     }
   }

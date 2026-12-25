@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/artifacts/artifact_opener.dart';
+import 'package:conduit_core/features/artifacts/artifact_page.dart';
+import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/web_embed/page_scripts.dart'
     show pageScriptNoncesScript;
@@ -230,6 +233,98 @@ void main() {
             ready: ([_]) async => false,
           ),
           throwsA(isA<RpcError>()),
+        );
+      }
+    });
+  });
+
+  group('embeds.artifact', () {
+    const query = ArtifactDocumentQuery(
+      artifact: MadeArtifactDto(id: 'a1', title: 'Tides'),
+      theme: 'dark',
+      locale: 'de',
+    );
+
+    McpAppsService service(
+      OpenArtifact open, {
+      Future<bool> Function([Uri? page])? ready,
+    }) {
+      final container = ProviderContainer(
+        overrides: [openArtifactProvider.overrideWithValue(open)],
+      );
+      addTearDown(container.dispose);
+      final service = McpAppsService(container, EventBus(), embedReady: ready);
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    final page = ArtifactPage(
+      document: '<p>Tides</p>',
+      baseUrl: 'https://embed.example/',
+      hosts: const ['https://chat.example.com'],
+      loadsOtherSites: true,
+      webAddress: Uri.parse('https://chat.example.com/artifacts/a1'),
+    );
+
+    test('gives the page once its server may be reached', () async {
+      final asked = <Object?>[];
+      Future<ArtifactPage> open(
+        MadeArtifact artifact, {
+        required bool dark,
+        required String language,
+      }) async {
+        asked.addAll([artifact.id, dark, language]);
+        return page;
+      }
+
+      final document = await service(
+        open,
+        ready: ([page]) async {
+          asked.add('$page');
+          return true;
+        },
+      ).openArtifact(query);
+      expect(asked, ['a1', true, 'de', 'https://chat.example.com']);
+      expect(
+        document,
+        const ArtifactDocument(
+          html: '<p>Tides</p>',
+          baseUrl: 'https://embed.example/',
+          hosts: ['https://chat.example.com'],
+          loadsOtherSites: true,
+          webAddress: 'https://chat.example.com/artifacts/a1',
+        ),
+      );
+      await expectLater(
+        service(open, ready: ([page]) async => false).openArtifact(query),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.offline,
+          ),
+        ),
+      );
+    });
+
+    test('a refusal says why', () async {
+      for (final (reason, code) in [
+        (ArtifactRefusal.offline, ConduitErrorCodes.offline),
+        (ArtifactRefusal.signedOut, ConduitErrorCodes.unauthenticated),
+        (ArtifactRefusal.gone, ConduitErrorCodes.notFound),
+        (ArtifactRefusal.notAllowed, ConduitErrorCodes.serverError),
+        (ArtifactRefusal.tooLarge, ConduitErrorCodes.serverError),
+      ]) {
+        await expectLater(
+          service(
+            (artifact, {required dark, required language}) async =>
+                throw ArtifactRefusedException(reason),
+          ).openArtifact(query),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', code)
+                .having((e) => e.args['reason'], 'reason', reason.name),
+          ),
         );
       }
     });

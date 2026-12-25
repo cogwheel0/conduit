@@ -1,0 +1,244 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/features/artifacts/artifact_opener.dart';
+import 'package:conduit_core/features/artifacts/artifact_page.dart';
+import 'package:conduit_core/features/artifacts/made_artifact.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _id = '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+const _secret = 'heron.token-of_this.session';
+const _path = '/api/v1/artifacts/view/$_secret/';
+
+final _api = NotifierProvider<_Account, ApiService?>(_Account.new);
+
+final class _Account extends Notifier<ApiService?> {
+  @override
+  ApiService? build() => null;
+
+  set now(ApiService? value) => state = value;
+}
+
+/// An Open WebUI that opens one artifact.
+final class _Server {
+  late final HttpServer http;
+  late final ProviderContainer container;
+  late final WorkerManager workers;
+
+  /// What the page is, and what the two requests are answered with.
+  String page = '<!doctype html><html><head></head><body>Card</body></html>';
+  Object? view = {
+    'path': _path,
+    'closed': false,
+    'tools': <Object>[],
+    'state': {'name': '</script>Ada'},
+  };
+  int viewStatus = 200;
+  int pageStatus = 200;
+  void Function()? beforePage;
+  final asked = <List<Object?>>[];
+
+  static Future<_Server> start({String under = ''}) async {
+    final server = _Server();
+    server.http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.http.listen((request) async {
+      final body = await utf8.decodeStream(request);
+      server.asked.add([
+        request.uri.path,
+        body.isEmpty ? null : jsonDecode(body),
+      ]);
+      final response = request.response;
+      if (request.uri.path.endsWith('/view')) {
+        response
+          ..statusCode = server.viewStatus
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(server.view));
+      } else {
+        server.beforePage?.call();
+        response
+          ..statusCode = server.pageStatus
+          ..headers.contentType = ContentType.html
+          ..write(server.page);
+      }
+      await response.close();
+    });
+    server.workers = WorkerManager();
+    server.container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
+        workerManagerProvider.overrideWithValue(server.workers),
+      ],
+    );
+    server.signIn(under);
+    addTearDown(() async {
+      server.container.dispose();
+      server.workers.dispose();
+      await server.http.close(force: true);
+    });
+    return server;
+  }
+
+  String get origin => 'http://127.0.0.1:${http.port}';
+
+  void signIn([String under = '']) =>
+      container.read(_api.notifier).now = ApiService(
+        serverConfig: ServerConfig(
+          id: 'shed',
+          name: 'Shed',
+          url: '$origin$under',
+        ),
+        workerManager: workers,
+        authToken: 'signed-in',
+      );
+
+  Future<ArtifactPage> open() => container.read(openArtifactProvider)(
+    const MadeArtifact(id: _id, title: 'Gift "card"'),
+    dark: true,
+    language: 'en',
+  );
+}
+
+final class _Log implements LogSink {
+  _Log(this.said);
+
+  final List<String> said;
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => said.add('$message $error $stackTrace');
+}
+
+void main() {
+  test('a page opens at its current version, and may reach its own server '
+      'alone', () async {
+    final server = await _Server.start();
+    final page = await server.open();
+    check(server.asked).deepEquals([
+      [
+        '/api/v1/artifacts/$_id/view',
+        {'origin': server.origin},
+      ],
+      [_path, null],
+    ]);
+    check(page.hosts).deepEquals([server.origin]);
+    check(page.webAddress).equals(Uri.parse('${server.origin}/artifacts/$_id'));
+    check(page.loadsOtherSites).isFalse();
+    check(page.document)
+      ..contains('&lt;body&gt;Card')
+      ..contains('title="Gift &quot;card&quot;"')
+      // The saved words end no script of ours.
+      ..not((it) => it.contains('</script>Ada'));
+    final policy = RegExp(r'content="(default-src[^"]*)"')
+        .firstMatch(page.document)![1]!;
+    check(policy)
+      ..contains("${server.origin}/api/v1/artifacts/view/")
+      ..not((it) => it.contains(_secret))
+      ..not((it) => it.contains('https:'));
+  });
+
+  test('a server under a path of its own keeps it', () async {
+    final server = await _Server.start(under: '/ui/');
+    final page = await server.open();
+    check(server.asked.map((asked) => asked.first)).deepEquals([
+      '/ui/api/v1/artifacts/$_id/view',
+      '/ui$_path',
+    ]);
+    check(page.webAddress)
+        .equals(Uri.parse('${server.origin}/ui/artifacts/$_id'));
+  });
+
+  test('a page that asks for files of other sites is told of', () async {
+    final server = await _Server.start();
+    for (final (html, others) in [
+      ('<script src="https://cdn.example/chart.js"></script>', true),
+      ('<link rel="stylesheet" href="//cdn.example/a.css">', true),
+      ('<script>fetch("https://tides.example/now")</script>', true),
+      ('<script src="assets/app.js"></script><img src="/a.png">', false),
+      ('<a href="https://tides.example">Tides</a>', false),
+      ('<img src="${server.origin}/x.png">', false),
+    ]) {
+      server.page = html;
+      check(because: html, (await server.open()).loadsOtherSites)
+          .equals(others);
+    }
+  });
+
+  test('each refusal says why, and nothing of the address', () async {
+    final server = await _Server.start();
+    final said = <String>[];
+    DebugLogger.sink = _Log(said);
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
+    Future<void> refused(ArtifactRefusal reason) async {
+      Object? error;
+      try {
+        await server.open();
+      } catch (caught) {
+        error = caught;
+      }
+      check(error).isA<ArtifactRefusedException>()
+        ..has((e) => e.reason, 'reason').equals(reason)
+        ..has((e) => '$e', 'text').not((it) => it.contains(_secret));
+    }
+
+    for (final (status, reason) in [
+      (401, ArtifactRefusal.signedOut),
+      (403, ArtifactRefusal.notAllowed),
+      (404, ArtifactRefusal.gone),
+      (500, ArtifactRefusal.failed),
+    ]) {
+      server
+        ..viewStatus = status
+        ..pageStatus = 200;
+      await refused(reason);
+      server
+        ..viewStatus = 200
+        ..pageStatus = status;
+      await refused(reason);
+    }
+    server.pageStatus = 200;
+
+    final view = server.view;
+    for (final path in [
+      'https://elsewhere.example/api/v1/artifacts/view/a/',
+      '//elsewhere.example/',
+      '/api/v1/artifacts/view/../../users/',
+      null,
+    ]) {
+      server.view = {'path': path};
+      await refused(ArtifactRefusal.failed);
+    }
+    server.view = view;
+
+    server.page = 'x' * (kArtifactPageMaxLength + 1);
+    await refused(ArtifactRefusal.tooLarge);
+
+    server
+      ..page = ''
+      ..beforePage = server.signIn;
+    await refused(ArtifactRefusal.signedOut);
+
+    server.container.read(_api.notifier).now = null;
+    await refused(ArtifactRefusal.signedOut);
+
+    server.signIn();
+    await server.http.close(force: true);
+    await refused(ArtifactRefusal.offline);
+    check(said.join('\n')).not((it) => it.contains(_secret));
+  });
+}

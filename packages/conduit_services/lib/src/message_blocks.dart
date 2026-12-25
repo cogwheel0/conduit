@@ -265,6 +265,13 @@ final class MessageBlocks {
           for (final file in terminalFiles) _terminalFileDto(file, model),
         ],
       ),
+    AssistantArtifactsBlock(:final artifacts) => MessageBlockDto(
+      kind: MessageBlockKind.madeArtifacts,
+      madeArtifacts: <MadeArtifactDto>[
+        for (final artifact in artifacts)
+          MadeArtifactDto(id: artifact.id, title: artifact.title),
+      ],
+    ),
     AssistantEmbedsBlock(:final embeds) => MessageBlockDto(
       kind: MessageBlockKind.embeds,
       embeds: embedDtos(embeds),

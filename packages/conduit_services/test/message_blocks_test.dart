@@ -366,6 +366,43 @@ void main() {
       expect((dtos[2].type, dtos[2].markdown), ('tip', 'Leave early.'));
     });
 
+    test('an artifact the model made comes after the words', () {
+      final dtos = MessageBlocks().forMessage(
+        answer().copyWith(
+          output: [
+            {
+              'type': 'function_call',
+              'call_id': 'c1',
+              'name': 'manage_artifact',
+              'tool_id': 'builtin:manage_artifact',
+              'arguments': '{"method":"create"}',
+            },
+            {
+              'type': 'function_call_output',
+              'call_id': 'c1',
+              'output': jsonEncode({
+                'status': 'success',
+                'id': '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+                'title': 'Tides',
+              }),
+            },
+          ],
+        ),
+      );
+      expect(dtos.last.kind, isNot(MessageBlockKind.text));
+      expect(
+        dtos
+            .singleWhere((b) => b.kind == MessageBlockKind.madeArtifacts)
+            .madeArtifacts,
+        const [
+          MadeArtifactDto(
+            id: '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+            title: 'Tides',
+          ),
+        ],
+      );
+    });
+
     test('Open WebUI\'s visualization tool says what to draw in its row', () {
       final output = <Map<String, dynamic>>[
         {
