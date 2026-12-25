@@ -91,8 +91,9 @@ void main() {
     final c = settings(TtsEngine.device);
     String? shown() => c.read(textToSpeechControllerProvider).activeMessageId;
     await speech(c).toggleForMessage(messageId: 'first', text: text);
+    final ended = manager.events.firstWhere((event) => event is TtsCancelled);
     await speech(c).toggleForMessage(messageId: 'second', text: text);
-    await pumpEventQueue();
+    await ended;
     check(shown()).equals('second');
     check(manager.isPlaying).isTrue();
   });
@@ -150,8 +151,9 @@ void main() {
     final asked = speech(c)
         .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
     await config.asked.future;
+    final ended = manager.events.firstWhere((event) => event is TtsCancelled);
     await manager.stop();
-    await pumpEventQueue();
+    await ended;
     check(sample(c)).equals((playing: true, failed: false, voiceId: 'heron'));
 
     await speech(c).stopVoiceSample(list);
@@ -191,24 +193,28 @@ void main() {
 
   test(
     'that the server refuses is not said by the device, and says so until '
-    'the next one',
+    'it is tried again',
     () => onFakeTime(() async {
       final c = settings(TtsEngine.server);
       server.fails = true;
+      final failed = manager.events.firstWhere((event) => event is TtsError);
       await speech(c)
           .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
-      await pumpEventQueue();
+      await failed;
       check(sample(c)).equals((playing: false, failed: true, voiceId: 'heron'));
       check(engine.voices).isEmpty();
 
+      // The same voice of the same server then.
       server
         ..fails = false
+        ..voices.clear()
+        ..asked = Completer<void>()
         ..gate = Completer<void>();
-      unawaited(
-        speech(c).toggleVoiceSample(voiceId: 'egret', text: text, list: list),
-      );
-      await pumpEventQueue();
-      check(sample(c)).equals((playing: true, failed: false, voiceId: 'egret'));
+      unawaited(speech(c).retry());
+      await server.asked.future;
+      check(server.voices).deepEquals(['heron']);
+      check(engine.voices).isEmpty();
+      check(sample(c)).equals((playing: true, failed: false, voiceId: 'heron'));
     }),
   );
 }
@@ -278,7 +284,7 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
 final class _Server extends Fake implements ServerSpeechProvider {
   final voices = <String?>[];
   bool fails = false;
-  final asked = Completer<void>();
+  Completer<void> asked = Completer<void>();
   Completer<void>? gate;
 
   @override

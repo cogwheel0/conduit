@@ -584,10 +584,12 @@ class NativeTtsBridge(private val activity: MainActivity) : MethodChannel.Method
             val locale = parseLocale(requested)
             if (locale != null && engine.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE) return
         }
-        // Asked each time: it follows the system's speech settings. Some engines
-        // name none, or fail when asked.
-        val default = runCatching { engine.defaultVoice }.getOrNull() ?: startVoice
-        if (default != null && engine.setVoice(default) == TextToSpeech.SUCCESS) return
+        // The default is asked for each time, as it follows the system's speech
+        // settings; some engines name none, or fail when asked. A voice that
+        // works without a network comes first: speech on the device stays there.
+        val defaults = listOfNotNull(runCatching { engine.defaultVoice }.getOrNull(), startVoice)
+            .sortedBy { it.isNetworkConnectionRequired }
+        if (defaults.any { engine.setVoice(it) == TextToSpeech.SUCCESS }) return
         engine.setLanguage(Locale.getDefault())
     }
 

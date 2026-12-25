@@ -251,7 +251,8 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
   /// reports until then is not about it.
   int? _startingEpoch;
   bool get _starting => _startingEpoch == _requestEpoch;
-  ({String messageId, String text, String? chatId})? _lastRequest;
+  ({String messageId, String text, String? chatId, TtsVoiceSample? sample})?
+  _lastRequest;
   Duration? _pendingSeek;
 
   @override
@@ -427,7 +428,12 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
 
     final epoch = ++_requestEpoch;
     _startingEpoch = epoch;
-    _lastRequest = (messageId: messageId, text: text, chatId: chatId);
+    _lastRequest = (
+      messageId: messageId,
+      text: text,
+      chatId: chatId,
+      sample: sample,
+    );
     _pendingSeek = null;
     state = state.copyWith(activeMessageId: messageId, activeChatId: chatId);
     final available = await _ensureInitialized();
@@ -445,7 +451,12 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     // Finish the previous cancellation before publishing the playing state;
     // its callback clears the active message id (issue #709).
     if (!await _stopPlayback(epoch)) return;
-    _lastRequest = (messageId: messageId, text: text, chatId: chatId);
+    _lastRequest = (
+      messageId: messageId,
+      text: text,
+      chatId: chatId,
+      sample: sample,
+    );
 
     _playbackClock.reset();
 
@@ -590,7 +601,11 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     final request = _lastRequest;
     if (state.status != TtsPlaybackStatus.error || request == null) return;
     _chatForNext = request.chatId;
-    await toggleForMessage(messageId: request.messageId, text: request.text);
+    await toggleForMessage(
+      messageId: request.messageId,
+      text: request.text,
+      sample: request.sample,
+    );
   }
 
   Future<bool> _stopPlayback(int epoch) async {
