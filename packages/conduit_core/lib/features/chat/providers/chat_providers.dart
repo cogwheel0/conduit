@@ -201,6 +201,8 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show isImageFileRecord;
 import 'package:conduit_core/features/chat/utils/follow_ups_socket_event.dart';
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 
