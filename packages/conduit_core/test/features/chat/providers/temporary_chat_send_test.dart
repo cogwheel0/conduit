@@ -1073,12 +1073,13 @@ void main() {
     Future<ProviderContainer> opened(
       _Server server, {
       List<ChatMessage>? messages,
+      ServerConfig at = home,
       List<ServerConfig> accounts = const [home],
     }) async {
       final container = signedInTo(
         server,
         overrides: [
-          activeServerProvider.overrideWith((_) async => home),
+          activeServerProvider.overrideWith((_) async => at),
           serverConfigsProvider.overrideWith((_) async => accounts),
         ],
       );
@@ -1128,26 +1129,66 @@ void main() {
       });
     }
 
-    test('names the host beside a name two accounts have, and says when a '
-        'document is in it', () async {
+    for (final (what, (name, url), others, called)
+        in <
+          (String, (String, String), List<(String, String)>, (String, String?))
+        >[
+          (
+            'its host, where another server has its name',
+            ('Home', 'https://first.example.test'),
+            [('Home', 'https://other.example.test')],
+            ('Home', 'first.example.test'),
+          ),
+          (
+            'its host and port, where that one is at the same host',
+            ('Home', 'http://10.0.0.2:3000'),
+            [('Home', 'http://10.0.0.2:8080')],
+            ('Home', '10.0.0.2:3000'),
+          ),
+          (
+            'its host and port alone, where both are named after the host',
+            ('10.0.0.2', 'http://10.0.0.2:3000'),
+            [('10.0.0.2', 'http://10.0.0.2:8080')],
+            ('10.0.0.2:3000', null),
+          ),
+          (
+            'nothing, where the other account is on the same server',
+            ('Home', 'http://10.0.0.2:3000'),
+            [('Home', 'http://10.0.0.2:3000')],
+            ('Home', null),
+          ),
+          (
+            'nothing, where the other server at its host has another name',
+            ('10.0.0.2', 'http://10.0.0.2:3000'),
+            [('Lab', 'http://10.0.0.2:8080')],
+            ('10.0.0.2', null),
+          ),
+        ]) {
+      test('adds to the server\'s name $what', () async {
+        final server = home.copyWith(name: name, url: url);
+        final container = await opened(
+          _Server(),
+          at: server,
+          accounts: [
+            server,
+            for (final (index, (name, url)) in others.indexed)
+              ServerConfig(id: 'other-$index', name: name, url: url),
+          ],
+        );
+        final earlier = earlierMessagesNotSent(container)!;
+        check((earlier.server, earlier.serverHost)).equals(called);
+      });
+    }
+
+    test('says when a document is in it', () async {
       final container = await opened(
         _Server(),
-        accounts: const [
-          home,
-          ServerConfig(
-            id: 'other',
-            name: 'Home',
-            url: 'https://other.example.test',
-          ),
-        ],
         messages: [
           asked.first.copyWith(attachmentIds: const ['direct-local:tides']),
           asked.last,
         ],
       );
-      final earlier = earlierMessagesNotSent(container)!;
-      check(earlier.serverHost).equals('first.example.test');
-      check(earlier.hasDocuments).isTrue();
+      check(earlierMessagesNotSent(container)!.hasDocuments).isTrue();
     });
 
     final tides = asked.first.copyWith(

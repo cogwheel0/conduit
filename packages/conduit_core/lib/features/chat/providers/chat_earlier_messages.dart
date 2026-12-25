@@ -22,8 +22,8 @@ final class EarlierMessages {
   /// message's id, so the ids alone would not tell.
   final String agreement;
 
-  /// The name the account's server is saved with, and its host where another
-  /// account here has the same name.
+  /// What the account's server is called, and its address where another one
+  /// here is called the same.
   final String server;
   final String? serverHost;
 
@@ -98,23 +98,40 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
       (ref.read(serverConfigsProvider) as AsyncValue<List<ServerConfig>>)
           .value ??
       const <ServerConfig>[];
-  final host = Uri.tryParse(server?.url ?? '')?.host ?? '';
-  final name = server?.name.trim() ?? '';
+  final (name, address) = _serverCalled(server, others);
   return EarlierMessages._(
     chatId: chat.id,
     agreement: '${server?.id} ${chat.id} ${_fingerprintOf(messages)}',
-    server: name.isEmpty ? host : name,
-    serverHost:
-        host.isNotEmpty &&
-            name.isNotEmpty &&
-            others.any((o) => o.id != server?.id && o.name.trim() == name)
-        ? host
-        : null,
+    server: name,
+    serverHost: address,
     model: asked.name,
     hasDocuments: messages.any(
       (message) => messageFileIds(message).any(isDeviceDocumentId),
     ),
   );
+}
+
+/// What the question calls [server], and its address where another server
+/// among [accounts] has the same name. One called by its host has no address
+/// beside it. An address is the host, with its port and path where that other
+/// server is at the same host.
+(String, String?) _serverCalled(
+  ServerConfig? server,
+  List<ServerConfig> accounts,
+) {
+  if (server == null) return ('', null);
+  String hostOf(ServerConfig config) => Uri.tryParse(config.url)?.host ?? '';
+  final name = configServerDisplayName(server, null);
+  final host = hostOf(server);
+  final namesakes = accounts.where(
+    (other) =>
+        other.url != server.url && configServerDisplayName(other, null) == name,
+  );
+  if (namesakes.isEmpty) return (name, null);
+  final address = namesakes.any((other) => hostOf(other) == host)
+      ? serverAddressInFull(server.url)
+      : host;
+  return name == host ? (address, null) : (name, address);
 }
 
 /// Refuses a turn on the selected model that would take what was said before
