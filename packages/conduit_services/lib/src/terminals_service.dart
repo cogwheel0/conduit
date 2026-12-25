@@ -60,6 +60,10 @@ final class _Handle {
   /// The directory last asked to be watched, also while nothing could be.
   String? watched;
 
+  /// The shell its page shows, and the one asked for next.
+  TerminalShell? shell;
+  String? wantedShell;
+
   void stopWatching() {
     for (final watcher in watchers) {
       watcher.stop();
@@ -306,6 +310,7 @@ final class TerminalsService {
       handle: handle,
       cwd: ensureTerminalDirectoryPath(cwd ?? '/'),
       supported: supported,
+      listsShells: supported && server.listsOwnShells(features),
       portsOpenIn: switch (opening) {
         TerminalPortOpening.preview => TerminalPortsOpen.preview,
         TerminalPortOpening.computer => TerminalPortsOpen.computer,
@@ -635,6 +640,55 @@ final class TerminalsService {
   // The shell
   // ---------------------------------------------------------------------------
 
+  /// The live shells of the handle's page, newest first. A server whose list
+  /// may not be the account's own isn't asked.
+  Future<TerminalShells> shells(String handle) =>
+      _inItsSession(handle, (h) async {
+        if (!h.server.listsOwnShells(h.features)) {
+          return const TerminalShells();
+        }
+        final service = _service();
+        final (live, programs) = await (
+          service.liveShells(h.server, sessionScopeId: h.scopeId),
+          service.shellPrograms(h.server, sessionScopeId: h.scopeId),
+        ).wait;
+        return TerminalShells(
+          shells: <TerminalShellDto>[
+            for (final shell in live)
+              TerminalShellDto(
+                id: shell.id,
+                startedAtMs: shell.startedAt?.millisecondsSinceEpoch,
+                program: programs[shell.id],
+                shown: shell.id == h.shell?.session.sessionId,
+              ),
+          ],
+        );
+      });
+
+  /// The handle's next shell socket joins [TerminalShellRef.shellId], if the
+  /// server still lists it then.
+  void openShell(TerminalShellRef request) =>
+      _handle(request.handle).wantedShell = request.shellId;
+
+  /// Ends a shell the server lists for the handle's page; one it doesn't is
+  /// gone already, or not the page's.
+  Future<void> endShell(TerminalShellRef request) =>
+      _inItsSession(request.handle, (h) async {
+        if (!h.server.listsOwnShells(h.features)) return;
+        final service = _service();
+        final live = await service.liveShells(
+          h.server,
+          sessionScopeId: h.scopeId,
+        );
+        _requireSession(h.account);
+        if (!live.any((shell) => shell.id == request.shellId)) return;
+        await service.endShell(
+          h.server,
+          request.shellId,
+          sessionScopeId: h.scopeId,
+        );
+      });
+
   /// Whether [handle] names a terminal, so the tunnel route can refuse
   /// before upgrading.
   bool knows(String handle) => _handles.containsKey(handle);
@@ -670,7 +724,11 @@ final class TerminalsService {
         // A renewal of that session may have landed during the waits.
         token: () => latestOfSession(opened, _token(h.server)),
         requireCurrent: () => _requireSession(link.account),
+        wanted: h.wantedShell,
       );
+      h
+        ..shell = shell
+        ..wantedShell = null;
     } on Object catch (error) {
       DebugLogger.warning(
         'terminal connect failed: $error',
@@ -689,6 +747,7 @@ final class TerminalsService {
     void finish({bool taken = false}) {
       if (done.isCompleted) return;
       done.complete();
+      if (identical(h.shell, shell)) h.shell = null;
       unawaited(shell.close());
       unawaited(
         taken

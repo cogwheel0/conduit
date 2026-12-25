@@ -4,7 +4,8 @@
 //! * [`emulator`]: `alacritty_terminal` behind a lock, no GPUI.
 //! * [`keys`]: keystrokes as the shell reads them.
 //! * [`console`]: the screen and its shell.
-//! * [`pane`]: a server's pane (console or files, ports, status).
+//! * [`pane`]: a server's pane (console or files, ports, status);
+//!   [`shells`]: its shells that run on the server.
 //! * [`files`], [`viewer`]: the file browser and showing a file; [`names`]:
 //!   how a file's name is shown.
 //! * [`preview`]: a listening port's page in a window.
@@ -25,6 +26,7 @@ pub mod names;
 pub mod pane;
 pub mod pdf;
 pub mod preview;
+pub mod shells;
 pub mod viewer;
 
 /// Closes the Computer viewer and every port preview: both reach the last

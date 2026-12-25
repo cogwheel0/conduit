@@ -1342,6 +1342,18 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Eine Shell läuft auf dem Server, bis du sie beendest, auch wenn ihre Seite geschlossen ist.",
+  "terminalShellsNone": "Es laufen keine Shells.",
+  "terminalShellsFailed": "Die laufenden Shells konnten nicht aufgelistet werden.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Gestartet: {when}",
+  "terminalShellShown": "Wird angezeigt",
+  "terminalEndShell": "Shell beenden",
+  "terminalEndShellTitle": "Diese Shell beenden?",
+  "terminalEndShellMessage": "Alles, was darin läuft, wird beendet. Das lässt sich nicht rückgängig machen.",
+  "terminalEndShellFailed": "Die Shell konnte nicht beendet werden.",
+  "terminalShellStillRuns": "Die Shell läuft auf dem Server weiter.",
   "terminalUploadAction": "Hochladen",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

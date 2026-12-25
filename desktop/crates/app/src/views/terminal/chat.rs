@@ -427,6 +427,7 @@ mod tests {
             handle: "h1".into(),
             cwd: "/".into(),
             supported: true,
+            lists_shells: false,
             ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         let rpc = daemon.rpc();
@@ -467,6 +468,7 @@ mod tests {
             handle: "h1".into(),
             cwd: "/".into(),
             supported: true,
+            lists_shells: false,
             ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         daemon.on::<methods::TerminalRead>(|asked| {
@@ -562,6 +564,7 @@ mod tests {
             handle: "0.h1".into(),
             cwd: "/".into(),
             supported: true,
+            lists_shells: false,
             ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         daemon.on::<methods::TerminalRead>(|asked| {

@@ -61,10 +61,14 @@ pub enum TerminalEnd {
 }
 
 impl TerminalEnd {
-    /// Whether the socket went and not the shell: it broke off, or the daemon
-    /// gave up on a window that didn't answer its pings (going away).
+    /// Whether the socket went and not the shell: it never opened, it broke
+    /// off, or the daemon gave up on a window that didn't answer its pings
+    /// (going away).
     pub fn is_lost(&self) -> bool {
-        matches!(self, Self::Lost | Self::Closed(Some(1001)))
+        matches!(
+            self,
+            Self::Refused(_) | Self::Lost | Self::Closed(Some(1001))
+        )
     }
 }
 

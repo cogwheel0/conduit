@@ -23,6 +23,8 @@ void main() {
     sessionScopeId: 'scope',
   );
 
+  const live = [TerminalLiveShell(id: 'live'), TerminalLiveShell(id: 'older')];
+
   late _MockTerminalService service;
   late Map<String, _FakeChannel> channels;
   late Set<String> unreachable;
@@ -36,8 +38,8 @@ void main() {
     opened = [];
     current = true;
     var made = 0;
-    when(() => service.newestLiveShell(server, sessionScopeId: 'scope'))
-        .thenAnswer((_) async => info('live'));
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => live);
     when(() => service.createSession(server, sessionScopeId: 'scope'))
         .thenAnswer((_) async => info('new-${++made}'));
     when(() => service.buildWebSocketUri(server, any())).thenAnswer(
@@ -45,11 +47,12 @@ void main() {
     );
   });
 
-  Future<TerminalShell> open({bool mayJoin = true}) => TerminalShell.open(
+  Future<TerminalShell> open({bool mayJoin = true, String? wanted}) => TerminalShell.open(
     service: service,
     server: server,
     sessionScopeId: 'scope',
     mayJoin: mayJoin,
+    wanted: wanted,
     openChannel: (uri) {
       final id = uri.pathSegments.last;
       opened.add(id);
@@ -185,7 +188,7 @@ void main() {
     final heard = <bool>[];
     shell.output.listen((o) => heard.add(o.replay));
 
-    verifyNever(() => service.newestLiveShell(server, sessionScopeId: 'scope'));
+    verifyNever(() => service.liveShells(server, sessionScopeId: 'scope'));
     check(opened).deepEquals(['new-1']);
     check(channels['new-1']!.sent.single as String)
         .not((it) => it.contains('resume'));
@@ -194,9 +197,15 @@ void main() {
     check(heard).deepEquals([false]);
   });
 
+  test('joins the shell asked for while the server lists it', () async {
+    await open(wanted: 'older');
+    await open(wanted: "somebody else's");
+    check(opened).deepEquals(['older', 'live']);
+  });
+
   test('without a live shell it makes one', () async {
-    when(() => service.newestLiveShell(server, sessionScopeId: 'scope'))
-        .thenAnswer((_) async => null);
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => const []);
     await open();
     check(opened).deepEquals(['new-1']);
   });
@@ -270,10 +279,10 @@ void main() {
   });
 
   test('nothing more is asked once the account session is over', () async {
-    when(() => service.newestLiveShell(server, sessionScopeId: 'scope'))
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
         .thenAnswer((_) async {
           current = false;
-          return info('live');
+          return live;
         });
     await check(open()).throws<StateError>();
     check(opened).isEmpty();
@@ -281,8 +290,8 @@ void main() {
 
     // Nor when a joined shell refuses after it.
     current = true;
-    when(() => service.newestLiveShell(server, sessionScopeId: 'scope'))
-        .thenAnswer((_) async => info('live'));
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => live);
     final shell = await open();
     var ended = false;
     shell.output.listen((_) {}, onDone: () => ended = true);

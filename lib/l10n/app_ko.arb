@@ -1118,6 +1118,18 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "셸",
+  "terminalShellsNote": "셸은 페이지를 닫아도 종료할 때까지 서버에서 계속 실행됩니다.",
+  "terminalShellsNone": "실행 중인 셸이 없습니다.",
+  "terminalShellsFailed": "실행 중인 셸 목록을 불러올 수 없습니다.",
+  "terminalShellUnnamed": "셸",
+  "terminalShellStarted": "시작: {when}",
+  "terminalShellShown": "표시 중",
+  "terminalEndShell": "셸 종료",
+  "terminalEndShellTitle": "이 셸을 종료할까요?",
+  "terminalEndShellMessage": "셸에서 실행 중인 모든 작업이 중지됩니다. 이 작업은 되돌릴 수 없습니다.",
+  "terminalEndShellFailed": "셸을 종료할 수 없습니다.",
+  "terminalShellStillRuns": "셸이 서버에서 계속 실행 중입니다.",
   "terminalUploadAction": "업로드",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

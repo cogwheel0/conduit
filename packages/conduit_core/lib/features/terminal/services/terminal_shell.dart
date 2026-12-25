@@ -28,9 +28,9 @@ final class TerminalShell {
        _token = token,
        _requireCurrent = requireCurrent;
 
-  /// Joins the newest live shell the server lists for this account and
-  /// [sessionScopeId] when it [mayJoin], else, or once that one refuses,
-  /// makes one. [requireCurrent] throws once the account session it is for
+  /// Joins a live shell the server lists for this account and
+  /// [sessionScopeId] when it [mayJoin], [wanted] or else the newest. With
+  /// none, or once it refuses, makes one. [requireCurrent] throws once the account session it is for
   /// is over: nothing is asked after that.
   static Future<TerminalShell> open({
     required TerminalService service,
@@ -40,6 +40,7 @@ final class TerminalShell {
     required WebSocketChannel Function(Uri uri) openChannel,
     required String? Function() token,
     required void Function() requireCurrent,
+    String? wanted,
   }) async {
     final shell = TerminalShell._(
       service: service,
@@ -51,14 +52,18 @@ final class TerminalShell {
     );
     if (mayJoin) {
       requireCurrent();
-      final live = await service.newestLiveShell(
-        server,
-        sessionScopeId: sessionScopeId,
-      );
+      final live = await shell._live(wanted);
       requireCurrent();
       if (live != null) {
         try {
-          await shell._connect(live, join: true);
+          await shell._connect(
+            TerminalSessionInfo(
+              serverSelectionId: server.selectionId,
+              sessionId: live,
+              sessionScopeId: sessionScopeId,
+            ),
+            join: true,
+          );
           return shell;
         } on Object catch (error) {
           _joinFailed(error);
@@ -128,6 +133,22 @@ final class TerminalShell {
     unawaited(_subscription?.cancel() ?? Future<void>.value());
     if (!_output.isClosed) unawaited(_output.close());
     await channel?.sink.close();
+  }
+
+  Future<String?> _live(String? wanted) async {
+    try {
+      final ids = [
+        for (final shell in await _service.liveShells(
+          _server,
+          sessionScopeId: _sessionScopeId,
+        ))
+          shell.id,
+      ];
+      return ids.contains(wanted) ? wanted : ids.firstOrNull;
+    } on Object catch (error) {
+      _joinFailed(error);
+      return null;
+    }
   }
 
   Future<void> _make() async {

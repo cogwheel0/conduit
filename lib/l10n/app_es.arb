@@ -1340,6 +1340,18 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Una shell se ejecuta en el servidor hasta que la finalices, aunque su página esté cerrada.",
+  "terminalShellsNone": "No hay ninguna shell en ejecución.",
+  "terminalShellsFailed": "No se han podido mostrar las shells en ejecución.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Iniciada: {when}",
+  "terminalShellShown": "En pantalla",
+  "terminalEndShell": "Finalizar shell",
+  "terminalEndShellTitle": "¿Finalizar esta shell?",
+  "terminalEndShellMessage": "Se detendrá todo lo que se ejecuta en ella. No se puede deshacer.",
+  "terminalEndShellFailed": "No se ha podido finalizar la shell.",
+  "terminalShellStillRuns": "La shell sigue ejecutándose en el servidor.",
   "terminalUploadAction": "Subir",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

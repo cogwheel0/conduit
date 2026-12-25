@@ -27,7 +27,7 @@ row.
 | Notes | No | All of it. |
 | Channels | No | All of it. |
 | Hermes Group Chats page | No | All of it. |
-| Terminal | No | All of it, Computer included, which the chat page's bar opens as Flutter's page over the chat. |
+| Terminal | No | All of it, Computer included, which the chat page's bar opens as Flutter's page over the chat. The list of running shells is not for a direct terminal, whose key several people may use. |
 | Workspace | No | All of it. |
 | Calendar | No | All of it. |
 

@@ -18789,7 +18789,8 @@ pub enum TerminalPortsOpen {
 }
 
 /// Reply to `terminal.attach`: a handle for the server in that scope.
-/// The shell is `WS /terminal/{handle}`, each connection a new session;
+/// The shell is `WS /terminal/{handle}`: the page's newest live one, the one
+/// `terminal.openShell` named, or a new one;
 /// files, ports and uploads name the handle too. The daemon holds the
 /// credential; the handle is all the window has.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18802,6 +18803,11 @@ pub struct TerminalAttached {
     /// Whether the server says it has a terminal at all.
     #[serde(default = "default_terminal_attached_supported")]
     pub supported: bool,
+    /// Whether `terminal.shells` can tell which shells of the page run: not
+    /// for a direct terminal, whose key several people may use, nor for a
+    /// server that may list everyone's.
+    #[serde(default)]
+    pub lists_shells: bool,
     /// What the terminal's listening ports open in.
     #[serde(default = "default_terminal_attached_ports_open_in")]
     pub ports_open_in: TerminalPortsOpen,
@@ -18913,6 +18919,39 @@ pub struct TerminalPort {
 pub struct TerminalPorts {
     #[serde(default)]
     pub ports: Vec<TerminalPort>,
+}
+
+/// A shell that runs on the terminal's server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalShellDto {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at_ms: Option<i64>,
+    /// What runs in it now, such as `vim`, where the server says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    /// Whether the handle's page shows it.
+    #[serde(default)]
+    pub shown: bool,
+}
+
+/// Reply to `terminal.shells`: the live shells of the handle's page, newest
+/// first. Empty without `TerminalAttached.listsShells`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalShells {
+    #[serde(default)]
+    pub shells: Vec<TerminalShellDto>,
+}
+
+/// Params for `terminal.endShell` and `terminal.openShell`: a shell
+/// `terminal.shells` listed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalShellRef {
+    pub handle: String,
+    pub shell_id: String,
 }
 
 /// Params naming a handle.
@@ -27357,6 +27396,42 @@ pub mod methods {
         type Result = super::TerminalWatching;
     }
 
+    /// The shells of the handle's page that run on the server, shown or not.
+    ///
+    /// `terminal.shells`: TerminalHandleRef -> TerminalShells.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TerminalShells;
+
+    impl RpcMethod for TerminalShells {
+        const NAME: &'static str = "terminal.shells";
+        type Params = super::TerminalHandleRef;
+        type Result = super::TerminalShells;
+    }
+
+    /// The handle's next `WS /terminal/{handle}` joins this shell.
+    ///
+    /// `terminal.openShell`: TerminalShellRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TerminalOpenShell;
+
+    impl RpcMethod for TerminalOpenShell {
+        const NAME: &'static str = "terminal.openShell";
+        type Params = super::TerminalShellRef;
+        type Result = super::OkResult;
+    }
+
+    /// Ends a shell, with whatever runs in it.
+    ///
+    /// `terminal.endShell`: TerminalShellRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct TerminalEndShell;
+
+    impl RpcMethod for TerminalEndShell {
+        const NAME: &'static str = "terminal.endShell";
+        type Params = super::TerminalShellRef;
+        type Result = super::OkResult;
+    }
+
     /// Lets a handle go: its watch, its port previews.
     ///
     /// `terminal.detach`: TerminalHandleRef -> OkResult.
@@ -30276,6 +30351,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("TerminalWatching"),
     },
     MethodSpec {
+        name: "terminal.shells",
+        params: Some("TerminalHandleRef"),
+        result: Some("TerminalShells"),
+    },
+    MethodSpec {
+        name: "terminal.openShell",
+        params: Some("TerminalShellRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
+        name: "terminal.endShell",
+        params: Some("TerminalShellRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "terminal.detach",
         params: Some("TerminalHandleRef"),
         result: Some("OkResult"),
@@ -32215,6 +32305,9 @@ pub mod conformance {
         "TerminalSelect",
         "TerminalServerDto",
         "TerminalServers",
+        "TerminalShellDto",
+        "TerminalShellRef",
+        "TerminalShells",
         "TerminalWatch",
         "TerminalWatching",
         "TextAppend",
@@ -33097,6 +33190,9 @@ pub mod conformance {
             "TerminalSelect" => roundtrip::<super::TerminalSelect>(json),
             "TerminalServerDto" => roundtrip::<super::TerminalServerDto>(json),
             "TerminalServers" => roundtrip::<super::TerminalServers>(json),
+            "TerminalShellDto" => roundtrip::<super::TerminalShellDto>(json),
+            "TerminalShellRef" => roundtrip::<super::TerminalShellRef>(json),
+            "TerminalShells" => roundtrip::<super::TerminalShells>(json),
             "TerminalWatch" => roundtrip::<super::TerminalWatch>(json),
             "TerminalWatching" => roundtrip::<super::TerminalWatching>(json),
             "TextAppend" => roundtrip::<super::TextAppend>(json),
@@ -33223,6 +33319,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x61047fdbc0c6, // constant kMinUiFontSize
     0x2985ed73dc40, // constant negotiatedSubprotocol
     0xf3c6cae3e470, // constant redactedOutsideDart
+    0xf87a215298e1, // constant reservedMethodPrefixes
     0x68f8dc2cad75, // dto AboutInfo
     0xe5cf6c16a7e9, // dto AcceptedResult
     0x11e0c5c77d99, // dto AccessEdit
@@ -33951,7 +34048,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
     0x7a62b805dabb, // dto TerminalAttach
-    0x293406cd56ed, // dto TerminalAttached
+    0xed82a21a743c, // dto TerminalAttached
     0x587ed68ef7be, // dto TerminalChanged
     0x60458438364c, // dto TerminalDisplayFile
     0xd948ee6e4f8a, // dto TerminalEntry
@@ -33968,6 +34065,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc06b0dcbce08, // dto TerminalSelect
     0x7cd119d5d2d5, // dto TerminalServerDto
     0x3b1cba052c34, // dto TerminalServers
+    0x5d1611dafdfd, // dto TerminalShellDto
+    0x479ab655e0a5, // dto TerminalShellRef
+    0x678e5298f17e, // dto TerminalShells
     0xc9168315765a, // dto TerminalWatch
     0x725b85508ae5, // dto TerminalWatching
     0x530167acd209, // dto TextAppend
@@ -34744,13 +34844,16 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9029c1aca5c2, // method terminal.attach
     0x17924fba0572, // method terminal.detach
     0x4478b81b2db5, // method terminal.download
+    0x1d7fea807986, // method terminal.endShell
     0x4f6deb2b8579, // method terminal.fileAction
     0x55133fca17a5, // method terminal.list
+    0x6cbf9675fc9c, // method terminal.openShell
     0x77a0218bb7af, // method terminal.ports
     0xa8309caf3c85, // method terminal.previewPort
     0xc2763430ccae, // method terminal.read
     0xc588e41c8c68, // method terminal.select
     0x5f1f256e53b6, // method terminal.servers
+    0xfc5af49220bd, // method terminal.shells
     0x5b8a3faa26ee, // method terminal.watch
     0xad77b3fb9614, // method turns.continue
     0xeb1c1e9254ba, // method turns.edit
@@ -35431,14 +35534,17 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6e4309941038, // name ConduitMethods.terminalAttach
     0x7feebf379799, // name ConduitMethods.terminalDetach
     0xcad26ec983a0, // name ConduitMethods.terminalDownload
+    0x0652e43373c2, // name ConduitMethods.terminalEndShell
     0xd1e790495a77, // name ConduitMethods.terminalFileAction
     0xba0c13a1f8ea, // name ConduitMethods.terminalList
+    0x1f50663f2b57, // name ConduitMethods.terminalOpenShell
     0xbaa913bde8e3, // name ConduitMethods.terminalPorts
     0xf94154a717ca, // name ConduitMethods.terminalPrefix
     0x55968f688d30, // name ConduitMethods.terminalPreviewPort
     0x245d22a98437, // name ConduitMethods.terminalRead
     0x541038027d97, // name ConduitMethods.terminalSelect
     0x50b3156bcf5e, // name ConduitMethods.terminalServers
+    0xbb3059b11996, // name ConduitMethods.terminalShells
     0x6f5b2e839d03, // name ConduitMethods.terminalWatch
     0x633dd803133a, // name ConduitMethods.turnsContinue
     0x4f0a1dbc0fc7, // name ConduitMethods.turnsEdit

@@ -836,6 +836,7 @@ mod tests {
                 handle: handle.into(),
                 cwd: "/".into(),
                 supported: false,
+                lists_shells: false,
                 ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
             }));
         }
@@ -883,6 +884,7 @@ mod tests {
                 handle: "0.h1".into(),
                 cwd: "/".into(),
                 supported: true,
+                lists_shells: false,
                 ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
             });
             let scratch = crate::temp_dir_kept_for_test();
@@ -958,6 +960,7 @@ mod tests {
                 handle: "0.h1".into(),
                 cwd: "/".into(),
                 supported: true,
+                lists_shells: false,
                 ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
             });
             let scratch = crate::temp_dir_kept_for_test();
@@ -1033,6 +1036,7 @@ mod tests {
                 handle: "handle-avery".into(),
                 cwd: "/".into(),
                 supported: false,
+                lists_shells: false,
                 ports_open_in: open_in,
             });
             let temp = crate::temp_dir_for_test();
@@ -1070,6 +1074,7 @@ mod tests {
             handle: "handle-avery".into(),
             cwd: "/".into(),
             supported: false,
+            lists_shells: false,
             ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         let temp = crate::temp_dir_for_test();
@@ -1119,6 +1124,7 @@ mod tests {
             handle: "handle-avery".into(),
             cwd: "/".into(),
             supported: false,
+            lists_shells: false,
             ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         let temp = crate::temp_dir_for_test();

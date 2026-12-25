@@ -101,6 +101,10 @@ pub struct Console {
     status: LinkStatus,
     /// Whether the last shell's socket went, and not the shell.
     lost: bool,
+    /// How often the window had the daemon back, and at which of these the
+    /// last shell was asked for or heard of.
+    returns: u64,
+    heard: u64,
     /// The test tells how its shell opens and ends.
     #[cfg(test)]
     pub opens_no_socket: bool,
@@ -290,6 +294,8 @@ impl Console {
             link: None,
             status: LinkStatus::Disconnected,
             lost: false,
+            returns: 0,
+            heard: 0,
             #[cfg(test)]
             opens_no_socket: false,
             generation: 0,
@@ -319,6 +325,11 @@ impl Console {
     }
 
     #[cfg(test)]
+    pub fn link_said(&mut self, cx: &mut Context<Self>) {
+        self.on_wake(self.generation, Wake::Output, cx);
+    }
+
+    #[cfg(test)]
     pub fn link_ended(&mut self, end: TerminalEnd, cx: &mut Context<Self>) {
         self.on_wake(self.generation, Wake::Closed(end), cx);
     }
@@ -329,6 +340,17 @@ impl Console {
 
     pub fn lost(&self) -> bool {
         self.lost
+    }
+
+    /// The window has the daemon again.
+    pub fn daemon_is_back(&mut self) {
+        self.returns += 1;
+    }
+
+    /// Whether the shell was lost with the connection to the daemon that is
+    /// back since: nothing was heard of it after that.
+    pub fn lost_before_return(&self) -> bool {
+        self.lost && self.heard < self.returns
     }
 
     pub fn emulator(&self) -> &Emulator {
@@ -357,6 +379,7 @@ impl Console {
     pub fn connect(&mut self, http: &HttpClient, handle: &str, cx: &mut Context<Self>) {
         self.close_link();
         self.lost = false;
+        self.heard = self.returns;
         self.generation += 1;
         let generation = self.generation;
         self.set_status(LinkStatus::Connecting, cx);
@@ -428,9 +451,20 @@ impl Console {
         cx.notify();
     }
 
+    /// Says `text` under what is there, while no shell is connected.
+    pub fn say(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.link.is_none() {
+            self.emulator.feed(format!("[{text}]\r\n").as_bytes());
+            cx.notify();
+        }
+    }
+
     fn on_wake(&mut self, generation: u64, wake: Wake, cx: &mut Context<Self>) {
         if generation != self.generation {
             return;
+        }
+        if !matches!(wake, Wake::Closed(_)) {
+            self.heard = self.returns;
         }
         match wake {
             Wake::Opened => self.set_status(LinkStatus::Connected, cx),

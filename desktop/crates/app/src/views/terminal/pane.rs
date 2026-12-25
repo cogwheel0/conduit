@@ -45,7 +45,8 @@ fn option_as_meta(cx: &App) -> bool {
 }
 
 /// The toolbar's commands, from the header's More once a narrow header
-/// folds them: show the console or the files; connect or disconnect.
+/// folds them: show the console or the files; connect or disconnect; the
+/// shells that run.
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
 #[action(namespace = conduit_terminal, no_json)]
 pub enum ToolbarCommand {
@@ -53,6 +54,7 @@ pub enum ToolbarCommand {
     Files,
     Connect,
     Disconnect,
+    Shells,
 }
 
 /// The toolbar title's server menu: opens server `0`'s pane.
@@ -138,9 +140,6 @@ pub struct TerminalPane {
     /// it once another is in use. While the window doesn't know it, the page
     /// waits.
     account: Option<String>,
-    /// The shell was open as the window had the daemon back: whether its
-    /// socket outlived that too is still to be heard.
-    kept: bool,
     /// The last attach was the page's own, for a session that had ended: it
     /// makes no second one by itself.
     again: bool,
@@ -187,8 +186,12 @@ impl TerminalPane {
             cx.subscribe(&console, |this, _, e: &ConsoleEvent, cx| match e {
                 ConsoleEvent::Status(status) => {
                     // Lost with the connection that is back already.
-                    let ended = *status == LinkStatus::Disconnected;
-                    if ended && std::mem::take(&mut this.kept) && this.console.read(cx).lost() {
+                    // An attach under way brings a shell of its own.
+                    let ended = matches!(status, LinkStatus::Disconnected | LinkStatus::Failed);
+                    if ended
+                        && this.handle().is_some()
+                        && this.console.read(cx).lost_before_return()
+                    {
                         this.connect(cx);
                     }
                     cx.notify();
@@ -204,11 +207,12 @@ impl TerminalPane {
                     });
                 }
             }),
-            cx.observe(&stores.accounts, |this, _, cx| {
-                // The account is known now, or the switch went on that refused
-                // the page before.
+            cx.observe(&stores.accounts, |this, accounts, cx| {
+                // The account is known now, or the switch that refused the
+                // page before brought its own account.
+                let own = accounts.read(cx).active().map(|a| &a.id) == this.account.as_ref();
                 let waits = this.account.is_none() && this.attach == Attach::Pending;
-                if waits || this.again && this.attach == Attach::Failed {
+                if waits || own && this.again && this.attach == Attach::Failed {
                     this.attach_now(cx);
                 }
             }),
@@ -283,7 +287,6 @@ impl TerminalPane {
             keyboard_entry: false,
             generation: 0,
             account,
-            kept: false,
             again: false,
             daemon: None,
             unretired: vec![],
@@ -359,18 +362,16 @@ impl TerminalPane {
         }
         let supported = attached.supported;
         self.detach_unretired(cx);
-        self.files.update(cx, |f, cx| f.refresh(cx));
+        self.files.update(cx, |f, cx| f.reconnected(cx));
         self.load_ports(cx);
         let console = self.console.read(cx);
         let gone = match console.status() {
-            LinkStatus::Connected | LinkStatus::Connecting => {
-                self.kept = true;
-                false
-            }
+            LinkStatus::Connected | LinkStatus::Connecting => false,
             // One that ended by itself, or was let go, stays so.
             LinkStatus::Disconnected => console.lost(),
             LinkStatus::Failed => true,
         };
+        self.console.update(cx, |c, _| c.daemon_is_back());
         if supported && gone {
             self.connect(cx);
         }
@@ -487,7 +488,6 @@ impl TerminalPane {
         let Some(http) = self.stores.connection.read(cx).http().cloned() else {
             return;
         };
-        self.kept = false;
         self.console
             .update(cx, |c, cx| c.connect(&http, &handle, cx));
     }
@@ -505,6 +505,44 @@ impl TerminalPane {
     pub fn disconnect(&mut self, cx: &mut Context<Self>) {
         let label = cx.l10n().terminal_disconnected_status();
         self.console.update(cx, |c, cx| c.disconnect(&label, cx));
+        // The shell goes on where the server keeps it, and that is said.
+        let Some(handle) = self.shells_handle() else {
+            return;
+        };
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = rpc.call::<methods::TerminalShells>(&TerminalHandleRef { handle });
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            if call.await.is_ok_and(|listed| !listed.shells.is_empty()) {
+                this.update(cx, |p, cx| {
+                    let text = cx.l10n().terminal_shell_still_runs();
+                    p.console.update(cx, |c, cx| c.say(&text, cx));
+                })
+                .ok();
+            }
+        }));
+    }
+
+    /// The handle, where the server can tell which of its shells are ours.
+    fn shells_handle(&self) -> Option<String> {
+        match &self.attach {
+            Attach::Ready(a) if a.lists_shells => Some(a.handle.clone()),
+            _ => None,
+        }
+    }
+
+    /// Shells…: those that run on the server, shown here or not.
+    pub fn show_shells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(handle) = self.shells_handle() {
+            let (stores, this) = (self.stores.clone(), cx.entity().downgrade());
+            super::shells::open(stores, this, handle, window, cx);
+        }
+    }
+
+    /// Connects to the shell asked for with `handle`, while it is the page's.
+    pub fn join_shell(&mut self, handle: &str, cx: &mut Context<Self>) {
+        if self.handle() == Some(handle) {
+            self.connect(cx);
+        }
     }
 
     pub fn load_ports(&mut self, cx: &mut Context<Self>) {
@@ -632,6 +670,7 @@ impl TerminalPane {
             ToolbarCommand::Files => self.set_mode(Mode::Files, window, cx),
             ToolbarCommand::Connect => self.reconnect(cx),
             ToolbarCommand::Disconnect => self.disconnect(cx),
+            ToolbarCommand::Shells => self.show_shells(window, cx),
         }
     }
 
@@ -681,7 +720,8 @@ impl TerminalPane {
         let badge = 8. + 6. + 6. + w(&badge, m.small) + 8.;
         let segment = |label: &str| 12. + 14. + 5. + w(label, m.control - 0.5) + 12.;
         let switch = 2. + segment(&l.terminal()) + 2. + segment(&l.files()) + 2.;
-        badge + 8. + 30. + 8. + switch
+        let shells = p.shells_handle().map_or(0., |_| 30. + 8.);
+        badge + 8. + 30. + 8. + shells + switch
     }
 
     /// The toolbar's controls as menu entries, for the header's More once a
@@ -694,7 +734,7 @@ impl TerminalPane {
         let p = this.read(cx);
         let l = cx.l10n();
         let (badge, _, connected, link, enabled) = p.link_state(cx);
-        gpui_kit::component::native_menu::NativeMenu::new()
+        let menu = gpui_kit::component::native_menu::NativeMenu::new()
             .menu_with_disabled(badge, true, Box::new(ToolbarCommand::Connect))
             .menu_with_disabled(
                 link,
@@ -704,8 +744,15 @@ impl TerminalPane {
                 } else {
                     ToolbarCommand::Connect
                 }),
-            )
-            .separator()
+            );
+        let menu = match p.shells_handle() {
+            Some(_) => menu.menu(
+                format!("{}\u{2026}", l.terminal_shells()),
+                Box::new(ToolbarCommand::Shells),
+            ),
+            None => menu,
+        };
+        menu.separator()
             .menu_with_check(
                 l.terminal(),
                 p.mode == Mode::Console,
@@ -800,12 +847,25 @@ impl TerminalPane {
                 }))
         };
         let _ = window;
+        let shells = this.downgrade();
         div()
             .flex()
             .items_center()
             .gap(px(8.))
             .child(badge)
             .child(link_button)
+            .children(p.shells_handle().map(|_| {
+                IconButton::new(
+                    "terminal-shells",
+                    IconName::Layers,
+                    format!("{}\u{2026}", l.terminal_shells()),
+                )
+                .size(30., 15.)
+                .round()
+                .on_click(Rc::new(move |_: &ClickEvent, window, cx: &mut App| {
+                    shells.update(cx, |p, cx| p.show_shells(window, cx)).ok();
+                }))
+            }))
             .child(switch)
             .into_any_element()
     }

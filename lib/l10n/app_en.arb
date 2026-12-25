@@ -3745,6 +3745,59 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "@terminalShells": {
+    "description": "Title of the list of shells that run on a terminal server, and of the button that opens it. Title Case."
+  },
+  "terminalShellsNote": "A shell runs on the server until you end it, even while its page is closed.",
+  "@terminalShellsNote": {
+    "description": "Under the list of running shells: they go on without their page."
+  },
+  "terminalShellsNone": "No shells are running.",
+  "@terminalShellsNone": {
+    "description": "Shown in the list of shells when none runs."
+  },
+  "terminalShellsFailed": "Unable to list the running shells.",
+  "@terminalShellsFailed": {
+    "description": "Shown instead of the list of shells when it could not be read."
+  },
+  "terminalShellUnnamed": "Shell",
+  "@terminalShellUnnamed": {
+    "description": "Name of a running shell when the server does not say which program runs in it."
+  },
+  "terminalShellStarted": "Started {when}",
+  "@terminalShellStarted": {
+    "description": "Under a running shell in the list. {when} is a date or time, such as 10:42 or Yesterday.",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "terminalShellShown": "Shown Now",
+  "@terminalShellShown": {
+    "description": "Beside the running shell that the terminal page shows now."
+  },
+  "terminalEndShell": "End Shell",
+  "@terminalEndShell": {
+    "description": "Button that ends a shell on the terminal server, with whatever runs in it. Title Case."
+  },
+  "terminalEndShellTitle": "End this shell?",
+  "@terminalEndShellTitle": {
+    "description": "Title of the question before a shell is ended."
+  },
+  "terminalEndShellMessage": "Everything running in it stops. This can’t be undone.",
+  "@terminalEndShellMessage": {
+    "description": "Message of the question before a shell is ended."
+  },
+  "terminalEndShellFailed": "Unable to end the shell.",
+  "@terminalEndShellFailed": {
+    "description": "Shown when a shell could not be ended."
+  },
+  "terminalShellStillRuns": "The shell is still running on the server.",
+  "@terminalShellStillRuns": {
+    "description": "Written in the terminal after Disconnect, when the shell goes on without the page."
+  },
   "terminalUploadAction": "Upload",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

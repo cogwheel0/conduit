@@ -3413,6 +3413,18 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Powłoki",
+  "terminalShellsNote": "Powłoka działa na serwerze, dopóki jej nie zakończysz, nawet gdy jej strona jest zamknięta.",
+  "terminalShellsNone": "Nie działa żadna powłoka.",
+  "terminalShellsFailed": "Nie udało się wyświetlić działających powłok.",
+  "terminalShellUnnamed": "Powłoka",
+  "terminalShellStarted": "Uruchomiono: {when}",
+  "terminalShellShown": "Wyświetlana",
+  "terminalEndShell": "Zakończ powłokę",
+  "terminalEndShellTitle": "Zakończyć tę powłokę?",
+  "terminalEndShellMessage": "Wszystko, co w niej działa, zostanie zatrzymane. Tej operacji nie można cofnąć.",
+  "terminalEndShellFailed": "Nie udało się zakończyć powłoki.",
+  "terminalShellStillRuns": "Powłoka nadal działa na serwerze.",
   "terminalUploadAction": "Prześlij",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
