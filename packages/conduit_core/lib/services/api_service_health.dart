@@ -309,7 +309,8 @@ mixin _HealthApi on _ApiServiceBase {
   ///
   /// Returns `BackendConfig` if the server is valid, `null` otherwise.
   /// This combines server verification and config fetching in a single call.
-  Future<BackendConfig?> verifyAndGetConfig() async {
+  /// Without [withAudio] the server isn't asked for its audio config and voices.
+  Future<BackendConfig?> verifyAndGetConfig({bool withAudio = true}) async {
     try {
       final response = await _sharedGet('/api/config');
       if (response.statusCode != 200) {
@@ -334,6 +335,7 @@ mixin _HealthApi on _ApiServiceBase {
 
       _setChatRequestMetadataFormatFromVersion(data['version']);
       _setMemoryDefaultFromConfig(data);
+      if (!withAudio) return BackendConfig.fromJson(data);
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(data),
       );
@@ -353,36 +355,11 @@ mixin _HealthApi on _ApiServiceBase {
   /// unless [withAudio] is false (for a caller that needs only the
   /// config's own flags, and shouldn't wait on the audio reads).
   ///
-  /// The answer is to a read that begins now, so it shows what the caller may
-  /// know to have changed. Only one that waits for the session's first answer,
-  /// as many do at a start, may [join] the read under way.
+  /// Every request here begins after this call, so the answer shows what the
+  /// caller may know to have changed.
   Future<BackendConfig?> getBackendConfig({
     ApiAuthSnapshot? authSnapshot,
     bool withAudio = true,
-    bool join = false,
-  }) {
-    if (!join) _readRound++;
-    final round = _readRound;
-    // As [_sharedGet], for the whole of it: the audio reads follow the first.
-    final key = (
-      withAudio,
-      round,
-      _authInterceptor.requestIdentity(authSnapshot),
-    );
-    return _sharedConfigReads[key] ??=
-        _readBackendConfig(
-          authSnapshot: authSnapshot,
-          withAudio: withAudio,
-          round: round,
-        ).whenComplete(() {
-          _sharedConfigReads.remove(key);
-        });
-  }
-
-  Future<BackendConfig?> _readBackendConfig({
-    required ApiAuthSnapshot? authSnapshot,
-    required bool withAudio,
-    required int round,
   }) {
     final answered = Completer<void>();
     _backendConfigReads.add(answered.future);
@@ -395,7 +372,6 @@ mixin _HealthApi on _ApiServiceBase {
       authSnapshot: authSnapshot,
       onAnswered: settle,
       withAudio: withAudio,
-      round: round,
     );
     unawaited(
       read.then<void>((_) => settle(), onError: (Object _) => settle()),
@@ -407,13 +383,13 @@ mixin _HealthApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
     required void Function() onAnswered,
     required bool withAudio,
-    required int round,
   }) async {
+    final since = _sharedReadsBegun;
     try {
       final response = await _sharedGet(
         '/api/config',
         authSnapshot: authSnapshot,
-        round: round,
+        since: since,
       );
       final data = response.data;
       Map<String, dynamic>? jsonMap;
@@ -435,7 +411,7 @@ mixin _HealthApi on _ApiServiceBase {
       return await _enrichBackendConfigWithAudioConfig(
         BackendConfig.fromJson(jsonMap),
         authSnapshot: authSnapshot,
-        round: round,
+        since: since,
       );
     } on DioException catch (e, stackTrace) {
       _traceApi('Backend config request failed: $e');

@@ -122,9 +122,7 @@ final class VoiceService {
   /// no answer, the config held already says.
   Future<BackendConfig?> _freshConfig() async {
     try {
-      await _container
-          .read(backendConfigProvider.notifier)
-          .refresh(firstWillDo: true);
+      await _container.read(backendConfigProvider.notifier).refresh();
     } on Object {
       // Offline, or the server will not say.
     }

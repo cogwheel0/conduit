@@ -204,6 +204,59 @@ void main() {
     });
   });
 
+  test('a config checked while an earlier read ends is the one saved', () {
+    onFakeTime(() async {
+      final voices = Completer<void>();
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+        beforeStart: () => server.holdVoices = voices,
+      );
+      final saved = device.holdTransportSave = Completer<void>();
+      final checked = process.container
+          .read(backendConfigProvider.notifier)
+          .cacheForServer(
+            const BackendConfig(version: '0.14.2', enableCalendar: false),
+            account.id,
+          );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      voices.complete();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      saved.complete();
+      await checked;
+      await Future<void>.delayed(const Duration(seconds: 1));
+
+      final kept = await device.storage.getLocalBackendConfig();
+      check(kept?.enableCalendar).equals(false);
+      check(process.container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(false);
+    });
+  });
+
+  test('a read that another caller shares is still shown and saved', () {
+    onFakeTime(() async {
+      final voices = Completer<void>();
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+        beforeStart: () => server.holdVoices = voices,
+      );
+      final container = process.container;
+      final asked = container
+          .read(backendConfigProvider.notifier)
+          .answerFor(container.read(apiServiceProvider)!);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      voices.complete();
+
+      check((await asked)?.enableCalendar).equals(true);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(true);
+      final kept = await device.storage.getLocalBackendConfig();
+      check(kept?.enableCalendar).equals(true);
+    });
+  });
+
   test('an answer nobody took does not stand before a read begun after it', () {
     onFakeTime(() async {
       final (:process, began: _) = await startedAfter(

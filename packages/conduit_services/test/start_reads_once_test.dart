@@ -109,15 +109,13 @@ void main() {
         );
         await window.sendRequest(ConduitMethods.accountsList);
         final asked = Future.wait([
-          for (final method in [
+          for (final method in const [
             ConduitMethods.authStatus,
             ConduitMethods.directList,
             ConduitMethods.hermesSettings,
             ConduitMethods.serversStatus,
             ConduitMethods.systemCapabilities,
             ConduitMethods.settingsInterface,
-            // Reads anew once there is an answer, which may be before it is asked.
-            if (late) ConduitMethods.voiceSettings,
             ConduitMethods.modelsList,
             ConduitMethods.terminalServers,
             ConduitMethods.notesList,
@@ -144,11 +142,11 @@ void main() {
             owui.requests.where((request) => request == 'GET $path').length;
         expect(reads('/api/v1/audio/config'), 1);
         expect(reads('/api/v1/audio/voices'), 1);
-        // The server's default model is looked up on its own, where the account
-        // has none.
-        expect(reads('/api/config'), lessThanOrEqualTo(2));
+        // The suggestions, the server's status and its default model ask on
+        // their own, unless a read under way answers them.
+        expect(reads('/api/config'), lessThanOrEqualTo(4));
 
-        // Asked for later, as Settings does, the voices are read anew.
+        // Settings › Voice reads anew.
         await window.sendRequest(ConduitMethods.voiceSettings);
         expect(reads('/api/v1/audio/voices'), 2);
       },
