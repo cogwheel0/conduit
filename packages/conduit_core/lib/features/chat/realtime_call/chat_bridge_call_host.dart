@@ -228,7 +228,15 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     // The answer is in the call's chat, open or not.
     final chat = _chat;
     if (chat == null || !_ref.mounted || _accountGone) return;
-    if (_ref.read(activeConversationProvider)?.id == chat.id) {
+    final ChatDatabaseRepository repository = _ref.read(
+      chatDatabaseRepositoryProvider,
+    );
+    final location = await repository.resolveChat(
+      chat.id,
+      preferred: chatStorageKindOf(chat),
+    );
+    if (!_ref.mounted || _accountGone) return;
+    if (_ref.read(activeConversationProvider)?.id == _chat?.id) {
       _ref
           .read(chatMessagesProvider.notifier)
           .updateMessageById(
@@ -238,14 +246,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
             ),
           );
     }
-    final ChatDatabaseRepository repository = _ref.read(
-      chatDatabaseRepositoryProvider,
-    );
-    final location = await repository.resolveChat(
-      chat.id,
-      preferred: chatStorageKindOf(chat),
-    );
-    if (location == null || !_ref.mounted || _accountGone) return;
+    if (location == null) return;
     final syncs = location.storage == ChatStorageKind.openWebUi;
     var written = false;
     await _ref.read(chatLocksProvider).runExclusive(chat.id, () async {

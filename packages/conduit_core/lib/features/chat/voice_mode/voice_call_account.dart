@@ -234,6 +234,7 @@ final class VoiceCallAccount {
   /// call started in a chat not begun is, whatever model is picked later.
   bool speaks() {
     if (look()) return false;
+    if (_started.chat == null && _said.isEmpty) _started = _open;
     _said[_open.owner] = _open.account;
     return true;
   }

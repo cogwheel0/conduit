@@ -43,6 +43,26 @@ void _accountEndCases() {
     await call.checkEnded();
   });
 
+  test('a call begun for a new chat of the account goes on without it once '
+      'its first words went to a chat of the device', () async {
+    final call = _AccountCall(
+      _CallKind.ordinary,
+      directHistory: DirectHistoryPolicy.syncWithOpenWebUI,
+    );
+    await call.start(model: _directModel(DirectModelSource.device));
+    call.container
+        .read(activeConversationProvider.notifier)
+        .set(_chatIn(ChatStorageKind.directLocal));
+    await call.input.completeCurrent('How deep is the pond?');
+    await pumpEventQueue();
+    check(call.sent).isNotEmpty();
+    call.publish(signedOut);
+    await pumpEventQueue();
+    // Its answer never comes here.
+    check(call.phase).equals(ChatVoiceModePhase.sending);
+    await call.controller.stop();
+  });
+
   for (final kind in _CallKind.values) {
     final model = _directModel(DirectModelSource.device);
 
@@ -218,10 +238,8 @@ void _accountEndCases() {
       check(chats.asked.isCompleted).equals(onTheWay);
       await merged;
       check(account.isGone).isTrue();
-      if (!onTheWay) {
-        check(call.container.read(chatMessagesProvider).single.metadata)
-            .isNull();
-      }
+      check(call.container.read(chatMessagesProvider).single.metadata)
+          .isNull();
     }
   });
 }
