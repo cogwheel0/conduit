@@ -56,8 +56,9 @@ enum TerminalPreviewRoute {
 /// (see [TerminalBrowserSession] on sandboxing). Android's web view shares
 /// one cookie and storage jar with single sign-on, and cookies are kept per
 /// host and not per port, so a direct terminal on the same host name as an
-/// Open WebUI server is in it too. A preview keeps to itself, so on Android
-/// neither route is open to those. iOS gives each preview a store
+/// Open WebUI server is in it too. A preview has to keep to itself, which
+/// those can't there, so Android opens them by neither route. iOS gives each
+/// preview a store
 /// of its own, so nothing of the account's is in it, and a sign-in proxy's
 /// cookies are seeded there only for a session. From 0.14.1 the server has no
 /// sessions, and a sign-in proxy's cookies would reach a proxied page only
