@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
 
@@ -160,6 +161,31 @@ final class IntegrationsService {
   /// account is in charge after any wait, it is refused.
   Future<PersonalConnections> list() async {
     final account = AccountScope.capture(_container);
+    await _accountsRead();
+    account.require('the saved accounts are read');
+    return _read();
+  }
+
+  /// Waits for the first answer of the saved accounts, which the server's name
+  /// is told from the others by; one that fails is not waited for again. Only
+  /// as the page opens: a save that waited could look failed once it was
+  /// stored.
+  Future<void> _accountsRead() async {
+    final answered = Completer<void>();
+    final accounts = _container.listen(openWebUiAccountsProvider, (_, next) {
+      if ((next.hasValue || next.hasError) && !answered.isCompleted) {
+        answered.complete();
+      }
+    }, fireImmediately: true);
+    try {
+      await answered.future;
+    } finally {
+      accounts.close();
+    }
+  }
+
+  Future<PersonalConnections> _read() async {
+    final account = AccountScope.capture(_container);
     final access = await _access();
     account.require('the personal connections are read');
     final moved = access.block == PersonalConnectionsBlock.movedToTether;
@@ -203,7 +229,7 @@ final class IntegrationsService {
     final snapshot = _container.read(personalConnectionsProvider).asData?.value;
     if (snapshot == null) {
       // Read again; a save that reached the previous account still says so.
-      final fresh = await list();
+      final fresh = await _read();
       return savedForPreviousAccount
           ? fresh.copyWith(savedForPreviousAccount: true)
           : fresh;
