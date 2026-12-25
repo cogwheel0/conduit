@@ -61,6 +61,7 @@ void main() {
   late _Speech speech;
   late _Call call;
   late NativeVoiceSamples samples;
+  late ProviderContainer container;
 
   /// What the native list was told last: the row, the option that plays,
   /// whether its buttons are on, the Stop label and the notice.
@@ -78,7 +79,7 @@ void main() {
     });
     speech = _Speech();
     call = _Call();
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         textToSpeechControllerProvider.overrideWith(() => speech),
         chatVoiceModeControllerProvider.overrideWith(() => call),
@@ -99,7 +100,7 @@ void main() {
     samples.handle(
       NativeSheetControlChanged(id: 'tts-voice-picker-$id', value: value),
     );
-    return pumpEventQueue();
+    return container.pump();
   }
 
   test(
@@ -115,7 +116,7 @@ void main() {
       check(speech.said).deepEquals([(voice: 'heron'), (voice: null)]);
 
       speech.fail();
-      await pumpEventQueue();
+      await container.pump();
       check(shown[1]).isNull();
       check(shown[4]).equals('This voice can’t be played right now.');
       await send('sample', 'heron');
@@ -146,14 +147,14 @@ void main() {
     await send('samples', true);
     await send('sample', 'heron');
     call.become(ChatVoiceModePhase.starting);
-    await pumpEventQueue();
+    await container.pump();
     check(speech.stops).equals(1);
     check(shown[2]).equals(false);
     await send('sample', 'heron');
     check(speech.said).length.equals(1);
 
     call.become(ChatVoiceModePhase.idle);
-    await pumpEventQueue();
+    await container.pump();
     check(shown[2]).equals(true);
   });
 }

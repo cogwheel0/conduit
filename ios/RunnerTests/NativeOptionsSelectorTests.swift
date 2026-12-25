@@ -7,16 +7,18 @@ import XCTest
 @MainActor
 final class NativeOptionsSelectorTests: XCTestCase {
   private func makeList(
+    more: Int = 0, filtered: Bool = true,
     onSelect: @escaping (String) -> Void = { _ in }
   ) throws -> NativeOptionsSelectorTableViewController {
-    let payload: [String: Any] = [
-      "title": "Voices", "filterAllLabel": "All languages", "selectedOptionId": "iris",
+    var payload: [String: Any] = [
+      "title": "Voices", "selectedOptionId": "iris",
       "options": [
         ["id": "iris", "label": "Iris", "sampleLabel": "Play a sample of Iris"],
         ["id": "maple", "label": "Maple", "sampleLabel": "Play a sample of Maple"],
         ["id": "plain", "label": "Plain"],
-      ],
+      ] + (0..<more).map { ["id": "more-\($0)", "label": "Voice \($0)"] },
     ]
+    if filtered { payload["filterAllLabel"] = "All languages" }
     let list = try XCTUnwrap(
       NativeOptionsSelectorTableViewController.makeForTesting(
         payload, filterGroup: nil, onSelect: onSelect)
@@ -87,6 +89,43 @@ final class NativeOptionsSelectorTests: XCTestCase {
     XCTAssertEqual(notice()?.superview?.isHidden, false)
     list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop"))
     XCTAssertEqual(notice()?.superview?.isHidden, true)
+  }
+
+  func testTheLastRowScrollsClearOfTheNotice() throws {
+    for (filtered, size) in [
+      (true, UIContentSizeCategory.large), (false, .large),
+      (true, .accessibilityExtraExtraExtraLarge),
+    ] {
+      let list = try makeList(more: 40, filtered: filtered)
+      if #available(iOS 17.0, *) { list.traitOverrides.preferredContentSizeCategory = size }
+      list.view.layoutIfNeeded()
+      let table = try XCTUnwrap(views(UITableView.self, in: list.view).first)
+      let card = try XCTUnwrap(
+        views(UILabel.self, in: list.view)
+          .first { $0.accessibilityIdentifier == "options-notice" }?.superview)
+      func show(_ notice: String?) {
+        list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop", notice: notice))
+        list.view.layoutIfNeeded()
+      }
+      let before = table.contentInset.bottom
+      table.contentOffset.y = 300
+      table.layoutIfNeeded()
+      let place = table.contentOffset.y
+
+      show("This voice can’t be played right now.")
+      XCTAssertEqual(table.contentOffset.y, place)
+      let last = IndexPath(row: table.numberOfRows(inSection: 0) - 1, section: 0)
+      // Twice: the first way there replaces estimated row heights with real ones.
+      for _ in 0..<2 {
+        table.scrollToRow(at: last, at: .bottom, animated: false)
+        table.layoutIfNeeded()
+      }
+      let row = table.convert(table.rectForRow(at: last), to: list.view)
+      XCTAssertLessThanOrEqual(row.maxY, card.frame.minY)
+
+      show(nil)
+      XCTAssertEqual(table.contentInset.bottom, before)
+    }
   }
 
   func testTheListSaysWhenItComesAndGoes() throws {

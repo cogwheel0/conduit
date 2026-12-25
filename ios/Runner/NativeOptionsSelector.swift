@@ -240,6 +240,23 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
         )
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateBottomInset()
+    }
+
+    /// Room for what lies over the list's lower edge, so its last row can be
+    /// scrolled clear of it.
+    private func updateBottomInset() {
+        var inset: CGFloat = filterButton.superview == nil ? 0 : 52
+        if !noticeCard.isHidden {
+            let covered = tableView.frame.maxY - noticeCard.frame.minY + 8
+            inset = max(inset, covered - tableView.safeAreaInsets.bottom)
+        }
+        guard abs(tableView.contentInset.bottom - inset) > 0.5 else { return }
+        tableView.contentInset.bottom = inset
+    }
+
     /// Over the list's lower edge, so it is seen wherever the list is.
     private func configureNoticeCard() {
         noticeCard.translatesAutoresizingMaskIntoConstraints = false
@@ -341,7 +358,6 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
             ),
             preferredBottom,
         ])
-        tableView.contentInset.bottom = 52
         updateFilterMenu()
     }
 
