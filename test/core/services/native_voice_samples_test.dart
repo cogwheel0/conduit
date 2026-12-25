@@ -6,6 +6,9 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +67,9 @@ void main() {
   late List<Object?> shown;
 
   setUp(() {
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore({PreferenceKeys.localeCode: 'en'}),
+    );
     NativeSheetBridge.instance.debugIsIOSOverride = true;
     shown = const [];
     messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
@@ -86,6 +92,7 @@ void main() {
   tearDown(() {
     messenger.setMockDecodedMessageHandler<Object?>(channel, null);
     NativeSheetBridge.instance.debugIsIOSOverride = null;
+    PreferencesStore.debugReset();
   });
 
   Future<void> send(String id, Object? value) {

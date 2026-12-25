@@ -143,11 +143,12 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
     }
 
     static func makeForTesting(
-        _ payload: [String: Any], filterGroup: String?
+        _ payload: [String: Any], filterGroup: String?,
+        onSelect: @escaping (String) -> Void = { _ in }
     ) -> UIViewController? {
         guard let configuration = NativeOptionsSelectorConfiguration(payload) else { return nil }
         let controller = NativeOptionsSelectorTableViewController(
-            configuration: configuration, onSelect: { _ in }, onClose: {}
+            configuration: configuration, onSelect: onSelect, onClose: {}
         )
         controller.selectedFilter = filterGroup
         controller.loadViewIfNeeded()
@@ -230,11 +231,13 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
             offered: option.sampleLabel != nil,
             playing: playing,
             enabled: samples.enabled,
-            isSelected: option.id == configuration.selectedOptionId
-        ) { [weak self] in
-            NativeSheetHaptics.selection()
-            self?.onSample?(option.id)
-        }
+            isSelected: option.id == configuration.selectedOptionId,
+            onChoose: { [weak self] in self?.choose(option) ?? false },
+            onTap: { [weak self] in
+                NativeSheetHaptics.selection()
+                self?.onSample?(option.id)
+            }
+        )
     }
 
     /// Over the list's lower edge, so it is seen wherever the list is.
@@ -294,10 +297,15 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let option = filteredOptions[indexPath.row]
-        guard option.enabled else { return }
+        choose(filteredOptions[indexPath.row])
+    }
+
+    @discardableResult
+    private func choose(_ option: NativeSheetOption) -> Bool {
+        guard option.enabled else { return false }
         NativeSheetHaptics.selection()
         onSelect(option.id)
+        return true
     }
 
     private func configureFilterButton() {
@@ -390,6 +398,16 @@ extension NativeOptionsSelectorTableViewController: UISearchResultsUpdating {
     }
 }
 
+/// The text of a row that has a control beside it. As the row's own element it
+/// chooses the row for Switch Control and Voice Control too, which send no tap.
+private final class NativeOptionTextStack: UIStackView {
+    var onActivate: (() -> Bool)?
+
+    override func accessibilityActivate() -> Bool {
+        onActivate?() ?? super.accessibilityActivate()
+    }
+}
+
 /// A line of text over the list, for as long as it has something to say.
 private final class NativeOptionsNoticeCard: UIView {
     private let label = UILabel()
@@ -444,12 +462,13 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
     private let iconView = UIImageView()
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
-    private let textStack = UIStackView()
+    private let textStack = NativeOptionTextStack()
     private var hierarchyWidthConstraint: NSLayoutConstraint?
     private var iconWidthConstraint: NSLayoutConstraint?
     private var textTrailingConstraint: NSLayoutConstraint?
     private let sampleButton = UIButton(type: .system)
     private var onSample: (() -> Void)?
+    private var sampleRowHeight: NSLayoutConstraint?
     private static let sampleButtonSide: CGFloat = 44
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -520,9 +539,12 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
         playing: Bool,
         enabled: Bool,
         isSelected: Bool,
+        onChoose: @escaping () -> Bool,
         onTap: @escaping () -> Void
     ) {
         onSample = onTap
+        textStack.onActivate = offered ? onChoose : nil
+        sampleRowHeight?.isActive = offered
         sampleButton.isHidden = !offered
         sampleButton.isEnabled = enabled
         sampleButton.accessibilityLabel = label
@@ -585,6 +607,10 @@ private final class NativeSheetOptionTableViewCell: UITableViewCell {
             equalTo: contentView.layoutMarginsGuide.trailingAnchor
         )
         textTrailingConstraint?.isActive = true
+        // As high as a one-line value row, so the button lies inside its row.
+        // Not required: the table sets a height of its own while it measures.
+        sampleRowHeight = contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 52)
+        sampleRowHeight?.priority = .defaultHigh
 
         NSLayoutConstraint.activate([
             sampleButton.trailingAnchor.constraint(

@@ -6,7 +6,9 @@ import XCTest
 /// The play buttons of the native option list, which leave its choice alone.
 @MainActor
 final class NativeOptionsSelectorTests: XCTestCase {
-  private func makeList() throws -> NativeOptionsSelectorTableViewController {
+  private func makeList(
+    onSelect: @escaping (String) -> Void = { _ in }
+  ) throws -> NativeOptionsSelectorTableViewController {
     let payload: [String: Any] = [
       "title": "Voices", "filterAllLabel": "All languages", "selectedOptionId": "iris",
       "options": [
@@ -16,7 +18,8 @@ final class NativeOptionsSelectorTests: XCTestCase {
       ],
     ]
     let list = try XCTUnwrap(
-      NativeOptionsSelectorTableViewController.makeForTesting(payload, filterGroup: nil)
+      NativeOptionsSelectorTableViewController.makeForTesting(
+        payload, filterGroup: nil, onSelect: onSelect)
         as? NativeOptionsSelectorTableViewController)
     // Rows exist only in a list that is laid out in a window.
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
@@ -58,6 +61,19 @@ final class NativeOptionsSelectorTests: XCTestCase {
       NativeOptionSamples(playingOptionId: "maple", enabled: true, stopLabel: "Stop"))
     XCTAssertEqual(maple.accessibilityLabel, "Stop")
     XCTAssertEqual(try button(0, in: list).accessibilityLabel, "Play a sample of Iris")
+  }
+
+  func testTheRowBesideAButtonChoosesItself() throws {
+    var chosen: [String] = []
+    let list = try makeList { chosen.append($0) }
+    let table = try XCTUnwrap(views(UITableView.self, in: list.view).first)
+    let cell = try XCTUnwrap(table.cellForRow(at: IndexPath(row: 1, section: 0)))
+    let elements = try XCTUnwrap(cell.accessibilityElements as? [UIView])
+    XCTAssertEqual(elements.map(\.accessibilityLabel), ["Maple", "Play a sample of Maple"])
+    XCTAssertTrue(elements[0].accessibilityActivate())
+    XCTAssertEqual(chosen, ["maple"])
+    XCTAssertGreaterThanOrEqual(cell.contentView.frame.height, 44)
+    XCTAssertTrue(cell.contentView.bounds.contains(elements[1].frame))
   }
 
   func testTheNoticeShowsUntilItIsTakenBack() throws {
