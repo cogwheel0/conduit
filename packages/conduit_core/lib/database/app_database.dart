@@ -114,7 +114,7 @@ class AppDatabase extends _$AppDatabase {
   }) => AppDatabase(opener.open(serverId));
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -225,6 +225,11 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 16 && !await _hasColumn('messages', 'server_print')) {
         await m.addColumn(messages, messages.serverPrint);
+      }
+      if (from < 17 &&
+          await _hasTable('notes') &&
+          !await _hasColumn('notes', 'conflict_fill')) {
+        await m.addColumn(notes, notes.conflictFill);
       }
     },
     beforeOpen: (details) async {

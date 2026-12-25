@@ -216,9 +216,126 @@ void main() {
   // Two devices, each with a store of its own.
   final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+
   tearDownAll(
     () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
   );
+
+  test('the conflict copy named is the one filled last, under its new id '
+      'too', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final tides = serverToNoteRow({
+      'id': 'n1',
+      'title': 'Tides',
+      'data': {
+        'content': {'md': 'High'},
+      },
+      'created_at': 1,
+      'updated_at': 5,
+    });
+    await db.into(db.notes).insert(tides);
+    final note = (await db.notesDao.getNote('n1'))!;
+    Map<String, dynamic> says(String md) => {
+      'content': {'json': null, 'html': '', 'md': md},
+    };
+    Future<String?> fill(String md) async {
+      await db.notesDao.keepInConflictCopy(note, says(md), beside: says('-'));
+      return db.notesDao.conflictCopyOf('n1');
+    }
+
+    check(await db.notesDao.conflictCopyOf('n1')).isNull();
+    final first = (await fill('Low'))!;
+    // Written in since, it is dated after a copy that comes later.
+    await db.notesDao.updateNoteWithOutbox(
+      first,
+      data: Value(jsonEncode(says('Low, at dusk'))),
+      localUpdatedAtNs: 9,
+      enqueue: true,
+    );
+    final second = (await fill('Slack'))!;
+    check(second).not((it) => it.equals(first));
+    // The first one again, as it says no more than this.
+    check(await fill('Low, at dusk and dawn')).equals(first);
+    check(await fill('Slack water')).equals(second);
+
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    await remapper.remapNote(
+      localId: second,
+      serverId: 's2',
+      serverCreatedAt: 6,
+      serverUpdatedAt: 6,
+    );
+    check(await db.notesDao.conflictCopyOf('n1')).equals('s2');
+    // The note goes and comes back, as after a refused deletion of it.
+    await db.notesDao.dropRefusedDelete('n1');
+    await db.into(db.notes).insert(tides);
+    check(await db.notesDao.conflictCopyOf('n1')).equals('s2');
+    // Deleted, the one filled last before it is left.
+    await db.notesDao.purgeReconciledNote('s2');
+    check(await db.notesDao.conflictCopyOf('n1')).equals(first);
+    // A pull brought it before its creation was answered.
+    await db
+        .into(db.notes)
+        .insert(
+          serverToNoteRow({
+            'id': 's1',
+            'title': 'Tides (conflict copy)',
+            'created_at': 7,
+            'updated_at': 7,
+          }),
+        );
+    await remapper.remapNote(
+      localId: first,
+      serverId: 's1',
+      serverCreatedAt: 7,
+      serverUpdatedAt: 7,
+    );
+    check(await db.notesDao.conflictCopyOf('n1')).equals('s1');
+  });
+
+  test('a note is asked for by its old id, and copies of both ids count by '
+      'when they were filled', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    for (final id in ['local:n1', 'n1']) {
+      await db
+          .into(db.notes)
+          .insert(
+            serverToNoteRow({
+              'id': id,
+              'title': 'Tides',
+              'data': {
+                'content': {'md': 'High'},
+              },
+              'created_at': 1,
+              'updated_at': 5,
+            }),
+          );
+    }
+    Future<void> fill(String id, String md) async =>
+        db.notesDao.spawnConflictCopy(
+          (await db.notesDao.getNote(id))!,
+          data: {
+            'content': {'json': null, 'html': '', 'md': md},
+          },
+        );
+    await fill('local:n1', 'Low');
+    await fill('n1', 'Slack');
+    final last = await db.notesDao.conflictCopyOf('n1');
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    await remapper.remapNote(
+      localId: 'local:n1',
+      serverId: 'n1',
+      serverCreatedAt: 6,
+      serverUpdatedAt: 6,
+    );
+    for (final id in ['n1', 'local:n1']) {
+      check(await db.notesDao.conflictCopyOf(id)).isNotNull().equals(last!);
+    }
+  });
   late FakeOpenWebUiServer server;
   late _Device here;
 
