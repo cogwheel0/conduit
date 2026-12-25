@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/notes_dao.dart';
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
@@ -17,7 +18,11 @@ import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLifecycleProvider;
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -215,10 +220,35 @@ final class NoteMutationOwner {
 /// `updated_at` on push (see [NotesDao.updateNoteWithOutbox]).
 int _localNoteNowNs() => DateTime.now().microsecondsSinceEpoch * 1000;
 
-/// Fire-and-forget drainer kick; failures are non-fatal (the op stays queued).
-Future<void> _drainNotes(dynamic ref) async {
+/// Sends what waits for its note to rest: the editor is left. [ref] as above.
+Future<void> sendRestingNotes(dynamic ref) async {
   try {
-    await ref.read(syncEngineProvider.notifier).drainNow();
+    await (ref.read(syncEngineProvider.notifier) as SyncEngine)
+        .sendRestingNotes();
+  } catch (error) {
+    // It goes when its time comes.
+    DebugLogger.warning(
+      'send-resting-failed',
+      scope: 'notes',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+}
+
+/// [row] is opened: a conflict copy that waits with its note is sent now, as
+/// it is a note of its own to whoever writes in it. [ref] as above.
+void sendOpenedCopy(dynamic ref, NoteRow row) {
+  if (row.isConflictCopy && row.id.startsWith('local:')) {
+    unawaited(sendRestingNotes(ref));
+  }
+}
+
+/// Fire-and-forget drainer kick; failures are non-fatal (the op stays queued).
+/// With [rests] the note's update waits for its time.
+Future<void> _drainNotes(dynamic ref, {bool rests = false}) async {
+  try {
+    final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+    await (rests ? engine.drainOutbox() : engine.drainNow());
   } catch (error) {
     DebugLogger.warning(
       'drain-failed',
@@ -337,7 +367,9 @@ Future<void> _refreshUnknownNoteAccess(
 ///
 /// [seen] is what an open editor shows of the note: a text stored since is
 /// kept in a conflict copy, and a new title stays unless the editor's was
-/// changed too.
+/// changed too. What an open editor saves is stored at once and sent when
+/// the note has rested ([SyncEngine.sendRestingNotes]), but for an app that is
+/// not on screen.
 ///
 /// [owner] is the session the caller opened the note under; without one the
 /// session active at the call is used. Either way it is held for the whole
@@ -362,6 +394,16 @@ Future<Note?> durableUpdateNote(
   await _refreshUnknownNoteAccess(ref, db, resolvedId, session);
   if (!session.isCurrent(ref)) return null;
 
+  // Asked as the edit is stored, not before: the app can leave the screen
+  // while the save waits for the note, and has then sent what rested.
+  bool onScreen() =>
+      switch ((ref.read(appLifecycleProvider) as AppLifecyclePort).current) {
+        AppLifecyclePhase.hidden ||
+        AppLifecyclePhase.paused ||
+        AppLifecyclePhase.detached => false,
+        _ => true,
+      };
+  var rests = false;
   final noteLocks = ref.read(noteLocksProvider);
   NoteRow? written;
   // Read, compared and written in one transaction: a conflict copy is also
@@ -418,6 +460,7 @@ Future<Note?> durableUpdateNote(
     // The awaits above can span an account switch: look once more, with no
     // await between this check and the write.
     if (!session.isCurrent(ref)) return;
+    rests = seen != null && onScreen();
     written = existingRow;
     final renamed =
         title != null && title != existingRow?.title && title != seen?.title;
@@ -434,12 +477,18 @@ Future<Note?> durableUpdateNote(
       localUpdatedAtNs: _localNoteNowNs(),
       enqueue: true,
     );
+    final now = (ref.read(syncClockProvider) as SyncClock).nowEpochSeconds();
+    if (rests) {
+      await db.outboxDao.letNoteRest(resolvedId, nowEpochSeconds: now);
+    } else if (seen != null) {
+      await db.outboxDao.endNoteRests(nowEpochSeconds: now);
+    }
     written = await db.notesDao.getNote(resolvedId);
   });
   await noteLocks.runExclusive(resolvedId, write);
   final row = written;
   if (row == null) return null;
-  unawaited(_drainNotes(ref));
+  unawaited(_drainNotes(ref, rests: rests));
   return _noteFromRow(row);
 }
 
@@ -761,6 +810,7 @@ Future<Note?> noteById(Ref ref, String id) async {
         : await db.notesDao.getNoteForUser(id, userId: userId);
     if (row != null && !row.deleted) {
       cachedNote = _noteFromRow(row);
+      if (ref.mounted) sendOpenedCopy(ref, row);
     }
   }
 

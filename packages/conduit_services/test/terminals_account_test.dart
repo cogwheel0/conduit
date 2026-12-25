@@ -1218,7 +1218,9 @@ final class _GatedServer {
   Stream<String> get typed => _typed.stream;
   final StreamController<String> _typed = StreamController<String>.broadcast();
   final Completer<void> settingsAsked = Completer<void>();
-  Map<String, dynamic> settings = <String, dynamic>{};
+  Map<String, dynamic> settings = <String, dynamic>{
+    'ui': <String, dynamic>{},
+  };
   Completer<void>? sessionHold;
   final Completer<void> readAsked = Completer<void>();
   Completer<void>? readHold;

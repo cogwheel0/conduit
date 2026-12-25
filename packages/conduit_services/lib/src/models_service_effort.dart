@@ -48,7 +48,12 @@ extension _ModelsServiceEffort on ModelsService {
     String? sent;
     try {
       if (chatId == null) {
-        await setReasoningEffortForModel(_container.read, model, effort);
+        await setReasoningEffortForModel(
+          _container.read,
+          model,
+          effort,
+          pick: made,
+        );
         if (_savedOnChat(model)) {
           draft = <String, dynamic>{...openWebUiChatParamsFrom(request.draft)}
             ..remove(kChatParamReasoningEffort);

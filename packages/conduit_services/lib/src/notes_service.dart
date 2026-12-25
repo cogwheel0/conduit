@@ -171,6 +171,7 @@ final class NotesService {
       if (row != null && row.deleted) return null;
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
+        sendOpenedCopy(_container, row);
         return _detail(
           Note.fromJson(noteRowToServer(row)),
           access,

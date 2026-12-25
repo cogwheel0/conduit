@@ -168,6 +168,55 @@ void main() {
     check(container.read(selectedModelProvider)).identicalTo(models.first);
   });
 
+  test('a pick that waited gives way to a later one, whatever answers', () async {
+    DirectConnectionProfile profile(String adapter) => DirectConnectionProfile(
+      id: adapter,
+      name: 'Provider',
+      adapterKey: adapter,
+      baseUrl: 'https://provider.example/v1',
+    );
+    final profiles = [
+      profile(kOpenAiCompatibleAdapterKey),
+      profile(kOllamaAdapterKey),
+    ];
+    final registry = DirectModelRegistry();
+    final [direct, ollama] = [
+      for (final profile in profiles)
+        registry.replaceProfileModels(profile, [
+          DirectRemoteModel(id: 'model-a'),
+        ]).single,
+    ];
+    final saved = _PendingProfiles(Completer()..complete(profiles));
+    final container = ProviderContainer(
+      overrides: [
+        directModelRegistryProvider.overrideWithValue(registry),
+        directConnectionProfilesProvider.overrideWith(() => saved),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    for (final model in [direct, hermesSyntheticModel(), ollama]) {
+      final waited = container
+          .read(localReasoningEffortsProvider.notifier)
+          .picked();
+      await setReasoningEffortForModel(container.read, model, 'high');
+      await setReasoningEffortForModel(
+        container.read,
+        model,
+        'low',
+        pick: waited,
+      );
+      if (model == ollama) {
+        check(saved.writes.map((write) => write.setting)).deepEquals(['high']);
+      } else {
+        check(
+          because: model.name,
+          localReasoningEffortForModel(container.read, model),
+        ).equals('high');
+      }
+    }
+  });
+
   ApiService buildApi(String serverId) => ApiService(
     serverConfig: ServerConfig(
       id: serverId,

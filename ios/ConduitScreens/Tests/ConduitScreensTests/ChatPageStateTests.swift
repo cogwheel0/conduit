@@ -427,16 +427,23 @@ final class ChatComposerRulesTests: XCTestCase {
   /// which the services' own test holds to every reason the core has.
   func testEveryReasonOfTheCoreIsKnownAndLoggedByItsName() throws {
     var known: [BackendRefusal] = []
+    var always: [AlwaysRefusal] = []
     for testCase in try TranscriptRulesTests.fixture("backend_refusals") {
       let name = try XCTUnwrap(testCase["name"] as? String)
       let args = try XCTUnwrap(testCase["args"] as? [String: String], name)
-      known.append(try XCTUnwrap(BackendRefusal(args: args), name))
+      if let refusal = AlwaysRefusal(args: args) {
+        always.append(refusal)
+      } else {
+        known.append(try XCTUnwrap(BackendRefusal(args: args), name))
+      }
       let line = RefusalLog.line("send", RpcError(code: .unsupported, args: args), answering: false)
-      let logged = args["reason"] == nil ? "none" : name
+      let logged = args["reason"] ?? "none"
       XCTAssertTrue(line.contains(" reason=\(logged) "), "\(name): \(line)")
     }
     XCTAssertEqual(Set(known), Set(BackendRefusal.allCases))
     XCTAssertEqual(known.count, BackendRefusal.allCases.count)
+    XCTAssertEqual(Set(always), Set(AlwaysRefusal.allCases))
+    XCTAssertEqual(always.count, AlwaysRefusal.allCases.count)
   }
 
   func testAnAlwaysRefusalIsSaidInItsOwnWords() {
@@ -447,6 +454,9 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(words.notSent(reason), "\(english.nativeChatPageNotSent) · \(english.tailscaleAlwaysNotConnected)")
     XCTAssertEqual(words.editRefusal(reason), english.tailscaleAlwaysNotConnected)
     XCTAssertTrue(SendRecovery.putsTextBack(reason, sameConversation: true), "the text stays, to send again")
+    XCTAssertEqual(
+      words.queueRefusal(args: ["routing": "always", "reason": "off"], text: "Sent as text"),
+      english.tailscaleAlwaysNotConnected)
   }
 
   func testATrayRefusalSaysWhatChanged() {

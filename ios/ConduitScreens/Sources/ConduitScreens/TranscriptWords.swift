@@ -143,6 +143,7 @@ public struct TranscriptWords {
   /// words for a reason it knows, else `text`, the send's own.
   public func queueRefusal(args: [String: String]?, text: String?) -> String? {
     guard let args else { return text }
+    if let refusal = AlwaysRefusal(args: args) { return refusal.words(strings) }
     if let refusal = BackendRefusal(args: args) { return refusal.words(strings) }
     guard args["reason"] == "fileRefused" else { return text }
     return fileRefusal(args["refusal"] ?? "", name: args["name"], limit: args["limit"].flatMap(Int.init)) ?? text

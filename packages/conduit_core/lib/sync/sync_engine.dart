@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
@@ -45,6 +46,7 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 export 'package:conduit_core/sync/sync_status.dart';
 
 part 'sync_engine.g.dart';
+part 'sync_engine_notes.dart';
 
 /// Debounce window for [SyncEngine.requestPull] (RFC §7.6).
 const Duration kSyncPullDebounce = Duration(milliseconds: 300);
@@ -587,6 +589,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// chat. Single-flight via the shared drainer's `_draining` guard.
   @override
   Future<void> drainOutbox() => _drainOutbox();
+
+  Future<void> sendRestingNotes() => _sendRestingNotes(ref);
 
   Future<void> _drainOutbox({
     bool retries = true,
