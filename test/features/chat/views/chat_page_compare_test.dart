@@ -314,14 +314,15 @@ void main() {
     );
   });
 
-  // The second is stored here, and not made by its server yet.
-  for (final chatId in ['stored-chat', 'local:stored-chat']) {
+  // The second is stored here, and not made by its server yet. The last is a
+  // comparison in a new chat.
+  for (final chatId in ['stored-chat', 'local:stored-chat', null]) {
     testPage(
-      'ordinary admission clears its draft before the network drain completes, '
-      'in chat $chatId',
+      '${chatId == null ? 'a comparison in a new chat' : 'ordinary admission'} '
+      'clears its draft before the network drain completes, in chat $chatId',
       (tester) async {
         final db = AppDatabase(NativeDatabase.memory());
-        await tester.runAsync(
+        if (chatId != null) await tester.runAsync(
           () => db
               .into(db.chats)
               .insert(
@@ -337,11 +338,12 @@ void main() {
         final container = await compareOnPage(
           tester,
           db: db,
-          ordinarySend: true,
+          ordinarySend: chatId != null,
+          newChat: chatId == null,
           holdDrain: true,
           conversation: withChatStorageProvenance(
             Conversation(
-              id: chatId,
+              id: chatId ?? '',
               title: 'A chat',
               createdAt: DateTime.utc(2026, 7, 13),
               updatedAt: DateTime.utc(2026, 7, 13),
@@ -359,7 +361,7 @@ void main() {
           expect(engine.gate.isCompleted, isFalse);
           expect(
             container.read(chatMessagesProvider).map((message) => message.role),
-            ['user', 'assistant'],
+            ['user', 'assistant', if (chatId == null) 'assistant'],
           );
         } finally {
           engine.gate.complete();
@@ -1470,31 +1472,3 @@ final class _ReloadingGateway implements HttpClientAdapter {
     return service;
   }
 }
-
-/// The Hermes service in use, switched by a test.
-final class _HermesService extends Notifier<HermesBackendService?> {
-  _HermesService(this.initial);
-
-  final HermesBackendService initial;
-
-  @override
-  HermesBackendService? build() => initial;
-
-  void use(HermesBackendService service) => state = service;
-}
-
-final _hermesService =
-    NotifierProvider<_HermesService, HermesBackendService?>(
-      () => throw StateError('overridden by the test'),
-    );
-
-/// Answers the settings read an admission makes, without a network.
-class _QuietApi extends ApiService {
-  _QuietApi({required super.serverConfig, required super.workerManager});
-
-  @override
-  Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
-      const <String, dynamic>{};
-}
-
-/// A server drain that sends nothing: the turn stays exactly as admitted.

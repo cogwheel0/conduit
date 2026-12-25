@@ -129,17 +129,16 @@ final class _Turn implements DelegatedTurn {
   var owed = false;
 
   @override
-  Future<bool> cancel({bool owed = false}) async {
+  Future<DelegatedStop> cancel({bool owed = false}) async {
     cancelled = true;
     this.owed = owed;
     await cancelGate?.future;
-    if (!stops) return false;
-    move(DelegatedTurnState.cancelled);
-    return true;
+    if (stop != DelegatedStop.notAsked) move(DelegatedTurnState.cancelled);
+    return stop;
   }
 
-  /// Whether the chat would stop this answer, and not another one.
-  var stops = true;
+  /// What comes of a stop.
+  var stop = DelegatedStop.stopped;
 }
 
 final class _Host implements BridgeCallHost {
@@ -909,7 +908,7 @@ void main() {
           case CallStep.fails:
             host.turns.last.move(DelegatedTurnState.failed);
           case CallStep.stopsWork:
-            unawaited(engine.stopWork());
+            unawaited(engine.stopWork(engine.state.request ?? 0));
         }
         async.flushMicrotasks();
         // What the voice has finished is told once both are quiet.
@@ -1026,15 +1025,15 @@ void main() {
 
     test('stops the request and tells the voice once; the call goes on', () {
       working((async) {
-        unawaited(engine.stopWork());
-        unawaited(engine.stopWork());
+        unawaited(engine.stopWork(engine.state.request ?? 0));
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         async.flushMicrotasks();
         check(host.turns.single.cancelled).isTrue();
         check(engine.state.working).isFalse();
         check(engine.state.phase).equals(RealtimeCallPhase.live);
         check(told(stopped)).equals(1);
         // Nothing is left to stop.
-        unawaited(engine.stopWork());
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         async.flushMicrotasks();
         check(told(stopped)).equals(1);
       });
@@ -1042,9 +1041,9 @@ void main() {
 
     test('stops a request still being handed over as soon as it is there', () {
       working(placed: false, (async) {
-        unawaited(engine.stopWork());
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         async.flushMicrotasks();
-        check(engine.state.working).isFalse();
+        check(told(stopped)).equals(0);
         host.gate!.complete();
         async.flushMicrotasks();
         check(host.turns.single.cancelled).isTrue();
@@ -1054,7 +1053,7 @@ void main() {
 
     test('the next request waits for that stop, which is owed', () {
       working(placed: false, (async) {
-        unawaited(engine.stopWork());
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         says('List them instead');
         delegates('del-2');
         async.flushMicrotasks();
@@ -1105,7 +1104,7 @@ void main() {
     test('leaves the request that comes after it alone', () {
       working((async) {
         host.turns.single.cancelGate = Completer<void>();
-        unawaited(engine.stopWork());
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         says('List them instead');
         delegates('del-2');
         async.flushMicrotasks();
@@ -1119,10 +1118,47 @@ void main() {
       });
     });
 
+    test('stops nothing for a request that is over', () {
+      working((async) {
+        final shown = engine.state.request!;
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        says('List them instead');
+        delegates('del-2');
+        async.flushMicrotasks();
+        unawaited(engine.stopWork(shown));
+        async.flushMicrotasks();
+        check(host.turns.last.cancelled).isFalse();
+        check(engine.state.working).isTrue();
+      });
+    });
+
+    test('says that a stop is not confirmed, at the latest after a while', () {
+      const unconfirmed =
+          'That request was asked to stop, but the chat has not confirmed it. '
+          'It may still be running.';
+      working((async) {
+        host.turns.single.stop = DelegatedStop.unconfirmed;
+        unawaited(engine.stopWork(engine.state.request!));
+        async.flushMicrotasks();
+        check(told(unconfirmed)).equals(1);
+      });
+      working((async) {
+        host.turns.single.cancelGate = Completer<void>();
+        unawaited(engine.stopWork(engine.state.request!));
+        async.elapse(stopAnswerWait - const Duration(seconds: 1));
+        check(told(unconfirmed)).equals(0);
+        async.elapse(const Duration(seconds: 1));
+        check(told(unconfirmed)).equals(1);
+        host.turns.single.cancelGate!.complete();
+        async.flushMicrotasks();
+        check(told(stopped)).equals(0);
+      });
+    });
+
     test('goes on working when the chat would stop another answer', () {
       working((async) {
-        host.turns.single.stops = false;
-        unawaited(engine.stopWork());
+        host.turns.single.stop = DelegatedStop.notAsked;
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         async.flushMicrotasks();
         check(engine.state.working).isTrue();
         check(told(stopped)).equals(0);
@@ -1133,13 +1169,13 @@ void main() {
       working((async) {
         host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
         async.flushMicrotasks();
-        unawaited(engine.stopWork());
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         async.flushMicrotasks();
         check(host.turns.single.cancelled).isFalse();
       });
       working((async) {
         unawaited(engine.end());
-        unawaited(engine.stopWork());
+        unawaited(engine.stopWork(engine.state.request ?? 0));
         async.elapse(const Duration(seconds: 1));
         // The answer goes on in the chat.
         check(host.turns.single.cancelled).isFalse();

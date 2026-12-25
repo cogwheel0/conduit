@@ -10,7 +10,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'hermes_service.dart';
-import 'settled.dart';
+import 'stored_chat.dart';
 import 'temporary_chats.dart';
 
 /// Implements `drafts.*`: the composer's text, kept per chat in the
@@ -109,10 +109,7 @@ final class DraftsService {
           : bare;
     }
     try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      return await readStoredChat(_container, chatId);
     } on Object {
       // Not readable now: its draft stays where its messages are kept.
       return chatId.startsWith('direct-local:')

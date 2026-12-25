@@ -227,6 +227,7 @@ extension _NativeRecognition on VoiceCapture {
           text: _currentText,
           isFinal: isFinal,
           stillCaption: stillCaption,
+          language: _selectedLocaleId ?? deviceLocaleTag,
         ),
       );
     }
