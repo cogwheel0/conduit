@@ -53,7 +53,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::Status;
 use crate::stores::layout::LayoutStore;
-use crate::stores::navigation::{AreaItem, Selection};
+use crate::stores::navigation::{Area, AreaItem, Selection};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
@@ -64,9 +64,14 @@ use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
-use crate::views::sidebar_model::TopRow;
+use crate::views::sidebar_model::{History, TopRow};
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
 use crate::views::toasts::{toast_dock, toast_overlay};
+
+pub mod material_hold;
+
+#[cfg(target_os = "macos")]
+use material_hold::{MaterialHold, MaterialStep};
 
 /// How much of the sidebar shows (0…1) this frame, set by the main window
 /// before its content draws: the chat toolbar keeps the traffic lights'
@@ -171,43 +176,11 @@ pub struct MainWindow {
     /// Frames drawn without the sidebar while its material is still up.
     #[cfg(target_os = "macos")]
     material_hold: MaterialHold,
+    /// Whether the sidebar showed Hermes's lists when last looked.
+    shows_hermes: bool,
     /// Whether the key being dispatched is the Esc key.
     esc_key: std::rc::Rc<std::cell::Cell<bool>>,
     _subscriptions: Vec<Subscription>,
-}
-
-/// The sidebar's material leaves only after [`MaterialHold::FRAMES`] frames
-/// drawn without the sidebar. AppKit shows a view's removal at once, while
-/// GPUI's frames reach the screen a frame or more later: taken off in the
-/// frame the sidebar went, the material left the sidebar GPUI still showed
-/// over bare wallpaper for a frame (seen with Reduce Motion's instant hide).
-/// Behind the content's opaque fill, a material kept a little longer shows
-/// nothing; one asked for again meanwhile simply stays.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MaterialHold(u8);
-
-/// What to do with the material this frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum MaterialStep {
-    /// Show it this wide, or take it off.
-    Sync(Option<f64>),
-    /// Keep it up, and draw again next frame.
-    Hold,
-}
-
-impl MaterialHold {
-    pub const FRAMES: u8 = 3;
-
-    /// `want`: the material's width this frame (`None`: no sidebar);
-    /// `shown`: whether it is up.
-    pub fn step(&mut self, want: Option<f64>, shown: bool) -> MaterialStep {
-        if want.is_some() || !shown || self.0 >= Self::FRAMES {
-            self.0 = 0;
-            return MaterialStep::Sync(want);
-        }
-        self.0 += 1;
-        MaterialStep::Hold
-    }
 }
 
 impl MainWindow {
@@ -261,7 +234,11 @@ impl MainWindow {
             cx.observe(&stores.palette, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
-            cx.observe(&layout, |_, _, cx| cx.notify()),
+            cx.observe(&layout, |this, _, cx| {
+                this.follow_hermes(cx);
+                cx.notify();
+            }),
+            cx.observe(&sidebar, |this, _, cx| this.follow_hermes(cx)),
             // Geometry and the system's light/dark.
             cx.observe_window_bounds(window, |this, window, cx| {
                 let bounds = window.window_bounds();
@@ -272,9 +249,11 @@ impl MainWindow {
                 cx.defer(move |cx| crate::menus::set_full_screen(full_screen, cx));
             }),
             // Keyboard Navigation may have been switched in System Settings.
-            cx.observe_window_activation(window, |_, window, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     crate::sync_keyboard_access(cx);
+                    this.shows_hermes = false;
+                    this.follow_hermes(cx);
                 }
             }),
             cx.observe_window_appearance(window, {
@@ -370,6 +349,7 @@ impl MainWindow {
             material: Default::default(),
             #[cfg(target_os = "macos")]
             material_hold: MaterialHold::default(),
+            shows_hermes: false,
             esc_key,
             _subscriptions: subscriptions,
         }
@@ -426,6 +406,22 @@ impl MainWindow {
                 p.open(window, cx)
             }
         });
+    }
+
+    /// Reads what of Hermes's lists failed as the sidebar comes to show
+    /// them: opened, turned to Hermes's side, or back from a search.
+    fn follow_hermes(&mut self, cx: &mut Context<Self>) {
+        let sidebar = self.sidebar.read(cx);
+        let shows = self.layout.read(cx).state.sidebar_visible
+            && !self.stores.chat_list.read(cx).is_searching()
+            && sidebar.areas(cx).contains(&Area::Hermes)
+            && sidebar
+                .shown_history(cx)
+                .is_none_or(|history| history == History::Hermes);
+        if shows && !self.shows_hermes {
+            self.stores.look_at_hermes(cx);
+        }
+        self.shows_hermes = shows;
     }
 
     /// New Chat (⌘N, File › New Chat, the sidebar's button, the palette):
@@ -1678,29 +1674,6 @@ mod control_label_tests {
             control_labels(ChromeStyle::Gnome, &de).restore,
             "Wiederherstellen"
         );
-    }
-}
-
-#[cfg(test)]
-mod material_tests {
-    use super::{MaterialHold, MaterialStep};
-
-    #[test]
-    fn the_material_leaves_only_after_frames_without_the_sidebar() {
-        let mut hold = MaterialHold::default();
-        assert_eq!(hold.step(Some(260.), false), MaterialStep::Sync(Some(260.)));
-        assert_eq!(hold.step(Some(260.), true), MaterialStep::Sync(Some(260.)));
-        // The sidebar went (Reduce Motion's instant hide): kept up while the
-        // frames without it reach the screen, then taken off.
-        for _ in 0..MaterialHold::FRAMES {
-            assert_eq!(hold.step(None, true), MaterialStep::Hold);
-        }
-        assert_eq!(hold.step(None, true), MaterialStep::Sync(None));
-        assert_eq!(hold.step(None, false), MaterialStep::Sync(None));
-        // Back before it left: it stays, and the next hide waits again.
-        assert_eq!(hold.step(None, true), MaterialStep::Hold);
-        assert_eq!(hold.step(Some(260.), true), MaterialStep::Sync(Some(260.)));
-        assert_eq!(hold.step(None, true), MaterialStep::Hold);
     }
 }
 
@@ -4030,3 +4003,6 @@ mod terminal_attach_tests;
 
 #[cfg(test)]
 mod channel_front_tests;
+
+#[cfg(test)]
+mod hermes_look_tests;
