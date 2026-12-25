@@ -200,7 +200,10 @@ impl ChatStore {
         Some((id, self.answer_group(Row::Stored(i))))
     }
 
-    /// Whether the answer `row` shows may be run again ([`may_run_again`]).
+    /// Whether the answer of `row` may be run again ([`may_run_again`]): the
+    /// message's newest, whichever version is drawn, as running it again asks
+    /// its question again. Not a live one whose own end was not heard: its
+    /// stored copy says how it ended.
     pub(super) fn runs_again(&self, row: Row) -> bool {
         match row {
             Row::Stored(i) => self
@@ -210,7 +213,7 @@ impl ChatStore {
             Row::Live => self
                 .live
                 .as_ref()
-                .is_some_and(|l| may_run_again(None, &l.display_blocks())),
+                .is_some_and(|l| !l.missed && may_run_again(None, &l.display_blocks())),
             Row::Pending | Row::Waiting => false,
         }
     }

@@ -2126,6 +2126,8 @@ impl ChatStore {
                             kind: None,
                         }
                     };
+                    // Why it failed is not known until the stored copy says.
+                    live.missed |= !e.ok;
                     let error = live.error_block();
                     let text = live.text.clone();
                     self.fetch(cx);

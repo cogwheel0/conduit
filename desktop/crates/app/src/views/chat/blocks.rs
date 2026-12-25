@@ -1414,8 +1414,6 @@ impl AssistantRow {
             }
             MessageBlockKind::Error => {
                 let text = error_text(block, &l10n);
-                let retry =
-                    super::actions::runs_again(&self.flags, &self.item) && !self.item.streaming;
                 div()
                     .id(ElementId::Name(format!("error-{key}-{i}").into()))
                     .role(Role::Alert)
@@ -1446,9 +1444,7 @@ impl AssistantRow {
                     )
                     // The way out: ask for the answer again, in place (the
                     // failed one stays as an earlier version).
-                    .when(retry, |d| {
-                        let store = self.host.store.clone();
-                        let regen = key.clone();
+                    .when_some(self.run_again(), |d, run| {
                         d.child(
                             div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
                                 Button::new(
@@ -1456,12 +1452,7 @@ impl AssistantRow {
                                     l10n.retry(),
                                 )
                                 .icon(IconName::RotateCcw)
-                                .on_click(std::rc::Rc::new(
-                                    move |_, _, cx| {
-                                        let _ = store
-                                            .update(cx, |s, cx| s.regenerate(&regen, None, cx));
-                                    },
-                                )),
+                                .on_click(std::rc::Rc::new(move |_, window, cx| run(window, cx))),
                             ),
                         )
                     })

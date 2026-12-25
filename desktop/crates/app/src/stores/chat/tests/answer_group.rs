@@ -198,6 +198,57 @@ fn a_failed_answer_not_fetched_yet_is_the_one_regenerate_names(cx: &mut TestAppC
     }
 }
 
+/// `turn.failed` was lost and only `turn.finished` ends the answer: why it
+/// failed is not known, so it is not run again until its stored copy says.
+#[gpui_kit::test]
+fn an_answer_that_ended_unheard_waits_for_its_stored_copy(cx: &mut TestAppContext) {
+    for (kind, again) in [
+        ("failure.hermesUnsure", None),
+        ("failure.serverProblem", Some("a2")),
+    ] {
+        let daemon = FakeDaemon::new();
+        let before = vec![
+            message("u1", "user", "Is the harbour open?"),
+            message("a1", "assistant", "It is."),
+        ];
+        daemon.returns::<methods::ChatsGet>(chat("c1", before.clone()));
+        let (store, _) = open(&daemon, "c1", cx);
+        let mut failed = message("a2", "assistant", "");
+        failed.error_code = Some("server.error".into());
+        let mut error = empty_block(MessageBlockKind::Error);
+        error.r#type = Some(kind.into());
+        failed.blocks.push(error);
+        let asked = message("u2", "user", "Plot the tide.");
+        let stored = before.into_iter().chain([asked, failed]).collect();
+        daemon.returns::<methods::ChatsGet>(chat("c1", stored));
+        let fetch = daemon.hold::<methods::ChatsGet>();
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a2", &[]), cx);
+            s.on_event(
+                &Event::TurnFinished(TurnFinished {
+                    chat_id: "c1".into(),
+                    message_id: "a2".into(),
+                    ok: false,
+                    code: Some("server.error".into()),
+                    queued: false,
+                    held: false,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.item(Row::Live).unwrap().runs_again, "{kind}: unheard");
+            assert_eq!(s.last_answer_to_regenerate(), None, "{kind}: unheard");
+        });
+        fetch.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.last_answer_to_regenerate().as_deref(), again, "{kind}");
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn an_answer_alone_is_copied_and_regenerated_as_before(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();

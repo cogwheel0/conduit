@@ -148,3 +148,78 @@ fn a_failed_column_is_run_again_unless_it_may_have_run(cx: &mut TestAppContext) 
         }
     }
 }
+
+/// Retry in a column's error runs that column's answer: another than the
+/// current one is not in the branch shown, so the chat moves to it first.
+#[gpui_kit::test]
+fn retry_in_another_columns_error_moves_the_chat_there_first(cx: &mut TestAppContext) {
+    use conduit_protocol::methods;
+
+    use crate::stores::chat::{ChatStore, CompareColumn, empty_block};
+    cx.update(crate::views::test_globals);
+    let mut flags = RowFlags {
+        can_branch: true,
+        ..Default::default()
+    };
+    flags.abilities.branch = true;
+    for (at, id, moves) in [(0, "a1", false), (1, "b1", true)] {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        daemon.on::<methods::ChatsSetCurrent>(|_| Ok(serde_json::json!({})));
+        let moving = daemon.hold::<methods::ChatsSetCurrent>();
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        let column = |id: &str| CompareColumn {
+            answer_id: id.into(),
+            current: id == "a1",
+            blocks: vec![empty_block(MessageBlockKind::Error)],
+            ..Default::default()
+        };
+        let item = RowItem {
+            key: "a1".into(),
+            role: MessageRole::Assistant,
+            stored: true,
+            runs_again: true,
+            columns: vec![column("a1"), column("b1")],
+            ..Default::default()
+        };
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let vcx = cx.add_empty_window();
+        let row =
+            vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item.clone(), flags.clone())));
+        vcx.update(|_, cx| {
+            row.update(cx, |r, cx| {
+                let layout = r.compare_layout(&item);
+                r.columns(&item, layout, None, cx);
+            })
+        });
+        let failed = row.read_with(vcx, |r, _| r.compare[at].1.clone());
+        let retry = failed.read_with(vcx, |c, _| c.run_again().expect("Retry"));
+        vcx.update(|window, cx| retry(window, cx));
+        vcx.run_until_parked();
+
+        let asked = || {
+            let ids = |calls: Vec<serde_json::Value>| -> Vec<String> {
+                let id = |c: &serde_json::Value| c["messageId"].as_str().unwrap().to_string();
+                calls.iter().map(id).collect()
+            };
+            (
+                ids(daemon.calls::<methods::ChatsSetCurrent>()),
+                ids(daemon.calls::<methods::TurnsRegenerate>()),
+            )
+        };
+        let one = vec![id.to_string()];
+        if moves {
+            assert_eq!(asked(), (one.clone(), vec![]), "before the chat moved");
+            moving.release();
+            vcx.run_until_parked();
+            assert_eq!(asked(), (one.clone(), one));
+        } else {
+            assert_eq!(asked(), (vec![], one));
+        }
+    }
+}
