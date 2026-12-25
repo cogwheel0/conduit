@@ -1787,10 +1787,12 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "Toto je ukážka vybraného hlasu.",
+  "ttsPreviewText": "Conduit môže čítať odpovede nahlas týmto hlasom.",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Prehrať ukážku hlasu {voice}",
+  "ttsSampleFailed": "Tento hlas sa teraz nedá prehrať.",
   "ttsNoVoicesAvailable": "Nie sú dostupné žiadne hlasy",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."

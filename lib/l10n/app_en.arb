@@ -2268,6 +2268,15 @@
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Play a sample of {voice}",
+  "@ttsPlaySample": {
+    "description": "Accessibility label of the play button at the end of a row in the voice list; hearing it does not choose the voice. While it plays the button is Stop (ttsStop).",
+    "placeholders": {"voice": {"type": "String"}}
+  },
+  "ttsSampleFailed": "This voice can’t be played right now.",
+  "@ttsSampleFailed": {
+    "description": "Shown in the voice list when the sample of a voice could not be played."
+  },
   "ttsNoVoicesAvailable": "No voices available",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."

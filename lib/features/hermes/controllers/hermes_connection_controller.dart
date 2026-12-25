@@ -187,6 +187,12 @@ final class HermesConnectionController extends HermesConnectionWorkflow
     markDraftChanged(desktopCredentialsDirty: true, accessHeadersDirty: true);
   }
 
+  /// Takes [config] as what is saved, and leaves what was typed.
+  void savedChanged(HermesConfig config) {
+    _saved = config;
+    _headers.replaceSaved(config.accessHeaders);
+  }
+
   @override
   void useSuggestedName(String suggestion) {
     name.text = suggestion;
