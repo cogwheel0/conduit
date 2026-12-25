@@ -1065,6 +1065,9 @@ mod macos {
                         if refused.await.is_ok() {
                             this.update(cx, |s, cx| {
                                 s.refused = true;
+                                // Out of the tree alone, it would stay where
+                                // it was last drawn, over the words.
+                                s.webview.update(cx, |view, _| view.hide());
                                 cx.notify();
                             })
                             .ok();

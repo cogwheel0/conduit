@@ -134,12 +134,16 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
 
 /// Whether `new` shows another version of the answer than `old`: its embeds
 /// start closed, one with the same page too. Not an answer that gains a
-/// version, whose old one keeps its own while it leaves.
+/// version, whose old one keeps its own while it leaves. Nor one written
+/// again: it is counted as the newest version from the start, and shows the
+/// old one until its first words.
 pub(super) fn switched_version(
     old: &crate::stores::chat::RowItem,
     new: &crate::stores::chat::RowItem,
 ) -> bool {
-    matches!((old.version, new.version), (Some((from, had)), Some((to, has))) if from != to && had == has)
+    old.stored
+        && new.stored
+        && matches!((old.version, new.version), (Some((from, had)), Some((to, has))) if from != to && had == has)
 }
 
 pub struct EmbedView {

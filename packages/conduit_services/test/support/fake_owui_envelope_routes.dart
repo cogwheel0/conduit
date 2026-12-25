@@ -50,7 +50,9 @@ Future<Map<String, dynamic>?> fakeOwuiEnvelopeRoute(
 /// `update_chat_by_id`'s guard (Open WebUI 0.13.2 and 0.13.4,
 /// `models/chats.py`): an assistant message stored as not done, or sent
 /// as not done, keeps its stored copy, whatever a save sends; the stored
-/// copy is kept as it is, so a task still writing it goes on doing so.
+/// copy is kept as it is, so a task still writing it goes on doing so. A
+/// message the save leaves out stays, as does the current one when it names
+/// none (`merge_history`).
 void keepUnfinishedAnswers(
   Map<String, dynamic> before,
   Map<String, dynamic> saved,
@@ -63,6 +65,7 @@ void keepUnfinishedAnswers(
     return;
   }
   final messages = <String, dynamic>{
+    ...stored.cast<String, dynamic>(),
     ...?(history['messages'] as Map?)?.cast<String, dynamic>(),
   };
   for (final MapEntry(:key, :value) in stored.entries) {
@@ -74,6 +77,7 @@ void keepUnfinishedAnswers(
     }
   }
   saved['history'] = <String, dynamic>{
+    ...(before['history'] as Map).cast<String, dynamic>(),
     ...history.cast<String, dynamic>(),
     'messages': messages,
   };

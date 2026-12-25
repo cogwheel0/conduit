@@ -396,6 +396,15 @@ class FakeOpenWebUiServer {
   Map<String, dynamic>? updateChat(String id, Map<String, dynamic> blob) =>
       _update(id, blob, fromClient: true);
 
+  /// The messages of chat [id] with the save [blob] merged in, saving nothing.
+  Map<String, dynamic> savedOver(String id, Map<String, dynamic> blob) =>
+      mergeHistory(
+            (getChatById(id)!['chat'] as Map)['history']
+                as Map<String, dynamic>,
+            blob['history'] as Map<String, dynamic>,
+          )['messages']
+          as Map<String, dynamic>;
+
   /// [blob] saved into chat [id] by the server itself, as a running answer's
   /// task saves its text: [updateChat] without its guard for unfinished
   /// answers, which only a client's update meets.
