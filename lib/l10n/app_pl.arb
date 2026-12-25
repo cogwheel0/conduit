@@ -10961,7 +10961,7 @@
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",
   "webPageServersUnread": "Nie można wyświetlić tej strony, ponieważ Conduit nie mógł odczytać listy zapisanych serwerów. Uruchom Conduit ponownie.",
-  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale.",
+  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale. Niektóre transmisje wideo na żywo na jego stronach internetowych nie działają.",
   "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
   "@toolSignInMessageSentWithout": {

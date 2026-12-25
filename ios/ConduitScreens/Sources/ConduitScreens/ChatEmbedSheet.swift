@@ -152,14 +152,14 @@ struct EmbedLoad: Equatable {
     shown = .failed(failure)
   }
 
-  /// Retry: true when the web view starts again now; false when the core is
-  /// to be asked again (`hasDocument` is false) or the device is offline.
-  mutating func retry() -> Bool {
+  /// Retry asks the core again: what the page may do (`pageScript`) is as
+  /// old as the document.
+  mutating func retry() {
     shown = .loading
+    hasDocument = false
     started = false
     answered = false
     heard = false
-    return start()
   }
 }
 
@@ -359,13 +359,8 @@ enum EmbedAddress {
     }
 
     private func retried() {
-      if load.retry() {
-        startPage()
-      } else if !load.hasDocument {
-        ask()
-      } else {
-        show()
-      }
+      load.retry()
+      ask()
     }
 
     /// The page, from the core.
@@ -400,6 +395,11 @@ enum EmbedAddress {
       // The host gives a store of its own the web views' Tailscale rule.
       configuration.websiteDataStore = .nonPersistent()
       configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+      if !document.pageScript.isEmpty {
+        configuration.userContentController.addUserScript(
+          WKUserScript(
+            source: document.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+      }
       let web = WKWebView(frame: view.bounds, configuration: configuration)
       web.navigationDelegate = self
       web.uiDelegate = self

@@ -1325,6 +1325,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'terminalPreview': const TerminalPreview(
     url: 'http://127.0.0.1:41234/k1',
     scripts: <String>['addEventListener(1)'],
+    server: 'https://terminal.example.com',
   ),
   'hermesSettings': const HermesSettings(
     enabled: true,

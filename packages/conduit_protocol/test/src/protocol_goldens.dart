@@ -2005,7 +2005,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "localhost",
     "127.0.0.1",
     "::1"
-  ]
+  ],
+  "pageScript": ""
 }''',
 
   'settingsValueFlag': r'''
@@ -3869,7 +3870,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "http://127.0.0.1:41234/k1",
   "scripts": [
     "addEventListener(1)"
-  ]
+  ],
+  "server": "https://terminal.example.com"
 }''',
 
   'hermesSettings': r'''
@@ -9550,7 +9552,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'embedDocument': r'''
 {
   "html": "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
-  "baseUrl": "https://embed.conduit.local/"
+  "baseUrl": "https://embed.conduit.local/",
+  "pageScript": ""
 }''',
 
   'madeArtifact': r'''

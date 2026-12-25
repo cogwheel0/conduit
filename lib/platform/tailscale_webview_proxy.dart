@@ -11,6 +11,7 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sy
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_patterns.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_page_script.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart'
@@ -134,6 +135,26 @@ final class WebViewProxySync<T> {
       idle?.complete(_installed);
     }
   }
+}
+
+/// The scripts for a web view that opens [page], one of a server or one that
+/// may go on to one ([tailscalePageScript]): none when no server is set to
+/// always use Tailscale. For a web view made once its rule is ready
+/// ([TailscaleWebViewGate]).
+List<UserScript> tailscalePageScripts(Uri? page) {
+  final script = tailscalePageScript(
+    TailscaleWebViewGate.debugEmbedRule?.router ?? TailscaleRouter.instance,
+    page: page,
+  );
+  return [
+    if (script.isNotEmpty)
+      UserScript(
+        source: script,
+        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        forMainFrameOnly: false,
+        allowedOriginRules: const {'*'},
+      ),
+  ];
 }
 
 typedef WhyNotShown = String Function(AppLocalizations l10n);
