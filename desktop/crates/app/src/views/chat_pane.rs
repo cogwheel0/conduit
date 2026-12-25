@@ -4409,6 +4409,10 @@ enum ComposerPlace {
 impl Render for ChatPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_computer(cx);
+        // Why it waits, in the language shown now.
+        if self.composer.read(cx).offline {
+            self.sync_offline(cx);
+        }
         let l10n = cx.l10n().clone();
         let t = cx.conduit().clone();
         let r = t.roles;
