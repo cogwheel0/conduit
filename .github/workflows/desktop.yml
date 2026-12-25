@@ -370,7 +370,7 @@ jobs:
             cargo clean -p gpui-pre
           fi
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
       - name: Clippy without the test harness (as a release would build)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
@@ -384,10 +384,10 @@ jobs:
           for f in crates/components/tests/*.rs crates/daemon/tests/*.rs crates/protocol/tests/*.rs; do
             args+=(--test "$(basename "$f" .rs)")
           done
-          cargo test --workspace --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
+          cargo test --workspace --features conduit-desktop/harness --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
           cargo test -p conduit-protocol --doc --locked
-      # The dev run scripts build the app (with the harness, as the tests
-      # already did) and print the binary: they parse, and their path works.
+      # The dev run scripts build the app (with the harness) and print the
+      # binary: they parse, and their path works.
       - name: The dev run script builds the app (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -490,10 +490,9 @@ jobs:
         run: packaging/macos/release_test.sh ${{ needs.changes.outputs.disk-images == 'false' && '--without-disk-images' || '' }}
         background: true
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # Tests build the app with its test harness (`harness`, through the
-      # crate's dev-dependency on itself); the release bundle builds it
-      # without. Lint that configuration too.
+      - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
+      # Tests build the app with its test harness (the `harness` feature); the
+      # release bundle builds it without. Lint that configuration too.
       - name: Clippy without the test harness (as the release bundle builds)
         run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
@@ -507,7 +506,7 @@ jobs:
           for f in crates/components/tests/*.rs crates/daemon/tests/*.rs crates/protocol/tests/*.rs; do
             args+=(--test "$(basename "$f" .rs)")
           done
-          cargo test --workspace --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
+          cargo test --workspace --features conduit-desktop/harness --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
           cargo test -p conduit-protocol --doc --locked
       - name: Wait for release script checks
         wait-all:
