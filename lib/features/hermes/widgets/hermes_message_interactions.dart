@@ -18,9 +18,13 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         resolveHermesApproval;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show refusingAlways;
 
 import '../../../shared/utils/ui_utils.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/theme/theme_extensions.dart';
+import '../../chat/services/tailscale_held_answer.dart';
 import 'hermes_approval_card.dart';
 import 'hermes_clarify_form_card.dart';
 import 'hermes_decision_card.dart';
@@ -43,6 +47,58 @@ class HermesComposerPromptOverlay extends ConsumerStatefulWidget {
 class _HermesComposerPromptOverlayState
     extends ConsumerState<HermesComposerPromptOverlay> {
   Timer? _expiryTimer;
+
+  /// Why the last answer to the prompt [id] was held back.
+  ({String id, String why})? _held;
+
+  /// Sends an answer to the prompt [id]; [held] when Tailscale kept it here,
+  /// which the card then says.
+  Future<T> _send<T>(
+    String id,
+    Future<T> Function() answer, {
+    required T held,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    if (_held != null) setState(() => _held = null);
+    try {
+      return await refusingAlways(answer);
+    } catch (error) {
+      final why = tailscaleHeldAnswerText(l10n, error);
+      if (why == null) rethrow;
+      if (mounted) setState(() => _held = (id: id, why: why));
+      return held;
+    }
+  }
+
+  String? _whyHeld(String id) => switch (_held) {
+    (id: final of, :final why) when of == id => why,
+    _ => null,
+  };
+
+  /// [card], over why its answer was held back. One tree with and without
+  /// that: a card that changed its place would lose what was typed in it.
+  Widget _withHeld(String id, Widget card) {
+    final why = _whyHeld(id);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card,
+        if (why != null) ...[
+          const SizedBox(height: Spacing.xs),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              why,
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: context.conduitTheme.error,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,16 +150,20 @@ class _HermesComposerPromptOverlayState
         return;
       }
       unawaited(
-        resolveHermesApproval(
-          ref,
-          approval,
-          choice: choice,
-          isCurrent: () => mounted,
+        _send(
+          approval.approvalId,
+          () => resolveHermesApproval(
+            ref,
+            approval,
+            choice: choice,
+            isCurrent: () => mounted,
+          ),
+          held: false,
         ),
       );
     }
 
-    return HermesApprovalCard(
+    final card = HermesApprovalCard(
       state: approval.resolving
           ? HermesApprovalState.resolving
           : HermesApprovalState.pending,
@@ -115,6 +175,7 @@ class _HermesComposerPromptOverlayState
       onChoice: answer,
       onDecision: (approved) => answer(approved ? 'once' : 'deny'),
     );
+    return _withHeld(approval.approvalId, card);
   }
 
   Widget? _buildDecisionCard(ChatMessage message) {
@@ -132,13 +193,18 @@ class _HermesComposerPromptOverlayState
       return HermesClarifyFormCard(
         key: key,
         questions: pending.questions,
+        held: _whyHeld(pending.requestId),
         onSubmit: (answers) async {
-          final outcome = await answerHermesDecision(
-            ref,
-            pending,
-            ownerConversationId: owner,
-            answers: answers,
-            isCurrent: () => mounted,
+          final outcome = await _send(
+            pending.requestId,
+            () => answerHermesDecision(
+              ref,
+              pending,
+              ownerConversationId: owner,
+              answers: answers,
+              isCurrent: () => mounted,
+            ),
+            held: HermesDecisionAnswerOutcome.failed,
           );
           if (outcome == HermesDecisionAnswerOutcome.settled && mounted) {
             UiUtils.showMessage(
@@ -150,7 +216,7 @@ class _HermesComposerPromptOverlayState
         },
       );
     }
-    return HermesDecisionCard(
+    final card = HermesDecisionCard(
       key: key,
       kind: pending.kind,
       prompt: pending.prompt,
@@ -159,12 +225,16 @@ class _HermesComposerPromptOverlayState
       choices: pending.choices,
       multiSelect: pending.multiSelect,
       onSubmit: (value) async {
-        final outcome = await answerHermesDecision(
-          ref,
-          pending,
-          ownerConversationId: owner,
-          value: value,
-          isCurrent: () => mounted,
+        final outcome = await _send(
+          pending.requestId,
+          () => answerHermesDecision(
+            ref,
+            pending,
+            ownerConversationId: owner,
+            value: value,
+            isCurrent: () => mounted,
+          ),
+          held: HermesDecisionAnswerOutcome.failed,
         );
         if (outcome == HermesDecisionAnswerOutcome.settled && mounted) {
           UiUtils.showMessage(
@@ -175,6 +245,7 @@ class _HermesComposerPromptOverlayState
         return outcome == HermesDecisionAnswerOutcome.answered;
       },
     );
+    return _withHeld(pending.requestId, card);
   }
 
   @override

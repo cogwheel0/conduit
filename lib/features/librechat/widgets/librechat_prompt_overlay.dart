@@ -8,11 +8,14 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart'
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/services/librechat_pause_controller.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show refusingAlways;
 import 'package:conduit_core/models/chat_message.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../chat/services/tailscale_held_answer.dart';
 import '../../hermes/widgets/hermes_decision_card.dart';
 
 /// The newest LibreChat reply whose run paused for the user: tools awaiting
@@ -62,8 +65,22 @@ final class _LibreChatComposerPromptOverlayState
     extends State<LibreChatComposerPromptOverlay> {
   late final LibreChatPauseController _pause = LibreChatPauseController(
     widget.action,
-    resolve: widget.onResolve,
+    resolve: ({decisions, answers}) async {
+      final l10n = AppLocalizations.of(context)!;
+      _held = null;
+      try {
+        await refusingAlways(
+          () => widget.onResolve(decisions: decisions, answers: answers),
+        );
+      } catch (error) {
+        _held = tailscaleHeldAnswerText(l10n, error);
+        rethrow;
+      }
+    },
   );
+
+  /// Why the last answer was held back, when Tailscale did.
+  String? _held;
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +107,7 @@ final class _LibreChatComposerPromptOverlayState
           Padding(
             padding: const EdgeInsets.only(top: Spacing.xs),
             child: Text(
-              l10n.libreChatAnswerFailed,
+              _held ?? l10n.libreChatAnswerFailed,
               style: AppTypography.bodySmallStyle.copyWith(
                 color: context.conduitTheme.error,
               ),
