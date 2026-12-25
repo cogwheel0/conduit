@@ -14,6 +14,7 @@ import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/utils/binary_text.dart';
+import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
@@ -653,6 +654,25 @@ class TerminalService {
       ..sort(
         (a, b) => (b.startedAt ?? first).compareTo(a.startedAt ?? first),
       );
+  }
+
+  /// [liveShells], each with what runs in it where the server says.
+  Future<List<TerminalLiveShell>> runningShells(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async {
+    final (live, programs) = await (
+      liveShells(server, sessionScopeId: sessionScopeId),
+      shellPrograms(server, sessionScopeId: sessionScopeId),
+    ).wait.orFirstFailure;
+    return <TerminalLiveShell>[
+      for (final shell in live)
+        TerminalLiveShell(
+          id: shell.id,
+          startedAt: shell.startedAt,
+          program: programs[shell.id],
+        ),
+    ];
   }
 
   /// What runs in the account's shells now, by shell: empty where the server

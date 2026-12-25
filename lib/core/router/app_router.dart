@@ -16,7 +16,6 @@ import '../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/ports/browser_auth_port.dart';
 
 import '../../features/auth/views/authentication_route.dart';
 import '../../features/auth/views/backend_chooser_page.dart';
@@ -114,9 +113,6 @@ class RouterNotifier extends ChangeNotifier {
   }
 
   String? redirect(BuildContext context, GoRouterState state) {
-    // A browser sign-in's redirect that launched the app is not a page:
-    // start the app as usual, without it.
-    if (isStrayBrowserAuthCallback(state.uri)) return Routes.splash;
     final location = state.uri.path.isEmpty ? Routes.splash : state.uri.path;
     final resolved = resolveRouteRedirect(
       location,
@@ -143,8 +139,21 @@ final routerNotifierProvider = Provider<RouterNotifier>((ref) {
   return notifier;
 });
 
+/// Takes every link the system opens the app with before the router does: no
+/// page is for them. The widget, a share, a sign-in and a notification each
+/// come another way, and anybody can make a link.
+final class _LinksFromOutside with WidgetsBindingObserver {
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation _) async => true;
+}
+
 final goRouterProvider = Provider<GoRouter>((ref) {
   final notifier = ref.watch(routerNotifierProvider);
+
+  // Asked in the order they were added, and the router adds itself once shown.
+  final links = _LinksFromOutside();
+  WidgetsBinding.instance.addObserver(links);
+  ref.onDispose(() => WidgetsBinding.instance.removeObserver(links));
 
   final appRoutes = <RouteBase>[
     GoRoute(
@@ -738,6 +747,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     navigatorKey: NavigationService.navigatorKey,
     initialLocation: Routes.splash,
+    // Android has the link that started the app there.
+    overridePlatformDefaultLocation: true,
     redirect: notifier.redirect,
     routes: appRoutes,
     observers: [

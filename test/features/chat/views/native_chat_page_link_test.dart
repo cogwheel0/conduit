@@ -46,7 +46,7 @@ class _Composer implements NativeComposerPort {
   Future<void> cancelDictation() async {}
 
   @override
-  void sendStarted(int send) {}
+  void sendStarted(int send, String? chatId, {required bool queued}) {}
 
   @override
   void sendSettled(int send, bool accepted) {}
@@ -122,7 +122,7 @@ void main() {
       startDictation: () {},
       stopDictation: () {},
       cancelDictation: () {},
-      sendStarted: (_) {},
+      sendStarted: (_, _, {required queued}) {},
       sendSettled: (_, _) {},
       runAttachAction: (_) {},
       attachFiles: (_, _, _, _) {},
