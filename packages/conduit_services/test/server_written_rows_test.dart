@@ -26,6 +26,7 @@ void main() {
   late AccountsService accounts;
   late AuthService auth;
   late ChatsService chats;
+  late TurnsService turns;
 
   const chatId = 'chat-harbour';
   const subChatId = 'chat-sub-1';
@@ -79,7 +80,7 @@ void main() {
     addTearDown(owui.close);
     owui.models = const <String>['kiln-model'];
     final events = EventBus();
-    final turns = TurnsService(runtime.container, events);
+    turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
     accounts = AccountsService(runtime.container, events: events, turns: turns);
     addTearDown(accounts.dispose);
@@ -133,7 +134,7 @@ void main() {
   /// A chat with a question, its answer, a sub-agent's report and the
   /// answer to it, a timer and the answer to it, then a command's result
   /// with no answer yet, pulled here.
-  Future<void> chatWithReports() async {
+  Future<void> chatWithReports({String current = 'p1'}) async {
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Harbour count');
     final messages = <String, dynamic>{
       for (final m in [
@@ -176,7 +177,7 @@ void main() {
     };
     final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
     chat['history'] = <String, dynamic>{
-      'currentId': 'p1',
+      'currentId': current,
       'messages': messages,
     };
     await runtime.container
@@ -291,6 +292,8 @@ void main() {
       'a3': ['a1', 'a2', 'a3'],
       'p1': null,
     });
+    // Each reply is written again from itself: it answers the server's.
+    check([for (final m in detail.messages) ?m.regenerateFrom]).isEmpty();
 
     // Read Aloud on the row reads the whole answer; the first reply alone
     // is still its own words.
@@ -406,6 +409,26 @@ void main() {
       'bx': null,
       'b3': ['b1', 'b2', 'b3'],
     });
+  });
+
+  test('the reply to a message the server wrote is written again under it, '
+      'and everything above stays', () async {
+    await signIn();
+    await runtime.container.read(modelsProvider.future);
+    await chatWithReports(current: 'a3');
+
+    final again = await turns.regenerate(
+      const RegenerateTurn(chatId: chatId, messageId: 'a3'),
+    );
+    await turns.settled(chatId);
+
+    final asked = owui.chats.completions.single;
+    check(asked['parent_id']).equals('a2');
+    check((asked['user_message'] as Map)['id']).equals('t1');
+    final shown = (await chats.get(chatId))!.messages;
+    check([for (final m in shown) m.id])
+        .deepEquals(['q1', 'a1', 's1', 'a2', 't1', again.assistantMessageId]);
+    check(shown[4].serverWritten).equals(ServerWrittenKind.timer);
   });
 
   test("a sub-agent's own chat, which its row's Thread opens, is read "

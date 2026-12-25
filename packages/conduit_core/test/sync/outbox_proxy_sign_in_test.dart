@@ -772,6 +772,51 @@ void main() {
     );
   }
 
+  for (final MapEntry(key: what, value: (kind, payload, from, _))
+      in changes.entries.where((it) => !it.key.contains('met by'))) {
+    queued(
+      '$what that meets a server in trouble does not ask about the session',
+      kind: kind,
+      payload: payload,
+      open: what.contains('open chat'),
+      proxyCookie: false,
+      given: (server) => server
+        ..asksFrom = from
+        ..asksWith = 500,
+      (server, op, drain, _) async {
+        check((await op())!.attempts).isGreaterThan(0);
+        check(server.requests).not((it) => it.contains(_whoIsSignedIn));
+      },
+    );
+  }
+
+  // Open WebUI's own refusal of the session, at every address.
+  for (final cookie in [false, true]) {
+    for (final MapEntry(key: what, value: (kind, payload, from, sent))
+        in changes.entries.where((it) => !it.key.contains('met by'))) {
+      queued(
+        '$what refused because the session is over waits, and goes once with '
+        'the next one${cookie ? ', behind a proxy too' : ''}',
+        kind: kind,
+        payload: payload,
+        open: what.contains('open chat'),
+        proxyCookie: cookie,
+        given: (server) => server
+          ..asksFrom = from
+          ..asksSaying = '{"detail":"401 Unauthorized"}',
+        (server, op, drain, signInAgain) async {
+          check((await op())!.status).equals('pending');
+
+          await signInAgain();
+          await drain();
+          await Future<void>.delayed(const Duration(minutes: 1));
+          check(await op()).isNull();
+          check(server.arrived.where((it) => it == sent)).length.equals(1);
+        },
+      );
+    }
+  }
+
   queued(
     'a message whose refusal its answer already shows is not sent again as the '
     'proxy asks after that',

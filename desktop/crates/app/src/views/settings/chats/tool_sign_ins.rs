@@ -64,7 +64,7 @@ impl ToolSignInsSection {
         self.tools.is_empty()
     }
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         let rpc = self.stores.connection.read(cx).rpc();
         let options = rpc.call::<methods::ComposerOptions>(&ComposerOptionsQuery::default());
         self._read = Some(

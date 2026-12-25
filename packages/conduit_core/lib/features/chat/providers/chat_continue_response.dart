@@ -53,6 +53,8 @@ Future<void> continueOpenWebUiAnswer(
   dynamic ref,
   String messageId, {
   bool Function()? stopped,
+  void Function(ChatSendPlaceholderHandle handle)?
+  onAssistantPlaceholderCreated,
 }) async {
   final ApiService? api = ref.read(apiServiceProvider);
   final Conversation? conversation = ref.read(activeConversationProvider);
@@ -89,6 +91,11 @@ Future<void> continueOpenWebUiAnswer(
     api: api,
   );
   final ChatMessagesNotifier notifier = ref.read(chatMessagesProvider.notifier);
+  final going = ChatSendPlaceholderHandle._(
+    assistantMessageId: messageId,
+    mutationOwner: captureChatMutationOwner(ref, conversation),
+  );
+  onAssistantPlaceholderCreated?.call(going);
 
   /// The answer is still the chat's last and still this continuation's.
   bool ownsContinuation() {
@@ -242,6 +249,7 @@ Future<void> continueOpenWebUiAnswer(
     );
     final ChatCompletionSession session;
     try {
+      going._beginStoring();
       session = await api.sendMessageSession(
         messages: requestMessages,
         model: model.id,
@@ -273,6 +281,7 @@ Future<void> continueOpenWebUiAnswer(
       putBack();
       rethrow;
     }
+    going.accepted = true;
 
     final activeOwnerChatId = activeOpenWebUiChatIdForMutation(ref, owner);
     if (activeOwnerChatId == null) {

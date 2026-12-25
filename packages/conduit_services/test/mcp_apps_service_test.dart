@@ -6,8 +6,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/web_embed/page_scripts.dart'
+    show pageScriptNoncesScript;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
-    show WebEmbedNetwork;
+    show WebEmbedNetwork, webEmbedBlockedNetworkScript;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -74,6 +76,44 @@ void main() {
       isFalse,
     );
     expect(apps.close(const McpAppRef(appId: 'gone')).ok, isFalse);
+  });
+
+  test("an app's page uses the names the Mac's window has for it", () {
+    final names =
+        jsonDecode(
+              File(
+                '../conduit_core/test/fixtures/mcp_apps/desktop_page.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final page = McpAppsService.hostPage(
+      const OpenWebUiMcpApp(
+        serverId: 'harbour',
+        toolName: 'show_tides',
+        binding: 'b',
+        arguments: {},
+        result: {},
+      ),
+      const OpenWebUiMcpAppResource(
+        html: '<p>Tides</p>',
+        csp: "default-src 'none'",
+        additionalCsp: '',
+        ui: {},
+        tool: {},
+      ),
+      dark: true,
+    );
+    expect(page, contains('const toHost = ${names['bridge']};'));
+    expect(
+      page,
+      contains(
+        'Object.defineProperty(window, ${jsonEncode(names['deliverName'])},',
+      ),
+    );
+    expect(
+      names['frameScripts'],
+      '$webEmbedBlockedNetworkScript\n$pageScriptNoncesScript',
+    );
   });
 
   group('embeds.document', () {
