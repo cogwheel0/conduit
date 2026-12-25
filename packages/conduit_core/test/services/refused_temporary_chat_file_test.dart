@@ -156,7 +156,7 @@ void main() {
   });
 
   // An intent hands its picture over before it is in the box.
-  test('stand in the box and say why when they come from an intent', () async {
+  test('are refused with why before they are in the box', () async {
     await open();
     final file = picked();
     await isRefused(
@@ -169,10 +169,10 @@ void main() {
             publishAttachment: file,
           ),
     );
-    saysWhy(tray().single);
+    check(tray()).isEmpty();
   });
 
-  test('stand there too when they are shared, and the share is over', () async {
+  test('are left out of a share, which names them and is over', () async {
     await open();
     container.read(isManualModelSelectionProvider.notifier).set(true);
     container
@@ -189,6 +189,7 @@ void main() {
       for (final name in ['tides.txt', 'reeds.txt'])
         (File('${directory.path}/$name')..writeAsStringSync('Hi!')).path,
     ];
+    final named = <List<String>>[];
     final result = await container
         .read(shareImportProvider)
         .process(
@@ -206,13 +207,17 @@ void main() {
             return ShareStagingFileCleanupResult.removed;
           },
           uploads: () => container.read(_coordinator),
+          onTemporaryChatNotAllowed: named.add,
         );
     check(result).equals(SharedPayloadProcessResult.processed);
-    check(tray().map((f) => f.fileName)).deepEquals(['tides.txt', 'reeds.txt']);
-    for (final file in tray()) {
-      saysWhy(file);
-      check(file.file.existsSync()).isTrue();
-    }
+    check(named).deepEquals([
+      ['tides.txt', 'reeds.txt'],
+    ]);
+    check(tray()).isEmpty();
+    // Its own copies are gone; those shared are not its to delete.
+    check(
+      directory.listSync().map((f) => f.path).toList()..sort(),
+    ).deepEquals([...sources]..sort());
     check(container.read(prefilledInputTextProvider)).equals('Which first?');
     check(uploaded).isEmpty();
   });

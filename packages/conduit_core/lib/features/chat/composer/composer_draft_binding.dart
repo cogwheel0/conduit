@@ -175,10 +175,13 @@ class ComposerDraftBinding {
   }
 
   /// Of the chat it is bound to: on the way to another, it still holds that
-  /// one's words.
+  /// one's words. Words on their way in a send ([emptyFor]) count too: the chat
+  /// they were written for stays as it is until that is settled.
   bool get _beginsNewChat =>
       (_context?.chatId ?? '').isEmpty &&
-      (_controller.snapshotDraft().isNotEmpty || (listening?.call() ?? false));
+      (_controller.snapshotDraft().isNotEmpty ||
+          _draft?.emptiedFor != null ||
+          (listening?.call() ?? false));
 
   /// What [onFailure] told last no longer holds: the draft is saved now, or
   /// the input moved on.

@@ -228,20 +228,6 @@ void main() {
     expect(sends, ['A small garden. Add a blue pot.']);
   });
 
-  testWidgets('a dictation without words leaves the box empty, and it says so', (
-    tester,
-  ) async {
-    await pump(tester);
-    final boxes = container.read(messageBoxesProvider);
-    var emptied = 0;
-    addTearDown(boxes.whenEmpty(() => emptied++));
-    await startDictation(tester);
-    emptied = 0;
-    voice.end();
-    await tester.pumpAndSettle();
-    expect(emptied, greaterThan(0));
-  });
-
   for (final byStop in [true, false]) {
     testWidgets('with Auto-Send, a dictation ended ${byStop ? 'by Stop' : 'by '
         'itself'} is sent with what was typed', (tester) async {
@@ -297,8 +283,11 @@ void main() {
       await startDictation(tester);
       if (kept.isNotEmpty) voice.say(kept);
       await tester.pump();
+      var emptied = false;
+      container.read(messageBoxesProvider).whenEmpty(() => emptied = true);
       act();
       await tester.pumpAndSettle();
+      if (kept.isEmpty) expect(emptied, isTrue, reason: what);
       expect(sends, isEmpty, reason: what);
       expect(posts, isEmpty, reason: what);
       expect(composerText(tester), kept, reason: what);

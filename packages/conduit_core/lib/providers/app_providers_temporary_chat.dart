@@ -89,9 +89,7 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
       if (_bySetting &&
           !_begun &&
           ref.read(activeConversationProvider) == null) {
-        state =
-            ref.read(temporaryChatEnforcedProvider) ||
-            mayStartTemporaryChat(ref.read, ref.read(selectedModelProvider));
+        state = _newChatValue();
       }
     }
 

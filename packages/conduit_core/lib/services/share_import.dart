@@ -7,6 +7,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
 import 'package:conduit_core/models/model.dart';
@@ -510,6 +512,7 @@ final class ShareImport {
     IncomingShare payload, {
     required bool Function() attachmentsAvailable,
     required MediaUploadCoordinator Function() uploads,
+    void Function(List<String> names)? onTemporaryChatNotAllowed,
     NativeShareStagingRootResolver? nativeStagingRootResolver,
     SharedIncomingFileStager? incomingFileStager,
     SharedStagedFileRollback? stagedFileRollback,
@@ -642,6 +645,7 @@ final class ShareImport {
           }
           final mediaUpload = uploads();
           final receiptKeys = <String>[];
+          final refused = <LocalAttachment>[];
           for (
             var index = 0;
             index < attachmentBatch!.prepared.length;
@@ -666,10 +670,13 @@ final class ShareImport {
                 ),
                 publishAttachment: attachment,
               );
-            } on AttachmentRouteRefusedException {
-              // Its message is refused too. It stands in the box and says why,
-              // which another attempt would not change.
-              attachmentBatch.transferStagedPath(attachment.file.path);
+            } on AttachmentRouteRefusedException catch (error) {
+              if (error.refusal != ChatSendRefusal.temporaryChatNotAllowed) {
+                rethrow;
+              }
+              // Another attempt would not change it. Its file stays until the
+              // others are in: a retry tells them apart by their place.
+              refused.add(attachment);
               continue;
             }
             receiptKeys.add(acceptance.receiptKey);
@@ -697,6 +704,17 @@ final class ShareImport {
           await attachmentBatch.commit();
           _receipts.retain(nativePayloadId, receiptKeys);
           _queuedFor.remove(nativePayloadId);
+          if (refused.isNotEmpty) {
+            for (final LocalAttachment(:file) in refused) {
+              await deleteShareStagingFileWithResult(
+                file.path,
+                nativeStagingRootResolver: nativeStagingRootResolver,
+              );
+            }
+            onTemporaryChatNotAllowed?.call([
+              for (final attachment in refused) attachment.displayName,
+            ]);
+          }
         }
       }
 
