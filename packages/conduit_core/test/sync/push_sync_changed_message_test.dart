@@ -1,0 +1,302 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
+    show MessageRowData;
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:test/test.dart';
+
+class _Clock implements SyncClock {
+  @override
+  int nowEpochSeconds() => 7000;
+}
+
+const _chatId = 'srv-kiln';
+
+typedef _Messages = Map<String, dynamic>;
+
+/// A save after a change of a message, while the server's other messages have
+/// changed since this device read them.
+void main() {
+  late FakeOpenWebUiServer server;
+  late FakeSyncApiClient client;
+  late AppDatabase db;
+  late PushSync push;
+  late PullSync pull;
+  late List<Map<String, dynamic>> saves;
+
+  Map<String, dynamic> message(String id, String? parent, String content) => {
+    'id': id,
+    'parentId': parent,
+    'childrenIds': <String>[],
+    'role': id.startsWith('q') ? 'user' : 'assistant',
+    'content': content,
+    'timestamp': 100 + ['q1', 'a1', 'b1', 'q2', 'a2'].indexOf(id),
+    if (!id.startsWith('q')) ...{'model': 'kettle-model', 'done': true},
+  };
+
+  /// A question with two answers, and a turn after the second.
+  setUp(() async {
+    server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
+    saves = [];
+    client = FakeSyncApiClient(server)
+      ..onUpdateChat = (_, blob) => saves.add(blob);
+    db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final locks = ConversationLocks();
+    final remapper = IdRemapper(db);
+    push = PushSync(
+      client: client,
+      db: db,
+      chatLocks: locks,
+      folderLocks: FolderLocks(),
+      clock: _Clock(),
+      remapper: remapper,
+    );
+    pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
+    server.seedChat(
+      id: _chatId,
+      blob: {
+        'title': 'Kiln',
+        'history': {
+          'messages': {
+            'q1': {
+              ...message('q1', null, 'Which glaze?'),
+              'childrenIds': ['a1', 'b1'],
+            },
+            'a1': message('a1', 'q1', 'Celadon.'),
+            'b1': {
+              ...message('b1', 'q1', 'Tenmoku.'),
+              'childrenIds': ['q2'],
+            },
+            'q2': {
+              ...message('q2', 'b1', 'How hot?'),
+              'childrenIds': ['a2'],
+            },
+            'a2': message('a2', 'q2', 'Cone ten.'),
+          },
+          'currentId': 'a2',
+        },
+      },
+      createdAt: 100,
+      updatedAt: 6000,
+    );
+    await pull.pullChat(_chatId);
+  });
+
+  Map<String, dynamic> history() =>
+      (server.getChatById(_chatId)!['chat'] as Map)['history']
+          as Map<String, dynamic>;
+
+  _Messages stored() => history()['messages'] as _Messages;
+
+  String? said(String id) => (stored()[id] as Map?)?['content'] as String?;
+
+  String? under(String id) => (stored()[id] as Map?)?['parentId'] as String?;
+
+  Future<String?> here(String id) async =>
+      (await db.messagesDao.getMessage(_chatId, id))?.content;
+
+  /// Stores the chat on the server as another device leaves it.
+  void elsewhere(void Function(Map<String, dynamic> history, _Messages) change) {
+    final chat = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+    final history = chat['history'] as Map<String, dynamic>;
+    change(history, history['messages'] as _Messages);
+    server.seedChat(id: _chatId, blob: chat, createdAt: 100, updatedAt: 6500);
+  }
+
+  Future<void> edit(String id, String text) =>
+      db.chatsDao.saveAnswerTextWithOutbox(
+        _chatId,
+        id,
+        text: text,
+        updatedAt: 7000,
+      );
+
+  Future<void> rename() => db.chatsDao.updateEnvelopeWithOutbox(
+    _chatId,
+    title: const Value('Glazes'),
+    enqueue: true,
+  );
+
+  /// A question under [parent] and its answer, sent here.
+  Future<void> ask(String parent) => db.chatsDao.appendMessagesWithUpdateOp(
+    chatId: _chatId,
+    messages: [
+      for (final json in [
+        message('q3', parent, 'And the clay?'),
+        message('a3', 'q3', 'Stoneware.'),
+      ])
+        MessageRowData(
+          id: json['id'] as String,
+          chatId: _chatId,
+          parentId: json['parentId'] as String?,
+          role: json['role'] as String,
+          content: json['content'] as String,
+          createdAt: 7000,
+          orderIndex: 0,
+          payload: json,
+        ),
+    ],
+    currentMessageId: 'a3',
+    updatedAt: 7000,
+    enqueueCompletion: false,
+  );
+
+  Set<Object?> named(int save) =>
+      ((saves[save]['history'] as Map)['messages'] as Map).keys.toSet();
+
+  Future<void> both(Map<String, String?> says) async {
+    await pull.pullChat(_chatId);
+    for (final MapEntry(key: id, value: text) in says.entries) {
+      check(said(id)).equals(text);
+      check(await here(id)).equals(text);
+    }
+  }
+
+  for (final (what, change, names) in [
+    ('an edit', () => edit('b1', 'Ash.'), {'b1'}),
+    ('a new turn', () => ask('a2'), {'q3', 'a3'}),
+    (
+      'an answer saved as a copy',
+      () => db.chatsDao.insertAnswerCopyWithOutbox(
+        _chatId,
+        'b1',
+        copyId: 'c1',
+        text: 'Ash.',
+        updatedAt: 7000,
+      ),
+      {'c1'},
+    ),
+    ('a rename with an edit', () async {
+      await edit('b1', 'Ash.');
+      await rename();
+    }, {'b1'}),
+  ]) {
+    test('$what names what it changed, and what changed elsewhere '
+        'stays', () async {
+      elsewhere((_, messages) {
+        messages['a1']['content'] = 'Celadon, thin.';
+        messages['q1']['content'] = 'Which glaze, then?';
+      });
+      await change();
+      await push.pushUpdateChat(_chatId);
+      check(named(0)).unorderedEquals(names);
+      check(saves).length.equals(1);
+      await both({'a1': 'Celadon, thin.', 'q1': 'Which glaze, then?'});
+      if (names.contains('b1')) await both({'b1': 'Ash.'});
+      if (names.contains('q3')) await both({'q3': 'And the clay?'});
+    });
+  }
+
+  test('a second save before a pull overwrites nothing either', () async {
+    elsewhere((_, messages) => messages['a1']['content'] = 'Celadon, thin.');
+    for (final text in ['Ash.', 'Ash, thick.']) {
+      await edit('b1', text);
+      await push.pushUpdateChat(_chatId);
+    }
+    check(saves).length.equals(2);
+    await both({'a1': 'Celadon, thin.', 'b1': 'Ash, thick.'});
+  });
+
+  test('a change no write marked goes, while the server has the copy it was '
+      'made from', () async {
+    Future<void> unmarked(String id) => db.customStatement(
+      "UPDATE messages SET payload = replace(payload, '.', '!') "
+      "WHERE id = '$id'",
+    );
+    elsewhere((_, messages) => messages['a1']['content'] = 'Celadon, thin.');
+    await unmarked('a1');
+    await unmarked('a2');
+    await edit('b1', 'Ash.');
+    await push.pushUpdateChat(_chatId);
+    check(named(1)).unorderedEquals(['a2']);
+    await both({'a1': 'Celadon, thin.', 'a2': 'Cone ten!', 'b1': 'Ash.'});
+  });
+
+  test('an edit leaves the branch another device chose', () async {
+    elsewhere((history, _) => history['currentId'] = 'a1');
+    await edit('b1', 'Ash.');
+    await push.pushUpdateChat(_chatId);
+    check(history()['currentId']).equals('a1');
+  });
+
+  test('a new turn is shown last', () async {
+    await ask('a2');
+    await push.pushUpdateChat(_chatId);
+    check(history()['currentId']).equals('a3');
+  });
+
+  test('the text changed here wins over one changed elsewhere', () async {
+    elsewhere((_, messages) => messages['b1']['content'] = 'Shino.');
+    await edit('b1', 'Ash.');
+    await push.pushUpdateChat(_chatId);
+    await both({'b1': 'Ash.'});
+  });
+
+  test('a message under one deleted elsewhere hangs on the nearest still '
+      'there, and brings nothing back', () async {
+    elsewhere((history, messages) {
+      messages
+        ..remove('q2')
+        ..remove('a2');
+      messages['b1']['childrenIds'] = <String>[];
+      history['currentId'] = 'b1';
+    });
+    await ask('a2');
+    await push.pushUpdateChat(_chatId);
+    check(stored().keys).unorderedEquals(['q1', 'a1', 'b1', 'q3', 'a3']);
+    check((under('q3'), under('a3'))).equals(('b1', 'q3'));
+    check(history()['currentId']).equals('a3');
+    await both({'q2': null, 'a2': null, 'q3': 'And the clay?'});
+    check((await db.messagesDao.getMessage(_chatId, 'q3'))!.parentId)
+        .equals('b1');
+  });
+
+  test('a message never known to be there follows, unmarked', () async {
+    await ask('a2');
+    await (db.update(db.messages)..where((t) => t.id.equals('q3'))).write(
+      const MessagesCompanion(dirty: Value(false)),
+    );
+    await push.pushUpdateChat(_chatId);
+    check(named(0)).unorderedEquals(['a3']);
+    check(under('a3')).equals('q3');
+    await both({'q3': 'And the clay?', 'a3': 'Stoneware.'});
+  });
+
+  test('one deleted elsewhere stays so after a save that failed', () async {
+    elsewhere((_, messages) {
+      messages.remove('a1');
+      messages['q1']['childrenIds'] = ['b1'];
+    });
+    await edit('b1', 'Ash.');
+    client.failWriteIds.add(_chatId);
+    await check(push.pushUpdateChat(_chatId)).throws<StateError>();
+    client.failWriteIds.clear();
+    await push.pushUpdateChat(_chatId);
+    await both({'a1': null, 'b1': 'Ash.'});
+  });
+
+  test('a text changed in the second it was read is not put back', () async {
+    final chat = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+    ((chat['history'] as Map)['messages'] as Map)['a1']['content'] = 'Newer.';
+    server.seedChat(id: _chatId, blob: chat, createdAt: 100, updatedAt: 6000);
+    await pull.mergeChatResponseForAdapter((await client.getChatRaw(_chatId))!);
+    await edit('b1', 'Ash.');
+    await push.pushUpdateChat(_chatId);
+    await both({'a1': 'Newer.', 'b1': 'Ash.'});
+  });
+
+  test('a server that may drop what is left out gets everything', () async {
+    client.keepsLeftOut = false;
+    await edit('b1', 'Ash.');
+    await push.pushUpdateChat(_chatId);
+    check(named(0)).unorderedEquals(['q1', 'a1', 'b1', 'q2', 'a2']);
+  });
+}

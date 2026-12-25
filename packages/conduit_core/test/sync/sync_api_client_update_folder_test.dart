@@ -728,7 +728,9 @@ void main() {
           .pushUpdateChat('c1')
           .then<Object?>((_) => null, onError: (Object error) => error);
 
-      check(bearers()).isEmpty();
+      // What version the server is may be asked by whoever is signed in.
+      check(server.requests.map((request) => request.method))
+          .every((method) => method.equals('GET'));
       check(refusal).isA<DioException>();
     });
 
