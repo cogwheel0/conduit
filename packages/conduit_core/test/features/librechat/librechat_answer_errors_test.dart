@@ -157,6 +157,28 @@ void main() {
     }
   });
 
+  test('a secret spelled with escapes in JSON is taken out of the saved copy',
+      () {
+    const secret = r'tide"table\9f3k2';
+    const source = AnswerSource('LibreChat', secrets: [secret]);
+    final text = jsonEncode({'message': 'No entry for $secret.'});
+    final payload = LibreChatMessageMapper.messagePayload(
+      LibreChatMessage.fromJson({
+        'messageId': 'a1',
+        'conversationId': 'c1',
+        'isCreatedByUser': false,
+        'error': true,
+        'text': text,
+      })!,
+      source: source,
+    );
+    check((payload['error'] as Map)['content'])
+        .equals(libreChatReplyError(text, source).content);
+    for (final kept in [jsonEncode(payload), '${payload['content']}']) {
+      check(kept).not((it) => it.contains('9f3k2'));
+    }
+  });
+
   test(
     'a saved refusal keeps its place in the chat, whatever a cookie holds',
     () {
