@@ -55,7 +55,12 @@ final codeExecutionAvailableProvider = Provider<bool>((ref) {
 /// reaches the Open WebUI server, so it has no Run. A temporary chat keeps
 /// no storage to tell by: it is a Direct or Hermes one when an answer came
 /// that way.
-bool chatRunsCode(Conversation? conversation, {bool temporary = false}) {
+bool chatRunsCode(Conversation? conversation, {bool temporary = false}) =>
+    chatIsOpenWebUis(conversation, temporary: temporary);
+
+/// Whether [conversation] is the Open WebUI account's, told as [chatRunsCode]
+/// says.
+bool chatIsOpenWebUis(Conversation? conversation, {bool temporary = false}) {
   if (!conversationUsesOpenWebUiStorage(conversation)) return false;
   if (!temporary) return true;
   return !conversation!.messages.any((message) {

@@ -75,6 +75,7 @@ import 'account_scope.dart';
 import 'direct_files_service.dart' show directLimitsFor;
 import 'server_rules.dart';
 import 'settled.dart';
+import 'stored_chat.dart';
 
 /// Implements `composer.*` (what the composer may offer) and what it draws
 /// on: `mentions.search`, `skills.search`, `context.*` and `files.list`.
@@ -446,10 +447,7 @@ final class ComposerService {
       final reader = _readChat;
       final chat = reader != null
           ? await reader(chatId)
-          : await readSettled(
-              _container,
-              loadConversationProvider(chatId).future,
-            );
+          : await readStoredChat(_container, chatId);
       return (chat: chat, unread: false);
     } on Object {
       return (chat: null, unread: true);

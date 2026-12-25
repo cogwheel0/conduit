@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
+import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -259,6 +260,23 @@ void main() {
     });
   });
 
+  test('an account is removed without a wait for its server, which is told '
+      'then', () {
+    late Duration took;
+    finishesWithinBound(() async {
+      await device.twoAccounts();
+      final process = await device.start();
+      final began = clock.now();
+      await process.auth.signOutAccount('a', thenActivate: 'b');
+      took = clock.now().difference(began);
+      await device.checkSignedOut('a', tokenA);
+      await device.checkKept('b', tokenB);
+      await pumpEventQueue();
+      check(device.server.endedTokens).deepEquals([tokenA]);
+    });
+    check(took).equals(Duration.zero);
+  });
+
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
       'an earlier sign-out never answers, and nothing that comes of it later '
       'counts', () async {
@@ -484,6 +502,81 @@ void main() {
     });
   }
 
+  /// Has [server]'s held renewal answered and not saved, the client keeping
+  /// the older token: a web sign-in's code is being exchanged meanwhile, and
+  /// the server refuses that code.
+  Future<void> answeredAndNotSaved(
+    SignOutProcess process,
+    FakeOpenWebUiSessions server,
+  ) async {
+    await process.auth.beginOpenWebUiWebSignIn();
+    final callback = Uri.parse(
+      server.approve(server.webSignIns.keys.single, 'a@example.test'),
+    );
+    server
+      ..holdExchanges = Completer<void>()
+      ..exchangeAsked = Completer<void>();
+    final completing = process.auth
+        .completeOpenWebUiWebSignIn(
+          callback
+              .replace(
+                queryParameters: {
+                  ...callback.queryParameters,
+                  'code': 'not-the-code',
+                },
+              )
+              .toString(),
+        )
+        .then((_) {}, onError: (Object _) {});
+    await server.exchangeAsked.future;
+    server.holdRefresh!.complete();
+    await pumpEventQueue();
+    server.holdExchanges!.complete();
+    await completing;
+  }
+
+  test('a removal that fails after a renewal it did not save: the session '
+      'goes on, and its next renewal is taken', () {
+    onFakeTime(() async {
+      const account = ServerConfig(
+        id: 'a',
+        name: 'A',
+        url: 'https://a.example',
+      );
+      final server = FakeOpenWebUiSessions()
+        ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start(openWebUi: server);
+      await process.auth.login(
+        'a@example.test',
+        'invented-a',
+        rememberCredentials: true,
+      );
+      final began = process.current.token!;
+      server
+        ..expireAccessTokens()
+        ..holdRefresh = Completer<void>();
+      final renewing = process.auth
+          .renewOpenWebUiSession(began)
+          .then((_) {}, onError: (Object _) {});
+      await server.refreshAsked.future;
+      await answeredAndNotSaved(process, server);
+      await renewing;
+
+      device.removalThrows = true;
+      await check(process.auth.signOutAccount('a', thenActivate: 'b'))
+          .throws<StateError>();
+      await pumpEventQueue();
+      check(server.signOuts).isEmpty();
+
+      await process.auth.renewOpenWebUiSession(process.current.token ?? began);
+      check(process.current.status).equals(AuthStatus.authenticated);
+      check(process.current.token).isNotNull().not((it) => it.equals(began));
+      check(sameOpenWebUiSession(process.current.token!, began)).isTrue();
+    });
+  });
+
   // The wipe's steps (see `_takeUpWipedRenewal`) against a renewal of its
   // session that the app does not save, the older access token run out.
   // Each row: when the renewal is answered, which step fails, and whether
@@ -679,32 +772,7 @@ void main() {
           await pumpEventQueue();
         }
         if (answered == _Answer.beforeWipeClientKept) {
-          // Not saved: a web sign-in's code is being exchanged as it is
-          // answered, and the server refuses that code.
-          await process.auth.beginOpenWebUiWebSignIn();
-          final callback = Uri.parse(
-            server.approve(server.webSignIns.keys.single, 'a@example.test'),
-          );
-          server
-            ..holdExchanges = Completer<void>()
-            ..exchangeAsked = Completer<void>();
-          final completing = process.auth
-              .completeOpenWebUiWebSignIn(
-                callback
-                    .replace(
-                      queryParameters: {
-                        ...callback.queryParameters,
-                        'code': 'not-the-code',
-                      },
-                    )
-                    .toString(),
-              )
-              .then((_) {}, onError: (Object _) {});
-          await server.exchangeAsked.future;
-          server.holdRefresh!.complete();
-          await pumpEventQueue();
-          server.holdExchanges!.complete();
-          await completing;
+          await answeredAndNotSaved(process, server);
           check(
             because: 'the client keeps the token the renewal replaced',
             process.container.read(apiServiceProvider)?.authToken,

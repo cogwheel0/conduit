@@ -503,6 +503,12 @@ class PushCoordinator extends _$PushCoordinator {
           ),
       ]);
 
+  /// Sets [scope] up again, while it is a target and push is on.
+  Future<void> setUpAgain(String scope) async {
+    final target = _target(scope);
+    if (target != null && state.enabled) await _reconcile(target);
+  }
+
   /// Removes a Hermes connection's subscription from its server while its
   /// address and secrets still work, then deletes its keys. Called before
   /// the connection is deleted, which takes the user's choices for it too.
@@ -842,8 +848,7 @@ class PushCoordinator extends _$PushCoordinator {
       scope,
       _record(scope).copyWith(clearEndpoint: true, clearVerifiedAt: true),
     );
-    final target = _target(scope);
-    if (target != null && state.enabled) await _reconcile(target);
+    await setUpAgain(scope);
   }
 
   Future<void> _onUnifiedPushEndpoint(String sid, String endpoint) async {
@@ -867,8 +872,7 @@ class PushCoordinator extends _$PushCoordinator {
         kid: null,
       ),
     );
-    final target = _target(scope);
-    if (target != null && state.enabled) await _reconcile(target);
+    await setUpAgain(scope);
   }
 
   // ---------------------------------------------------------------------

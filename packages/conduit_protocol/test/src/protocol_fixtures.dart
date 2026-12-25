@@ -5160,6 +5160,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     transcript: 'No, stop',
     modelMissedWords: true,
     canStopWork: true,
+    workRequest: 3,
     canPause: true,
   ),
   'callStateError': const CallState(
@@ -5177,6 +5178,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'callStateIdle': const CallState(),
   'callStart': const CallStart(chatId: 'chat-harbour'),
+  'callStopWork': const CallStopWork(request: 3),
   'queueRetryAgreed': const QueueRetry(
     id: 'local:harbour',
     earlierMessages: 'account local:harbour msg-1',
