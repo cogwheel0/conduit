@@ -69,16 +69,6 @@
       }
     }
   },
-  "serverIncompatibleConnectBlocked": "Ten serwer jest nowszy niż wersja obsługiwana przez tę aplikację (do {maxVersion} włącznie).",
-  "@serverIncompatibleConnectBlocked": {
-    "description": "Inline error on the connection form when the probed server version is too new",
-    "placeholders": {
-      "maxVersion": {
-        "type": "String",
-        "example": "0.10.2"
-      }
-    }
-  },
   "serverIncompatibleRecheck": "Sprawdź ponownie serwer",
   "@serverIncompatibleRecheck": {
     "description": "Button that re-fetches the server version after a downgrade"
@@ -10664,6 +10654,24 @@
     }
   },
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
+  "attachmentLeftOut": "Model nie otrzymał pliku {name}, wysłanego wcześniej na czacie.",
+  "@attachmentLeftOut": {
+    "description": "Shown quietly at an answer. An attachment from earlier in the chat was left out of what the model was sent for this answer, because it no longer fit or is no longer on this device. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentsLeftOut": "{count, plural, one{Model nie otrzymał 1 załącznika wysłanego wcześniej na czacie.} few{Model nie otrzymał {count} załączników wysłanych wcześniej na czacie.} many{Model nie otrzymał {count} załączników wysłanych wcześniej na czacie.} other{Model nie otrzymał {count} załącznika wysłanego wcześniej na czacie.}}",
+  "@attachmentsLeftOut": {
+    "description": "Shown quietly at an answer. Attachments from earlier in the chat, perhaps all of one message, were left out of what the model was sent for this answer, because they no longer fit or are no longer on this device. {count} is how many.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "artifactNoChanges": "Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {

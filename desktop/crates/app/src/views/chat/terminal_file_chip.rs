@@ -167,7 +167,7 @@ mod tests {
         }
         assert_eq!(
             daemon.calls::<methods::TerminalAttach>(),
-            [json!({"serverId": "box", "scopeId": "chat-a", "modelId": "nova"})]
+            [json!({"serverId": "box", "scopeId": "chat-a", "modelId": "nova", "accountId": "a"})]
         );
     }
 

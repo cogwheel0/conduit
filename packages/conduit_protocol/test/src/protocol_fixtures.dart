@@ -1282,6 +1282,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     serverId: 't1',
     scopeId: 'c1',
     modelId: 'm1',
+    accountId: 'a1',
   ),
   'terminalAttached': const TerminalAttached(
     handle: 'h1',
@@ -3210,7 +3211,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     reachability: ServerReachability.reachable,
     version: '0.99.0',
     isVersionSupported: false,
+    versionNotice: true,
     maxSupportedVersion: '0.11.3',
+  ),
+  'serverVersionRef': const ServerVersionRef(
+    serverId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    version: '99.0.0',
   ),
   'appPreferencesDefault': const AppPreferences(),
   'appPreferencesFull': const AppPreferences(
@@ -4129,6 +4135,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     defaultId: 'fake-model',
   ),
   'modelSection': const ModelSection(label: 'Agents', ids: <String>['agent-1']),
+  'refreshModels': const RefreshModels(asked: true),
   'setModelPinned': const SetModelPinned(
     id: 'fake-model',
     pinned: true,

@@ -15,13 +15,20 @@ enum _StopOutcome {
 /// The chat's stop for one push, asked at most once. It is chat-wide, so it
 /// is asked only while the account runs no task in the chat (another
 /// device's answer would stop with it) and no answer there waits for a
-/// tool's approval (Open WebUI's stop rejects the call). [onTaken] runs as
-/// soon as the server has taken it: the answers it finished changed there.
+/// tool's approval (Open WebUI's stop rejects the call). [onAsking] runs before
+/// it is asked, [onTaken] as soon as the server has taken it: the answers it
+/// finished changed there.
 final class _ChatStop {
-  _ChatStop(this._client, this._chatId, {required this.onTaken});
+  _ChatStop(
+    this._client,
+    this._chatId, {
+    required this.onAsking,
+    required this.onTaken,
+  });
 
   final SyncApiClient _client;
   final String _chatId;
+  final Future<void> Function() onAsking;
   final void Function() onTaken;
   Future<_StopOutcome>? _outcome;
 
@@ -62,6 +69,7 @@ final class _ChatStop {
           throw _AnswersOwed(_chatId, 'no task list: ${error.message}');
         }
         if (running.isNotEmpty) return _StopOutcome.taskRuns;
+        await onAsking();
         await _client.stopChatTasks(_chatId);
         onTaken();
         return _StopOutcome.taken;

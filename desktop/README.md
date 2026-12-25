@@ -71,8 +71,8 @@ local Open WebUI 0.13.5 with a fake model, a fake Hermes server and invented
 accounts and chats ([`tool/local_owui`](../tool/local_owui/README.md)). It
 never talks to a real server; CI does not run it. The passes, `--capture`,
 `--probe` and the fixtures are compiled only with the `harness` cargo
-feature, which `run.sh`, `perf.sh`, the E2E scripts and `cargo test`
-turn on and release bundles leave off. Every scenario, and how to run them
+feature, which `run.sh`, `perf.sh` and the E2E scripts turn on, the tests
+are started with, and release bundles leave off. Every scenario, and how to run them
 one after another, is in
 [docs/BUILDING-DESKTOP.md](../docs/BUILDING-DESKTOP.md#end-to-end-passes);
 the first ones:
@@ -195,9 +195,9 @@ used through `[patch.crates-io]`.
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --features conduit-desktop/harness -- -D warnings
 cargo clippy -p conduit-desktop --lib --bins -- -D warnings   # without the harness, as released
-cargo test --workspace   # includes the AccessKit walks of the gallery and the chat view
+cargo test --workspace --features conduit-desktop/harness   # includes the AccessKit walks of the gallery and the chat view
 ```
 
 The a11y tests open real windows; set `CONDUIT_SKIP_UI_TESTS=1` on a machine

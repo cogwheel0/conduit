@@ -32,7 +32,8 @@ use gpui_kit::{
 };
 
 use super::console::{self, Console, ConsoleEvent, LinkStatus};
-use super::files::FilesView;
+use super::files::{FilesView, NeedsTerminal};
+use super::viewer::SESSION_ENDED;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
@@ -130,8 +131,21 @@ pub struct TerminalPane {
     /// then the bar under it says how to leave, since Tab is the shell's.
     console_focused: bool,
     keyboard_entry: bool,
-    /// Bumped by each attach: late answers to older ones are dropped.
+    /// Bumped by each attach and the release: an older one's late handle is
+    /// let go.
     generation: u64,
+    /// The account the page is of, which every attach names: the daemon refuses
+    /// it once another is in use. While the window doesn't know it, the page
+    /// waits.
+    account: Option<String>,
+    /// The shell was open as the window had the daemon back: whether its
+    /// socket outlived that too is still to be heard.
+    kept: bool,
+    /// The last attach was the page's own, for a session that had ended: it
+    /// makes no second one by itself.
+    again: bool,
+    /// The daemon's process that has the handle.
+    daemon: Option<u32>,
     /// Handles let go whose `terminal.detach` failed (a transport that
     /// dropped again, say): each keeps the machine, Computer included, in
     /// a daemon that outlived it. Asked again at the next attach (a
@@ -171,7 +185,14 @@ impl TerminalPane {
         let mut subscriptions = vec![
             intercept,
             cx.subscribe(&console, |this, _, e: &ConsoleEvent, cx| match e {
-                ConsoleEvent::Status(_) => cx.notify(),
+                ConsoleEvent::Status(status) => {
+                    // Lost with the connection that is back already.
+                    let ended = *status == LinkStatus::Disconnected;
+                    if ended && std::mem::take(&mut this.kept) && this.console.read(cx).lost() {
+                        this.connect(cx);
+                    }
+                    cx.notify();
+                }
                 ConsoleEvent::Title(title) => {
                     this.shell_title = title.clone().filter(|t| !t.trim().is_empty());
                     cx.notify();
@@ -183,10 +204,23 @@ impl TerminalPane {
                     });
                 }
             }),
+            cx.observe(&stores.accounts, |this, _, cx| {
+                // The account is known now, or the switch went on that refused
+                // the page before.
+                let waits = this.account.is_none() && this.attach == Attach::Pending;
+                if waits || this.again && this.attach == Attach::Failed {
+                    this.attach_now(cx);
+                }
+            }),
+            cx.subscribe(&files, |this, _, needs: &NeedsTerminal, cx| {
+                if needs.asked || !this.again {
+                    this.attach_again(cx);
+                }
+            }),
             cx.subscribe(
                 &stores.connection,
                 |this, _, e: &ConnectionEvent, cx| match e {
-                    ConnectionEvent::Connected { .. } => this.attach(cx),
+                    ConnectionEvent::Connected { .. } => this.connected(cx),
                     ConnectionEvent::Daemon(event) => {
                         if let Event::TerminalChanged(changed) = event.as_ref()
                             && this.handle() == Some(changed.handle.as_str())
@@ -230,6 +264,7 @@ impl TerminalPane {
                 this.console.update(cx, |c, _| c.option_as_meta = meta);
             }));
         }
+        let account = stores.accounts.read(cx).active().map(|a| a.id.clone());
         let mut pane = Self {
             stores,
             server_id,
@@ -247,6 +282,10 @@ impl TerminalPane {
             console_focused: false,
             keyboard_entry: false,
             generation: 0,
+            account,
+            kept: false,
+            again: false,
+            daemon: None,
             unretired: vec![],
             _tasks: vec![],
             _subscriptions: subscriptions,
@@ -307,8 +346,56 @@ impl TerminalPane {
         self.shell_title.as_deref()
     }
 
+    /// The window has a daemon again. The one that has this page's handle
+    /// still has it, with the shell and what runs there: only what may have
+    /// been missed is read. Any other has none.
+    fn connected(&mut self, cx: &mut Context<Self>) {
+        let daemon = self.stores.connection.read(cx).process();
+        let Attach::Ready(attached) = &self.attach else {
+            return self.attach(cx);
+        };
+        if daemon.is_none() || daemon != self.daemon {
+            return self.attach(cx);
+        }
+        let supported = attached.supported;
+        self.detach_unretired(cx);
+        self.files.update(cx, |f, cx| f.refresh(cx));
+        self.load_ports(cx);
+        let console = self.console.read(cx);
+        let gone = match console.status() {
+            LinkStatus::Connected | LinkStatus::Connecting => {
+                self.kept = true;
+                false
+            }
+            // One that ended by itself, or was let go, stays so.
+            LinkStatus::Disconnected => console.lost(),
+            LinkStatus::Failed => true,
+        };
+        if supported && gone {
+            self.connect(cx);
+        }
+    }
+
     /// Attaches to the server (again), then connects, lists and watches.
     pub fn attach(&mut self, cx: &mut Context<Self>) {
+        self.again = false;
+        self.attach_now(cx);
+    }
+
+    /// Attaches again after the terminal's session ended, as during a switch
+    /// that brought this account.
+    fn attach_again(&mut self, cx: &mut Context<Self>) {
+        self.again = true;
+        self.attach_now(cx);
+    }
+
+    fn fail(&mut self, cx: &mut Context<Self>) {
+        self.attach = Attach::Failed;
+        self.files.update(cx, |f, cx| f.lost(cx));
+        cx.notify();
+    }
+
+    fn attach_now(&mut self, cx: &mut Context<Self>) {
         self.detach_unretired(cx);
         // The handle it replaces can still reach the machine, Computer
         // included, in a daemon that outlived the reconnect: let it go.
@@ -318,30 +405,54 @@ impl TerminalPane {
         self.generation += 1;
         let generation = self.generation;
         self.attach = Attach::Pending;
+        self.daemon = self.stores.connection.read(cx).process();
+        self._tasks.clear();
         cx.notify();
+        if self.account.is_none() {
+            let accounts = self.stores.accounts.read(cx);
+            self.account = accounts.active().map(|a| a.id.clone());
+        }
+        let Some(account) = self.account.clone() else {
+            return;
+        };
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::TerminalAttach>(&TerminalAttach {
             server_id: self.server_id.clone(),
             scope_id: String::new(),
             model_id: None,
+            account_id: Some(account),
         });
-        self._tasks = vec![cx.spawn(async move |this, cx| {
+        // It goes on without the page: a handle that comes too late is let go.
+        cx.spawn(async move |this, cx| {
             let result = call.await;
-            this.update(cx, |p, cx| {
+            let handle = result.as_ref().ok().map(|a| a.handle.clone());
+            let taken = this.update(cx, |p, cx| {
                 if p.generation != generation {
+                    if let Ok(late) = result {
+                        p.retire(late.handle, cx);
+                    }
                     return;
                 }
                 match result {
                     Ok(attached) => p.ready(attached, cx),
                     Err(e) => {
                         log::warn!("terminal.attach: {e}");
-                        p.attach = Attach::Failed;
-                        cx.notify();
+                        if e.code.as_str() == SESSION_ENDED && !p.again {
+                            p.attach_again(cx);
+                        } else {
+                            p.fail(cx);
+                        }
                     }
                 }
-            })
-            .ok();
-        })];
+            });
+            if let (Err(_), Some(handle)) = (taken, handle) {
+                let detach = rpc.call::<methods::TerminalDetach>(&TerminalHandleRef { handle });
+                if let Err(e) = detach.await {
+                    log::warn!("terminal.detach: {e}");
+                }
+            }
+        })
+        .detach();
     }
 
     fn ready(&mut self, attached: TerminalAttached, cx: &mut Context<Self>) {
@@ -376,8 +487,19 @@ impl TerminalPane {
         let Some(http) = self.stores.connection.read(cx).http().cloned() else {
             return;
         };
+        self.kept = false;
         self.console
             .update(cx, |c, cx| c.connect(&http, &handle, cx));
+    }
+
+    /// Connect, as somebody asks for it. A handle whose session is over opens
+    /// no shell and doesn't say why: the files are asked for with it, and
+    /// attach again then.
+    fn reconnect(&mut self, cx: &mut Context<Self>) {
+        self.connect(cx);
+        if self.handle().is_some() {
+            self.files.update(cx, |f, cx| f.refresh(cx));
+        }
     }
 
     pub fn disconnect(&mut self, cx: &mut Context<Self>) {
@@ -508,7 +630,7 @@ impl TerminalPane {
         match command {
             ToolbarCommand::Console => self.set_mode(Mode::Console, window, cx),
             ToolbarCommand::Files => self.set_mode(Mode::Files, window, cx),
-            ToolbarCommand::Connect => self.connect(cx),
+            ToolbarCommand::Connect => self.reconnect(cx),
             ToolbarCommand::Disconnect => self.disconnect(cx),
         }
     }
@@ -674,7 +796,7 @@ impl TerminalPane {
                 .round()
                 .disabled(!supported && !matches!(p.attach, Attach::Failed))
                 .on_click(Rc::new(move |_: &ClickEvent, _, cx: &mut App| {
-                    weak.update(cx, |p, cx| p.connect(cx)).ok();
+                    weak.update(cx, |p, cx| p.reconnect(cx)).ok();
                 }))
         };
         let _ = window;
@@ -1009,6 +1131,7 @@ impl TerminalPane {
     pub fn release(&mut self, cx: &mut Context<Self>) {
         let label = cx.l10n().terminal_disconnected_status();
         self.console.update(cx, |c, cx| c.disconnect(&label, cx));
+        self.generation += 1;
         self.detach_unretired(cx);
         if let Some(handle) = self.handle().map(str::to_string) {
             self.retire(handle, cx);
@@ -1138,65 +1261,4 @@ impl Render for TerminalPane {
 }
 
 #[cfg(test)]
-mod tests {
-    use conduit_protocol::{OkResult, TerminalAttached, TerminalPortsOpen, methods};
-    use gpui_kit::TestAppContext;
-
-    use super::TerminalPane;
-    use crate::stores::Stores;
-    use crate::stores::accounts::tests::{account, list};
-    use crate::stores::rpc::fake::FakeDaemon;
-
-    /// #1870: a handle whose detach is lost (the transport drops again) is
-    /// detached again at the next attach, so the daemon does not keep it,
-    /// and its Computer authority, until the account changes.
-    #[gpui_kit::test]
-    fn a_detach_that_failed_is_sent_again_at_the_next_attach(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        for handle in ["handle-first", "handle-second", "handle-third"] {
-            daemon.once::<methods::TerminalAttach>(Ok(TerminalAttached {
-                handle: handle.into(),
-                cwd: "/".into(),
-                supported: false,
-                ports_open_in: TerminalPortsOpen::Preview,
-            }));
-        }
-        daemon.once::<methods::TerminalDetach>(Err(conduit_daemon::protocol::error(
-            conduit_daemon::protocol::codes::DISCONNECTED,
-            "lost",
-        )));
-        daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
-        let temp = crate::temp_dir_for_test();
-        let scratch = temp.path().to_path_buf();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            Stores::for_test(daemon.rpc(), &scratch, cx)
-        });
-        stores.accounts.update(cx, |a, cx| {
-            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
-        });
-        let (pane, vcx) = cx
-            .add_window_view(move |window, cx| TerminalPane::new(stores, "box".into(), window, cx));
-        vcx.run_until_parked();
-
-        pane.update(vcx, |p, cx| p.attach(cx));
-        vcx.run_until_parked();
-        pane.update(vcx, |p, cx| p.attach(cx));
-        vcx.run_until_parked();
-        let detached: Vec<_> = daemon
-            .calls::<methods::TerminalDetach>()
-            .iter()
-            .map(|c| c["handle"].as_str().unwrap_or_default().to_string())
-            .collect();
-        assert_eq!(
-            detached,
-            ["handle-first", "handle-first", "handle-second"],
-            "the lost detach was not sent again"
-        );
-
-        // Confirmed: not asked again.
-        pane.update(vcx, |p, cx| p.release(cx));
-        vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::TerminalDetach>().len(), 4);
-    }
-}
+mod tests;

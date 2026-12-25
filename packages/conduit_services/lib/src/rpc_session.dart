@@ -453,6 +453,10 @@ class RpcSession {
       (r) => _requireServers().reorder(r),
     );
     _on(ConduitMethodSpecs.serversStatus, (_) => _requireServers().status());
+    _on(
+      ConduitMethodSpecs.serversDismissVersionNotice,
+      (r) => _requireServers().dismissVersionNotice(r),
+    );
   }
 
   void _registerAuth() {
@@ -2104,6 +2108,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.promptsList, (_) => _requirePrompts().list());
     _on(ConduitMethodSpecs.promptsRender, (r) => _requirePrompts().render(r));
     _on(ConduitMethodSpecs.modelsList, (q) => _requireModels().list(q));
+    _on(ConduitMethodSpecs.modelsRefresh, (r) => _requireModels().refresh(r));
     _on(
       ConduitMethodSpecs.modelsSelect,
       (r) => _requireModels().select(

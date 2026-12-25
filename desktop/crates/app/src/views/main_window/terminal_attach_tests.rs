@@ -49,7 +49,10 @@ fn the_terminals_page_attaches_outside_any_chat(cx: &mut TestAppContext) {
     let calls = daemon.calls::<methods::TerminalAttach>();
     assert!(!calls.is_empty(), "nothing was attached");
     for call in calls {
-        assert_eq!(sent(&call), json!({"serverId": "box", "scopeId": ""}));
+        assert_eq!(
+            sent(&call),
+            json!({"serverId": "box", "scopeId": "", "accountId": "a"})
+        );
     }
 }
 
@@ -74,7 +77,7 @@ fn a_file_shown_in_a_chat_attaches_in_that_chat(cx: &mut TestAppContext) {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         sent(&calls[0]),
-        json!({"serverId": "box", "scopeId": "chat-lighthouse", "modelId": "nova"})
+        json!({"serverId": "box", "scopeId": "chat-lighthouse", "modelId": "nova", "accountId": "a"})
     );
     let reads = daemon.calls::<methods::TerminalRead>();
     assert_eq!(reads.len(), 2);
