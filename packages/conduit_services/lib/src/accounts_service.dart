@@ -67,11 +67,12 @@ final class AccountsService {
         _announceSoon();
       }),
       // What a server is called depends on the others saved: one renamed or
-      // moved can change the name of another.
+      // moved can change the name of another. While the accounts are read
+      // again their last names stand, so a change over that read is seen.
       _container.listen<String?>(
         openWebUiAccountsProvider.select(
-          (accounts) => accounts.asData?.value
-              .map((entry) => '${entry.id}:${entry.serverName}')
+          (accounts) => accounts.value
+              ?.map((entry) => '${entry.id}:${entry.serverName}')
               .join('|'),
         ),
         (previous, next) {

@@ -33,6 +33,9 @@ final class _ChatStop {
   /// not sent, so their rows stay as dirty as they were.
   final Set<String> unsent = <String>{};
 
+  /// The server's messages as this push last read them, by id.
+  Map<String, MessageRowData> copies = const {};
+
   bool get asked => _outcome != null;
 
   /// Asks the stop of the chat as the server holds it, [chat] (a
@@ -63,6 +66,209 @@ final class _ChatStop {
         onTaken();
         return _StopOutcome.taken;
       }();
+}
+
+/// The answers [rows] sent finished that [response], the chat as the
+/// server stored it, still holds as not done.
+Set<String> _answersKeptUnfinished(
+  ChatRows rows,
+  Map<String, dynamic> response,
+) {
+  final stored = PushSync._serverMessages(rows.chat.id, response['chat']);
+  return {
+    for (final message in rows.messages)
+      if (message.role == 'assistant' &&
+          message.payload['done'] == true &&
+          stored[message.id]?.payload['done'] == false)
+        message.id,
+  };
+}
+
+/// Those of the answers [ids], finished here, that a save of [rows] can only
+/// harm: over the server's [copies] they say nothing new. Between that read and
+/// the save the server may write the rest of one, and a save that names a
+/// finished answer replaces it. One it held unfinished it takes from no save,
+/// so naming it does something only when the server has finished it since.
+Set<String> _addingNothing(
+  ChatRows rows,
+  Set<String> ids,
+  Map<String, MessageRowData> copies,
+) => {
+  for (final message in rows.messages)
+    if (ids.contains(message.id))
+      if (copies[message.id] case final copy?
+          when copy.payload['done'] == false || !_addsTo(message, copy))
+        message.id,
+};
+
+/// How often one push saves the chat at most. What is still missing then goes
+/// with the next: its answers keep their marks.
+const _mostSaves = 4;
+
+/// What a save's response shows to be missing on the server.
+enum _Missing {
+  nothing,
+
+  /// An answer left out that the server has finished since it was read, with
+  /// less than this device holds.
+  answers,
+
+  /// All that was left out: the server keeps no such message, an old version
+  /// again by now, and needs the whole chat. One of several missing was
+  /// deleted elsewhere, and stays so.
+  all,
+}
+
+/// What of [rows] the server lacks by [response], its answer to a save without
+/// the messages [leftOut], [ours] among them. Every save's answer is read here.
+_Missing _missingFrom(
+  Map<String, dynamic> response,
+  ChatRows rows,
+  Set<String> leftOut,
+  Set<String> ours,
+) {
+  if (leftOut.isEmpty || response['chat'] is! Map) return _Missing.nothing;
+  final stored = PushSync._serverMessages(rows.chat.id, response['chat']);
+  if (!leftOut.any(stored.containsKey)) return _Missing.all;
+  final short = rows.messages.any(
+    (message) => switch (stored[message.id]) {
+      final copy? when leftOut.contains(message.id) =>
+        ours.contains(message.id) &&
+            copy.payload['done'] == true &&
+            _addsTo(message, copy),
+      _ => false,
+    },
+  );
+  return short ? _Missing.answers : _Missing.nothing;
+}
+
+/// Whether [message] has anything for the server's finished [copy] of it: more
+/// or other text, or something shown with it, as it goes out
+/// ([withoutDeviceText], [withoutAnswerFailures]). Fields of this app's own,
+/// and those the server drops, are nothing to it.
+bool _addsTo(MessageRowData message, MessageRowData copy) {
+  final sent = _finishedOver(message, copy);
+  final payload =
+      withoutDeviceText(withoutAnswerFailures(sent.payload))! as Map;
+  return PushSync._showsOther(sent, copy) ||
+      _shownBeside.any((field) => !_holds(copy.payload[field], payload[field]));
+}
+
+/// Whether the server's [stored] field has all of [ours]: of a list, each of
+/// its entries.
+bool _holds(Object? stored, Object? ours) {
+  const equality = PushSync._deepEquality;
+  return switch (ours) {
+    null || '' || [] => true,
+    final Map map when map.values.every((v) => v == null || v == '') => true,
+    final List list when stored is List => list.every(
+      (entry) => stored.any((other) => equality.equals(entry, other)),
+    ),
+    _ => equality.equals(ours, stored),
+  };
+}
+
+const _shownBeside = [
+  'error',
+  'usage',
+  'statusHistory',
+  'annotation',
+  'feedbackId',
+  ...answerParts,
+];
+
+/// Those of [_shownBeside] that go with a longer text from the server which
+/// has none of them. Not the error or the counts, which are the shorter
+/// answer's.
+final _besideLonger = [
+  for (final field in _shownBeside)
+    if (!const {'error', 'usage', 'output'}.contains(field)) field,
+];
+
+/// [local], an answer this device finished, as it is to go over [server],
+/// the server's copy of it: never holding less than that copy.
+///
+/// - The server's copy holds more and is finished: it is the answer, as
+///   another device finished it or the server did, with what only this device
+///   has beside it ([_besideLonger]).
+/// - It holds more and is not done, or was finished only by this push's
+///   stop (![serverFinished]): [local] finished with its text and output
+///   (as a cut-off answer is settled), its own error kept.
+/// - Otherwise [local], finished, over the fields of the server's copy it
+///   does not model; its own output or none, as its text is read from one.
+///
+/// It is no longer marked stopped here, and is marked settled here
+/// whichever copy it is, so that until its update lands every push weighs
+/// it against the server's copy again, which may hold more by then.
+MessageRowData _finishedOver(
+  MessageRowData local,
+  MessageRowData server, {
+  bool serverFinished = true,
+}) {
+  if (storedAnswerHoldsMoreThan(
+    server.content,
+    _outputOf(server),
+    local.content,
+    _outputOf(local),
+  )) {
+    if (serverFinished && server.payload['done'] == true) {
+      final answer = answerAt(server, local);
+      return PushSync._settledMarked(
+        PushSync._rowWith(
+          answer,
+          content: answer.content,
+          payload: {
+            ...answer.payload,
+            for (final field in _besideLonger)
+              if (_holds(null, server.payload[field]) &&
+                  !_holds(null, local.payload[field]))
+                field: local.payload[field],
+          },
+        ),
+      );
+    }
+    final payload = <String, dynamic>{
+      ...PushSync._payloadWithout(local.payload, kStoppedHereMetadataKey),
+      'done': true,
+      'content': server.content,
+    }..remove('output');
+    final output = server.payload['output'];
+    if (output is List) payload['output'] = output;
+    return PushSync._settledMarked(
+      PushSync._rowWith(local, content: server.content, payload: payload),
+    );
+  }
+  final payload = <String, dynamic>{
+    ...server.payload,
+    ...PushSync._payloadWithout(local.payload, kStoppedHereMetadataKey),
+    'done': true,
+  };
+  if (!local.payload.containsKey('output')) {
+    payload.remove('output');
+    // An output that shows less text is cleared by name: Open WebUI
+    // 0.13.5 keeps a stored field an update leaves out.
+    final stale = _outputOf(server);
+    if (stale != null &&
+        showsMoreTextThan(
+          local.content,
+          storedAnswerShows(server.content, stale),
+        )) {
+      payload['output'] = const <Object?>[];
+    }
+  }
+  return PushSync._settledMarked(
+    PushSync._rowWith(local, content: local.content, payload: payload),
+  );
+}
+
+/// Takes the messages [ids] out of [blob], and answers the rest. The server
+/// keeps a message a save leaves out, in its place.
+Map<dynamic, dynamic> _leaveOut(Map<String, dynamic> blob, Set<String> ids) {
+  final history = blob['history'];
+  final messages = history is Map ? history['messages'] : null;
+  if (messages is! Map) return const {};
+  ids.forEach(messages.remove);
+  return messages;
 }
 
 /// A push whose answers the server still holds unfinished until the chat's

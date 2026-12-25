@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 
 func nativeSheetColor(_ argb: Int64) -> UIColor {
@@ -631,4 +632,112 @@ func nativeSwatchedText(
         attributes: [.font: font, .foregroundColor: color]
     ))
     return result
+}
+
+func nativeSheetImageCacheKey(
+    rawUrl: String,
+    headers: [String: String]
+) -> NSString {
+    guard !headers.isEmpty else {
+        return NSString(string: rawUrl)
+    }
+
+    let canonicalHeaders = headers
+        .map { ($0.key.lowercased(), $0.value) }
+        .sorted {
+            if $0.0 == $1.0 { return $0.1 < $1.1 }
+            return $0.0 < $1.0
+        }
+    var digestInput = Data()
+
+    func appendComponent(_ value: String) {
+        var byteCount = UInt64(value.utf8.count).bigEndian
+        withUnsafeBytes(of: &byteCount) { digestInput.append(contentsOf: $0) }
+        digestInput.append(contentsOf: value.utf8)
+    }
+
+    appendComponent(rawUrl)
+    for (key, value) in canonicalHeaders {
+        appendComponent(key)
+        appendComponent(value)
+    }
+
+    let fingerprint = SHA256.hash(data: digestInput)
+        .map { String(format: "%02x", $0) }
+        .joined()
+    return NSString(string: "\(rawUrl)#headers=\(fingerprint)")
+}
+
+func nativeSheetAvatarDataCacheKey(
+    cacheIdentifier: String,
+    data: Data,
+    targetPixelSize: Int
+) -> NSString {
+    let fingerprint = SHA256.hash(data: data)
+        .map { String(format: "%02x", $0) }
+        .joined()
+    return NSString(
+        string: "data:\(cacheIdentifier)#sha256=\(fingerprint)#px=\(targetPixelSize)"
+    )
+}
+
+/// Updates sent for a sheet that is asked for but not up yet. It is presented
+/// a turn of the main queue later at the soonest, and an update that needs
+/// nothing fetched is there before.
+final class NativeSheetHeldUpdates {
+    private var updates: [String: [() -> Void]] = [:]
+
+    /// The sheet [presentationId] is asked for: what comes for it is held.
+    func begin(_ presentationId: String) {
+        updates[presentationId] = []
+    }
+
+    /// Holds [update] while its sheet is not up; false when nobody waits.
+    func hold(_ update: @escaping () -> Void, for presentationId: String) -> Bool {
+        guard updates[presentationId] != nil else { return false }
+        updates[presentationId]?.append(update)
+        return true
+    }
+
+    /// The sheet is up, or was refused: what was held is run, or dropped.
+    func end(_ presentationId: String, isUp: Bool) {
+        let held = updates.removeValue(forKey: presentationId) ?? []
+        if isUp { held.forEach { $0() } }
+    }
+}
+
+/// Pictures already decoded, by the row they are in and the very bytes they
+/// came from, so a row drawn again has its picture at once and does not show
+/// its initial in between.
+final class NativeSheetDecodedImages {
+    private final class Entry {
+        let data: Data
+        let image: UIImage
+
+        init(data: Data, image: UIImage) {
+            self.data = data
+            self.image = image
+        }
+    }
+
+    private let entries: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 128
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+
+    func image(for data: Data, row: String) -> UIImage? {
+        guard let entry = entries.object(forKey: row as NSString),
+              entry.data == data else { return nil }
+        return entry.image
+    }
+
+    func keep(_ image: UIImage, for data: Data, row: String) {
+        entries.setObject(
+            Entry(data: data, image: image),
+            forKey: row as NSString,
+            cost: data.count
+        )
+    }
 }

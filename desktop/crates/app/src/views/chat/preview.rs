@@ -191,18 +191,22 @@ fn held_frame(html: &str) -> String {
 /// one's place; with its own address as the base, the browser follows and
 /// scrolls such a link itself, once the page's own handlers are through. A link
 /// to nothing or to a blank page would still empty it: with a `#`, one leads to
-/// the top and the other nowhere ([`own_document`]).
+/// the top and the other nowhere ([`own_document`]). The address counts, however
+/// the link writes it.
 const PART_LINKS_HEAD: &str = "<base href=\"about:srcdoc\"><script>\
 addEventListener('click',(e)=>{\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
-const to=a.getAttribute('href').trim();\
-if(/^(about:blank)?$/i.test(to))a.setAttribute('href',to+'#');},true);</script>";
+let to=a.getAttribute('href').trim();\
+if(to)try{to=new URL(to).href;}catch(_){return;}\
+if(/^(about:(blank|srcdoc))?$/.test(to))a.setAttribute('href',to+'#');},true);</script>";
 
-/// Whether a page made here may go to `url`: its own document and its frame's.
-/// Not a part of the blank page around the frame, which would take the
-/// frame's place.
+/// Whether a page made here may go to `url`: its own document and its frame's,
+/// at exactly their addresses. Any other `about:` address (`about:blank#end`,
+/// `about:blank?x`, `about:BLANK`) is an empty page in the frame's place.
 pub fn own_document(url: &str) -> bool {
-    (url.starts_with("about:") && !url.starts_with("about:blank#")) || url.starts_with("data:")
+    matches!(url, "about:blank" | "about:srcdoc")
+        || url.starts_with("about:srcdoc#")
+        || url.starts_with("data:")
 }
 
 /// `snippet` placed at the start of `html`'s head: after `<head>` when it
@@ -352,7 +356,8 @@ pub fn js_string(value: &str) -> String {
 
 /// What an embedded page tells its host, from every frame (the phone's
 /// `webEmbedAllFrameBootstrapScript`): its height, and a link the user
-/// clicked, which opens in the browser rather than in the frame. The
+/// clicked, which opens in the browser rather than in the frame, unless it
+/// leads to a part of this very page. The
 /// height is the content's, measured from the body: the document's own
 /// scroll height is never less than the frame, so an embed could grow but
 /// never shrink to a short page.
@@ -370,8 +375,8 @@ else{go();}}\
 setTimeout(report,0);setTimeout(report,250);setTimeout(report,1000);\
 addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
-if(a.getAttribute('href').trim().startsWith('#'))return;\
-const url=a.href;if(!/^https?:/i.test(url))return;e.preventDefault();\
+const url=a.href;if(!/^https?:/i.test(url))return;\
+if(url.includes('#')&&url.split('#')[0]===location.href.split('#')[0])return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);})();";
 
 /// The host page's half: what the embed's frame posts goes on to the app
@@ -1065,6 +1070,9 @@ mod macos {
                         if refused.await.is_ok() {
                             this.update(cx, |s, cx| {
                                 s.refused = true;
+                                // Out of the tree alone, it would stay where
+                                // it was last drawn, over the words.
+                                s.webview.update(cx, |view, _| view.hide());
                                 cx.notify();
                             })
                             .ok();
@@ -1237,6 +1245,10 @@ mod tests {
             ("data:text/html,x", true),
             ("about:blank#end", false),
             ("about:blank#", false),
+            ("about:BLANK", false),
+            ("about:blank?x", false),
+            ("about:blank/", false),
+            ("about:srcdoc?x", false),
             ("https://tides.example/#end", false),
         ] {
             assert_eq!(own_document(url), may, "{url}");
