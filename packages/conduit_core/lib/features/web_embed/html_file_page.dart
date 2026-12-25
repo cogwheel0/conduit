@@ -56,6 +56,12 @@ bool htmlFileLoadsOtherFiles(String html) => htmlTags(html).any(
 
 bool _tagLoads(String name, Map<String, String> attributes) {
   if (_styleLoads(attributes['style'] ?? '')) return true;
+  if (const {'img', 'source'}.contains(name) &&
+      (attributes['srcset'] ?? '')
+          .split(RegExp(r'\s+'))
+          .any((word) => !_srcsetSize.hasMatch(word) && _isOutside(word, 0))) {
+    return true;
+  }
   if (name == 'link' &&
       !(attributes['rel'] ?? '')
           .toLowerCase()
@@ -65,7 +71,7 @@ bool _tagLoads(String name, Map<String, String> attributes) {
   }
   final loading = switch (name) {
     'script' || 'img' || 'iframe' || 'embed' || 'source' || 'track' ||
-    'audio' || 'input' => const ['src', 'srcset'],
+    'audio' || 'input' => const ['src'],
     'video' => const ['src', 'poster'],
     'link' => const ['href'],
     'object' => const ['data'],
@@ -99,6 +105,8 @@ bool _scriptLoads(String script, {required bool module}) =>
 bool _isOutside(String text, int at) =>
     at < text.length && _notOutside.matchAsPrefix(text, at) == null;
 
+// Beside an address: how wide or dense its picture is.
+final _srcsetSize = RegExp(r'^[\d.]+[wxh],?$|^,$');
 final _styleAddress = RegExp(r'(?:url\(|@import\b)\s*', caseSensitive: false);
 final _scriptAddress = RegExp(
   '\\b(import|from|fetch|importScripts)\\s*(?:(\\()\\s*)?["\'`]',

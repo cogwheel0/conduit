@@ -449,7 +449,8 @@ enum EmbedAddress {
       // not the core's page around it.
       let frame = action.targetFrame ?? action.sourceFrame
       switch EmbedPolicy.navigation(
-        target, frameUrl: frame.request.url?.absoluteString, linkActivated: action.navigationType == .linkActivated)
+        target, frameUrl: frame.request.url?.absoluteString, linkActivated: action.navigationType == .linkActivated,
+        isForMainFrame: action.targetFrame?.isMainFrame ?? false)
       {
       case .allow: decisionHandler(.allow)
       case .cancel: decisionHandler(.cancel)
