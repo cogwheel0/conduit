@@ -99,8 +99,8 @@ pub struct Console {
     focus: FocusHandle,
     link: Option<TerminalLink>,
     status: LinkStatus,
-    /// Whether the last shell's socket went, and not the shell.
-    lost: bool,
+    /// How the last shell ended; none while it goes on, or was let go.
+    end: Option<TerminalEnd>,
     /// How often the window had the daemon back, and at which of these the
     /// last shell was asked for or heard of.
     returns: u64,
@@ -293,7 +293,7 @@ impl Console {
             focus,
             link: None,
             status: LinkStatus::Disconnected,
-            lost: false,
+            end: None,
             returns: 0,
             heard: 0,
             #[cfg(test)]
@@ -338,8 +338,14 @@ impl Console {
         &self.status
     }
 
+    /// Whether the last shell's socket went, and not the shell.
     pub fn lost(&self) -> bool {
-        self.lost
+        self.end.as_ref().is_some_and(TerminalEnd::is_lost)
+    }
+
+    /// Whether the daemon has the last shell's terminal no longer.
+    pub fn taken_back(&self) -> bool {
+        self.end == Some(TerminalEnd::Closed(Some(4404)))
     }
 
     /// The window has the daemon again.
@@ -350,7 +356,7 @@ impl Console {
     /// Whether the shell was lost with the connection to the daemon that is
     /// back since: nothing was heard of it after that.
     pub fn lost_before_return(&self) -> bool {
-        self.lost && self.heard < self.returns
+        self.lost() && self.heard < self.returns
     }
 
     pub fn emulator(&self) -> &Emulator {
@@ -378,7 +384,7 @@ impl Console {
     /// first.
     pub fn connect(&mut self, http: &HttpClient, handle: &str, cx: &mut Context<Self>) {
         self.close_link();
-        self.lost = false;
+        self.end = None;
         self.heard = self.returns;
         self.generation += 1;
         let generation = self.generation;
@@ -484,7 +490,7 @@ impl Console {
             Wake::Closed(end) => {
                 self.emulator.set_writer(None);
                 self.link = None;
-                self.lost = end.is_lost();
+                self.end = Some(end.clone());
                 let failed = match &end {
                     TerminalEnd::Refused(_) => true,
                     // 4xxx: the daemon or the terminal refused the session.

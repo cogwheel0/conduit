@@ -110,6 +110,14 @@ pub enum Attach {
     Pending,
     Ready(TerminalAttached),
     Failed,
+    /// Another account is in use: it goes on once its own is.
+    Away,
+}
+
+impl Attach {
+    fn failed(&self) -> bool {
+        matches!(self, Self::Failed | Self::Away)
+    }
 }
 
 pub struct TerminalPane {
@@ -212,7 +220,7 @@ impl TerminalPane {
                 // page before brought its own account.
                 let own = accounts.read(cx).active().map(|a| &a.id) == this.account.as_ref();
                 let waits = this.account.is_none() && this.attach == Attach::Pending;
-                if waits || own && this.again && this.attach == Attach::Failed {
+                if waits || own && this.attach == Attach::Away {
                     this.attach_now(cx);
                 }
             }),
@@ -369,7 +377,8 @@ impl TerminalPane {
             LinkStatus::Connected | LinkStatus::Connecting => false,
             // One that ended by itself, or was let go, stays so.
             LinkStatus::Disconnected => console.lost(),
-            LinkStatus::Failed => true,
+            // The files are asked for with a handle that is gone, and attach.
+            LinkStatus::Failed => !console.taken_back(),
         };
         self.console.update(cx, |c, _| c.daemon_is_back());
         if supported && gone {
@@ -390,8 +399,8 @@ impl TerminalPane {
         self.attach_now(cx);
     }
 
-    fn fail(&mut self, cx: &mut Context<Self>) {
-        self.attach = Attach::Failed;
+    fn fail(&mut self, how: Attach, cx: &mut Context<Self>) {
+        self.attach = how;
         self.files.update(cx, |f, cx| f.lost(cx));
         cx.notify();
     }
@@ -438,10 +447,10 @@ impl TerminalPane {
                     Ok(attached) => p.ready(attached, cx),
                     Err(e) => {
                         log::warn!("terminal.attach: {e}");
-                        if e.code.as_str() == SESSION_ENDED && !p.again {
-                            p.attach_again(cx);
-                        } else {
-                            p.fail(cx);
+                        match e.code.as_str() == SESSION_ENDED {
+                            true if !p.again => p.attach_again(cx),
+                            true => p.fail(Attach::Away, cx),
+                            false => p.fail(Attach::Failed, cx),
                         }
                     }
                 }
@@ -682,7 +691,7 @@ impl TerminalPane {
         let status = self.console.read(cx).status().clone();
         let supported = matches!(&self.attach, Attach::Ready(a) if a.supported);
         let (label, tone) = match (&self.attach, &status) {
-            (Attach::Failed, _) | (_, LinkStatus::Failed) => {
+            (Attach::Failed | Attach::Away, _) | (_, LinkStatus::Failed) => {
                 (l.desktop_terminal_connection_failed(), t.roles.danger)
             }
             (Attach::Pending, _) | (_, LinkStatus::Connecting) => {
@@ -702,7 +711,7 @@ impl TerminalPane {
         } else {
             l.terminal_connect_action()
         };
-        let enabled = connected || supported || matches!(self.attach, Attach::Failed);
+        let enabled = connected || supported || self.attach.failed();
         (label, tone, connected, link, enabled)
     }
 
@@ -791,7 +800,7 @@ impl TerminalPane {
         )
         .on_select(pick);
         let (label, tone) = match (&p.attach, &status) {
-            (Attach::Failed, _) | (_, LinkStatus::Failed) => {
+            (Attach::Failed | Attach::Away, _) | (_, LinkStatus::Failed) => {
                 (l.desktop_terminal_connection_failed(), t.roles.danger)
             }
             (Attach::Pending, _) | (_, LinkStatus::Connecting) => {
@@ -841,7 +850,7 @@ impl TerminalPane {
             IconButton::new("terminal-connect", IconName::Plug, label)
                 .size(30., 15.)
                 .round()
-                .disabled(!supported && !matches!(p.attach, Attach::Failed))
+                .disabled(!supported && !p.attach.failed())
                 .on_click(Rc::new(move |_: &ClickEvent, _, cx: &mut App| {
                     weak.update(cx, |p, cx| p.reconnect(cx)).ok();
                 }))
@@ -1171,7 +1180,7 @@ impl TerminalPane {
     fn overlay(&self, cx: &App) -> Option<String> {
         let l = cx.l10n();
         match &self.attach {
-            Attach::Failed => Some(l.terminal_failed_to_connect()),
+            Attach::Failed | Attach::Away => Some(l.terminal_failed_to_connect()),
             Attach::Ready(a) if !a.supported => Some(l.terminal_feature_disabled()),
             _ => None,
         }

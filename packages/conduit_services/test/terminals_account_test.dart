@@ -221,6 +221,21 @@ void main() {
     });
   }
 
+  test("the terminal's folder is set by going to another, not by reading the "
+      'one shown again', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    final set = server.folders.take(2).toList();
+    for (final path in ['/srv', '/srv/', '/srv/tides']) {
+      await terminals.list(TerminalPath(handle: box.handle, path: path));
+    }
+    check(await set).deepEquals([
+      {'path': '/srv/'},
+      {'path': '/srv/tides/'},
+    ]);
+  });
+
   group('live terminal watches', () {
     /// A window's bus, and what the watches tell it.
     (EventBus, Stream<void>) watchedPorts() {

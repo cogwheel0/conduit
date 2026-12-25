@@ -463,6 +463,7 @@ fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
         (vec![Shell(Lost)], 0),
         (vec![Shell(Exit), Back], 0),
         (vec![Shell(Refused), Back], 1),
+        (vec![Shell(TakenBack), Back], 0),
         // Let go, which counts, and not connected again.
         (vec![Left, Back], 1),
         // Connected again and let go: two, and no third.
@@ -576,5 +577,35 @@ fn a_kept_page_watches_its_folder_again(cx: &mut TestAppContext) {
     assert_eq!(
         daemon.calls::<methods::TerminalWatch>()[before..],
         [serde_json::json!({"handle": "0.h", "path": "/srv/tides/"})]
+    );
+}
+
+/// A page that waits for its own account goes on once that is in use; one
+/// whose attempt then failed is left to the user, whatever the accounts do.
+#[gpui_kit::test]
+fn a_failed_attempt_is_not_repeated_by_news_of_the_accounts(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{other, two};
+    use crate::views::terminal::viewer::SESSION_ENDED;
+    let daemon = FakeDaemon::new();
+    let refused = |code: &str| conduit_daemon::protocol::error(code, "refused");
+    for code in [SESSION_ENDED, SESSION_ENDED, "server.unreachable"] {
+        daemon.once::<methods::TerminalAttach>(Err(refused(code)));
+    }
+    daemon.returns::<methods::TerminalAttach>(attached("1.h"));
+    let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
+    let asked = || daemon.calls::<methods::TerminalAttach>().len();
+    assert_eq!(asked(), 2, "waits for its account");
+    for attempts in [3, 3] {
+        for list in [other(), two()] {
+            stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
+        }
+        vcx.run_until_parked();
+        assert_eq!(asked(), attempts);
+    }
+    pane.update(vcx, |p, cx| p.reconnect(cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        (asked(), pane.read_with(vcx, |p, _| p.handle().is_some())),
+        (4, true)
     );
 }

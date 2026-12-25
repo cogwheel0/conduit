@@ -57,6 +57,9 @@ final class _Handle {
   /// (`terminal.watch`): files first, then ports. Empty until watched.
   final List<TerminalEventsWatcher> watchers = <TerminalEventsWatcher>[];
 
+  /// The folder the terminal was last set to through this handle.
+  String? folder;
+
   /// The directory last asked to be watched, also while nothing could be.
   String? watched;
 
@@ -300,7 +303,8 @@ final class TerminalsService {
       );
     }
     final handle = '$_sessionNumber.${_newKey()}';
-    _handles[handle] = _Handle(session, server, scope, features);
+    _handles[handle] = _Handle(session, server, scope, features)
+      ..folder = cwd == null ? null : ensureTerminalDirectoryPath(cwd);
     final opening = terminalPortOpening(
       isDirect: server.isDirect,
       portProxy: portProxy,
@@ -368,11 +372,18 @@ final class TerminalsService {
         path,
         sessionScopeId: h.scopeId,
       );
-      unawaited(
-        service
-            .setCwd(h.server, path, sessionScopeId: h.scopeId)
-            .catchError((Object _) {}),
-      );
+      // Only for another folder than the last: reading the same one again, as
+      // after a reconnect, would put back what somebody else set since.
+      if (h.folder != path) {
+        h.folder = path;
+        unawaited(
+          service
+              .setCwd(h.server, path, sessionScopeId: h.scopeId)
+              .catchError((Object _) {
+                if (h.folder == path) h.folder = null;
+              }),
+        );
+      }
       return entries;
     });
     final sorted = [...entries]

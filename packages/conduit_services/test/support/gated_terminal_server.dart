@@ -32,6 +32,10 @@ final class GatedTerminalServer {
   final List<(String, bool)> joined = <(String, bool)>[];
   final List<String> ended = <String>[];
 
+  /// What the terminal's folder is set to, as it is asked.
+  Stream<Object?> get folders => _folders.stream;
+  final StreamController<Object?> _folders = StreamController<Object?>.broadcast();
+
   /// What is typed into any of the shells.
   Stream<String> get typed => _typed.stream;
   final StreamController<String> _typed = StreamController<String>.broadcast();
@@ -216,6 +220,9 @@ final class GatedTerminalServer {
       await response.close();
       return;
     }
+    if (request.method == 'POST' && path == '${files}cwd') {
+      _folders.add(jsonDecode(await utf8.decoder.bind(request).join()));
+    }
     if (request.method != 'GET' &&
         path != '/api/v1/terminals/box/api/terminals') {
       writes.add(path);
@@ -260,7 +267,8 @@ final class GatedTerminalServer {
         body = <String, dynamic>{'content': 'High water'};
       case (
         'POST' || 'DELETE',
-        '/api/v1/terminals/box/files/mkdir' ||
+        '/api/v1/terminals/box/files/cwd' ||
+            '/api/v1/terminals/box/files/mkdir' ||
             '/api/v1/terminals/box/files/move' ||
             '/api/v1/terminals/box/files/delete' ||
             '/api/v1/terminals/box/files/upload',
