@@ -292,9 +292,9 @@ String mcpAppFrameScript() =>
   // An address without a site means one only under a `<base>` of the app's.
   const ownBase = document.baseURI;
   const base = () => document.baseURI === ownBase ? undefined : document.baseURI;
-  ($pageLinksFunction)(openLink, base);
+  const leadTo = ($pageLinksFunction)(openLink, base);
   window.open = (url) => {
-    try { if (url) openLink(new URL(url, base()).href); } catch (_) {}
+    if (url) leadTo(String(url));
     return null;
   };
   // Cancelled first, before any of the app's handlers, which cannot undo it.
