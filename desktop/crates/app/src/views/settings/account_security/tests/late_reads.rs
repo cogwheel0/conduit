@@ -56,3 +56,42 @@ fn an_older_read_of_everything_puts_nothing_back(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(shown(&view, vcx), (true, false, false));
 }
+
+/// Two reads of everything, and the key's own answered before both.
+#[gpui_kit::test]
+fn a_key_read_in_between_lets_no_older_two_step_back(cx: &mut TestAppContext) {
+    the_newest_two_step_stays(false, cx);
+}
+
+/// The same when the newer one is the two-step row's own.
+#[gpui_kit::test]
+fn the_two_step_rows_own_read_is_not_undone_by_an_older_one(cx: &mut TestAppContext) {
+    the_newest_two_step_stays(true, cx);
+}
+
+fn the_newest_two_step_stays(by_the_row: bool, cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let held = daemon.hold::<methods::ProfileSecurity>();
+    daemon.once::<methods::ProfileSecurity>(Ok(security(false)));
+    daemon.once::<methods::ProfileSecurity>(Ok(with_two_step(true, required(true))));
+    daemon.once::<methods::ProfileSecurity>(Ok(security(true)));
+    let (_stores, view, vcx) = pane(&daemon, cx);
+    view.update(vcx, |v, cx| {
+        if by_the_row {
+            v.retry_two_step(cx);
+        } else {
+            v.refresh(cx);
+        }
+        v.read_key_status(cx);
+    });
+    assert_eq!(daemon.calls::<methods::ProfileSecurity>().len(), 3);
+    let mut answered = |two_step: bool| {
+        held.release_newest();
+        vcx.run_until_parked();
+        assert_eq!(shown(&view, vcx), (true, two_step, false));
+    };
+    answered(false);
+    answered(true);
+    answered(true);
+    assert!(!view.read_with(vcx, |v, _| v.key_busy() || v.two_step_busy));
+}
