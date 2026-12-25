@@ -463,27 +463,13 @@ impl DictationStore {
                         return;
                     }
                 };
-                // The engine chosen. Whisper without a model asks for one:
-                // its promise is that the voice never leaves this Mac, so it
-                // does not fall back to the server.
-                let engine = match status.engine.as_str() {
-                    "local" if status.local_ready => "local",
-                    "local" => {
-                        let _ = this.update(cx, |s, cx| {
-                            s.refuse(generation, Notice::WhisperNeedsModel, cx)
-                        });
+                let engine = match engine_for(&status, cfg!(target_os = "macos")) {
+                    Ok(engine) => engine.to_string(),
+                    Err(notice) => {
+                        let _ = this.update(cx, |s, cx| s.refuse(generation, notice, cx));
                         return;
                     }
-                    "server" if !status.server_available => {
-                        let _ = this.update(cx, |s, cx| {
-                            s.refuse(generation, Notice::ServerUnavailable, cx)
-                        });
-                        return;
-                    }
-                    "server" => "server",
-                    _ => "device",
-                }
-                .to_string();
+                };
                 // Permissions: the microphone (unless a file stands in for
                 // it), and for this Mac's recognizer, speech recognition.
                 if input.is_none() && !microphone_allowed().await {
@@ -1133,6 +1119,21 @@ pub(crate) async fn microphone_allowed() -> bool {
     }
 }
 
+/// The engine a dictation listens with, from the one chosen; `recognizer`:
+/// this computer has one of its own. Whisper without a model asks for one: its
+/// promise is that the voice never leaves this Mac, so it does not fall back to
+/// the server. A server that does not transcribe leaves it to the recognizer,
+/// as on the phone (core's `dictationRoute`).
+fn engine_for(status: &DictationStatus, recognizer: bool) -> Result<&'static str, Notice> {
+    match status.engine.as_str() {
+        "local" if status.local_ready => Ok("local"),
+        "local" => Err(Notice::WhisperNeedsModel),
+        "server" if status.server_available => Ok("server"),
+        "server" if !recognizer => Err(Notice::ServerUnavailable),
+        _ => Ok("device"),
+    }
+}
+
 /// Whether this Mac's recognizer may be used, asking the first time.
 async fn speech_allowed() -> bool {
     #[cfg(target_os = "macos")]
@@ -1449,17 +1450,37 @@ mod tests {
             assert_eq!(s.phase, Phase::Idle);
         });
         assert!(daemon.calls::<methods::RecordingsBegin>().is_empty());
-        // The chat's backend does not transcribe: said so, nothing begun.
-        daemon.returns::<methods::DictationStatus>(DictationStatus {
-            engine: "server".into(),
-            server_available: false,
+    }
+
+    /// (The Mac's own recognizer can't be started here: it asks the system.)
+    #[test]
+    fn a_server_that_does_not_transcribe_leaves_it_to_this_computers_recognizer() {
+        let status = |engine: &str, server_available, local_ready| DictationStatus {
+            engine: engine.into(),
+            server_available,
+            local_ready,
             ..Default::default()
-        });
-        store.update(cx, |s, cx| s.toggle(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.notice, Some(Notice::ServerUnavailable))
-        });
-        assert!(daemon.calls::<methods::RecordingsBegin>().is_empty());
+        };
+        for (chosen, recognizer, listens) in [
+            (status("server", true, false), true, Ok("server")),
+            (status("server", false, false), true, Ok("device")),
+            // Not Whisper, whose model happens to be there: it wasn't chosen.
+            (status("server", false, true), true, Ok("device")),
+            // Off the Mac there is no recognizer: said so.
+            (
+                status("server", false, false),
+                false,
+                Err(Notice::ServerUnavailable),
+            ),
+            (status("device", true, false), true, Ok("device")),
+            (status("local", true, true), true, Ok("local")),
+            (
+                status("local", true, false),
+                true,
+                Err(Notice::WhisperNeedsModel),
+            ),
+        ] {
+            assert_eq!(engine_for(&chosen, recognizer), listens, "{chosen:?}");
+        }
     }
 }
