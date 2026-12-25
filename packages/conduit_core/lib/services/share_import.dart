@@ -402,8 +402,9 @@ final class ShareImport {
   final _receipts = _NativeShareReceiptRegistry();
 
   /// The server's model a native share went to the queue for, until all of its
-  /// files are in: a retry sends the rest there too.
-  final _queuedFor = <String, Model>{};
+  /// files are in: a retry sends the rest there too, while the same account
+  /// ([openWebUiAuthSessionEpochProvider]) is signed in.
+  final _queuedFor = <String, ({Model model, Object session})>{};
 
   /// The share, or its id, a new chat was opened for last. Tried again, it
   /// goes into that chat, with the model chosen there meanwhile.
@@ -442,13 +443,23 @@ final class ShareImport {
     return true;
   }
 
-  /// Waits for the new chat's default model while it is being worked out.
+  /// Waits for the new chat's default model while it is being worked out, or
+  /// until the user chooses one.
   Future<void> _defaultSettled() async {
     if (ref.read(isManualModelSelectionProvider)) return;
+    final chosen = Completer<void>();
+    final byHand = ref.container.listen(isManualModelSelectionProvider, (
+      _,
+      manual,
+    ) {
+      if (manual && !chosen.isCompleted) chosen.complete();
+    });
     try {
-      await ref.read(defaultModelProvider.future);
+      await Future.any([ref.read(defaultModelProvider.future), chosen.future]);
     } catch (_) {
       // Said where models are listed; one may still be chosen.
+    } finally {
+      byHand.close();
     }
   }
 
@@ -535,8 +546,13 @@ final class ShareImport {
       if (attachments.isNotEmpty) {
         final nativePayloadId = payload.id;
         // Where the files go is decided here, once for the share.
-        final queuedFor = _queuedFor[nativePayloadId];
+        final earlier = _queuedFor.remove(nativePayloadId);
+        final queuedFor =
+            earlier?.session == ref.read(openWebUiAuthSessionEpochProvider)
+            ? earlier?.model
+            : null;
         if (queuedFor == null) await _defaultSettled();
+        final session = ref.read(openWebUiAuthSessionEpochProvider);
         final model = queuedFor ?? ref.read(selectedModelProvider);
         if (model == null ||
             queuedFor == null && ref.read(activeConversationProvider) != null) {
@@ -579,7 +595,7 @@ final class ShareImport {
           await committed;
         } else {
           if (ownership == NativeShareOwnership.durableQueue) {
-            _queuedFor[nativePayloadId] = model;
+            _queuedFor[nativePayloadId] = (model: model, session: session);
           }
           final mediaUpload = uploads();
           final receiptKeys = <String>[];
@@ -588,6 +604,10 @@ final class ShareImport {
             index < attachmentBatch!.prepared.length;
             index++
           ) {
+            if (ref.read(openWebUiAuthSessionEpochProvider) != session) {
+              // The queue is another account's by now.
+              throw StateError('The account changed.');
+            }
             final prepared = attachmentBatch.prepared[index];
             final attachment = prepared.attachment;
             final acceptance = await mediaUpload.enqueueNativeShareUpload(

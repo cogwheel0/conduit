@@ -76,7 +76,28 @@ final class _Share {
   /// What the default for new chats turns out to be, once it is known.
   final standard = Completer<Model?>();
 
+  /// Once that default is asked for: the files are copied by then, where the
+  /// new chat was opened before.
+  final asked = Completer<void>();
+
   void Function()? whileCopied;
+
+  void openAnotherChat() => container
+      .read(activeConversationProvider.notifier)
+      .set(
+        Conversation(
+          id: 'chat-1',
+          title: 'Tides',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+
+  /// Another account signs in, whose chat has a model of this device.
+  void changeAccount() {
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    pick(onDevice);
+  }
 
   void pick(Model model) {
     container.read(isManualModelSelectionProvider.notifier).set(true);
@@ -93,6 +114,7 @@ final class _Case {
     this.opened = true,
     this.files = 1,
     this.attempts = 1,
+    this.queuedBefore = 0,
     this.meanwhile,
     this.handedBack,
     this.id = 'share-1',
@@ -108,9 +130,13 @@ final class _Case {
   final int files;
   final void Function(_Share share) arrange;
 
-  /// Once the share waits; nothing may have gone anywhere by then.
+  /// Once the share waits for the default; nothing may have gone anywhere by
+  /// then.
   final void Function(_Share share)? meanwhile;
   final int attempts;
+
+  /// How many of its files the queue of the account before had taken.
+  final int queuedBefore;
 
   /// Once the share was handed back, before it is tried again.
   final void Function(_Share share)? handedBack;
@@ -162,6 +188,13 @@ final _cases = [
     meanwhile: (share) => share.standard.complete(share.onDevice),
     uploaded: false,
   ),
+  _Case(
+    '4: a model chosen by hand ends that wait',
+    shown: (_) => null,
+    arrange: (_) {},
+    meanwhile: (share) => share.pick(share.onDevice),
+    uploaded: false,
+  ),
   for (final id in [null, 'share-1'])
     _Case(
       '4: with no default, ${id == null ? 'a plugin' : 'a native'} share is '
@@ -178,20 +211,23 @@ final _cases = [
     shown: (_) => null,
     arrange: (_) {},
     meanwhile: (share) {
-      share.container
-          .read(activeConversationProvider.notifier)
-          .set(
-            Conversation(
-              id: 'chat-1',
-              title: 'Tides',
-              createdAt: DateTime.utc(2026),
-              updatedAt: DateTime.utc(2026),
-            ),
-          );
+      share.openAnotherChat();
       share.pick(_served);
       share.standard.complete(share.onDevice);
     },
     handedBack: (_) {},
+    uploaded: false,
+  ),
+  _Case(
+    'nor does one opened while the file is copied',
+    shown: (_) => null,
+    arrange: (share) {
+      share.standard.complete(share.onDevice);
+      share.whileCopied = () {
+        share.openAnotherChat();
+        share.pick(_served);
+      };
+    },
     uploaded: false,
   ),
   _Case(
@@ -209,6 +245,24 @@ final _cases = [
     },
     uploaded: true,
   ),
+  for (final fails in [true, false])
+    _Case(
+      "5: what one account's server was to get, another's is not: changed "
+      '${fails ? 'before a second attempt' : 'between two files'}',
+      shown: (_) => _served,
+      files: 2,
+      attempts: 2,
+      queuedBefore: 1,
+      arrange: (share) {
+        share.standard.complete(_served);
+        share.queue.taken = (asked) {
+          if (asked != (fails ? 2 : 1)) return;
+          share.changeAccount();
+          if (fails) throw StateError('Synthetic queue failure');
+        };
+      },
+      uploaded: false,
+    ),
   _Case(
     '6: the second file goes where the first one went',
     shown: (_) => _served,
@@ -258,6 +312,7 @@ void main() {
           apiServiceProvider.overrideWithValue(null),
           appDatabaseProvider.overrideWithValue(null),
           reviewerModeProvider.overrideWithValue(false),
+          openWebUiAuthSessionEpochProvider.overrideWith((_) => Object()),
           directModelRegistryProvider.overrideWithValue(registry),
           directModelDiscoveryProvider.overrideWith(_IdleDirectDiscovery.new),
           attachmentUploadQueueProvider.overrideWithValue(queue),
@@ -265,6 +320,7 @@ void main() {
             () => _Selected(row.shown(onDevice)),
           ),
           defaultModelProvider.overrideWith((ref) async {
+            if (!share.asked.isCompleted) share.asked.complete();
             final model = await share.standard.future;
             if (!ref.read(isManualModelSelectionProvider)) {
               ref.read(selectedModelProvider.notifier).set(model);
@@ -324,7 +380,7 @@ void main() {
       final settled = Completer<void>();
       container.listen(attachedFilesProvider, (_, now) {
         if (!settled.isCompleted &&
-            now.length >= row.files &&
+            now.length == row.queuedBefore + row.files &&
             now.every((file) => file.status == FileUploadStatus.completed)) {
           settled.complete();
         }
@@ -335,11 +391,8 @@ void main() {
       }
       var result = process();
       if (row.meanwhile case final meanwhile?) {
-        final early = await Future.any([
-          result,
-          pumpEventQueue(times: 200).then((_) => null),
-        ]);
-        check(early).isNull();
+        await share.asked.future;
+        check(attached()).isEmpty();
         check(uploaded).isEmpty();
         meanwhile(share);
       }
@@ -356,9 +409,12 @@ void main() {
       await settled.future;
       check(container.read(activeConversationProvider)).isNull();
 
-      check(attached()).length.equals(row.files);
-      check(uploaded).length.equals(row.uploaded ? row.files : 0);
-      for (final file in attached()) {
+      check(uploaded)
+          .length
+          .equals(row.queuedBefore + (row.uploaded ? row.files : 0));
+      final now = attached().skip(row.queuedBefore);
+      check(now).length.equals(row.files);
+      for (final file in now) {
         check(file.fileId!).startsWith(row.uploaded ? 'server-' : 'direct-local:');
       }
     });
