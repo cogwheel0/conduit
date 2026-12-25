@@ -5722,10 +5722,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           );
       return chat.copyWith(
         // Without it the core takes the chat for the account's, and closes
-        // it when none is signed in: the next message would start another.
+        // it when none is signed in: the next message would start another. In
+        // an account's chat it says that a Direct or Apple model was asked
+        // last, which the server has not been sent.
         metadata: <String, dynamic>{
-          for (final MapEntry(:key, :value) in chat.metadata.entries)
-            if (key != 'backend') key: value,
+          ...chat.metadata,
           if (temporary.ownerOf(chatId, messages) == ChatOwner.device)
             'backend': kDirectTransport,
         },

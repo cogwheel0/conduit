@@ -426,7 +426,8 @@ void main() {
   });
 
   test('a temporary chat that had an Open WebUI answer before a Direct one '
-      'is the account\'s: an account change closes and forgets it', () async {
+      'is the account\'s: an account change closes and forgets it, and the '
+      'Direct part never reaches the account\'s server', () async {
     owui.models = const <String>['harbor-model'];
     await signIn('ada@example.com', 'pw-ada');
     final first = await turns.send(
@@ -435,22 +436,42 @@ void main() {
     final chatId = first.chatId;
     follow(chatId);
     await finished(chatId);
-    finishing.remove(chatId);
-    heard.removeWhere(
-      (e) =>
-          e.event == ConduitEvents.turnFinished &&
-          e.payload['chatId'] == chatId,
-    );
+    void forgetFinished() {
+      finishing.remove(chatId);
+      heard.removeWhere(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['chatId'] == chatId,
+      );
+    }
+
+    forgetFinished();
     final second = await turns.send(
       SendTurn(model: directModel, text: 'And the tea?', chatId: chatId),
     );
     expect(second.chatId, chatId);
     await finished(chatId);
+    forgetFinished();
     // Both answers are in the chat: the mix is one the send path allows.
     expect(
       turns.openMessages(chatId)!.where((m) => m.role == 'assistant'),
       hasLength(2),
     );
+
+    // What was said to the Direct model goes to the account's server neither
+    // while the session is open nor once it has closed.
+    for (final closed in [false, true]) {
+      await turns.settled(chatId);
+      if (closed) turns.forgetIdle(chatId);
+      expect(turns.hasScope(chatId), !closed);
+      final sent = await turns.send(
+        SendTurn(model: 'harbor-model', text: 'And milk?', chatId: chatId),
+      );
+      expect(sent.chatId, chatId);
+      expect((await finished(chatId)).ok, isFalse, reason: 'closed: $closed');
+      expect(owui.chats.completions, hasLength(1), reason: 'closed: $closed');
+      forgetFinished();
+    }
 
     await signInAgain('ada@example.com', 'pw-ada');
     await pumpEventQueue();
