@@ -71,6 +71,17 @@ class NavigationService {
   /// A route opened or closed on the root navigator, by its observer.
   static void rootRoutesChanged() => _pageChanges.value++;
 
+  /// Whether a dialog, a sheet or a menu lies over the page on the root
+  /// navigator.
+  static bool get isUnderPopup {
+    Route<dynamic>? top;
+    navigator?.popUntil((route) {
+      top = route;
+      return true;
+    });
+    return top is PopupRoute;
+  }
+
   static void _handleRouteChanged() {
     final route = _router?.routeInformationProvider.value.uri.toString();
     if (route == _lastRoute) return;

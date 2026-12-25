@@ -94,6 +94,10 @@ final _asked = NotifierProvider<_Asked, String?>(_Asked.new);
 final _active = NotifierProvider<_ActiveId, ServerConfig>(_ActiveId.new);
 
 void main() {
+  /// Where the router sends who opens the proxy's page, if elsewhere.
+  String? instead;
+  setUp(() => instead = null);
+
   Future<ProviderContainer> openChat(
     WidgetTester tester, {
     String initialLocation = '/',
@@ -103,7 +107,13 @@ void main() {
       navigatorKey: NavigationService.navigatorKey,
       observers: [NavigationLoggingObserver()],
       initialLocation: initialLocation,
+      redirect: (_, state) =>
+          state.matchedLocation == Routes.proxyAuth ? instead : null,
       routes: [
+        GoRoute(
+          path: Routes.connectionIssue,
+          builder: (_, _) => const Scaffold(body: Text('Issue')),
+        ),
         GoRoute(
           path: '/',
           builder: (_, _) => const Scaffold(
@@ -363,6 +373,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chat'), findsOneWidget);
     expect(find.text(_notice), findsOneWidget);
+    await noticeGoes(tester);
+  }, variant: phones);
+
+  testWidgets("a proxy page the router sends elsewhere can be opened again", (
+    tester,
+  ) async {
+    final container = await openChat(tester);
+    instead = Routes.connectionIssue;
+    final answers = <ProxyAuthResult?>[];
+    void open() => openProxyRenewal(
+      NavigationService.context!,
+      _server,
+      onFinished: (result, _) => answers.add(result),
+    );
+    open();
+    await tester.pumpAndSettle();
+    expect(find.text('Issue'), findsOneWidget);
+    expect(answers, [null]);
+    expect(container.read(proxySignInForRouteEditingProvider), isFalse);
+
+    instead = null;
+    open();
+    await tester.pumpAndSettle();
+    expect(find.text('Proxy page'), findsOneWidget);
+    expect(container.read(proxySignInForRouteEditingProvider), isTrue);
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(answers, hasLength(2));
+    expect(answers.last?.success, isTrue);
+    expect(container.read(proxySignInForRouteEditingProvider), isFalse);
+  }, variant: phones);
+
+  testWidgets('asked for while a dialog is open, the notice comes once that '
+      'is closed', (tester) async {
+    final container = await openChat(tester);
+    final navigator = NavigationService.navigator!;
+    showDialog<void>(
+      context: navigator.context,
+      builder: (_) => const AlertDialog(title: Text('Question')),
+    ).ignore();
+    await tester.pumpAndSettle();
+    await answered(tester, container, byProxy: true);
+    expect(find.text('Question'), findsOneWidget);
+    expect(find.text(_notice), findsNothing);
+    navigator.pop();
+    await tester.pumpAndSettle();
     await noticeGoes(tester);
   }, variant: phones);
 

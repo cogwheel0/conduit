@@ -82,6 +82,8 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
     }
     // Once that page is left.
     if (ref.read(proxySignInForRouteEditingProvider)) return;
+    // Under a dialog or a sheet nobody would see it: once that is closed.
+    if (NavigationService.isUnderPopup) return;
     due = false;
     close();
     final l10n = AppLocalizations.of(context)!;
@@ -192,20 +194,49 @@ void openProxyRenewal(
   final open = container.read(proxySignInForRouteEditingProvider.notifier)
     ..begin();
   final inUse = sessionStillInUse(container);
+  var answered = false;
+  void answer(ProxyAuthResult? result) {
+    if (answered) return;
+    answered = true;
+    open.end();
+    onFinished(result, inUse);
+  }
+
+  final config = ProxyAuthConfig(serverConfig: server, onFinished: answer);
+  _whenNotShown(GoRouter.of(context), config, () => answer(null));
   // Opened, not awaited: a router refresh leaves a push's future
   // unanswered, and the renewal with it. The page answers here instead.
   unawaited(
-    context.pushNamed<ProxyAuthResult>(
-      RouteNames.proxyAuth,
-      extra: ProxyAuthConfig(
-        serverConfig: server,
-        onFinished: (result) {
-          open.end();
-          onFinished(result, inUse);
-        },
-      ),
-    ),
+    context.pushNamed<ProxyAuthResult>(RouteNames.proxyAuth, extra: config),
   );
+}
+
+/// Tells [onNotShown] when [router] goes elsewhere than to the page about to be
+/// opened with [config], which then has no page to answer for it.
+void _whenNotShown(
+  GoRouter router,
+  ProxyAuthConfig config,
+  VoidCallback onNotShown,
+) {
+  final delegate = router.routerDelegate;
+  bool shown() {
+    var found = false;
+    delegate.currentConfiguration.visitRouteMatches((match) {
+      found =
+          match is ImperativeRouteMatch &&
+          match.matchedLocation == Routes.proxyAuth &&
+          identical(match.matches.extra, config);
+      return !found;
+    });
+    return found;
+  }
+
+  late final VoidCallback look;
+  look = () {
+    delegate.removeListener(look);
+    if (!shown()) onNotShown();
+  };
+  delegate.addListener(look);
 }
 
 /// Stores the cookies [result] brought in place, so an expired proxy session
