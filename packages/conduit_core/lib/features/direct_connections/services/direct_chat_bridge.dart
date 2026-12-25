@@ -726,6 +726,19 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
       onLeftOut?.call(directShownFileName(name) ?? '');
     }
 
+    // [file] can't be sent again: there is nothing of it here to send.
+    void lost(Map<String, dynamic> file) {
+      if (required) {
+        throw DirectFileRefusedException(
+          FileRefusal(
+            FileRefusalReason.fileUnreadable,
+            name: directShownFileName(file['name']),
+          ),
+        );
+      }
+      omit(file['name']?.toString());
+    }
+
     if (directDocumentVerificationKey != null) {
       final documents = <DirectPreparedDocument>[];
       for (final file in message.files ?? const <Map<String, dynamic>>[]) {
@@ -733,7 +746,11 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           file,
           verificationKey: directDocumentVerificationKey,
         );
-        if (document == null) continue;
+        if (document == null) {
+          // One from another device has no text here, or none to trust.
+          if (file['source'] == 'direct_local') lost(file);
+          continue;
+        }
         if (documentCount >= kDirectMaxLocalDocuments) {
           if (!required) {
             omit(document.name);
@@ -774,15 +791,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           replayableOpenRouterPdfIdsAfter[index].contains(attachmentId)) {
         continue;
       }
-      if (required) {
-        throw DirectFileRefusedException(
-          FileRefusal(
-            FileRefusalReason.fileUnreadable,
-            name: directShownFileName(file['name']),
-          ),
-        );
-      }
-      omit(file['name']?.toString());
+      lost(file);
     }
     final explicitNonImageReferences = <String>{};
     for (final file in files) {

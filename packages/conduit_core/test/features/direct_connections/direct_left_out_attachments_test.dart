@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -16,6 +17,14 @@ void main() {
     'source': 'direct_openrouter_pdf',
     'url': '${kDirectOpenRouterPdfAttachmentPrefix}lost',
     'name': 'tides.pdf',
+  };
+  // Came with the chat from another device: without its text, signed there.
+  final foreignDocument = {
+    'type': 'file',
+    'source': 'direct_local',
+    'id': 'ddoc_0123456789abcdef01234567',
+    'url': '${kDirectLocalDocumentAttachmentPrefix}foreign',
+    'name': 'moon.txt',
   };
   ChatMessage message(
     String role, {
@@ -37,6 +46,7 @@ void main() {
     await buildDirectChatMessages(
       messages: messages,
       maxImages: 1,
+      directDocumentVerificationKey: List.filled(32, 7),
       onLeftOut: leftOut.add,
     );
     return attachmentsLeftOutStatus(leftOut, messages: messages, words: words);
@@ -48,6 +58,7 @@ void main() {
     for (final (files, said) in [
       ([picture(1, 'heron.png')], words.attachmentLeftOut('heron.png')),
       ([lostPdf], words.attachmentLeftOut('tides.pdf')),
+      ([foreignDocument], words.attachmentLeftOut('moon.txt')),
       ([picture(1)], words.attachmentsLeftOut(1)),
       ([picture(1, 'heron.png'), lostPdf], words.attachmentsLeftOut(2)),
     ]) {
@@ -57,6 +68,22 @@ void main() {
         ..has((s) => s.done, 'done').equals(true);
     }
     check(await left([message('user'), question])).isNull();
+  });
+
+  test('a file that is not on this device refuses the answer to its own '
+      'question', () async {
+    for (final (file, name) in [
+      (lostPdf, 'tides.pdf'),
+      (foreignDocument, 'moon.txt'),
+    ]) {
+      await check(left([message('user', files: [file])]))
+          .throws<DirectFileRefusedException>(
+            (it) => it.has((e) => e.refusal, 'refusal')
+              ..has((r) => r.reason, 'reason')
+                  .equals(FileRefusalReason.fileUnreadable)
+              ..has((r) => r.name, 'name').equals(name),
+          );
+    }
   });
 
   test('says each once: an earlier answer has said the ones before', () async {
