@@ -667,6 +667,13 @@ public struct AccountList: Codable, Equatable, Sendable {
   public var activeLibreChatAccountId: String?
   /// Where the LibreChat account in use stands.
   public var libreChatSession: LibreChatSessionPhase
+  /// Stands for who is in charge of the chats now: the same words, the same
+  /// account in the same sign-in, or still none. Whatever a window keeps for
+  /// an account goes when they change. A server's name or address, a
+  /// connection and the other accounts don't change them, and neither does
+  /// signing in to the same LibreChat account again: it is one person's. They
+  /// mean nothing else, and are others after a new start.
+  public var inCharge: String
 
   public init(
     accounts: [AccountSummary] = [],
@@ -675,7 +682,8 @@ public struct AccountList: Codable, Equatable, Sendable {
     libreChatAccounts: [LibreChatAccountSummary] = [],
     primary: PrimaryAccount = .openWebUi,
     activeLibreChatAccountId: String? = nil,
-    libreChatSession: LibreChatSessionPhase = .none
+    libreChatSession: LibreChatSessionPhase = .none,
+    inCharge: String = ""
   ) {
     self.accounts = accounts
     self.activeAccountId = activeAccountId
@@ -684,6 +692,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     self.primary = primary
     self.activeLibreChatAccountId = activeLibreChatAccountId
     self.libreChatSession = libreChatSession
+    self.inCharge = inCharge
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -694,6 +703,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     case primary
     case activeLibreChatAccountId
     case libreChatSession
+    case inCharge
   }
 
   public init(from decoder: Decoder) throws {
@@ -705,6 +715,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     self.primary = try container.decodeIfPresent(PrimaryAccount.self, forKey: .primary) ?? .openWebUi
     self.activeLibreChatAccountId = try container.decodeIfPresent(String.self, forKey: .activeLibreChatAccountId)
     self.libreChatSession = try container.decodeIfPresent(LibreChatSessionPhase.self, forKey: .libreChatSession) ?? .none
+    self.inCharge = try container.decodeIfPresent(String.self, forKey: .inCharge) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -716,6 +727,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     try container.encode(self.primary, forKey: .primary)
     try container.encodeIfPresent(self.activeLibreChatAccountId, forKey: .activeLibreChatAccountId)
     try container.encode(self.libreChatSession, forKey: .libreChatSession)
+    try container.encode(self.inCharge, forKey: .inCharge)
   }
 }
 
@@ -964,28 +976,35 @@ public struct AccountChangeResult: Codable, Equatable, Sendable {
 }
 
 /// Payload of `accounts.changed`: the accounts, or which one is active,
-/// changed. Fetch `accounts.list` for the rest.
+/// changed. Fetch `accounts.list` for the rest. It comes for less than another
+/// account in charge: [inCharge] ([AccountList.inCharge]) tells.
 public struct AccountsChanged: Codable, Equatable, Sendable {
   public var activeAccountId: String?
+  public var inCharge: String
 
   public init(
-    activeAccountId: String? = nil
+    activeAccountId: String? = nil,
+    inCharge: String = ""
   ) {
     self.activeAccountId = activeAccountId
+    self.inCharge = inCharge
   }
 
   private enum CodingKeys: String, CodingKey {
     case activeAccountId
+    case inCharge
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.activeAccountId = try container.decodeIfPresent(String.self, forKey: .activeAccountId)
+    self.inCharge = try container.decodeIfPresent(String.self, forKey: .inCharge) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.activeAccountId, forKey: .activeAccountId)
+    try container.encode(self.inCharge, forKey: .inCharge)
   }
 }
 
@@ -58527,7 +58546,7 @@ let wireEntries: [UInt64] = [
   0x0cbe958e6070, // dto AccessState
   0x38687c4836d7, // dto AccountChangeRef
   0x2d334161a660, // dto AccountChangeResult
-  0x19562cb0b463, // dto AccountList
+  0xc79a703fff57, // dto AccountList
   0xee3fa8323be5, // dto AccountRef
   0x3f417d25611d, // dto AccountSecurityDto
   0x4d2a2b43fa27, // dto AccountSettingsDto
@@ -58536,7 +58555,7 @@ let wireEntries: [UInt64] = [
   0xa8f35f3e8a1a, // dto AccountSummary
   0x2c5d16557e66, // dto AccountTwoStepCode
   0xcebc1e6d1cb8, // dto AccountUser
-  0x560f465d4445, // dto AccountsChanged
+  0xf26136dc5e2d, // dto AccountsChanged
   0x6c4b24e68c84, // dto AddAccount
   0x2aa387a5ef68, // dto AddMessagePair
   0xec02b9e255c9, // dto AdminAccessItem
