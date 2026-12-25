@@ -28,7 +28,8 @@ final class EmbedPolicyTests: XCTestCase {
         blocked += 1
         continue
       case "automatic":
-        decided = EmbedPolicy.allowsAutomaticNavigation(input["targetUrl"] as! String)
+        decided = EmbedPolicy.allowsAutomaticNavigation(
+          input["targetUrl"] as! String, isForMainFrame: input["isForMainFrame"] as? Bool ?? false)
       case "inlineFragment":
         decided = EmbedPolicy.allowsInlineFragmentNavigation(input["targetUrl"] as! String)
       case "openExternally":

@@ -25,6 +25,15 @@ Object? _node(String script) {
   return jsonDecode('${run.stdout}');
 }
 
+/// What each tap of `blocked_links.js` does under [script], or null without
+/// node to run it.
+Map<String, dynamic>? _tapped(String script) {
+  final fixture = File('test/fixtures/web_embed/blocked_links.js')
+      .readAsStringSync();
+  return _node('const linksScript = ${jsonEncode(script)};\n$fixture')
+      as Map<String, dynamic>?;
+}
+
 void main() {
   test('a file is HTML by its name or its type', () {
     for (final (name, type, html) in [
@@ -50,6 +59,8 @@ void main() {
       ('<link href="https://fonts.example/a" rel="preload stylesheet">', true),
       ('<img alt="Pier" src="pier.png">', true),
       ('<img srcset="pier.png 2x">', true),
+      ('<img srcset="data:image/png;base64,AA== 1x, pier.png 2x">', true),
+      ('<img srcset="data:image/png;base64,AA== 1x, #pier 2.5x,">', false),
       ('<iframe src="https://map.example/"></iframe>', true),
       ('<video poster="pier.png"></video>', true),
       ('<style>body{background:url( "https://a.example/b.png")}</style>', true),
@@ -220,14 +231,9 @@ console.log(JSON.stringify([
 
   test('a tapped link scrolls in the page, asks for a window or does nothing, '
       'and never leaves the page', () {
-    final fixture = File(
-      'test/fixtures/web_embed/blocked_links.js',
-    ).readAsStringSync();
-    final did = _node(
-      'const linksScript = ${jsonEncode(webEmbedBlockedLinksScript)};\n$fixture',
-    );
+    final did = _tapped(webEmbedBlockedLinksScript);
     if (did == null) return;
-    check(did as Map<String, dynamic>).deepEquals({
+    check(did).deepEquals({
       'part': 'hash #end, scroll end',
       'anchor by name': 'hash #old, scroll old',
       'encoded': 'hash #caf%C3%A9, scroll café',
@@ -255,6 +261,55 @@ console.log(JSON.stringify([
       'cancelled': '',
       'kept from the window': 'hash #end, scroll end',
       'kept, then cancelled': '',
+      'kept by cancelBubble': 'hash #end, scroll end',
+      'never ended, then beside a link': 'left',
+      'not bubbling': 'hash #end, scroll end',
+      'not bubbling, inside the link': 'left',
+      'another made while handled':
+          'open https://harbour.example/tides _blank, hash #end, scroll end',
     });
+  });
+
+  test('in a page with the network, a link to a part of it scrolls there, and '
+      'any other is left to the web view', () {
+    String script(String start) {
+      final page = webEmbedPage(
+        '$start<p id="end">End</p>',
+        network: WebEmbedNetwork.allowed,
+      )!;
+      final frame = ComposedPage(page).frame;
+      // A doctype stays first: the page is laid out as written.
+      check(frame).startsWith('$start<script>');
+      return RegExp(
+        '<script>(.*?)</script><p id="end">',
+        dotAll: true,
+      ).firstMatch(frame)![1]!;
+    }
+
+    script('<!-- Tides --> <!-- of-a--day -->\n<!DOCTYPE html>');
+    final did = _tapped(script('<!doctype html>'));
+    if (did == null) return;
+    check(did).deepEquals({
+      for (final name in did.keys) name: 'left',
+      'part': 'hash #end, scroll end',
+      'anchor by name': 'hash #old, scroll old',
+      'encoded': 'hash #caf%C3%A9, scroll café',
+      'badly encoded': 'hash #%E0%A4%A',
+      'top': 'hash #, scroll top',
+      'no such part': 'hash #nowhere',
+      'cancelled': '',
+      'kept from the window': 'hash #end, scroll end',
+      'kept, then cancelled': '',
+      'in an open shadow tree': 'hash #end, scroll end',
+      'kept by cancelBubble': 'hash #end, scroll end',
+      'not bubbling': 'hash #end, scroll end',
+      'another made while handled': 'left, hash #end, scroll end',
+    });
+  });
+
+  test('a page that starts with many comments takes no longer to read', () {
+    check(leadingDoctype.hasMatch('${'<!-- a -->' * 5000}<p>')).isFalse();
+    check(leadingDoctype.hasMatch('<!--${'-a' * 500000}--><!doctype a>'))
+        .isTrue();
   });
 }

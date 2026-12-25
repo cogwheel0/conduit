@@ -44419,17 +44419,22 @@ public struct TerminalListing: Codable, Equatable, Sendable {
 public struct TerminalFileContent: Codable, Equatable, Sendable {
   public var name: String
   public var contentType: String
+  /// The file that was read, for a download of the same one: what a
+  /// relative path names changes with the terminal's folder.
+  public var path: String?
   public var text: String?
   public var base64: String?
 
   public init(
     name: String,
     contentType: String = "application/octet-stream",
+    path: String? = nil,
     text: String? = nil,
     base64: String? = nil
   ) {
     self.name = name
     self.contentType = contentType
+    self.path = path
     self.text = text
     self.base64 = base64
   }
@@ -44437,6 +44442,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case name
     case contentType
+    case path
     case text
     case base64
   }
@@ -44445,6 +44451,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.name = try container.decode(String.self, forKey: .name)
     self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType) ?? "application/octet-stream"
+    self.path = try container.decodeIfPresent(String.self, forKey: .path)
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
     self.base64 = try container.decodeIfPresent(String.self, forKey: .base64)
   }
@@ -44453,6 +44460,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.name, forKey: .name)
     try container.encode(self.contentType, forKey: .contentType)
+    try container.encodeIfPresent(self.path, forKey: .path)
     try container.encodeIfPresent(self.text, forKey: .text)
     try container.encodeIfPresent(self.base64, forKey: .base64)
   }
@@ -44698,21 +44706,27 @@ public struct TerminalDisplayFile: Codable, Equatable, Sendable {
   public var path: String
   /// For a PDF, the 1-based page to open at; null for the first.
   public var page: Int?
+  /// The model whose answer shows it: a terminal made per model is its own.
+  /// Null when it is not known.
+  public var modelId: String?
 
   public init(
     chatId: String,
     path: String,
-    page: Int? = nil
+    page: Int? = nil,
+    modelId: String? = nil
   ) {
     self.chatId = chatId
     self.path = path
     self.page = page
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case path
     case page
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
@@ -44720,6 +44734,7 @@ public struct TerminalDisplayFile: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.path = try container.decode(String.self, forKey: .path)
     self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44727,6 +44742,7 @@ public struct TerminalDisplayFile: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.path, forKey: .path)
     try container.encodeIfPresent(self.page, forKey: .page)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -58830,10 +58846,10 @@ let wireEntries: [UInt64] = [
   0x57b3ecc4ab22, // dto TerminalAttach
   0x293406cd56ed, // dto TerminalAttached
   0x587ed68ef7be, // dto TerminalChanged
-  0xa4babacc67f9, // dto TerminalDisplayFile
+  0x60458438364c, // dto TerminalDisplayFile
   0xd948ee6e4f8a, // dto TerminalEntry
   0x1d58786f0f6a, // dto TerminalFileAction
-  0x5c29d3ed2f10, // dto TerminalFileContent
+  0x4504f15c7ba2, // dto TerminalFileContent
   0xcbc56226716d, // dto TerminalHandleRef
   0xf58b64b647f4, // dto TerminalListing
   0x4ec48a1de5de, // dto TerminalPath

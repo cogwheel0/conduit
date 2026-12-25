@@ -3822,6 +3822,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "name": "logo.png",
   "contentType": "image/png",
+  "path": "/srv/logo.png",
   "text": "hello",
   "base64": "iVBORw0K"
 }''',
@@ -6272,7 +6273,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "c1",
   "path": "/home/user/guide.pdf",
-  "page": 3
+  "page": 3,
+  "modelId": "nova"
 }''',
 
   'terminalWatch': r'''

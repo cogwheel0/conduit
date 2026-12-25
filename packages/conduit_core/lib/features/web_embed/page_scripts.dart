@@ -83,8 +83,10 @@ final String pageScriptNoncesScript =
         .replaceAll('__NONCE__', kPageScriptNonce);
 
 /// A JavaScript function that decides what a tapped link of the page does. It
-/// takes one that is given the address a link leads out of the page to, and one
-/// that gives what an address in the page is relative to, if to anything.
+/// takes one that is given the address a link leads out of the page to, or
+/// `null` where only the links to a part of the page are its to decide, and one
+/// that gives what an address in the page is relative to, if to anything. It
+/// gives back one that leads out to an address as a link does.
 ///
 /// A link to a part of the page scrolls there, and a `javascript:` one runs as
 /// a script of the page. Any other that makes no full address (a file beside
@@ -111,12 +113,24 @@ final String pageLinksFunction =
         (name === '' || name.toLowerCase() === 'top'
           ? document.documentElement : null);
     };
-    let link;
-    const follow = (event) => {
+    const leadTo = (address) => {
+      let url;
+      try {
+        url = new URL(
+          address.startsWith('//') ? `https:${address}` : address, base());
+      } catch (_) {
+        return;
+      }
+      if (/^(about|blob|data):$/.test(url.protocol)) return;
+      open(url.href);
+    };
+    const follow = (event, link) => {
       if (event.defaultPrevented) return;
       const href = hrefOf(link).trim();
+      const toPart = href.startsWith('#');
+      if (!toPart && !open) return;
       event.preventDefault();
-      if (href.startsWith('#')) {
+      if (toPart) {
         // The frame's own address, not the link's: `:target` and `hashchange`
         // follow. Set to what it is already, it scrolls nowhere by itself.
         try { location.hash = href; } catch (_) {}
@@ -131,30 +145,44 @@ final String pageLinksFunction =
         script.remove();
         return;
       }
-      if (link.hasAttribute('download')) return;
-      let url;
-      try {
-        url = new URL(href.startsWith('//') ? `https:${href}` : href, base());
-      } catch (_) {
-        return;
-      }
-      if (/^(about|blob|data):$/.test(url.protocol)) return;
-      open(url.href);
+      if (!link.hasAttribute('download')) leadTo(href);
     };
+    // The last tap on a link. One that is over and never came to its end is
+    // dropped, but not one whose handler makes this tap.
+    let last;
     const first = (event) => {
+      if (last && (last.event === event || !last.event.eventPhase)) last.drop();
       if (event.type === 'auxclick' && event.button !== 1) return;
-      const found = linkOf(event);
-      if (!found) return;
-      link = found;
-      window.addEventListener(event.type, follow, { once: true });
+      const link = linkOf(event);
+      if (!link) return;
+      // One that doesn't bubble follows a link only as its own target.
+      if (!event.bubbles && link !== event.composedPath()[0]) return;
+      const place = event.bubbles ? window : link;
+      let over = false;
+      const drop = () => {
+        over = true;
+        place.removeEventListener(event.type, end);
+      };
+      const end = (seen) => {
+        if (seen !== event || over) return;
+        drop();
+        follow(event, link);
+      };
+      place.addEventListener(event.type, end);
+      last = { event, drop };
       for (const name of ['stopPropagation', 'stopImmediatePropagation']) {
         const stop = event[name];
         event[name] = () => {
           stop.call(event);
-          window.removeEventListener(event.type, follow);
-          queueMicrotask(() => follow(event));
+          place.removeEventListener(event.type, end);
+          queueMicrotask(() => end(event));
         };
       }
+      Object.defineProperty(event, 'cancelBubble', {
+        configurable: true,
+        get: () => Reflect.get(Event.prototype, 'cancelBubble', event),
+        set: (stop) => { if (stop) event.stopPropagation(); },
+      });
     };
     const listen = (root) => {
       root.addEventListener('click', first, true);
@@ -168,5 +196,6 @@ final String pageLinksFunction =
       if (root.mode === 'closed') listen(root);
       return root;
     };
+    return leadTo;
 }'''
         .replaceFirst('__NONCE__', kPageScriptNonce);

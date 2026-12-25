@@ -1304,6 +1304,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'terminalFileContent': const TerminalFileContent(
     name: 'logo.png',
     contentType: 'image/png',
+    path: '/srv/logo.png',
     text: 'hello',
     base64: 'iVBORw0K',
   ),
@@ -2477,6 +2478,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'c1',
     path: '/home/user/guide.pdf',
     page: 3,
+    modelId: 'nova',
   ),
   'terminalWatch': const TerminalWatch(handle: 'h1', path: '/home/ada/'),
   'terminalWatching': const TerminalWatching(live: true),

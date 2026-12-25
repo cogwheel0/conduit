@@ -285,14 +285,20 @@ impl FilesView {
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        super::viewer::show(
+        let failed = cx.l10n().terminal_failed_to_load_files();
+        let opening = super::viewer::show(
             self.stores.clone(),
             handle,
-            path.to_string(),
-            None,
+            super::viewer::Asked {
+                path: path.to_string(),
+                page: None,
+                failed,
+            },
+            |_| true,
             window,
             cx,
         );
+        super::viewer::opens(window.window_handle(), true, opening, cx);
     }
 
     /// Download…: the file's bytes, where the save panel says.

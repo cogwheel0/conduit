@@ -55,19 +55,6 @@ pub fn channel_file(f: &conduit_protocol::ChannelFileDto) -> conduit_protocol::C
     }
 }
 
-/// The files of `block` that are drawn: a terminal's is left out while the
-/// window cannot open one.
-pub fn drawn_files(
-    block: &conduit_protocol::MessageBlockDto,
-) -> Vec<conduit_protocol::ChatFileDto> {
-    let files = block.files.as_deref().unwrap_or_default();
-    files
-        .iter()
-        .filter(|f| f.terminal.is_none())
-        .cloned()
-        .collect()
-}
-
 /// The image format for a response, from its type, else its bytes.
 pub fn image_format(content_type: &str, bytes: &[u8]) -> Option<ImageFormat> {
     let mime = content_type
@@ -267,7 +254,7 @@ pub enum OpenWith {
 /// hidden, at most 120 bytes, with its extension kept.
 pub fn safe_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let mut out: String = base
+    let mut out: String = crate::views::terminal::names::undisguised_name(base)
         .chars()
         .map(|c| {
             if c.is_control() || matches!(c, ':' | '/' | '\\') {
@@ -434,37 +421,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_terminals_file_is_not_drawn_and_is_no_answer_alone() {
-        use crate::stores::chat::{empty_block, shows};
-        let shown = conduit_protocol::ChatFileDto {
-            id: None,
-            name: "tides.html".into(),
-            image: false,
-            content_type: None,
-            data_url: None,
-            library_kind: None,
-            terminal: Some(conduit_protocol::ChatFileTerminalDto {
-                server_id: "box".into(),
-                path: "/srv/tides.html".into(),
-                page: None,
-                model_id: None,
-            }),
-        };
-        let report = conduit_protocol::ChatFileDto {
-            id: Some("file-1".into()),
-            name: "report.csv".into(),
-            terminal: None,
-            ..shown.clone()
-        };
-        let mut block = empty_block(conduit_protocol::MessageBlockKind::Files);
-        block.files = Some(vec![shown.clone()]);
-        assert!(!shows(&block));
-        block.files = Some(vec![shown, report.clone()]);
-        assert_eq!(drawn_files(&block), vec![report]);
-        assert!(shows(&block));
-    }
-
-    #[test]
     fn formats_come_from_the_type_then_the_bytes() {
         assert_eq!(image_format("image/png", b""), Some(ImageFormat::Png));
         assert_eq!(
@@ -512,6 +468,7 @@ mod tests {
         assert_eq!(p.file_name().unwrap(), "id_rsa");
         assert_eq!(safe_name(".hidden"), "hidden");
         assert_eq!(safe_name("a:b\u{0}c.pdf"), "a_b_c.pdf");
+        assert_eq!(safe_name("report\u{202e}gnp.exe"), "report_gnp.exe");
         assert_eq!(safe_name(""), "attachment");
         let long = format!("{}.pdf", "é".repeat(100));
         let s = safe_name(&long);

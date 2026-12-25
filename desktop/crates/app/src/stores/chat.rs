@@ -317,7 +317,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
         MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
             false
         }
-        MessageBlockKind::Files => !super::files::drawn_files(block).is_empty(),
+        MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
                 || words(
