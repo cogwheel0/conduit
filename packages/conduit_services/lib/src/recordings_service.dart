@@ -333,6 +333,25 @@ final class RecordingsService {
     }
   }
 
+  /// Recording [ref] was transcribed elsewhere: the failure it names is over.
+  Future<RecordingList> clearFailure(RecordingFailureRef ref) async {
+    final context = await _contextOf(
+      ref.chatId,
+      ref.folderId,
+      openChat: ref.openChat,
+    );
+    final store = context.store;
+    if (store == null) return const RecordingList(stored: false);
+    // Only what this draft holds, as in [_wav].
+    final known = await _rows(store, context);
+    if (known.any((r) => r.id == ref.id)) {
+      store.recordings.clearFailure(ref.id, noted: ref.noted);
+    }
+    return RecordingList(
+      recordings: await _rows(store, context, openChat: ref.openChat),
+    );
+  }
+
   static RpcError _notOpen(String id) => RpcError(
     code: ConduitErrorCodes.notFound,
     args: <String, String>{'id': id},
