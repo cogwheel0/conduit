@@ -1039,6 +1039,16 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it.
   String get fileRefusalAttachedElsewhere;
 
+  /// {name} was attached for another model. Remove it, then attach it again.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.
+  String fileRefusalAttachedForAnotherModel(Object name);
+
+  /// {name} can't go with an edit to this model. Send a new message with the file attached.
+  ///
+  /// Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.
+  String fileRefusalNotSentWithEdit(Object name);
+
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
@@ -1163,6 +1173,11 @@ abstract base class CoreStrings {
   ///
   /// Shown under an answer that failed. The server banned the person's account for a while. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
   String answerErrorAccountBlocked(Object name);
+
+  /// This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.
+  ///
+  /// Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case.
+  String get serverTakesHttpsOnly;
 
   /// This chat belongs to another Hermes app, so you can only read it here. Choose Continue in a Copy to go on.
   ///
@@ -1825,6 +1840,12 @@ final class _CoreStringsEn extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes can\'t use these files. Remove them, then attach them again from this device.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name was attached for another model. Remove it, then attach it again.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name can\'t go with an edit to this model. Send a new message with the file attached.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Files can\'t be sent again with Regenerate. Send your message again with the files attached.';
 
   @override
@@ -1898,6 +1919,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name has blocked your account for now. Ask the person who runs it.';
+
+  @override
+  String get serverTakesHttpsOnly => 'This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.';
 
   @override
   String get answerErrorHermesReadOnly => 'This chat belongs to another Hermes app, so you can only read it here. Choose Continue in a Copy to go on.';
@@ -2540,6 +2564,12 @@ final class _CoreStringsCs extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Soubor $name byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Soubor $name nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.';
 
   @override
@@ -2613,6 +2643,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name váš účet prozatím zablokoval. Obraťte se na toho, kdo server provozuje.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Tento server přijímá zprávy jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.';
 
   @override
   String get answerErrorHermesReadOnly => 'Tento chat patří jiné aplikaci Hermes, takže ho tu můžete jen číst. Chcete-li pokračovat, zvolte Pokračovat v kopii.';
@@ -3255,6 +3288,12 @@ final class _CoreStringsDe extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.';
 
   @override
@@ -3328,6 +3367,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name hat dein Konto vorerst gesperrt. Frag die Person, die den Server betreibt.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.';
 
   @override
   String get answerErrorHermesReadOnly => 'Dieser Chat gehört zu einer anderen Hermes-App, du kannst ihn hier nur lesen. Wähle „In einer Kopie fortsetzen“, um weiterzumachen.';
@@ -3970,6 +4012,12 @@ final class _CoreStringsEs extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.';
 
   @override
@@ -4043,6 +4091,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name ha bloqueado tu cuenta por ahora. Pregunta a quien administra el servidor.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.';
 
   @override
   String get answerErrorHermesReadOnly => 'Este chat pertenece a otra app de Hermes, así que aquí solo puedes leerlo. Elige Continuar en una copia para seguir.';
@@ -4685,6 +4736,12 @@ final class _CoreStringsFr extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.';
 
   @override
@@ -4758,6 +4815,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name a bloqué votre compte pour l\'instant. Adressez-vous à la personne qui gère le serveur.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Ce serveur n\'accepte les messages qu\'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses.';
 
   @override
   String get answerErrorHermesReadOnly => 'Cette discussion appartient à une autre app Hermes : ici, vous pouvez seulement la lire. Choisissez Continuer dans une copie pour poursuivre.';
@@ -5400,6 +5460,12 @@ final class _CoreStringsIt extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.';
 
   @override
@@ -5473,6 +5539,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name ha bloccato il tuo account per ora. Chiedi a chi gestisce il server.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi.';
 
   @override
   String get answerErrorHermesReadOnly => 'Questa chat appartiene a un\'altra app Hermes, quindi qui puoi solo leggerla. Scegli Continua in una copia per proseguire.';
@@ -6115,6 +6184,12 @@ final class _CoreStringsJa extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '編集したメッセージでは $name をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。';
+
+  @override
   String get fileRefusalNotRegenerated => '「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。';
 
   @override
@@ -6188,6 +6263,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name があなたのアカウントを一時的に停止しています。サーバーの管理者にお問い合わせください。';
+
+  @override
+  String get serverTakesHttpsOnly => 'このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。';
 
   @override
   String get answerErrorHermesReadOnly => 'このチャットは別の Hermes アプリのものなので、ここでは閲覧しかできません。続けるには「コピーで続ける」を選んでください。';
@@ -6830,6 +6908,12 @@ final class _CoreStringsKo extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '수정한 메시지로는 $name 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.';
+
+  @override
   String get fileRefusalNotRegenerated => '재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.';
 
   @override
@@ -6903,6 +6987,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name에서 현재 계정을 차단했습니다. 서버를 운영하는 사람에게 문의하세요.';
+
+  @override
+  String get serverTakesHttpsOnly => '이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.';
 
   @override
   String get answerErrorHermesReadOnly => '이 채팅은 다른 Hermes 앱의 채팅이므로 여기서는 읽기만 할 수 있습니다. 계속하려면 ‘사본에서 계속하기’를 선택하세요.';
@@ -7545,6 +7632,12 @@ final class _CoreStringsNl extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.';
 
   @override
@@ -7618,6 +7711,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name heeft je account voorlopig geblokkeerd. Vraag het aan degene die de server beheert.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.';
 
   @override
   String get answerErrorHermesReadOnly => 'Deze chat hoort bij een andere Hermes-app, dus je kunt hem hier alleen lezen. Kies Doorgaan in een kopie om verder te gaan.';
@@ -8260,6 +8356,12 @@ final class _CoreStringsPl extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Plik $name załączono dla innego modelu. Usuń go, a następnie załącz ponownie.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Pliku $name nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.';
 
   @override
@@ -8333,6 +8435,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name na razie blokuje Twoje konto. Zapytaj osobę, która prowadzi serwer.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.';
 
   @override
   String get answerErrorHermesReadOnly => 'Ten czat należy do innej aplikacji Hermes, więc tutaj można go tylko czytać. Aby kontynuować, wybierz Kontynuuj w kopii.';
@@ -8975,6 +9080,12 @@ final class _CoreStringsRu extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Файл $name был приложен для другой модели. Удалите его и приложите ещё раз.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Файл $name нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.';
 
   @override
@@ -9048,6 +9159,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name временно блокирует ваш аккаунт. Обратитесь к тому, кто управляет сервером.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.';
 
   @override
   String get answerErrorHermesReadOnly => 'Этот чат принадлежит другому приложению Hermes, поэтому здесь его можно только читать. Чтобы продолжить, выберите «Продолжить в копии».';
@@ -9690,6 +9804,12 @@ final class _CoreStringsSk extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Súbor $name bol priložený pre iný model. Odstráňte ho a priložte ho znova.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Súbor $name nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.';
 
   @override
@@ -9763,6 +9883,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name váš účet zatiaľ zablokoval. Obráťte sa na toho, kto server prevádzkuje.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.';
 
   @override
   String get answerErrorHermesReadOnly => 'Tento chat patrí inej aplikácii Hermes, takže ho tu môžete iba čítať. Ak chcete pokračovať, vyberte Pokračovať v kópii.';
@@ -10405,6 +10528,12 @@ final class _CoreStringsZh extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 是为其他模型附加的。请将其移除，然后重新附加。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '编辑消息时无法将 $name 发送给此模型。请附加该文件并发送新消息。';
+
+  @override
   String get fileRefusalNotRegenerated => '“重新生成”无法再次发送文件。请附上文件重新发送消息。';
 
   @override
@@ -10478,6 +10607,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name 暂时封禁了您的账户。请联系服务器的管理者。';
+
+  @override
+  String get serverTakesHttpsOnly => '此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。';
 
   @override
   String get answerErrorHermesReadOnly => '此聊天属于另一个 Hermes 应用，因此在这里只能阅读。要继续，请选择“在副本中继续”。';
@@ -11120,6 +11252,12 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 是為其他模型附加的。請將其移除，然後重新附加。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '編輯訊息時無法將 $name 傳送給此模型。請附加該檔案並傳送新訊息。';
+
+  @override
   String get fileRefusalNotRegenerated => '「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。';
 
   @override
@@ -11193,6 +11331,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String answerErrorAccountBlocked(Object name) => '$name 暫時封鎖了您的帳號。請洽詢伺服器的管理者。';
+
+  @override
+  String get serverTakesHttpsOnly => '此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。';
 
   @override
   String get answerErrorHermesReadOnly => '此聊天屬於另一個 Hermes 應用程式，因此在這裡只能閱讀。若要繼續，請選擇「在副本中繼續」。';

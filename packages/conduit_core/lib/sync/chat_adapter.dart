@@ -1,8 +1,10 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
+import 'package:conduit_core/sync/empty_answers.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -28,13 +30,21 @@ const String kChatPullWatermarkKey = 'pull_watermark';
 /// `sync_entity_adapter.dart`). The drainer routes chat push ops through
 /// [pushOp]; the engine drives chat PULL through [PullSync.run] (not the
 /// generic `runPullFor`) so the archived/folders coupling is preserved.
-class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
-  ChatAdapter({required PullSync pull, required PushSync push})
-    : _pull = pull,
-      _push = push;
+class ChatAdapter
+    implements SyncEntityAdapter, ParkedOpRecovery, ReadsBeforePush {
+  ChatAdapter({
+    required PullSync pull,
+    required PushSync push,
+    RefusedChatChanges? refused,
+  }) : _pull = pull,
+       _push = push,
+       _refused = refused {
+    push.onMoveRefused = refused?.moveTeller;
+  }
 
   final PullSync _pull;
   final PushSync _push;
+  final RefusedChatChanges? _refused;
 
   @override
   String get watermarkKey => kChatPullWatermarkKey;
@@ -72,8 +82,58 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
   Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
       _push.retryOwnedMessageDeletes();
 
+  /// An update sends the whole history, and a question goes with the words
+  /// before it: what others wrote there comes first. One stopped, held or
+  /// already with the server is only settled here.
+  @override
+  Future<bool> readBeforePush(OutboxOp op) async =>
+      switch ((OutboxKind.fromName(op.kind), op.chatId)) {
+        (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
+        (OutboxKind.updateChat, final id?) => _readBeforeUpdate(op, id),
+        (OutboxKind.requestCompletion, final id?) => _refusedIfGone(
+          () => _pull.readIfUnread(id),
+        ),
+        _ => false,
+      };
+
+  Future<bool> _readBeforeUpdate(OutboxOp op, String chatId) {
+    Future<bool> read() => _refusedIfGone(() => _pull.readIfUnread(chatId));
+    return _refused?.unlessGone(op, read) ?? read();
+  }
+
+  /// Runs [ask], in which a read may say that the chat is gone before anything
+  /// is sent: that is final, as a refused save is.
+  static Future<T> _refusedIfGone<T>(Future<T> Function() ask) async {
+    try {
+      return await ask();
+    } on DioException catch (error) {
+      if (!saysChatIsGone(error.response)) rethrow;
+      throw chatIsGone;
+    }
+  }
+
+  static bool _onlySettles(OutboxOp op) {
+    final payload = decodeOutboxPayload(op.payload);
+    return const ['stopped', 'held', 'submitted']
+        .any((mark) => payload[mark] == true);
+  }
+
   @override
   Future<void> pushOp(OutboxOp op) async {
+    final refused = _refused;
+    if (refused == null ||
+        op.chatId == null ||
+        op.kind != OutboxKind.updateChat.name) {
+      return _send(op);
+    }
+    try {
+      await _send(op);
+    } on SyncTerminalException catch (error) {
+      await refused.settle(op, error);
+    }
+  }
+
+  Future<void> _send(OutboxOp op) async {
     final kind = OutboxKind.fromName(op.kind);
     switch (kind) {
       case OutboxKind.createChat:
@@ -82,19 +142,18 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
           contentHash: op.contentHash,
           seq: op.seq,
         );
-        // Should it fail, the next update or pull reads it.
+        // Should it fail, the next op or pull reads it.
         if (chatId != null) {
-          await _pull.readIfUnread(chatId).catchError((Object _) {});
+          await _pull.readIfUnread(chatId).catchError((Object _) => false);
         }
         break;
       case OutboxKind.updateChat:
-        final chatId = _requiredChatId(op, OutboxKind.updateChat);
-        // It sends the whole history, so what others wrote comes first.
-        await _pull.readIfUnread(chatId);
-        await _push.pushUpdateChat(
-          chatId,
-          edits: ChatUpdateEdits.decode(op.payload),
-          opSeq: op.seq,
+        await _refusedIfGone(
+          () => _push.pushUpdateChat(
+            _requiredChatId(op, OutboxKind.updateChat),
+            edits: ChatUpdateEdits.decode(op.payload),
+            opSeq: op.seq,
+          ),
         );
         break;
       case OutboxKind.deleteChat:
@@ -103,7 +162,11 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
       case OutboxKind.deleteMessages:
         final chatId = _requiredChatId(op, OutboxKind.deleteMessages);
         try {
-          await _push.pushDeleteMessages(chatId, deletedMessageIds(op));
+          await _push.pushDeleteMessages(
+            chatId,
+            deletedMessageIds(op),
+            onlyEmpty: deletesOnlyEmpty(op),
+          );
         } on DioException catch (error) {
           // Not final, as far as anyone can tell, so it is asked again, but not
           // for ever: parked, it no longer holds up what the chat has to send.

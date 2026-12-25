@@ -44,6 +44,7 @@
   "autoSelect": "服务器默认",
   "loadingModels": "加载模型中...",
   "failedToLoadModels": "无法加载模型",
+  "attachmentLoadFailed": "无法加载此文件。",
   "failedToLoadFiles": "无法加载文件",
   "availableModels": "可用模型",
   "noResults": "无结果",
@@ -504,7 +505,9 @@
   "ttsSearchVoices": "搜索语音",
   "ttsSystemDefault": "系统默认",
   "ttsSelectVoice": "选择语音",
-  "ttsPreviewText": "这是所选语音的预览。",
+  "ttsPreviewText": "Conduit 可以用此语音朗读回复。",
+  "ttsPlaySample": "播放“{voice}”的示例",
+  "ttsSampleFailed": "目前无法播放此语音。",
   "ttsNoVoicesAvailable": "没有可用的语音",
   "ttsVoicesForLanguage": "{language} 语音",
   "ttsOtherVoices": "其他语言",
@@ -1369,6 +1372,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "页面",
+  "htmlFileSource": "源代码",
+  "htmlFileMissingParts": "此页面使用了外部文件。这些文件不会在此处加载，因此部分内容可能缺失。",
+  "htmlFileTooLong": "此文件过大，无法显示为页面，因此显示其源代码。",
+  "htmlFileWebViewTooOld": "此设备的网页视图版本过旧，无法安全显示该页面，因此显示其源代码。更新 Android System WebView 可能会有帮助。",
   "terminalFeatureDisabled": "此终端服务器未提供交互式 shell。",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -3183,6 +3191,7 @@
   "assistantSummarizePage": "总结页面",
   "assistantAskAboutPage": "询问此页面",
   "shareImportInterrupted": "共享内容的导入已中断。请重新共享这些文件。",
+  "shareImportTimedOut": "Conduit 已停止等待共享的文件。它们仍可能稍后到达，请先查看聊天，再决定是否重新共享。",
   "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3852,6 +3861,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "系统通知设置",
   "proxyAuthSignInAgain": "重新通过代理登录",
+  "proxySignInEnded": "您的代理登录已失效。",
   "readOnly": "只读",
   "readOnlySharedChat": "此对话是分享给你的。只有所有者才能发送消息。",
   "reasoningEffortDeep": "深度",
@@ -3937,6 +3947,10 @@
   "personalToolSettingsOwnerChanged": "已登录的账户发生了变化，因此未保存任何内容。请重新打开设置后继续。",
   "personalToolSettingsInvalid": "服务器未接受这些值。",
   "noteReadOnlyNotice": "此笔记为只读。您可以阅读，但无法更改。",
+  "chatChangeRefused": "服务器未接受对“{title}”的更改，因此更改未保存到服务器。",
+  "chatMoveRefused": "服务器未移动“{title}”。对话已回到原来的位置。",
+  "chatGoneFromServer": "“{title}”已不在服务器上，因此更改未保存到服务器。",
+  "chatChangesRefused": "服务器未接受对多个对话的更改。",
   "noteDeleteRefused": "Conduit 无法删除“{title}”。只有可以编辑该笔记的人才能删除它。",
   "notePages": "页面",
   "notePagesDescription": "选择要阅读或编辑的页面。添加、重命名或移动页面请在网页版 Open WebUI 中进行。",
@@ -4634,6 +4648,10 @@
   "accountsAddressConfirmTitle": "要检查此地址吗？",
   "accountsAddressConfirmMessage": "为确认 {host} 就是这台服务器，Conduit 会向它发送此设备上已保存账户的会话。仅在你信任此地址时继续。",
   "accountsAddressConfirmAction": "检查地址",
+  "serverHttpsOfferTitle": "使用 https？",
+  "serverHttpsOfferMessage": "此服务器通过 {address} 响应。只有使用该地址才能发送消息和显示图片，并且你的登录信息会加密传输。",
+  "serverHttpsOfferAccept": "使用 https",
+  "serverHttpsOfferDecline": "保留 http",
   "chatHandoffPromptTitle": "切换到 {model}？",
   "chatHandoffPromptMessage": "服务器建议使用 {model} 在新对话中继续。建议的消息会留在输入框中，直到你发送。",
   "chatHandoffStartNewChat": "开始新对话",
@@ -5585,6 +5603,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "此聊天仅保留在您的设备上。请选择直接连接的模型。",
   "chatBackendHermesTurnedOff": "Hermes Agent 已关闭。请在“设置 → Hermes Agent”中开启，然后重试。",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5751,6 +5770,8 @@
   "fileRefusalTooMuchText": "这些文件的文本过多。请移除一个，或附加更短的文件。",
   "fileRefusalTooMuchChatPdfText": "此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。",
   "fileRefusalAttachedElsewhere": "Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。",
+  "fileRefusalAttachedForAnotherModel": "{name} 是为其他模型附加的。请将其移除，然后重新附加。",
+  "fileRefusalNotSentWithEdit": "编辑消息时无法将 {name} 发送给此模型。请附加该文件并发送新消息。",
   "fileRefusalNotRegenerated": "“重新生成”无法再次发送文件。请附上文件重新发送消息。",
   "answerErrorUnreachable": "无法连接到 {name}。请检查网络连接，然后重试。",
   "answerErrorTimedOut": "{name} 响应时间过长。请重试。",
@@ -5776,6 +5797,8 @@
   "answerErrorHermesTooOld": "此 Hermes 版本过旧，不支持此操作。请更新 Hermes，然后重试。",
   "answerErrorHermesSavedMessage": "Hermes 已保存您的消息，恢复后会执行。请勿再次发送。",
   "answerErrorUnknown": "此回答出了点问题。请重试。",
+  "answerErrorCallCutOff": "通话已中断。要继续，请开始新的通话。",
+  "answerErrorCallRefused": "语音服务未接受通话。请在设置中检查其各个模型和语音。",
   "answerErrorServerSays": "{name} 提示：“{words}”",
   "labsTitle": "实验室",
   "labsArchivedChats": "原生已存档聊天",
@@ -5897,6 +5920,7 @@
   "commandLost": "命令连接已断开",
   "commandNoOutput": "无输出",
   "tailscaleAlwaysNotConnected": "此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。",
+  "serverTakesHttpsOnly": "此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。",
   "tailscaleAlwaysNotInBuild": "此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。",
   "savedServersUnread": "Conduit 无法连接，因为无法读取已保存的服务器列表：请重启 Conduit，或将此服务器的“Tailscale 路由”设为“仅直连”。",

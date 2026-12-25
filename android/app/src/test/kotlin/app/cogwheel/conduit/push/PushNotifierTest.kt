@@ -121,6 +121,21 @@ class PushNotifierTest {
     }
 
     @Test
+    fun onlyWhatIsReadHasATime() {
+        for (kind in PushPayload.KINDS) {
+            notifier.post("owui:a", """{"v":1,"k":"$kind","dk":"$kind","ts":1760000000}""", content("owui:a", kind))
+        }
+        notifier.post("owui:a", """{"v":1,"k":"reply","dk":"untimed"}""", content("owui:a", "untimed"))
+        manager.notify("owui:a|own", 41, plain())
+
+        val byKey = manager.activeNotifications.associate { it.key to it.tag }
+        assertEquals(
+            listOf("reply", "reply_failed", "channel").associate { "owui:a|$it" to 1_760_000_000L },
+            notifier.deliveredReplyTimes().mapKeys { byKey[it.key] },
+        )
+    }
+
+    @Test
     fun cancelScopeRemovesThatScopeOnly() {
         notifier.post("owui:a", "{}", content("owui:a", "chat:c:1"))
         notifier.post("owui:ab", "{}", content("owui:ab", "chat:c:2"))

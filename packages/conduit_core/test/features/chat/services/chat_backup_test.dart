@@ -272,7 +272,8 @@ void main() {
     Uint8List file(Object? value) =>
         Uint8List.fromList(utf8.encode(jsonEncode(value)));
 
-    test('takes no reason of an answer along to the server', () {
+    test('takes no reason of an answer and no text of a document along to the '
+        'server', () {
       final preview = prepareChatImport(
         Uint8List.fromList(
           utf8.encode(
@@ -283,9 +284,31 @@ void main() {
                   'title': 'Tides',
                   'history': {
                     'messages': {
+                      'u1': {
+                        'id': 'u1',
+                        'role': 'user',
+                        'files': [
+                          {
+                            'source': 'direct_local',
+                            'name': 'tides.txt',
+                            'direct_extracted_text': 'High tide at six.',
+                          },
+                          {
+                            'source': 'hermes_local',
+                            'name': 'boats.txt',
+                            'hermes_extracted_text': 'Two boats.',
+                          },
+                        ],
+                      },
                       'a1': {
                         'id': 'a1',
                         'role': 'assistant',
+                        'metadata': {
+                          'modelName': 'One',
+                          'openrouterFileAnnotationsV1': {
+                            'content': 'Harbour plan.',
+                          },
+                        },
                         'error': {
                           'content': 'Refused.',
                           'conduitError': {
@@ -304,7 +327,13 @@ void main() {
       );
       check(utf8.decode(preview.body))
         ..contains('Refused.')
-        ..not((it) => it.contains('Harbour home'));
+        ..contains('tides.txt')
+        ..contains('boats.txt')
+        ..contains('modelName')
+        ..not((it) => it.contains('Harbour home'))
+        ..not((it) => it.contains('High tide at six.'))
+        ..not((it) => it.contains('Two boats.'))
+        ..not((it) => it.contains('Harbour plan.'));
     });
 
     test('builds exactly the request Open WebUI sends, keeping every field '

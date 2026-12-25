@@ -44,6 +44,7 @@
   "autoSelect": "Serverstandaard",
   "loadingModels": "Modellen laden...",
   "failedToLoadModels": "Kan modellen niet laden",
+  "attachmentLoadFailed": "Dit bestand kon niet worden geladen.",
   "failedToLoadFiles": "Kan bestanden niet laden",
   "availableModels": "Beschikbare modellen",
   "noResults": "Geen resultaten",
@@ -504,7 +505,9 @@
   "ttsSearchVoices": "Stemmen zoeken",
   "ttsSystemDefault": "Systeemstandaard",
   "ttsSelectVoice": "Selecteer stem",
-  "ttsPreviewText": "Dit is een voorbeeld van de geselecteerde stem.",
+  "ttsPreviewText": "Conduit kan antwoorden voorlezen met deze stem.",
+  "ttsPlaySample": "Voorbeeld van {voice} afspelen",
+  "ttsSampleFailed": "Deze stem kan nu niet worden afgespeeld.",
   "ttsNoVoicesAvailable": "Geen stemmen beschikbaar",
   "ttsVoicesForLanguage": "{language} stemmen",
   "ttsOtherVoices": "Andere talen",
@@ -1368,6 +1371,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Pagina",
+  "htmlFileSource": "Broncode",
+  "htmlFileMissingParts": "Deze pagina gebruikt bestanden die er niet in zitten. Ze worden hier niet geladen, dus er kunnen delen ontbreken.",
+  "htmlFileTooLong": "Dit bestand is te groot om als pagina te tonen, dus je ziet de broncode.",
+  "htmlFileWebViewTooOld": "De webweergave van dit apparaat is te oud om de pagina veilig te tonen, dus je ziet de broncode. Android System WebView bijwerken kan helpen.",
   "terminalFeatureDisabled": "Deze terminalserver biedt geen interactieve shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -3182,6 +3190,7 @@
   "assistantSummarizePage": "Pagina samenvatten",
   "assistantAskAboutPage": "Vraag stellen over pagina",
   "shareImportInterrupted": "Het importeren van de gedeelde inhoud is onderbroken. Deel de bestanden opnieuw.",
+  "shareImportTimedOut": "Conduit wacht niet langer op de gedeelde bestanden. Ze kunnen nog aankomen, dus kijk in je chat voordat je ze opnieuw deelt.",
   "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3851,6 +3860,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systeeminstellingen voor meldingen",
   "proxyAuthSignInAgain": "Opnieuw aanmelden via proxy",
+  "proxySignInEnded": "Je aanmelding bij de proxy is verlopen.",
   "readOnly": "Alleen-lezen",
   "readOnlySharedChat": "Deze chat is met je gedeeld. Alleen de eigenaar kan berichten sturen.",
   "reasoningEffortDeep": "Diep",
@@ -3936,6 +3946,10 @@
   "personalToolSettingsOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan.",
   "personalToolSettingsInvalid": "De server heeft deze waarden niet geaccepteerd.",
   "noteReadOnlyNotice": "Deze notitie is alleen-lezen. Je kunt de notitie lezen, maar niet wijzigen.",
+  "chatChangeRefused": "Je server heeft de wijziging van “{title}” niet geaccepteerd, dus die is daar niet bewaard.",
+  "chatMoveRefused": "Je server heeft “{title}” niet verplaatst. De chat staat weer waar hij stond.",
+  "chatGoneFromServer": "“{title}” staat niet meer op je server, dus de wijziging is daar niet bewaard.",
+  "chatChangesRefused": "Je server heeft wijzigingen van meerdere chats niet geaccepteerd.",
   "noteDeleteRefused": "Conduit kon “{title}” niet verwijderen. Alleen wie de notitie mag bewerken, kan haar verwijderen.",
   "notePages": "Pagina's",
   "notePagesDescription": "Kies een pagina om te lezen of te bewerken. Pagina's toevoegen, hernoemen of verplaatsen doe je in Open WebUI op het web.",
@@ -4633,6 +4647,10 @@
   "accountsAddressConfirmTitle": "Dit adres controleren?",
   "accountsAddressConfirmMessage": "Om zeker te weten dat {host} deze server is, stuurt Conduit er de sessie van een hier opgeslagen account naartoe. Ga alleen verder als je dit adres vertrouwt.",
   "accountsAddressConfirmAction": "Adres controleren",
+  "serverHttpsOfferTitle": "https gebruiken?",
+  "serverHttpsOfferMessage": "Deze server antwoordt op {address}. Alleen daar kun je berichten versturen en afbeeldingen bekijken, en gaat je aanmelding versleuteld over het netwerk.",
+  "serverHttpsOfferAccept": "https gebruiken",
+  "serverHttpsOfferDecline": "http houden",
   "chatHandoffPromptTitle": "Overschakelen naar {model}?",
   "chatHandoffPromptMessage": "Je server stelt voor om verder te gaan in een nieuwe chat met {model}. Een voorgesteld bericht blijft in het invoerveld staan tot je het verstuurt.",
   "chatHandoffStartNewChat": "Nieuwe chat starten",
@@ -5584,6 +5602,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Deze chat blijft op je apparaat. Kies een model van een directe verbinding.",
   "chatBackendHermesTurnedOff": "Hermes Agent staat uit. Zet hem aan in Instellingen → Hermes Agent en probeer het opnieuw.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5750,6 +5769,8 @@
   "fileRefusalTooMuchText": "Deze bestanden bevatten te veel tekst. Verwijder er een of voeg kortere toe.",
   "fileRefusalTooMuchChatPdfText": "Deze chat bevat te veel of te lange pdf's. Begin een nieuwe chat en voeg de pdf's toe die je nog nodig hebt.",
   "fileRefusalAttachedElsewhere": "Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.",
+  "fileRefusalAttachedForAnotherModel": "{name} is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.",
+  "fileRefusalNotSentWithEdit": "{name} kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.",
   "fileRefusalNotRegenerated": "Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.",
   "answerErrorUnreachable": "{name} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
   "answerErrorTimedOut": "{name} deed te lang over het antwoord. Probeer het opnieuw.",
@@ -5775,6 +5796,8 @@
   "answerErrorHermesTooOld": "Deze Hermes is hier te oud voor. Werk Hermes bij en probeer het opnieuw.",
   "answerErrorHermesSavedMessage": "Hermes heeft je bericht bewaard en voert het uit zodra het terug is. Verstuur het niet opnieuw.",
   "answerErrorUnknown": "Er ging iets mis met dit antwoord. Probeer het opnieuw.",
+  "answerErrorCallCutOff": "Het gesprek werd verbroken. Begin een nieuw gesprek om verder te gaan.",
+  "answerErrorCallRefused": "De spraakdienst nam het gesprek niet aan. Controleer de modellen en de stem in Instellingen.",
   "answerErrorServerSays": "{name} meldt: ‘{words}’",
   "labsTitle": "Lab",
   "labsArchivedChats": "Native gearchiveerde chats",
@@ -5896,6 +5919,7 @@
   "commandLost": "Opdracht kwijt",
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
+  "serverTakesHttpsOnly": "Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
   "savedServersUnread": "Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.",

@@ -6,6 +6,10 @@ import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endAccountCallsProvider;
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show AccountChange;
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -14,6 +18,7 @@ import 'package:conduit_core/models/openwebui_registry.dart'
     show OpenWebUiRegistry, isCapturedSessionHeader;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart' as backend;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -61,6 +66,18 @@ final class AccountsService {
         }
         _announceSoon();
       }),
+      // What a server is called depends on the others saved: one renamed or
+      // moved can change the name of another.
+      _container.listen<String?>(
+        openWebUiAccountsProvider.select(
+          (accounts) => accounts.asData?.value
+              .map((entry) => '${entry.id}:${entry.serverName}')
+              .join('|'),
+        ),
+        (previous, next) {
+          if (previous != null && next != null) _announceSoon();
+        },
+      ),
       // A sign-in finishing, or a session ending, changes whether an account
       // has a session; finishing one also ends the addition it was for.
       _container.listen<bool>(
@@ -189,7 +206,7 @@ final class AccountsService {
       final connection = config == null
           ? ServerSummary(
               id: entry.id,
-              name: entry.server.name,
+              name: entry.serverName,
               url: endpoint.url,
               isActive: entry.isActive,
               hasStoredSession: entry.hasSession,
@@ -198,7 +215,7 @@ final class AccountsService {
               config,
               activeId: entry.isActive ? entry.id : '',
               hasStoredSession: entry.hasSession,
-            );
+            ).copyWith(name: entry.serverName);
       final summary = entry.summary;
       final user = entry.isActive && activeUser != null
           ? AccountUser(
@@ -297,9 +314,7 @@ final class AccountsService {
           return LibreChatAccountSummary(
             id: account.id,
             baseUrl: account.server.baseUrl,
-            title: (account.serverTitle?.trim().isNotEmpty ?? false)
-                ? account.serverTitle!.trim()
-                : account.host,
+            title: libreChatServerName(account, accounts: sorted),
             user: name.isEmpty && account.email == null
                 ? null
                 : AccountUser(
@@ -751,6 +766,8 @@ final class AccountsService {
         return true;
       }
     }
+    // Before the wait for the answers: a call listens on meanwhile.
+    _container.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await turns?.stopAnswersAnAccountChangeEnds();
     return true;
   }
@@ -867,13 +884,14 @@ final class AccountsService {
       accounts.activeAccountId ?? '',
       '${accounts.addingAccount}',
       for (final account in accounts.accounts)
-        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}',
+        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}'
+            ':${account.connection.name}',
       accounts.primary.name,
       accounts.activeLibreChatAccountId ?? '',
       accounts.libreChatSession.name,
       for (final account in accounts.libreChatAccounts)
         '${account.id}:${account.hasSession}:${account.user?.name ?? ''}'
-            ':${account.tailscaleRouting}',
+            ':${account.tailscaleRouting}:${account.title}',
     ].join('|');
     if (signature == _lastAnnounced) return;
     _lastAnnounced = signature;

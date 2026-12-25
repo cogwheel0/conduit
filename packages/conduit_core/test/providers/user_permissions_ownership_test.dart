@@ -2,18 +2,31 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/automations/providers/automation_providers.dart';
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
+import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
+import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../support/on_fake_time.dart';
 
 const _accountA = User(
   id: 'account-a',
@@ -112,9 +125,52 @@ const _policyDenies = <String, dynamic>{
 
 /// Every feature an account can have switched off, off.
 const _allOff = <String, dynamic>{
-  'features': {'image_generation': false},
+  'features': {'image_generation': false, 'web_search': false},
   'chat': {'stt': false, 'call': false},
 };
+
+/// Every feature an account has only when it is granted, granted.
+const _allGranted = <String, dynamic>{
+  'features': {
+    'automations': true,
+    'calendar': true,
+    'webhooks': true,
+    'direct_tool_servers': true,
+    'code_interpreter': true,
+  },
+  'chat': {'temporary': true, 'temporary_enforced': true},
+};
+
+/// The server's configuration, with everything on but what [picturesAndSearch]
+/// says. Read again by hand, it is held until [answer].
+class _Config extends BackendConfigNotifier {
+  _Config({this.picturesAndSearch = true});
+
+  final bool picturesAndSearch;
+  Completer<void>? _again;
+
+  void answer() => _again!.complete();
+
+  @override
+  Future<BackendConfig?> build() async {
+    if (_again == null) {
+      _again = Completer<void>();
+    } else {
+      await _again!.future;
+    }
+    return BackendConfig(
+      serverId: 'same-server',
+      enableImageGeneration: picturesAndSearch,
+      enableWebSearch: picturesAndSearch,
+      enableAutomations: true,
+      enableCalendar: true,
+      enableUserWebhooks: true,
+      enableDirectIntegrations: true,
+      enableCodeInterpreter: true,
+      codeInterpreterEngine: 'jupyter',
+    );
+  }
+}
 
 final _resolvedCall = FutureProvider<VoiceCallEligibility>(
   resolveVoiceCallEligibility,
@@ -123,6 +179,8 @@ final _resolvedCall = FutureProvider<VoiceCallEligibility>(
 void main() {
   late ApiService api;
   late _PermissionsAdapter adapter;
+  late _Config config;
+  late FakeAppLifecycle lifecycle;
 
   setUp(() {
     api = ApiService(
@@ -134,6 +192,9 @@ void main() {
       workerManager: WorkerManager(),
     );
     adapter = _PermissionsAdapter();
+    config = _Config();
+    lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
     api.dio.httpClientAdapter = adapter;
     adapter.bodies['Bearer token-a'] = _policyAllows;
     adapter.bodies['Bearer token-b'] = _policyDenies;
@@ -145,6 +206,15 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWithValue(api),
         reviewerModeProvider.overrideWithValue(false),
+        appLifecycleProvider.overrideWithValue(lifecycle),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        authTokenProvider3.overrideWithValue('token-a'),
+        backendConfigProvider.overrideWith(() => config),
+        activeServerProvider.overrideWith((ref) async => api.serverConfig),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        selectedTerminalIdProvider.overrideWithValue(null),
         currentUserProvider2.overrideWith((ref) => ref.watch(_accountProvider)),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_epochProvider),
@@ -285,9 +355,11 @@ void main() {
       c.read(openWebUiImageGenerationSwitchedOnProvider),
       c.read(dictationAllowedProvider),
       c.read(voiceCallAllowedProvider),
+      c.read(webSearchAvailableProvider),
+      c.read(openWebUiWebSearchSwitchedOnProvider),
     ];
-    const none = [false, false, false, false];
-    const all = [true, true, true, true];
+    const none = [false, false, false, false, false, false];
+    const all = [true, true, true, true, true, true];
 
     Future<ProviderContainer> accountA() async {
       adapter.bodies['Bearer token-a'] = _allOff;
@@ -312,6 +384,54 @@ void main() {
         throwsA(isA<DioException>()),
       );
       expect(offered(c), all);
+    });
+
+    // An account change invalidates the permissions, before or after the
+    // account itself changes.
+    for (final first in [true, false]) {
+      test('though they are read again by hand '
+          '${first ? 'before' : 'after'} the change', () async {
+        final c = await accountA();
+        final gate = adapter.gates['Bearer token-b'] = Completer<void>();
+        if (first) c.invalidate(userPermissionsProvider);
+        switchToB(c);
+        if (!first) c.invalidate(userPermissionsProvider);
+        expect(offered(c), all);
+        await adapter.arrival('Bearer token-b');
+        expect(offered(c), all);
+        gate.complete();
+        await c.read(userPermissionsProvider.future);
+      });
+    }
+
+    test('nor what its server switched off while that is read again', () async {
+      config = _Config(picturesAndSearch: false);
+      final c = container();
+      await c.read(activeServerProvider.future);
+      await c.read(backendConfigProvider.future);
+      await c.read(userPermissionsProvider.future);
+      const switchedOff = [false, false, true, true, false, false];
+      expect(offered(c), switchedOff);
+      c.invalidate(backendConfigProvider);
+      expect(offered(c), all);
+      config.answer();
+      await c.read(backendConfigProvider.future);
+      expect(offered(c), switchedOff);
+    });
+
+    test('but stays hidden from it while its permissions are read again, and '
+        'when that fails', () async {
+      final c = await accountA();
+      final gate = adapter.gates['Bearer token-a'] = Completer<void>();
+      adapter.failing.add('Bearer token-a');
+      c.invalidate(userPermissionsProvider);
+      expect(offered(c), none);
+      gate.complete();
+      await expectLater(
+        c.read(userPermissionsProvider.future),
+        throwsA(isA<DioException>()),
+      );
+      expect(offered(c), none);
     });
 
     test('and its own answer then counts', () async {
@@ -345,6 +465,272 @@ void main() {
     }
   });
 
+  group('what one account was granted is not the next one\'s', () {
+    Map<String, bool> granted(ProviderContainer c) => {
+      'code interpreter': c.read(codeInterpreterBlockProvider) == null,
+      'scheduled tasks': c.read(automationsAvailableProvider),
+      'calendar': c.read(calendarAvailableProvider),
+      'webhooks': c.read(notificationTargetsAvailableProvider),
+      'personal connections':
+          c.read(personalConnectionsAccessProvider).block == null,
+      'only temporary chats': c.read(temporaryChatEnforcedProvider),
+    };
+    final grants = isA<Map<String, bool>>().having(
+      (it) => it.values.toSet(),
+      'all granted',
+      {true},
+    );
+    final waits = isA<Map<String, bool>>().having(
+      (it) => it.values.toSet(),
+      'all still unknown',
+      {false},
+    );
+
+    test('but stays its own while its permissions are read again', () async {
+      adapter.bodies['Bearer token-a'] = _allGranted;
+      final c = container();
+      await c.read(backendConfigProvider.future);
+      await c.read(userPermissionsProvider.future);
+      expect(granted(c), grants);
+      adapter.gates['Bearer token-a'] = Completer<void>();
+      c.invalidate(userPermissionsProvider);
+      expect(granted(c), grants);
+    });
+
+    for (final first in [true, false]) {
+      test('while its permissions are read again by hand '
+          '${first ? 'before' : 'after'} the change', () async {
+        adapter.bodies['Bearer token-a'] = _allGranted;
+        adapter.bodies['Bearer token-b'] = _allGranted;
+        final c = container();
+        await c.read(backendConfigProvider.future);
+        await c.read(userPermissionsProvider.future);
+        expect(granted(c), grants);
+
+        final gate = adapter.gates['Bearer token-b'] = Completer<void>();
+        if (first) c.invalidate(userPermissionsProvider);
+        switchToB(c);
+        if (!first) c.invalidate(userPermissionsProvider);
+        expect(granted(c), waits);
+        await adapter.arrival('Bearer token-b');
+        expect(granted(c), waits);
+        gate.complete();
+        await c.read(userPermissionsProvider.future);
+        expect(granted(c), grants);
+      });
+    }
+  });
+
+  group('read again during a session', () {
+    const a = 'Bearer token-a';
+
+    /// The app was away for [minutes] and is back.
+    Future<void> backAfter(num minutes) async {
+      lifecycle.emit(AppLifecyclePhase.paused);
+      await Future<void>.delayed(Duration(seconds: (minutes * 60).round()));
+      lifecycle.emit(AppLifecyclePhase.resumed);
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+
+    /// What a reader of the permissions sees from now on.
+    List<AsyncValue<Object?>> seen(ProviderContainer c) {
+      final values = <AsyncValue<Object?>>[];
+      c.listen<AsyncValue<Object?>>(
+        userPermissionsProvider,
+        (_, next) => values.add(next),
+      );
+      return values;
+    }
+
+    Future<ProviderContainer> signedIn() async {
+      final c = container();
+      c.listen(accountPermissionsProvider, (_, _) {});
+      await c.read(userPermissionsProvider.future);
+      return c;
+    }
+
+    test(
+      'a change is there once the app is back, and nothing loads or is '
+      'told twice',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        final values = seen(c);
+
+        await backAfter(3);
+        expect(adapter.calls, 2);
+        expect(values, isEmpty, reason: 'the same answer');
+
+        adapter.bodies[a] = _allGranted;
+        await backAfter(1);
+        expect(adapter.calls, 2, reason: 'read a minute ago');
+
+        final gate = adapter.gates[a] = Completer<void>();
+        await backAfter(2);
+        expect(adapter.calls, 3);
+        expect(values, isEmpty);
+        expect(c.read(accountPermissionsProvider), _policyAllows);
+        gate.complete();
+        await pumpEventQueue();
+        expect(values.single.isLoading, isFalse);
+        expect(values.single.value, _allGranted);
+        expect(c.read(accountPermissionsProvider), _allGranted);
+        expect(c.read(temporaryChatEnforcedProvider), isTrue);
+      }),
+    );
+
+    test(
+      'a read that fails keeps the answer, and the next return asks '
+      'again',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        final values = seen(c);
+        adapter
+          ..bodies[a] = _allGranted
+          ..failing.add(a);
+        await backAfter(3);
+        expect(adapter.calls, 2);
+        expect(values, isEmpty);
+
+        adapter.failing.clear();
+        await backAfter(0);
+        expect(values.single.value, _allGranted);
+      }),
+    );
+
+    test(
+      'the server saying so is not held back, also while a read runs',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        final rereads = c.read(userPermissionsRereadsProvider);
+        final gate = adapter.gates[a] = Completer<void>();
+        final first = rereads.changed();
+        await pumpEventQueue();
+        expect(adapter.calls, 2);
+        unawaited(rereads.changed());
+        unawaited(rereads.mayHaveChanged());
+        gate.complete();
+        await first;
+        expect(adapter.calls, 3);
+      }),
+    );
+
+    test(
+      'an answer for the account before is dropped',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        adapter.bodies[a] = _allGranted;
+        final gate = adapter.gates[a] = Completer<void>();
+        final late = c.read(userPermissionsRereadsProvider).changed();
+        await pumpEventQueue();
+        expect(adapter.calls, 2);
+        switchToB(c);
+        await c.read(userPermissionsProvider.future);
+        final values = seen(c);
+        gate.complete();
+        await late;
+        await pumpEventQueue();
+        expect(values, isEmpty);
+        expect(c.read(accountPermissionsProvider), _policyDenies);
+      }),
+    );
+
+    test(
+      'memories and the workspace follow, with no request of their own',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        await c.read(activeServerProvider.future);
+        c.listen(memoriesPermittedProvider, (_, _) {});
+        c.listen(workspaceCapabilitiesProvider, (_, _) {});
+        expect(await c.read(memoriesPermittedProvider.future), isTrue);
+        Future<bool> prompts() async =>
+            (await c.read(workspaceCapabilitiesProvider.future)).prompts.manage;
+        expect(await prompts(), isFalse);
+
+        adapter.bodies[a] = const {
+          'features': {'memories': false},
+          'workspace': {'prompts': true},
+        };
+        await c.read(userPermissionsRereadsProvider).changed();
+        expect(await c.read(memoriesPermittedProvider.future), isFalse);
+        expect(await prompts(), isTrue);
+        expect(adapter.calls, 2);
+      }),
+    );
+
+    test(
+      'a workspace whose first read failed is there once a retry gets '
+      'through',
+      () => onFakeTime(() async {
+        adapter
+          ..failing.add(a)
+          ..bodies[a] = const {
+            'workspace': {'prompts': true},
+          };
+        final c = container();
+        await c.read(activeServerProvider.future);
+        c.listen(workspaceCapabilitiesProvider, (_, _) {});
+        await pumpEventQueue();
+        expect(c.read(workspaceCapabilitiesProvider).hasError, isTrue);
+
+        adapter.failing.clear();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        expect(
+          c.read(workspaceCapabilitiesProvider).value?.prompts.manage,
+          isTrue,
+        );
+      }),
+    );
+
+    test(
+      'the return to the app reads what the account that took over could '
+      'not',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        adapter.failing.add('Bearer token-b');
+        switchToB(c);
+        await c
+            .read(userPermissionsProvider.future)
+            .then<void>((_) {}, onError: (_) {});
+        adapter.failing.clear();
+        await backAfter(1);
+        expect(c.read(accountPermissionsProvider), _policyDenies);
+      }),
+    );
+
+    test(
+      'so does the return after a change that could not be read',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        adapter
+          ..bodies[a] = _allGranted
+          ..failing.add(a);
+        await c.read(userPermissionsRereadsProvider).changed();
+        adapter.failing.clear();
+        await backAfter(1);
+        expect(c.read(accountPermissionsProvider), _allGranted);
+      }),
+    );
+
+    test(
+      'a read for the account before that fails late leaves the time of '
+      'the next one\'s answer',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        final gate = adapter.gates[a] = Completer<void>();
+        adapter.failing.add(a);
+        final late = c.read(userPermissionsRereadsProvider).changed();
+        await pumpEventQueue();
+        switchToB(c);
+        await c.read(userPermissionsProvider.future);
+        gate.complete();
+        await late;
+        final calls = adapter.calls;
+        await backAfter(1);
+        expect(adapter.calls, calls);
+      }),
+    );
+  });
+
   group('a failed read is not a successful empty answer', () {
     test(
       'it surfaces as an error and chat settings access fails closed',
@@ -361,6 +747,16 @@ void main() {
         expect(access.canEditParameters, isFalse);
       },
     );
+
+    test('an answer that is empty counts while it is read again', () async {
+      adapter.bodies['Bearer token-a'] = const <String, dynamic>{};
+      final c = container();
+      await c.read(userPermissionsProvider.future);
+      expect(c.read(accountPermissionsProvider), isEmpty);
+      adapter.gates['Bearer token-a'] = Completer<void>();
+      c.invalidate(userPermissionsProvider);
+      expect(c.read(accountPermissionsProvider), isEmpty);
+    });
 
     test('a successful answer that omits the flags still allows', () async {
       adapter.bodies['Bearer token-a'] = const <String, dynamic>{};

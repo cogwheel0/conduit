@@ -1,0 +1,187 @@
+import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show KeepsCause;
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:dio/dio.dart' show DioException;
+import 'package:drift/drift.dart' show Value;
+
+/// A read before a change was sent said that the chat is gone.
+const chatIsGone = SyncTerminalException(
+  statusCode: 401,
+  message: 'the chat is gone',
+);
+
+/// What a server refused of a chat.
+enum ChatRefusal {
+  /// A change of it, which stays on this device alone until the chat is
+  /// changed again.
+  changed,
+
+  /// Its move: it is in the folder it was in.
+  moved,
+
+  /// Any change: the server no longer has it.
+  gone,
+}
+
+/// Tells the changes of chats that Open WebUI refused from those that wait.
+///
+/// It answers 401 alike for a chat that is gone, a right that is missing, an
+/// account waiting for approval and a session that ended, so the refusal
+/// alone says nothing: the chat is read once, and that answer decides.
+class RefusedChatChanges {
+  RefusedChatChanges({
+    required AppDatabase db,
+    required ConversationLocks locks,
+    required PullSync pull,
+    required Object? Function() session,
+    Future<bool> Function()? serverAnswers,
+    void Function(ChatRefusal refusal, String title)? tell,
+  }) : _db = db,
+       _locks = locks,
+       _pull = pull,
+       _session = session,
+       _serverAnswers = serverAnswers,
+       _tell = tell;
+
+  final AppDatabase _db;
+  final ConversationLocks _locks;
+  final PullSync _pull;
+
+  /// The account's session in use, null for none: what the server says to one
+  /// session is nothing to the next.
+  final Object? Function() _session;
+  final void Function(ChatRefusal refusal, String title)? _tell;
+
+  /// As the drainer's ([OutboxDrainer]).
+  final Future<bool> Function()? _serverAnswers;
+
+  /// Returns once the refused update [op] is done with. Rethrows [refused] for
+  /// one to be set aside until the chat is changed again, and throws what the
+  /// drainer tries again when nothing can be told yet.
+  Future<void> settle(OutboxOp op, SyncTerminalException refused) async {
+    await _confirm(refused);
+    final session = _session();
+    final server = await _serverCopy(op.chatId!, refused);
+    await _settle(op, refused, server, session);
+  }
+
+  /// Runs [read], which looks at the chat before the update [op] is sent, and
+  /// tells when that finds [chatIsGone].
+  Future<T> unlessGone<T>(OutboxOp op, Future<T> Function() read) async {
+    final session = _session();
+    try {
+      return await read();
+    } on SyncTerminalException catch (refused) {
+      if (identical(refused, chatIsGone)) {
+        await _confirm(refused);
+        await _settle(op, refused, null, session);
+      }
+      rethrow;
+    }
+  }
+
+  /// Before anything is told or put back: a proxy may have refused it.
+  Future<void> _confirm(SyncTerminalException refused) async {
+    if (mayBeProxyAnswer(refused.statusCode) &&
+        !await (_serverAnswers?.call() ?? Future.value(true))) {
+      throw const RefusalUnconfirmed();
+    }
+  }
+
+  /// [server] is the chat as the server has it, null when it is gone, as
+  /// [session] was told.
+  Future<void> _settle(
+    OutboxOp op,
+    SyncTerminalException refused,
+    Map<String, dynamic>? server,
+    Object? session,
+  ) async {
+    final chatId = op.chatId!;
+    await _locks.runExclusive(chatId, () async {
+      final chat = await _db.chatsDao.getChat(chatId);
+      if (session == null || !identical(_session(), session)) {
+        throw _Waits(refused);
+      }
+      // Deleted here since.
+      if (chat == null || chat.deleted) return;
+      if (server == null || refused is! ChatBodyTakenRefusal) {
+        _tell?.call(
+          server == null ? ChatRefusal.gone : ChatRefusal.changed,
+          chat.title,
+        );
+        throw refused;
+      }
+      // What waits behind the update has what it needs on the server. The pin,
+      // the archive and the folder are as they are there: no pull may look at
+      // the chat again, as its date can be the one stored here.
+      await _db.transaction(() async {
+        final owed = await _db.outboxDao.hasUnconfirmedUpdate(
+          chatId,
+          exceptSeq: op.seq,
+        );
+        await (_db.update(_db.chats)..where((t) => t.id.equals(chatId))).write(
+          ChatsCompanion(dirty: Value(owed)),
+        );
+        await _db.chatsDao.applyServerPinAndArchive(
+          chatId,
+          pinned: server['pinned'] == true,
+          archived: server['archived'] == true,
+          folderId: Value(server['folder_id'] as String?),
+          settledSeq: op.seq,
+        );
+        // Undone: the update waits for the session in use now.
+        if (!identical(_session(), session)) throw _Waits(refused);
+      });
+      if (!identical(_session(), session)) return;
+      _tell?.call(ChatRefusal.changed, chat.title);
+    });
+  }
+
+  /// What tells of a move refused by a 404 and put back, to the session in use
+  /// now and no other ([PushSync.onMoveRefused]).
+  void Function(String title) moveTeller() {
+    final session = _session();
+    return (title) {
+      if (session == null || !identical(_session(), session)) return;
+      _tell?.call(ChatRefusal.moved, title);
+    };
+  }
+
+  /// The chat as the server has it now; null when it says that it is gone.
+  Future<Map<String, dynamic>?> _serverCopy(
+    String chatId,
+    SyncTerminalException refused,
+  ) async {
+    Object? cause;
+    try {
+      // Open WebUI has no 404 (null) for a chat: this is somebody else's.
+      if (await _pull.fetchChatRaw(chatId) case final copy?) return copy;
+    } on DioException catch (error) {
+      if (saysChatIsGone(error.response)) return null;
+      cause = error;
+    } on SyncTerminalException {
+      // Refused as the change was.
+    }
+    throw _Waits(refused, cause);
+  }
+}
+
+/// The server refused a change, and nothing tells yet what that means: it is
+/// tried again after the usual pause.
+final class _Waits implements KeepsCause, Exception {
+  const _Waits(this.refused, [this.cause]);
+
+  final SyncTerminalException refused;
+
+  /// Why the chat could not be read.
+  @override
+  final Object? cause;
+
+  @override
+  String toString() => 'Waits, refused: $refused';
+}

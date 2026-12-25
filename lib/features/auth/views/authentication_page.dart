@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatBackendEnabledProvider, libreChatRegistryProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -44,6 +46,7 @@ import '../utils/browser_sign_in_messages.dart';
 import '../utils/sign_in_failure_messages.dart';
 import '../widgets/browser_sign_in_section.dart';
 import '../widgets/browser_sign_in_settings_sheet.dart';
+import '../widgets/manage_accounts_row.dart';
 import '../widgets/openwebui_two_step_form.dart';
 import '../widgets/server_sign_in_methods_pending.dart';
 
@@ -633,6 +636,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     final twoStep = _twoStep;
     final cupertino = context.usesCupertinoChrome;
     final backNavigation = _backNavigation(l10n, abandonable: abandonable);
+    final offersOtherAccounts =
+        twoStep == null && !abandonable && _otherAccountsSaved();
 
     // The system back and the edge swipe leave as Cancel does, so they cannot
     // leave an added account that never signed in as the active one. During
@@ -661,6 +666,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                   l10n,
                   twoStep: twoStep,
                   changeServer: abandonable ? null : backNavigation.onPressed,
+                  offersOtherAccounts: offersOtherAccounts,
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -683,6 +689,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                       const SizedBox(height: Spacing.xl),
                       _buildAuthForm(),
                     ],
+                    if (offersOtherAccounts)
+                      ManageAccountsRow(enabled: !_isSigningIn),
                   ],
                 ),
         ),
@@ -699,6 +707,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     AppLocalizations l10n, {
     required OpenWebUiTwoStepChallenge? twoStep,
     required VoidCallback? changeServer,
+    required bool offersOtherAccounts,
   }) {
     final methods = _availableAuthModes;
     return Column(
@@ -724,6 +733,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
           ],
           _buildCupertinoAuthForm(l10n),
         ],
+        if (offersOtherAccounts) ManageAccountsRow(enabled: !_isSigningIn),
       ],
     );
   }

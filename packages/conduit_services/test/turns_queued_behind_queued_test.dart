@@ -4,32 +4,50 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:conduit_core/database/app_database.dart'
     show MessagesCompanion, OutboxOp;
 import 'package:conduit_core/database/daos/outbox_dao.dart'
-    show OutboxKind, RequestCompletionPayload;
+    show OutboxKind, OutboxStatus, RequestCompletionPayload;
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart'
+    show kTimedDeferral;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, isChatStreamingProvider;
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart'
+    show openWebUiLivePromptProvider;
 import 'package:conduit_core/models/chat_comparison.dart'
     show ComparisonGroupSnapshot, ComparisonSlotSnapshot;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
-    show isOnlineProvider;
+    show connectivityServiceProvider, isOnlineProvider;
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_core/sync/sync_triggers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:riverpod/riverpod.dart';
-import 'package:test/test.dart';
+import 'package:test/test.dart' hide test;
+import 'package:test/test.dart' as package show test;
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/window.dart';
+
+/// The outbox's clock: it moves only as a test passes time.
+final class _OutboxClock implements SyncClock {
+  int now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+  @override
+  int nowEpochSeconds() => now;
+}
+
+bool _underWay(OutboxOp op) => op.status == OutboxStatus.inFlight;
 
 /// Two messages sent offline in a chat started from the app's empty page,
 /// through the services as the phone composes them.
@@ -44,6 +62,7 @@ void main() {
   late String chatId;
   late String first;
   late String second;
+  late _OutboxClock clock;
   var ops = const <OutboxOp>[];
   final changes = StreamController<void>.broadcast();
   tearDownAll(changes.close);
@@ -60,6 +79,52 @@ void main() {
         );
   }
 
+  /// Runs [body] with no wait between the reads of a look for an accepted
+  /// answer (two seconds each), in what it starts too.
+  Future<void> withoutLookDelay(Future<void> Function() body) => runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      createTimer: (_, parent, zone, wait, then) => parent.createTimer(
+        zone,
+        wait == const Duration(seconds: 2) ? Duration.zero : wait,
+        then,
+      ),
+    ),
+  );
+
+  /// Asks for the server now, not at the core's next check of it.
+  Future<void> reachServer() async {
+    while (!app.read(isOnlineProvider)) {
+      await app.read(connectivityServiceProvider).checkNow();
+      await pumpEventQueue();
+    }
+  }
+
+  /// [until], with the outbox's clock moved on to each wait as it is asked for.
+  Future<void> passUntil(String what, bool Function() ok) async {
+    final from = clock.now;
+    while (!ok()) {
+      if (clock.now - from > 600) {
+        final left = [for (final op in ops) (op.kind, op.status, op.lastError)];
+        fail('not within ten minutes: $what, with $left');
+      }
+      await reachServer();
+      final due = [for (final op in ops) ?op.nextAttemptAt];
+      if (due.isEmpty || ops.any(_underWay)) {
+        await until(
+          what,
+          () =>
+              ok() ||
+              !ops.any(_underWay) && ops.any((op) => op.nextAttemptAt != null),
+        );
+        continue;
+      }
+      clock.now = due.fold(clock.now, math.max);
+      await app.read(syncEngineProvider.notifier).drainOutbox();
+      await pumpEventQueue();
+    }
+  }
+
   List<ChatMessage> page() => app.read(chatMessagesProvider);
   ChatMessage shown(String id) => page().singleWhere((m) => m.id == id);
   bool asked(String id) => owui.chats.completions.any((c) => c['id'] == id);
@@ -68,6 +133,8 @@ void main() {
     final message = ((chat?['history'] as Map?)?['messages'] as Map?)?[id];
     return message is Map && message['done'] == true;
   }
+
+  bool putOff() => ops.any((op) => op.lastError == kTimedDeferral);
 
   Future<String> send(String text) async => (await turns.send(
     SendTurn(
@@ -78,10 +145,15 @@ void main() {
     ),
   )).assistantMessageId;
 
-  setUp(() async {
+  Future<void> prepare() async {
     final temporary = Directory.systemTemp.createTempSync('queued-behind');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    ops = const <OutboxOp>[];
+    clock = _OutboxClock();
+    runtime = await startTestCore(
+      temporary,
+      overrides: [syncClockProvider.overrideWithValue(clock)],
+    );
     addTearDown(runtime.dispose);
     app = runtime.container;
     owui =
@@ -140,6 +212,7 @@ void main() {
       ..listen(chatMessagesProvider, (_, _) => changed())
       ..listen(isChatStreamingProvider, (_, _) => changed())
       ..listen(isOnlineProvider, (_, _) => changed())
+      ..listen(openWebUiLivePromptProvider, (_, _) => changed())
       ..listen(appDatabaseProvider, (_, _) => changed())
       ..listen(activeConversationProvider, (_, chat) {
         if (chat != null) {
@@ -189,17 +262,23 @@ void main() {
       'the second shows queued',
       () => queued.isQueued(chatId, second),
     );
-  });
+  }
 
-  void backOnline() {
+  setUp(() => withoutLookDelay(prepare));
+
+  Future<void> backOnline() async {
     owui.chats.startServer();
     runtime.reportNetwork(online: true);
+    await reachServer();
   }
+
+  void test(String name, Future<void> Function() body) =>
+      package.test(name, () => withoutLookDelay(body));
 
   test('two answers queued behind each other both go out, in order, and the '
       'chat takes the next message', () async {
-    backOnline();
-    await until(
+    await backOnline();
+    await passUntil(
       'both answered',
       () => answeredOnServer(first) && answeredOnServer(second) && ops.isEmpty,
     );
@@ -227,13 +306,40 @@ void main() {
     );
   });
 
+  // #2289. No stream of this device's takes the form.
+  test('a form the first of two queued answers asks for shows, and can be '
+      'answered', () async {
+    final rest = owui.chats.holdStream = Completer<void>();
+    await backOnline();
+    await until('the first is put off', putOff);
+    final answer = owui.chats.askForm(chatId, first);
+    await until(
+      'the form shows',
+      () => app.read(openWebUiLivePromptProvider)?.conversationId == chatId,
+    );
+    expect(asked(second), isFalse);
+
+    app.read(openWebUiLivePromptProvider.notifier).respondElicitation(
+      app.read(openWebUiLivePromptProvider)!.prompt.identity,
+      const {
+        'action': 'accept',
+        'content': {'hide': 'North'},
+      },
+    );
+    expect(await answer, contains('North'));
+    rest.complete();
+    await passUntil(
+      'both answered',
+      () => answeredOnServer(first) && answeredOnServer(second) && ops.isEmpty,
+    );
+  });
+
   test('an earlier answer stored as running, with no request behind it, is not '
       'told as being written', () async {
     app.read(activeConversationProvider.notifier).clear();
     final db = app.read(appDatabaseProvider)!;
-    final stored = (await db.messagesDao.getForChat(chatId)).firstWhere(
-      (row) => row.role == 'assistant',
-    );
+    final stored = (await db.messagesDao.getForChat(chatId))
+        .firstWhere((row) => row.role == 'assistant');
     await (db.update(db.messages)..where((t) => t.id.equals(stored.id))).write(
       MessagesCompanion(
         payload: Value(
@@ -257,26 +363,29 @@ void main() {
       await turns.removeQueued(QueuedTurnRef(chatId: chatId, messageId: id));
     }
     const columns = ['column-1', 'column-2'];
-    await app.read(appDatabaseProvider)!.outboxDao.enqueue(
-      kind: OutboxKind.requestCompletion,
-      chatId: chatId,
-      payload: RequestCompletionPayload(
-        assistantMessageId: columns.first,
-        model: 'gpt-5',
-        submitted: true,
-        comparison: ComparisonGroupSnapshot(
-          userMessageId: 'question',
-          slots: [
-            for (final (index, id) in columns.indexed)
-              ComparisonSlotSnapshot(
-                assistantMessageId: id,
-                model: 'gpt-5',
-                modelIdx: index,
-              ),
-          ],
-        ),
-      ).toJson(),
-    );
+    await app
+        .read(appDatabaseProvider)!
+        .outboxDao
+        .enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: chatId,
+          payload: RequestCompletionPayload(
+            assistantMessageId: columns.first,
+            model: 'gpt-5',
+            submitted: true,
+            comparison: ComparisonGroupSnapshot(
+              userMessageId: 'question',
+              slots: [
+                for (final (index, id) in columns.indexed)
+                  ComparisonSlotSnapshot(
+                    assistantMessageId: id,
+                    model: 'gpt-5',
+                    modelIdx: index,
+                  ),
+              ],
+            ),
+          ).toJson(),
+        );
     app.read(chatMessagesProvider.notifier).setMessages([
       for (final id in columns)
         ChatMessage(
@@ -313,8 +422,8 @@ void main() {
     await until('the last is gone', () => !queued.isQueued(chatId, second));
     expect(queued.isQueued(chatId, first), isTrue);
 
-    backOnline();
-    await until(
+    await backOnline();
+    await passUntil(
       'the first answered',
       () => answeredOnServer(first) && ops.isEmpty,
     );
@@ -330,7 +439,7 @@ void main() {
       isTrue,
     );
     final rest = owui.chats.holdStream = Completer<void>();
-    backOnline();
+    await backOnline();
     // The server is still writing: it has sent the first word.
     await until('the first word shows', () => shown(first).content.isNotEmpty);
     await pumpEventQueue();
@@ -340,7 +449,7 @@ void main() {
         if (message.streaming) message.id,
     ];
     rest.complete();
-    await until(
+    await passUntil(
       'the first answered',
       () => answeredOnServer(first) && ops.isEmpty,
     );
@@ -361,7 +470,7 @@ void main() {
     'and the second still goes',
     () async {
       owui.chats.holdStream = Completer<void>();
-      backOnline();
+      await backOnline();
       await until(
         'the first word shows',
         () => shown(first).content.isNotEmpty,
@@ -379,7 +488,7 @@ void main() {
 
       await turns.stop(chatId);
       expect(shown(first).isStreaming, isFalse);
-      await until(
+      await passUntil(
         'the second answered',
         () => answeredOnServer(second) && ops.isEmpty,
       );
@@ -397,7 +506,7 @@ void main() {
     // The connection returns for a moment: the outbox takes the first.
     final reply = owui.chats.holdAdmission = Completer<void>();
     final taken = owui.chats.admissionAsked = Completer<void>();
-    backOnline();
+    await backOnline();
     await taken.future;
 
     // The tap on the row the page still draws.
@@ -426,8 +535,8 @@ void main() {
       reason: 'it was cancelled, and Cancel answered $cancelled',
     );
     expect(cancelled, isA<OkResult>().having((r) => r.ok, 'ok', isTrue));
-    backOnline();
-    await until(
+    await backOnline();
+    await passUntil(
       'the second answered',
       () => answeredOnServer(second) && ops.isEmpty,
     );

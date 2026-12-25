@@ -257,6 +257,10 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "This file could not be loaded.",
+  "@attachmentLoadFailed": {
+    "description": "On a file in a chat message, when the server could not give it: in place of the file's name and size, or under the name when it could not be opened."
+  },
   "failedToLoadFiles": "Failed to load files",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
@@ -2264,6 +2268,15 @@
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Play a sample of {voice}",
+  "@ttsPlaySample": {
+    "description": "Accessibility label of the play button at the end of a row in the voice list; hearing it does not choose the voice. While it plays the button is Stop (ttsStop).",
+    "placeholders": {"voice": {"type": "String"}}
+  },
+  "ttsSampleFailed": "This voice can’t be played right now.",
+  "@ttsSampleFailed": {
+    "description": "Shown in the voice list when the sample of a voice could not be played."
+  },
   "ttsNoVoicesAvailable": "No voices available",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."
@@ -3130,6 +3143,10 @@
   "@proxyAuthSignInAgain": {
     "description": "Button on the connection issue page that reopens the reverse-proxy sign-in without signing out of Conduit."
   },
+  "proxySignInEnded": "Your proxy sign-in has ended.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
+  },
   "proxyAuthFailed": "Proxy authentication failed",
   "@proxyAuthFailed": {
     "description": "Error message when proxy authentication fails."
@@ -3733,6 +3750,26 @@
   "terminalPreviewUnavailable": "Preview unavailable. Use Download instead.",
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
+  },
+  "htmlFilePage": "Page",
+  "@htmlFilePage": {
+    "description": "Segment that shows an HTML file from a terminal drawn as a web page. Beside htmlFileSource."
+  },
+  "htmlFileSource": "Source",
+  "@htmlFileSource": {
+    "description": "Segment that shows the source code of an HTML file from a terminal. Beside htmlFilePage."
+  },
+  "htmlFileMissingParts": "This page uses files from outside itself. They aren't loaded here, so parts of it may be missing.",
+  "@htmlFileMissingParts": {
+    "description": "Shown above an HTML file drawn as a page when it refers to scripts, styles or pictures outside the file, which are never loaded."
+  },
+  "htmlFileTooLong": "This file is too large to show as a page, so you see its source.",
+  "@htmlFileTooLong": {
+    "description": "Shown above the source of an HTML file that is too large to be drawn as a page."
+  },
+  "htmlFileWebViewTooOld": "This device's web view is too old to show the page safely, so you see its source. Updating Android System WebView may help.",
+  "@htmlFileWebViewTooOld": {
+    "description": "Shown above the source of an HTML file on an Android device whose web view cannot keep the page from the network. Android System WebView is the system component's name."
   },
   "terminalFeatureDisabled": "This terminal server does not expose an interactive shell.",
   "@terminalFeatureDisabled": {
@@ -5261,6 +5298,10 @@
   "shareImportInterrupted": "Shared content import was interrupted. Please share the files again.",
   "@shareImportInterrupted": {
     "description": "Notice after files were shared to Conduit from another app and the import stopped before it was done."
+  },
+  "shareImportTimedOut": "Conduit stopped waiting for the shared files. They may still arrive, so check your chat before you share them again.",
+  "@shareImportTimedOut": {
+    "description": "Notice after files were shared to Conduit from another app and the app no longer waits for them. Whether they still come is not known."
   },
   "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
   "@shareImportOnlyFirst": {
@@ -8310,6 +8351,31 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "chatChangeRefused": "Your server didn't accept the change to “{title}”, so it isn't saved there.",
+  "@chatChangeRefused": {
+    "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatMoveRefused": "Your server didn't move “{title}”. It's back where it was.",
+  "@chatMoveRefused": {
+    "description": "Notice when the server refused to move a chat to another folder: it is where it was, in a folder or in none.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatGoneFromServer": "“{title}” is no longer on your server, so the change wasn't saved there.",
+  "@chatGoneFromServer": {
+    "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatChangesRefused": "Your server didn't accept changes to several chats.",
+  "@chatChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to several chats at once."
+  },
   "noteDeleteRefused": "Conduit couldn't delete “{title}”. Only people who can edit the note can delete it.",
   "@noteDeleteRefused": {
     "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
@@ -10243,6 +10309,28 @@
   "accountsAddressConfirmAction": "Check Address",
   "@accountsAddressConfirmAction": {
     "description": "Confirms sending a saved account's session to a new address of an Open WebUI server, to check that it reaches the same server."
+  },
+  "serverHttpsOfferTitle": "Use https?",
+  "@serverHttpsOfferTitle": {
+    "description": "Title of the question shown when an Open WebUI server typed or saved with an http:// address also answers at https:// on the same host."
+  },
+  "serverHttpsOfferMessage": "This server answers at {address}. Sending messages and showing pictures only work there, and your sign-in is encrypted on the way.",
+  "@serverHttpsOfferMessage": {
+    "description": "Body of the question about an Open WebUI server's https address, and the text under the Use https row on the server's Addresses page. {address} is the full https address.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
+  "serverHttpsOfferAccept": "Use https",
+  "@serverHttpsOfferAccept": {
+    "description": "Button, and row on a server's Addresses page, that changes the server's http:// address to its https:// one. Keep https in lower case."
+  },
+  "serverHttpsOfferDecline": "Keep http",
+  "@serverHttpsOfferDecline": {
+    "description": "Button that leaves an Open WebUI server's http:// address as it is and carries on with it. Keep http in lower case."
   },
   "chatHandoffPromptTitle": "Switch to {model}?",
   "@chatHandoffPromptTitle": {
@@ -13127,6 +13215,10 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "This chat stays on your device. Choose a model of a direct connection.",
+  "@chatStaysOnDeviceNeedsDirectModel": {
+    "description": "Shown on a file that is not uploaded: its chat with a model of a direct connection is kept only on this device, and a server's model, or none, is chosen."
+  },
   "chatBackendHermesTurnedOff": "Hermes Agent is turned off. Turn it on in Settings → Hermes Agent, then try again.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -13414,6 +13506,24 @@
   "@fileRefusalAttachedElsewhere": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it."
   },
+  "fileRefusalAttachedForAnotherModel": "{name} was attached for another model. Remove it, then attach it again.",
+  "@fileRefusalAttachedForAnotherModel": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalNotSentWithEdit": "{name} can't go with an edit to this model. Send a new message with the file attached.",
+  "@fileRefusalNotSentWithEdit": {
+    "description": "Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalNotRegenerated": "Files can't be sent again with Regenerate. Send your message again with the files attached.",
   "@fileRefusalNotRegenerated": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."
@@ -13578,6 +13688,14 @@
   "answerErrorUnknown": "Something went wrong with this answer. Try again.",
   "@answerErrorUnknown": {
     "description": "Shown under an answer that failed. Nothing more is known about why."
+  },
+  "answerErrorCallCutOff": "The call was cut off. Start a new one to go on.",
+  "@answerErrorCallCutOff": {
+    "description": "Shown on a voice call that ended. The connection was lost or the call reached its time limit."
+  },
+  "answerErrorCallRefused": "The voice service didn't take the call. Check its models and voice in Settings.",
+  "@answerErrorCallRefused": {
+    "description": "Shown on a voice call that ended. The voice service refused to set the call up. Its models are the Realtime Model and the Transcription Model of the Voice settings."
   },
   "answerErrorServerSays": "{name} says: \"{words}\"",
   "@answerErrorServerSays": {
@@ -14032,6 +14150,10 @@
   "tailscaleAlwaysNotConnected": "This server is set to always use Tailscale, and Tailscale isn't connected.",
   "@tailscaleAlwaysNotConnected": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error)."
+  },
+  "serverTakesHttpsOnly": "This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.",
+  "@serverTakesHttpsOnly": {
+    "description": "Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case."
   },
   "tailscaleAlwaysNotInBuild": "This server is set to always use Tailscale, which isn't included in this build.",
   "@tailscaleAlwaysNotInBuild": {

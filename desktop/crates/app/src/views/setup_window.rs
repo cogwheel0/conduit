@@ -192,6 +192,11 @@ impl SetupWindow {
                 }
             }),
         ];
+        let form = sign_in.downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = form.update(cx, |form, cx| form.window_closes(cx));
+            true
+        });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         lay_out(window, cx);
@@ -809,6 +814,56 @@ mod choice_tests {
         Auth, LOCAL_OLLAMA_URL, MENU_API, MENU_AUTH, MENU_PRESET, Preset,
     };
     use crate::views::forms;
+
+    /// Closed by hand, with its button or by key, the window ends the sign-in
+    /// under way, though the app's state goes on holding its view.
+    #[gpui_kit::test]
+    fn closing_it_ends_the_sign_in_under_way(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+        for by_key in [false, true] {
+            let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+            daemon.on::<methods::AuthBeginWebSignIn>(|_| {
+                Ok(serde_json::json!({
+                    "approvalUrl": "https://a.example/oauth/authorize",
+                    "callbackPrefix": "http://127.0.0.1:4100",
+                }))
+            });
+            daemon.returns::<methods::AuthCancelWebSignIn>(conduit_protocol::CancelledResult {
+                cancelled: true,
+            });
+            let temp = crate::temp_dir_for_test();
+            let scratch = temp.path().to_path_buf();
+            let stores = cx.update(|cx| {
+                crate::views::test_globals(cx);
+                let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+                crate::install_state_for_test(stores.clone(), cx);
+                stores
+            });
+            stores.accounts.update(cx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, false)]), cx)
+            });
+            let (view, vcx) = cx.add_window_view(|window, cx| SetupWindow::new(stores, window, cx));
+            let handle = vcx.update(|window, _| window.window_handle());
+            let form = view.read_with(vcx, |s, _| s.sign_in.clone());
+            vcx.update(|_, cx| {
+                cx.global_mut::<crate::AppState>().setup_window = Some((handle, view))
+            });
+            let held = daemon.hold_one::<methods::AuthBeginWebSignIn>(0);
+            form.update_in(vcx, |f, window, cx| f.start_sso(window, cx));
+            vcx.run_until_parked();
+            if by_key {
+                vcx.cx.update(|cx| crate::close_window(handle, cx));
+            } else {
+                assert!(vcx.simulate_close());
+            }
+            held.release();
+            vcx.run_until_parked();
+            let cancels = daemon.calls::<methods::AuthCancelWebSignIn>().len();
+            assert_eq!(cancels, 1, "by key: {by_key}");
+            // No window was tried: that would have failed here, and said so.
+            form.read_with(&vcx.cx, |f, _| assert!(f.error.is_none()));
+        }
+    }
 
     /// The setup window on Connect Directly, focus where the window put it.
     fn connect_directly(cx: &mut TestAppContext) -> (Entity<DirectView>, &mut VisualTestContext) {

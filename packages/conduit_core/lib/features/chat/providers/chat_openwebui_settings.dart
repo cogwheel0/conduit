@@ -269,6 +269,9 @@ final class OpenWebUiUserSettingsCache {
   Map<String, dynamic>? copyFor(Object? ownerKey) =>
       _copyFor(ownerKey, _lasts)?.settings;
 
+  /// Whether the copy is new enough for a stored message to go by it unasked.
+  bool isFresh(Object? ownerKey) => _copyFor(ownerKey, _fresh) != null;
+
   _SettingsCopy? _copyFor(Object? ownerKey, Duration age) => switch (_copy) {
     final copy?
         when copy.owner == ownerKey &&
@@ -332,12 +335,14 @@ final class OpenWebUiUserSettingsCache {
   /// same time the turn asks once more, when the save is through; it has 10
   /// seconds then if the save took its copy. What a later read brought meanwhile
   /// serves every turn at once. With [stored], the message was stored on a read
-  /// and goes by the copy when there is one. [brief] (a message being stored)
+  /// and goes by the copy of the last minute; once it has waited longer,
+  /// something may have been switched off elsewhere. [brief] (a message being stored)
   /// waits 3 seconds without a copy too, on a read no older.
   ///
   /// With [own], the turn joins no read and takes nothing another one brought,
   /// but the copy once its time is up; [needed] takes no copy even then, and
-  /// waits the 10 seconds.
+  /// waits the 10 seconds. A turn that waited for another read before counts its
+  /// time from [since].
   ///
   /// Once the session has ended there is nothing for the turn, and nothing more
   /// is asked.
@@ -350,8 +355,9 @@ final class OpenWebUiUserSettingsCache {
     bool brief = false,
     bool own = false,
     bool needed = false,
+    Stopwatch? since,
   }) async {
-    final asked = _clock.stopwatch()..start();
+    final asked = since ?? (_clock.stopwatch()..start());
     // One that counted as the turn asked still does when its wait is over.
     _SettingsCopy? copy() =>
         needed ? null : _copyFor(ownerKey, _lasts + asked.elapsed);
@@ -359,7 +365,9 @@ final class OpenWebUiUserSettingsCache {
       final copy? => (settings: copy.settings, own: false),
       _ => null,
     };
-    if (stored && !own && copy() != null) return kept();
+    if (stored && !own && !needed && isFresh(ownerKey)) {
+      return kept();
+    }
     var joinedAt = Duration.zero;
     Duration left() =>
         (brief || copy() != null ? _slow : _late) - joinedAt - asked.elapsed;
@@ -431,6 +439,7 @@ final class OpenWebUiUserSettingsCache {
     return kept();
   }
 
+  static const Duration _fresh = Duration(minutes: 1);
   static const Duration _slow = Duration(seconds: 3);
   static const Duration _late = Duration(seconds: 10);
 }
@@ -845,14 +854,7 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     return draft;
   }
 
-  Conversation? openCopy() {
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    return active != null &&
-            chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
-                token.ownerConversationId
-        ? active
-        : null;
-  }
+  Conversation? openCopy() => _openCopyOf(ref, token);
 
   final chatId = conversation.id;
   final database = token.openWebUiDatabase;
@@ -911,6 +913,16 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
         .set(active.copyWith(chatParams: savedParams));
   }
   return saved;
+}
+
+/// The chat [token] names as it is open now, or null when another one is.
+Conversation? _openCopyOf(dynamic ref, ChatMutationOwnerToken token) {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  return active != null &&
+          chatMutationOwnerScopeForConversation(asItsOwners(active)) ==
+              token.ownerConversationId
+      ? active
+      : null;
 }
 
 /// The chat (or the draft for the next chat) and the account a reasoning pick
@@ -994,33 +1006,86 @@ bool _reasoningPickIsSavedOnChat(dynamic ref, Model model) =>
     !isHermesModel(model) &&
     (ref.read(directModelRegistryProvider)).resolve(model) == null;
 
-/// The reasoning picker's selection: records the per-model pick, then, for an
-/// Open WebUI model, saves it on the chat too (see
-/// [persistOpenWebUiReasoningPick]). The one entry point every picker UI uses.
+/// The reasoning picker's selection: for an Open WebUI model it is saved on the
+/// chat first (see [persistOpenWebUiReasoningPick]), then recorded as the
+/// model's own pick. The one entry point every picker UI uses.
 ///
-/// Recording the pick awaits local storage; the chat it is saved on is decided
-/// before that await, from [target] when the picker captured one when it
-/// opened, otherwise from the chat and account active right now.
+/// Saving waits; the chat, the account and the model's place in it are taken
+/// before that: the chat from [target] when the picker captured one when it
+/// opened, otherwise the one open right now.
+///
+/// Throws when the chat refuses it and goes on sending an effort of its own:
+/// nothing is recorded then.
 Future<void> selectReasoningEffortForModel(
   dynamic ref,
   Model model,
   String effort, {
   OpenWebUiReasoningPickTarget? target,
 }) async {
-  final pickTarget = target ?? captureOpenWebUiReasoningPickTarget(ref);
-  final savedOnChat = _reasoningPickIsSavedOnChat(ref, model);
-  await setReasoningEffortForModel(ref.read, model, effort);
-  if (savedOnChat) {
-    await persistOpenWebUiReasoningPick(ref, model, effort, target: pickTarget);
+  if (!_reasoningPickIsSavedOnChat(ref, model)) {
+    return setReasoningEffortForModel(ref.read, model, effort);
   }
+  final pickTarget = target ?? captureOpenWebUiReasoningPickTarget(ref);
+  final pick = acceptedReasoningEffort(ref.read, model, effort);
+  final key = localReasoningEffortKeyForModel(ref.read, model);
+  final picks =
+      ref.read(localReasoningEffortsProvider.notifier) as LocalReasoningEfforts;
+  final made = picks.picked();
+  await persistOpenWebUiReasoningPick(ref, model, pick, target: pickTarget);
+  if (key != null) await picks.setPicked(made, key, pick);
+}
+
+/// What the chat or draft of [target] sends its turns with: the stored params,
+/// as a send reads them, or the copy in memory of a chat stored nowhere.
+Future<Map<String, dynamic>> _paramsSentWith(
+  dynamic ref,
+  OpenWebUiReasoningPickTarget target,
+) async {
+  final conversation = target._conversation;
+  if (conversation == null) {
+    return ref.read(pendingOpenWebUiChatSettingsProvider)
+        as Map<String, dynamic>;
+  }
+  try {
+    final stored = await target._owner.openWebUiDatabase?.chatsDao
+        .getChatParams(conversation.id);
+    if (stored != null) return stored;
+  } catch (_) {
+    // An unreadable row: the copy in memory stands in.
+  }
+  return (_openCopyOf(ref, target._owner) ?? conversation).chatParams;
+}
+
+/// What a turn through [model] is sent in the chat or draft of [target],
+/// whichever chat is open now ([reasoningEffortSent]). Null once that can't be
+/// told: another account is in charge, or the draft is gone.
+Future<String?> reasoningEffortSentTo(
+  dynamic ref,
+  Model model,
+  OpenWebUiReasoningPickTarget target,
+) async {
+  if (!_reasoningPickIsSavedOnChat(ref, model)) {
+    return reasoningEffortForModel(ref.read, model);
+  }
+  bool known() => target._conversation == null
+      ? chatMutationTokenStillActive(ref, target._owner)
+      : _chatMutationAccountIsCurrent(ref, target._owner);
+  if (!known()) return null;
+  final params = await _paramsSentWith(ref, target);
+  if (!known()) return null;
+  return reasoningEffortSent(
+    model,
+    chatParams: params,
+    pick: reasoningEffortForModel(ref.read, model),
+  );
 }
 
 /// An explicit reasoning pick on an Open WebUI model also becomes the target
 /// chat's (or the next new chat's) saved override, so it outranks whatever the
 /// picker held before and travels to other Open WebUI clients. Direct, Apple
 /// and Hermes models keep their device-local pick only. "Automatic" saves an
-/// explicit default (null), which the server skips. A failure here never
-/// undoes the pick itself.
+/// explicit default (null), which the server skips. A failure is thrown only
+/// when the chat then sends another effort than the pick.
 ///
 /// [target] is the chat and account the pick was made for; without one it is
 /// the chat and account active when this is called.
@@ -1046,9 +1111,15 @@ Future<void> persistOpenWebUiReasoningPick(
       owner: pickTarget._owner,
       set: <String, dynamic>{kChatParamReasoningEffort: value},
     );
-  } on OpenWebUiChatSettingsException {
-    // Denied or not stored: the device-local pick still applies.
   } catch (error) {
+    final sent = reasoningEffortSent(
+      model,
+      chatParams: await _paramsSentWith(ref, pickTarget),
+      pick: value ?? kAutomaticReasoningEffort,
+    );
+    if (sent != (value ?? kAutomaticReasoningEffort)) rethrow;
+    // Denied or not stored: the device-local pick still applies.
+    if (error is OpenWebUiChatSettingsException) return;
     DebugLogger.warning(
       'reasoning-pick-not-saved',
       scope: 'chat/settings',
@@ -1170,26 +1241,10 @@ Future<bool> clearReasoningEffortForRetry(dynamic ref, Model? model) async {
         value.trim().toLowerCase() != kAutomaticReasoningEffort;
   }
 
-  Future<bool> chatHoldsOverride() async {
-    // The retry reads the chat's stored params, so that is where a still
-    // effective override is looked for; the draft and the on-screen copy
-    // stand in when there is no row to read.
-    final conversation = pickTarget._conversation;
-    if (conversation == null) {
-      return overrideSaved(
-        ref.read(pendingOpenWebUiChatSettingsProvider) as Map<String, dynamic>,
-      );
-    }
-    Map<String, dynamic>? stored;
-    try {
-      stored = await _readAppDatabaseOrNull(
-        ref,
-      )?.chatsDao.getChatParams(conversation.id);
-    } catch (_) {
-      stored = null;
-    }
-    return overrideSaved(stored ?? conversation.chatParams);
-  }
+  // The retry reads the chat's stored params, so that is where a still
+  // effective override is looked for.
+  Future<bool> chatHoldsOverride() async =>
+      overrideSaved(await _paramsSentWith(ref, pickTarget));
 
   var cleared = true;
   if (model != null) {

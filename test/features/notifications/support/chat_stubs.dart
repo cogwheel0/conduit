@@ -9,16 +9,20 @@ final class OpenChatStub extends ActiveConversationNotifier {
   final String? chatId;
 
   @override
-  Conversation? build() => chatId == null
+  Conversation? build() => _chat(chatId);
+
+  static Conversation? _chat(String? id) => id == null
       ? null
       : Conversation(
-          id: chatId!,
+          id: id,
           title: 'New Chat',
           createdAt: DateTime.utc(2026),
           updatedAt: DateTime.utc(2026),
         );
 
   void leave() => state = null;
+
+  void open(String id) => state = _chat(id);
 }
 
 /// A stored chat [id] without messages.

@@ -38,6 +38,7 @@
   "autoSelect": "서버 기본값",
   "loadingModels": "모델 로딩 중...",
   "failedToLoadModels": "모델을 불러오지 못했습니다",
+  "attachmentLoadFailed": "이 파일을 불러오지 못했습니다.",
   "failedToLoadFiles": "파일을 불러오지 못했습니다",
   "availableModels": "사용 가능한 모델",
   "modelCapabilityMultimodal": "멀티모달",
@@ -624,7 +625,9 @@
   "ttsSearchVoices": "음성 검색",
   "ttsSystemDefault": "시스템 기본값",
   "ttsSelectVoice": "음성 선택",
-  "ttsPreviewText": "선택한 음성의 미리보기입니다.",
+  "ttsPreviewText": "Conduit는 이 음성으로 응답을 소리 내어 읽을 수 있습니다.",
+  "ttsPlaySample": "{voice} 샘플 재생",
+  "ttsSampleFailed": "지금은 이 음성을 재생할 수 없습니다.",
   "ttsNoVoicesAvailable": "사용 가능한 음성 없음",
   "ttsVoicesForLanguage": "{language} 음성",
   "@ttsVoicesForLanguage": {
@@ -1147,6 +1150,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "페이지",
+  "htmlFileSource": "소스",
+  "htmlFileMissingParts": "이 페이지는 외부 파일을 사용합니다. 여기서는 불러오지 않으므로 일부가 보이지 않을 수 있습니다.",
+  "htmlFileTooLong": "이 파일은 너무 커서 페이지로 표시할 수 없으므로 소스를 표시합니다.",
+  "htmlFileWebViewTooOld": "이 기기의 웹 보기가 너무 오래되어 페이지를 안전하게 표시할 수 없으므로 소스를 표시합니다. Android System WebView를 업데이트하면 해결될 수 있습니다.",
   "terminalFeatureDisabled": "이 터미널 서버는 대화형 셸을 제공하지 않습니다.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -2961,6 +2969,7 @@
   "assistantSummarizePage": "페이지 요약",
   "assistantAskAboutPage": "페이지에 대해 질문",
   "shareImportInterrupted": "공유한 콘텐츠 가져오기가 중단되었습니다. 파일을 다시 공유해 주세요.",
+  "shareImportTimedOut": "Conduit에 공유한 파일을 더 이상 기다리지 않습니다. 아직 도착할 수 있으니 다시 공유하기 전에 채팅을 확인하세요.",
   "shareImportOnlyFirst": "공유한 첨부 파일 중 처음 {count}개만 가져왔습니다.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3630,6 +3639,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "시스템 알림 설정",
   "proxyAuthSignInAgain": "프록시를 통해 다시 로그인",
+  "proxySignInEnded": "프록시 로그인이 만료되었습니다.",
   "readOnly": "읽기 전용",
   "readOnlySharedChat": "이 채팅은 나와 공유되었습니다. 소유자만 메시지를 보낼 수 있습니다.",
   "reasoningEffortDeep": "깊게",
@@ -3709,6 +3719,10 @@
   "personalToolSettingsOwnerChanged": "로그인한 계정이 변경되어 아무것도 저장되지 않았습니다. 설정을 다시 열어 계속하세요.",
   "personalToolSettingsInvalid": "서버가 이 값을 받아들이지 않았습니다.",
   "noteReadOnlyNotice": "이 노트는 읽기 전용입니다. 읽을 수는 있지만 변경할 수는 없습니다.",
+  "chatChangeRefused": "서버가 “{title}” 채팅의 변경을 받아들이지 않아 변경 내용이 서버에 저장되지 않았습니다.",
+  "chatMoveRefused": "서버가 “{title}” 채팅을 이동하지 않았습니다. 채팅이 원래 위치로 돌아갔습니다.",
+  "chatGoneFromServer": "“{title}” 채팅이 더 이상 서버에 없어 변경 내용이 서버에 저장되지 않았습니다.",
+  "chatChangesRefused": "서버가 여러 채팅의 변경을 받아들이지 않았습니다.",
   "noteDeleteRefused": "“{title}”을(를) 삭제하지 못했습니다. 노트를 편집할 수 있는 사람만 삭제할 수 있습니다.",
   "notePages": "페이지",
   "notePagesDescription": "읽거나 편집할 페이지를 선택하세요. 페이지 추가, 이름 변경, 이동은 웹의 Open WebUI에서 할 수 있습니다.",
@@ -4406,6 +4420,10 @@
   "accountsAddressConfirmTitle": "이 주소를 확인할까요?",
   "accountsAddressConfirmMessage": "{host}이(가) 이 서버인지 확인하기 위해 Conduit이 이 기기에 저장된 계정의 세션을 해당 주소로 보냅니다. 이 주소를 신뢰하는 경우에만 계속하세요.",
   "accountsAddressConfirmAction": "주소 확인",
+  "serverHttpsOfferTitle": "https를 사용할까요?",
+  "serverHttpsOfferMessage": "이 서버는 {address} 주소로 응답합니다. 이 주소에서만 메시지를 보내고 이미지를 볼 수 있으며, 로그인 정보는 암호화되어 전송됩니다.",
+  "serverHttpsOfferAccept": "https 사용",
+  "serverHttpsOfferDecline": "http 유지",
   "chatHandoffPromptTitle": "{model}(으)로 전환할까요?",
   "chatHandoffPromptMessage": "서버가 {model}와(과) 새 채팅에서 계속할 것을 제안합니다. 제안된 메시지는 보낼 때까지 입력창에 남아 있습니다.",
   "chatHandoffStartNewChat": "새 채팅 시작",
@@ -5357,6 +5375,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "이 채팅은 이 기기에만 저장됩니다. 직접 연결의 모델을 선택하세요.",
   "chatBackendHermesTurnedOff": "Hermes Agent가 꺼져 있습니다. 설정 → Hermes Agent에서 켠 후 다시 시도하세요.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5523,6 +5542,8 @@
   "fileRefusalTooMuchText": "파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요.",
   "fileRefusalTooMuchChatPdfText": "이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요.",
   "fileRefusalAttachedElsewhere": "Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.",
+  "fileRefusalAttachedForAnotherModel": "{name} 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.",
+  "fileRefusalNotSentWithEdit": "수정한 메시지로는 {name} 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.",
   "fileRefusalNotRegenerated": "재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.",
   "answerErrorUnreachable": "{name}에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
   "answerErrorTimedOut": "{name}의 응답이 너무 오래 걸렸습니다. 다시 시도하세요.",
@@ -5548,6 +5569,8 @@
   "answerErrorHermesTooOld": "이 Hermes는 너무 오래되어 지원하지 않습니다. Hermes를 업데이트한 후 다시 시도하세요.",
   "answerErrorHermesSavedMessage": "Hermes가 메시지를 저장했으며 다시 작동하면 실행합니다. 다시 보내지 마세요.",
   "answerErrorUnknown": "이 답변에 문제가 발생했습니다. 다시 시도하세요.",
+  "answerErrorCallCutOff": "통화가 끊겼습니다. 계속하려면 새 통화를 시작하세요.",
+  "answerErrorCallRefused": "음성 서비스가 통화를 받아들이지 않았습니다. 설정에서 모델들과 음성을 확인하세요.",
   "answerErrorServerSays": "{name}의 메시지: “{words}”",
   "labsTitle": "실험실",
   "labsArchivedChats": "네이티브 보관된 채팅",
@@ -5669,6 +5692,7 @@
   "commandLost": "명령 연결 끊김",
   "commandNoOutput": "출력 없음",
   "tailscaleAlwaysNotConnected": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다.",
+  "serverTakesHttpsOnly": "이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.",
   "tailscaleAlwaysNotInBuild": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다.",
   "tailscaleAlwaysNoRoute": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.",
   "savedServersUnread": "저장된 서버 목록을 읽지 못해 Conduit이 연결할 수 없습니다. Conduit을 다시 시작하거나 이 서버의 Tailscale 라우팅을 '직접 연결만'으로 설정하세요.",

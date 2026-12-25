@@ -180,7 +180,9 @@ void main() {
           imageGeneration,
         ),
         temporaryChatEnforcedProvider.overrideWithValue(enforced),
-        openWebUiDirectConnectionsAvailableProvider.overrideWith(
+        // As Open WebUI 0.13.4 and later: no connections kept on the server.
+        openWebUiDirectConnectionsAvailableProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWith(
           (ref) => ref.watch(_account) != 'user-2',
         ),
         socketTransportOptionsProvider.overrideWithValue(
@@ -283,7 +285,8 @@ void main() {
   );
 
   test(
-    'Data drops history sync and refuses a stale edit when access changes',
+    'Data offers history sync on a server that keeps no connections, and '
+    'refuses a stale edit once its account signs out',
     () async {
       final c = containerWith();
       final seen = follow(c, _page('data'));

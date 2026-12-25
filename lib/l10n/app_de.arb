@@ -44,6 +44,7 @@
   "autoSelect": "Serverstandard",
   "loadingModels": "Modelle werden geladen...",
   "failedToLoadModels": "Modelle konnten nicht geladen werden",
+  "attachmentLoadFailed": "Diese Datei konnte nicht geladen werden.",
   "failedToLoadFiles": "Dateien konnten nicht geladen werden",
   "availableModels": "Verfügbare Modelle",
   "noResults": "Keine Ergebnisse",
@@ -506,7 +507,9 @@
   "ttsSearchVoices": "Stimmen suchen",
   "ttsSystemDefault": "Systemstandard",
   "ttsSelectVoice": "Stimme auswählen",
-  "ttsPreviewText": "Dies ist eine Vorschau der ausgewählten Stimme.",
+  "ttsPreviewText": "Conduit kann Antworten mit dieser Stimme vorlesen.",
+  "ttsPlaySample": "Hörprobe von {voice} abspielen",
+  "ttsSampleFailed": "Diese Stimme kann gerade nicht abgespielt werden.",
   "ttsNoVoicesAvailable": "Keine Stimmen verfügbar",
   "ttsVoicesForLanguage": "{language}-Stimmen",
   "ttsOtherVoices": "Andere Sprachen",
@@ -1371,6 +1374,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Seite",
+  "htmlFileSource": "Quelltext",
+  "htmlFileMissingParts": "Diese Seite verwendet Dateien, die nicht in ihr enthalten sind. Sie werden hier nicht geladen, daher können Teile fehlen.",
+  "htmlFileTooLong": "Diese Datei ist zu groß, um als Seite angezeigt zu werden. Du siehst daher ihren Quelltext.",
+  "htmlFileWebViewTooOld": "Die Webansicht dieses Geräts ist zu alt, um die Seite sicher anzuzeigen. Du siehst daher ihren Quelltext. Eine Aktualisierung von Android System WebView kann helfen.",
   "terminalFeatureDisabled": "Dieser Terminal-Server stellt keine interaktive Shell bereit.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -3183,6 +3191,7 @@
   "assistantSummarizePage": "Seite zusammenfassen",
   "assistantAskAboutPage": "Zur Seite fragen",
   "shareImportInterrupted": "Der Import der geteilten Inhalte wurde unterbrochen. Bitte teile die Dateien erneut.",
+  "shareImportTimedOut": "Conduit wartet nicht mehr auf die geteilten Dateien. Sie können noch ankommen. Sieh im Chat nach, bevor du sie erneut teilst.",
   "shareImportOnlyFirst": "Nur die ersten {count} geteilten Anhänge wurden importiert.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3852,6 +3861,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systemeinstellungen für Mitteilungen",
   "proxyAuthSignInAgain": "Erneut über Proxy anmelden",
+  "proxySignInEnded": "Ihre Proxy-Anmeldung ist abgelaufen.",
   "readOnly": "Schreibgeschützt",
   "readOnlySharedChat": "Dieser Chat wurde mit dir geteilt. Nur der Besitzer kann Nachrichten senden.",
   "reasoningEffortDeep": "Tief",
@@ -3937,6 +3947,10 @@
   "personalToolSettingsOwnerChanged": "Das angemeldete Konto hat sich geändert, daher wurde nichts gespeichert. Öffne die Einstellungen erneut, um fortzufahren.",
   "personalToolSettingsInvalid": "Der Server hat diese Werte nicht akzeptiert.",
   "noteReadOnlyNotice": "Diese Notiz ist schreibgeschützt. Du kannst sie lesen, aber nicht ändern.",
+  "chatChangeRefused": "Dein Server hat die Änderung an „{title}“ nicht angenommen, daher ist sie dort nicht gespeichert.",
+  "chatMoveRefused": "Dein Server hat „{title}“ nicht verschoben. Der Chat ist wieder dort, wo er war.",
+  "chatGoneFromServer": "„{title}“ ist nicht mehr auf deinem Server, deshalb wurde die Änderung dort nicht gespeichert.",
+  "chatChangesRefused": "Dein Server hat Änderungen an mehreren Chats nicht angenommen.",
   "noteDeleteRefused": "Conduit konnte „{title}“ nicht löschen. Löschen kann die Notiz nur, wer sie bearbeiten darf.",
   "notePages": "Seiten",
   "notePagesDescription": "Wähle eine Seite zum Lesen oder Bearbeiten. Seiten hinzufügen, umbenennen oder verschieben kannst du in Open WebUI im Web.",
@@ -4634,6 +4648,10 @@
   "accountsAddressConfirmTitle": "Diese Adresse prüfen?",
   "accountsAddressConfirmMessage": "Um sicherzugehen, dass {host} dieser Server ist, schickt Conduit dorthin die Sitzung eines hier gespeicherten Kontos. Fahre nur fort, wenn du dieser Adresse vertraust.",
   "accountsAddressConfirmAction": "Adresse prüfen",
+  "serverHttpsOfferTitle": "https verwenden?",
+  "serverHttpsOfferMessage": "Dieser Server antwortet unter {address}. Nur dort lassen sich Nachrichten senden und Bilder anzeigen, und deine Anmeldung wird verschlüsselt übertragen.",
+  "serverHttpsOfferAccept": "https verwenden",
+  "serverHttpsOfferDecline": "Bei http bleiben",
   "chatHandoffPromptTitle": "Zu {model} wechseln?",
   "chatHandoffPromptMessage": "Dein Server schlägt vor, in einem neuen Chat mit {model} weiterzumachen. Eine vorgeschlagene Nachricht wartet im Eingabefeld, bis du sie sendest.",
   "chatHandoffStartNewChat": "Neuen Chat starten",
@@ -5585,6 +5603,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Dieser Chat bleibt auf deinem Gerät. Wähle ein Modell einer Direktverbindung.",
   "chatBackendHermesTurnedOff": "Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5751,6 +5770,8 @@
   "fileRefusalTooMuchText": "Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an.",
   "fileRefusalTooMuchChatPdfText": "Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst.",
   "fileRefusalAttachedElsewhere": "Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.",
+  "fileRefusalAttachedForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.",
+  "fileRefusalNotSentWithEdit": "{name} kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.",
   "fileRefusalNotRegenerated": "Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.",
   "answerErrorUnreachable": "{name} ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
   "answerErrorTimedOut": "{name} hat zu lange für die Antwort gebraucht. Versuche es erneut.",
@@ -5776,6 +5797,8 @@
   "answerErrorHermesTooOld": "Dieses Hermes ist dafür zu alt. Aktualisiere Hermes und versuche es erneut.",
   "answerErrorHermesSavedMessage": "Hermes hat deine Nachricht gespeichert und führt sie aus, sobald es wieder da ist. Sende sie nicht noch einmal.",
   "answerErrorUnknown": "Bei dieser Antwort ist etwas schiefgegangen. Versuche es erneut.",
+  "answerErrorCallCutOff": "Der Anruf wurde unterbrochen. Starte einen neuen, um weiterzumachen.",
+  "answerErrorCallRefused": "Der Sprachdienst hat den Anruf nicht angenommen. Prüfe Modelle und Stimme in den Einstellungen.",
   "answerErrorServerSays": "{name} meldet: „{words}“",
   "labsTitle": "Labor",
   "labsArchivedChats": "Native archivierte Chats",
@@ -5897,6 +5920,7 @@
   "commandLost": "Verbindung zum Befehl verloren",
   "commandNoOutput": "Keine Ausgabe",
   "tailscaleAlwaysNotConnected": "Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.",
+  "serverTakesHttpsOnly": "Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.",
   "tailscaleAlwaysNotInBuild": "Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.",
   "tailscaleAlwaysNoRoute": "Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.",
   "savedServersUnread": "Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.",

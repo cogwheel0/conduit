@@ -3964,6 +3964,12 @@ pub enum CallErrorKind {
     Timeout,
     #[serde(rename = "noSpeech")]
     NoSpeech,
+    /// The call was cut off: its connection was lost or its time was up.
+    #[serde(rename = "callCutOff")]
+    CallCutOff,
+    /// The voice provider set up in the app did not take the call.
+    #[serde(rename = "callRefused")]
+    CallRefused,
     #[serde(rename = "message")]
     Message,
     #[serde(rename = "other")]
@@ -4404,6 +4410,11 @@ pub struct Capabilities {
     pub image_generation: bool,
     #[serde(default)]
     pub web_search: bool,
+    /// The account may only have temporary chats: its Open WebUI server
+    /// keeps no new chat. A new chat is temporary whatever `turns.send` says,
+    /// can't be saved, and takes no comparison. A stored one goes on.
+    #[serde(default)]
+    pub temporary_chats_only: bool,
     #[serde(default)]
     pub direct_connections: bool,
     #[serde(default)]
@@ -5540,6 +5551,35 @@ pub struct ChatPromptElicitResult {
     pub invalid_field: Option<String>,
 }
 
+/// What a server refused of a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatRefusalKind {
+    /// A change of it, which stays on this device alone until the chat is
+    /// changed again.
+    #[serde(rename = "changed")]
+    Changed,
+    /// Its move: it is in the folder it was in.
+    #[serde(rename = "moved")]
+    Moved,
+    /// Any change: the server no longer has it.
+    #[serde(rename = "gone")]
+    Gone,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Payload of `chats.changeRefused`: sent once for each refusal, and a window
+/// says so. It changes no list: `chats.changed` does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatChangeRefused {
+    pub refusal: ChatRefusalKind,
+    /// The chat's title. Empty when it has none.
+    pub title: String,
+}
+
 /// What a chat's More menu offers for its own settings (Open WebUI only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ChatSettingsEntry {
@@ -6474,8 +6514,9 @@ pub struct QueuedCompletionDto {
     pub error: Option<String>,
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
-    /// not know reads as none. Absent otherwise.
+    /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
+    /// the server takes messages at its https address only. A type a screen
+    /// does not know reads as none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
@@ -8771,6 +8812,11 @@ pub struct DirectConnectionList {
     /// to the Open WebUI server.
     #[serde(default)]
     pub local_history: bool,
+    /// New direct chats could be saved to a signed-in Open WebUI account, so
+    /// the settings offer `localHistory`; `openWebUiAvailable` has no part in
+    /// it.
+    #[serde(default)]
+    pub history_offered: bool,
     /// The signed-in server lets its users keep direct connections in their
     /// account, so the settings offer a section for them.
     #[serde(default)]
@@ -30289,6 +30335,8 @@ pub mod events {
     /// notifications about chats no window shows.
     pub const TURN_FINISHED: &str = "turn.finished";
     pub const CHATS_CHANGED: &str = "chats.changed";
+    /// The server refused a change of a chat. Payload `ChatChangeRefused`.
+    pub const CHATS_CHANGE_REFUSED: &str = "chats.changeRefused";
     /// The app's own interface opened another chat, or a new one (`OpenChat`);
     /// unscoped. Only a host inside the phone's app sends it. It ends the
     /// previous open chat's `turn.*` events from that host.
@@ -30488,6 +30536,11 @@ pub const EVENTS: &[EventSpec] = &[
     EventSpec {
         name: "chats.changed",
         payload: Some("ChatsChanged"),
+        scoped: false,
+    },
+    EventSpec {
+        name: "chats.changeRefused",
+        payload: Some("ChatChangeRefused"),
         scoped: false,
     },
     EventSpec {
@@ -30769,6 +30822,10 @@ pub enum Event {
     TurnFinished(TurnFinished),
     /// `chats.changed`.
     ChatsChanged(ChatsChanged),
+    /// The server refused a change of a chat. Payload `ChatChangeRefused`.
+    ///
+    /// `chats.changeRefused`.
+    ChatsChangeRefused(ChatChangeRefused),
     /// The app's own interface opened another chat, or a new one (`OpenChat`);
     /// unscoped. Only a host inside the phone's app sends it. It ends the
     /// previous open chat's `turn.*` events from that host.
@@ -31050,6 +31107,9 @@ impl Event {
             events::TURN_FAILED => Self::TurnFailed(serde_json::from_value(payload)?),
             events::TURN_FINISHED => Self::TurnFinished(serde_json::from_value(payload)?),
             events::CHATS_CHANGED => Self::ChatsChanged(serde_json::from_value(payload)?),
+            events::CHATS_CHANGE_REFUSED => {
+                Self::ChatsChangeRefused(serde_json::from_value(payload)?)
+            }
             events::CHATS_OPEN_CHANGED => Self::ChatsOpenChanged(serde_json::from_value(payload)?),
             events::ACCOUNTS_CHANGED => Self::AccountsChanged(serde_json::from_value(payload)?),
             events::SERVERS_CHANGED => Self::ServersChanged(serde_json::from_value(payload)?),
@@ -31137,6 +31197,7 @@ impl Event {
             Self::TurnFailed(_) => events::TURN_FAILED,
             Self::TurnFinished(_) => events::TURN_FINISHED,
             Self::ChatsChanged(_) => events::CHATS_CHANGED,
+            Self::ChatsChangeRefused(_) => events::CHATS_CHANGE_REFUSED,
             Self::ChatsOpenChanged(_) => events::CHATS_OPEN_CHANGED,
             Self::AccountsChanged(_) => events::ACCOUNTS_CHANGED,
             Self::ServersChanged(_) => events::SERVERS_CHANGED,
@@ -31201,6 +31262,7 @@ impl Event {
             Self::TurnFailed(payload) => serde_json::to_value(payload),
             Self::TurnFinished(payload) => serde_json::to_value(payload),
             Self::ChatsChanged(payload) => serde_json::to_value(payload),
+            Self::ChatsChangeRefused(payload) => serde_json::to_value(payload),
             Self::ChatsOpenChanged(payload) => serde_json::to_value(payload),
             Self::AccountsChanged(payload) => serde_json::to_value(payload),
             Self::ServersChanged(payload) => serde_json::to_value(payload),
@@ -31453,6 +31515,7 @@ pub mod conformance {
         "ChannelTypingUsers",
         "ChannelUser",
         "ChatAbilities",
+        "ChatChangeRefused",
         "ChatCompacted",
         "ChatCurrent",
         "ChatDataSummary",
@@ -32323,6 +32386,7 @@ pub mod conformance {
             "ChannelTypingUsers" => roundtrip::<super::ChannelTypingUsers>(json),
             "ChannelUser" => roundtrip::<super::ChannelUser>(json),
             "ChatAbilities" => roundtrip::<super::ChatAbilities>(json),
+            "ChatChangeRefused" => roundtrip::<super::ChatChangeRefused>(json),
             "ChatCompacted" => roundtrip::<super::ChatCompacted>(json),
             "ChatCurrent" => roundtrip::<super::ChatCurrent>(json),
             "ChatDataSummary" => roundtrip::<super::ChatDataSummary>(json),
@@ -33154,7 +33218,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd22d71c37945, // dto CallStart
     0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
-    0xbea2af4c5207, // dto Capabilities
+    0x6302af5462a0, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto
@@ -33198,6 +33262,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
     0xb97d647b5cb1, // dto ChatAbilities
+    0x2ee814e793ca, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
     0xc04c4715e8de, // dto ChatDataSummary
@@ -33286,7 +33351,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
     0xe0e259967dce, // dto DirectConnectionEdit
-    0xe1aa0a07c10e, // dto DirectConnectionList
+    0x0785edf50bce, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
     0xbcb4483052b1, // dto DirectContextModel
@@ -33889,7 +33954,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5c72bdde179b, // enum AuthPhase
     0xce3a0128714d, // enum BulkChatAction
     0x663c207125f9, // enum CallCommandKind
-    0xe48be7d9b1f1, // enum CallErrorKind
+    0xef9224decb8f, // enum CallErrorKind
     0x062555aec0f6, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
     0xa863fa3520e9, // enum CallNotice
@@ -33908,6 +33973,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9e46906c0e97, // enum ChatElicitationFormat
     0xe3f26cfcf37c, // enum ChatExportFormat
     0x09dc6a41be91, // enum ChatPromptKind
+    0xfba2106c512d, // enum ChatRefusalKind
     0x8141bb0fc8d0, // enum ChatSettingError
     0x06251c8a3824, // enum ChatSettingKind
     0xa9817153a761, // enum ChatSettingMode
@@ -34019,6 +34085,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf1a086d3b673, // event channels.posted
     0xad03297d3b4f, // event channels.typing
     0x8af349ef2dff, // event chatPrompts.changed
+    0xdb2708a299cf, // event chats.changeRefused
     0xd926688f3e64, // event chats.changed
     0x7a0fadc64fd1, // event chats.openChanged
     0x6e1e7bdec5b0, // event composer.insertText
@@ -34644,6 +34711,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xb1ba5638c9ef, // name ConduitEvents.channelsPosted
     0x7e8da478f240, // name ConduitEvents.channelsTyping
     0x111d5ae7a79f, // name ConduitEvents.chatPromptsChanged
+    0xbbe0981de009, // name ConduitEvents.chatsChangeRefused
     0xa7e9e3ea013f, // name ConduitEvents.chatsChanged
     0x2bf3166d134c, // name ConduitEvents.chatsOpenChanged
     0x8e42de22ce81, // name ConduitEvents.composerInsertText

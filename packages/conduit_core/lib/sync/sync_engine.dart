@@ -2,49 +2,32 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-
 import 'package:conduit_core/database/app_database.dart';
-
 import 'package:conduit_core/database/database_provider.dart';
-
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
-
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
-
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/host_ports.dart'
-    show hostNoteDeleteRefusedProvider;
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
-
 import 'package:conduit_core/services/conversation_parsing.dart';
-
 import 'package:conduit_core/services/interaction_activity.dart';
-
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-
 import 'package:conduit_core/sync/outbox_op_wait.dart';
 import 'package:conduit_core/sync/backoff.dart';
-
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_purges.dart';
 import 'package:conduit_core/sync/sync_status.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
-
 import 'package:conduit_core/sync/clock.dart';
-
 import 'package:conduit_core/sync/deletion_reconcile.dart';
-
 import 'package:conduit_core/sync/id_remapper.dart';
-
 import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
-
 import 'package:conduit_core/sync/hive_cache_migrator.dart';
-
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/outbox_wake.dart';
@@ -52,9 +35,11 @@ import 'package:conduit_core/sync/outbox_task_queue_migrator.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
+import 'package:conduit_core/sync/search_index_build.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
-
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
 export 'package:conduit_core/sync/sync_status.dart';
@@ -676,8 +661,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final remapper = _ensureRemapper();
     if (remapper == null) return null;
     final workerManager = ref.read(workerManagerProvider);
-    // As for notes: the pinned and archived lists answer the account the
-    // pull was built for, and say nothing of the one signed in after.
+    // As for notes: the lists answer the account the pull was built for.
     final boundSessionEpoch = _sessionEpoch;
     final readerId = ref.read(currentUserProvider2)?.id;
     final authSession = ref.read(openWebUiAuthSessionEpochProvider);
@@ -699,6 +683,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       onProgress: onProgress,
       onAnswered: () => _drainOutbox(freed: true).ignore(),
       fetchMemo: _pullFetchMemo,
+      onListedReads: repliesReadElsewhereClearer(ref),
       readerAccountId: () =>
           ref.mounted &&
               boundSessionEpoch == _sessionEpoch &&
@@ -711,10 +696,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     );
   }
 
-  /// Session-scoped overlap-window fetch memo shared across the fresh
-  /// [PullSync] instances built each cycle. Replaced whenever bound
-  /// dependencies change ([_bindDependencies] bumps [_sessionEpoch]) so a
-  /// server/session switch always starts with an empty memo.
+  /// The overlap-window fetch memo the [PullSync] instances of a session
+  /// share, one built each cycle. A server or session switch starts with an
+  /// empty one ([_bindDependencies] bumps [_sessionEpoch]).
   PullFetchMemo _pullFetchMemo = PullFetchMemo();
 
   /// Engine-internal: [PushSync] shares the engine's [IdRemapper] so the §7.3
@@ -802,6 +786,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       currentAccountId: () =>
           ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
+      serverAnswers: _serverAnswers,
       onDeleteRefused: (title) {
         if (!ref.mounted) return;
         requestPull(reason: 'note-delete-refused').ignore();
@@ -821,12 +806,12 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     return NoteAdapter(pull: notePull, push: notePush);
   }
 
-  /// Engine-internal: the entity adapters that partition the outbox kinds
-  /// (CDT-RFC-001 Phase 5 seam). `[ChatAdapter, NoteAdapter]` — the drainer
-  /// routes each op to its owning adapter's `pushOp`. Returns null when any
+  /// Engine-internal: the entity adapters that partition the outbox kinds: the
+  /// drainer routes each op to its owning adapter's `pushOp`. Null when any
   /// dependency is missing.
   List<SyncEntityAdapter>? _buildAdapters() {
-    final pull = _buildPullSync();
+    final (db, locks) = (_boundDb, _boundChatLocks);
+    final pull = db == null || locks == null ? null : _buildPullSync();
     final push = _buildPushSync();
     final notePull = _buildNotePullSync();
     final notePush = _buildNotePushSync();
@@ -834,10 +819,33 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       return null;
     }
     return [
-      ChatAdapter(pull: pull, push: push),
+      ChatAdapter(
+        pull: pull,
+        push: push,
+        refused: RefusedChatChanges(
+          db: db!,
+          locks: locks!,
+          pull: pull,
+          serverAnswers: _serverAnswers,
+          session: () =>
+              ref.mounted && identical(ref.read(appDatabaseProvider), db)
+              ? ref.read(openWebUiAuthSessionEpochProvider)
+              : null,
+          tell: (refusal, title) {
+            // An open folder's page reads no change of the database.
+            final chats = conversationsProvider.notifier;
+            ref.read(chats).refreshFolderConversations();
+            ref.read(hostChatChangeRefusedProvider)(refusal, title);
+          },
+        ),
+      ),
       NoteAdapter(pull: notePull, push: notePush),
     ];
   }
+
+  Future<bool> _serverAnswers() async =>
+      ref.mounted &&
+      await ref.read(proxySignInNeededProvider.notifier).serverAnswers();
 
   /// Engine-internal: the engine's SINGLE outbox drainer, cached per notifier
   /// instance (db identity, like [_remapper]) so both drain entry points share
@@ -904,7 +912,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           identical(_remapper, drainerRemapper) &&
           _boundAuthenticated == true &&
           _authEpoch == drainerAuthEpoch &&
+          ref.read(proxySignInNeededProvider) == null &&
           ref.read(isOnlineProvider),
+      serverAnswers: _serverAnswers,
       completion: completion,
       adapters: adapters,
       onWait: ({timed, retry}) {
@@ -1545,7 +1555,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     try {
       built = await db.syncMetaDao.getValue(kFtsBuiltKey);
     } catch (error) {
-      if (_isExpectedClosedDbError(error)) {
+      if (isClosedDatabaseError(error)) {
         DebugLogger.log('fts-build-skipped-db-closed', scope: 'sync/fts');
         return;
       }
@@ -1559,41 +1569,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     // out of band keeps large backfills off the cycle completion path.
     unawaited(
       _tracked(() async {
-        try {
-          await db.buildFtsIfNeeded();
-        } catch (error, stackTrace) {
-          // A server switch / logout can dispose this db while the
-          // fire-and-forget build is in flight. That race is expected and
-          // harmless (the flag stays unset -> the next active db rebuilds);
-          // log it at debug, not error, so it isn't mistaken for a real
-          // FTS failure.
-          if (_isExpectedClosedDbError(error)) {
-            DebugLogger.log('fts-build-skipped-db-closed', scope: 'sync/fts');
-          } else {
-            DebugLogger.error(
-              'fts-build-failed',
-              scope: 'sync/fts',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }
-        } finally {
-          if (cycleEpoch == _sessionEpoch) {
-            _ftsBuildInFlight = false;
-          }
-        }
+        await buildSearchIndex(db);
+        if (cycleEpoch == _sessionEpoch) _ftsBuildInFlight = false;
       }),
     );
-  }
-
-  bool _isExpectedClosedDbError(Object error) {
-    if (error is! StateError) return false;
-    final message = error.message;
-    return message.startsWith(
-          'This database or transaction runner has already been closed',
-        ) ||
-        message == 'This database has already been closed' ||
-        message.startsWith("Can't re-open a database after closing it.");
   }
 
   Future<int?> _readWatermark(int cycleEpoch) async {

@@ -522,14 +522,7 @@ Plan planChecks(
           ),
         );
       } else {
-        steps.add(
-          Step(
-            'Test ${_label(member)} (${files.length} '
-            '${files.length == 1 ? 'file' : 'files'})',
-            [if (member == appMember) 'flutter' else 'dart', 'test', ...files],
-            directory: member,
-          ),
-        );
+        steps.addAll(_testSteps(member, files));
       }
       continue;
     }
@@ -546,14 +539,7 @@ Plan planChecks(
     }
     if (tests.isEmpty) continue;
     final files = tests.toList()..sort();
-    steps.add(
-      Step(
-        'Test ${_label(member)} (${files.length} '
-        '${files.length == 1 ? 'file' : 'files'})',
-        [if (member == appMember) 'flutter' else 'dart', 'test', ...files],
-        directory: member,
-      ),
-    );
+    steps.addAll(_testSteps(member, files));
   }
 
   if (any((path) => path.startsWith('relay/'))) {
@@ -788,6 +774,28 @@ String _order(String member) => member == appMember ? '~' : member;
 
 String _label(String member) =>
     member == appMember ? 'app' : member.split('/').last;
+
+/// How many files one `dart test` is given. It compiles a program of about
+/// 115 MB for each, and removes them only when it ends.
+const _dartTestFilesPerRun = 20;
+
+/// The steps that run [files], tests of [member]: none for no files, since
+/// `dart test` without any runs the whole suite. `flutter test` removes each
+/// file's program once its tests are through, so it takes them all.
+List<Step> _testSteps(String member, List<String> files) {
+  final inApp = member == appMember;
+  final perRun = inApp ? files.length : _dartTestFilesPerRun;
+  final count = '${files.length} ${files.length == 1 ? 'file' : 'files'}';
+  return [
+    for (var at = 0; at < files.length; at += perRun)
+      Step(
+        'Test ${_label(member)} ($count'
+        '${files.length > perRun ? ', part ${at ~/ perRun + 1}' : ''})',
+        [inApp ? 'flutter' : 'dart', 'test', ...files.skip(at).take(perRun)],
+        directory: member,
+      ),
+  ];
+}
 
 /// Where the test for [path] may be, best guess first, all from the member's
 /// own directory: a changed test file itself, or the test beside a changed

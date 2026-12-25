@@ -279,6 +279,9 @@ class AdaptiveSingleChoiceTrigger<T> extends StatelessWidget {
     }
 
     final menu = AdaptivePopupMenuButton.widget<T>(
+      focusShape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(AppBorderRadius.sm)),
+      ),
       child: child,
       items: [
         for (final option in options)

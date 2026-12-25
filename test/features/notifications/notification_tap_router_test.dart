@@ -15,6 +15,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart'
+    show conversationSelectionTimeoutProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
@@ -347,6 +349,7 @@ void main() {
     Set<String> signedOut = const {},
     AuthStatus authStatus = AuthStatus.authenticated,
     AppDatabase? chats,
+    ChatDatabaseRepository? repository,
   }) {
     navigator = _RecordingNavigator();
     settled = _SettledAccount(activeAccountId);
@@ -380,6 +383,8 @@ void main() {
       overrides: [
         settledActiveAccountIdProvider.overrideWith(() => settled),
         activeConversationProvider.overrideWith(() => OpenChatStub(null)),
+        if (repository != null)
+          chatDatabaseRepositoryProvider.overrideWithValue(repository),
         if (chats != null)
           chatDatabaseRepositoryProvider.overrideWithValue(
             ChatDatabaseRepository(
@@ -492,6 +497,33 @@ void main() {
       check(await opened('local:s1:harbour')).deepEquals(['gone:temporary']);
     });
 
+    fakeTimeTest('a chat with a local id waits for the account\'s storage as '
+        'long as any other', () async {
+      final store = AppDatabase(NativeDatabase.memory());
+      final router = build(
+        results: [OpenWebUiAccountChangeResult.alreadyActive],
+        repository: ChatDatabaseRepository(
+          openWebUiDatabase: null,
+          directLocalDatabase: store,
+        ),
+      );
+      final opening = router.openTap(
+        tap(
+          NotificationKind.chatCompletion,
+          'local:tides',
+          scope: 'owui:acct-1',
+        ),
+      );
+      await Future<void>.delayed(
+        container.read(conversationSelectionTimeoutProvider) * 0.9,
+      );
+      check(navigator.calls).isEmpty();
+      (container.read(activeConversationProvider.notifier) as OpenChatStub)
+          .open('local:tides');
+      await opening;
+      check(navigator.calls).deepEquals(['chat:local:tides']);
+    });
+
     test('a chat still being looked up does not open over one chosen, or '
         'tapped, since', () async {
       final db = AppDatabase(NativeDatabase.memory());
@@ -526,6 +558,27 @@ void main() {
         tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
       );
       check(navigator.stillLatest!()).isFalse();
+    });
+
+    fakeTimeTest('a channel whose account is still settling does not open '
+        'over a notification tapped since', () async {
+      final router = build(
+        activeAccountId: 'acct-2',
+        results: [
+          OpenWebUiAccountChangeResult.alreadyActive,
+          OpenWebUiAccountChangeResult.alreadyActive,
+        ],
+      );
+      final older = router.openTap(
+        tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      settled.settle('acct-1');
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
+      );
+      await older;
+      check(navigator.calls).deepEquals(['chat:c1']);
     });
 
     test('another account is switched to, then the chat opens', () async {
@@ -1059,12 +1112,22 @@ void main() {
       check(accounts.switches).isEmpty();
     });
 
-    test('a test push opens nothing', () async {
-      final router = build();
+    fakeTimeTest('a test push opens nothing, and a channel tapped before it '
+        'still opens', () async {
+      final router = build(
+        activeAccountId: 'acct-2',
+        results: [OpenWebUiAccountChangeResult.alreadyActive],
+      );
+      final channel = router.openTap(
+        tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
+      );
       await router.openTap(
         tap(NotificationKind.pushTest, 'nonce', scope: 'owui:acct-1'),
       );
       check(navigator.calls).isEmpty();
+      settled.settle('acct-1');
+      await channel;
+      check(navigator.calls).deepEquals(['channel:ch-9']);
     });
 
     test('a tapped cp/1 push opens in the scope it arrived for', () async {

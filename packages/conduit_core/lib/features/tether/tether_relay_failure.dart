@@ -11,6 +11,8 @@ import 'dart:convert';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show keptAnswerError;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/openwebui_answer_error.dart'
+    show savedAnswerError;
 
 export 'package:conduit_core/models/chat_message.dart' show TetherRelayFailure;
 
@@ -200,14 +202,10 @@ Map<String, dynamic> withStoredTetherRecord(
       : payload;
 
   final error = incoming['error'];
-  final unread =
-      error is Map &&
-      error[kTetherRelayErrorKey] == null &&
-      error[kAnswerFailureKey] == null;
   // Most rows record neither; those are not decoded.
   if (stored == null ||
       !(stored.contains('"$kCompletionViaTetherKey"') ||
-          (unread &&
+          (error is Map &&
               (stored.contains('"$kTetherRelayErrorKey"') ||
                   stored.contains('"$kAnswerFailureKey"'))))) {
     return recorded(incoming, false);
@@ -219,27 +217,24 @@ Map<String, dynamic> withStoredTetherRecord(
     return recorded(incoming, false);
   }
   if (earlier is! Map) return recorded(incoming, false);
-  final earlierError = earlier['error'];
-  final earlierRelay = earlierError is Map
-      ? tetherRelayFailureFromJson(earlierError[kTetherRelayErrorKey])
-      : null;
-  final earlierFailure = earlierError is Map
-      ? AnswerFailure.fromJson(earlierError[kAnswerFailureKey])
-      : null;
-  final kept =
-      unread &&
-          (earlierRelay != null || earlierFailure != null) &&
-          (earlierError['content'] ?? '') == (error['content'] ?? '')
-      ? <String, dynamic>{
-          ...incoming,
-          'error': <String, dynamic>{
-            for (final entry in error.entries)
+  var kept = incoming;
+  if (error is Map) {
+    final read = savedAnswerError(error)!;
+    final known = keptAnswerError(read, savedAnswerError(earlier['error']));
+    if (!identical(known, read)) {
+      kept = <String, dynamic>{
+        ...incoming,
+        'error': <String, dynamic>{
+          for (final entry in error.entries)
+            if (entry.key != kTetherRelayErrorKey &&
+                entry.key != kAnswerFailureKey)
               entry.key.toString(): entry.value,
-            kTetherRelayErrorKey: ?earlierRelay?.name,
-            kAnswerFailureKey: ?earlierFailure?.toJson(),
-          },
-        }
-      : incoming;
+          kTetherRelayErrorKey: ?known.relay?.name,
+          kAnswerFailureKey: ?known.failure?.toJson(),
+        },
+      };
+    }
+  }
   return recorded(kept, _payloadViaTether(earlier));
 }
 

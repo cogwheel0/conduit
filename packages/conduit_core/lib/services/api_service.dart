@@ -18,8 +18,9 @@ import 'package:conduit_core/features/integrations/personal_connection_edits.dar
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
-    show answerServerWords;
+    show AnswerErrorCode, AnswerFailure, answerServerWords;
 import 'package:conduit_core/services/openwebui_answer_error.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
     show tetherRelayFailureOf;
@@ -38,8 +39,11 @@ import 'package:conduit_core/models/folder_overview.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/knowledge_base.dart';
 import 'package:conduit_core/models/knowledge_base_file.dart';
+import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart';
+import 'package:conduit_core/database/mappers/device_text.dart'
+    show withoutDeviceText;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show tailscaleRefusalIn;
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'

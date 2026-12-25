@@ -8,6 +8,8 @@ import 'package:conduit_core/features/integrations/personal_connection_edits.dar
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart'
     hide PersonalConnectionTestResult;
+import 'package:conduit_core/providers/app_providers.dart'
+    show configServerDisplayName, openWebUiAccountsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -129,17 +131,16 @@ final class IntegrationsService {
     bool savedForPreviousAccount = false,
     bool moved = false,
   }) {
-    final server = snapshot.session.api.serverConfig;
-    final name = server.name.trim();
     final readOnly = moved || snapshot.session.readOnly;
     return PersonalConnections(
       access: readOnly ? PersonalAccess.movedToTether : PersonalAccess.allowed,
       // A list to read only hands out no owner, so nothing can be changed.
       owner: readOnly ? '' : _remember(snapshot.session),
       accountName: snapshot.accountName,
-      serverName: name.isNotEmpty
-          ? name
-          : (Uri.tryParse(server.url)?.host ?? ''),
+      serverName: configServerDisplayName(
+        snapshot.session.api.serverConfig,
+        _container.read(openWebUiAccountsProvider).value,
+      ),
       toolServers: <PersonalConnectionDto>[
         for (final entry in snapshot.toolServers) _entry(entry),
       ],

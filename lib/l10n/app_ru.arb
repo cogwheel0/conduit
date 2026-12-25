@@ -50,6 +50,7 @@
   "autoSelect": "По умолчанию сервера",
   "loadingModels": "Загрузка моделей...",
   "failedToLoadModels": "Не удалось загрузить модели",
+  "attachmentLoadFailed": "Не удалось загрузить этот файл.",
   "failedToLoadFiles": "Не удалось загрузить файлы",
   "availableModels": "Доступные модели",
   "noResults": "Нет результатов",
@@ -510,7 +511,9 @@
   "ttsSearchVoices": "Поиск голосов",
   "ttsSystemDefault": "Системное значение по умолчанию",
   "ttsSelectVoice": "Выбрать голос",
-  "ttsPreviewText": "Это предварительный просмотр выбранного голоса.",
+  "ttsPreviewText": "Conduit может читать ответы вслух этим голосом.",
+  "ttsPlaySample": "Воспроизвести образец голоса {voice}",
+  "ttsSampleFailed": "Сейчас этот голос нельзя воспроизвести.",
   "ttsNoVoicesAvailable": "Нет доступных голосов",
   "ttsVoicesForLanguage": "Голоса {language}",
   "ttsOtherVoices": "Другие языки",
@@ -1382,6 +1385,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Страница",
+  "htmlFileSource": "Исходный код",
+  "htmlFileMissingParts": "Эта страница использует внешние файлы. Здесь они не загружаются, поэтому некоторых частей может не хватать.",
+  "htmlFileTooLong": "Этот файл слишком большой, чтобы показать его как страницу, поэтому показан его исходный код.",
+  "htmlFileWebViewTooOld": "Веб-компонент этого устройства слишком старый, чтобы безопасно показать страницу, поэтому показан её исходный код. Может помочь обновление Android System WebView.",
   "terminalFeatureDisabled": "Этот сервер терминала не предоставляет интерактивную оболочку.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -3202,6 +3210,7 @@
   "assistantSummarizePage": "Кратко изложить страницу",
   "assistantAskAboutPage": "Спросить о странице",
   "shareImportInterrupted": "Импорт переданного содержимого прерван. Поделитесь файлами ещё раз.",
+  "shareImportTimedOut": "Conduit больше не ждёт переданные файлы. Они ещё могут появиться, поэтому проверьте чат, прежде чем делиться ими снова.",
   "shareImportOnlyFirst": "Импортированы только первые вложения (не более {count}).",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3892,6 +3901,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Системные настройки уведомлений",
   "proxyAuthSignInAgain": "Войти через прокси ещё раз",
+  "proxySignInEnded": "Сеанс входа в прокси завершён.",
   "readOnly": "Только чтение",
   "readOnlySharedChat": "Этим чатом поделились с вами. Отправлять сообщения может только владелец.",
   "sharedBadge": "Общий",
@@ -3974,6 +3984,10 @@
   "personalToolSettingsOwnerChanged": "Учётная запись изменилась, поэтому ничего не сохранено. Откройте настройки снова, чтобы продолжить.",
   "personalToolSettingsInvalid": "Сервер не принял эти значения.",
   "noteReadOnlyNotice": "Эта заметка доступна только для чтения. Вы можете читать её, но не изменять.",
+  "chatChangeRefused": "Сервер не принял изменение чата «{title}», поэтому там оно не сохранено.",
+  "chatMoveRefused": "Сервер не переместил чат «{title}». Чат снова там, где был.",
+  "chatGoneFromServer": "Чата «{title}» больше нет на сервере, поэтому изменение там не сохранено.",
+  "chatChangesRefused": "Сервер не принял изменения в нескольких чатах.",
   "noteDeleteRefused": "Conduit не удалось удалить «{title}». Удалить заметку могут только те, кто может её редактировать.",
   "notePages": "Страницы",
   "notePagesDescription": "Выберите страницу, чтобы читать или редактировать её. Добавлять, переименовывать и перемещать страницы можно в Open WebUI в браузере.",
@@ -4671,6 +4685,10 @@
   "accountsAddressConfirmTitle": "Проверить этот адрес?",
   "accountsAddressConfirmMessage": "Чтобы убедиться, что {host} — это тот же сервер, Conduit отправит туда сеанс аккаунта, сохранённого на этом устройстве. Продолжайте, только если доверяете этому адресу.",
   "accountsAddressConfirmAction": "Проверить адрес",
+  "serverHttpsOfferTitle": "Использовать https?",
+  "serverHttpsOfferMessage": "Этот сервер отвечает по адресу {address}. Только там можно отправлять сообщения и просматривать изображения, а данные входа передаются в зашифрованном виде.",
+  "serverHttpsOfferAccept": "Использовать https",
+  "serverHttpsOfferDecline": "Оставить http",
   "chatHandoffPromptTitle": "Переключиться на {model}?",
   "chatHandoffPromptMessage": "Сервер предлагает продолжить в новом чате с {model}. Предложенное сообщение останется в поле ввода, пока вы его не отправите.",
   "chatHandoffStartNewChat": "Начать новый чат",
@@ -5622,6 +5640,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Этот чат остаётся на вашем устройстве. Выберите модель прямого подключения.",
   "chatBackendHermesTurnedOff": "Агент Hermes выключен. Включите его в разделе Настройки → Агент Hermes и повторите попытку.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5788,6 +5807,8 @@
   "fileRefusalTooMuchText": "В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче.",
   "fileRefusalTooMuchChatPdfText": "В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны.",
   "fileRefusalAttachedElsewhere": "Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.",
+  "fileRefusalAttachedForAnotherModel": "Файл {name} был приложен для другой модели. Удалите его и приложите ещё раз.",
+  "fileRefusalNotSentWithEdit": "Файл {name} нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл.",
   "fileRefusalNotRegenerated": "Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.",
   "answerErrorUnreachable": "Не удалось связаться с {name}. Проверьте подключение и повторите попытку.",
   "answerErrorTimedOut": "{name} слишком долго не отвечает. Повторите попытку.",
@@ -5813,6 +5834,8 @@
   "answerErrorHermesTooOld": "Эта версия Hermes слишком старая для этого. Обновите Hermes и повторите попытку.",
   "answerErrorHermesSavedMessage": "Hermes сохранил ваше сообщение и выполнит его, когда снова заработает. Не отправляйте его повторно.",
   "answerErrorUnknown": "С этим ответом что-то пошло не так. Повторите попытку.",
+  "answerErrorCallCutOff": "Звонок прервался. Чтобы продолжить, начните новый.",
+  "answerErrorCallRefused": "Голосовая служба не приняла звонок. Проверьте её модели и голос в настройках.",
   "answerErrorServerSays": "{name} сообщает: «{words}»",
   "labsTitle": "Лаборатория",
   "labsArchivedChats": "Нативные архивные чаты",
@@ -5934,6 +5957,7 @@
   "commandLost": "Связь с командой потеряна",
   "commandNoOutput": "Нет вывода",
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
+  "serverTakesHttpsOnly": "Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
   "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",
   "savedServersUnread": "Conduit не может подключиться, потому что не удалось прочитать список сохранённых серверов: перезапустите Conduit или выберите для этого сервера в «Маршрутизация Tailscale» вариант «Только напрямую».",

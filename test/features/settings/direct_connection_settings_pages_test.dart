@@ -13,6 +13,8 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
@@ -227,7 +229,12 @@ void main() {
         'providers now', () {
       final page = buildDirectConnectionsPage(
         _l10n,
-        DirectSettingsView(profiles: AsyncData([local]), movedToTether: true),
+        DirectSettingsView(
+          profiles: AsyncData([local]),
+          movedToTether: true,
+          showHistorySync: true,
+          syncWithOpenWebUi: true,
+        ),
       );
 
       final moved = page.sections.singleWhere(
@@ -238,6 +245,10 @@ void main() {
         _l10n.openWebUiDirectConnectionsMovedToTether,
       );
       expect(moved.items.single.kind, NativeSheetItemKind.info);
+      // The choice of where chats are kept is there all the same, above it.
+      final history = page.sections[page.sections.indexOf(moved) - 1];
+      expect(history.items.single.id, directRowId('history-sync'));
+      expect(history.items.single.value, isTrue);
     });
 
     test('lists server and device providers apart, each opening its '
@@ -249,6 +260,7 @@ void main() {
           profiles: AsyncData([local]),
           openWebUi: AsyncData(snapshot),
           showOpenWebUi: true,
+          showHistorySync: true,
           syncWithOpenWebUi: true,
         ),
       );
@@ -584,11 +596,17 @@ void main() {
     });
 
     testWidgets('the history row sets the policy', (tester) async {
-      final server = DirectTestTrackingReloadOpenWebUiConnections(
-        _snapshot([]),
+      final rig = await _pump(
+        tester,
+        overrides: pageOverrides(
+          extra: [directChatsReachOpenWebUiProvider.overrideWithValue(true)],
+        ),
       );
-      final rig = await _pump(tester, overrides: pageOverrides(server: server));
       await rig.open(directConnectionsPageId);
+      expect(
+        rig.row(directConnectionsPageId, directRowId('history-sync')).value,
+        true,
+      );
 
       await rig.change(directRowId('history-sync'), false);
       await tester.pump();
@@ -606,7 +624,10 @@ void main() {
       );
       final rig = await _pump(
         tester,
-        overrides: pageOverrides(server: server),
+        overrides: pageOverrides(
+          server: server,
+          extra: [directChatsReachOpenWebUiProvider.overrideWithValue(true)],
+        ),
         attached: true,
       );
       await rig.open(directConnectionsPageId);

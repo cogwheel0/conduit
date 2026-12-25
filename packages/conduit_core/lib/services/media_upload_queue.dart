@@ -121,6 +121,10 @@ replaceOwnedStagingFileWithConvertedUpload({
 }
 
 extension _UploadExecution on MediaUploadCoordinator {
+  DirectModelSource? _directSourceOf(Model? model) => model == null
+      ? null
+      : _ref.read(directModelRegistryProvider).resolve(model)?.source;
+
   Future<void> _uploadInner({
     required String filePath,
     required String fileName,
@@ -137,13 +141,33 @@ extension _UploadExecution on MediaUploadCoordinator {
     final bool isImage = allSupportedImageFormats.any(lowerName.endsWith);
 
     // The model decides where the file goes: that of the chat it was added in.
-    final asked = chatTurnModel(_ref, _ref.read(activeConversationProvider));
+    final chat = _ref.read(activeConversationProvider);
+    final asked = nativeShareIdentity?.model ?? chatTurnModel(_ref, chat);
     final selectedModel = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
     if (nativeShareIdentity != null &&
-        nativeShareOwnership(selectedModel) !=
+        nativeShareOwnership(
+              selectedModel,
+              directSource: _directSourceOf(selectedModel),
+            ) !=
             NativeShareOwnership.durableQueue) {
       throw const NativeShareDurableOwnershipUnavailable();
+    }
+    // A chat whose send refuses its message: its files go nowhere. A new chat
+    // is refused only by LibreChat. Hermes's own refusal is said below.
+    if (chat != null ||
+        selectedModel != null && isLibreChatModel(selectedModel)) {
+      final route = attachmentRouteForChat(
+        _ref,
+        chat: chat,
+        model: selectedModel,
+      );
+      final refusal = route.sendRefusal;
+      if (refusal != null &&
+          (route.destination == AttachmentDestination.refused ||
+              isDirectLocalConversation(chat))) {
+        throw AttachmentRouteRefusedException(refusal);
+      }
     }
     if (selectedModel != null && isHermesModel(selectedModel)) {
       // An Open WebUI (or any other server's) chat is pushed with its
@@ -210,49 +234,41 @@ extension _UploadExecution on MediaUploadCoordinator {
       _throwIfOperationNotActive(filePath, inflight);
       return;
     }
-    if (selectedModel != null && hasReservedDirectIdentity(selectedModel)) {
-      final preparedDirect = await _localAttachmentPreparationLock.synchronized(
-        () async {
-          _throwIfOperationNotActive(filePath, inflight);
-          // Waiting for an earlier image can outlive a model switch. Resolve
-          // the route only after this upload owns the preparation lock so a
-          // queued item cannot write a direct data URL into an OpenWebUI send.
-          final currentModel = _ref.read(selectedModelProvider);
-          if (currentModel == null ||
-              !hasReservedDirectIdentity(currentModel)) {
-            return false;
-          }
-          final directBinding = _ref
-              .read(directModelRegistryProvider)
-              .resolve(currentModel);
-          if (directBinding == null) {
-            throw const DirectChatInputException(
-              kDirectModelUnavailableMessage,
-            );
-          }
-          onLocalOwnershipAcquired?.call(inflight);
-          _captureCurrentAttachment(filePath, inflight);
-          _throwIfOperationNotActive(filePath, inflight);
-          await _prepareDirectAttachment(
-            filePath: filePath,
-            fileName: fileName,
-            isImage: isImage,
-            selectedModelSupportsImages: currentModel.isMultimodal == true,
-            selectedModelSupportsOpenRouterPdf:
-                currentModel.capabilities?['pdf_input'] == true,
-            maxImages: effectiveDirectMaxImagesPerRequest(
-              adapterKey: directBinding.adapterKey,
-              configured: _ref.read(directMaxImagesPerRequestProvider),
-            ),
-            inflight: inflight,
-          );
-          _throwIfOperationNotActive(filePath, inflight);
-          inflight.markAccepted();
-          return true;
-        },
-      );
+    // A file goes where the model it was attached for has it, whatever model is
+    // chosen while it waits: one attached for a model of this device is never
+    // uploaded. The send refuses what its model cannot read.
+    if (selectedModel != null &&
+        hasReservedDirectIdentity(selectedModel) &&
+        _directSourceOf(selectedModel) != DirectModelSource.openWebUi) {
+      await _localAttachmentPreparationLock.synchronized(() async {
+        _throwIfOperationNotActive(filePath, inflight);
+        final directBinding = _ref
+            .read(directModelRegistryProvider)
+            .resolve(selectedModel);
+        if (directBinding == null) {
+          throw const DirectChatInputException(kDirectModelUnavailableMessage);
+        }
+        onLocalOwnershipAcquired?.call(inflight);
+        _captureCurrentAttachment(filePath, inflight);
+        _throwIfOperationNotActive(filePath, inflight);
+        await _prepareDirectAttachment(
+          filePath: filePath,
+          fileName: fileName,
+          isImage: isImage,
+          selectedModelSupportsImages: selectedModel.isMultimodal == true,
+          selectedModelSupportsOpenRouterPdf:
+              selectedModel.capabilities?['pdf_input'] == true,
+          maxImages: effectiveDirectMaxImagesPerRequest(
+            adapterKey: directBinding.adapterKey,
+            configured: _ref.read(directMaxImagesPerRequestProvider),
+          ),
+          inflight: inflight,
+        );
+        _throwIfOperationNotActive(filePath, inflight);
+        inflight.markAccepted();
+      });
       _throwIfOperationNotActive(filePath, inflight);
-      if (preparedDirect) return;
+      return;
     }
 
     // Upload all files (including images) to the server — mirrors OpenWebUI:

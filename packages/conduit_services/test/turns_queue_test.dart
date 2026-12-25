@@ -146,7 +146,11 @@ void main() {
     subscribeWindow(events, turns, 'probe', <String>[chatId]);
     await until(() => completed.isNotEmpty);
 
-    chats.holdStream = Completer<void>();
+    // The hold is this answer's once the server runs it: stopped before
+    // that, it would leave the hold to the next one.
+    chats
+      ..holdStream = Completer<void>()
+      ..taskStarted = Completer<void>();
     await clock.during(
       turns.send(
         const SendTurn(
@@ -156,6 +160,7 @@ void main() {
         ),
       ),
     );
+    await clock.during(chats.taskStarted.future);
     await until(() => turns.queueGet(chatId).offer);
     turns.queueAdd(QueueAdd(chatId: chatId, text: 'And the north side?'));
     final two = turns.queueAdd(
@@ -1415,6 +1420,7 @@ void main() {
     final chats = owui.chats
       ..seed(kitchen, userId: 'user-ada')
       ..seed(pantry, userId: 'user-ada');
+    chats.taskStarted = Completer<void>();
     final first = chats.holdStream = Completer<void>();
     await clock.during(
       turns.send(
@@ -1425,6 +1431,7 @@ void main() {
         ),
       ),
     );
+    await clock.during(chats.taskStarted.future);
     await until(() => turns.queueGet(kitchen).offer);
     final second = chats.holdStream = Completer<void>();
     await clock.during(

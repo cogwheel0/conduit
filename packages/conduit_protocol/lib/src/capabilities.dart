@@ -86,6 +86,11 @@ abstract class Capabilities with _$Capabilities {
     @Default(false) bool imageGeneration,
     @Default(false) bool webSearch,
 
+    /// The account may only have temporary chats: its Open WebUI server
+    /// keeps no new chat. A new chat is temporary whatever `turns.send` says,
+    /// can't be saved, and takes no comparison. A stored one goes on.
+    @Default(false) bool temporaryChatsOnly,
+
     // Connection kinds.
     @Default(false) bool directConnections,
     @Default(false) bool mcp,

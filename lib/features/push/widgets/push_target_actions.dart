@@ -184,7 +184,7 @@ String pushTargetTitle(
   final entry = accounts[target.accountId];
   if (entry == null) return target.label;
   final name = accountDisplayName(entry, l10n);
-  final server = serverDisplayName(entry.server);
+  final server = entry.serverName;
   return name == server ? name : '$name · $server';
 }
 

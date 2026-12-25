@@ -105,25 +105,6 @@ final comparisonCommandAvailableProvider = Provider<bool>((ref) {
 });
 
 /// What a comparison turn needs from the composer, captured once.
-CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
-  final api = ref.read(apiServiceProvider);
-  if (api == null ||
-      !ref.read(isAuthenticatedProvider2) ||
-      isHermesModel(model) ||
-      isLibreChatModel(model) ||
-      hasReservedDirectIdentity(model)) {
-    return CodeInterpreterBlock.notOpenWebUi;
-  }
-  return _evaluateCodeInterpreterSupport(
-    config: ref.read(backendConfigProvider).asData?.value,
-    serverId: api.serverConfig.id,
-    user: ref.read(currentUserProvider2),
-    permissions: ref.read(userPermissionsProvider).asData?.value,
-    model: model,
-    terminalId: ref.read(selectedTerminalIdProvider),
-  );
-}
-
 ComparisonModelProfile _comparisonProfileFor(dynamic ref, Model model) {
   final policy = reasoningEffortPolicyForModel(ref.read, model);
   final picker = reasoningEffortForModel(ref.read, model);
@@ -340,7 +321,18 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     requireSourceContext: () =>
         _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
   );
-  _refuseComparisonKeptTemporary(ref, activeAtSendStart);
+  if (activeAtSendStart == null) {
+    await accountRightsForNewChat(
+      ref,
+      primaryModel,
+      sendMutationOwner.openWebUiAuthSessionEpoch,
+    );
+  }
+  _refuseComparisonKeptTemporary(
+    ref,
+    activeAtSendStart,
+    session: sendMutationOwner.openWebUiAuthSessionEpoch,
+  );
   final durableFiles = <Map<String, dynamic>>[
     ...durableAttachmentFiles,
     ...contextFiles,
@@ -480,7 +472,11 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
     var activeConversation = activeAtSendStart as Conversation?;
     if (activeConversation == null) {
-      _refuseComparisonKeptTemporary(ref, null);
+      _refuseComparisonKeptTemporary(
+        ref,
+        null,
+        session: sendMutationOwner.openWebUiAuthSessionEpoch,
+      );
       final pendingFolderId = draftFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
@@ -1026,10 +1022,10 @@ Future<void> runComparisonCompletion(
       );
       return;
     } on ChatCompletionHttpException catch (refusal) {
-      // As for one answer: a status a later attempt may pass goes back to the
-      // outbox; any other refusal, a failed relay to a device's included,
-      // settles every answer, since sending it again could run it twice.
+      // As for one answer: any other refusal, a failed relay to a device's
+      // included, settles every answer. Sent again, it could run twice.
       if (refusal.mayPassLater) rethrow;
+      await _deferUnlessServerRefused(ref, refusal);
       await _refuseComparison(
         ref,
         owner: owner,
@@ -1441,10 +1437,12 @@ final comparisonAnswerStopPermittedProvider = Provider<bool>((ref) {
 /// different control and covers every task. The answer settles only once the
 /// server has acknowledged the stop, and whatever it had streamed so far stays
 /// on screen. A stop the server refuses leaves the answer running.
+/// [onStopped] gets that task before the stop is stored: another may start.
 Future<ComparisonAnswerStop> stopComparisonAnswer(
   dynamic ref,
-  String assistantMessageId,
-) async {
+  String assistantMessageId, {
+  void Function(String taskId)? onStopped,
+}) async {
   if (ref.read(comparisonAnswerStopPermittedProvider) != true) {
     return ComparisonAnswerStop.ignored;
   }
@@ -1481,15 +1479,19 @@ Future<ComparisonAnswerStop> stopComparisonAnswer(
       current == null) {
     return ComparisonAnswerStop.ignored;
   }
+  // Also when it does not show as running: once its tool is approved, it goes
+  // on under another task. One adopted from the server may name none.
+  if ((current.metadata?['taskId'] ?? taskId).toString() != taskId) {
+    return ComparisonAnswerStop.ignored;
+  }
   if (!current.isStreaming) {
     // The answer ended while the stop was out (the end the stop caused, its
     // reply lost or not): what the user asked for happened.
+    onStopped?.call(taskId);
     return ComparisonAnswerStop.stopped;
   }
-  if (current.metadata?['taskId']?.toString() != taskId) {
-    return ComparisonAnswerStop.ignored;
-  }
   if (!acknowledged) return ComparisonAnswerStop.refused;
+  onStopped?.call(taskId);
   // The server keeps the stopped answer as its last running checkpoint, so it
   // is stored as finished before the caller goes on to a sibling or next turn.
   // What this reports is the server's acknowledgement; a failed local write is

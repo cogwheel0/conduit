@@ -123,7 +123,6 @@ void main() {
             row['result'] as String,
           ),
           direct: row['direct'] as bool,
-          alreadyOpen: row['alreadyOpen'] == true,
         ).name,
         row['action'],
       );

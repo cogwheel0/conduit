@@ -30,6 +30,15 @@ const _transportFailureReportedKey = 'conduit.transportFailureReported';
 /// Set on a request whose answer can be a redirect Open WebUI sends itself.
 const _redirectIsAnswerKey = 'conduit.redirectIsAnswer';
 
+/// Set on a request that takes its JSON as bytes: a page in its place is no
+/// answer, as it can be for a file's content.
+const _jsonInBytesKey = 'conduit.jsonInBytes';
+
+Options _jsonInBytesOptions() => Options(
+  responseType: ResponseType.bytes,
+  extra: const {_jsonInBytesKey: true},
+);
+
 abstract class _ApiServiceBase {
   // Declared here, implemented by the family mixins applied over this base.
   // A mixin cannot see a sibling mixin's members, and three of these are
@@ -217,10 +226,11 @@ abstract class _ApiServiceBase {
     _dio.interceptors.add(
       InterceptorsWrapper(
         // Where no request can pass it by: a message's stored error may name
-        // the user's own connections, which no server is told. Not in an
-        // interceptor of its own, which would hold every request back a step.
+        // the user's own connections, which no server is told, and its files
+        // may hold text read here for a model that is not the server's. Not in
+        // an interceptor of its own, which would hold every request back a step.
         onRequest: (options, handler) {
-          options.data = withoutAnswerFailures(options.data);
+          options.data = withoutDeviceText(withoutAnswerFailures(options.data));
           handler.next(options);
         },
         onResponse: (response, handler) {
@@ -2342,30 +2352,11 @@ abstract class _ApiServiceBase {
   // Internal helpers for response classification
   // -----------------------------------------------------------------------
 
-  /// What requests carry that a refusal must not leave in a saved answer: a
-  /// header whole and, as a server may quote one cookie of several or a token
-  /// without its scheme, in parts.
+  /// What requests carry that a refusal must not leave in a saved answer.
   Iterable<String> get sentSecrets => {
     ?authToken,
-    for (final header in serverConfig.customHeaders.values) ...[
-      header,
-      // However short, what follows a scheme is a credential.
-      ?_schemeCredential.firstMatch(header)?[1],
-      for (final part in header.split(';'))
-        for (final secret in [
-          part,
-          part.substring(part.indexOf('=') + 1),
-          part.trim().split(RegExp(r'\s+')).last,
-        ])
-          // A short part ("mode=app") is no secret, but a piece of words.
-          if (secret.trim().length >= 6) secret.trim(),
-    ],
+    ...headerSecrets(serverConfig.customHeaders.values),
   };
-
-  static final _schemeCredential = RegExp(
-    r'^\s*(?:basic|bearer|token)\s+(\S+)\s*$',
-    caseSensitive: false,
-  );
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

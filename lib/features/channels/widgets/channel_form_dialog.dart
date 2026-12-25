@@ -28,8 +28,12 @@ class ChannelFormResult {
   final bool isPrivate;
 }
 
-/// Shows the shared channel create dialog.
-Future<ChannelFormResult?> showCreateChannelFormDialog(BuildContext context) {
+/// Shows the shared channel create dialog, open until [onSubmit] has made the
+/// channel (see [showChannelFormDialog]).
+Future<ChannelFormResult?> showCreateChannelFormDialog(
+  BuildContext context, {
+  Future<String?> Function(ChannelFormResult form)? onSubmit,
+}) {
   final l10n = AppLocalizations.of(context)!;
   return showChannelFormDialog(
     context,
@@ -39,6 +43,7 @@ Future<ChannelFormResult?> showCreateChannelFormDialog(BuildContext context) {
     initialDescription: '',
     initialIsPrivate: false,
     includePrivacyToggle: true,
+    onSubmit: onSubmit,
   );
 }
 
@@ -61,6 +66,10 @@ Future<ChannelFormResult?> showEditChannelFormDialog(
 }
 
 /// Shows the shared channel form dialog.
+///
+/// With [onSubmit] it stays open, and as it was sent, while that runs, and
+/// closes once it returns null. What it returns otherwise says why it failed: the form shows it and
+/// keeps what was typed.
 Future<ChannelFormResult?> showChannelFormDialog(
   BuildContext context, {
   required String title,
@@ -69,97 +78,139 @@ Future<ChannelFormResult?> showChannelFormDialog(
   required String initialDescription,
   required bool initialIsPrivate,
   required bool includePrivacyToggle,
+  Future<String?> Function(ChannelFormResult form)? onSubmit,
 }) async {
   final l10n = AppLocalizations.of(context)!;
   final nameController = TextEditingController(text: initialName);
   final descriptionController = TextEditingController(text: initialDescription);
   var isPrivate = initialIsPrivate;
+  var submitting = false;
+  String? failure;
 
   return ThemedDialogs.showCustom<ChannelFormResult>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
         final theme = dialogContext.conduitTheme;
-        return ThemedDialogs.buildBase(
-          context: dialogContext,
-          title: title,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                textInputAction: TextInputAction.next,
-                onSubmitted: (_) => FocusScope.of(dialogContext).nextFocus(),
-                magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                style: AppTypography.bodyMediumStyle.copyWith(
-                  color: theme.textPrimary,
-                ),
-                decoration: dialogContext.conduitInputStyles.underline(
-                  hint: l10n.channelName,
-                ),
-              ),
-              const SizedBox(height: Spacing.md),
-              TextField(
-                controller: descriptionController,
-                magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                style: AppTypography.bodyMediumStyle.copyWith(
-                  color: theme.textPrimary,
-                ),
-                decoration: dialogContext.conduitInputStyles.underline(
-                  hint: l10n.channelDescription,
-                ),
-                maxLines: 3,
-                minLines: 1,
-              ),
-              if (includePrivacyToggle) ...[
-                const SizedBox(height: Spacing.sm),
-                MergeSemantics(
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: ExcludeSemantics(child: Text(l10n.channelPrivate)),
-                    trailing: AdaptiveSwitch(
-                      value: isPrivate,
-                      semanticLabel: l10n.channelPrivate,
-                      onChanged: (value) {
-                        setDialogState(() => isPrivate = value);
-                      },
-                    ),
-                    onTap: () {
-                      ConduitHaptics.selectionClick();
-                      setDialogState(() => isPrivate = !isPrivate);
-                    },
+        return PopScope(
+          canPop: !submitting,
+          child: ThemedDialogs.buildBase(
+            context: dialogContext,
+            title: title,
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  readOnly: submitting,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => FocusScope.of(dialogContext).nextFocus(),
+                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+                  style: AppTypography.bodyMediumStyle.copyWith(
+                    color: theme.textPrimary,
+                  ),
+                  decoration: dialogContext.conduitInputStyles.underline(
+                    hint: l10n.channelName,
                   ),
                 ),
+                const SizedBox(height: Spacing.md),
+                TextField(
+                  controller: descriptionController,
+                  readOnly: submitting,
+                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+                  style: AppTypography.bodyMediumStyle.copyWith(
+                    color: theme.textPrimary,
+                  ),
+                  decoration: dialogContext.conduitInputStyles.underline(
+                    hint: l10n.channelDescription,
+                  ),
+                  maxLines: 3,
+                  minLines: 1,
+                ),
+                if (includePrivacyToggle) ...[
+                  const SizedBox(height: Spacing.sm),
+                  MergeSemantics(
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: ExcludeSemantics(child: Text(l10n.channelPrivate)),
+                      trailing: AdaptiveSwitch(
+                        value: isPrivate,
+                        semanticLabel: l10n.channelPrivate,
+                        onChanged: submitting
+                            ? null
+                            : (value) =>
+                                  setDialogState(() => isPrivate = value),
+                      ),
+                      onTap: submitting
+                          ? null
+                          : () {
+                              ConduitHaptics.selectionClick();
+                              setDialogState(() => isPrivate = !isPrivate);
+                            },
+                    ),
+                  ),
+                ],
+                if (failure case final failure?) ...[
+                  const SizedBox(height: Spacing.sm),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      failure,
+                      style: AppTypography.bodySmallStyle.copyWith(
+                        color: theme.error,
+                      ),
+                    ),
+                  ),
+                ],
               ],
+            ),
+            actions: [
+              ConduitTextButton(
+                text: l10n.cancel,
+                onPressed: submitting
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(),
+              ),
+              ConduitTextButton(
+                text: submitText,
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        final fields = channelEditFields(
+                          nameController.text,
+                          descriptionController.text,
+                        );
+                        if (fields == null) {
+                          return;
+                        }
+                        final form = ChannelFormResult(
+                          name: fields.name,
+                          description: fields.description!,
+                          isPrivate: isPrivate,
+                        );
+                        if (onSubmit != null) {
+                          setDialogState(() {
+                            submitting = true;
+                            failure = null;
+                          });
+                          final refused = await onSubmit(form);
+                          if (!dialogContext.mounted) return;
+                          if (refused != null) {
+                            setDialogState(() {
+                              submitting = false;
+                              failure = refused;
+                            });
+                            return;
+                          }
+                        }
+                        Navigator.of(dialogContext).pop(form);
+                      },
+                isPrimary: true,
+              ),
             ],
           ),
-          actions: [
-            ConduitTextButton(
-              text: l10n.cancel,
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
-            ConduitTextButton(
-              text: submitText,
-              onPressed: () {
-                final fields = channelEditFields(
-                  nameController.text,
-                  descriptionController.text,
-                );
-                if (fields == null) {
-                  return;
-                }
-                Navigator.of(dialogContext).pop(
-                  ChannelFormResult(
-                    name: fields.name,
-                    description: fields.description!,
-                    isPrivate: isPrivate,
-                  ),
-                );
-              },
-              isPrimary: true,
-            ),
-          ],
         );
       },
     ),

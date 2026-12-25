@@ -28,9 +28,32 @@ bool refusesChannel(Object? error) {
 /// account's permissions tell the two apart.
 bool channelRefused(T Function<T>(ProviderListenable<T>) read, Object? error) {
   if (!refusesChannel(error) || !read(isAuthenticatedProvider2)) return false;
-  if ((error as DioException).response?.statusCode != 401) return true;
-  final features = read(userPermissionsProvider).value?['features'];
-  return features is Map && features['channels'] == false;
+  return (error as DioException).response?.statusCode != 401 ||
+      read(_channelsDeniedProvider);
+}
+
+/// Whether the account signed in now may not use channels at all, by its
+/// permissions as last read in this session: what they said counts while they
+/// are read again, and nothing that another session's said does.
+final _channelsDeniedProvider = NotifierProvider<_ChannelsDenied, bool>(
+  _ChannelsDenied.new,
+);
+
+class _ChannelsDenied extends Notifier<bool> {
+  Object? _session;
+  bool _denied = false;
+
+  @override
+  bool build() {
+    final session = ref.watch(openWebUiAuthSessionEpochProvider);
+    final answer = settledServerAnswer(ref.watch(userPermissionsProvider));
+    // Without features it is the stand-in for a client not there yet.
+    if (answer?['features'] case final Map<dynamic, dynamic> features) {
+      _denied = features['channels'] == false;
+      _session = session;
+    }
+    return _denied && identical(_session, session);
+  }
 }
 
 /// The server's last no to a read of each channel in this session, by the
@@ -52,7 +75,11 @@ class RefusedChannels extends Notifier<Map<String, Object>> {
   /// A read of channel [channelId] ended, with [error] or through.
   void readEnded(String channelId, [Object? error]) {
     if (error != null) {
-      if (refusesChannel(error)) state = {...state, channelId: error};
+      if (!refusesChannel(error)) return;
+      // A 401 may be the sign-in's, which takes no clearer no back.
+      final ranOut = (error as DioException).response?.statusCode == 401;
+      if (ranOut && state.containsKey(channelId)) return;
+      state = {...state, channelId: error};
     } else if (state.containsKey(channelId)) {
       state = {...state}..remove(channelId);
     }

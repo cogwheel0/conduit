@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
@@ -342,17 +344,33 @@ JwtTokenProblem? jwtSignInTokenProblem(String? value) {
 /// proxy in front of it answers in its place with a page, plain text or JSON
 /// of its own (RFC 9457's has a `detail` too, under a type of its own), which
 /// says nothing of the account's session or password: neither is ever ended
-/// for it.
+/// for it. A body taken as bytes is read where its type is JSON, as Dio reads
+/// any other.
 bool isOpenWebUiError(Response<dynamic>? response) {
-  final data = response?.data;
+  if (response == null) return false;
+  final types = response.headers[Headers.contentTypeHeader] ?? const <String>[];
+  Object? data = response.data;
+  if (data is List<int>) {
+    if (types.isEmpty || !types.every(Transformer.isJsonMimeType)) return false;
+    try {
+      data = jsonDecode(utf8.decode(data));
+    } on FormatException {
+      return false;
+    }
+  }
   if (data is! Map || data.length != 1) return false;
   final reason = data['detail'];
   return reason is String &&
       reason.isNotEmpty &&
-      !(response!.headers[Headers.contentTypeHeader] ?? const []).any(
-        (type) => type.toLowerCase().contains('problem+json'),
-      );
+      !types.any((type) => type.toLowerCase().contains('problem+json'));
 }
+
+/// Whether an answer with [status] may be a sign-in proxy's in the server's
+/// place: a refusal, or a redirect to its sign-in page, which is not followed.
+bool mayBeProxyAnswer(int? status) =>
+    status == 401 ||
+    status == 403 ||
+    (status != null && status >= 300 && status < 400);
 
 /// Whether [error] is a sign-in proxy turning a request away, not Open
 /// WebUI: a redirect to somewhere else, a web page in place of the answer, or

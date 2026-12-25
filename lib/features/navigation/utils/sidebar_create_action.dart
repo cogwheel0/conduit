@@ -1,8 +1,11 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart' show DioException;
 import 'package:intl/intl.dart';
 
+import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/error/api_error_handler.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show isLocallyMintedDirectModel;
@@ -18,20 +21,19 @@ import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../../../shared/utils/api_error_messages.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../providers/sidebar_providers.dart';
 import '../providers/conversation_selection_provider.dart';
 
-import 'package:conduit_core/features/channels/providers/channel_providers.dart';
-
-import '../../channels/utils/channel_request_owner.dart';
 import '../../channels/widgets/channel_form_dialog.dart';
 
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../../notes/providers/notes_providers.dart';
@@ -205,6 +207,14 @@ Future<NewChatStart> _startNewChat(
             .where((candidate) => candidate.id == current?.id)
             .firstOrNull ??
         candidates.firstOrNull;
+    if (model == null && usable.isNotEmpty) {
+      // Only Direct models are on offer: the default decides, and the chat
+      // asks for a model where there is none.
+      chat.startNewChat(ref);
+      NavigationService.router.go(Routes.chat);
+      _closeSidebarIfNeeded(context);
+      return NewChatStart.started;
+    }
     if (model == null) {
       final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(
@@ -272,59 +282,43 @@ Future<void> _createNote(BuildContext context, WidgetRef ref) async {
 
 Future<void> _createChannel(BuildContext context, WidgetRef ref) async {
   ConduitHaptics.lightImpact();
-  final api = ref.read(apiServiceProvider);
-  if (api == null) return;
-  final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-  final result = await showCreateChannelFormDialog(context);
-  if (result == null ||
-      !context.mounted ||
-      !isChannelRequestOwnerCurrent(
-        ref: ref,
-        api: api,
-        authSessionEpoch: authSessionEpoch,
-      )) {
-    return;
-  }
-
-  try {
-    final channel = await createGroupChannel(
-      api,
-      name: result.name,
-      description: result.description,
-      isPrivate: result.isPrivate,
-    );
-
-    if (!context.mounted ||
-        !isChannelRequestOwnerCurrent(
-          ref: ref,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-        )) {
-      return;
-    }
-
-    ref.read(channelsListProvider.notifier).addChannel(channel);
-  } catch (error, stackTrace) {
-    DebugLogger.error(
-      'create-channel-failed',
-      scope: 'navigation/sidebar-create',
-      error: error,
-      stackTrace: stackTrace,
-    );
-    if (!context.mounted ||
-        !isChannelRequestOwnerCurrent(
-          ref: ref,
-          api: api,
-          authSessionEpoch: authSessionEpoch,
-        )) {
-      return;
-    }
-
-    AdaptiveSnackBar.show(
-      context,
-      message: AppLocalizations.of(context)!.channelCreateError,
-    );
-  }
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (openWebUiAccountGone(container)) return;
+  final session = ref.read(openWebUiAuthSessionEpochProvider);
+  final l10n = AppLocalizations.of(context)!;
+  await showCreateChannelFormDialog(
+    context,
+    onSubmit: (form) async {
+      try {
+        await createGroupChannel(
+          container,
+          session: session,
+          name: form.name,
+          description: form.description,
+          isPrivate: form.isPrivate,
+        );
+        return null;
+      } on OpenWebUiAccountChangedException {
+        // Not the account in charge now, which has nothing to hear of it.
+        return null;
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'create-channel-failed',
+          scope: 'navigation/sidebar-create',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        return switch (error) {
+          OpenWebUiNotConnectedException() => l10n.unableToConnectServer,
+          DioException() || ApiError() => describeApiError(
+            ApiErrorHandler().transformError(error, logErrorDetails: false),
+            l10n,
+          ),
+          _ => l10n.channelCreateError,
+        };
+      }
+    },
+  );
 }
 
 void _closeSidebarIfNeeded(BuildContext context) {

@@ -105,20 +105,6 @@ typedef _DirectStreamMove = ({
   StackTrace? stackTrace,
 });
 
-DirectProviderException _normalizeDirectDispatcherFailure(
-  Object error, {
-  required Iterable<String> sensitiveValues,
-}) {
-  final normalized = normalizeDirectProviderError(error);
-  return DirectProviderException(
-    sanitizeDirectProviderErrorMessage(
-      normalized.message,
-      sensitiveValues: sensitiveValues,
-    ),
-    statusCode: normalized.statusCode,
-  );
-}
-
 Map<String, dynamic> _directContextSummaryParameters(
   DirectConnectionProfile profile,
   int maxTokens,
@@ -653,6 +639,37 @@ String _openWebUiDirectWireModelId(_ResolvedDirectRoute route) {
   return wireModelId;
 }
 
+/// Whose a new chat would be with [model] answering its first message: where
+/// a new Direct chat is kept decides it ([_directSyncPreference]).
+ChatOwner newChatOwner(dynamic ref, Model? model) {
+  final libreChat =
+      ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
+  if (model != null && isHermesModel(model)) return ChatOwner.device;
+  final direct = directBindingOf(model);
+  if (direct != null && direct.source == DirectModelSource.device) {
+    return !libreChat &&
+            ref.read(temporaryChatEnabledProvider) != true &&
+            _directSyncPreference(ref) ==
+                DirectChatSyncPreference.syncWithOpenWebUiWhenAvailable
+        ? ChatOwner.openWebUi
+        : ChatOwner.device;
+  }
+  return libreChat ? ChatOwner.libreChat : ChatOwner.openWebUi;
+}
+
+/// Whether new Direct chats (those with an Apple model too) can be saved to a
+/// signed-in Open WebUI account, so that the user is asked where to keep
+/// them: whether or not the server keeps Direct connections of its own.
+///
+/// Whether the account's store is open is not looked at, though such a chat
+/// stays on this device without it: a send waits for one still opening
+/// ([accountStoreForTurn]), and the choice must be there before that.
+final directChatsReachOpenWebUiProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(isAuthenticatedProvider2) &&
+      ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.openWebUi,
+);
+
 DirectChatSyncPreference _directSyncPreference(dynamic ref) {
   if (ref.read(isAuthenticatedProvider2) != true) {
     return DirectChatSyncPreference.localOnly;
@@ -759,3 +776,27 @@ Map<String, dynamic> _directNewChatBlob({
   required String modelId,
   required List<ChatMessage> messages,
 }) => directNewChatBlob(title: title, modelId: modelId, messages: messages);
+
+/// The stored title of chat [conversationId] in [database], for the
+/// notification about its reply. The title only names the chat: a lookup
+/// that fails or takes over two seconds answers null, and the reply is
+/// announced without one.
+@visibleForTesting
+Future<String?> directCompletionChatTitle(
+  AppDatabase database,
+  String conversationId,
+) async {
+  try {
+    final row = await database.chatsDao
+        .getChat(conversationId)
+        .timeout(const Duration(seconds: 2));
+    return row?.title;
+  } catch (error) {
+    DebugLogger.warning(
+      'completion-title-lookup-failed',
+      scope: 'direct-connections/chat',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+    return null;
+  }
+}

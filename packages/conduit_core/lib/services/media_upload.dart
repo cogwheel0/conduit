@@ -22,8 +22,12 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatTurnModel;
+    show attachmentRouteForChat, chatTurnModel;
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
@@ -70,10 +74,15 @@ final class NativeShareUploadIdentity {
   const NativeShareUploadIdentity({
     required this.payloadId,
     required this.itemOrdinal,
+    this.model,
   });
 
   final String payloadId;
   final int itemOrdinal;
+
+  /// The model the share was taken for, no part of the receipt. Null reads the
+  /// open chat's as the upload starts.
+  final Model? model;
 }
 
 String nativeShareReceiptKey(NativeShareUploadIdentity identity) {
@@ -112,13 +121,43 @@ final class NativeShareUploadAcceptance {
   final bool providedPathOwned;
 }
 
+/// What the user is told of a file in a chat kept on the device by a Direct
+/// connection, while the model chosen is not one of a Direct connection.
+const String kDirectChatOtherModelMessage =
+    'On-device direct chats can only continue with a direct connection model.';
+
+/// A file of a message its chat's send will refuse, for [refusal]: it is
+/// uploaded nowhere.
+final class AttachmentRouteRefusedException implements Exception {
+  const AttachmentRouteRefusedException(this.refusal);
+
+  final ChatSendRefusal refusal;
+
+  @override
+  String toString() => switch (refusal) {
+    ChatSendRefusal.libreChatChatOtherModel =>
+      'A LibreChat chat continues only with a LibreChat model.',
+    ChatSendRefusal.libreChatModelOtherChat =>
+      'A LibreChat model can only continue a LibreChat chat.',
+    ChatSendRefusal.libreChatTemporaryChat =>
+      'LibreChat keeps every chat; turn off temporary chat to send',
+    ChatSendRefusal.directModelUnavailable => kDirectModelUnavailableMessage,
+    ChatSendRefusal.directChatOtherModel ||
+    ChatSendRefusal.noModel => kDirectChatOtherModelMessage,
+  };
+}
+
 enum NativeShareOwnership { composer, durableQueue, unavailable }
 
-/// Only Open WebUI has durable queue receipts. Direct and Hermes keep their
-/// bytes in the composer. LibreChat uploads to its own server without a
+/// Only Open WebUI has durable queue receipts, also for a model of its own
+/// Direct connections ([directSource]). Direct and Hermes keep their bytes in
+/// the composer. LibreChat uploads to its own server without a
 /// recoverable receipt, so a native import must remain pending.
-NativeShareOwnership nativeShareOwnership(Model? model) {
-  if (model != null) {
+NativeShareOwnership nativeShareOwnership(
+  Model? model, {
+  DirectModelSource? directSource,
+}) {
+  if (model != null && directSource != DirectModelSource.openWebUi) {
     if (isHermesModel(model) || hasReservedDirectIdentity(model)) {
       return NativeShareOwnership.composer;
     }

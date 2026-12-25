@@ -9,7 +9,7 @@ import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show codeInterpreterAvailableProvider;
+    show codeInterpreterAvailableProvider, directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/chat/services/code_execution.dart'
     show codeExecutionAvailableProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -123,6 +123,7 @@ void main() {
               endpoints: libre?['endpoints'] as Map<String, dynamic>? ?? {},
             ),
           ),
+          temporaryChatEnforcedProvider.overrideWithValue(on('temporaryOnly')),
           tetherDevicesProvider.overrideWith(_Devices.new),
         ],
       );
@@ -158,6 +159,7 @@ void main() {
       overrides: [
         accountFeaturesProvider.overrideWithValue(const AccountFeatures()),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWithValue(false),
         tetherDevicesProvider.overrideWith(_Devices.new),
       ],
     );
@@ -175,6 +177,37 @@ void main() {
     expect(announced, <String>[ConduitEventSpecs.capabilitiesChanged.name]);
   });
 
+  test('a change in who chooses where Direct chats go is announced', () async {
+    final offered = NotifierProvider<_Count, int>(_Count.new);
+    final container = ProviderContainer(
+      overrides: [
+        accountFeaturesProvider.overrideWithValue(const AccountFeatures()),
+        openWebUiAccountAvailableProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWithValue(false),
+        tetherDevicesProvider.overrideWith(_Devices.new),
+        directChatsReachOpenWebUiProvider.overrideWith(
+          (ref) => ref.watch(offered).isOdd,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final events = EventBus();
+    final announced = <String>[];
+    events.tap((event, _, _) => announced.add(event));
+    final service = CapabilitiesService(container, events: events);
+    addTearDown(service.dispose);
+    await pumpEventQueue();
+
+    // As an account's store opens, and as it signs out.
+    for (var i = 1; i < 3; i++) {
+      announced.clear();
+      container.read(offered.notifier).next();
+      await pumpEventQueue();
+      // The window reads the Direct connections again on this.
+      expect(announced, <String>[ConduitEventSpecs.capabilitiesChanged.name]);
+    }
+  });
+
   test('a server\'s new config reaches the features once in a refresh, due for '
       'a new value already', () async {
     final due = NotifierProvider<_Count, int>(_Count.new);
@@ -189,6 +222,7 @@ void main() {
         activeServerProvider.overrideWith((ref) async => null),
         tetherDevicesProvider.overrideWith(_Devices.new),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWithValue(false),
         backendConfigProvider.overrideWith(() => _FollowingConfig(config)),
         accountFeaturesProvider.overrideWith((ref) {
           ref.watch(due);

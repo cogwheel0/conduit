@@ -3,14 +3,17 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../features/tether/tether_relay_failure.dart'
-    show payloadWithTetherRecord, withStoredTetherRecord;
+    show payloadWithTetherRecord;
 import '../../models/chat_comparison.dart'
     show kCompletionHeldMetadataKey, kSettledHereMetadataKey;
 import '../../models/chat_message.dart'
     show ChatMessageError, kCompletionViaTetherKey;
 
 import '../app_database.dart';
+import '../../sync/id_remapper.dart' show kCloneOfKey;
 import '../mappers/chat_blob_mapper.dart';
+import '../mappers/device_text.dart';
+import '../mappers/stored_message_record.dart';
 import '../models/chat_transcript_window.dart';
 import '../tables/chats.dart';
 import '../tables/messages.dart';
@@ -392,7 +395,9 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         messages,
       )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(
         MessagesCompanion(
-          payload: Value(jsonEncode(payload)),
+          payload: Value(
+            jsonEncode(withGoneFieldsNamed(payload, existing.payload)),
+          ),
           dirty: keepDirty ? const Value.absent() : const Value(false),
         ),
       );
@@ -695,6 +700,77 @@ LIMIT ?
     return tip;
   }
 
+  /// The messages of [rows], a server's copy of a chat. In a clone or fork
+  /// each has the text of its documents from the chat it was made of, when
+  /// that is here and the stored message has none of its own. A provider's
+  /// reading of a PDF only if the message is not stored here yet: a stored one
+  /// may have none on purpose.
+  Future<List<MessageRowData>> withTextOfOrigin(ChatRows rows) async {
+    final origin = rows.chat.rawExtra[kCloneOfKey];
+    if (origin is! String || origin == rows.chat.id) return rows.messages;
+    final known = {
+      for (final row in await getForChat(origin)) row.id: row.payload,
+    };
+    if (known.isEmpty) return rows.messages;
+    final stored = {
+      for (final row in await getForChat(rows.chat.id)) row.id: row.payload,
+    };
+    return [
+      for (final message in rows.messages)
+        MessageRowData(
+          id: message.id,
+          chatId: message.chatId,
+          parentId: message.parentId,
+          role: message.role,
+          content: message.content,
+          model: message.model,
+          createdAt: message.createdAt,
+          orderIndex: message.orderIndex,
+          payload: withStoredDeviceText(
+            withStoredDeviceText(
+              message.payload,
+              stored[message.id],
+              fromServer: true,
+            ),
+            known[message.id],
+            fromServer: !stored.containsKey(message.id),
+          ),
+        ),
+    ];
+  }
+
+  /// Keeps the text of the documents in [messages], by message id, for chat
+  /// [chatId], which was sent to the server without it and is not stored here
+  /// yet, or was pulled meanwhile. The chat's first pull puts it in place.
+  Future<void> keepDeviceText(String chatId, List<MessageRowData> messages) =>
+      transaction(() async {
+        for (final message in messages) {
+          if (identical(withoutDeviceText(message.payload), message.payload)) {
+            continue;
+          }
+          final existing = await getMessage(chatId, message.id);
+          if (existing == null) {
+            await _upsertLocalEchoRow(message);
+            continue;
+          }
+          await (update(
+            this.messages,
+          )..where((t) => t.chatId.equals(chatId) & t.id.equals(message.id)))
+              .write(
+                MessagesCompanion(
+                  payload: Value(
+                    jsonEncode(
+                      withStoredDeviceText(
+                        jsonDecode(existing.payload) as Map<String, dynamic>,
+                        jsonEncode(message.payload),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+        }
+      });
+
   Future<void> _upsertLocalEchoRow(
     MessageRowData row, {
     bool keepDirty = false,
@@ -724,9 +800,12 @@ LIMIT ?
         createdAt: row.createdAt,
         orderIndex: orderIndex,
         payload: jsonEncode(
-          withStoredContextSummary(
-            withStoredTetherRecord(
-              withStoredMessageMeta(row.payload, existing?.payload),
+          withGoneFieldsNamed(
+            withStoredContextSummary(
+              withStoredRecord(
+                withStoredMessageMeta(row.payload, existing?.payload),
+                existing?.payload,
+              ),
               existing?.payload,
             ),
             existing?.payload,

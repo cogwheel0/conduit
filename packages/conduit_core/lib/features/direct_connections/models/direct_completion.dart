@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:dio/dio.dart';
 
@@ -362,9 +363,16 @@ final class DirectMcpApprovalResolved extends DirectStreamEvent {
 }
 
 final class DirectStreamError extends DirectStreamEvent {
-  const DirectStreamError(this.message, {this.statusCode});
+  const DirectStreamError(this.message, {this.statusCode, this.failure});
+
+  DirectStreamError.of(DirectProviderException error)
+    : message = error.message,
+      statusCode = error.statusCode,
+      failure = error.failure;
+
   final String message;
   final int? statusCode;
+  final DirectFailure? failure;
 }
 
 final class DirectStreamDone extends DirectStreamEvent {
@@ -401,19 +409,66 @@ final class DirectCompletionRun {
 
 enum DirectProviderFailureReason { changed, unsupported, tooLarge }
 
+/// Why a Direct request failed, where that is known: what the answer it ends
+/// says. [words] is the provider's own text, unfiltered until it is stored.
+final class DirectFailure {
+  const DirectFailure(this.code, {this.words, this.toolServer});
+
+  final AnswerErrorCode code;
+  final String? words;
+
+  /// The tool server it is about, instead of the model's connection.
+  final String? toolServer;
+}
+
 final class DirectProviderException implements Exception, KeepsCause {
   const DirectProviderException(
     this.message, {
     this.statusCode,
     this.cause,
     this.reason,
+    this.failure,
   });
+
+  /// The answer was broken, or larger than Conduit reads.
+  const DirectProviderException.unreadable(this.message, {this.cause})
+    : statusCode = null,
+      reason = null,
+      failure = const DirectFailure(AnswerErrorCode.unreadable);
+
+  /// The stream ended before the answer did.
+  const DirectProviderException.cutOff(this.message)
+    : statusCode = null,
+      cause = null,
+      reason = null,
+      failure = const DirectFailure(AnswerErrorCode.cutOff);
+
+  /// Options that cannot be sent together.
+  const DirectProviderException.optionsConflict(this.message)
+    : statusCode = null,
+      cause = null,
+      reason = null,
+      failure = const DirectFailure(AnswerErrorCode.optionsConflict);
+
+  const DirectProviderException.tooManyTools(this.message)
+    : statusCode = null,
+      cause = null,
+      reason = null,
+      failure = const DirectFailure(AnswerErrorCode.tooManyTools);
+
+  /// The tool server a person named [server] could not be used.
+  DirectProviderException.toolServer(this.message, String server)
+    : statusCode = null,
+      cause = null,
+      reason = null,
+      failure = DirectFailure(AnswerErrorCode.toolServer, toolServer: server);
 
   final String message;
   final int? statusCode;
   @override
   final Object? cause;
   final DirectProviderFailureReason? reason;
+  final DirectFailure? failure;
 
   @override
   String toString() => message;

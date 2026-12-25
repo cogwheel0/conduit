@@ -14,7 +14,7 @@ mixin _ChatsApi on _ApiServiceBase {
     final response = await _dio.get(
       '/api/v1/chats/$id',
       options: _withAuthSnapshot(
-        Options(responseType: ResponseType.bytes),
+        _jsonInBytesOptions(),
         authSnapshot,
       ),
     );
@@ -165,7 +165,7 @@ mixin _ChatsApi on _ApiServiceBase {
       '/api/v1/chats/new',
       data: chatData,
       options: _withAuthSnapshot(
-        Options(responseType: ResponseType.bytes),
+        _jsonInBytesOptions(),
         pinned,
       ),
     );
@@ -361,7 +361,7 @@ mixin _ChatsApi on _ApiServiceBase {
     final response = await _dio.post(
       '/api/v1/chats/$id/clone',
       data: const <String, dynamic>{},
-      options: Options(responseType: ResponseType.bytes),
+      options: _jsonInBytesOptions(),
     );
     return _parseConversationPayload(
       response.data,

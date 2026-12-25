@@ -31,10 +31,13 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
@@ -184,7 +187,19 @@ class _Transcript extends ConsumerWidget {
 /// The chat `chat`, its question edited and saved, while the send still waits
 /// for [hydration].
 class _Edited {
-  _Edited(this.tester, {this.answers = false, this.libreChat = false});
+  _Edited(
+    this.tester, {
+    this.answers = false,
+    this.libreChat = false,
+    this.kind = ChatStorageKind.directLocal,
+    this.answeredBy = const [],
+  });
+
+  /// Where the chat is kept; null for a temporary one.
+  final ChatStorageKind? kind;
+
+  /// What answered in the chat, in order: an account's model has no transport.
+  final List<String?> answeredBy;
 
   /// Whether a LibreChat account is in charge, its session [session].
   final bool libreChat;
@@ -210,6 +225,10 @@ class _Edited {
       reviewerModeProvider.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
+      if (kind == ChatStorageKind.openWebUi) ...[
+        isAuthenticatedProvider2.overrideWithValue(true),
+        ...openWebUiStorageOpenOverrides(),
+      ],
       if (libreChat) ...[
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.libreChat,
@@ -237,8 +256,16 @@ class _Edited {
     bool reusesRows = false,
     bool answers = false,
     bool libreChat = false,
+    ChatStorageKind? kind = ChatStorageKind.directLocal,
+    List<String?> answeredBy = const [],
   }) async {
-    final edited = _Edited(tester, answers: answers, libreChat: libreChat);
+    final edited = _Edited(
+      tester,
+      answers: answers,
+      libreChat: libreChat,
+      kind: kind,
+      answeredBy: answeredBy,
+    );
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: edited.container,
@@ -250,7 +277,7 @@ class _Edited {
         ),
       ),
     );
-    await edited.open('chat');
+    await edited.open(kind == null ? 'local:chat' : 'chat');
     await edited.edit();
     await tester.enterText(find.byType(AdaptiveTextField), 'Edited');
     await tester.tap(find.text('Save'));
@@ -282,17 +309,22 @@ class _Edited {
   }
 
   Future<void> open(String? id) async {
+    Conversation stored(Conversation chat) => switch (kind) {
+      final kind? => withChatStorageProvenance(chat, kind),
+      null => chat,
+    };
     container
         .read(activeConversationProvider.notifier)
         .set(
           id == null
               ? null
-              : withChatStorageProvenance(
+              : stored(
                   Conversation(
                     id: id,
                     title: 'Tides',
                     createdAt: DateTime.utc(2026, 9, 30),
                     updatedAt: DateTime.utc(2026, 9, 30),
+                    metadata: {'backend': ?answeredBy.lastOrNull},
                     messages: [
                       ChatMessage(
                         id: 'user-1',
@@ -300,9 +332,16 @@ class _Edited {
                         content: 'Original',
                         timestamp: DateTime.utc(2026, 9, 30),
                       ),
+                      for (final (i, transport) in answeredBy.indexed)
+                        ChatMessage(
+                          id: 'answer-$i',
+                          role: 'assistant',
+                          content: 'Answer $i',
+                          timestamp: DateTime.utc(2026, 9, 30),
+                          metadata: {'transport': ?transport},
+                        ),
                     ],
                   ),
-                  ChatStorageKind.directLocal,
                 ),
         );
     await tester.pump();
@@ -530,7 +569,10 @@ void main() {
   ]) {
     testWidgets('an edit refused $name ${back == null ? 'is gone' : 'comes '
         'back only where it was typed'}', (tester) async {
-      final edited = await _Edited.waiting(tester);
+      final edited = await _Edited.waiting(
+        tester,
+        kind: ChatStorageKind.openWebUi,
+      );
       await meanwhile(edited);
       await tester.pump();
       edited.hydration.complete();
@@ -623,18 +665,58 @@ void main() {
     await edited.close();
   });
 
-  testWidgets('an edit refused in a LibreChat session is gone with it',
-      (tester) async {
-    final edited = await _Edited.waiting(tester, libreChat: true);
-    await edited.refuse();
-    check(edited.editor()).equals('Edited');
-    edited.container.read(edited.session.notifier).another();
-    await tester.pump();
-    await tester.pump();
-    check(edited.container.read(unsentEditsProvider)).isEmpty();
-    check(edited.editor()).isNull();
-    await edited.close();
-  });
+  // The words of a chat on this device are no session's.
+  for (final (session, kind, stays) in [
+    ('LibreChat', ChatStorageKind.libreChat, false),
+    ('LibreChat', ChatStorageKind.directLocal, true),
+    ('Open WebUI', ChatStorageKind.openWebUi, false),
+    ('Open WebUI', ChatStorageKind.directLocal, true),
+  ]) {
+    testWidgets('an edit refused in a ${kind.name} chat ${stays ? 'outlives' : ''
+        'is gone with'} the $session session', (tester) async {
+      final edited = await _Edited.waiting(
+        tester,
+        libreChat: session == 'LibreChat',
+        kind: kind,
+      );
+      await edited.refuse();
+      check(edited.editor()).equals('Edited');
+      edited.container
+          .read(
+            (session == 'LibreChat' ? edited.session : edited.epoch).notifier,
+          )
+          .another();
+      await tester.pump();
+      await tester.pump();
+      check(edited.container.read(unsentEditsProvider)).length
+          .equals(stays ? 1 : 0);
+      check(edited.editor()).equals(stays ? 'Edited' : null);
+      await edited.close();
+    });
+  }
+
+  // A sign-out closes a temporary chat an account has answered in.
+  for (final (answeredBy, stays) in [
+    ([null, kDirectTransport], false),
+    ([kDirectTransport], true),
+  ]) {
+    testWidgets('an edit refused in a temporary chat answered by '
+        '${answeredBy.map((by) => by ?? 'the account').join(', then ')} '
+        '${stays ? 'outlives' : 'is gone with'} the session', (tester) async {
+      final edited = await _Edited.waiting(
+        tester,
+        kind: null,
+        answeredBy: answeredBy,
+      );
+      await edited.refuse();
+      check(edited.editor()).equals('Edited');
+      edited.container.read(edited.epoch.notifier).another();
+      await tester.pump();
+      check(edited.container.read(unsentEditsProvider)).length
+          .equals(stays ? 1 : 0);
+      await edited.close();
+    });
+  }
 
   testWidgets('an edit on its way is not saved again, and keeps its words',
       (tester) async {
@@ -684,15 +766,27 @@ void main() {
     await edited.close();
   });
 
-  // Whatever refuses it: here, that no model is selected.
-  testWidgets('an edit that is not sent keeps its editor open with its words',
-      (tester) async {
+  // Whatever refuses it: here, that no model is selected, or that the
+  // question's document is only on this device.
+  for (final (why, model, says) in [
+    ('', null, null),
+    (
+      ', and says why its file is refused',
+      const Model(id: 'server-model', name: 'Server model'),
+      "tides.txt can't go with an edit to this model. "
+          'Send a new message with the file attached.',
+    ),
+  ]) {
+    testWidgets('an edit that is not sent keeps its editor open with its words'
+        '$why', (tester) async {
     final container = ProviderContainer(
       overrides: [
         activeConversationProvider.overrideWith(_ActiveConversation.new),
-        selectedModelProvider.overrideWithValue(null),
+        selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
-        apiServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(model == null ? null : _Server()),
+        if (model != null) isAuthenticatedProvider2.overrideWithValue(true),
+        ...openWebUiStorageOpenOverrides(),
         socketServiceProvider.overrideWithValue(null),
       ],
     );
@@ -701,6 +795,16 @@ void main() {
       role: 'user',
       content: 'Original prompt',
       timestamp: DateTime.utc(2026, 9, 30),
+      attachmentIds: model == null ? null : const ['direct-local:tides'],
+      files: model == null
+          ? null
+          : const [
+              {
+                'type': 'file',
+                'url': 'direct-local:tides',
+                'name': 'tides.txt',
+              },
+            ],
     );
     container
         .read(activeConversationProvider.notifier)
@@ -713,7 +817,9 @@ void main() {
               updatedAt: DateTime.utc(2026, 9, 30),
               messages: [question],
             ),
-            ChatStorageKind.directLocal,
+            model == null
+                ? ChatStorageKind.directLocal
+                : ChatStorageKind.openWebUi,
           ),
         );
     await tester.pumpWidget(
@@ -729,7 +835,7 @@ void main() {
     );
     await tester.pump();
     await tester
-        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
         .actions
         .first
         .onSelected();
@@ -743,9 +849,11 @@ void main() {
     check(container.read(chatMessagesProvider).map((m) => m.content))
         .deepEquals(['Original prompt']);
     check(find.text('Edited prompt').evaluate()).length.equals(1);
+    if (says != null) check(find.text(says).evaluate()).length.equals(1);
 
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
     await tester.pump(const Duration(seconds: 10));
-  });
+    });
+  }
 }

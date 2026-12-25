@@ -1,3 +1,4 @@
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
@@ -296,11 +297,48 @@ final class HermesComposerPrefill extends HermesRunEvent {
   final String text;
 }
 
+/// Shown when a Hermes restart interrupted a run (`run.interrupted`, or a run
+/// whose outcome Conduit had to acknowledge as unknown).
+const String kHermesRunInterruptedMessage =
+    'Hermes restarted, so this run was interrupted.';
+
 /// A terminal error reported by the run.
 final class HermesRunError extends HermesRunEvent {
-  const HermesRunError(this.message, {this.surface});
+  const HermesRunError(
+    this.message, {
+    this.surface,
+    this.code,
+    this.cause,
+  });
+
+  /// A run that was interrupted, whatever Hermes says beside it: how far it got
+  /// is open.
+  const HermesRunError.interrupted({this.surface})
+    : message = kHermesRunInterruptedMessage,
+      code = AnswerErrorCode.hermesUnsure,
+      cause = null;
+
+  /// A failure in Hermes' own [words] when it gave any, else in Conduit's.
+  factory HermesRunError.said(
+    String? words, {
+    required String fallback,
+    HermesErrorSurface? surface,
+  }) => words == null || words.isEmpty
+      ? HermesRunError(
+          fallback,
+          code: AnswerErrorCode.serverProblem,
+          surface: surface,
+        )
+      : HermesRunError(words, surface: surface);
 
   final String message;
+
+  /// Why, when [message] is Conduit's own sentence; null for Hermes' words.
+  /// Never told from the text, which a redaction can change.
+  final AnswerErrorCode? code;
+
+  /// What failed on the way to Hermes, when that is what [message] tells.
+  final Object? cause;
 
   /// What broke, when Hermes classified the failure.
   final HermesErrorSurface? surface;

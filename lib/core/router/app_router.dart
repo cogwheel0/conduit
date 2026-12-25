@@ -18,7 +18,7 @@ import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 
-import '../../features/auth/views/authentication_page.dart';
+import '../../features/auth/views/authentication_route.dart';
 import '../../features/auth/views/backend_chooser_page.dart';
 import '../../features/auth/views/connect_signin_page.dart';
 import '../../features/auth/views/connection_issue_page.dart';
@@ -118,7 +118,11 @@ class RouterNotifier extends ChangeNotifier {
     // start the app as usual, without it.
     if (isStrayBrowserAuthCallback(state.uri)) return Routes.splash;
     final location = state.uri.path.isEmpty ? Routes.splash : state.uri.path;
-    final resolved = resolveRouteRedirect(location, ref.read);
+    final resolved = resolveRouteRedirect(
+      location,
+      ref.read,
+      over: NavigationService.locationUnderPushed,
+    );
     _lastLocation = resolved ?? location;
     return resolved;
   }
@@ -316,7 +320,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         if (extra is AuthFlowConfig) {
           return _buildPlatformPage(
             state: state,
-            child: AuthenticationPage(
+            child: AuthenticationRoute(
               serverConfig: extra.serverConfig,
               backendConfig: extra.backendConfig,
               browserSignIn: extra.browserSignIn,
@@ -325,7 +329,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         }
         return _buildPlatformPage(
           state: state,
-          child: AuthenticationPage(
+          child: AuthenticationRoute(
             serverConfig: extra is ServerConfig ? extra : null,
           ),
         );
@@ -833,6 +837,7 @@ class NavigationLoggingObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPush(route, previousRoute);
+    NavigationService.rootRoutesChanged();
     final current = route.settings.name ?? route.settings.toString();
     final previous = previousRoute?.settings.name ?? previousRoute?.settings;
     DebugLogger.navigation('Pushed: $current (from ${previous ?? 'root'})');
@@ -846,6 +851,7 @@ class NavigationLoggingObserver extends NavigatorObserver {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPop(route, previousRoute);
+    NavigationService.rootRoutesChanged();
     final current = route.settings.name ?? route.settings.toString();
     final previous = previousRoute?.settings.name ?? previousRoute?.settings;
     DebugLogger.navigation('Popped: $current');
@@ -857,8 +863,15 @@ class NavigationLoggingObserver extends NavigatorObserver {
   }
 
   @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didRemove(route, previousRoute);
+    NavigationService.rootRoutesChanged();
+  }
+
+  @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+    NavigationService.rootRoutesChanged();
     final current = newRoute?.settings.name ?? newRoute?.settings.toString();
     final previous = oldRoute?.settings.name ?? oldRoute?.settings.toString();
     PerformanceProfiler.instance.instant(

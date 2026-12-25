@@ -361,12 +361,13 @@ Future<void> _regenerateDirectMessage(
   required _ResolvedDirectRoute route,
 }) async {
   final reasoningEffort = ref.read(configuredReasoningEffortProvider);
+  // Of the model that answers, which need not be the composer's.
   final enableWebSearch =
       ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+      webSearchAvailableFor(ref.read, route.model);
   final enableImageGeneration =
       ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+      imageGenerationAvailableFor(ref.read, route.model);
   final localMcpToolIds =
       (ref.read(selectedToolIdsProvider) as Iterable<String>)
           .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
@@ -706,7 +707,7 @@ Future<void> _regenerateDirectMessage(
         assistant;
     final failedSnapshot = failed.copyWith(
       isStreaming: false,
-      error: chatMessageErrorFor(error),
+      error: chatMessageErrorFor(error, AnswerSource.direct(route.profile)),
     );
     if (ownerIsActive) {
       notifier.failLastStreamingAssistant(
@@ -1068,6 +1069,19 @@ bool modelCanRegenerateIn(Conversation? conversation, Model model) {
   return !isHermesModel(model) && !isLibreChatModel(model);
 }
 
+/// Refuses to answer the last question again on an Open WebUI server when it
+/// has a document only this device has: the server's model cannot read it.
+void _refuseRegeneratingDeviceDocuments(dynamic ref) {
+  final question = (ref.read(chatMessagesProvider) as List<ChatMessage>)
+      .where((message) => message.role == 'user')
+      .lastOrNull;
+  if (question == null) return;
+  if (!messageFileIds(question).any(isDeviceDocumentId)) return;
+  throw const DirectFileRefusedException(
+    FileRefusal(FileRefusalReason.notRegenerated),
+  );
+}
+
 Future<void> regenerateMessage(
   dynamic ref,
   String userMessageContent,
@@ -1108,7 +1122,10 @@ Future<void> regenerateMessage(
       : _listedModel(ref, comparisonTarget.modelId);
   // Admitted with the account and model this regeneration started under. The
   // request below drops it if a terminal turns out to be part of it.
-  final codeInterpreterAtRegenerationStart = _admitCodeInterpreter(ref);
+  final codeInterpreterAtRegenerationStart =
+      ref.read(codeInterpreterEnabledProvider) == true &&
+      selectedModelCandidate != null &&
+      _codeInterpreterBlockForModel(ref, selectedModelCandidate) == null;
   final usesHermesAtRegenerationStart =
       !reviewerMode &&
       selectedModelCandidate != null &&
@@ -1178,8 +1195,8 @@ Future<void> regenerateMessage(
     conversation: activeConversation,
     hasTrustedDirectBinding: directRoute != null,
   )) {
-    throw StateError(
-      'On-device direct chats can only continue with a direct connection model.',
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.directChatOtherModel,
     );
   }
   // A LibreChat model answers only in a LibreChat chat (or starts one), as
@@ -1235,6 +1252,7 @@ Future<void> regenerateMessage(
     await _regenerateDirectMessage(ref, route: directRoute);
     return;
   }
+  _refuseRegeneratingDeviceDocuments(ref);
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
   activeConversation = ref.read(activeConversationProvider);
@@ -1487,14 +1505,14 @@ Future<void> regenerateMessage(
       }
     } catch (_) {}
 
-    // Feature toggles
+    // The composer's switches, as far as the model that answers has them.
     final webSearchEnabled =
         ref.read(webSearchEnabledProvider) &&
-        ref.read(webSearchAvailableProvider);
+        webSearchAvailableFor(ref.read, selectedModel);
     final imageGenerationEnabled = forceImageGeneration
         ? imageRetryAvailableFor(ref.read, selectedModel)
         : ref.read(imageGenerationEnabledProvider) &&
-              ref.read(imageGenerationAvailableProvider);
+              imageGenerationAvailableFor(ref.read, selectedModel);
 
     final modelItem = _buildLocalModelItem(
       selectedModel,

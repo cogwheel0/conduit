@@ -227,6 +227,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "Nie udało się wczytać tego pliku.",
   "failedToLoadFiles": "Nie udało się wczytać plików",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
@@ -2081,10 +2082,16 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "To jest podgląd wybranego głosu.",
+  "ttsPreviewText": "Conduit może czytać odpowiedzi na głos tym głosem.",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Odtwórz próbkę głosu {voice}",
+  "@ttsPlaySample": {
+    "description": "Accessibility label of the play button at the end of a row in the voice list; hearing it does not choose the voice. While it plays the button is Stop (ttsStop).",
+    "placeholders": {"voice": {"type": "String"}}
+  },
+  "ttsSampleFailed": "Nie można teraz odtworzyć tego głosu.",
   "ttsNoVoicesAvailable": "Brak dostępnych głosów",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."
@@ -2936,6 +2943,10 @@
     "description": "Loading message while the proxy login page loads."
   },
   "proxyAuthSignInAgain": "Zaloguj się ponownie przez proxy",
+  "proxySignInEnded": "Twoje logowanie do proxy wygasło.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
+  },
   "proxyAuthFailed": "Uwierzytelnianie przez proxy nie powiodło się",
   "@proxyAuthFailed": {
     "description": "Error message when proxy authentication fails."
@@ -3426,6 +3437,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Strona",
+  "htmlFileSource": "Kod źródłowy",
+  "htmlFileMissingParts": "Ta strona używa plików, których sama nie zawiera. Nie są tu wczytywane, więc może brakować niektórych części.",
+  "htmlFileTooLong": "Ten plik jest zbyt duży, aby pokazać go jako stronę, dlatego widzisz jego kod źródłowy.",
+  "htmlFileWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę, dlatego widzisz jej kod źródłowy. Może pomóc aktualizacja Android System WebView.",
   "terminalFeatureDisabled": "Ten serwer terminala nie udostępnia interaktywnej powłoki.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
@@ -4909,6 +4925,7 @@
   "assistantSummarizePage": "Podsumuj stronę",
   "assistantAskAboutPage": "Zapytaj o stronę",
   "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
+  "shareImportTimedOut": "Conduit nie czeka już na udostępnione pliki. Mogą jeszcze dotrzeć, więc sprawdź czat, zanim udostępnisz je ponownie.",
   "shareImportOnlyFirst": "Zaimportowano tylko pierwsze udostępnione załączniki (limit: {count}).",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -7712,6 +7729,28 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
+  "chatChangeRefused": "Serwer nie przyjął zmiany czatu „{title}”, więc nie jest tam zapisana.",
+  "@chatChangeRefused": {
+    "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatMoveRefused": "Serwer nie przeniósł czatu „{title}”. Czat jest znów tam, gdzie był.",
+  "@chatMoveRefused": {
+    "description": "Notice when the server refused to move a chat to another folder: it is where it was, in a folder or in none.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatGoneFromServer": "Czatu „{title}” nie ma już na serwerze, więc zmiana nie została tam zapisana.",
+  "@chatGoneFromServer": {
+    "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatChangesRefused": "Serwer nie przyjął zmian w kilku czatach.",
   "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
   "@noteDeleteRefused": {
     "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
@@ -8659,6 +8698,18 @@
     }
   },
   "accountsAddressConfirmAction": "Sprawdź adres",
+  "serverHttpsOfferTitle": "Użyć https?",
+  "serverHttpsOfferMessage": "Ten serwer odpowiada pod adresem {address}. Tylko tam można wysyłać wiadomości i wyświetlać obrazy, a Twoje logowanie jest przesyłane w postaci zaszyfrowanej.",
+  "@serverHttpsOfferMessage": {
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
+  "serverHttpsOfferAccept": "Użyj https",
+  "serverHttpsOfferDecline": "Zostaw http",
   "voiceProviderTitle": "Dostawca głosu",
   "voiceProviderDescription": "Czaty Direct i Apple używają tego połączenia, gdy zamiana mowy na tekst lub tekstu na mowę jest ustawiona na Serwer.",
   "voiceProviderConnection": "Połączenie",
@@ -10324,6 +10375,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Ten czat pozostaje na Twoim urządzeniu. Wybierz model z połączenia bezpośredniego.",
   "chatBackendHermesTurnedOff": "Hermes Agent jest wyłączony. Włącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -10576,6 +10628,22 @@
   "fileRefusalTooMuchText": "Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.",
   "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
+  "fileRefusalAttachedForAnotherModel": "Plik {name} załączono dla innego modelu. Usuń go, a następnie załącz ponownie.",
+  "@fileRefusalAttachedForAnotherModel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalNotSentWithEdit": "Pliku {name} nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.",
+  "@fileRefusalNotSentWithEdit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
@@ -10705,6 +10773,8 @@
   "answerErrorHermesTooOld": "Ten Hermes jest na to za stary. Zaktualizuj Hermes i spróbuj ponownie.",
   "answerErrorHermesSavedMessage": "Hermes zapisał Twoją wiadomość i wykona ją, gdy wróci. Nie wysyłaj jej ponownie.",
   "answerErrorUnknown": "Coś poszło nie tak z tą odpowiedzią. Spróbuj ponownie.",
+  "answerErrorCallCutOff": "Połączenie zostało przerwane. Aby kontynuować, rozpocznij nowe.",
+  "answerErrorCallRefused": "Usługa głosowa nie przyjęła połączenia. Sprawdź jej modele i głos w Ustawieniach.",
   "answerErrorServerSays": "{name} informuje: „{words}”",
   "@answerErrorServerSays": {
     "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",
@@ -10858,6 +10928,7 @@
   "commandLost": "Utracono połączenie z poleceniem",
   "commandNoOutput": "Brak wyjścia",
   "tailscaleAlwaysNotConnected": "Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.",
+  "serverTakesHttpsOnly": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",

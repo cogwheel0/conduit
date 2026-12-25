@@ -504,6 +504,7 @@
     private var recordingClock: Timer?
     /// The dictation's state VoiceOver last heard of.
     private var announced: DictationFace.Status?
+    var dictatedWords: String?
     /// The notices to say here, each once it can be seen.
     var notices = PageNotices()
     /// The messages queued behind the answer, their line and their sheet.
@@ -785,6 +786,7 @@
       showDictation()
       showTray()
       sayNotice()
+      sendDictated()
     }
 
     // MARK: Attach
@@ -1246,7 +1248,7 @@
     }
 
     /// The round button, or a Return that sends: what the busy rule says.
-    private func primary(returnKey: Bool = false) {
+    func primary(returnKey: Bool = false) {
       if !ComposerRules.sends(dictation: facts.dictation) { return }
       if editingQuestion != nil {
         sendEdit()

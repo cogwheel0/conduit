@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show isFileOnNoServer;
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
     show isLibraryAttachment, libraryAttachmentOf;
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
@@ -317,7 +319,11 @@ final class MessageBlocks {
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
-      errorName: block.failure?.name,
+      errorName: switch (block.failure) {
+        null => null,
+        // Read from a server's copy, its account not at hand.
+        final failure => failure.name ?? 'Open WebUI',
+      },
       serverWords: block.failure?.words,
       type: block.toolsUnsupported
           ? 'directToolsUnsupported'
@@ -764,14 +770,7 @@ ChatFileDto? chatFileDto(Map<String, dynamic> file) {
         ? null
         : ChatFileDto(name: item.name, libraryKind: item.kind.name);
   }
-  if (file.containsKey('libreChatFileId') ||
-      const {
-        'hermes_local',
-        'hermes_desktop_file',
-        'hermes_responses_file',
-        'direct_local',
-        'direct_openrouter_pdf',
-      }.contains(file['source'])) {
+  if (file.containsKey('libreChatFileId') || isFileOnNoServer(file)) {
     final name = (file['name'] ?? file['filename'])?.toString() ?? '';
     return ChatFileDto(
       name: name.isEmpty ? 'file' : name,

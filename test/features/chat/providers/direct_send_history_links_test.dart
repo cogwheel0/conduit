@@ -4034,7 +4034,7 @@ void main() {
     );
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.content, 'Unconfirmed partial');
-    expect(completed.error?.content, contains('terminal event'));
+    expect(completed.error?.failure?.code, 'cutOff');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4151,7 +4151,7 @@ void main() {
 
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.content, isEmpty);
-    expect(completed.error?.content, contains('no usable completion'));
+    expect(completed.error?.failure?.code, 'unreadable');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4337,7 +4337,7 @@ void main() {
 
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.content, ' \n\t ');
-    expect(completed.error?.content, contains('no usable completion'));
+    expect(completed.error?.failure?.code, 'unreadable');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4400,7 +4400,7 @@ void main() {
     );
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.content, '12345');
-    expect(completed.error?.content, contains('size limit'));
+    expect(completed.error?.failure?.code, 'unreadable');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4439,7 +4439,7 @@ void main() {
     );
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.content, 'ab');
-    expect(completed.error?.content, contains('resource limit'));
+    expect(completed.error?.failure?.code, 'unreadable');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4477,7 +4477,7 @@ void main() {
         ),
       );
       final completed = harness.container.read(chatMessagesProvider).last;
-      expect(completed.error?.content, contains('timed out'));
+      expect(completed.error?.failure?.code, 'timedOut');
       expect(completed.isStreaming, isFalse);
       expect(run.run.isCancelled, isTrue);
     },
@@ -4659,7 +4659,7 @@ void main() {
     ticker.cancel();
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.content, isNotEmpty);
-    expect(completed.error?.content, contains('time limit'));
+    expect(completed.error?.failure?.code, 'timedOut');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4690,7 +4690,7 @@ void main() {
     );
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.usage, isNull);
-    expect(completed.error?.content, contains('usage metadata'));
+    expect(completed.error?.failure?.code, 'unreadable');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4730,7 +4730,7 @@ void main() {
     );
     final completed = harness.container.read(chatMessagesProvider).last;
     expect(completed.usage, const {'a': 'b'});
-    expect(completed.error?.content, contains('size limit'));
+    expect(completed.error?.failure?.code, 'unreadable');
     expect(completed.isStreaming, isFalse);
   });
 
@@ -4781,7 +4781,7 @@ void main() {
       expect(completed.usage, const {
         '': <Object?>[null],
       });
-      expect(completed.error?.content, contains('resource limit'));
+      expect(completed.error?.failure?.code, 'unreadable');
       expect(completed.isStreaming, isFalse);
     },
   );
