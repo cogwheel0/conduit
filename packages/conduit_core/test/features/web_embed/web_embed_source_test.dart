@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:test/test.dart';
+
+import '../../support/run_node.dart';
 
 void main() {
   group('isRemoteWebEmbedSource', () {
@@ -120,6 +124,113 @@ void main() {
     });
   });
 
+  group('an inline page stands on a ground its text shows on', () {
+    String scriptOf(String page, String word) =>
+        RegExp(r'<script nonce="conduit">(.*?)</script>', dotAll: true)
+            .allMatches(page)
+            .map((match) => match[1]!)
+            .singleWhere((script) => script.contains(word));
+    String page({bool? dark}) => webEmbedPage(
+      '<p>Tide board</p>',
+      network: WebEmbedNetwork.allowed,
+      dark: dark,
+    )!;
+
+    test("the app's own, unless some of it is lost there and the other is "
+        'better', () {
+      // The darkest and the lightest of the text.
+      const texts = {
+        'dark': (34, 34),
+        'light': (238, 238),
+        'grey': (136, 136),
+        'black and grey': (0, 153),
+        'black and white': (0, 255),
+        'nothing told': (null, null),
+      };
+      final did = runNode('''
+const run = (script, darkest, lightest, turns) => {
+  const style = {background: ''}, frame = {style, contentWindow: {}}, hears = [];
+  const window = {addEventListener: (_, hear) => hears.push(hear)};
+  new Function('window', 'document', 'matchMedia', script)(
+    window, {getElementById: () => frame}, () => ({matches: false}));
+  for (const hear of hears) hear({source: frame.contentWindow,
+    data: {type: 'conduit-embed-text', darkest, lightest}});
+  if (turns !== undefined) window.$kWebEmbedDarkFunction(turns);
+  return style.background;
+};
+const texts = ${jsonEncode({
+        for (final MapEntry(:key, value: (dark, light)) in texts.entries) key: [dark, light],
+      })};
+const dark = ${jsonEncode(scriptOf(page(dark: true), 'const ground'))};
+const light = ${jsonEncode(scriptOf(page(dark: false), 'const ground'))};
+console.log(JSON.stringify(Object.fromEntries(Object.entries(texts).map(
+  ([name, text]) => [name, [run(dark, ...text), run(light, ...text),
+    run(light, ...text, true)]]))));
+''');
+      if (did == null) return;
+      check(did as Map<String, dynamic>).deepEquals({
+        // In a dark app, in a light one, and in one that turned dark.
+        'dark': ['#fff', '', '#fff'],
+        'light': ['', '#121212', ''],
+        'grey': ['', '', ''],
+        'black and grey': ['#fff', '', '#fff'],
+        'black and white': ['', '', ''],
+        'nothing told': ['', '', ''],
+      });
+    });
+
+    test('its text is what stands on that ground, else the colour of the '
+        'body', () {
+      final inner = _attributeText(
+        RegExp('srcdoc="([^"]*)"').firstMatch(page())![1]!,
+      );
+      final did = runNode('''
+const run = (texts) => {
+  const told = [], hears = {}, colours = {black: 0, grey: 153, white: 255};
+  const plain = {backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none',
+    visibility: 'visible', color: 'black', fill: 'black'};
+  const body = {style: plain};
+  const nodes = texts.map(({text = 'Tide', shown = true, svg, ...style}) => ({
+    data: text, parentElement: {style: {...plain, ...style}, parentElement: body,
+      ownerSVGElement: svg, getClientRects: () => shown ? [1] : []}}));
+  let paint, at = -1;
+  const document = {currentScript: {remove() {}}, body,
+    createElement: () => ({getContext: () => ({clearRect() {}, fillRect() {},
+      set fillStyle(colour) { paint = colours[colour]; },
+      getImageData: () => ({data: [paint, paint, paint]})})}),
+    createTreeWalker: () => ({nextNode: () => nodes[++at],
+      get currentNode() { return nodes[at]; }})};
+  new Function('document', 'parent', 'addEventListener', 'matchMedia',
+    'getComputedStyle', ${jsonEncode(scriptOf(inner, 'conduit-embed-text'))})(
+    document, {postMessage: ({darkest, lightest}) => told.push(
+      [darkest, lightest].map(Math.round))},
+    (type, hear) => { hears[type] = hear; }, () => ({addEventListener() {}}),
+    (element) => element.style);
+  hears.load();
+  return told.at(-1);
+};
+console.log(JSON.stringify([
+  run([]),
+  run([{color: 'white'}]),
+  run([{}, {color: 'grey'}]),
+  run([{color: 'white', backgroundColor: 'rgb(0, 0, 0)'}]),
+  run([{color: 'white', shown: false}, {color: 'white', text: ' '},
+    {color: 'white', visibility: 'hidden'}, {color: 'grey'}]),
+  run([{svg: {}, color: 'black', fill: 'white'}]),
+]));
+''');
+      if (did == null) return;
+      check(did as List<Object?>).deepEquals([
+        [0, 0],
+        [255, 255],
+        [0, 153],
+        [0, 0],
+        [153, 153],
+        [255, 255],
+      ]);
+    });
+  });
+
   group('webEmbedBaseUrl', () {
     test('follows the scheme of the address the page frames', () {
       const plain = 'http://embed.conduit.local/';
@@ -143,3 +254,10 @@ void main() {
     });
   });
 }
+
+String _attributeText(String value) => value
+    .replaceAll('&#39;', "'")
+    .replaceAll('&quot;', '"')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');

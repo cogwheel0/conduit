@@ -270,24 +270,56 @@ String _blockedLinksScript(String address) =>
 })();
 ''';
 
-/// The first script of an inline page: tells the page around it whether its
-/// text is light.
+/// The first script of an inline page: tells the page around it how dark and how
+/// light its text gets, of what stands on the ground around the page. Text on a
+/// ground of the page's own says nothing of that one. Without any, it is the
+/// body's colour: a drawing goes by it as well.
 const String _embedTextScript = '''
 (() => {
   document.currentScript.remove();
-  const look = () => {
-    if (!document.body) return;
-    const paint = document.createElement('canvas').getContext('2d');
-    paint.fillStyle = getComputedStyle(document.body).color;
+  const paint = document.createElement('canvas')
+    .getContext('2d', {willReadFrequently: true});
+  const lightness = (colour) => {
+    paint.clearRect(0, 0, 1, 1);
+    paint.fillStyle = colour;
     paint.fillRect(0, 0, 1, 1);
     const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
+    return red * 0.3 + green * 0.59 + blue * 0.11;
+  };
+  const bare = (element) => {
+    for (; element; element = element.parentElement) {
+      const {backgroundColor, backgroundImage} = getComputedStyle(element);
+      if (backgroundColor !== 'rgba(0, 0, 0, 0)' || backgroundImage !== 'none') {
+        return false;
+      }
+    }
+    return true;
+  };
+  const look = () => {
+    if (!document.body) return;
+    const seen = [];
+    const texts = document.createTreeWalker(document.body, 4);
+    for (let n = 0; n < 200 && seen.length < 40 && texts.nextNode(); n++) {
+      const element = texts.currentNode.parentElement;
+      if (!texts.currentNode.data.trim() || !element.getClientRects().length) continue;
+      const {color, fill, visibility} = getComputedStyle(element);
+      if (visibility !== 'visible' || !bare(element)) continue;
+      const colour = element.ownerSVGElement ? fill : color;
+      if (colour !== 'none') seen.push(lightness(colour));
+    }
+    if (!seen.length) seen.push(lightness(getComputedStyle(document.body).color));
     parent.postMessage({type: 'conduit-embed-text',
-      light: red * 0.3 + green * 0.59 + blue * 0.11 > 127}, '*');
+      darkest: Math.min(...seen), lightest: Math.max(...seen)}, '*');
   };
   addEventListener('DOMContentLoaded', look);
   addEventListener('load', look);
-  // One that follows the system's look by itself has another text then.
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look);
+  // One that follows the system's look by itself has another text then: at once,
+  // once its own scripts have heard of it, or as its colours have moved over.
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    look();
+    requestAnimationFrame(look);
+    setTimeout(look, 500);
+  });
 })();
 ''';
 
@@ -295,25 +327,31 @@ const String _embedTextScript = '''
 /// dark, when that changes.
 const String kWebEmbedDarkFunction = 'conduitEmbedDark';
 
-/// In the page around an inline one: a ground its text shows on, where the app's
-/// is as light or as dark as the text. One the page draws itself covers it.
+/// In the page around an inline one: a ground its text shows on. The app's,
+/// unless some of the text is lost there and the other ground is better for what
+/// it suits least. One the page draws itself covers it.
 String _embedGroundScript(bool? dark) =>
     '''
       (() => {
         const system = matchMedia('(prefers-color-scheme: dark)');
         let dark = ${dark ?? 'system.matches'};
-        let light = null;
+        let text = null;
         const ground = () => {
-          if (light === null) return;
+          if (!text) return;
+          const onDark = Math.max(0, text.darkest - 18);
+          const onLight = 255 - text.lightest;
+          const [here, there] = dark ? [onDark, onLight] : [onLight, onDark];
           document.getElementById('embed-frame').style.background =
-            light === dark ? '' : light ? '#121212' : '#fff';
+            here >= 80 || there <= here ? '' : dark ? '#fff' : '#121212';
         };
         window.$kWebEmbedDarkFunction = (now) => { dark = now; ground(); };
         ${dark == null ? "system.addEventListener('change', () => { dark = system.matches; ground(); });" : ''}
         window.addEventListener('message', (event) => {
           if (event.data?.type !== 'conduit-embed-text' ||
             event.source !== document.getElementById('embed-frame')?.contentWindow) return;
-          light = event.data.light === true;
+          const {darkest, lightest} = event.data;
+          if (!Number.isFinite(darkest) || !Number.isFinite(lightest)) return;
+          text = {darkest, lightest};
           ground();
         });
       })();
