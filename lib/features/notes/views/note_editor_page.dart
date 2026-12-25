@@ -491,6 +491,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   @override
   void dispose() {
     _persistence.cancel();
+    unawaited(sendRestingNotes(_container));
     _voiceSub?.cancel();
     _recovery.dispose();
     _attachments.dispose();

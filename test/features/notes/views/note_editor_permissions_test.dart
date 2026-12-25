@@ -83,15 +83,15 @@ final _currentUser = NotifierProvider<_CurrentUser, User?>(_CurrentUser.new);
 
 /// Keeps the drain kick a no-op so the queued outbox op stays observable.
 class _QuietSyncEngine extends SyncEngine {
+  static int restsEnded = 0;
+  @override
+  Future<void> sendRestingNotes() async => restsEnded++;
   @override
   Future<void> drainNow() async {}
-
   @override
   Future<void> drainOutbox() async {}
-
   @override
   Future<PullResult?> requestPull({required String reason}) async => null;
-
   @override
   Future<void> reconcileNow() async {}
 }
@@ -2019,14 +2019,15 @@ void main() {
       find.byKey(const ValueKey<String>('sidebar-page-back-button')),
     );
     await tester.pump();
+    _QuietSyncEngine.restsEnded = 0;
     typeInto(tester, 'second ');
     gate.complete();
     await tester.pumpAndSettle();
 
     expect(router.routeInformationProvider.value.uri.path, '/notes');
     final row = (await db.notesDao.getNote('note-1'))!;
-    expect(row.data, contains('second'));
-    expect(row.data, contains('first'));
+    expect(row.data, allOf(contains('second'), contains('first')));
+    expect(_QuietSyncEngine.restsEnded, 1);
   });
 
   /// Shows the note's editor in the chat branch of a shell beside a Notes

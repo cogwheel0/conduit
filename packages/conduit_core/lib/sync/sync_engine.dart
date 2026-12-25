@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
@@ -513,6 +514,18 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   Future<void> makeWaitingDue() => _whileOpen(() async {
     if (!_refreshBoundDependencies() || _inert) return;
     await _ensureDrainer()?.resetBackoff();
+  });
+
+  /// Sends what was written in an open note and waits for the note to rest
+  /// (`OutboxTimedDeferral.letNoteRest`): the note is left, or the app is.
+  Future<void> sendRestingNotes() => _whileOpen(() async {
+    if (!_refreshBoundDependencies() || _inert) return;
+    final db = _boundDb;
+    if (db == null) return;
+    final waited = await db.outboxDao.endNoteRests(
+      nowEpochSeconds: ref.read(syncClockProvider).nowEpochSeconds(),
+    );
+    if (waited) await _drainOutbox();
   });
 
   /// Inbuilt Tailscale is ready: what its refusal put off goes now, and
