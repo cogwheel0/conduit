@@ -19,10 +19,11 @@ part 'blocks.g.dart';
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [error] -- at most one;
-/// 6. [codeExecution] -- one per execution;
-/// 7. [sources] -- at most one;
-/// 8. [followUps] -- at most one, only once the answer is finished.
+/// 5. [madeArtifacts] -- at most one;
+/// 6. [error] -- at most one;
+/// 7. [codeExecution] -- one per execution;
+/// 8. [sources] -- at most one;
+/// 9. [followUps] -- at most one, only once the answer is finished.
 ///
 /// A kind this build does not know (from a newer daemon) is skipped.
 enum MessageBlockKind {
@@ -109,6 +110,28 @@ enum MessageBlockKind {
   /// [MessageBlockDto.summary] (plain text, the model's own words; absent
   /// without one). Hosts word each state themselves.
   compaction,
+
+  /// The artifacts the answer made or changed with Open WebUI's
+  /// `manage_artifact` tool, which its server keeps
+  /// ([MessageBlockDto.madeArtifacts]): one chip each, which opens its page
+  /// with `embeds.artifact`. Not [ChatMessageDto.artifacts], which are written
+  /// into the answer's text.
+  madeArtifacts,
+}
+
+/// An artifact Open WebUI's server keeps, as an answer names it.
+@freezed
+abstract class MadeArtifactDto with _$MadeArtifactDto {
+  const factory MadeArtifactDto({
+    required String id,
+
+    /// The model's words: plain text on one line, never markdown. May be
+    /// empty.
+    required String title,
+  }) = _MadeArtifactDto;
+
+  factory MadeArtifactDto.fromJson(Map<String, dynamic> json) =>
+      _$MadeArtifactDtoFromJson(json);
 }
 
 /// What an [EmbedDto] shows.
@@ -301,6 +324,9 @@ abstract class MessageBlockDto with _$MessageBlockDto {
 
     /// `embeds`: what the answer carries, in order.
     List<EmbedDto>? embeds,
+
+    /// `madeArtifacts`: in the order the answer last changed them.
+    List<MadeArtifactDto>? madeArtifacts,
 
     /// `changedFiles`: each changed file, in the order the tools changed
     /// them.
