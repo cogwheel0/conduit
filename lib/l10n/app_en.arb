@@ -13245,6 +13245,10 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "This model can't answer in this chat. Choose another model, then try again.",
+  "@chatModelCannotAnswer": {
+    "description": "Shown when a message or Regenerate is refused because the chosen model belongs to another service than the chat (for example a Hermes model for Regenerate in an Open WebUI chat, or any other service's in a LibreChat chat); nothing in the chat changes."
+  },
   "chatStaysOnDeviceNeedsDirectModel": "This chat stays on your device. Choose a model of a direct connection.",
   "@chatStaysOnDeviceNeedsDirectModel": {
     "description": "Shown on a file that is not uploaded: its chat with a model of a direct connection is kept only on this device, and a server's model, or none, is chosen."

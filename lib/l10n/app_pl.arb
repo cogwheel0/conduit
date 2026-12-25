@@ -10384,6 +10384,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Ten model nie może odpowiadać w tym czacie. Wybierz inny model, a potem spróbuj ponownie.",
   "chatStaysOnDeviceNeedsDirectModel": "Ten czat pozostaje na Twoim urządzeniu. Wybierz model z połączenia bezpośredniego.",
   "chatBackendHermesTurnedOff": "Hermes Agent jest wyłączony. Włącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie.",
   "@chatBackendHermesTurnedOff": {

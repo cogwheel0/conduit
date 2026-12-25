@@ -381,7 +381,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// whole queue rather than being dropped. Files alone make a draft, as they
   /// make a message. Context its chat's model cannot use is refused here, as
   /// at Send ([ChatContextNotTakenException]), and stays in the composer.
-  QueuedChatDraft? enqueue(String text) {
+  /// [model] is the model the message goes to when that is not the selection.
+  QueuedChatDraft? enqueue(String text, {Model? model}) {
     final trimmed = text.trim();
     final tray = ref.read(attachedFilesProvider);
     if ((trimmed.isEmpty && tray.isEmpty) ||
@@ -394,7 +395,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final kind = _chatOf(active);
 
     final context = ref.read(contextAttachmentsProvider);
-    refuseContextNotTaken(ref, chat: active, context: context);
+    refuseContextNotTaken(ref, chat: active, context: context, model: model);
     final existing = _active;
     final queueId = existing?.id ?? const Uuid().v4();
     // Each file is captured for this queue under an id of its own, so it stays

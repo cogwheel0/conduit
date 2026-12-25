@@ -1898,14 +1898,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _actOn(session).read(activeConversationProvider),
         model,
       )) {
-        throw RpcError(
-          code: ConduitErrorCodes.unsupported,
-          // With a reason: a `model` alone says that it is gone.
-          args: <String, String>{
-            'model': model.id,
-            'reason': 'modelCannotAnswer',
-          },
-          debugMessage: 'that model cannot answer in this chat',
+        throw backendRefusal(
+          ChatBackendNotReady.modelCannotAnswer,
+          model: model.id,
         );
       }
       await _requireBackendFor(model, session.chatId);
@@ -6189,7 +6184,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   HermesCardsService? hermesCards;
 
   /// The model a window's chat shows now, for a turn that names none
-  /// ([ModelsService.modelFor]): a refused queue goes on with it.
+  /// ([ModelsService.modelFor]): a queued message goes to it.
   Future<String> Function(String chatId)? modelNow;
 
   /// Opens [chatId]'s live scope, or joins the one open, and keeps it open
@@ -6936,11 +6931,6 @@ final class _ChatSession {
 
   /// The queue as `queue.changed` last published it.
   QueueState? lastQueue;
-
-  /// The queue was refused, or sent again by the user (`queue.retry`): its
-  /// next batch goes with the model the chat shows then, not the one the
-  /// chat's last turn ran on ([TurnsQueue._shownModel]).
-  bool queueTakesShownModel = false;
 
   /// A merge (Merge Responses) writing in this chat.
   _Merge? merge;

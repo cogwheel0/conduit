@@ -1,0 +1,14 @@
+{
+  "about": "Every reason a chat's backend takes no turn (the core's ChatBackendNotReady, by `name`), with the `args` its refusal carries to the windows and pages (the services' backendRefusal). A model that is gone names the `model` and no reason. Each UI has words of its own for every one, and the native iPhone page logs the reason by its name.",
+  "cases": [
+    {"name": "openWebUiSignedOut", "args": {"backend": "openWebUi", "reason": "openWebUiSignedOut"}},
+    {"name": "libreChatSignedOut", "args": {"backend": "libreChat", "reason": "libreChatSignedOut"}},
+    {"name": "hermesNotConfigured", "args": {"backend": "hermes", "reason": "hermesNotConfigured"}},
+    {"name": "hermesTurnedOff", "args": {"backend": "hermes", "reason": "hermesTurnedOff"}},
+    {"name": "hermesAwaitsSignIn", "args": {"backend": "hermes", "reason": "hermesAwaitsSignIn"}},
+    {"name": "modelUnavailable", "args": {"model": "retired"}},
+    {"name": "directChatOtherModel", "args": {"reason": "directChatOtherModel"}},
+    {"name": "modelCannotAnswer", "args": {"reason": "modelCannotAnswer"}},
+    {"name": "modelsUnread", "args": {"reason": "modelsUnread"}}
+  ]
+}
