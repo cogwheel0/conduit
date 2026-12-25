@@ -8580,6 +8580,7 @@
       }
     }
   },
+  "hermesKeepCurrentWithoutHistory": "Nowa sesja zacznie się bez wcześniejszych wiadomości czatu, ponieważ nie można ich przekazać temu połączeniu.",
   "hermesSwitchConnectionConfirm": "Przełącz",
   "hermesKeepCurrentConnection": "Zostań przy obecnym",
   "hermesModelSwitchConfirmTitle": "Przełączyć na „{model}”?",

@@ -6739,6 +6739,7 @@
   "hermesSwitchConnectionTitle": "Prepnúť pripojenie",
   "hermesSwitchConnectionPromptTitle": "Prepnúť na {name}?",
   "hermesSwitchConnectionPromptMessage": "Relácia Hermes tohto chatu patrí k pripojeniu {name}. Prepnite, ak v nej chcete pokračovať, alebo ponechajte aktuálne pripojenie a začnite novú reláciu.",
+  "hermesKeepCurrentWithoutHistory": "Nová relácia sa začne bez predchádzajúcich správ chatu, pretože ich tomuto pripojeniu nemožno odovzdať.",
   "hermesSwitchConnectionConfirm": "Prepnúť",
   "hermesKeepCurrentConnection": "Ponechať aktuálne",
   "hermesModelSwitchConfirmTitle": "Prepnúť na {model}?",

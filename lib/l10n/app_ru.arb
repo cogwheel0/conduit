@@ -4639,6 +4639,7 @@
   "hermesSwitchConnectionTitle": "Сменить подключение",
   "hermesSwitchConnectionPromptTitle": "Переключиться на {name}?",
   "hermesSwitchConnectionPromptMessage": "Сеанс Hermes этого чата принадлежит подключению {name}. Переключитесь, чтобы продолжить его, или оставьте текущее подключение, чтобы начать новый сеанс.",
+  "hermesKeepCurrentWithoutHistory": "Новый сеанс начнётся без предыдущих сообщений чата: их нельзя передать этому подключению.",
   "hermesSwitchConnectionConfirm": "Переключить",
   "hermesKeepCurrentConnection": "Оставить текущее",
   "hermesModelSwitchConfirmTitle": "Переключиться на {model}?",

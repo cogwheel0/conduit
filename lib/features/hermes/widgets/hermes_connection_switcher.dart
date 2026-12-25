@@ -48,14 +48,18 @@ String hermesConnectionSummary(
 /// port, whether to switch to [connectionName] to continue a chat's session.
 Future<bool> confirmHermesConnectionSwitch(
   UiRequestPort requests,
-  String connectionName,
-) async {
+  String connectionName, {
+  required bool withoutHistory,
+}) async {
   final context = NavigationService.context;
   final l10n = context == null ? null : AppLocalizations.of(context);
   if (l10n == null) return false;
   return requests.confirm(
     title: l10n.hermesSwitchConnectionPromptTitle(connectionName),
-    message: l10n.hermesSwitchConnectionPromptMessage(connectionName),
+    message: [
+      l10n.hermesSwitchConnectionPromptMessage(connectionName),
+      if (withoutHistory) l10n.hermesKeepCurrentWithoutHistory,
+    ].join('\n\n'),
     confirmLabel: l10n.hermesSwitchConnectionConfirm,
     cancelLabel: l10n.hermesKeepCurrentConnection,
   );

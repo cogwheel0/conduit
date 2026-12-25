@@ -2232,9 +2232,9 @@ final hostHermesDashboardSignOutProvider = Provider<HermesDashboardSignOut?>(
 
 /// Asks the user whether to switch to the saved Hermes connection named
 /// [connectionName]. Resolves false when declined or when nobody can be asked.
-typedef HermesConnectionSwitchPrompt = Future<bool> Function(
-  String connectionName,
-);
+/// [withoutHistory]: kept, the connection in use starts without the chat so far.
+typedef HermesConnectionSwitchPrompt =
+    Future<bool> Function(String connectionName, {required bool withoutHistory});
 
 /// Offered before continuing a mixed chat whose Hermes session belongs to an
 /// inactive saved connection. The core cannot localize the question, so the
@@ -2243,7 +2243,7 @@ typedef HermesConnectionSwitchPrompt = Future<bool> Function(
 final hermesConnectionSwitchPromptProvider =
     Provider<HermesConnectionSwitchPrompt>(
       (ref) =>
-          (_) async => false,
+          (_, {required withoutHistory}) async => false,
     );
 
 /// Called before a saved Hermes connection is deleted, while its address

@@ -4892,6 +4892,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
   }
 
+  /// The connection Hermes chat [conversation] of [sessionId] is on, by its
+  /// identity; null where it does not say.
+  static String? _hermesConnectionOf(
+    Conversation? conversation,
+    String sessionId,
+  ) {
+    if (conversation?.metadata['hermesSessionId'] != sessionId) return null;
+    final identity =
+        conversation?.metadata[kHermesConnectionIdentityMetadataKey];
+    return identity is String ? identity : null;
+  }
+
   /// After the turn: makes sure the stored copy has its answer, if not
   /// [failed], tells every window, and lets the scope go once unneeded.
   Future<void> _settle(
@@ -4914,7 +4926,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The app stores and syncs its own open chat; `chats.get` reads it
       // from the app while it is open.
       if (hermesSessionOf(turn.chatId) case final sessionId?) {
-        _hermes?.forget(sessionId);
+        _hermes?.forget(
+          sessionId,
+          connection: _hermesConnectionOf(
+            _container.read(activeConversationProvider),
+            sessionId,
+          ),
+        );
         _hermes?.announceSessions();
       }
       _announce(turn.chatId);
@@ -4940,9 +4958,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       _announce(chatId);
     } else if (hermesSessionOf(chatId) case final sessionId?) {
+      final conversation = session.scope.isDisposed
+          ? null
+          : session.scope.conversation;
       _hermes?.forget(
         sessionId,
-        latest: session.scope.isDisposed ? null : session.scope.messages,
+        latest: conversation == null ? null : session.scope.messages,
+        connection: _hermesConnectionOf(conversation, sessionId),
       );
       _hermes?.announceSessions();
       _announce(chatId);
@@ -5774,15 +5796,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the core is not up yet',
         );
       }
-      final left = hermes.leftBehind(sessionId);
-      final identity = left?.connection ?? hermes.connection.identity;
+      final other = await hermes.elsewhere(sessionId);
+      final identity = other?.connection ?? hermes.connection.identity;
       final messages =
-          left?.messages ?? await hermes.transcript(sessionId, reload: true);
+          other?.messages ?? await hermes.transcript(sessionId, reload: true);
       final now = DateTime.now();
       return markNativeHermesConversation(
         Conversation(
           id: chatId,
-          title: await hermes.titleOf(sessionId) ?? '',
+          title: other?.title ?? await hermes.titleOf(sessionId) ?? '',
           createdAt: now,
           updatedAt: now,
           messages: messages,
@@ -5791,7 +5813,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             'hermesSessionId': sessionId,
             kHermesConnectionIdentityMetadataKey: ?identity,
             // A Bot Chat runs as its bot, as the phone opens it.
-            ...hermes.chatMetadata(sessionId),
+            ...other?.metadata ?? hermes.chatMetadata(sessionId),
           },
         ),
       );

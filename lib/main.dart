@@ -600,10 +600,12 @@ void main() {
           uiRequestPortProvider.overrideWithValue(const FlutterUiRequests()),
           hermesConnectionSwitchPromptProvider.overrideWith(
             (ref) =>
-                (name) => confirmHermesConnectionSwitch(
-                  ref.read(uiRequestPortProvider),
-                  name,
-                ),
+                (name, {required withoutHistory}) =>
+                    confirmHermesConnectionSwitch(
+                      ref.read(uiRequestPortProvider),
+                      name,
+                      withoutHistory: withoutHistory,
+                    ),
           ),
           hostNoteDeleteRefusedProvider.overrideWith(
             (ref) =>

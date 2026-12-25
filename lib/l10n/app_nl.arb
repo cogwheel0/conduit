@@ -4601,6 +4601,7 @@
   "hermesSwitchConnectionTitle": "Verbinding wisselen",
   "hermesSwitchConnectionPromptTitle": "Overschakelen naar {name}?",
   "hermesSwitchConnectionPromptMessage": "De Hermes-sessie van deze chat hoort bij {name}. Schakel over om verder te gaan, of houd de huidige verbinding om een nieuwe sessie te starten.",
+  "hermesKeepCurrentWithoutHistory": "De nieuwe sessie begint zonder de eerdere berichten van de chat, omdat die niet aan deze verbinding kunnen worden doorgegeven.",
   "hermesSwitchConnectionConfirm": "Overschakelen",
   "hermesKeepCurrentConnection": "Huidige houden",
   "hermesModelSwitchConfirmTitle": "Overschakelen naar {model}?",

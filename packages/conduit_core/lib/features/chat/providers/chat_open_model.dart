@@ -769,3 +769,149 @@ bool openChatIsOnAnotherHermesConnection(dynamic ref) {
     return true;
   }
 }
+
+/// Whether [chat]'s Hermes session is on another connection than the one in
+/// use, saved or not any more; false when it can't be told.
+bool _leavesHermesConnection(dynamic ref, Conversation? chat) {
+  if (chat == null) return false;
+  if (!isNativeHermesConversation(chat)) {
+    return _hermesSessionIsElsewhere(ref, chat);
+  }
+  final identity = chat.metadata[kHermesConnectionIdentityMetadataKey];
+  return identity is String &&
+      _nativeHermesOwner(ref, identity)?.id !=
+          (ref.read(hermesConfigProvider) as HermesConfig).connectionId;
+}
+
+/// [history]'s words alone, which is all a session's create takes.
+List<Map<String, String>> _hermesHistoryAsText(
+  List<Map<String, dynamic>> history,
+) => [
+  for (final message in history)
+    if (switch (message['content']) {
+          final String text => text,
+          final List<dynamic> parts => [
+            for (final part in parts)
+              if (part is Map && part['text'] is String) part['text'],
+          ].join('\n'),
+          _ => '',
+        }
+        case final text when text.trim().isNotEmpty)
+      {'role': '${message['role']}', 'content': text},
+];
+
+/// Before a Hermes send, offers to switch to the saved connection that owns
+/// the chat's session. Declining, or an unknown connection, leaves the send to
+/// start a new session on the active connection. Nothing is sent
+/// ([ChatSendNotSent]) when the switch agreed to can't be made.
+///
+/// Must run before the send registers its run: switching cancels every live
+/// Hermes run. Completes synchronously when there is nothing to offer.
+FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
+  dynamic ref, {
+  bool Function()? wanted,
+}) {
+  final target = _hermesConnectionToOffer(ref);
+  if (target == null || !(wanted?.call() ?? true)) return null;
+  return _promptHermesConnectionSwitch(ref, target, wanted: wanted);
+}
+
+HermesConnectionProfile? _hermesConnectionToOffer(dynamic ref) {
+  try {
+    return _hermesConnectionOwningMixedChatSession(ref);
+  } catch (_) {
+    // Provenance lookup needs the OpenWebUI account owner; without it the
+    // session could not be reused anyway.
+    return null;
+  }
+}
+
+@visibleForTesting
+Future<void> offerHermesConnectionSwitchForMixedChatForTest(
+  dynamic ref,
+) async => _offerHermesConnectionSwitchForMixedChat(ref);
+
+/// Asks, and switches on a yes. The answer is about the two connections as
+/// they were when it was asked: one edited, or another one in use since, is
+/// asked about again.
+Future<void> _promptHermesConnectionSwitch(
+  dynamic ref,
+  HermesConnectionProfile target, {
+  bool Function()? wanted,
+}) async {
+  final conversationId =
+      (ref.read(activeConversationProvider) as Conversation?)?.id;
+  final prompt =
+      ref.read(hermesConnectionSwitchPromptProvider)
+          as HermesConnectionSwitchPrompt;
+  final controller =
+      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
+  bool stillAsked() =>
+      (wanted?.call() ?? true) &&
+      (ref.read(activeConversationProvider) as Conversation?)?.id ==
+          conversationId;
+  String? inUse() => (ref.read(hermesConfigProvider) as HermesConfig).connectionId;
+  (String?, String?) named(String? id) {
+    final saved = controller.connections
+        .where((connection) => connection.id == id)
+        .firstOrNull;
+    return (
+      saved?.name,
+      saved == null ? null : HermesConfigController.connectionIdentityFor(saved),
+    );
+  }
+
+  const changed = 'The Hermes connection could not be switched. Try again.';
+  while (true) {
+    final asked = target;
+    final from = inUse();
+    final (to, kept) = (named(asked.id), named(from));
+    bool asNamed() =>
+        inUse() == from && named(from) == kept && named(asked.id) == to;
+    final withoutHistory = await _newHermesSessionStartsBare(ref);
+    if (!stillAsked()) return;
+    bool accepted;
+    try {
+      accepted = await prompt(asked.name, withoutHistory: withoutHistory);
+    } catch (_) {
+      accepted = false;
+    }
+    if (!stillAsked()) return;
+    if (asNamed()) {
+      if (!accepted) return;
+      try {
+        await controller.setActiveConnection(
+          asked.id,
+          wanted: () => stillAsked() && asNamed(),
+        );
+      } catch (error) {
+        DebugLogger.warning(
+          'mixed-chat-connection-switch-failed',
+          scope: 'hermes/connections',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+        throw ChatSendNotSent(changed);
+      }
+      if (!stillAsked() || inUse() == asked.id) return;
+      if (asNamed()) throw ChatSendNotSent(changed);
+    }
+    final again = _hermesConnectionToOffer(ref);
+    if (again != null) {
+      target = again;
+      continue;
+    }
+    // In use by now, or gone with a no: the send goes on where it is. Gone
+    // with a yes, there is nothing left of what was agreed to.
+    if (accepted && inUse() != asked.id) throw ChatSendNotSent(changed);
+    return;
+  }
+}
+
+/// Whether a new session on the connection in use starts without what was said
+/// in the open chat, which its gateway can't be given.
+Future<bool> _newHermesSessionStartsBare(dynamic ref) async {
+  final service = ref.read(hermesApiServiceProvider);
+  return service is HermesSessionHistoryService &&
+      (ref.read(chatMessagesProvider) as List<ChatMessage>).isNotEmpty &&
+      !await service.takesSessionHistory();
+}

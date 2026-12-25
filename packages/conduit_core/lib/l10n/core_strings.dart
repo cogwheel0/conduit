@@ -1269,6 +1269,11 @@ abstract base class CoreStrings {
   /// Message of the dialog asking whether to switch to the Hermes connection that owns this chat's session.
   String hermesSwitchConnectionPromptMessage(Object name);
 
+  /// The new session starts without the chat's earlier messages, which this connection can't be given.
+  ///
+  /// Added to the message of the dialog that offers another Hermes connection, when the current one can't take the earlier messages of the chat into a new session.
+  String get hermesKeepCurrentWithoutHistory;
+
   /// Switch
   ///
   /// Confirm button that switches to another Hermes connection.
@@ -2028,6 +2033,9 @@ final class _CoreStringsEn extends CoreStrings {
   String hermesSwitchConnectionPromptMessage(Object name) => 'This chat\'s Hermes session belongs to $name. Switch to continue it, or keep the current connection to start a new session.';
 
   @override
+  String get hermesKeepCurrentWithoutHistory => 'The new session starts without the chat\'s earlier messages, which this connection can\'t be given.';
+
+  @override
   String get hermesSwitchConnectionConfirm => 'Switch';
 
   @override
@@ -2780,6 +2788,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String hermesSwitchConnectionPromptMessage(Object name) => 'Relace Hermes tohoto chatu patří k připojení $name. Přepněte, abyste v ní mohli pokračovat, nebo ponechte současné připojení a začněte novou relaci.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nová relace začne bez dřívějších zpráv chatu, protože je tomuto připojení nelze předat.';
 
   @override
   String get hermesSwitchConnectionConfirm => 'Přepnout';
@@ -3536,6 +3547,9 @@ final class _CoreStringsDe extends CoreStrings {
   String hermesSwitchConnectionPromptMessage(Object name) => 'Die Hermes-Sitzung dieses Chats gehört zu $name. Wechsle, um sie fortzusetzen, oder behalte die aktuelle Verbindung, um eine neue Sitzung zu beginnen.';
 
   @override
+  String get hermesKeepCurrentWithoutHistory => 'Die neue Sitzung beginnt ohne die bisherigen Nachrichten des Chats, weil sie dieser Verbindung nicht übergeben werden können.';
+
+  @override
   String get hermesSwitchConnectionConfirm => 'Wechseln';
 
   @override
@@ -4288,6 +4302,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String hermesSwitchConnectionPromptMessage(Object name) => 'La sesión de Hermes de este chat pertenece a $name. Cambia para continuarla o conserva la conexión actual para iniciar una sesión nueva.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La sesión nueva empieza sin los mensajes anteriores del chat, porque no se pueden pasar a esta conexión.';
 
   @override
   String get hermesSwitchConnectionConfirm => 'Cambiar';
@@ -5044,6 +5061,9 @@ final class _CoreStringsFr extends CoreStrings {
   String hermesSwitchConnectionPromptMessage(Object name) => 'La session Hermes de cette conversation appartient à $name. Changez pour la poursuivre, ou gardez la connexion actuelle pour démarrer une nouvelle session.';
 
   @override
+  String get hermesKeepCurrentWithoutHistory => 'La nouvelle session démarre sans les messages précédents de la conversation, car ils ne peuvent pas être transmis à cette connexion.';
+
+  @override
   String get hermesSwitchConnectionConfirm => 'Changer';
 
   @override
@@ -5796,6 +5816,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String hermesSwitchConnectionPromptMessage(Object name) => 'La sessione Hermes di questa chat appartiene a $name. Passa a quella connessione per continuarla, oppure mantieni quella attuale per iniziare una nuova sessione.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La nuova sessione inizia senza i messaggi precedenti della chat, perché non possono essere passati a questa connessione.';
 
   @override
   String get hermesSwitchConnectionConfirm => 'Passa';
@@ -6552,6 +6575,9 @@ final class _CoreStringsJa extends CoreStrings {
   String hermesSwitchConnectionPromptMessage(Object name) => 'このチャットの Hermes セッションは $name のものです。切り替えて続けるか、現在の接続のまま新しいセッションを始めてください。';
 
   @override
+  String get hermesKeepCurrentWithoutHistory => 'この接続にはこれまでのメッセージを渡せないため、新しいセッションはそれらなしで始まります。';
+
+  @override
   String get hermesSwitchConnectionConfirm => '切り替える';
 
   @override
@@ -7304,6 +7330,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String hermesSwitchConnectionPromptMessage(Object name) => '이 채팅의 Hermes 세션은 $name에 속해 있습니다. 전환하여 계속하거나, 현재 연결을 유지해 새 세션을 시작하세요.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '이 연결에는 채팅의 이전 메시지를 전달할 수 없으므로 새 세션은 이전 메시지 없이 시작됩니다.';
 
   @override
   String get hermesSwitchConnectionConfirm => '전환';
@@ -8060,6 +8089,9 @@ final class _CoreStringsNl extends CoreStrings {
   String hermesSwitchConnectionPromptMessage(Object name) => 'De Hermes-sessie van deze chat hoort bij $name. Schakel over om verder te gaan, of houd de huidige verbinding om een nieuwe sessie te starten.';
 
   @override
+  String get hermesKeepCurrentWithoutHistory => 'De nieuwe sessie begint zonder de eerdere berichten van de chat, omdat die niet aan deze verbinding kunnen worden doorgegeven.';
+
+  @override
   String get hermesSwitchConnectionConfirm => 'Overschakelen';
 
   @override
@@ -8812,6 +8844,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String hermesSwitchConnectionPromptMessage(Object name) => 'Sesja Hermes tego czatu należy do połączenia „$name”. Przełącz się, aby ją kontynuować, albo zostań przy obecnym połączeniu, aby rozpocząć nową sesję.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nowa sesja zacznie się bez wcześniejszych wiadomości czatu, ponieważ nie można ich przekazać temu połączeniu.';
 
   @override
   String get hermesSwitchConnectionConfirm => 'Przełącz';
@@ -9568,6 +9603,9 @@ final class _CoreStringsRu extends CoreStrings {
   String hermesSwitchConnectionPromptMessage(Object name) => 'Сеанс Hermes этого чата принадлежит подключению $name. Переключитесь, чтобы продолжить его, или оставьте текущее подключение, чтобы начать новый сеанс.';
 
   @override
+  String get hermesKeepCurrentWithoutHistory => 'Новый сеанс начнётся без предыдущих сообщений чата: их нельзя передать этому подключению.';
+
+  @override
   String get hermesSwitchConnectionConfirm => 'Переключить';
 
   @override
@@ -10320,6 +10358,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String hermesSwitchConnectionPromptMessage(Object name) => 'Relácia Hermes tohto chatu patrí k pripojeniu $name. Prepnite, ak v nej chcete pokračovať, alebo ponechajte aktuálne pripojenie a začnite novú reláciu.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nová relácia sa začne bez predchádzajúcich správ chatu, pretože ich tomuto pripojeniu nemožno odovzdať.';
 
   @override
   String get hermesSwitchConnectionConfirm => 'Prepnúť';
@@ -11076,6 +11117,9 @@ final class _CoreStringsZh extends CoreStrings {
   String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 会话属于 $name。切换即可继续该会话，或保留当前连接以开始新会话。';
 
   @override
+  String get hermesKeepCurrentWithoutHistory => '新会话将不包含此聊天之前的消息，因为无法将它们传给此连接。';
+
+  @override
   String get hermesSwitchConnectionConfirm => '切换';
 
   @override
@@ -11828,6 +11872,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 工作階段屬於 $name。切換即可繼續該工作階段，或保留目前連線以開始新的工作階段。';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '新的工作階段不會包含此聊天先前的訊息，因為無法將它們傳給此連線。';
 
   @override
   String get hermesSwitchConnectionConfirm => '切換';

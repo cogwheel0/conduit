@@ -8,6 +8,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -104,15 +105,12 @@ final class _Bench {
     bench.orchardId = await save('Orchard', orchard);
     await admin.activate(bench.harbourId);
 
+    await readSettled(container, modelsProvider.future);
     final models = ModelsService(container);
-    ModelSummary? agent;
-    for (var i = 0; agent == null && i < 2000; i++) {
-      agent = (await models.list()).models
-          .where((m) => m.id.startsWith('hermes:agent:'))
-          .firstOrNull;
-      if (agent == null) await pumpEventQueue();
-    }
-    bench.model = agent!.id;
+    final agent = (await models.list()).models.firstWhere(
+      (m) => m.id.startsWith('hermes:agent:'),
+    );
+    bench.model = agent.id;
     await models.select(agent.id);
 
     // The second chat there: the servers number their sessions alike, and

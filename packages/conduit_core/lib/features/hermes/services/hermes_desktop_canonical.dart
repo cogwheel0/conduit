@@ -150,6 +150,18 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// Whether this socket speaks the canonical wire.
   bool get _canonical => _rpc.sessionAuthority;
 
+  /// Whether `session.create` takes `messages` here: a session authority
+  /// refuses the field, and has no other call for it. Bounded, as a question
+  /// to the user waits for it.
+  Future<bool> _askTakesHistory() async {
+    try {
+      await _ensureConnected().timeout(const Duration(seconds: 5));
+      return !_canonical;
+    } catch (_) {
+      return false;
+    }
+  }
+
   _HermesCanonicalSession _canonicalSession(String sessionId) {
     final session =
         _canonicalSessions.remove(sessionId) ?? _HermesCanonicalSession();

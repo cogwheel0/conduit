@@ -286,5 +286,6 @@ artifactNotOpened
 # (packages/conduit_services, window_ports.dart).
 hermesSwitchConnectionPromptTitle
 hermesSwitchConnectionPromptMessage
+hermesKeepCurrentWithoutHistory
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection

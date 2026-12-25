@@ -6,6 +6,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'hermes_transcripts.dart';
+
 /// Names the Hermes connection in use, for requests and answers bound to
 /// it (`HermesChanged.connection`).
 ///
@@ -81,6 +83,9 @@ final class HermesConnectionKey {
     return owner != null &&
         owner.id == _container.read(hermesConfigProvider).connectionId;
   }
+
+  /// What is kept here of the sessions' transcripts, by connection.
+  late final transcripts = HermesTranscripts(this);
 
   /// Refuses work kept for another gateway than the one in use; names
   /// neither, as a gateway's identity holds its address.

@@ -4602,6 +4602,7 @@
   "hermesSwitchConnectionTitle": "Verbindung wechseln",
   "hermesSwitchConnectionPromptTitle": "Zu {name} wechseln?",
   "hermesSwitchConnectionPromptMessage": "Die Hermes-Sitzung dieses Chats gehört zu {name}. Wechsle, um sie fortzusetzen, oder behalte die aktuelle Verbindung, um eine neue Sitzung zu beginnen.",
+  "hermesKeepCurrentWithoutHistory": "Die neue Sitzung beginnt ohne die bisherigen Nachrichten des Chats, weil sie dieser Verbindung nicht übergeben werden können.",
   "hermesSwitchConnectionConfirm": "Wechseln",
   "hermesKeepCurrentConnection": "Aktuelle behalten",
   "hermesModelSwitchConfirmTitle": "Zu {model} wechseln?",

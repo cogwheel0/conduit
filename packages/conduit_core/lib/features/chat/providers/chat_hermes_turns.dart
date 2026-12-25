@@ -734,66 +734,6 @@ Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
   });
 }
 
-/// Before a Hermes send, offers to switch to the saved connection that owns
-/// the mixed chat's session. Declining, an unknown connection, or a failed
-/// switch leave the send to start a new session on the active connection.
-///
-/// Must run before the send registers its run: switching cancels every live
-/// Hermes run. Completes synchronously when there is nothing to offer.
-FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
-  dynamic ref, {
-  bool Function()? wanted,
-}) {
-  final HermesConnectionProfile? target;
-  try {
-    target = _hermesConnectionOwningMixedChatSession(ref);
-  } catch (_) {
-    // Provenance lookup needs the OpenWebUI account owner; without it the
-    // session could not be reused anyway.
-    return null;
-  }
-  if (target == null || !(wanted?.call() ?? true)) return null;
-  return _promptHermesConnectionSwitch(ref, target, wanted: wanted);
-}
-
-@visibleForTesting
-Future<void> offerHermesConnectionSwitchForMixedChatForTest(
-  dynamic ref,
-) async => _offerHermesConnectionSwitchForMixedChat(ref);
-
-Future<void> _promptHermesConnectionSwitch(
-  dynamic ref,
-  HermesConnectionProfile target, {
-  bool Function()? wanted,
-}) async {
-  final conversationId =
-      (ref.read(activeConversationProvider) as Conversation?)?.id;
-  final prompt =
-      ref.read(hermesConnectionSwitchPromptProvider)
-          as HermesConnectionSwitchPrompt;
-  bool stillAsked() =>
-      (wanted?.call() ?? true) &&
-      (ref.read(activeConversationProvider) as Conversation?)?.id ==
-          conversationId;
-  bool accepted;
-  try {
-    accepted = await prompt(target.name);
-  } catch (_) {
-    accepted = false;
-  }
-  if (!accepted || !stillAsked()) return;
-  try {
-    await (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
-        .setActiveConnection(target.id, wanted: stillAsked);
-  } catch (error) {
-    DebugLogger.warning(
-      'mixed-chat-connection-switch-failed',
-      scope: 'hermes/connections',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-  }
-}
-
 String? _lastHermesMetadataId(
   Iterable<ChatMessage> messages,
   String key, {
@@ -1339,6 +1279,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
         )
       : null;
   final originIsHermes = isNativeHermesConversation(originConversation);
+  final leavesConnection = _leavesHermesConnection(ref, originConversation);
   final originSessionValue = originConversation?.metadata['hermesSessionId'];
   final originConnectionIdentityValue =
       originConversation?.metadata[kHermesConnectionIdentityMetadataKey];
@@ -1524,6 +1465,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       capturedSessionId: capturedSessionId,
       capturedSessionConnectionIdentity: capturedSessionConnectionIdentity,
       capturedSessionRequiresConnectionIdentity: !originIsHermes,
+      leavesConnection: leavesConnection,
       mixedSessionProvenance: persistenceContext?.mixedSessionProvenance,
       notifier: notifier,
       registry: registry,
@@ -1656,6 +1598,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required String? capturedSessionId,
   required String? capturedSessionConnectionIdentity,
   required bool capturedSessionRequiresConnectionIdentity,
+  required bool leavesConnection,
   required _HermesMixedSessionProvenance? mixedSessionProvenance,
   required ChatMessagesNotifier notifier,
   required HermesRunRegistry registry,
@@ -2064,7 +2007,24 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       final title = existingMessages.isEmpty
           ? _deriveHermesSessionTitle(input, ownerMessages)
           : null;
-      final createdSessionId = service is HermesDesktopTurnService
+      // A chat that leaves another connection's session goes on with what was
+      // said so far, as text.
+      final history =
+          service is HermesSessionHistoryService && leavesConnection
+          ? _hermesVisibleHistory(existingMessages, inputImagesSupported: false)
+          : null;
+      final seeded = service is HermesSessionHistoryService &&
+          history != null &&
+          history.history.isNotEmpty &&
+          await service.takesSessionHistory();
+      if (seeded) noteLeftOut(history);
+      final createdSessionId = seeded
+          ? await service.createDesktopSession(
+              options: desktopOptions!,
+              cancelToken: cancelToken,
+              history: _hermesHistoryAsText(history.history),
+            )
+          : service is HermesDesktopTurnService
           ? await service.createDesktopSession(
               title: title,
               options: desktopOptions!,

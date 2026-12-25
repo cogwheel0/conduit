@@ -5,15 +5,10 @@ import 'dart:async';
 
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesHeldModelSwitch;
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesConnectionSwitchPromptProvider;
-import 'package:conduit_core/l10n/core_strings.dart';
-import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:fake_async/fake_async.dart';
-import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// The broker between the core's questions and whichever window answers.
@@ -44,38 +39,6 @@ void main() {
   test('with no window open, a confirmation is declined at once', () async {
     // Waiting would hang the turn on a question nobody can see.
     expect(await broker.confirm(title: 'Run tool?'), isFalse);
-  });
-
-  test('the offer to switch Hermes connection is asked of the windows, in the '
-      "app's language", () async {
-    final window = await WindowPorts.open();
-    final container = ProviderContainer(
-      overrides: [
-        ...window.overrides(),
-        coreStringsLocaleProvider.overrideWithValue('de'),
-      ],
-    );
-    addTearDown(container.dispose);
-    final offer = container.read(hermesConnectionSwitchPromptProvider);
-    // Nobody to ask yet.
-    expect(await offer('Harbour'), isFalse);
-
-    window.uiRequests.attach(broker);
-    openWindow();
-    final answer = offer('Harbour');
-    final request = lastRequest();
-    expect(request.kind, UiRequestKind.confirm);
-    final german = CoreStrings.of('de');
-    expect(
-      request.messageArgs['title'],
-      german.hermesSwitchConnectionPromptTitle('Harbour'),
-    );
-    expect(
-      request.messageArgs['confirmLabel'],
-      german.hermesSwitchConnectionConfirm,
-    );
-    broker.respond(UiResponse(requestId: request.requestId, choice: 'allow'));
-    expect(await answer, isTrue);
   });
 
   test('with no window open, a prompt answers nothing', () async {

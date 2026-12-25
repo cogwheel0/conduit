@@ -10112,6 +10112,10 @@
       }
     }
   },
+  "hermesKeepCurrentWithoutHistory": "The new session starts without the chat's earlier messages, which this connection can't be given.",
+  "@hermesKeepCurrentWithoutHistory": {
+    "description": "Added to the message of the dialog that offers another Hermes connection, when the current one can't take the earlier messages of the chat into a new session."
+  },
   "hermesSwitchConnectionConfirm": "Switch",
   "@hermesSwitchConnectionConfirm": {
     "description": "Confirm button that switches to another Hermes connection."
