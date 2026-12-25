@@ -529,6 +529,7 @@ fn another_version_with_the_same_embed_starts_with_it_closed(cx: &mut TestAppCon
         text: text.into(),
         blocks: embeds(&["<p>a</p>"]),
         version,
+        stored: true,
         ..Default::default()
     };
     let row = cx.new(|_| AssistantRow::new(host, item(None, "one"), RowFlags::default()));
@@ -543,6 +544,18 @@ fn another_version_with_the_same_embed_starts_with_it_closed(cx: &mut TestAppCon
         }
         r.set(item(Some((2, 2)), "other"), RowFlags::default(), cx);
         assert_ne!(r.embed_view(&key, &embed, false, cx), first);
+        // The first one written again counts as the second of two at once,
+        // while it is still shown.
+        r.set(item(Some((1, 2)), "one two"), RowFlags::default(), cx);
+        let back = r.embed_view(&key, &embed, false, cx);
+        let again = RowItem {
+            stored: false,
+            streaming: true,
+            stale: true,
+            ..item(Some((2, 2)), "one two")
+        };
+        r.set(again, RowFlags::default(), cx);
+        assert_eq!(r.embed_view(&key, &embed, false, cx), back);
     });
 }
 

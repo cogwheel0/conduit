@@ -5612,6 +5612,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "此模型无法在此聊天中回答。请选择其他模型，然后重试。",
   "chatStaysOnDeviceNeedsDirectModel": "此聊天仅保留在您的设备上。请选择直接连接的模型。",
   "chatBackendHermesTurnedOff": "Hermes Agent 已关闭。请在“设置 → Hermes Agent”中开启，然后重试。",
   "@chatBackendHermesTurnedOff": {

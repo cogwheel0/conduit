@@ -135,6 +135,11 @@ typedef ComposerBusyActions = ({
 /// is not one to queue them behind. [voiceCall]: the chat offers a voice
 /// call from the box.
 ///
+/// [ownModels]: the message has models of its own, picked for it alone (an
+/// `@` model, a comparison). A queued message goes to the chat's model, and
+/// one handed to Hermes' turn to that turn's, so neither takes it: it waits in
+/// the box for the answer's end, and is sent by hand.
+///
 /// Queue takes files alone, and files still uploading. Hermes takes words
 /// alone, and Return sends nothing while a file uploads, as an idle send
 /// waits for it. The round button starts a call only with nothing to send
@@ -146,13 +151,22 @@ ComposerBusyActions composerBusyActions(
   bool uploading = false,
   bool sendingDraft = false,
   bool voiceCall = false,
+  bool ownModels = false,
 }) {
   final draft = typed || files;
+  final waits =
+      ownModels &&
+      (facts.answering ||
+          facts.queue ||
+          facts.hermes != ComposerBusyHermes.none);
   return (
     stop: facts.answering && facts.stop,
-    queue: draft && facts.answering && !sendingDraft && facts.queue,
-    steer: typed && facts.hermes == ComposerBusyHermes.steer,
-    returnKey: facts.queue && draft
+    queue:
+        draft && facts.answering && !sendingDraft && facts.queue && !waits,
+    steer: typed && facts.hermes == ComposerBusyHermes.steer && !waits,
+    returnKey: waits
+        ? ComposerBusyReturn.nothing
+        : facts.queue && draft
         ? ComposerBusyReturn.queue
         : !draft || uploading
         ? ComposerBusyReturn.nothing

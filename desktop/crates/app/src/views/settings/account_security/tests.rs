@@ -7,6 +7,7 @@ use crate::stores::accounts::tests::{account, list};
 use crate::stores::rpc::fake::FakeDaemon;
 
 mod key_sign_in;
+mod late_reads;
 
 fn security(has_api_key: bool) -> AccountSecurityDto {
     with_two_step(has_api_key, serde_json::json!({}))
