@@ -37,6 +37,9 @@ final openArtifactProvider = Provider<OpenArtifact>(
         dark: dark,
         language: language,
         noChanges: ref.read(coreStringsProvider).artifactNoChanges,
+        missingFiles: ref.read(coreStringsProvider).artifactMissingFiles,
+        left: ref.read(coreStringsProvider).artifactLeft,
+        restless: ref.read(coreStringsProvider).artifactNotOpened,
       ), debugLabel: 'artifact_page');
     } on ArtifactRefusedException {
       rethrow;
@@ -62,6 +65,9 @@ ArtifactPage _artifactPage(
     bool dark,
     String language,
     String noChanges,
+    String missingFiles,
+    String left,
+  String restless,
   })
   of,
 ) => artifactPage(
@@ -76,4 +82,7 @@ ArtifactPage _artifactPage(
   dark: of.dark,
   language: of.language,
   noChanges: of.noChanges,
+  missingFiles: of.missingFiles,
+  left: of.left,
+  restless: of.restless,
 );

@@ -19,10 +19,12 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:meta/meta.dart';
 
-import '../web_embed/html_file_page.dart' show htmlPageLoadsOtherSites;
+import '../web_embed/html_file_page.dart'
+    show htmlPageLoadsOtherSites, htmlPageLoadsOwnFiles;
 import '../web_embed/html_tags.dart' show leadingDoctype;
 import '../web_embed/page_scripts.dart';
 import '../web_embed/web_embed_document.dart'
@@ -41,6 +43,7 @@ final class ArtifactPage {
     this.anySite = false,
     required this.loadsOtherSites,
     required this.webAddress,
+    this.opening = '',
   });
 
   /// The whole page. It holds the address the server gave for this opening:
@@ -62,9 +65,20 @@ final class ArtifactPage {
   /// missing. Never with [anySite].
   final bool loadsOtherSites;
 
-  /// The artifact in Open WebUI's web client, which asks for a sign-in: the one
-  /// address to open elsewhere or to share.
+  /// [artifactWebAddress].
   final Uri webAddress;
+
+  /// The part of the page's address that is good for this opening.
+  final String opening;
+
+  /// What to open, and to name, when a link of the page leads to [link]: the
+  /// page can put its own address into one, and a link to another of its pages
+  /// has it. That address goes nowhere: [webAddress] stands for it.
+  Uri linkToOpen(Uri link) =>
+      opening.isNotEmpty &&
+          '$link'.toLowerCase().contains(opening.toLowerCase())
+      ? webAddress
+      : link;
 
   @override
   String toString() => 'ArtifactPage()';
@@ -77,6 +91,20 @@ final class ArtifactPage {
 /// It answers the script the server puts into every page (`artifact_page.js`):
 /// the page gets [state], what it saved, and the look. It cannot save or use
 /// tools here; it is told so, and [noChanges] says it to the user, once.
+///
+/// With [asksForFiles] it tries whether the web view reaches [folder] by itself,
+/// and says [missingFiles] when it does not: the page's own files are loaded
+/// without the headers, certificate or sign-in the app's client has for the
+/// server.
+///
+/// A page that goes to another address by itself is put back, and [left] says
+/// so. One that goes as soon as it is there, or again and again, is ended: its
+/// frame goes, and nothing is answered any more. One that loads itself again is
+/// left alone, unless it does so more than five times in a minute: then it is
+/// ended too, and [restless] says that.
+///
+/// Only the document made here is answered, over a port of its own: what else
+/// comes to be in its frame gets neither [state] nor a channel.
 String artifactHostPage(
   String html, {
   required String title,
@@ -87,6 +115,10 @@ String artifactHostPage(
   required bool dark,
   required String language,
   required String noChanges,
+  required bool asksForFiles,
+  required String missingFiles,
+  required String left,
+  required String restless,
 }) {
   // Not the page's own folder: a browser prints a policy in its console, and
   // the page's address is not to stand there. The server's policy is as wide.
@@ -103,13 +135,27 @@ String artifactHostPage(
           pageScriptPolicy(hosts: ["'unsafe-eval'", 'blob:', files]),
         ]
       : ["form-action 'none'"];
+  final random = Random.secure();
+  // Known to this document alone.
+  final word = [
+    for (var i = 0; i < 4; i++)
+      random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0'),
+  ].join();
   final served = [for (final header in policies) ...header.split(',')];
   final start = leadingDoctype.firstMatch(html)?.end ?? 0;
   final page = html.replaceRange(
     start,
     start,
     '<base href="${escapeHtmlAttribute('$folder')}">$_noReferrer'
-    '${_policyTags([for (final policy in served) _asText(policy, folder, files)])}',
+    '<script nonce="$kPageScriptNonce">(() => {'
+    'document.currentScript.remove();'
+    'const {port1, port2} = new MessageChannel();'
+    'port1.onmessage = ({data, ports}) => dispatchEvent('
+    'new MessageEvent("message", {data, ports: [...ports], source: parent}));'
+    'parent.postMessage({type: "conduit:here", word: "$word"}, "*", [port2]);'
+    'addEventListener("pagehide", '
+    '() => parent.postMessage("conduit:left", "*"), true);})()</script>'
+    '${_policyTags([for (final policy in served) _asText(policy, folder, closed ? files : null)])}',
   );
   final relay =
       '''
@@ -118,23 +164,79 @@ String artifactHostPage(
   const state = JSON.parse(${jsonForInlineScript(jsonEncode(state))});
   const context = {theme: '${dark ? 'dark' : 'light'}', font: '', fontSize: '',
     language: ${jsonForInlineScript(language)}};
+  const say = (note) => { document.getElementById(note).hidden = false; };
+  if ($asksForFiles) addEventListener('DOMContentLoaded', () => {
+    const asked = new AbortController();
+    const waited = setTimeout(() => asked.abort(), 10000);
+    fetch(${jsonForInlineScript('$folder')},
+        {cache: 'no-store', credentials: 'omit', signal: asked.signal})
+      .then((answer) => { if (!answer.ok) throw answer.status; })
+      .catch(() => say('missing'))
+      .finally(() => { clearTimeout(waited); asked.abort(); });
+  });
+  const frame = () => document.getElementById('artifact');
+  let door = null;
   let port = null;
+  let shown = Date.now();
+  let gone = 0;
+  let ended = false;
+  let goes = null;
+  let again = [];
+  const hangUp = () => {
+    port?.close();
+    door?.close();
+    port = door = null;
+  };
+  const end = (note) => {
+    hangUp();
+    say(note);
+    ended = true;
+    frame().remove();
+  };
+  // Its document is gone. The same one says at once that it is there again.
+  const leaves = () => {
+    hangUp();
+    const soon = Date.now() - shown < 2000;
+    clearTimeout(goes);
+    goes = setTimeout(() => {
+      goes = null;
+      if (soon || ++gone > 5) { end('left'); return; }
+      say('left');
+      shown = Date.now();
+      frame().srcdoc = frame().srcdoc;
+    }, 500);
+  };
   addEventListener('message', (event) => {
-    const page = document.getElementById('artifact').contentWindow;
-    if (port || event.source !== page ||
-        event.data?.type !== 'artifact:connect') return;
+    if (ended) return;
+    // Its sender is gone by then, so it may name none. A page that says so and
+    // stays starts anew as well.
+    if (event.data === 'conduit:left') { leaves(); return; }
+    if (event.source !== frame().contentWindow) return;
+    if (event.data?.type === 'conduit:here' && event.data.word === '$word') {
+      hangUp();
+      if (goes !== null) {
+        clearTimeout(goes);
+        goes = null;
+        const now = Date.now();
+        again = [...again.filter((at) => now - at < 60000), now];
+        if (again.length > 5) { end('restless'); return; }
+      }
+      door = event.ports[0];
+      return;
+    }
+    if (!door || port || event.data?.type !== 'artifact:connect') return;
     const channel = new MessageChannel();
-    port = channel.port1;
-    port.onmessage = ({data}) => {
+    const own = port = channel.port1;
+    own.onmessage = ({data}) => {
       if (data?.type !== 'set' && data?.type !== 'call') return;
-      document.getElementById('note').hidden = false;
+      say('unsaved');
       // The page showed the value before it was saved: what is saved, again.
-      if (data.type === 'set') port.postMessage({type: 'state', state});
-      port.postMessage({type: 'result', id: data.id,
+      if (data.type === 'set') own.postMessage({type: 'state', state});
+      own.postMessage({type: 'result', id: data.id,
         error: 'This app cannot save or use tools. Open it in a browser.'});
     };
-    page.postMessage({type: 'artifact:connected', state}, '*', [channel.port2]);
-    port.postMessage({type: 'context', context});
+    door.postMessage({type: 'artifact:connected', state}, [channel.port2]);
+    own.postMessage({type: 'context', context});
   });
 })();
 '''
@@ -148,14 +250,21 @@ String artifactHostPage(
       'body{display:flex;flex-direction:column}'
       '#artifact{flex:1;min-height:0;width:100%;border:0;'
       'color-scheme:${dark ? 'dark' : 'light'}}'
-      '#note{margin:0;padding:8px 16px;font:13px/1.4 system-ui,sans-serif;'
+      '.note{margin:0;padding:8px 16px;font:13px/1.4 system-ui,sans-serif;'
       'color:$ink}</style></head><body>'
       '<script nonce="$kPageScriptNonce">$relay</script>'
       '<iframe id="artifact" title="${escapeHtmlAttribute(title)}" '
       'sandbox="${_sandbox(served)}" '
       'referrerpolicy="no-referrer" '
       'srcdoc="${escapeHtmlAttribute(page)}"></iframe>'
-      '<p id="note" role="status" hidden>${escapeHtmlAttribute(noChanges)}</p>'
+      '<p id="left" class="note" role="status" hidden>'
+      '${escapeHtmlAttribute(left)}</p>'
+      '<p id="restless" class="note" role="status" hidden>'
+      '${escapeHtmlAttribute(restless)}</p>'
+      '<p id="missing" class="note" role="status" hidden>'
+      '${escapeHtmlAttribute(missingFiles)}</p>'
+      '<p id="unsaved" class="note" role="status" hidden>'
+      '${escapeHtmlAttribute(noChanges)}</p>'
       '</body></html>';
 }
 
@@ -193,8 +302,9 @@ final _spaces = RegExp(r'\s+');
 /// A policy the page came with as a header, for the page as text: that has no
 /// address of its own to be `'self'`, and its frame has the sandbox. Where the
 /// server names the folder of all artifacts, a proxy may have changed the
-/// address: it is [files] for the app.
-String _asText(String policy, Uri folder, String files) => [
+/// address: it is [files] for the app. A page that may load from any site has
+/// none: such an address can be another site's.
+String _asText(String policy, Uri folder, String? files) => [
   for (final directive in policy.split(';'))
     if (!RegExp(
       r'^\s*(?:sandbox|frame-ancestors|report-uri|report-to)\b',
@@ -203,7 +313,10 @@ String _asText(String policy, Uri folder, String files) => [
       directive
           .trim()
           .replaceAll("'self'", folder.origin)
-          .replaceAll(RegExp(r'\S*/api/v1/artifacts/view/'), files),
+          .replaceAllMapped(
+            RegExp(r'\S*/api/v1/artifacts/view/'),
+            (match) => files ?? match[0]!,
+          ),
 ].where((directive) => directive.isNotEmpty).join('; ');
 
 /// The page [html] for a web view, with what the user is told of it.
@@ -219,8 +332,13 @@ ArtifactPage artifactPage(
   required bool dark,
   required String language,
   required String noChanges,
+  required String missingFiles,
+  required String left,
+  required String restless,
 }) {
   final folder = _under(server, path);
+  final loadsOtherSites =
+      closed && htmlPageLoadsOtherSites(html, folder: folder);
   return ArtifactPage(
     document: artifactHostPage(
       html,
@@ -232,14 +350,26 @@ ArtifactPage artifactPage(
       dark: dark,
       language: language,
       noChanges: noChanges,
+      // One sentence about missing parts is enough.
+      asksForFiles:
+          !loadsOtherSites && htmlPageLoadsOwnFiles(html, folder: folder),
+      missingFiles: missingFiles,
+      left: left,
+      restless: restless,
     ),
     baseUrl: webEmbedBaseUrl('$folder'),
     hosts: [folder.origin],
     anySite: !closed,
-    loadsOtherSites: closed && htmlPageLoadsOtherSites(html, folder: folder),
-    webAddress: _under(server, '/artifacts/$id'),
+    loadsOtherSites: loadsOtherSites,
+    webAddress: artifactWebAddress(server, id),
+    opening: folder.pathSegments.lastWhere((part) => part.isNotEmpty),
   );
 }
+
+/// Artifact [id] in the web client of [server], which asks for a sign-in: the
+/// one address to open elsewhere or to share.
+Uri artifactWebAddress(Uri server, String id) =>
+    _under(server, '/artifacts/$id');
 
 /// [path] on [server], which can be under a path of its own.
 Uri _under(Uri server, String path) => Uri(

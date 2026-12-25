@@ -236,7 +236,11 @@ final String webEmbedBlockedLinksScript =
     '''
 (() => {
   const open = window.open.bind(window);
-  ($pageLinksFunction)((url) => open(url, '_blank'));
+  // An address without a site means one only under a `<base>`, which a file's
+  // page can't have.
+  const start = document.baseURI;
+  const base = () => document.baseURI === start ? undefined : document.baseURI;
+  ($pageLinksFunction)((url) => open(url, '_blank'), base);
 })();
 ''';
 
