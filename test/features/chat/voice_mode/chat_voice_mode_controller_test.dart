@@ -255,6 +255,27 @@ void main() {
     check(controller.startedByStartNewConversation.single).isTrue();
   });
 
+  test('a call ended while it starts is no failure to start', () async {
+    final container = ProviderContainer(
+      overrides: [
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        reviewerModeProvider.overrideWithValue(false),
+        selectedModelProvider.overrideWithValue(_model),
+        socketServiceProvider.overrideWithValue(null),
+        chatVoiceModeControllerProvider.overrideWith(
+          _CancelledVoiceStartController.new,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container
+        .read(voiceCallLauncherProvider)
+        .launch(startNewConversation: false);
+  });
+
   test('launcher propagates controller-side start failure', () async {
     final container = ProviderContainer(
       overrides: [
@@ -317,6 +338,20 @@ class _SettledHermesSecrets extends HermesSecretsLoading {
   bool build() => false;
 }
 
+class _CancelledVoiceStartController extends ChatVoiceModeController {
+  @override
+  ChatVoiceModeSnapshot build() => const ChatVoiceModeSnapshot();
+
+  @override
+  Future<ChatVoiceModeStartResult> start({
+    required bool startNewConversation,
+    bool Function()? shouldStart,
+    Model? admittedModel,
+    ChatAccounts? accounts,
+    bool? temporary,
+  }) async => ChatVoiceModeStartResult.cancelled;
+}
+
 class _RejectedVoiceStartController extends ChatVoiceModeController {
   @override
   ChatVoiceModeSnapshot build() => const ChatVoiceModeSnapshot();
@@ -327,6 +362,7 @@ class _RejectedVoiceStartController extends ChatVoiceModeController {
     bool Function()? shouldStart,
     Model? admittedModel,
     ChatAccounts? accounts,
+    bool? temporary,
   }) async {
     state = const ChatVoiceModeSnapshot(
       phase: ChatVoiceModePhase.error,
@@ -350,6 +386,7 @@ class _RecordingVoiceStartController extends ChatVoiceModeController {
     bool Function()? shouldStart,
     Model? admittedModel,
     ChatAccounts? accounts,
+    bool? temporary,
   }) async {
     this.accounts = accounts;
     admittedModels.add(admittedModel);
