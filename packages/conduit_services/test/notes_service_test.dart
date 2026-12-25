@@ -776,13 +776,14 @@ void main() {
     // was given to show, or has saved since.
     var title = 'Seeds';
     var ops = (await notes.get(row.id))!.ops;
+    late NoteDetail saved;
     Future<void> save({String? line, String? rename}) async {
       final next = line == null
           ? ops
           : [
               {'insert': '$line\n'},
             ];
-      await notes.save(
+      saved = await notes.save(
         NoteSave(
           id: row.id,
           title: rename ?? title,
@@ -812,6 +813,7 @@ void main() {
         '${note.title}: ${((noteRowToServer(note)['data'] as Map)['content'] as Map)['md']}'
             .trim(),
     ];
+    expect((await notes.get(row.id))!.conflictCopyId, isNull);
     await save(line: 'Basil first', rename: 'Garden');
     expect(await stored(), ['Garden: Basil first']);
 
@@ -826,6 +828,12 @@ void main() {
       'Seeds: Basil first, then mint and sage',
       'Seeds (conflict copy): Chives, *then* dill',
     ]);
+    final copy = (await db.select(db.notes).get()).singleWhere(
+      (note) => note.id != row.id,
+    );
+    expect((await notes.get(row.id))!.conflictCopyId, copy.id);
+    expect(saved.conflictCopyId, copy.id);
+    expect((await notes.get(copy.id))!.conflictCopyId, isNull);
 
     // Another one that a rename met, and the editor shows since.
     await syncPuts('Seeds', 'Cress');
@@ -836,6 +844,8 @@ void main() {
       'Herbs: Radish',
       'Seeds (conflict copy): Chives, *then* dill',
     ]);
+    await notes.delete(copy.id);
+    expect((await notes.get(row.id))!.conflictCopyId, isNull);
   });
 
   test('a recording kept while another account took charge is not this '

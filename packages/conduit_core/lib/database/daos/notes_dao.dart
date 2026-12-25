@@ -481,6 +481,22 @@ LIMIT 1
     });
   }
 
+  /// The latest conflict copy of note [noteId], or null.
+  Future<String?> conflictCopyOf(String noteId) async {
+    final copy =
+        await (select(notes)
+              ..where(
+                (t) =>
+                    t.conflictOf.equals(noteId) &
+                    t.isConflictCopy.equals(true) &
+                    t.deleted.equals(false),
+              )
+              ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    return copy?.id;
+  }
+
   /// Keeps the local edit of [existing] as a note of its own: a `local:` row
   /// marked as its conflict copy, with a `noteCreate` op. A paged note's copy
   /// holds the text edited here ([noteDataForConflictCopy]) without the

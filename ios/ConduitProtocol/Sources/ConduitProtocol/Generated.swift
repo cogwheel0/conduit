@@ -35253,6 +35253,11 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// Set by `notes.save` when the note had been deleted elsewhere: the
   /// text was kept as this new note, and this is the deleted one's id.
   public var recoveredFrom: String?
+  /// The latest note this device keeps beside it as its conflict copy, with
+  /// the text that gave way when it was changed in two places. Null without
+  /// one, or once that one is deleted. A copy's id can change as it reaches
+  /// the server; `notes.get` takes the old one too.
+  public var conflictCopyId: String?
 
   public init(
     summary: NoteSummary,
@@ -35261,7 +35266,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     pages: [NotePageDto] = [],
     pageId: String = "main",
     markdown: String = "",
-    recoveredFrom: String? = nil
+    recoveredFrom: String? = nil,
+    conflictCopyId: String? = nil
   ) {
     self.summary = summary
     self.ops = ops
@@ -35270,6 +35276,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.pageId = pageId
     self.markdown = markdown
     self.recoveredFrom = recoveredFrom
+    self.conflictCopyId = conflictCopyId
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35280,6 +35287,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     case pageId
     case markdown
     case recoveredFrom
+    case conflictCopyId
   }
 
   public init(from decoder: Decoder) throws {
@@ -35291,6 +35299,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId) ?? "main"
     self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown) ?? ""
     self.recoveredFrom = try container.decodeIfPresent(String.self, forKey: .recoveredFrom)
+    self.conflictCopyId = try container.decodeIfPresent(String.self, forKey: .conflictCopyId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35302,6 +35311,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     try container.encode(self.pageId, forKey: .pageId)
     try container.encode(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.recoveredFrom, forKey: .recoveredFrom)
+    try container.encodeIfPresent(self.conflictCopyId, forKey: .conflictCopyId)
   }
 }
 
@@ -58876,7 +58886,7 @@ let wireEntries: [UInt64] = [
   0x6b55254dcaab, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
   0x1ae7c0b62dd4, // dto NoteDetach
-  0xa5ec02267e3b, // dto NoteDetail
+  0x8a462f44da77, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
   0xee8e2c20dc1e, // dto NoteOpen

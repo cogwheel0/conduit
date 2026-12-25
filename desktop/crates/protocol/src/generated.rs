@@ -14695,6 +14695,12 @@ pub struct NoteDetail {
     /// text was kept as this new note, and this is the deleted one's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovered_from: Option<String>,
+    /// The latest note this device keeps beside it as its conflict copy, with
+    /// the text that gave way when it was changed in two places. Null without
+    /// one, or once that one is deleted. A copy's id can change as it reaches
+    /// the server; `notes.get` takes the old one too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_copy_id: Option<String>,
 }
 
 fn default_note_detail_page_id() -> String {
@@ -33789,7 +33795,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55254dcaab, // dto NoteAttach
     0x20910b831a9e, // dto NoteBody
     0x1ae7c0b62dd4, // dto NoteDetach
-    0xa5ec02267e3b, // dto NoteDetail
+    0x8a462f44da77, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
     0xee8e2c20dc1e, // dto NoteOpen

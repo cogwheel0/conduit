@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/database/account_storage_isolation.dart';
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/error/api_error.dart';
@@ -172,11 +173,14 @@ final class NotesService {
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
-        return _detail(
-          Note.fromJson(noteRowToServer(row)),
-          access,
-          pageId: pageId,
-          scope: scope,
+        return _withCopy(
+          db,
+          _detail(
+            Note.fromJson(noteRowToServer(row)),
+            access,
+            pageId: pageId,
+            scope: scope,
+          ),
         );
       }
     }
@@ -188,12 +192,22 @@ final class NotesService {
       account.require('note $id was read');
       return note == null
           ? null
-          : _detail(note, access, pageId: pageId, scope: scope);
+          : await _withCopy(
+              db,
+              _detail(note, access, pageId: pageId, scope: scope),
+            );
     } on Object catch (error) {
       if (_notFound(error)) return null;
       rethrow;
     }
   }
+
+  /// [detail] with its conflict copy, as [db], the store it was read from or
+  /// written to, has it.
+  Future<NoteDetail> _withCopy(AppDatabase? db, NoteDetail detail) async =>
+      detail.copyWith(
+        conflictCopyId: await db?.notesDao.conflictCopyOf(detail.summary.id),
+      );
 
   /// The note as the editor shows page [pageId] of it (the main page when
   /// it has no such page), remembered for a recovery.
@@ -518,7 +532,10 @@ final class NotesService {
     }
     if (saved != null) {
       _container.invalidate(noteByIdProvider(id));
-      return _detail(saved, access, pageId: pageId, scope: scope);
+      return _withCopy(
+        db,
+        _detail(saved, access, pageId: pageId, scope: scope),
+      );
     }
     // Nothing was written. A note deleted while it was being written keeps
     // the text as a new note, as the phone's editor recovers it; anything
