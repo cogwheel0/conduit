@@ -202,6 +202,13 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// Current assistant rows only. Absent means no footer actions.
     AnswerPresentationDto? answer,
 
+    /// The links in this answer are its Open WebUI server's (the core's
+    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
+    /// `channels.resolveLink`. In any other answer a link is a web link. A
+    /// version, and an answer being written, say it for themselves
+    /// ([ChatMessageVersionDto.openWebUiLinks], [TurnBlocks.openWebUiLinks]).
+    @Default(false) bool openWebUiLinks,
+
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
     /// unknown ids. Absent or empty means no actions.
     List<String>? questionActions,
@@ -472,6 +479,9 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
 
     /// Set when this answer failed.
     String? errorCode,
+
+    /// Its links, as [ChatMessageDto.openWebUiLinks].
+    @Default(false) bool openWebUiLinks,
   }) = _ChatMessageVersionDto;
 
   factory ChatMessageVersionDto.fromJson(Map<String, dynamic> json) =>

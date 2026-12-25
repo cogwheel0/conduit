@@ -40,6 +40,7 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
+import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatBarTemporaryAction, chatBarActions;
@@ -871,13 +872,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (turn.hasParsedBlocks &&
         turn.parsedText == turn.text &&
         (answer == null || turn.parsedBlockInputs == inputs)) {
-      return TurnBlocks(
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        blocks: turn.lastBlocks,
-        artifacts: turn.lastArtifacts,
-        tasks: _tasksOf(session),
-      );
+      return _lastBlocks(session, turn);
     }
     return _blocksSync(session, turn);
   }
@@ -4059,12 +4054,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         companion.parsedText == companion.text &&
         (answer == null || companion.parsedBlockInputs == inputs) &&
         companion.parsedFinished == finished) {
-      return TurnBlocks(
-        chatId: turn.chatId,
-        messageId: id,
-        blocks: companion.lastBlocks,
-        artifacts: companion.lastArtifacts,
-      );
+      return _lastCompanionBlocks(session, turn, id);
     }
     return _companionBlocksSync(session, turn, id, finished: finished);
   }
@@ -4102,12 +4092,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.parsedFinished = finished;
       companion.hasParsedBlocks = true;
     }
-    return TurnBlocks(
-      chatId: turn.chatId,
-      messageId: id,
-      blocks: companion.lastBlocks,
-      artifacts: companion.lastArtifacts,
-    );
+    return _lastCompanionBlocks(session, turn, id);
   }
 
   /// Ends companion [id] of [turn]: its whole answer, then its own
@@ -4556,13 +4541,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       turn.lastArtifacts = MessageBlocks.artifacts(text);
       _events.emit(
         ConduitEventSpecs.turnBlocks,
-        TurnBlocks(
-          chatId: turn.chatId,
-          messageId: turn.messageId,
-          blocks: turn.lastBlocks,
-          artifacts: turn.lastArtifacts,
-          tasks: _tasksOf(session),
-        ),
+        _lastBlocks(session, turn),
         scope: turn.chatId,
       );
       return;
@@ -4653,6 +4632,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       TurnBlocks(
         chatId: turn.chatId,
         messageId: turn.messageId,
+        openWebUiLinks: _openWebUiLinks(session, turn),
         blocks: parsed.blocks,
         artifacts: parsed.artifacts,
         tasks: _tasksOf(session),
@@ -4684,12 +4664,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.lastArtifacts = MessageBlocks.artifacts(text);
       _events.emit(
         ConduitEventSpecs.turnBlocks,
-        TurnBlocks(
-          chatId: turn.chatId,
-          messageId: id,
-          blocks: companion.lastBlocks,
-          artifacts: companion.lastArtifacts,
-        ),
+        _lastCompanionBlocks(session, turn, id),
         scope: turn.chatId,
       );
       return;
@@ -4787,6 +4762,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       TurnBlocks(
         chatId: turn.chatId,
         messageId: id,
+        openWebUiLinks: _openWebUiLinks(session, turn, id),
         blocks: parsed.blocks,
         artifacts: parsed.artifacts,
       ),
@@ -4828,13 +4804,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       turn.parsedBlockInputs = messageBlockInputsHash(answer);
       turn.hasParsedBlocks = true;
     }
-    return TurnBlocks(
-      chatId: turn.chatId,
-      messageId: turn.messageId,
-      blocks: turn.lastBlocks,
-      artifacts: turn.lastArtifacts,
-      tasks: _tasksOf(session),
-    );
+    return _lastBlocks(session, turn);
   }
 
   void _finish(

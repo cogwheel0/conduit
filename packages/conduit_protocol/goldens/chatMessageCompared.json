@@ -20,6 +20,7 @@
     ],
     "moreActionIds": []
   },
+  "openWebUiLinks": true,
   "streaming": false,
   "versions": [
     {
@@ -31,7 +32,8 @@
       "blocks": [],
       "artifacts": [],
       "slot": 1,
-      "streaming": true
+      "streaming": true,
+      "openWebUiLinks": false
     }
   ],
   "sources": [],

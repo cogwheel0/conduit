@@ -5,6 +5,7 @@
   "timestampMs": 1758412800000,
   "model": "gpt-4o",
   "modelName": "GPT-4o",
+  "openWebUiLinks": false,
   "streaming": true,
   "versions": [],
   "sources": [

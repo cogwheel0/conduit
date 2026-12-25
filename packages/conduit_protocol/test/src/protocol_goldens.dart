@@ -1360,7 +1360,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "content": "Read the DAO",
       "status": "pending"
     }
-  ]
+  ],
+  "openWebUiLinks": true
 }''',
 
   'artifactDto': r'''
@@ -2661,7 +2662,21 @@ const Map<String, String> protocolGoldens = <String, String>{
       "files": []
     }
   ],
-  "hasOlder": true
+  "hasOlder": true,
+  "parent": {
+    "id": "m1",
+    "channelId": "c1",
+    "content": "",
+    "pinned": false,
+    "replyCount": 0,
+    "createdAtMs": 0,
+    "reactions": [],
+    "mine": false,
+    "senderKey": "",
+    "senderKind": "user",
+    "display": "",
+    "files": []
+  }
 }''',
 
   'channelPost': r'''
@@ -7120,7 +7135,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "artifacts": [],
-  "streaming": false
+  "streaming": false,
+  "openWebUiLinks": true
 }''',
 
   'messageBlockText': r'''
@@ -7936,6 +7952,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "role": "user",
   "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
   "timestampMs": 1758412800000,
+  "openWebUiLinks": false,
   "streaming": false,
   "versions": [],
   "sources": [],
@@ -8010,6 +8027,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timestampMs": 1758412800000,
   "model": "gpt-4o",
   "modelName": "GPT-4o",
+  "openWebUiLinks": false,
   "streaming": true,
   "versions": [],
   "sources": [
@@ -8101,6 +8119,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "How does the outbox order writes?",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "questionActions": [
         "copy"
       ],
@@ -8601,6 +8620,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "Earlier question",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "streaming": false,
       "versions": [],
       "sources": [],
@@ -10611,6 +10631,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     ],
     "moreActionIds": []
   },
+  "openWebUiLinks": true,
   "streaming": false,
   "versions": [
     {
@@ -10622,7 +10643,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "blocks": [],
       "artifacts": [],
       "slot": 1,
-      "streaming": true
+      "streaming": true,
+      "openWebUiLinks": false
     }
   ],
   "sources": [],
@@ -10688,7 +10710,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
-  "errorCode": "rpc.serverError"
+  "errorCode": "rpc.serverError",
+  "openWebUiLinks": false
 }''',
 
   'chatAbilities': r'''
