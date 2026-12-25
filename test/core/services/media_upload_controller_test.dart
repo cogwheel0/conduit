@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachedFor, AttachmentDestination;
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -1835,6 +1837,7 @@ void main() {
               : FileUploadStatus.completed,
           fileId: fileId,
           isImage: true,
+          attachedFor: const AttachedFor(AttachmentDestination.openWebUi),
         ),
       );
       // The same queue holds a second file waiting on this upload, and another

@@ -145,6 +145,10 @@ extension _UploadExecution on MediaUploadCoordinator {
     final asked = nativeShareIdentity?.model ?? chatTurnModel(_ref, chat);
     final selectedModel = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
+    final place = attachedForNow(_ref.read, selectedModel);
+    if ((inflight.attachedFor ??= place) != place) {
+      throw OtherModelFileException(fileName);
+    }
     if (nativeShareIdentity != null &&
         nativeShareOwnership(
               selectedModel,
@@ -238,8 +242,7 @@ extension _UploadExecution on MediaUploadCoordinator {
     // chosen while it waits: one attached for a model of this device is never
     // uploaded. The send refuses what its model cannot read.
     if (selectedModel != null &&
-        hasReservedDirectIdentity(selectedModel) &&
-        _directSourceOf(selectedModel) != DirectModelSource.openWebUi) {
+        place.destination == AttachmentDestination.device) {
       await _localAttachmentPreparationLock.synchronized(() async {
         _throwIfOperationNotActive(filePath, inflight);
         final directBinding = _ref
