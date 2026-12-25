@@ -163,7 +163,7 @@ impl ComposerStore {
 
     /// Stores the draft put aside, behind `text` from outside when the user
     /// changed that.
-    fn store_with_aside(&mut self, text: &str) {
+    pub(super) fn store_with_aside(&mut self, text: &str) {
         let (Some(aside), Some(outside), Some(key)) = (&self.aside, &self.outside, &self.draft)
         else {
             return;

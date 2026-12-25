@@ -615,3 +615,46 @@ fn models_chosen_for_one_text_are_not_the_others(cx: &mut TestAppContext) {
         assert_eq!(models_chosen(&pane, vcx), chosen);
     }
 }
+
+/// The account may only have temporary chats, from now on or no longer, while
+/// a text from outside is in the box: it stays there alone, and the draft
+/// comes back.
+#[gpui_kit::test]
+fn a_new_chat_that_changes_its_kind_keeps_the_two_apart(cx: &mut TestAppContext) {
+    for changed in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        let only_temporary = |on: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    temporary_chats_only: on,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            wait_past_saves(vcx);
+        };
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        let mut text = SHARED.to_string();
+        if changed {
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input(" and mine");
+            wait_past_saves(vcx);
+            text += " and mine";
+        }
+        for on in [true, false, true, false] {
+            only_temporary(on, vcx);
+            assert_eq!(
+                pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary),
+                on
+            );
+            assert_eq!(text_of(&pane, vcx), text);
+            if on {
+                assert_eq!(kept.lock().unwrap()[""], DRAFT);
+            }
+        }
+        empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+        assert_eq!(kept.lock().unwrap()[""], DRAFT);
+    }
+}
