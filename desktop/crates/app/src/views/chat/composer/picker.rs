@@ -52,3 +52,21 @@ impl ChatComposer {
             .into_any_element()
     }
 }
+
+impl ChatComposer {
+    /// The `/`, `@`, `#` or `$` menu in its place over the message box. A
+    /// click beside it closes it, as one beside the model picker does.
+    pub(super) fn hung_menu(
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        menu: impl IntoElement,
+        t: &ConduitTheme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        conduit_components::views::overlays::popover_above(at, t.overlay_radius(), menu)
+            .on_mouse_down_out(cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| {
+                this.menu = None;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+}

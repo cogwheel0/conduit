@@ -13259,6 +13259,10 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "This model can't answer in this chat. Choose another model, then try again.",
+  "@chatModelCannotAnswer": {
+    "description": "Shown when a message or Regenerate is refused because the chosen model belongs to another service than the chat (for example a Hermes model for Regenerate in an Open WebUI chat, or any other service's in a LibreChat chat); nothing in the chat changes."
+  },
   "chatStaysOnDeviceNeedsDirectModel": "This chat stays on your device. Choose a model of a direct connection.",
   "@chatStaysOnDeviceNeedsDirectModel": {
     "description": "Shown on a file that is not uploaded: its chat with a model of a direct connection is kept only on this device, and a server's model, or none, is chosen."
@@ -13549,6 +13553,15 @@
   "fileRefusalAttachedElsewhere": "Hermes can't use these files. Remove them, then attach them again from this device.",
   "@fileRefusalAttachedElsewhere": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it."
+  },
+  "queuedFileForAnotherModel": "{name} was attached for another model. Choose that model again, or remove the file.",
+  "@queuedFileForAnotherModel": {
+    "description": "Shown on a file of a queued message, and as why the queued messages were not sent. The file was attached while a model of another service was chosen and goes only there. It can't be attached again to a queued message. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "fileRefusalAttachedForAnotherModel": "{name} was attached for another model. Remove it, then attach it again.",
   "@fileRefusalAttachedForAnotherModel": {

@@ -44,7 +44,7 @@ final class ConduitStringsTests: XCTestCase {
       "fileRefusalFileUnreadable", "fileRefusalFileEmpty", "fileRefusalFileUnsupported", "fileRefusalFileLocked",
       "fileRefusalTooManyPages", "fileRefusalUnpacksTooLarge", "fileRefusalNotUtf8",
       "fileRefusalAttachedForAnotherModel", "fileRefusalNotSentWithEdit",
-      "chatStatusSearchingKnowledge", "chatStatusSources",
+      "chatStatusSearchingKnowledge", "chatStatusSources", "chatBackendSignInRequired",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),

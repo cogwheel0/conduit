@@ -5614,6 +5614,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Dieses Modell kann in diesem Chat nicht antworten. Wähle ein anderes Modell und versuche es dann erneut.",
   "chatStaysOnDeviceNeedsDirectModel": "Dieser Chat bleibt auf deinem Gerät. Wähle ein Modell einer Direktverbindung.",
   "chatBackendHermesTurnedOff": "Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut.",
   "@chatBackendHermesTurnedOff": {
@@ -5781,6 +5782,7 @@
   "fileRefusalTooMuchText": "Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an.",
   "fileRefusalTooMuchChatPdfText": "Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst.",
   "fileRefusalAttachedElsewhere": "Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.",
+  "queuedFileForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Wähle dieses Modell wieder oder entferne die Datei.",
   "fileRefusalAttachedForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.",
   "fileRefusalNotSentWithEdit": "{name} kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.",
   "fileRefusalNotRegenerated": "Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.",

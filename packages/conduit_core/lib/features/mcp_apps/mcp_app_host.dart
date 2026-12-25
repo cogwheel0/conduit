@@ -155,9 +155,15 @@ final class McpAppHost {
     }
   }
 
-  /// Tells a started app that part of its host context changed.
+  /// What changed since the app asked for its host context, while it can't be
+  /// told yet.
+  final _untold = <String, dynamic>{};
+
+  /// Tells the app that part of its host context changed: at once, or as soon
+  /// as it has started.
   void hostContextChanged(Map<String, dynamic> changes) {
-    if (!_initialized || _closed || changes.isEmpty) return;
+    if (_closed || changes.isEmpty) return;
+    if (!_initialized) return _untold.addAll(changes);
     _notify('ui/notifications/host-context-changed', changes);
   }
 
@@ -189,6 +195,7 @@ final class McpAppHost {
       case 'ui/initialize':
         // A page that started over is sent its tool input and result again.
         _initialized = false;
+        _untold.clear();
         return {
           'protocolVersion': kMcpAppsProtocolVersion,
           'hostInfo': {'name': hostName, 'version': hostVersion},
@@ -274,6 +281,8 @@ final class McpAppHost {
         _initialized = true;
         _notify('ui/notifications/tool-input', {'arguments': app.arguments});
         _notify('ui/notifications/tool-result', app.result);
+        hostContextChanged({..._untold});
+        _untold.clear();
         onInitialized?.call();
       case 'ui/notifications/size-changed':
         _canvasRects(params);

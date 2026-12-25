@@ -7751,6 +7751,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Tento model nemůže v tomto chatu odpovídat. Vyberte jiný model a zkuste to znovu.",
   "chatStaysOnDeviceNeedsDirectModel": "Tento chat zůstává ve vašem zařízení. Vyberte model přímého připojení.",
   "chatBackendHermesTurnedOff": "Hermes Agent je vypnutý. Zapněte ho v části Nastavení → Hermes Agent a zkuste to znovu.",
   "@chatBackendHermesTurnedOff": {
@@ -7918,6 +7919,7 @@
   "fileRefusalTooMuchText": "Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší.",
   "fileRefusalTooMuchChatPdfText": "Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete.",
   "fileRefusalAttachedElsewhere": "Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.",
+  "queuedFileForAnotherModel": "Soubor {name} byl přiložen pro jiný model. Vyberte znovu ten model, nebo soubor odeberte.",
   "fileRefusalAttachedForAnotherModel": "Soubor {name} byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu.",
   "fileRefusalNotSentWithEdit": "Soubor {name} nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem.",
   "fileRefusalNotRegenerated": "Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.",
