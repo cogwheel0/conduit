@@ -697,6 +697,65 @@ void main() {
     });
   }
 
+  for (final own in [null, 't2']) {
+    test(
+      'a new chat from a coding agent\'s starts on the default\'s '
+      '${own == null ? 'terminal, which is none' : 'own terminal'}',
+      () async {
+        final fallback = own == null
+            ? _accountDefault
+            : _accountDefault.copyWith(
+                metadata: {
+                  'info': {
+                    'meta': {'terminalId': own},
+                  },
+                },
+              );
+        _Api.agentsAsked = [];
+        final app = await signedIn(
+          overrides: [
+            terminalAgentsSupportedProvider.overrideWithValue(true),
+            terminalSystemServersForChatProvider.overrideWithValue(
+              (_) async => [
+                TerminalServerInfo(
+                  kind: TerminalServerKind.system,
+                  selectionId: 't1',
+                  systemServerId: 't1',
+                  baseUrl: Uri.parse('https://owui.example/t1'),
+                ),
+              ],
+            ),
+          ],
+        );
+        app.container.listen(modelTerminalAutoSelectionProvider, (_, _) {});
+        app.list.complete([fallback, _chatModel]);
+        await pumpEventQueue();
+        app.container.read(chatPicksSessionProvider.notifier).newConversation();
+        open(app.container, _chat(_agent.id));
+        await pumpEventQueue();
+        _Api.agentsAsked.single.complete([_agent]);
+        await pumpEventQueue();
+        check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+
+        startNewChat(app.container);
+        await pumpEventQueue();
+        check(selected(app.container)).equals(fallback.id);
+        check(app.container.read(selectedTerminalIdProvider)).equals(own);
+
+        // Picked there, the agent brings its own.
+        app.container.read(isManualModelSelectionProvider.notifier).set(true);
+        app.container.read(selectedModelProvider.notifier).set(_agent);
+        await pumpEventQueue();
+        check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+
+        // As it does where a new chat is started on it.
+        startNewChat(app.container, modelForNewConversation: _agent);
+        await pumpEventQueue();
+        check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+      },
+    );
+  }
+
   test('a chat\'s coding agent leaves its terminal to no next chat, whose '
       'model is still looked up', () async {
     _Api.agentsAsked = [];
