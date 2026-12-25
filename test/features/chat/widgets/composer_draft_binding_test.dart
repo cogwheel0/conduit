@@ -160,6 +160,44 @@ void main() {
     },
   );
 
+  for (final left in [false, true]) {
+    test('a text that goes along into the chat its send makes is gone there '
+        'once it is sent${left ? ', though the box is left at once' : ''}',
+        () async {
+      final origin = (
+        owner: context('a').owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      await binding.bind(origin);
+      controller.text = 'Fold a paper lantern.';
+      await tick();
+      final sent = controller.snapshotDraft();
+      await binding.bind(context('local'), preserveInput: true);
+      // The server has made the chat: its row moves, then the box is told.
+      await binding.flush();
+      await store.remap('chat', 'local', 'made');
+      await binding.bind(context('made'), preserveInput: true);
+      await tick();
+      expect(controller.text, 'Fold a paper lantern.');
+
+      final marked = binding.markSent(origin, sent);
+      if (left) {
+        await binding.dispose();
+        await marked;
+      } else {
+        await marked;
+        controller.clear();
+        await tick();
+        expect(controller.text, isEmpty);
+      }
+      expect(store.values[''], '');
+      expect(store.values['made'] ?? '', isEmpty);
+    });
+  }
+
   test(
     'a committed send retires its draft after the editor is disposed',
     () async {
