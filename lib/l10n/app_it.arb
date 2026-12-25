@@ -1337,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shell",
+  "terminalShellsNote": "Una shell resta in esecuzione sul server finché non la termini, anche quando la sua pagina è chiusa.",
+  "terminalShellsNone": "Nessuna shell in esecuzione per questa pagina.",
+  "terminalShellsFailed": "Impossibile elencare le shell in esecuzione.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Avviata: {when}",
+  "terminalShellShown": "Mostrata ora",
+  "terminalEndShell": "Termina shell",
+  "terminalEndShellTitle": "Terminare questa shell?",
+  "terminalEndShellMessage": "Tutto ciò che è in esecuzione al suo interno si interrompe. L’operazione non può essere annullata.",
+  "terminalEndShellFailed": "Impossibile terminare la shell.",
+  "terminalOpenShellFailed": "Impossibile aprire questa shell. Potrebbe essere terminata.",
+  "terminalShellStillRuns": "La shell è ancora in esecuzione sul server.",
   "terminalUploadAction": "Carica",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
@@ -3187,6 +3200,7 @@
   "backgroundServiceChannelName": "Servizio in background",
   "backgroundServiceChannelDescription": "Servizio in background di Conduit",
   "assistantSummarizePage": "Riassumi la pagina",
+  "assistantScreenNotSent": "Il contenuto dello schermo non è stato inviato. Apri la chat che vuoi e chiedi di nuovo.",
   "assistantAskAboutPage": "Chiedi informazioni sulla pagina",
   "shareImportInterrupted": "L’importazione dei contenuti condivisi è stata interrotta. Condividi di nuovo i file.",
   "shareImportTimedOut": "Conduit ha smesso di attendere i file condivisi. Potrebbero ancora arrivare: controlla la chat prima di condividerli di nuovo.",

@@ -469,8 +469,24 @@ class IdRemapper {
     required String serverId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
+  }) async => announce(
+    await moveNote(
+      localId: localId,
+      serverId: serverId,
+      serverCreatedAt: serverCreatedAt,
+      serverUpdatedAt: serverUpdatedAt,
+    ),
+  );
+
+  /// [remapNote] as a part of a caller's transaction, which can still take it
+  /// back: what it returns is to be [announce]d once that has committed.
+  Future<RemapEvent?> moveNote({
+    required String localId,
+    required String serverId,
+    required int serverCreatedAt,
+    required int serverUpdatedAt,
   }) async {
-    if (localId == serverId) return;
+    if (localId == serverId) return null;
     var didRewriteLocal = false;
     await _db.transaction(() async {
       final local = await _getNote(localId);
@@ -488,6 +504,18 @@ class IdRemapper {
       if (serverRow != null) {
         // A pull already inserted the server note: discard the local duplicate,
         // repoint its ops + conflict back-pointers, drop its FTS rows + row.
+        // That it is a conflict copy, only this device knows.
+        if (local.isConflictCopy) {
+          await (_db.update(
+            _db.notes,
+          )..where((t) => t.id.equals(serverId))).write(
+            NotesCompanion(
+              isConflictCopy: const Value(true),
+              conflictOf: Value(local.conflictOf),
+              conflictFill: Value(local.conflictFill),
+            ),
+          );
+        }
         await _rewriteNoteConflictOf(localId, serverId);
         await _rewriteOutboxChatId(localId, serverId);
         await _deleteNoteRow(localId); // trigger #12 purges local FTS rows.
@@ -514,15 +542,20 @@ class IdRemapper {
       await _db.syncMetaDao.setNoteRemapTarget(localId, serverId);
     });
 
-    if (!didRewriteLocal) return;
+    return didRewriteLocal
+        ? RemapEvent(fromId: localId, toId: serverId, entityKind: 'note')
+        : null;
+  }
+
+  /// Tells [remapEvents] of the note [moved], if one was.
+  void announce(RemapEvent? moved) {
+    if (moved == null) return;
     DebugLogger.log(
       'remap-note',
       scope: 'sync/remap',
-      data: {'from': localId, 'to': serverId},
+      data: {'from': moved.fromId, 'to': moved.toId},
     );
-    _events.add(
-      RemapEvent(fromId: localId, toId: serverId, entityKind: 'note'),
-    );
+    _events.add(moved);
   }
 
   // ---- note helpers ----
@@ -560,6 +593,7 @@ class IdRemapper {
             rawExtra: Value(from.rawExtra),
             isConflictCopy: Value(from.isConflictCopy),
             conflictOf: Value(from.conflictOf),
+            conflictFill: Value(from.conflictFill),
           ),
         );
   }

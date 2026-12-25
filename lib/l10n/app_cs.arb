@@ -3052,6 +3052,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shelly",
+  "terminalShellsNote": "Shell běží na serveru, dokud ho neukončíte, i když je jeho stránka zavřená.",
+  "terminalShellsNone": "Pro tuto stránku neběží žádný shell.",
+  "terminalShellsFailed": "Spuštěné shelly se nepodařilo zobrazit.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Spuštěno: {when}",
+  "terminalShellShown": "Právě zobrazený",
+  "terminalEndShell": "Ukončit shell",
+  "terminalEndShellTitle": "Ukončit tento shell?",
+  "terminalEndShellMessage": "Vše, co v něm běží, se zastaví. Tuto akci nelze vrátit zpět.",
+  "terminalEndShellFailed": "Shell se nepodařilo ukončit.",
+  "terminalOpenShellFailed": "Tento shell nelze otevřít. Možná už skončil.",
+  "terminalShellStillRuns": "Shell na serveru stále běží.",
   "terminalUploadAction": "Nahrát",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
@@ -5324,6 +5337,7 @@
   "backgroundServiceChannelName": "Služba na pozadí",
   "backgroundServiceChannelDescription": "Služba aplikace Conduit na pozadí",
   "assistantSummarizePage": "Shrnout stránku",
+  "assistantScreenNotSent": "Obsah obrazovky nebyl odeslán. Otevřete chat, který chcete, a požádejte znovu.",
   "assistantAskAboutPage": "Zeptat se na stránku",
   "shareImportInterrupted": "Import sdíleného obsahu byl přerušen. Sdílejte prosím soubory znovu.",
   "shareImportTimedOut": "Conduit přestal čekat na sdílené soubory. Mohou ještě dorazit, proto před dalším sdílením zkontrolujte chat.",

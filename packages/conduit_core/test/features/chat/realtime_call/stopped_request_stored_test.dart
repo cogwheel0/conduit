@@ -417,6 +417,8 @@ void main() {
     server.stopGate!.complete();
     await stopped;
     owui.endTask('c1', 't1');
+    // That task may still save its last words.
+    await check(push.pushUpdateChat('c1')).throws<TimedOutboxDeferral>();
     await push.pushUpdateChat('c1');
     check(onServer()['content']).equals(_shown);
     check(onServer()['done']).equals(true);

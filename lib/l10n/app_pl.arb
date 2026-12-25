@@ -3381,6 +3381,26 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Powłoki",
+  "terminalShellsNote": "Powłoka działa na serwerze, dopóki jej nie zakończysz, nawet gdy jej strona jest zamknięta.",
+  "terminalShellsNone": "Dla tej strony nie działa żadna powłoka.",
+  "terminalShellsFailed": "Nie udało się wyświetlić działających powłok.",
+  "terminalShellUnnamed": "Powłoka",
+  "terminalShellStarted": "Uruchomiono: {when}",
+  "@terminalShellStarted": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "terminalShellShown": "Wyświetlana",
+  "terminalEndShell": "Zakończ powłokę",
+  "terminalEndShellTitle": "Zakończyć tę powłokę?",
+  "terminalEndShellMessage": "Wszystko, co w niej działa, zostanie zatrzymane. Tej operacji nie można cofnąć.",
+  "terminalEndShellFailed": "Nie udało się zakończyć powłoki.",
+  "terminalOpenShellFailed": "Nie można otworzyć tej powłoki. Mogła się już zakończyć.",
+  "terminalShellStillRuns": "Powłoka nadal działa na serwerze.",
   "terminalUploadAction": "Prześlij",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
@@ -4900,6 +4920,7 @@
   "backgroundServiceChannelName": "Usługa w tle",
   "backgroundServiceChannelDescription": "Usługa Conduit działająca w tle",
   "assistantSummarizePage": "Podsumuj stronę",
+  "assistantScreenNotSent": "Zawartość ekranu nie została wysłana. Otwórz wybrany czat i poproś ponownie.",
   "assistantAskAboutPage": "Zapytaj o stronę",
   "shareImportInterrupted": "Importowanie udostępnionej zawartości zostało przerwane. Udostępnij pliki ponownie.",
   "shareImportTimedOut": "Conduit nie czeka już na udostępnione pliki. Mogą jeszcze dotrzeć, więc sprawdź czat, zanim udostępnisz je ponownie.",

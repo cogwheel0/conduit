@@ -1115,6 +1115,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "셸",
+  "terminalShellsNote": "셸은 페이지를 닫아도 종료할 때까지 서버에서 계속 실행됩니다.",
+  "terminalShellsNone": "이 페이지에서 실행 중인 셸이 없습니다.",
+  "terminalShellsFailed": "실행 중인 셸 목록을 불러올 수 없습니다.",
+  "terminalShellUnnamed": "셸",
+  "terminalShellStarted": "시작: {when}",
+  "terminalShellShown": "표시 중",
+  "terminalEndShell": "셸 종료",
+  "terminalEndShellTitle": "이 셸을 종료할까요?",
+  "terminalEndShellMessage": "셸에서 실행 중인 모든 작업이 중지됩니다. 이 작업은 되돌릴 수 없습니다.",
+  "terminalEndShellFailed": "셸을 종료할 수 없습니다.",
+  "terminalOpenShellFailed": "이 셸을 열 수 없습니다. 이미 종료되었을 수 있습니다.",
+  "terminalShellStillRuns": "셸이 서버에서 계속 실행 중입니다.",
   "terminalUploadAction": "업로드",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
@@ -2965,6 +2978,7 @@
   "backgroundServiceChannelName": "백그라운드 서비스",
   "backgroundServiceChannelDescription": "Conduit의 백그라운드 서비스",
   "assistantSummarizePage": "페이지 요약",
+  "assistantScreenNotSent": "화면 내용을 보내지 못했습니다. 원하는 채팅을 열고 다시 요청하세요.",
   "assistantAskAboutPage": "페이지에 대해 질문",
   "shareImportInterrupted": "공유한 콘텐츠 가져오기가 중단되었습니다. 파일을 다시 공유해 주세요.",
   "shareImportTimedOut": "Conduit에 공유한 파일을 더 이상 기다리지 않습니다. 아직 도착할 수 있으니 다시 공유하기 전에 채팅을 확인하세요.",

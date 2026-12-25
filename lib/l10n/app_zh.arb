@@ -1337,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shell",
+  "terminalShellsNote": "即使页面已关闭，Shell 也会在服务器上持续运行，直到你将其结束。",
+  "terminalShellsNone": "此页面没有正在运行的 Shell。",
+  "terminalShellsFailed": "无法列出正在运行的 Shell。",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "开始时间：{when}",
+  "terminalShellShown": "当前显示",
+  "terminalEndShell": "结束 Shell",
+  "terminalEndShellTitle": "要结束此 Shell 吗？",
+  "terminalEndShellMessage": "其中运行的所有内容都会停止，且无法撤销。",
+  "terminalEndShellFailed": "无法结束此 Shell。",
+  "terminalOpenShellFailed": "无法打开该 Shell。它可能已经结束。",
+  "terminalShellStillRuns": "Shell 仍在服务器上运行。",
   "terminalUploadAction": "上传",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
@@ -3187,6 +3200,7 @@
   "backgroundServiceChannelName": "后台服务",
   "backgroundServiceChannelDescription": "Conduit 的后台服务",
   "assistantSummarizePage": "总结页面",
+  "assistantScreenNotSent": "屏幕内容未发送。请打开想用的聊天，然后重试。",
   "assistantAskAboutPage": "询问此页面",
   "shareImportInterrupted": "共享内容的导入已中断。请重新共享这些文件。",
   "shareImportTimedOut": "Conduit 已停止等待共享的文件。它们仍可能稍后到达，请先查看聊天，再决定是否重新共享。",

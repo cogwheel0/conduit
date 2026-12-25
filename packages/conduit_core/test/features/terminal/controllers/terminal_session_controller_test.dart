@@ -6,7 +6,6 @@ import 'package:conduit_core/features/terminal/controllers/terminal_controller_g
 import 'package:conduit_core/features/terminal/controllers/terminal_session_controller.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
-import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -111,14 +110,8 @@ void main() {
 
   test('what a joined shell said before is shown, and what it asked then is '
       'not answered', () async {
-    when(() => service.newestLiveShell(server, sessionScopeId: 'scope'))
-        .thenAnswer(
-          (_) async => const TerminalSessionInfo(
-            serverSelectionId: 'http://127.0.0.1:8000',
-            sessionId: 'abc',
-            sessionScopeId: 'scope',
-          ),
-        );
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => const [TerminalLiveShell(id: 'abc')]);
     // An emulator answers while it reads.
     screen.answers = {'\x1b[6n': '\x1b[1;1R'};
     await connect(mayJoin: true);
@@ -129,14 +122,16 @@ void main() {
       ..add(utf8.encode('old \x1b[6n'));
     await pumpEventQueue();
     check(gateway.channel.sent).isEmpty();
-    check(screen.written.toString())
-        .equals('${TerminalShell.resetScreen}old \x1b[6n');
+    // It starts with nothing on the screen.
+    check((screen.clears, screen.written.toString()))
+        .equals((1, 'old \x1b[6n'));
 
     gateway.channel.incoming
       ..add('{"type":"output","start":9,"end":17,"truncated":false}')
       ..add(utf8.encode('new \x1b[6n'));
     await pumpEventQueue();
     check(gateway.channel.sent).deepEquals([utf8.encode('\x1b[1;1R')]);
+    check(screen.clears).equals(1);
   });
 
   test('a closed socket disconnects and writes the banner', () async {

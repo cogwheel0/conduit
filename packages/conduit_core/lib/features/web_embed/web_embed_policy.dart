@@ -110,12 +110,16 @@ bool webEmbedShouldHandleCreateWindow({
     targetUrl.isNotEmpty &&
     parseAllowedExternalLink(targetUrl) != null;
 
-/// Whether a platform-approved popup whose URL Android omitted should be
-/// resolved through a throwaway web view.
-bool webEmbedShouldResolveMissingPopupUrl({
+/// Whether a throwaway web view finds out where a platform-approved popup is
+/// to go: any on [android]. What the plugin reports there is what lies under
+/// the finger, for a mail link without its scheme and subject. And only a web
+/// view that takes the popup ends it: refused, it stays pending, and the next
+/// one is dropped for it.
+bool webEmbedShouldResolvePopupUrl({
   required bool requestIsCurrent,
   required String? targetUrl,
-}) => requestIsCurrent && (targetUrl == null || targetUrl.isEmpty);
+  required bool android,
+}) => requestIsCurrent && (android || targetUrl == null || targetUrl.isEmpty);
 
 /// Whether a user-activated navigation leaves the frame for the OS: an
 /// allowlisted link to another document (not a fragment of this one).

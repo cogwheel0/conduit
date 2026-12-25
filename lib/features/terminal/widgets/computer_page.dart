@@ -1127,7 +1127,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
                 textAlign: TextAlign.center,
                 style: TextStyle(color: theme.textPrimary, fontSize: 17),
               ),
-              if (failed)
+              if (failed && _viewer.mayRetry)
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
                   child: AdaptiveButton(

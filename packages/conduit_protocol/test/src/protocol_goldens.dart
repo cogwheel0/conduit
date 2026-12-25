@@ -2517,7 +2517,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "pageId": "p2",
   "markdown": "- [ ] Sow beans",
-  "recoveredFrom": "n0"
+  "recoveredFrom": "n0",
+  "conflictCopyId": "n3"
 }''',
 
   'noteOpen': r'''
@@ -3814,6 +3815,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "handle": "h1",
   "cwd": "/home/ada",
   "supported": false,
+  "listsShells": true,
   "portsOpenIn": "computer"
 }''',
 
@@ -3875,6 +3877,30 @@ const Map<String, String> protocolGoldens = <String, String>{
       "port": 8080
     }
   ]
+}''',
+
+  'terminalShell': r'''
+{
+  "id": "s-1",
+  "startedAtMs": 1767225600000,
+  "program": "vim",
+  "shown": true
+}''',
+
+  'terminalShells': r'''
+{
+  "shells": [
+    {
+      "id": "s-1",
+      "shown": false
+    }
+  ]
+}''',
+
+  'terminalShellRef': r'''
+{
+  "handle": "h1",
+  "shellId": "s-1"
 }''',
 
   'terminalHandleRef': r'''

@@ -203,7 +203,7 @@ fn the_draft_is_back_once_a_handoffs_prompt_is_deleted(cx: &mut TestAppContext) 
 fn a_refused_shared_text_is_back_alone_over_the_draft(cx: &mut TestAppContext) {
     for temporary in [false, true] {
         let (daemon, stores, pane, vcx) = bench(cx);
-        keep_drafts(&daemon);
+        let kept = keep_drafts(&daemon);
         daemon.on::<methods::TurnsSend>(|_| {
             Err(conduit_daemon::RpcError::new(
                 conduit_protocol::ErrorCode::ServerError,
@@ -212,6 +212,9 @@ fn a_refused_shared_text_is_back_alone_over_the_draft(cx: &mut TestAppContext) {
         shared_over_a_draft(true, temporary, &stores, &pane, vcx);
         send(&daemon, &pane, vcx);
         assert_eq!(text_of(&pane, vcx), SHARED);
+        // A temporary chat keeps neither.
+        let stored = kept.lock().unwrap().get("").cloned().unwrap_or_default();
+        assert_eq!(stored, if temporary { "" } else { DRAFT });
         assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
         empty_by_hand(&pane, vcx);
         assert_draft_is_back(&pane, vcx);
@@ -1139,4 +1142,42 @@ fn a_share_that_lands_late_leaves_the_newer_text(cx: &mut TestAppContext) {
     empty_by_hand(&pane, vcx);
     remove_last_file(&pane, vcx);
     assert_draft_is_back(&pane, vcx);
+}
+
+/// What was recorded for the draft stays with it when a text from outside is
+/// sent over it; what was recorded since goes with that text.
+#[gpui_kit::test]
+fn the_draft_keeps_its_recordings_when_the_shared_text_is_sent(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::TurnsSend>(|_| {
+        Ok(serde_json::json!({
+            "chatId": "chat-new",
+            "userMessageId": "m",
+            "assistantMessageId": "a",
+        }))
+    });
+    let far = i64::MAX / 2;
+    daemon.on::<methods::RecordingsList>(move |_| {
+        Ok(serde_json::json!({"stored": true, "recordings": [
+            {"id": "drafts", "createdAt": 1, "byteCount": 64000, "durationMs": 2000},
+            {"id": "shareds", "createdAt": far, "byteCount": 64000, "durationMs": 2000},
+        ]}))
+    });
+    daemon.on::<methods::RecordingsDiscard>(|_| {
+        Ok(serde_json::json!({"stored": true, "recordings": []}))
+    });
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    pane.update(vcx, |p, cx| {
+        let dictation = p.composer.read(cx).dictation.clone().unwrap();
+        dictation.update(cx, |d, cx| d.refresh_recordings(cx))
+    });
+    vcx.run_until_parked();
+    send(&daemon, &pane, vcx);
+    let gone: Vec<_> = daemon
+        .calls::<methods::RecordingsDiscard>()
+        .iter()
+        .map(|call| call["id"].clone())
+        .collect();
+    assert_eq!(gone, ["shareds"]);
 }

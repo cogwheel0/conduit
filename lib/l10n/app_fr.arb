@@ -1337,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Un shell s’exécute sur le serveur jusqu’à ce que vous y mettiez fin, même lorsque sa page est fermée.",
+  "terminalShellsNone": "Aucun shell en cours d’exécution pour cette page.",
+  "terminalShellsFailed": "Impossible de répertorier les shells en cours d’exécution.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Démarré : {when}",
+  "terminalShellShown": "Affiché",
+  "terminalEndShell": "Terminer le shell",
+  "terminalEndShellTitle": "Terminer ce shell ?",
+  "terminalEndShellMessage": "Tout ce qui s’y exécute s’arrête. Cette action est irréversible.",
+  "terminalEndShellFailed": "Impossible de terminer le shell.",
+  "terminalOpenShellFailed": "Impossible d’ouvrir ce shell. Il est peut-être terminé.",
+  "terminalShellStillRuns": "Le shell est toujours en cours d’exécution sur le serveur.",
   "terminalUploadAction": "Téléverser",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."
@@ -3187,6 +3200,7 @@
   "backgroundServiceChannelName": "Service en arrière-plan",
   "backgroundServiceChannelDescription": "Service en arrière-plan de Conduit",
   "assistantSummarizePage": "Résumer la page",
+  "assistantScreenNotSent": "Le contenu de votre écran n’a pas été envoyé. Ouvrez la discussion voulue et redemandez.",
   "assistantAskAboutPage": "Poser une question sur la page",
   "shareImportInterrupted": "L’importation du contenu partagé a été interrompue. Veuillez partager à nouveau les fichiers.",
   "shareImportTimedOut": "Conduit n’attend plus les fichiers partagés. Ils peuvent encore arriver : vérifiez votre conversation avant de les partager à nouveau.",

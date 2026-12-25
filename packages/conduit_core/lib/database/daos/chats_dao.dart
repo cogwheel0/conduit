@@ -3398,6 +3398,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
                     ..where(
                       messages.chatId.equals(chatId) &
                           messages.parentId.equals(questionId) &
+                          messages.role.equals('assistant') &
                           messages.id.isNotIn(formerAnswers),
                     )
                     ..orderBy([OrderingTerm.desc(messages.createdAt)])
@@ -3405,12 +3406,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
                   .getSingleOrNull())
               ?.read(messages.id);
       final answeredMeanwhile = answerMeanwhile != null;
+      final moved = await attachedDatabase.messagesDao
+          .moveReplies(chatId, from: formerAnswers, to: questionId);
       final payload = _decodeJsonObject(question.payload);
       final children = payload['childrenIds'];
       if (children is List) {
         payload['childrenIds'] = [
-          for (final child in children)
-            if (!formerAnswers.contains(child)) child,
+          ...children.where((child) => !formerAnswers.contains(child)),
+          ...moved,
         ];
       }
       final meta = <String, dynamic>{
@@ -3420,15 +3423,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       if (!answeredMeanwhile) {
         payload['meta'] = {...meta, 'status': 'pending'};
       } else if (meta['status'] == 'pending') {
-        // A copy the server answered elsewhere may still say it waits.
         payload['meta'] = meta..remove('status');
       }
       await (update(messages)
             ..where((t) => t.chatId.equals(chatId) & t.id.equals(questionId)))
           .write(MessagesCompanion(payload: Value(jsonEncode(payload))));
-      // A removed answer can't stay the chat's tip: it moves to the answer
-      // the server wrote meanwhile, or else to the question, which waits.
-      // Any other tip, a branch picked here, stays.
+      // A removed tip moves to the server's answer, else to the question.
       final chat = await getChat(chatId);
       if (chat != null && formerAnswers.contains(chat.currentMessageId)) {
         await (update(chats)..where((t) => t.id.equals(chatId))).write(

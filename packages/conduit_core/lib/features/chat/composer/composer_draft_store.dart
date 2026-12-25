@@ -1,35 +1,54 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
+
 import '../../../database/app_database.dart';
 import 'composer_recording_store.dart';
 
-/// The draft [shown], as it is stored while it covers another one: a text the
-/// app put in keeps the draft that was there, until it is sent or emptied.
-String coverDraft(String shown, String? covered) {
+/// What a text the app put in lies over, until that is sent or emptied: the
+/// [draft] that was there, and its recordings, those begun by [since]. With no
+/// draft it is the recordings alone, if there are any.
+typedef CoveredDraft = ({String? draft, DateTime since});
+
+/// The draft [shown], as it is stored while it covers another one.
+String coverDraft(String shown, CoveredDraft? covered) {
   if (covered == null) return shown;
-  if (shown.isEmpty) return covered;
-  final (draft, below) = (_draftMap(shown), _draftMap(covered));
-  if (draft == null || below == null) return shown;
-  return jsonEncode({...draft, 'covered': below});
+  if (shown.isEmpty) return covered.draft ?? '';
+  final draft = _draftMap(shown);
+  if (draft == null) return shown;
+  return jsonEncode({
+    ...draft,
+    'covered': {
+      ..._draftMap(covered.draft ?? '') ?? const {'v': 1, 'text': ''},
+      'since': covered.since.millisecondsSinceEpoch,
+    },
+  });
 }
 
-/// What [coverDraft] joined; nothing covered when that can't be read, as it is
-/// the whole draft once the text over it is gone.
-({String shown, String? covered}) uncoverDraft(String stored) {
+/// What [coverDraft] joined. A draft that can't be read is left out: it is the
+/// whole draft once the text over it is gone. One stored without its time has
+/// every recording there is by now.
+({String shown, CoveredDraft? covered}) uncoverDraft(String stored) {
   final draft = _draftMap(stored);
   if (draft == null || !draft.containsKey('covered')) {
     return (shown: stored, covered: null);
   }
   final covered = draft.remove('covered');
+  final since = covered is Map ? covered.remove('since') : null;
   return (
     shown: jsonEncode(draft),
-    covered: switch (covered) {
-      {'v': 1, 'text': final String text} when text.isNotEmpty => jsonEncode(
-        covered,
-      ),
-      _ => null,
-    },
+    covered: (
+      draft: switch (covered) {
+        {'v': 1, 'text': final String text} when text.isNotEmpty => jsonEncode(
+          covered,
+        ),
+        _ => null,
+      },
+      since: since is int
+          ? DateTime.fromMillisecondsSinceEpoch(since)
+          : clock.now(),
+    ),
   );
 }
 
@@ -165,7 +184,7 @@ class ComposerDraftStore {
                 updatedAt: row.updatedAt,
               );
           try {
-            await leave(covered ?? '');
+            await leave(covered?.draft ?? '');
           } on StateError {
             await leave('');
           }

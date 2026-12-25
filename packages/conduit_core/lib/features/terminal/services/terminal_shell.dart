@@ -11,6 +11,11 @@ import 'terminal_service.dart';
 /// that was joined said it before: what it asks or copies was meant for then.
 typedef TerminalShellOutput = ({Object data, bool replay});
 
+/// The shell that was chosen can't be shown: it ended, or it refused.
+final class TerminalShellGone implements Exception {
+  const TerminalShellGone();
+}
+
 /// A page's shell on a terminal server: the one the page had, which goes on
 /// without it on Open Terminal 0.16.2 and later, or a new one.
 final class TerminalShell {
@@ -21,17 +26,23 @@ final class TerminalShell {
     required WebSocketChannel Function(Uri uri) openChannel,
     required String? Function() token,
     required void Function() requireCurrent,
+    required bool chosen,
+    required bool mayJoin,
   }) : _service = service,
        _server = server,
        _sessionScopeId = sessionScopeId,
        _openChannel = openChannel,
        _token = token,
-       _requireCurrent = requireCurrent;
+       _requireCurrent = requireCurrent,
+       _chosen = chosen,
+       _mayJoin = mayJoin;
 
-  /// Joins the newest live shell the server lists for this account and
-  /// [sessionScopeId] when it [mayJoin], else, or once that one refuses,
-  /// makes one. [requireCurrent] throws once the account session it is for
-  /// is over: nothing is asked after that.
+  /// Joins the shell that was [chosen] of those the server lists for this
+  /// account and [sessionScopeId], or fails: never another one in its place,
+  /// which would get what is typed for it. With none chosen, joins [last], or
+  /// else the newest, when it [mayJoin], and with none, or once it refuses,
+  /// makes one. [requireCurrent] throws once the account session it is for is
+  /// over: nothing is asked after that.
   static Future<TerminalShell> open({
     required TerminalService service,
     required TerminalServerInfo server,
@@ -40,6 +51,8 @@ final class TerminalShell {
     required WebSocketChannel Function(Uri uri) openChannel,
     required String? Function() token,
     required void Function() requireCurrent,
+    String? chosen,
+    String? last,
   }) async {
     final shell = TerminalShell._(
       service: service,
@@ -48,17 +61,30 @@ final class TerminalShell {
       openChannel: openChannel,
       token: token,
       requireCurrent: requireCurrent,
+      chosen: chosen != null,
+      mayJoin: mayJoin,
     );
-    if (mayJoin) {
+    if (chosen != null) {
+      if (!mayJoin) throw const TerminalShellGone();
       requireCurrent();
-      final live = await service.newestLiveShell(
+      final live = await service.liveShells(
         server,
         sessionScopeId: sessionScopeId,
       );
       requireCurrent();
+      if (!live.any((shell) => shell.id == chosen)) {
+        throw const TerminalShellGone();
+      }
+      await shell._connect(shell._named(chosen), join: true);
+      return shell;
+    }
+    if (mayJoin) {
+      requireCurrent();
+      final live = await shell._live(last);
+      requireCurrent();
       if (live != null) {
         try {
-          await shell._connect(live, join: true);
+          await shell._connect(shell._named(live), join: true);
           return shell;
         } on Object catch (error) {
           _joinFailed(error);
@@ -94,6 +120,10 @@ final class TerminalShell {
   final String? Function() _token;
   final void Function() _requireCurrent;
 
+  /// Whether it is the one somebody chose: no other takes its place.
+  final bool _chosen;
+  final bool _mayJoin;
+
   final StreamController<TerminalShellOutput> _output =
       StreamController<TerminalShellOutput>();
   WebSocketChannel? _channel;
@@ -106,6 +136,19 @@ final class TerminalShell {
   int? _replayStart;
   Timer? _quiet;
   bool _closed = false;
+
+  /// Whether it goes on once nobody shows it: known with the first it says.
+  /// Open Terminal before 0.16.2 ends it then, and has no word on its output.
+  bool goesOn = false;
+
+  /// Whether the shell that was joined is there: once it is heard of, or has
+  /// had the time to say what it said before. False when it refused.
+  Future<bool> get isShown => _shown.future;
+  final Completer<bool> _shown = Completer<bool>();
+
+  void _show(bool shown) {
+    if (!_shown.isCompleted) _shown.complete(shown);
+  }
 
   /// The shell this is, on the server.
   late TerminalSessionInfo session;
@@ -123,11 +166,34 @@ final class TerminalShell {
   Future<void> close() async {
     _closed = true;
     _quiet?.cancel();
+    _show(false);
     final channel = _channel;
     _channel = null;
     unawaited(_subscription?.cancel() ?? Future<void>.value());
     if (!_output.isClosed) unawaited(_output.close());
     await channel?.sink.close();
+  }
+
+  TerminalSessionInfo _named(String id) => TerminalSessionInfo(
+    serverSelectionId: _server.selectionId,
+    sessionId: id,
+    sessionScopeId: _sessionScopeId,
+  );
+
+  Future<String?> _live(String? last) async {
+    try {
+      final ids = [
+        for (final shell in await _service.liveShells(
+          _server,
+          sessionScopeId: _sessionScopeId,
+        ))
+          shell.id,
+      ];
+      return ids.contains(last) ? last : ids.firstOrNull;
+    } on Object catch (error) {
+      _joinFailed(error);
+      return null;
+    }
   }
 
   Future<void> _make() async {
@@ -159,9 +225,9 @@ final class TerminalShell {
             token: token,
             sessionScopeId: _sessionScopeId,
           ),
-          // Says where in the output each piece is, and so where the replay
-          // ends.
-          if (join) 'resume': true,
+          // Asks where in the output each piece is, which tells where the
+          // replay ends, and whether the server keeps its shells.
+          if (join || _mayJoin) 'resume': true,
         }),
       );
     } on Object {
@@ -172,7 +238,9 @@ final class TerminalShell {
       rethrow;
     }
     session = to;
+    if (!join) _show(true);
     _joined = _replaying = join;
+    goesOn = false;
     _heard = _lastPiece = false;
     _replayStart = null;
     _waitForReplay();
@@ -188,8 +256,10 @@ final class TerminalShell {
 
   void _onMessage(dynamic message) {
     if (message is! Object) return;
-    if (_joined && message is String) {
+    if (message is String) {
       if (_piece(message) case (:final start, :final end)?) {
+        goesOn = true;
+        if (!_joined) return;
         _lastPiece =
             end - start != _replayPiece ||
             end - (_replayStart ??= start) >= _kept;
@@ -197,6 +267,7 @@ final class TerminalShell {
         _quiet?.cancel();
         if (!_heard) {
           _heard = true;
+          _show(true);
           _output.add((data: utf8.encode(resetScreen), replay: true));
         }
         return;
@@ -218,7 +289,12 @@ final class TerminalShell {
 
   void _waitForReplay() {
     _quiet?.cancel();
-    if (_replaying) _quiet = Timer(_replayQuiet, () => _replaying = false);
+    if (_replaying) {
+      _quiet = Timer(_replayQuiet, () {
+        _replaying = false;
+        _show(true);
+      });
+    }
   }
 
   void _onDone() {
@@ -229,6 +305,11 @@ final class TerminalShell {
     // doesn't say what of its output is old.
     if (_joined && !_heard) {
       _joinFailed('closed');
+      if (_chosen) {
+        _show(false);
+        _output.addError(const TerminalShellGone());
+        return unawaited(_output.close());
+      }
       _joined = false;
       unawaited(_make().catchError((Object _) => close()));
       return;

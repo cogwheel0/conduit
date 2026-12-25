@@ -84,6 +84,9 @@ String snapshot(String text) {
   return value;
 }
 
+/// The text a row shows, whatever it lies over.
+String? shownIn(String? row) => row == null ? null : uncoverDraft(row).shown;
+
 Future<void> tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
@@ -93,6 +96,7 @@ void main() {
   late ComposerDraftBinding binding;
   late List<({bool loading, void Function() retry})> failures;
   late List<String> bound;
+  late int over;
 
   ComposerDraftContext context(
     String id, {
@@ -120,12 +124,14 @@ void main() {
     controller = MentionTextEditingController();
     failures = [];
     bound = [];
+    over = 0;
     binding = ComposerDraftBinding(
       controller,
       onFailure: (loading, retry) {
         failures.add((loading: loading, retry: retry));
       },
       onBound: () => bound.add(binding.context!.chatId),
+      onFailureOver: () => over++,
     );
   });
 
@@ -487,6 +493,30 @@ void main() {
     },
   );
 
+  test('a failure is over once the draft is saved, or the input moves '
+      'on', () async {
+    await binding.bind(context('birch'));
+    store.failWrite = true;
+    controller.text = 'Fold a paper lantern.';
+    await binding.flush();
+    expect(failures, hasLength(1));
+    expect(over, 0);
+    store.failWrite = false;
+    controller.text = 'Fold two paper lanterns.';
+    await binding.flush();
+    expect(over, 1);
+    controller.text = 'Fold three.';
+    await binding.flush();
+    expect(over, 1);
+
+    store.failWrite = true;
+    controller.text = 'Fold four.';
+    await binding.flush();
+    expect(failures, hasLength(2));
+    await binding.bind(context('cedar'));
+    expect(over, 2);
+  });
+
   test('dispose during a pending read cannot mutate the input', () async {
     final delayed = Completer<String?>();
     store.pendingRead = delayed;
@@ -679,7 +709,7 @@ void main() {
 
       expect(await binding.applyPrefill(created, 'Ask intent prompt'), isTrue);
       expect(controller.text, 'Ask intent prompt');
-      expect(store.values['created-chat'], snapshot('Ask intent prompt'));
+      expect(shownIn(store.values['created-chat']), snapshot('Ask intent prompt'));
     },
   );
 
@@ -767,14 +797,14 @@ void main() {
       await tick();
 
       expect(controller.text, 'Shared prompt');
-      expect(hermesStore.values[''], snapshot('Shared prompt'));
+      expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
       expect(failures, hasLength(1));
 
       store.failWrite = false;
       failures.single.retry();
       await tick();
 
-      expect(store.values[''], snapshot('Shared prompt'));
+      expect(shownIn(store.values['']), snapshot('Shared prompt'));
       expect(hermesStore.values[''], '');
     });
 
@@ -796,7 +826,7 @@ void main() {
       await tick();
 
       expect(otherStore.values['chat-2'], snapshot('Chat two words'));
-      expect(hermesStore.values[''], snapshot('Shared prompt'));
+      expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
     });
 
     test('keeps the old draft when only an earlier save lands', () async {
@@ -823,7 +853,7 @@ void main() {
       await moving;
       await tick();
 
-      expect(hermesStore.values[''], snapshot('Shared prompt'));
+      expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
     });
 
     test('clears the old draft when the move saves after closing', () async {
@@ -846,7 +876,7 @@ void main() {
       await closing;
       await tick();
 
-      expect(store.values[''], snapshot('Shared prompt'));
+      expect(shownIn(store.values['']), snapshot('Shared prompt'));
       expect(hermesStore.values[''], '');
     });
 
@@ -861,11 +891,11 @@ void main() {
 
       await binding.bind(newChat('account', 'new:', null));
       await tick();
-      expect(hermesStore.values[''], snapshot('Shared prompt'));
+      expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
 
       await binding.bind(newChat('account', 'new:', store));
       await tick();
-      expect(store.values[''], snapshot('Shared prompt'));
+      expect(shownIn(store.values['']), snapshot('Shared prompt'));
       expect(hermesStore.values[''], '');
     });
 
@@ -887,7 +917,7 @@ void main() {
       await tick();
 
       expect(controller.text, 'Shared prompt');
-      expect(otherStore.values[''], snapshot('Shared prompt'));
+      expect(shownIn(otherStore.values['']), snapshot('Shared prompt'));
       expect(hermesStore.values[''], '');
     });
 
@@ -906,7 +936,7 @@ void main() {
       await binding.bind(accountNew);
 
       expect(controller.text, '');
-      expect(hermesStore.values[''], snapshot('Shared prompt, edited'));
+      expect(shownIn(hermesStore.values['']), snapshot('Shared prompt, edited'));
     });
 
     test('never moves it into an existing chat', () async {
@@ -922,7 +952,7 @@ void main() {
       await binding.bind(context('chat-2'));
 
       expect(controller.text, 'Chat two draft');
-      expect(hermesStore.values[''], snapshot('Shared prompt'));
+      expect(shownIn(hermesStore.values['']), snapshot('Shared prompt'));
     });
   });
 

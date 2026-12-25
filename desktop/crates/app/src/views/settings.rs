@@ -3066,6 +3066,7 @@ impl Focusable for SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l10n = cx.l10n().clone();
+        crate::views::forms::follow_placeholder(&self.search, l10n.desktop_search(), window, cx);
         let t = cx.conduit().clone();
         #[cfg(target_os = "macos")]
         self.material.sync(
