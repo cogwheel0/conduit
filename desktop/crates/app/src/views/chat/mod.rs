@@ -26,6 +26,7 @@ mod library_chip;
 pub mod live_connection;
 pub mod markdown;
 pub mod pace;
+pub mod page_holes;
 pub mod pdf_card;
 pub mod popovers;
 pub mod preview;

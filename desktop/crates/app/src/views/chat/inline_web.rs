@@ -7,7 +7,9 @@
 //! is set to the part of its place that shows (the transcript's content
 //! mask), with the web view offset inside it. What GPUI draws over the
 //! transcript, the toolbar and the composer, lies under it all the same: a
-//! view ends at them ([`clear_of`]).
+//! view ends at them ([`clear_of`]). What floats over the chat (the model
+//! picker, a popover) keeps its place too: the view leaves it out
+//! ([`super::page_holes`]).
 //!
 //! A frame that does not draw it (scrolled out of the virtualized list, or
 //! another pane shown) must hide it, or it would stay where it last was.
@@ -43,11 +45,29 @@ fn window_key(window: &Window) -> u64 {
 /// Opens a frame of `window`: put first in its root.
 pub fn frame_start() -> AnyElement {
     canvas(
-        |_, window, _| {
+        |_, window, cx| {
             let key = window_key(window);
             FRAMES.with(|f| f.borrow_mut().entry(key).or_default().count += 1);
+            // The last frame's, where nobody took them.
+            conduit_components::views::overlays::take_overlays(window, cx);
         },
-        |_, _, _, _| {},
+        // The first thing painted, so everything is laid out by now, and
+        // what floats over the window is noted.
+        |_, _, window, cx| {
+            let over = conduit_components::views::overlays::overlays(window, cx);
+            let key = window_key(window);
+            FRAMES.with(|f| {
+                let frames = f.borrow();
+                let Some(frame) = frames.get(&key) else {
+                    return;
+                };
+                for view in frame.views.iter().filter_map(Weak::upgrade) {
+                    if view.seen.get() == frame.count {
+                        view.leave_out(&over);
+                    }
+                }
+            });
+        },
     )
     .absolute()
     .size_0()
@@ -159,6 +179,14 @@ impl InlineWebView {
                 self.inner.pause();
             }
         }
+    }
+
+    /// Leaves out of the view what `over` lies on.
+    fn leave_out(&self, over: &[conduit_components::views::overlays::Overlay]) {
+        #[cfg(target_os = "macos")]
+        self.inner.leave_out(over);
+        #[cfg(not(target_os = "macos"))]
+        let _ = over;
     }
 
     /// Puts the view at `document` (window coordinates), showing only the
@@ -273,6 +301,7 @@ mod mac {
     use std::ffi::c_void;
     use std::ptr::NonNull;
 
+    use conduit_components::views::overlays::Overlay;
     use gpui_kit::{Bounds, Pixels, Window};
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
@@ -282,6 +311,8 @@ mod mac {
         AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
     };
 
+    use crate::views::chat::page_holes::{Clip, holes};
+
     pub enum Content {
         Web(wry::WebView),
         /// A native view (the video player).
@@ -290,8 +321,10 @@ mod mac {
 
     pub struct Inner {
         pub content: Content,
-        container: Retained<NSView>,
+        container: Retained<Clip>,
         parent: Retained<NSView>,
+        /// The part of the window the container is at.
+        visible: std::cell::Cell<Bounds<Pixels>>,
     }
 
     #[link(name = "AVKit", kind = "framework")]
@@ -299,7 +332,7 @@ mod mac {
     #[link(name = "AVFoundation", kind = "framework")]
     unsafe extern "C" {}
 
-    fn parts(window: &Window) -> Option<(MainThreadMarker, Retained<NSView>, Retained<NSView>)> {
+    fn parts(window: &Window) -> Option<(MainThreadMarker, Retained<NSView>, Retained<Clip>)> {
         let mtm = MainThreadMarker::new()?;
         let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
         else {
@@ -308,10 +341,7 @@ mod mac {
         // SAFETY: GPUI's content view, alive as long as its window.
         let parent: Retained<NSView> =
             unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<NSView>())? };
-        let container = NSView::initWithFrame(
-            mtm.alloc::<NSView>(),
-            NSRect::new(NSPoint::new(0., 0.), NSSize::new(0., 0.)),
-        );
+        let container = Clip::new(mtm);
         container.setWantsLayer(true);
         container.setClipsToBounds(true);
         container.setHidden(true);
@@ -349,6 +379,7 @@ mod mac {
                 content: Content::Web(webview),
                 container,
                 parent,
+                visible: Default::default(),
             })
         }
 
@@ -380,6 +411,7 @@ mod mac {
                 content: Content::View(view),
                 container,
                 parent,
+                visible: Default::default(),
             })
         }
 
@@ -416,7 +448,14 @@ mod mac {
             self.container.setHidden(hidden);
         }
 
+        pub fn leave_out(&self, over: &[Overlay]) {
+            let popover = over.iter().any(|overlay| overlay.popover);
+            self.container
+                .leave_out(holes(self.visible.get(), over), popover);
+        }
+
         pub fn place(&self, document: Bounds<Pixels>, visible: Bounds<Pixels>) {
+            self.visible.set(visible);
             let f = |p: Pixels| f64::from(f32::from(p));
             let parent_height = self.parent.frame().size.height;
             let y = if self.parent.isFlipped() {
@@ -464,6 +503,7 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use conduit_components::views::overlays::{Overlay, card_marker, overlays};
     use gpui_kit::{Context, Render, TestAppContext, point, size};
 
     type Seen = Rc<RefCell<Vec<Bounds<Pixels>>>>;
@@ -500,5 +540,50 @@ mod tests {
             |y: f32, height: f32| Bounds::new(point(px(0.), px(y)), size(px(300.), px(height)));
         let seen = seen.borrow();
         assert_eq!(seen[seen.len() - 2..], [at(48., 262.), at(0., 400.)]);
+    }
+
+    struct Floating(Rc<RefCell<Vec<Overlay>>>);
+
+    impl Render for Floating {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let seen = self.0.clone();
+            div()
+                .size_full()
+                .relative()
+                .child(frame_start())
+                .child(canvas(
+                    |_, _, _| {},
+                    move |_, _, window, cx| *seen.borrow_mut() = overlays(window, cx),
+                ))
+                .child(gpui_kit::deferred(
+                    div()
+                        .absolute()
+                        .top(px(20.))
+                        .left(px(30.))
+                        .w(px(80.))
+                        .h(px(40.))
+                        .border_1()
+                        .child(card_marker(px(12.))),
+                ))
+        }
+    }
+
+    /// A popover is laid out after the page it lies over, and is known all
+    /// the same before the frame is painted; the last frame's is forgotten.
+    #[gpui_kit::test]
+    fn what_floats_over_a_window_is_known_as_it_is_painted(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let seen = Rc::default();
+        let (view, cx) = cx.add_window_view(|_, _| Floating(Rc::clone(&seen)));
+        for _ in 0..2 {
+            view.update(cx, |_, cx| cx.notify());
+            cx.run_until_parked();
+        }
+        let card = Overlay {
+            bounds: Bounds::new(point(px(30.), px(20.)), size(px(80.), px(40.))),
+            radius: px(12.),
+            popover: false,
+        };
+        assert_eq!(*seen.borrow(), [card]);
     }
 }
