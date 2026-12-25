@@ -411,6 +411,13 @@ void main() {
       const {'reason': 'openWebUiAppSessionsDisabled'},
     ),
     (openWebUiSignInTooOldMessage, ConduitErrorCodes.signInTooOld, const {}),
+    // A saved password that alone no longer signs in, though it is right.
+    (
+      'twoStepVerificationRequired',
+      ConduitErrorCodes.twoStepRequired,
+      const {},
+    ),
+    ('accountPendingApproval', ConduitErrorCodes.pendingApproval, const {}),
     // Saved credentials an archived account can no longer sign in with.
     (
       openWebUiAccountArchivedMessage,

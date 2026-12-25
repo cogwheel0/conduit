@@ -22,8 +22,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use futures::channel::oneshot;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Bounds, HitboxBehavior, Pixels, Window, canvas, div, px};
+
+#[cfg(target_os = "macos")]
+use super::held_page::HeldPage;
 
 /// The windows' frame counts and the inline views drawn in them.
 #[derive(Default)]
@@ -109,17 +113,82 @@ pub fn frame_end() -> AnyElement {
 pub struct InlineWebView {
     #[cfg(target_os = "macos")]
     inner: mac::Inner,
+    /// What holds its pages to the hosts they may reach ([`Self::held`]).
+    #[cfg(target_os = "macos")]
+    page: Option<HeldPage<super::held_page::Web>>,
     seen: Cell<u64>,
     shown: Cell<bool>,
 }
 
 impl InlineWebView {
-    /// Builds `builder` as a web view in `window`, hidden until drawn.
+    /// [`Self::new`] for a page someone else wrote, which reaches only
+    /// `hosts` (and shows `frame_hosts` in frames): [`super::held_page`].
+    /// `builder` must have no page; it is given to [`Self::load`].
+    #[cfg(target_os = "macos")]
+    pub fn held(
+        builder: wry::WebViewBuilder,
+        window: &Window,
+        hosts: &[String],
+        frame_hosts: &[String],
+    ) -> Option<Rc<Self>> {
+        use super::held_page;
+        let builder =
+            builder.with_initialization_script_for_main_only(held_page::frame_scripts(), false);
+        let inner = mac::Inner::new(builder, window)?;
+        let page = match &inner.content {
+            mac::Content::Web(web) => {
+                held_page::hold(web, &held_page::host_rules(hosts, frame_hosts))
+            }
+            mac::Content::View(_) => return None,
+        };
+        Some(Rc::new(Self {
+            inner,
+            page: Some(page),
+            seen: Cell::new(0),
+            shown: Cell::new(false),
+        }))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn held(
+        _: wry::WebViewBuilder,
+        _: &Window,
+        _: &[String],
+        _: &[String],
+    ) -> Option<Rc<Self>> {
+        None
+    }
+
+    /// Loads `html`; a [`Self::held`] one once its rules are set.
+    pub fn load(&self, html: &str) {
+        #[cfg(target_os = "macos")]
+        match &self.page {
+            Some(page) => page.load(html),
+            None => {
+                let _ = self.webview().load_html(html);
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = html;
+    }
+
+    /// Answers when a [`Self::held`] one's rules can't be set, so that no
+    /// page is shown.
+    pub fn refused(&self) -> Option<oneshot::Receiver<()>> {
+        #[cfg(target_os = "macos")]
+        return self.page.as_ref()?.refused();
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    /// Builds `builder` as a web view in `window`, hidden until drawn. For a
+    /// page that may use the network; any other is [`Self::held`].
     #[cfg(target_os = "macos")]
     pub fn new(builder: wry::WebViewBuilder, window: &Window) -> Option<Rc<Self>> {
         let inner = mac::Inner::new(builder, window)?;
         Some(Rc::new(Self {
             inner,
+            page: None,
             seen: Cell::new(0),
             shown: Cell::new(false),
         }))
@@ -138,6 +207,7 @@ impl InlineWebView {
         let inner = mac::Inner::player(path, window)?;
         Some(Rc::new(Self {
             inner,
+            page: None,
             seen: Cell::new(0),
             shown: Cell::new(false),
         }))
