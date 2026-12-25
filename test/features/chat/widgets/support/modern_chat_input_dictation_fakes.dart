@@ -335,7 +335,7 @@ class _Queue extends ChatDraftQueueController {
   final queued = <String>[];
 
   @override
-  QueuedChatDraft? enqueue(String text) {
+  QueuedChatDraft? enqueue(String text, {Model? model}) {
     queued.add(text);
     return null;
   }
