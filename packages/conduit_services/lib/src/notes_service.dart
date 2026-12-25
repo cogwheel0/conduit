@@ -426,10 +426,10 @@ final class NotesService {
           .catchError((Object _) {}),
     );
     _container.invalidate(noteByIdProvider(id));
-    final row = await db.notesDao.getNote(id);
-    return _withCopy(
-      account,
-      db,
+    final (row, copy) = await db.notesDao.getNoteWithCopy(id);
+    account.require('note attachments were changed');
+    return _naming(
+      copy,
       _detail(
         Note.fromJson(noteRowToServer(row!)),
         await _access(),
@@ -527,6 +527,7 @@ final class NotesService {
         request.markdown == null &&
         (markdown == base || _rewritten(markdown) == _rewritten(base));
     final Note? saved;
+    ({String? id, int? fill, int newest})? copy;
     try {
       saved = await persistNoteUpdate(
         _container,
@@ -556,6 +557,7 @@ final class NotesService {
                 text: base,
                 shown: _rewritten,
               ),
+        onCopy: (it) => copy = it,
       );
     } on NoteWriteDeniedException {
       throw RpcError(
@@ -570,11 +572,12 @@ final class NotesService {
     }
     if (saved != null) {
       _container.invalidate(noteByIdProvider(id));
-      return _withCopy(
-        account,
-        db,
-        _detail(saved, access, pageId: pageId, scope: scope),
-      );
+      account.require('note $id was saved');
+      final detail = _detail(saved, access, pageId: pageId, scope: scope);
+      return switch (copy) {
+        final copy? => _naming(copy, detail),
+        null => detail,
+      };
     }
     // Nothing was written. A note deleted while it was being written keeps
     // the text as a new note, as the phone's editor recovers it; anything

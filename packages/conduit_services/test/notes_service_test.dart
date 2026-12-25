@@ -797,6 +797,75 @@ void main() {
     expect(firstDone, isTrue, reason: 'the second close did not wait');
     await first;
   });
+  test('a save is answered with the copy as of its write', () async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final gate = _ReadGate();
+    final db = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+    addTearDown(db.close);
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+    final api = _OfflineApi();
+    addTearDown(api.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiAccountStorageIsolationProvider.overrideWith(
+          () => _Certifying()..ready.complete(),
+        ),
+        appDatabaseProvider.overrideWith((ref) => db),
+        notesListProvider.overrideWith(_NoNotes.new),
+        apiServiceProvider.overrideWith((ref) => api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(_ren),
+        isOnlineProvider.overrideWith((ref) => false),
+        ..._signedIn,
+        workspaceCapabilitiesProvider.overrideWith(
+          (ref) async => throw StateError('offline'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final notes = NotesService(container);
+    addTearDown(notes.close);
+    Map<String, dynamic> says(String md, int at) => {
+      'id': 'trail-log',
+      'user_id': _ren.id,
+      'title': 'Trail log',
+      'data': {
+        'content': {'md': md},
+      },
+      'created_at': 1,
+      'updated_at': at,
+    };
+    await db
+        .into(db.notes)
+        .insert(serverToNoteRow(says('Ridge at dawn', 1)));
+    final held = gate.hold(of: 'outbox_ops');
+    final saving = notes.save(
+      const NoteSave(
+        id: 'trail-log',
+        title: 'Trail log',
+        markdown: 'Ridge at noon',
+      ),
+    );
+    await gate.asked;
+    // Another device's text comes right after, and the one saved goes into a
+    // copy.
+    final merged = db.notesDao.mergeServerNote(
+      serverRaw: says('Rain at dusk', 2),
+    );
+    await pumpEventQueue();
+    held.complete();
+    final saved = await saving;
+    await merged;
+    expect((saved.markdown, saved.conflictCopyId, saved.conflictFills), (
+      'Ridge at noon',
+      null,
+      0,
+    ));
+    expect((await db.notesDao.conflictCopyOf('trail-log')).fill, 1);
+  });
+
   test('offline saves wait for storage and keep markdown, a rename too, and '
       'one of an open note keeps what a sync put under it', () async {
     // Save as Note: an answer's words as the server stores them. As Quill

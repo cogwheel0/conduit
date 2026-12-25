@@ -861,6 +861,18 @@ LIMIT 1
     });
   }
 
+  /// The note is gone from the server. A text written here that never got there
+  /// stays as a conflict copy, as where it meets another text; the rest goes
+  /// ([purgeReconciledNote]). One deleted here goes whole. Caller holds the
+  /// note lock.
+  Future<void> letGoneNoteGo(String id) => transaction(() async {
+    final row = await getNote(id);
+    if (row != null && !row.deleted && row.dirtyData) {
+      await spawnConflictCopy(row);
+    }
+    await purgeReconciledNote(id);
+  });
+
   /// The server refused to delete the note: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the
   /// server has it, if the account may still read it. A conflict copy stays as
