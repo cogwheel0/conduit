@@ -169,6 +169,11 @@ readOnly
 temporaryChat
 nativeChatPageStepAside
 chatBackendModelUnavailable
+chatBackendSignInRequired
+chatBackendHermesNotSetUp
+chatBackendHermesTurnedOff
+chatStaysOnDeviceNeedsDirectModel
+libreChatTitle
 nativeChatPageSelectText
 nativeChatPageFormula
 nativeChatPageDiagram
