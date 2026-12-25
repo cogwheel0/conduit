@@ -655,8 +655,8 @@ class SocketService {
   /// connection makes them again once signed in.
   void Function()? chatJoinsLostHandler;
 
-  /// Offered an MCP form no stream takes before it is cancelled; true when
-  /// it took the form.
+  /// Offered a form or question no stream takes, an MCP form before it is
+  /// cancelled; true when it took it.
   bool Function(Map<String, dynamic> event, void Function(dynamic) ack)?
   unownedFormHandler;
 

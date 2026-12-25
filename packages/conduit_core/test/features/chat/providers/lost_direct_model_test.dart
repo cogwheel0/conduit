@@ -83,7 +83,8 @@ final class _Api extends ApiService {
   static List<Model> hidden = const [];
 
   @override
-  Future<String?> getDefaultModel() async => _accountDefault.id;
+  Future<String?> getDefaultModel({List<Model>? listed}) async =>
+      _accountDefault.id;
 }
 
 final class _OpenChat extends ActiveConversationNotifier {

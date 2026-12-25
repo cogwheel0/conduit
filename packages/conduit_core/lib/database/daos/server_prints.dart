@@ -20,7 +20,7 @@ extension ServerPrints on MessagesDao {
           variables: [Variable.withString(chatId), copy],
         );
         await customUpdate(
-          // Not materialized, the prints are read through for each message.
+          // MATERIALIZED: otherwise the list is read through for each message.
           'WITH copy AS MATERIALIZED (SELECT key, value FROM json_each(?)) '
           'UPDATE messages SET server_print = copy.value '
           'FROM copy WHERE messages.chat_id = ? '

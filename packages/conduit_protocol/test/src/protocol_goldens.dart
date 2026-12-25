@@ -782,7 +782,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "addingAccount": true,
   "libreChatAccounts": [],
   "primary": "openWebUi",
-  "libreChatSession": "none"
+  "libreChatSession": "none",
+  "inCharge": ""
 }''',
 
   'addAccount': r'''
@@ -836,13 +837,15 @@ const Map<String, String> protocolGoldens = <String, String>{
     "addingAccount": false,
     "libreChatAccounts": [],
     "primary": "openWebUi",
-    "libreChatSession": "none"
+    "libreChatSession": "none",
+    "inCharge": ""
   }
 }''',
 
   'accountsChanged': r'''
 {
-  "activeAccountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d"
+  "activeAccountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "inCharge": "c3d4"
 }''',
 
   'authSnapshotSignedOut': r'''
@@ -1146,6 +1149,26 @@ const Map<String, String> protocolGoldens = <String, String>{
   "temporary": false,
   "openChat": false,
   "followUp": false
+}''',
+
+  'sendTurnAgreed': r'''
+{
+  "chatId": "local:harbour",
+  "text": "And the tide?",
+  "toolIds": [],
+  "knowledge": [],
+  "webSearch": false,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "fileIds": [],
+  "context": [],
+  "mentions": [],
+  "filterIds": [],
+  "compareModels": [],
+  "temporary": false,
+  "openChat": false,
+  "followUp": false,
+  "earlierMessages": "account local:harbour msg-1"
 }''',
 
   'sendTurnInOpenChat': r'''
@@ -2005,7 +2028,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "localhost",
     "127.0.0.1",
     "::1"
-  ]
+  ],
+  "pageScript": ""
 }''',
 
   'settingsValueFlag': r'''
@@ -3869,7 +3893,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "http://127.0.0.1:41234/k1",
   "scripts": [
     "addEventListener(1)"
-  ]
+  ],
+  "server": "https://terminal.example.com"
 }''',
 
   'hermesSettings': r'''
@@ -5944,7 +5969,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "primary": "libreChat",
   "activeLibreChatAccountId": "librechat:0f9d1c2e4b6a4d8f9a1b2c3d4e5f6071",
-  "libreChatSession": "signedIn"
+  "libreChatSession": "signedIn",
+  "inCharge": ""
 }''',
 
   'libreChatAccountSummary': r'''
@@ -6076,7 +6102,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "addingAccount": false,
     "libreChatAccounts": [],
     "primary": "openWebUi",
-    "libreChatSession": "none"
+    "libreChatSession": "none",
+    "inCharge": ""
   }
 }''',
 
@@ -9550,7 +9577,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'embedDocument': r'''
 {
   "html": "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
-  "baseUrl": "https://embed.conduit.local/"
+  "baseUrl": "https://embed.conduit.local/",
+  "pageScript": ""
 }''',
 
   'madeArtifact': r'''
@@ -10420,6 +10448,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "ids": [
     "agent-1"
   ]
+}''',
+
+  'refreshModels': r'''
+{
+  "asked": true
 }''',
 
   'setModelPinned': r'''
@@ -12360,6 +12393,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "When does the tide turn",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.5,
   "muted": false,
   "canPause": true,
@@ -12380,6 +12415,28 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "Is the harbour note there",
   "reply": "Yes, it is.",
   "answeredByVoice": true,
+  "modelMissedWords": false,
+  "canStopWork": false,
+  "level": 0.0,
+  "muted": false,
+  "canPause": true,
+  "canResume": false,
+  "noticeCount": 0
+}''',
+
+  'callStateModelMissedWords': r'''
+{
+  "phase": "sending",
+  "call": 4,
+  "mode": "realtime",
+  "chatId": "chat-harbour",
+  "modelId": "fake-model",
+  "modelName": "Kestrel 8B",
+  "transcript": "No, stop",
+  "reply": "",
+  "answeredByVoice": false,
+  "modelMissedWords": true,
+  "canStopWork": true,
   "level": 0.0,
   "muted": false,
   "canPause": true,
@@ -12394,6 +12451,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12411,6 +12470,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12427,6 +12488,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "transcript": "",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12438,6 +12501,19 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "chat-harbour",
   "temporary": false
+}''',
+
+  'queueRetryAgreed': r'''
+{
+  "id": "local:harbour",
+  "earlierMessages": "account local:harbour msg-1"
+}''',
+
+  'callStartAgreed': r'''
+{
+  "chatId": "local:harbour",
+  "temporary": false,
+  "earlierMessages": "account local:harbour msg-1"
 }''',
 
   'callStartNew': r'''

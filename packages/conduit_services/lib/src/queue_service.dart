@@ -303,12 +303,22 @@ extension TurnsQueue on TurnsService {
     );
   }
 
-  QueueState queueRetry(String chatId) {
-    final session = _queueSession(chatId);
-    session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .retryAdmission();
-    return _publishQueue(session, force: true);
+  Future<QueueState> queueRetry(QueueRetry request) async {
+    final session = _queueSession(request.id);
+    final scope = session.scope.container;
+    session.holds++;
+    try {
+      if (scope.read(selectedModelProvider) case final model?
+          when earlierMessagesNotSent(scope) != null) {
+        await _agreedToEarlier(session, model, request.earlierMessages);
+      }
+      if (!session.scope.isDisposed) {
+        scope.read(chatDraftQueueProvider.notifier).retryAdmission();
+      }
+      return _publishQueue(session, force: true);
+    } finally {
+      _release(session);
+    }
   }
 
   _ChatSession _queueSession(String chatId) {
@@ -369,6 +379,7 @@ extension TurnsQueue on TurnsService {
     );
     final queue = scope.read(activeChatDraftQueueProvider);
     if (queue == null) return busy;
+    final unsaid = queue.admissionFailed ? earlierMessagesNotSent(scope) : null;
     final held = scope.read(queuedDraftAttachmentsProvider);
     return busy.copyWith(
       drafts: <QueuedDraftDto>[
@@ -430,6 +441,8 @@ extension TurnsQueue on TurnsService {
       admissionFailed: queue.admissionFailed,
       refusal: queue.admissionFailed ? queue.refusal : null,
       refusalArgs: switch (queue) {
+        _ when unsaid != null =>
+          _notAgreed(unsaid).args,
         ChatDraftQueue(admissionFailed: false) => null,
         ChatDraftQueue(fileRefusal: final refusal?) => OpenChatSend.fileRefused(
           refusal,

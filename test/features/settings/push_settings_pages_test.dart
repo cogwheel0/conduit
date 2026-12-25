@@ -28,6 +28,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -40,6 +41,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp;
 
 import '../push/push_test_support.dart';
+import '../../support/saved_accounts.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -992,6 +994,9 @@ void main() {
           ),
           notificationTargetsAvailableProvider.overrideWithValue(false),
           openWebUiAccountsControllerProvider.overrideWith(_AlreadyActive.new),
+          optimizedStorageServiceProvider.overrideWithValue(
+            SavedAccounts(const ['acct-1']),
+          ),
           apiServiceProvider.overrideWithValue(api),
           authStateManagerProvider.overrideWith(() => auth),
         ],

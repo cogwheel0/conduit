@@ -165,7 +165,7 @@ class _PendingDefaultModelApi extends ApiService {
   final Completer<void> started;
 
   @override
-  Future<String?> getDefaultModel() {
+  Future<String?> getDefaultModel({List<Model>? listed}) {
     if (!started.isCompleted) started.complete();
     return _defaultModel;
   }
@@ -184,7 +184,7 @@ class _UnreachableDefaultApi extends ApiService {
   final WorkerManager workerManager;
 
   @override
-  Future<String?> getDefaultModel() async =>
+  Future<String?> getDefaultModel({List<Model>? listed}) async =>
       throw StateError('proxy session expired');
 }
 

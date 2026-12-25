@@ -468,9 +468,13 @@ class NativeSheetHydrationService {
     return applied;
   }
 
+  /// The models for a picker that opens. It shows these for as long as it is
+  /// open: what a fresh read brings is there the next time, so no row moves
+  /// under a finger.
   Future<List<Model>> loadModels({bool refreshOnError = true}) async {
     final modelsAsync = _ref.read(modelsProvider);
     if (modelsAsync.hasValue) {
+      unawaited(_ref.read(modelsProvider.notifier).readAgain());
       return modelsAsync.requireValue;
     }
     if (modelsAsync.hasError && refreshOnError) {

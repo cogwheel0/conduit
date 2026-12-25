@@ -832,6 +832,11 @@
       "result": "ModelList"
     },
     {
+      "name": "models.refresh",
+      "params": "RefreshModels",
+      "result": null
+    },
+    {
       "name": "models.select",
       "params": "SelectModel",
       "result": "ModelList"
@@ -983,7 +988,7 @@
     },
     {
       "name": "queue.retry",
-      "params": "ChatRef",
+      "params": "QueueRetry",
       "result": "QueueState"
     },
     {
@@ -1418,6 +1423,11 @@
     },
     {
       "name": "calls.skip",
+      "params": null,
+      "result": "CallState"
+    },
+    {
+      "name": "calls.stopWork",
       "params": null,
       "result": "CallState"
     },

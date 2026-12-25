@@ -2201,6 +2201,20 @@
       }
     }
   },
+  "voiceCallModelMissedWords": "{model} didn't get this and is still working.",
+  "@voiceCallModelMissedWords": {
+    "description": "Quiet line under the caption of a realtime call, when the voice kept what the user just said to itself while the chat's model works on an earlier request, which goes on unchanged.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
+  "voiceCallStopWork": "Stop Work",
+  "@voiceCallStopWork": {
+    "description": "Button in a realtime call that stops the request the chat's model works on. The call goes on. Stop Speaking stops only the voice."
+  },
   "voiceReplySpokenLabel": "{model} · spoken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -13561,6 +13575,46 @@
   "@artifactNoChanges": {
     "description": "Shown once under a page (an artifact a model made, such as a tracker) when that page tries to save something or to use one of the user's tools, which it can't in this app yet."
   },
+  "artifactMissingFiles": "Some of this page's files couldn't be loaded here, so parts of it may be missing.",
+  "@artifactMissingFiles": {
+    "description": "Shown under a page (an artifact a model made) when files that belong to it can't be loaded, for example because the server is behind a proxy with a sign-in of its own."
+  },
+  "artifactLeft": "This page tried to go to another address, which it can't do here. Open it in a browser for that.",
+  "@artifactLeft": {
+    "description": "Shown under a page (an artifact a model made) after a script of it tried to go to another address. The page starts again."
+  },
+  "artifactUntitled": "Untitled page",
+  "@artifactUntitled": {
+    "description": "Name of a page a model made (an artifact), on its chip in the chat, when it has no title."
+  },
+  "artifactOffline": "This page is kept on your server, which can't be reached right now.",
+  "@artifactOffline": {
+    "description": "Shown after a tap on a page a model made (an artifact), when the server that keeps it can't be reached."
+  },
+  "artifactSignedOut": "Sign in again to open this page.",
+  "@artifactSignedOut": {
+    "description": "Shown after a tap on a page a model made (an artifact), when the account is no longer signed in."
+  },
+  "artifactNotAllowed": "This account isn't allowed to open this page.",
+  "@artifactNotAllowed": {
+    "description": "Shown after a tap on a page a model made (an artifact), when the server doesn't let this account open it."
+  },
+  "artifactGone": "This page is no longer on your server.",
+  "@artifactGone": {
+    "description": "Shown after a tap on a page a model made (an artifact), when the server no longer has it."
+  },
+  "artifactTooLarge": "This page is too large to show here.",
+  "@artifactTooLarge": {
+    "description": "Shown after a tap on a page a model made (an artifact) that is too large to show in the app. An Open in Browser button is beside it."
+  },
+  "artifactNotOpened": "This page couldn't be opened.",
+  "@artifactNotOpened": {
+    "description": "Shown after a tap on a page a model made (an artifact) that couldn't be opened, for a reason not known."
+  },
+  "artifactWebViewTooOld": "This device's web view is too old to show the page safely. Updating Android System WebView may help.",
+  "@artifactWebViewTooOld": {
+    "description": "Shown on Android after a tap on a page a model made (an artifact), when the device's web view can't keep the page contained. An Open in Browser button is beside it. Android System WebView is a product name."
+  },
   "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
@@ -14204,9 +14258,9 @@
   "@webPageServersUnread": {
     "description": "In place of a sign-in page in a web view (single sign-on, a sign-in proxy, a tool, LibreChat, the Hermes dashboard): a list of saved servers could not be read, so no web page may load, as one of the servers may be set to always use Tailscale. Restarting is the only way out: Direct only, which savedServersUnread names, does not help a web page. The words of desktopEmbedServersUnread."
   },
-  "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
+  "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all. Some live video in web pages from it doesn't work.",
   "@tailscaleAlwaysNote": {
-    "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale."
+    "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale. Live video by WebRTC in web pages would, so it is turned off there, while other live video works; 'it' is the server."
   },
   "toolSignInNotSetUp": "This tool's sign-in isn't set up correctly on the server. Ask an administrator.",
   "@toolSignInNotSetUp": {

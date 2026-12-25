@@ -423,12 +423,14 @@ abstract final class ConduitMethods {
   /// Every model the server offers, and which one is selected.
   static const String modelsList = 'models.list';
 
+  /// Reads the lists behind `models.list` again ([RefreshModels]).
+  static const String modelsRefresh = 'models.refresh';
+
   /// Chooses the model new turns use. Persisted with the account, so the
   /// choice survives a restart and agrees with the mobile app.
   static const String modelsSelect = 'models.select';
 
-  /// Pins a model to the top of the picker, or unpins it, in the account's
-  /// settings (as mobile's picker does).
+  /// Pins a model in the account's settings, or unpins it, as mobile does.
   static const String modelsSetPinned = 'models.setPinned';
 
   /// The picker's extras for one model: reasoning effort (an Ollama
@@ -446,8 +448,7 @@ abstract final class ConduitMethods {
   /// reasoning effort or service tier), with the option that applies now.
   static const String modelsControls = 'models.controls';
 
-  /// Picks an option of a model's control, or clears the pick, in the
-  /// account's Open WebUI settings.
+  /// Picks or clears an option of a model's control, for the account.
   static const String modelsSetControl = 'models.setControl';
 
   // ---------------------------------------------------------------------
@@ -1187,8 +1188,9 @@ abstract final class ConduitMethods {
   /// Mutes the microphone, or unmutes it.
   static const String callsMute = 'calls.mute';
 
-  /// Stops the answer being said and listens again.
+  /// Stops the answer being said; the request a realtime call waits for.
   static const String callsSkip = 'calls.skip';
+  static const String callsStopWork = 'calls.stopWork';
 
   /// The window answers a `calls.command`, or says what a listen did.
   static const String callsReport = 'calls.report';

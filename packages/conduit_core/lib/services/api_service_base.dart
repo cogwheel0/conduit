@@ -561,9 +561,9 @@ abstract class _ApiServiceBase {
   /// Returns the ID of the first available model, or null if none available.
   ///
   /// Used as a fallback when user has no default model configured.
-  Future<String?> _getFirstAvailableModelId() async {
+  Future<String?> _getFirstAvailableModelId(Future<List<Model>> usable) async {
     try {
-      final models = await getModels();
+      final models = await usable;
       if (models.isNotEmpty) {
         final fallbackId = models.first.id;
         DebugLogger.log(

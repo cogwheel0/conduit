@@ -1,3 +1,4 @@
+import 'dart:collection';
 export 'package:conduit_core/features/librechat/services/librechat_sso.dart';
 
 import 'dart:async';
@@ -257,6 +258,9 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
                     javaScriptEnabled: true,
                     useShouldOverrideUrlLoading: true,
                     userAgent: _userAgent,
+                  ),
+                  initialUserScripts: UnmodifiableListView(
+                    tailscalePageScripts(_start),
                   ),
                   onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
                   shouldOverrideUrlLoading: _onNavigation,

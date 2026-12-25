@@ -9,6 +9,7 @@ import '../../models/chat_comparison.dart'
 import '../../models/chat_message.dart'
     show ChatMessageError, kCompletionViaTetherKey;
 
+import '../../services/answer_landing.dart' show savedAnswerFinished;
 import '../app_database.dart';
 import '../../sync/id_remapper.dart' show kCloneOfKey;
 import '../mappers/chat_blob_mapper.dart';
@@ -264,7 +265,8 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       messageId: messageId,
       mutate: (payload) {
         final metadata = _asJsonMap(payload['metadata'])
-          ..remove('responseDone');
+          ..remove('responseDone')
+          ..remove(kSettledHereMetadataKey);
         payload
           ..remove('error')
           ..remove('done')
@@ -398,12 +400,24 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
           payload: Value(
             jsonEncode(withGoneFieldsNamed(payload, existing.payload)),
           ),
-          dirty: keepDirty ? const Value.absent() : const Value(false),
+          dirty: keepDirty || _wasWhole(existing, payload)
+              ? const Value.absent()
+              : const Value(false),
         ),
       );
       return true;
     });
   }
+
+  /// Whether [existing] was finished before [payload] is stored in its place,
+  /// and still is: its mark then is of a change made since, still to be saved.
+  /// An answer being written has its placeholder's, which must not keep the
+  /// server's answer out.
+  bool _wasWhole(MessageRow? existing, Map<String, dynamic> payload) =>
+      existing != null &&
+      (existing.role == 'user' ||
+          savedAnswerFinished(payload) &&
+              savedAnswerFinished(_decodePayloadMap(existing.payload)));
 
   /// Local echo for D-07 (stream completion + pause checkpoint). One tx;
   /// caller holds the chat lock. No-op (returns false) when the chats row is
@@ -434,7 +448,8 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   /// to the echoed user, and advances chats.currentMessageId to the assistant
   /// in the same transaction as the message writes. Replaying the same turn is
   /// idempotent: existing turn rows are used to recover the pre-turn tip so the
-  /// user row is never re-parented to its own assistant.
+  /// user row is never re-parented to its own assistant. What was marked as
+  /// changed here and is still to be saved stays marked ([_wasWhole]).
   Future<bool> upsertLocalEchoTurn({
     required String chatId,
     required MessageRowData? user,
@@ -452,12 +467,16 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         userId: user?.id,
         assistantId: assistant.id,
       );
-      if (user != null) {
-        await _upsertLocalEchoRow(_withParent(user, previousTip));
-      }
-      await _upsertLocalEchoRow(
+      for (final row in [
+        if (user != null) _withParent(user, previousTip),
         _withParent(assistant, user?.id ?? previousTip),
-      );
+      ]) {
+        final existing = await _messageById(chatId, row.id);
+        await _upsertLocalEchoRow(
+          row,
+          keepDirty: _wasWhole(existing, row.payload),
+        );
+      }
       await (update(chats)..where((t) => t.id.equals(chatId))).write(
         ChatsCompanion(currentMessageId: Value(assistant.id)),
       );
