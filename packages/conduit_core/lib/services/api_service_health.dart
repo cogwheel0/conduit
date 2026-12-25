@@ -137,8 +137,8 @@ mixin _HealthApi on _ApiServiceBase {
   /// Set [throwOnConnectionError] when the caller needs to show the exact
   /// transport failure instead of a collapsed [HealthCheckResult.unreachable].
   ///
-  /// An http address that only sends the app on to its https one is no proxy: what answers there is looked at in its place, and
-  /// a proxy there is one.
+  /// An http address that only sends the app on to its https one is no proxy:
+  /// what answers there is looked at in its place, and a proxy there is one.
   Future<HealthCheckResult> checkHealthWithProxyDetection({
     bool throwOnConnectionError = false,
   }) async {
