@@ -55,6 +55,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import 'proxy_auth_page.dart';
 import '../../../shared/widgets/connection_components.dart';
+import '../../../shared/widgets/reveal_on_show.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../services/https_address_question.dart';
@@ -565,7 +566,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       scope: 'auth/connection',
     );
 
-    // Check what validation would return
     final addressProblem = validateServerAddressInput(urlValue);
     DebugLogger.log(
       'URL validation result: ${addressProblem?.name ?? "valid"}',
@@ -573,7 +573,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     if (!_formKey.currentState!.validate()) {
-      DebugLogger.log('Form validation failed', scope: 'auth/connection');
+      if (_urlFocusNode.context case final field?) revealInScrollable(field);
       return;
     }
 
