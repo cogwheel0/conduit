@@ -113,6 +113,8 @@ final class UiRequestsService implements UiRequestPort {
     List<UiSelectOption> options = const <UiSelectOption>[],
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.inputPrompt,
@@ -124,8 +126,10 @@ final class UiRequestsService implements UiRequestPort {
         'confirmLabel': ?confirmLabel,
         'cancelLabel': ?cancelLabel,
       },
+      detail: <String, dynamic>{'chatId': ?chatId},
       defaultChoice: 'cancel',
       timeout: _promptTimeout,
+      until: until,
       // Plain text is the default on the wire too, so it is left out.
       inputType: switch (inputType) {
         UiTextInputType.text => null,

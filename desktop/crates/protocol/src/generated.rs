@@ -18309,7 +18309,8 @@ pub enum UiRequestKind {
     /// `Cmd/Ctrl+Alt+Enter` / `Backspace`.
     #[serde(rename = "toolApproval")]
     ToolApproval,
-    /// Open WebUI asked the user a free-text question mid-turn.
+    /// Open WebUI asked the user a free-text question mid-turn. With
+    /// `detail.chatId` it is shown and answered with that chat only.
     #[serde(rename = "inputPrompt")]
     InputPrompt,
     /// An MCP server is requesting authorization for a capability.
