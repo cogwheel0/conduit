@@ -248,7 +248,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto ChatTaskDto': 0x5a753d68e806,
   'dto ChatTree': 0x19878f0e3214,
   'dto ChatTreeNode': 0xbc03ff00ca72,
-  'dto ChatUsageDto': 0xb0135ec22edb,
+  'dto ChatUsageDto': 0x79a7edbafc5d,
   'dto ChatsChanged': 0x15cf23d7d872,
   'dto CodeRunResult': 0x16aeaec385ab,
   'dto CompactChat': 0x57d6d7fdb44b,

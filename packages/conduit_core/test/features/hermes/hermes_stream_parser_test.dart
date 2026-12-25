@@ -8,6 +8,8 @@ import 'package:test/test.dart';
 Stream<List<int>> _sse(List<String> chunks) =>
     Stream<List<int>>.fromIterable(chunks.map(utf8.encode));
 
+const _usage = {'input_tokens': 600, 'output_tokens': 70, 'total_tokens': 670};
+
 void main() {
   group('extractHermesOutputText', () {
     test('rejects a wide output before queueing all children', () {
@@ -513,6 +515,27 @@ void main() {
         check(events.last).isA<HermesRunDone>();
       },
     );
+
+    for (final (type, data) in [
+      ('run.completed', {'output': 'done', 'usage': _usage}),
+      (
+        'response.completed',
+        {
+          'type': 'response.completed',
+          'response': {'status': 'completed', 'output': <Object?>[], 'usage': _usage},
+        },
+      ),
+    ]) {
+      test('$type tells what the turn took before it ends', () async {
+        final events = await parseHermesRunStream(
+          _sse(['event: $type\ndata: ${jsonEncode(data)}\n\n']),
+        ).toList();
+        final took = events.whereType<HermesTurnUsage>().single;
+        check((took.inputTokens, took.outputTokens)).equals((600, 70));
+        check(took.recentCallsTokensPerSecond).isNull();
+        check(events.last).isA<HermesRunDone>();
+      });
+    }
 
     test('maps oversized terminal output shape to a typed run error', () async {
       Object? output = 'leaf';

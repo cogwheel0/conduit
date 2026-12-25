@@ -265,9 +265,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final content = value('content').isNotEmpty
               ? value('content')
               : value('text');
-          if (payload['usage'] case final Map usage) {
-            _rememberTurnUsage(binding.storedId, usage);
-          }
+          _noteTurnUsage(binding.storedId, event, tell: controller.add);
           if (payload['persisted_turn'] case final Map receipt) {
             final rowId = receipt['user_row_id'];
             // A session authority names the submission whose turn this is.

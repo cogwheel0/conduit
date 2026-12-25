@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_context_usage.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_context_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -689,6 +690,50 @@ void main() {
     });
   });
 
+  for (final authority in [false, true]) {
+    test('a turn ends with what it took, '
+        '${authority ? 'from a session authority' : 'on the older wire'}, and '
+        'one that was never run with nothing', () async {
+      final gateway = _Gateway(authority: authority);
+      final service = _service(gateway);
+      var seq = 0;
+      void emit(String type, Map<String, dynamic> payload) =>
+          gateway.emit(type, payload, seq: ++seq);
+      Future<List<HermesTurnUsage>> turn(String outcome, int prompt) async {
+        final response = await service.streamDesktopResponse(
+          HermesChatInput.text('Plan a synthetic picnic'),
+          sessionId: 'stored-1',
+          options: const HermesDesktopSessionOptions(),
+        );
+        final events = response.events.toList();
+        await _settle();
+        emit('message.start', const {});
+        emit('message.complete', {
+          'text': 'Synthetic reply.',
+          'status': 'complete',
+          'outcome': outcome,
+          'usage': {'prompt': prompt, 'completion': 90, 'avg_tps': 41.5},
+        });
+        emit('session.info', {'running': false});
+        return (await events.timeout(const Duration(seconds: 5)))
+            .whereType<HermesTurnUsage>()
+            .toList();
+      }
+
+      await service.contextReport('stored-1');
+      emit('session.info', {
+        'running': false,
+        'usage': {'prompt': 400, 'completion': 20},
+      });
+      final took = (await turn('completed', 1000)).single;
+      check(took.inputTokens).equals(600);
+      check(took.outputTokens).equals(70);
+      check(took.recentCallsTokensPerSecond).equals(41.5);
+      if (authority) return;
+      check(await turn('steered', 1000)).isEmpty();
+    });
+  }
+
   group('a session authority', () {
     test('reads its stats instead of session usage', () async {
       final gateway = _Gateway(authority: true);
@@ -845,6 +890,7 @@ final class _Gateway {
     String type,
     Map<String, dynamic> payload, {
     String sessionId = 'rt-1',
+    int? seq,
   }) => incoming.add(
     jsonEncode({
       'jsonrpc': '2.0',
@@ -852,6 +898,7 @@ final class _Gateway {
       'params': {
         'type': type,
         if (type != 'gateway.ready') 'session_id': sessionId,
+        'seq': ?seq,
         'payload': payload,
       },
     }),

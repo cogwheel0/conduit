@@ -12,6 +12,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart'
     show hermesEndedRunCode;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
+import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 
 /// Shown with the answer when Hermes ran out of steps and wrapped up early.
 const String kHermesBudgetExhaustedNotice =
@@ -392,6 +393,10 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
   if (eventType == 'response.completed') {
     final response = data['response'];
     final responseMap = response is Map ? response : null;
+    if (hermesRequestUsage(responseMap?['usage'] ?? data['usage'])
+        case final usage?) {
+      yield usage;
+    }
     final responseId =
         _strictString(responseMap?['id']) ?? _strictString(data['id']);
     if (responseId != null && responseId.isNotEmpty) {
@@ -613,6 +618,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
         status == 'cancelled' ||
         status == 'canceled' ||
         status == 'stopped') {
+      if (hermesRequestUsage(data['usage']) case final usage?) yield usage;
       if (status != 'failed') {
         final output = _extractHermesTerminalOutput(data['output']);
         if (output == null) {
