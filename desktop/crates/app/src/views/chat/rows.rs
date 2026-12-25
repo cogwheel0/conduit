@@ -600,7 +600,7 @@ fn announce_version(step: Option<crate::stores::chat::VersionStep>, cx: &mut App
     }
 }
 
-fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
+pub(super) fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
     take_copy_turn(cx);
     write_copy(text, pane, cx);
 }
@@ -779,6 +779,8 @@ struct ColumnOf {
     versions: Vec<String>,
     /// Where the answer shown stands among them: `(n, N)`.
     version: (usize, usize),
+    /// One of the row's answers is still being written: its own actions wait.
+    row_writes: bool,
 }
 
 /// The least width a Compare Models column is drawn at side by side; with
@@ -1456,6 +1458,7 @@ impl AssistantRow {
                 message: item.key.clone(),
                 versions: col.versions.clone(),
                 version: col.version,
+                row_writes: item.streaming,
             };
             let view = match self.compare.iter().find(|(id, _)| *id == col.answer_id) {
                 Some((_, view)) => {
@@ -1657,7 +1660,6 @@ impl AssistantRow {
                 })
                 .into_any_element();
         }
-        let copy = item.text.clone();
         let ColumnOffer {
             continues,
             retries,
@@ -1666,7 +1668,6 @@ impl AssistantRow {
             ..
         } = offer;
         let (store, message, answer) = (host.store.clone(), of.message.clone(), key.clone());
-        let pane = host.pane.clone();
         let (shown, total) = of.version;
         let pager = pager.then(|| {
             let step = |delta: isize| -> Option<String> {
@@ -1717,22 +1718,13 @@ impl AssistantRow {
                 ))
         });
         row.children(pager)
-            // The current answer's Copy is the row's own, under the columns.
-            .when(!of.current, |d| {
-                d.child(
-                    small_action(
-                        format!("copy-{key}"),
-                        IconName::Copy,
-                        l10n.desktop_copy_answer().into(),
-                        false,
-                        &t,
-                    )
-                    .tooltip(l10n.copy())
-                    .on_click(std::rc::Rc::new(move |_, _, cx| {
-                        copy_text(&copy, &pane, cx)
-                    })),
-                )
-            })
+            .children(super::column_read::buttons(
+                &host,
+                item,
+                of.current && !of.row_writes,
+                self.flags.reading.as_deref() == Some(key.as_str()),
+                cx,
+            ))
             // Rate This Answer… on every answer of the row: the sheet reads
             // what the server holds for this one.
             .when(rates, |d| {
@@ -4185,6 +4177,7 @@ mod activity_tests {
                 message: "a1".into(),
                 versions: vec!["b0".into(), "b1".into()],
                 version: (2, 2),
+                row_writes: false,
             };
             assert_eq!(ColumnOffer::of(&shared, &item, &of), ColumnOffer::default());
         }
@@ -4203,6 +4196,7 @@ mod activity_tests {
             message: "a1".into(),
             versions: vec!["b0".into(), "b1".into()],
             version: (2, 2),
+            row_writes: false,
         };
         let stored = answer(vec![], "");
         assert_eq!(

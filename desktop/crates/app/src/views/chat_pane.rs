@@ -8709,6 +8709,31 @@ mod tests {
             assert_eq!(read_aloud(&daemon), ["a2", "b2"]);
         }
 
+        /// A comparison's first answer is read once it is done and stored,
+        /// while the other is still being written; one stored short waits.
+        #[gpui_kit::test]
+        fn a_comparisons_first_answer_is_read_before_the_other_is_done(cx: &mut TestAppContext) {
+            let (daemon, _stores, _pane, vcx, store) =
+                auto_playback(cx, serde_json::json!([asked("u1", 1)]));
+            let stored = |text: &str| {
+                let mut first = answered("a1", text, 2);
+                first["versions"] = serde_json::json!([
+                    {"id": "b1", "content": "French", "timestampMs": 2, "model": "k",
+                        "streaming": true}
+                ]);
+                chat_a(serde_json::json!([asked("u1", 1), first]))
+            };
+            daemon.returns::<methods::SpeechToggle>(reading(0, None));
+            daemon.returns::<methods::ChatsGet>(stored("Broad"));
+            turn_ends(&store, "a1", &["b1"], "Broad beans.", vcx);
+            assert!(read_aloud(&daemon).is_empty(), "read in part");
+            daemon.returns::<methods::ChatsGet>(stored("Broad beans."));
+            store.update(vcx, |s, cx| s.fetch(cx));
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a1"]);
+            assert!(store.read_with(vcx, |s, _| s.is_streaming()));
+        }
+
         /// Turning Auto-Playback off drops the answers waiting to be read.
         #[gpui_kit::test]
         fn turning_auto_playback_off_drops_what_waits(cx: &mut TestAppContext) {
