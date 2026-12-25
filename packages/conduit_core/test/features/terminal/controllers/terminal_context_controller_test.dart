@@ -1049,8 +1049,8 @@ void main() {
       const noBrowser = TerminalServerFeatures(events: true);
       // (name, terminal, live features, browser frames, its features, then
       // on iOS and on Android: listed, listed saying the machine has no
-      // browser, the Computer page, or what shows the page once a browser
-      // session cannot be opened, the port proxy or nothing)
+      // browser, the Computer page, or the port proxy, which shows the page
+      // once a browser session cannot be opened)
       final cells = [
         (
           'Open WebUI 0.14.1',
@@ -1097,7 +1097,16 @@ void main() {
           true,
           browser,
           'proxy',
-          'none',
+          'computer',
+        ),
+        (
+          '0.13 to 0.14.0, a machine per chat',
+          perChat,
+          true,
+          true,
+          browser,
+          'proxy',
+          'listed',
         ),
         (
           '0.13 to 0.14.0, no browser',
@@ -1191,15 +1200,10 @@ void main() {
               harness.platform.previews.single,
             );
             await page.start();
-            if (outcome == 'proxy') {
-              check(
-                because: because,
-                page.navigator?.usesSession,
-              ).equals(false);
-            } else {
-              check(because: because, page.navigator).isNull();
-              check(because: because, page.unavailable).isTrue();
-            }
+            check(
+              because: because,
+              page.navigator?.usesSession,
+            ).equals(false);
             page.dispose();
           }
           harness.dispose();

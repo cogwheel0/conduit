@@ -83,6 +83,31 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return [for (final row in rows) messages.map(row.data)];
   }
 
+  /// Hangs what follows the messages [from], which go, on [to]: a question that
+  /// waited for an answer that comes under another id. A pull would else take
+  /// it for the first of the chat. The caller lists them under [to].
+  Future<List<String>> moveReplies(
+    String chatId, {
+    required Set<String> from,
+    required String to,
+  }) async {
+    final replies = await (select(
+      messages,
+    )..where((t) => t.chatId.equals(chatId) & t.parentId.isIn(from))).get();
+    for (final reply in replies) {
+      final payload = jsonDecode(reply.payload) as Map<String, dynamic>;
+      await (update(
+        messages,
+      )..where((t) => t.chatId.equals(chatId) & t.id.equals(reply.id))).write(
+        MessagesCompanion(
+          parentId: Value(to),
+          payload: Value(jsonEncode({...payload, 'parentId': to})),
+        ),
+      );
+    }
+    return [for (final reply in replies) reply.id];
+  }
+
   /// The stored answers under question [questionId] of [chatId].
   Future<List<MessageRow>> getAnswersTo(String chatId, String questionId) {
     return (select(messages)..where(
