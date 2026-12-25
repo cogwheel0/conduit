@@ -145,11 +145,15 @@ void main() {
 
       final at = await turnedAway(process);
 
-      await failsWith(
+      await check(
         process.auth.beginOpenWebUiWebSignIn(
           atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'wrong'}),
         ),
-        OpenWebUiWebSignInFailure.proxySignInRequired,
+      ).throws<OpenWebUiWebSignInException>(
+        (e) => e
+          ..has((e) => e.failure, 'failure')
+              .equals(OpenWebUiWebSignInFailure.proxySignInRequired)
+          ..has((e) => e.request?.through, 'cookies kept').isNull(),
       );
       check(await cookies()).deepEquals(untouched);
 
@@ -181,6 +185,73 @@ void main() {
       check(await cookies()).deepEquals(untouched);
     },
   );
+
+  test('a proxy that renews its cookie while the page is open is passed with '
+      'the one the window has at the end, which is kept', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: OpenWebUiProxySignIn(at, fresh));
+    proxy.live = 'third';
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'third', 'owui-session': 'web'},
+      ),
+    ).isTrue();
+    check(await cookies())
+        .deepEquals({'a': 'proxy_session=third', 'b': untouched['b']});
+  });
+
+  test('a proxy that takes the cookie it had, and renews it while the page is '
+      'open, is passed with the new one', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    proxy.live = 'first';
+    await process.auth.beginOpenWebUiWebSignIn(
+      atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'first'}),
+    );
+    proxy.live = 'third';
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'third'},
+      ),
+    ).isTrue();
+    check((await cookies())['a']).equals('proxy_session=third');
+  });
+
+  test('a proxy that takes the cookie it had lets the account sign in also '
+      'when the device can\'t write its servers: nothing of them changed',
+      () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    proxy.live = 'first';
+    await process.auth.beginOpenWebUiWebSignIn(
+      atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'first'}),
+    );
+    device.secure.unwritableKey = 'openwebui_registry_v1';
+    check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
+    device.secure.unwritableKey = null;
+    check(process.current.isAuthenticated).isTrue();
+    check(await cookies()).deepEquals(untouched);
+  });
+
+  test('cookies that come with the callback of a sign-in no proxy turned away '
+      'are not taken', () async {
+    final process = await started();
+    await process.auth.beginOpenWebUiWebSignIn();
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'made-up'},
+      ),
+    ).isTrue();
+    check(await cookies()).deepEquals(untouched);
+  });
 
   test('a commit that fails puts the earlier cookies back', () async {
     final process = await started();
@@ -1059,19 +1130,18 @@ void main() {
         proxy.open = false;
         final at = await turnedAway(process);
         proxy.open = true;
-        Future<Object?> said(Future<Object?> of) =>
-            of.then((it) => it, onError: (Object error) => error);
         late Future<Object?> earlier, newer;
-        void goesOn() => earlier = said(goOn(at));
-        void begins() => newer = said(process.auth.beginOpenWebUiWebSignIn());
+        void goesOn() =>
+            earlier = goOn(at).then((_) => null, onError: (Object _) => null);
+        void begins() => newer = process.auth.beginOpenWebUiWebSignIn();
         steps < 0 ? begins() : goesOn();
         for (var i = 0; i < steps.abs(); i++) {
           await null;
         }
         steps < 0 ? goesOn() : begins();
+        // The newer one works, whatever becomes of the other.
+        await newer;
         await earlier;
-        check(because: '$steps steps', await newer)
-            .not((it) => it.isA<OpenWebUiWebSignInException>());
         process.auth.cancelOpenWebUiWebSignIn();
       }
     });
@@ -1127,6 +1197,36 @@ void main() {
     check(server.webSignInCookies.whereType<String>()).isEmpty();
     check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
     check(await cookies()).deepEquals({'a': null, 'b': untouched['b']});
+  });
+
+  test('a session header written since the refusal leaves the window\'s '
+      'cookies in use, at the begin and with the callback', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await device.storage.saveServerConfigs([
+      account.copyWith(
+        customHeaders: {
+          ...account.customHeaders,
+          'Cookie': 'proxy_session=other-window',
+        },
+      ),
+      other,
+    ]);
+    process.container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+    await process.container.read(activeServerProvider.future);
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: OpenWebUiProxySignIn(at, fresh));
+    proxy.live = 'third';
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'third'},
+      ),
+    ).isTrue();
+    check((await cookies())['a']).equals('proxy_session=third');
   });
 
   test('cookies from another address than the account is reached at now are '

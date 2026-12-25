@@ -2416,12 +2416,18 @@ pub struct WebSignInStarted {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Its code and state are secret: no description
-/// of it prints them.
+/// caught, exactly as it was. Its code, state and cookies are secret: no
+/// description of it prints them.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSignInCallback {
     pub callback_url: String,
+    /// The cookies the window would send to the account's address as the
+    /// callback came, by name, when it began at a sign-in proxy
+    /// (`WebSignInStart.proxyCookies`), which may have renewed them since.
+    /// Not taken for any other sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_cookies: Option<BTreeMap<String, String>>,
 }
 
 impl std::fmt::Debug for WebSignInCallback {
@@ -33884,7 +33890,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2a51137767d1, // dto WebSearchRegionDto
     0x491a84c4a4ca, // dto WebSearchSettings
     0x0de53fb8c378, // dto WebSearchSettingsPatch
-    0x844d51801f4c, // dto WebSignInCallback
+    0xfc8695bf8dc6, // dto WebSignInCallback
     0xb48e0f164720, // dto WebSignInCancel
     0x228c52d7c4f7, // dto WebSignInStart
     0xbb9ca6bb5269, // dto WebSignInStarted

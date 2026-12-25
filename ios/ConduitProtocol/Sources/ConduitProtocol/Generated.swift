@@ -5364,32 +5364,42 @@ public struct WebSignInStarted: Codable, Equatable, Sendable {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Its code and state are secret: no description
-/// of it prints them.
+/// caught, exactly as it was. Its code, state and cookies are secret: no
+/// description of it prints them.
 public struct WebSignInCallback: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "WebSignInCallback(<redacted>)" }
   public var debugDescription: String { description }
 
   public var callbackUrl: String
+  /// The cookies the window would send to the account's address as the
+  /// callback came, by name, when it began at a sign-in proxy
+  /// ([WebSignInStart.proxyCookies]), which may have renewed them since.
+  /// Not taken for any other sign-in.
+  public var proxyCookies: [String: String]?
 
   public init(
-    callbackUrl: String
+    callbackUrl: String,
+    proxyCookies: [String: String]? = nil
   ) {
     self.callbackUrl = callbackUrl
+    self.proxyCookies = proxyCookies
   }
 
   private enum CodingKeys: String, CodingKey {
     case callbackUrl
+    case proxyCookies
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.callbackUrl = try container.decode(String.self, forKey: .callbackUrl)
+    self.proxyCookies = try container.decodeIfPresent([String: String].self, forKey: .proxyCookies)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.callbackUrl, forKey: .callbackUrl)
+    try container.encodeIfPresent(self.proxyCookies, forKey: .proxyCookies)
   }
 }
 
@@ -58875,7 +58885,7 @@ let wireEntries: [UInt64] = [
   0x2a51137767d1, // dto WebSearchRegionDto
   0x491a84c4a4ca, // dto WebSearchSettings
   0x0de53fb8c378, // dto WebSearchSettingsPatch
-  0x844d51801f4c, // dto WebSignInCallback
+  0xfc8695bf8dc6, // dto WebSignInCallback
   0xb48e0f164720, // dto WebSignInCancel
   0x228c52d7c4f7, // dto WebSignInStart
   0xbb9ca6bb5269, // dto WebSignInStarted

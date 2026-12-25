@@ -32,6 +32,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sso::attempt::Attempt;
+use crate::shell::sso::proxy_sign_in;
 use crate::shell::sso::web_sign_in::{SsoPath, WebSignInOutcome, run_web_sign_in, sso_path};
 use crate::shell::sso::{SsoOutcome, run_sso};
 use crate::stores::Stores;
@@ -428,6 +429,15 @@ impl SignInView {
                         s.show_server_page(started, name, url, window, cx)
                     }
                     SsoPath::ReadsSession => s.read_session_window(name, url, window, cx),
+                    SsoPath::AtProxy(refusal) => {
+                        let account = proxy_sign_in::Account {
+                            id: s.scope.0.clone(),
+                            refusal,
+                        };
+                        let title = l10n.desktop_sso_window_title(&name);
+                        let outcome = proxy_sign_in::run(account, title, rpc, attempt, cx);
+                        s.follow_web_sign_in(outcome, Some((name, url)), window, cx);
+                    }
                     SsoPath::Refused(e) => {
                         s.busy = false;
                         s.sso = false;
@@ -450,11 +460,24 @@ impl SignInView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let l10n = cx.l10n().clone();
+        let title = cx.l10n().desktop_sso_window_title(&name);
         let rpc = self.stores.connection.read(cx).rpc();
+        let outcome = run_web_sign_in(started, url, title, rpc, self.attempt.clone(), cx);
+        self.follow_web_sign_in(outcome, None, window, cx);
+    }
+
+    /// Says on the form how a sign-in through the server's page ended. Behind
+    /// a proxy, the `server` can turn out to have no such page: its own
+    /// window opens then.
+    fn follow_web_sign_in(
+        &mut self,
+        outcome: gpui_kit::Task<WebSignInOutcome>,
+        server: Option<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l10n = cx.l10n().clone();
         let attempt = self.attempt.clone();
-        let title = l10n.desktop_sso_window_title(&name);
-        let outcome = run_web_sign_in(started, url, title, rpc, attempt.clone(), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -467,6 +490,11 @@ impl SignInView {
                         WebSignInOutcome::Completed(answer) => match *answer {
                             Ok(snapshot) => s.finish(Ok(snapshot), window, cx),
                             Err(e) => {
+                                if let (SsoPath::ReadsSession, Some((name, url))) =
+                                    (sso_path(Err(e.clone())), server)
+                                {
+                                    return s.read_session_window(name, url, window, cx);
+                                }
                                 s.busy = false;
                                 s.sso = false;
                                 s.error = Some(web_sign_in_error(&e, &l10n));
@@ -1096,6 +1124,30 @@ mod scope_tests {
             view.read_with(vcx, |v, _| {
                 assert!(!v.busy && v.error.is_none() && v.note.is_none())
             });
+        }
+
+        // Behind a sign-in proxy, the window of its page is the sign-in's too.
+        if cfg!(target_os = "macos") {
+            let mut at_proxy = RpcError::new(ErrorCode::SignInFailed);
+            at_proxy.args.extend(
+                [
+                    ("reason", "proxySignInRequired"),
+                    ("refusal", "first"),
+                    ("address", "https://a.example"),
+                ]
+                .map(|(key, value)| (key.to_string(), value.to_string())),
+            );
+            daemon.once::<methods::AuthBeginWebSignIn>(Err(at_proxy));
+            let held = daemon.hold_one::<methods::TailscaleWebviewProxy>(0);
+            view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
+            vcx.run_until_parked();
+            view.read_with(vcx, |v, _| assert!(v.busy && v.sso));
+            to(false, vcx);
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(vcx.windows().len(), windows);
+            view.read_with(vcx, |v, _| assert!(!v.busy && v.error.is_none()));
+            to(true, vcx);
         }
 
         // LibreChat takes over, with the same Open WebUI account behind it.

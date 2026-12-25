@@ -897,6 +897,7 @@ final class AuthService {
     try {
       final committed = await _manager.completeOpenWebUiWebSignIn(
         params.callbackUrl,
+        proxyCookies: params.proxyCookies,
       );
       if (!committed) throw _signInAgain();
     } on OpenWebUiWebSignInException catch (error) {
