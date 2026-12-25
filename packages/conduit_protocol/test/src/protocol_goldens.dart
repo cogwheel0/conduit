@@ -3784,7 +3784,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "serverId": "t1",
   "scopeId": "c1",
-  "modelId": "m1"
+  "modelId": "m1",
+  "accountId": "a1"
 }''',
 
   'terminalAttached': r'''

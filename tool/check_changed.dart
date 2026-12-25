@@ -637,6 +637,11 @@ Plan planChecks(
             else
               for (final crate in crates) ...['-p', crate],
             '--all-targets',
+            // The app's tests do not compile without its test harness.
+            if (crates == null || crates.contains('conduit-desktop')) ...[
+              '--features',
+              'conduit-desktop/harness',
+            ],
             '--locked',
           ],
           directory: 'desktop',
