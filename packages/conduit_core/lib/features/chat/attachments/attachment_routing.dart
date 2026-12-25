@@ -12,6 +12,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_local_d
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelSource;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:meta/meta.dart';
 
 /// Where the next message's files go.
 enum AttachmentDestination {
@@ -34,6 +35,44 @@ enum AttachmentDestination {
 
   /// Refused ([AttachmentRoute.refusal] says why).
   refused,
+}
+
+/// Where a file was going when it was attached: it goes there or nowhere,
+/// whatever model is chosen later.
+@immutable
+final class AttachedFor {
+  const AttachedFor(this.destination, {this.account, this.session});
+
+  final AttachmentDestination destination;
+
+  /// The account it is uploaded to; null for any other place, and while that
+  /// is still loading.
+  final String? account;
+
+  /// The Open WebUI sign-in it is uploaded under, as [account].
+  final String? session;
+
+  /// This place, with what was not known of it yet taken from [now].
+  AttachedFor settledBy(AttachedFor now) => AttachedFor(
+    destination,
+    account: account ?? now.account,
+    session: session ?? now.session,
+  );
+
+  /// Whether a file attached [now] goes to another place, as far as both are
+  /// known.
+  bool isElsewhere(AttachedFor now) =>
+      destination != now.destination || settledBy(now) != now.settledBy(this);
+
+  @override
+  bool operator ==(Object other) =>
+      other is AttachedFor &&
+      other.destination == destination &&
+      other.account == account &&
+      other.session == session;
+
+  @override
+  int get hashCode => Object.hash(destination, account, session);
 }
 
 /// Why a chat takes no files.

@@ -101,6 +101,12 @@ pub struct AccountSecurityPane {
     /// The newest read of the key's status: only its answer ends the check,
     /// and an older one of the key alone is dropped.
     key_read: u64,
+    /// The newest of those that was answered: an older answer puts nothing
+    /// back.
+    key_answered: u64,
+    /// The same two for the reads that bring two-step verification.
+    two_step_read: u64,
+    two_step_answered: u64,
     /// The API key's value, or its hint, only while it is shown.
     pub key: Option<String>,
     /// What `key` holds.
@@ -347,6 +353,9 @@ impl AccountSecurityPane {
             key_note: None,
             key_actions: 0,
             key_read: 0,
+            key_answered: 0,
+            two_step_read: 0,
+            two_step_answered: 0,
             key: None,
             key_is: Shown::Key,
             key_checking: false,
@@ -952,6 +961,10 @@ impl AccountSecurityPane {
             self.key_read += 1;
         }
         let key_read = self.key_read;
+        if part != Part::Key {
+            self.two_step_read += 1;
+        }
+        let two_step_read = self.two_step_read;
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
@@ -966,7 +979,7 @@ impl AccountSecurityPane {
                     if part == Part::TwoStep {
                         s.two_step_busy = false;
                         match result {
-                            Ok(security) => s.adopt_two_step(security),
+                            Ok(security) => s.adopt_two_step(security, two_step_read),
                             // The row stays as it was, with Try Again.
                             Err(e) => log::warn!("profile.security: {}", e.code.as_str()),
                         }
@@ -981,7 +994,7 @@ impl AccountSecurityPane {
                                 // status is no read of it: said beside the
                                 // row, as a read that failed is.
                                 let unread = security.two_step_unread;
-                                s.adopt_two_step(security);
+                                s.adopt_two_step(security, two_step_read);
                                 s.regen_note = Some(if unread {
                                     RegenNote::NotKnownUnread
                                 } else {
@@ -1002,8 +1015,18 @@ impl AccountSecurityPane {
                     if newest {
                         s.key_checking = false;
                     }
+                    if key_read < s.key_answered {
+                        // A read of all the pane shows, slower than a newer
+                        // one: of the key it says nothing any more.
+                        if let Ok(security) = result {
+                            s.adopt_two_step(security, two_step_read);
+                            cx.notify();
+                        }
+                        return;
+                    }
+                    s.key_answered = key_read;
                     match result {
-                        Ok(security) => s.adopt(security, part, cx),
+                        Ok(security) => s.adopt(security, part, two_step_read, cx),
                         Err(e) => {
                             log::warn!("profile.security: {}", e.code.as_str());
                             // A key just made on a server that shows it once
@@ -1070,7 +1093,13 @@ impl AccountSecurityPane {
         self.read(Part::TwoStep, cx);
     }
 
-    fn adopt(&mut self, mut security: AccountSecurityDto, part: Part, cx: &mut Context<Self>) {
+    fn adopt(
+        &mut self,
+        mut security: AccountSecurityDto,
+        part: Part,
+        two_step_read: u64,
+        cx: &mut Context<Self>,
+    ) {
         if !security.has_api_key {
             self.key = None;
         } else if self.security.as_ref().is_some_and(|s| !s.has_api_key) {
@@ -1078,14 +1107,17 @@ impl AccountSecurityPane {
             self.key_sign_in_first = false;
             self.key_sign_in_failed = false;
         }
-        // A key read-back keeps the two-step row as last read, unless what
-        // is shown is not current (no state, or a failed read).
-        if part == Part::Key
+        // A key read-back keeps the two-step row as last read, and so does a
+        // read of everything older than that one, unless what is shown is not
+        // current (no state, or a failed read).
+        if (part == Part::Key || two_step_read < self.two_step_answered)
             && !self.load_failed
             && let Some(shown) = &self.security
         {
             security.two_step = shown.two_step.clone();
             security.two_step_unread = shown.two_step_unread;
+        } else if part != Part::Key {
+            self.two_step_answered = two_step_read;
         }
         self.load_failed = false;
         self.key_unread = false;
@@ -1094,12 +1126,13 @@ impl AccountSecurityPane {
     }
 
     /// The two-step row's own read: its fields only, and only over a state
-    /// that is current.
-    fn adopt_two_step(&mut self, fresh: AccountSecurityDto) {
-        if self.load_failed {
+    /// that is current and not from a newer `read`.
+    fn adopt_two_step(&mut self, fresh: AccountSecurityDto, read: u64) {
+        if self.load_failed || read < self.two_step_answered {
             return;
         }
         if let Some(shown) = &mut self.security {
+            self.two_step_answered = read;
             shown.two_step = fresh.two_step;
             shown.two_step_unread = fresh.two_step_unread;
         }

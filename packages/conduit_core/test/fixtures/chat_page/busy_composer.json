@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for what the message box offers while an answer runs (the core's composerBusyActions): Stop, a Queue control, Hermes's Steer and Send Next controls, what Return does, and, idle and empty, whether the round button starts a voice call. `facts` are the chat's, as `QueueState` carries them: `answering` (a reply is being written), `stop` (it is this account's to stop, and is being written), `queue` (a message typed now is queued) and `hermes` (`none`, `steer` or `nextOnly`). `typed` is words in the box, `files` files in its tray, `uploading` a file not uploaded yet or failed, `sendingDraft` the words on screen being sent, `voiceCall` a voice call is offered from the box. Absent inputs are false, and `hermes` is `none`.",
+  "about": "Shared cases for what the message box offers while an answer runs (the core's composerBusyActions): Stop, a Queue control, Hermes's Steer and Send Next controls, what Return does, and, idle and empty, whether the round button starts a voice call. `facts` are the chat's, as `QueueState` carries them: `answering` (a reply is being written), `stop` (it is this account's to stop, and is being written), `queue` (a message typed now is queued) and `hermes` (`none`, `steer` or `nextOnly`). `typed` is words in the box, `files` files in its tray, `uploading` a file not uploaded yet or failed, `sendingDraft` the words on screen being sent, `voiceCall` a voice call is offered from the box, `ownModels` the message has models picked for it alone (an `@` model, a comparison). Absent inputs are false, and `hermes` is `none`.",
   "cases": [
     {
       "name": "idle with words: Return sends",
@@ -138,6 +138,24 @@
       "facts": { "answering": true, "queue": true },
       "inputs": { "voiceCall": true },
       "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
+    },
+    {
+      "name": "words for an @ model or a comparison while an answer runs: not queued, they wait",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "typed": true, "ownModels": true },
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
+    },
+    {
+      "name": "words for an @ model on a Hermes turn: not handed to it",
+      "facts": { "answering": true, "stop": true, "hermes": "steer" },
+      "inputs": { "typed": true, "ownModels": true },
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
+    },
+    {
+      "name": "words for an @ model or a comparison with no answer running: Return sends",
+      "facts": {},
+      "inputs": { "typed": true, "ownModels": true },
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "send", "voiceCall": false }
     }
   ]
 }

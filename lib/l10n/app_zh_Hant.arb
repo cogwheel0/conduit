@@ -5612,6 +5612,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "此模型無法在此聊天中回答。請選擇其他模型，然後再試一次。",
   "chatStaysOnDeviceNeedsDirectModel": "此聊天僅保留在您的裝置上。請選擇直接連線的模型。",
   "chatBackendHermesTurnedOff": "Hermes Agent 已關閉。請在「設定 → Hermes Agent」中開啟，然後再試一次。",
   "@chatBackendHermesTurnedOff": {
@@ -5779,6 +5780,7 @@
   "fileRefusalTooMuchText": "這些檔案的文字過多。請移除一個，或附加較短的檔案。",
   "fileRefusalTooMuchChatPdfText": "此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。",
   "fileRefusalAttachedElsewhere": "Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。",
+  "queuedFileForAnotherModel": "{name} 是為其他模型附加的。請重新選擇該模型，或移除此檔案。",
   "fileRefusalAttachedForAnotherModel": "{name} 是為其他模型附加的。請將其移除，然後重新附加。",
   "fileRefusalNotSentWithEdit": "編輯訊息時無法將 {name} 傳送給此模型。請附加該檔案並傳送新訊息。",
   "fileRefusalNotRegenerated": "「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。",

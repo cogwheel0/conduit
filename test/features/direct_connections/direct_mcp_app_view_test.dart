@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_app.dart';
 import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.dart';
@@ -81,6 +84,26 @@ void main() {
         directMcpAppNetworkRequestAllowed(Uri.parse(blocked), allowed),
         isFalse,
         reason: blocked,
+      );
+    }
+
+    // The cases every UI shares.
+    final fixture =
+        jsonDecode(
+              File(
+                'packages/conduit_core/test/fixtures/web_embed/host_rules.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final addresses = fixture['addresses'] as Map<String, dynamic>;
+    final hosts = (addresses['hosts'] as List).cast<String>();
+    for (final entry in addresses['cases'] as List) {
+      final {'address': String address, 'allowed': bool allowed} =
+          entry as Map<String, dynamic>;
+      expect(
+        directMcpAppNetworkRequestAllowed(Uri.parse(address), hosts),
+        allowed,
+        reason: address,
       );
     }
   });
