@@ -884,10 +884,11 @@ fn a_draft_is_stored_again_after_a_text_in_a_temporary_chat(cx: &mut TestAppCont
 
 /// A handoff's model answers for its message alone: once it goes, the files
 /// and Send of the draft go by the draft's model again, and a plain text that
-/// takes its place has New Chat's.
+/// takes its place has New Chat's. So too when it goes before the server has
+/// said what its model takes.
 #[gpui_kit::test]
 fn what_a_handoffs_model_takes_goes_with_it(cx: &mut TestAppContext) {
-    for replaced in [false, true] {
+    for (replaced, answered) in [(false, true), (true, true), (false, false), (true, false)] {
         let (daemon, stores, pane, vcx) = bench(cx);
         keep_drafts(&daemon);
         daemon.on::<methods::ModelsList>(|_| {
@@ -904,6 +905,7 @@ fn what_a_handoffs_model_takes_goes_with_it(cx: &mut TestAppContext) {
         });
         shared_over_a_draft(false, false, &stores, &pane, vcx);
         empty_by_hand(&pane, vcx);
+        let answer = (!answered).then(|| daemon.hold::<methods::ComposerOptions>());
         pane.update_in(vcx, |p, window, cx| {
             p.open_handoff(Some("owl".into()), Some("Go on".into()), window, cx)
         });
@@ -913,6 +915,10 @@ fn what_a_handoffs_model_takes_goes_with_it(cx: &mut TestAppContext) {
         } else {
             empty_by_hand(&pane, vcx);
             assert_draft_is_back(&pane, vcx);
+        }
+        if let Some(answer) = answer {
+            answer.release();
+            wait_past_saves(vcx);
         }
         pane.read_with(vcx, |p, cx| {
             let s = p.composer_store.read(cx);
