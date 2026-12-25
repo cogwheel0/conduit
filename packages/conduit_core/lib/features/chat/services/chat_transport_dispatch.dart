@@ -550,7 +550,9 @@ Future<bool> dispatchChatTransport({
             .read(terminalSidebarPanelProvider.notifier)
             .setPanel(TerminalSidebarPanel.files);
       }
-      ref.read(terminalDisplayFileProvider.notifier).handleEvent(type, data);
+      ref
+          .read(terminalDisplayFileProvider.notifier)
+          .handleEvent(type, data, modelId: modelId);
     },
     onInteractivePrompt: (type, data, acknowledge) => ref
         .read(openWebUiLivePromptProvider.notifier)

@@ -147,6 +147,33 @@ void main() {
     expect(listed.entries.single.path, '/srv/report\u202Egnp.exe');
   });
 
+  test('a file read for the last account is not given to the next', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    final hold = server.readHold = Completer<void>();
+
+    final read = terminals.read(
+      TerminalPath(handle: box.handle, path: '/srv/tides.txt'),
+    );
+    await server.readAsked.future;
+    switchAccount();
+    hold.complete();
+
+    // One asked for after the change is told the same.
+    final late = terminals.read(
+      TerminalPath(handle: box.handle, path: '/srv/tides.txt'),
+    );
+    await [
+      for (final asked in [read, late])
+        check(asked).throws<RpcError>(
+          (e) => e
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
+        ),
+    ].wait;
+  });
+
   group('live terminal watches', () {
     /// A window's bus, and what the watches tell it.
     (EventBus, Stream<void>) watchedPorts() {
@@ -936,6 +963,8 @@ final class _GatedServer {
   final Completer<void> sessionAsked = Completer<void>();
   final Completer<void> settingsAsked = Completer<void>();
   Completer<void>? sessionHold;
+  final Completer<void> readAsked = Completer<void>();
+  Completer<void>? readHold;
   Completer<void>? settingsHold;
   final Completer<void> perModelConfigAsked = Completer<void>();
   Completer<void>? perModelConfigHold;
@@ -1084,6 +1113,10 @@ final class _GatedServer {
         body = <String, dynamic>{
           'features': <String, dynamic>{'terminal': false, 'events': true},
         };
+      case ('GET', '/api/v1/terminals/box/files/read'):
+        if (!readAsked.isCompleted) readAsked.complete();
+        await readHold?.future;
+        body = <String, dynamic>{'content': 'High water'};
       case ('GET', '/api/v1/terminals/box/desktop'):
         if (!desktopAsked.isCompleted) desktopAsked.complete();
         await desktopHold?.future;

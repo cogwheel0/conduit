@@ -111,7 +111,12 @@ final class TerminalsService {
     // goes on sending a credential after its sign-out.
     _accountWatch = _container.listen<Object?>(
       openWebUiAuthSessionEpochProvider,
-      (previous, next) => unawaited(_closeHandles()),
+      (previous, next) {
+        _endedWithSession
+          ..clear()
+          ..addAll(_handles.keys);
+        unawaited(_closeHandles());
+      },
     );
   }
 
@@ -123,6 +128,10 @@ final class TerminalsService {
   /// From the first `terminal.watch` on.
   ProviderSubscription<TerminalService?>? _serviceWatch;
   final Map<String, _Handle> _handles = <String, _Handle>{};
+
+  /// The handles the last ended session took along: what a window may still
+  /// ask for before it hears of the change.
+  final Set<String> _endedWithSession = <String>{};
   final Random _random = Random.secure();
 
   TerminalService _service() =>
@@ -363,18 +372,27 @@ final class TerminalsService {
   }
 
   Future<TerminalFileContent> read(TerminalPath request) async {
+    if (_endedWithSession.contains(request.handle)) _sessionEnded();
     final h = _handle(request.handle);
-    final result = await _guard(
-      () => _service().readFile(
-        h.server,
-        request.path,
-        sessionScopeId: h.scopeId,
-      ),
-    );
+    final session = _session();
+    final TerminalFileReadResult result;
+    try {
+      result = await _guard(
+        () => _service().readFile(
+          h.server,
+          request.path,
+          sessionScopeId: h.scopeId,
+        ),
+      );
+    } finally {
+      // Read or failed: the next account is told neither.
+      _requireSession(session);
+    }
     final bytes = result.bytes;
     return TerminalFileContent(
       name: result.fileName,
       contentType: result.contentType,
+      path: result.path,
       text: result.text,
       base64: bytes == null ? null : base64Encode(bytes),
     );
@@ -779,13 +797,13 @@ final class TerminalsService {
   Object _session() => _container.read(openWebUiAuthSessionEpochProvider);
 
   void _requireSession(Object session) {
-    if (!identical(session, _session())) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed',
-      );
-    }
+    if (!identical(session, _session())) _sessionEnded();
   }
+
+  static Never _sessionEnded() => throw const RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'the account changed',
+  );
 
   Future<void> _closeHandles() async {
     final handles = _handles.values.toList();

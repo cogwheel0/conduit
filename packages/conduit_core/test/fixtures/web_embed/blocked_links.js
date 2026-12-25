@@ -37,10 +37,17 @@ globalThis.window = listen({ open: (url, target) => told.push(`open ${url} ${tar
 globalThis.Element = class {
   attachShadow({ mode }) { return listen({ mode }); }
 };
+globalThis.Event = class {};
 (0, eval)(linksScript);
 
-const tap = async (attributes, { type = 'click', button = 0, onLink, within } = {}) => {
+const tap = async (attributes, how = {}) => {
   told = [];
+  await send(attributes, how);
+  return told.join(', ');
+};
+const send = async (attributes, {
+  type = 'click', button = 0, onLink, within, bubbles = true, onTheLink = false,
+}) => {
   const link = listen({
     localName: 'a',
     getAttribute: (name) => attributes[name] ?? null,
@@ -48,12 +55,12 @@ const tap = async (attributes, { type = 'click', button = 0, onLink, within } = 
     hasAttribute: (name) => name in attributes,
   });
   if (onLink) link.addEventListener('click', onLink);
-  const inner = [listen({ localName: 'b' }), link];
+  const inner = [...(onTheLink ? [] : [listen({ localName: 'b' })]), link];
   const root = within && new Element().attachShadow({ mode: within });
   const path = [...inner, ...(root ? [root] : []), window];
   let at;
   const event = {
-    type, button, defaultPrevented: false, stopped: false,
+    type, button, bubbles, eventPhase: 1, defaultPrevented: false, stopped: false,
     // A closed tree is told of only to what listens in it.
     composedPath: () => within === 'closed' && at === window ? [window] : path,
     preventDefault() { this.defaultPrevented = true; },
@@ -65,15 +72,16 @@ const tap = async (attributes, { type = 'click', button = 0, onLink, within } = 
     for (const l of [...listeners.get(node)]) {
       if (l.type !== type || l.capture !== capture) continue;
       if (l.once) node.removeEventListener(type, l.run);
-      l.run(event);
-      await null;
+      await l.run(event);
     }
   };
   for (const node of [...path].reverse()) if (!event.stopped) await visit(node, true);
-  for (const node of path) if (!event.stopped) await visit(node, false);
+  for (const node of bubbles ? path : path.slice(0, 1)) {
+    if (!event.stopped) await visit(node, false);
+  }
+  event.eventPhase = 0;
   // What is left to the browser would leave the page.
   if (!event.defaultPrevented) told.push('left');
-  return told.join(', ');
 };
 
 const out = {};
@@ -105,8 +113,19 @@ const cases = {
   'kept, then cancelled': [{ href: '#end' }, {
     onLink: (e) => { e.stopPropagation(); e.preventDefault(); },
   }],
+  'kept by cancelBubble': [{ href: '#end' }, { onLink: (e) => { e.cancelBubble = true; } }],
+  // The stop a page took from the browser before, which nobody hears of.
+  'never ended, then beside a link': [{ href: '#end' }, { onLink: (e) => { e.stopped = true; } }],
+  'not bubbling': [{ href: '#end' }, { bubbles: false, onTheLink: true }],
+  'not bubbling, inside the link': [{ href: '#end' }, { bubbles: false }],
+  'another made while handled': [{ href: '#end' }, {
+    onLink: () => send({ href: 'https://harbour.example/tides' }, {}),
+  }],
 };
 (async () => {
-  for (const [name, [attributes, how]] of Object.entries(cases)) out[name] = await tap(attributes, how);
+  for (const [name, [attributes, how]] of Object.entries(cases)) {
+    out[name] = await tap(attributes, how);
+    if (name.startsWith('never ended')) out[name] = await tap({});
+  }
   console.log(JSON.stringify(out));
 })();

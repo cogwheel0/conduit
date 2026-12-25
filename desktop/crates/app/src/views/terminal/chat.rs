@@ -8,20 +8,32 @@
 //! * the composer's Terminal section: which server the chat's tool uses.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use conduit_protocol::{
-    ComputerScope, ComputerStatus, TerminalAttach, TerminalDisplayFile, TerminalScope,
-    TerminalSelect, TerminalServerDto, TerminalServers, methods,
+    ChatFileTerminalDto, ComputerScope, ComputerStatus, TerminalAttach, TerminalDisplayFile,
+    TerminalScope, TerminalSelect, TerminalServerDto, TerminalServers, methods,
 };
-use gpui_kit::{AnyWindowHandle, App, Global, Task};
+use futures::FutureExt as _;
+use futures::future::Shared;
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, Task, Window};
 
+use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 
-/// Handles attached for showing files, by chat and server: a chat's file
-/// requests reuse its session.
+use super::viewer::Asked;
+
+/// A chat, a server, and the model asked for, if any.
+type ShowKey = (String, String, Option<String>);
+
+/// Handles attached for showing files, or being attached: a chat's file
+/// requests reuse its session. One goes on without the click that asked for
+/// it, so no handle is left in the daemon unknown here.
 #[derive(Default)]
-struct ShowHandles(HashMap<(String, String), String>);
+struct ShowHandles(HashMap<ShowKey, (Rc<()>, Attached)>);
+
+type Attached = Shared<Task<Result<String, bool>>>;
 
 impl Global for ShowHandles {}
 
@@ -32,7 +44,8 @@ pub fn chat_server(servers: &TerminalServers) -> Option<&TerminalServerDto> {
     servers.servers.iter().find(|s| s.id == selected)
 }
 
-/// Opens `request`'s file over the chat in `window`.
+/// Opens `request`'s file over the chat in `window`, unless a file someone
+/// clicked there is on its way, or is clicked meanwhile.
 pub fn display_file(
     stores: Stores,
     window: AnyWindowHandle,
@@ -40,8 +53,11 @@ pub fn display_file(
     cx: &mut App,
 ) {
     let rpc = stores.connection.read(cx).rpc();
-    cx.spawn(async move |cx| {
-        let chat = request.chat_id.clone();
+    let accounts = stores.accounts.clone();
+    let account = accounts.read(cx).scope_key();
+    let still = move |cx: &App| accounts.read(cx).scope_key() == account;
+    let opening = cx.spawn(async move |cx| {
+        let chat = request.chat_id;
         let servers = match rpc
             .call::<methods::TerminalServers>(&TerminalScope {
                 scope_id: chat.clone(),
@@ -58,51 +74,124 @@ pub fn display_file(
             log::info!("a shown file, but the chat has no terminal selected");
             return;
         };
-        let key = (chat.clone(), server.clone());
-        let cached = cx.update(|cx| cx.default_global::<ShowHandles>().0.get(&key).cloned());
-        let handle = match cached {
-            Some(handle) => handle,
-            None => match attach(&rpc, &server, &chat).await {
-                Some(handle) => {
-                    cx.update(|cx| {
-                        cx.default_global::<ShowHandles>()
-                            .0
-                            .insert(key.clone(), handle.clone())
-                    });
-                    handle
-                }
-                None => return,
-            },
+        let asked = Asked {
+            path: request.path,
+            page: request.page,
+            failed: cx.update(|cx| cx.l10n().terminal_failed_to_load_files()),
         };
-        let path = request.path.clone();
-        let page = request.page;
-        let _ = window.update(cx, |_, window, cx| {
-            super::viewer::show(stores, handle, path, page, window, cx);
-        });
-    })
-    .detach();
+        let key = (chat, server, request.model_id);
+        open_file(stores, key, asked, still, window, cx).await;
+    });
+    super::viewer::opens(window, false, opening, cx);
 }
 
-async fn attach(rpc: &Rpc, server: &str, chat: &str) -> Option<String> {
-    match rpc
-        .call::<methods::TerminalAttach>(&TerminalAttach {
-            server_id: server.to_string(),
-            scope_id: chat.to_string(),
-            model_id: None,
-        })
-        .await
-    {
-        Ok(attached) => Some(attached.handle),
-        Err(e) => {
-            log::warn!("terminal.attach for a shown file: {e}");
-            None
+/// Opens a file an answer in `chat` shows, clicked, from the terminal it names
+/// (`at`): the daemon finds that among the account's own, selected or not, and
+/// refuses any other. Nothing opens, or is said, where `still` denies it by
+/// then, or once another file is clicked in `window`.
+pub fn open_shown_file(
+    stores: Stores,
+    chat: String,
+    at: ChatFileTerminalDto,
+    still: impl Fn(&App) -> bool + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let asked = Asked {
+        path: at.path,
+        page: at.page,
+        failed: cx.l10n().native_chat_page_file_not_opened(),
+    };
+    let key = (chat, at.server_id, at.model_id);
+    let window = window.window_handle();
+    let opening = cx.spawn(async move |cx| open_file(stores, key, asked, still, window, cx).await);
+    super::viewer::opens(window, true, opening, cx);
+}
+
+async fn open_file(
+    stores: Stores,
+    key: ShowKey,
+    asked: Asked,
+    still: impl Fn(&App) -> bool + 'static,
+    window: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) {
+    let attached = cx.update(|cx| {
+        let rpc = stores.connection.read(cx).rpc();
+        still(cx).then(|| attached(&rpc, key, cx))
+    });
+    let Some(attached) = attached else {
+        return;
+    };
+    let handle = attached.await;
+    let shown = window.update(cx, |_, window, cx| {
+        if !still(cx) {
+            return None;
         }
+        match handle {
+            Ok(handle) => Some(super::viewer::show(
+                stores, handle, asked, still, window, cx,
+            )),
+            Err(session_ended) => {
+                if !session_ended {
+                    stores.toasts.update(cx, |t, cx| {
+                        t.show(conduit_protocol::NoticeLevel::Error, asked.failed, cx)
+                    });
+                }
+                None
+            }
+        }
+    });
+    if let Ok(Some(shown)) = shown {
+        shown.await;
     }
 }
 
-/// Forgets every handle kept for showing files (a new daemon session).
+/// The handle kept for `key`, or a new one. A refused one, which says whether
+/// the session had ended, isn't kept: the next ask tries again.
+fn attached(rpc: &Rpc, key: ShowKey, cx: &mut App) -> Attached {
+    if let Some((_, known)) = cx.default_global::<ShowHandles>().0.get(&key) {
+        return known.clone();
+    }
+    let call = rpc.call::<methods::TerminalAttach>(&TerminalAttach {
+        server_id: key.1.clone(),
+        scope_id: key.0.clone(),
+        model_id: key.2.clone(),
+    });
+    let mine = Rc::new(());
+    let (asked, me) = (key.clone(), mine.clone());
+    let attaching = cx.spawn(async move |cx| match call.await {
+        Ok(attached) => Ok(attached.handle),
+        Err(e) => {
+            log::warn!("terminal.attach for a shown file: {e}");
+            cx.update(|cx| {
+                let handles = &mut cx.default_global::<ShowHandles>().0;
+                if handles
+                    .get(&asked)
+                    .is_some_and(|(of, _)| Rc::ptr_eq(of, &me))
+                {
+                    handles.remove(&asked);
+                }
+            });
+            Err(e.code.as_str() == super::viewer::SESSION_ENDED)
+        }
+    });
+    let attaching = attaching.shared();
+    let handles = cx.default_global::<ShowHandles>();
+    handles.0.insert(key, (mine, attaching.clone()));
+    attaching
+}
+
+/// Forgets every handle kept for showing files (a new daemon session, or
+/// another account, whose change ends them there).
 pub fn forget_handles(cx: &mut App) {
     cx.default_global::<ShowHandles>().0.clear();
+}
+
+/// Forgets `handle` alone, which its ended session took along.
+pub fn forget_handle(handle: &str, cx: &mut App) {
+    let handles = &mut cx.default_global::<ShowHandles>().0;
+    handles.retain(|_, (_, of)| !matches!(of.peek(), Some(Ok(known)) if known == handle));
 }
 
 /// What the header offers for a chat.
@@ -307,5 +396,130 @@ mod tests {
             [serde_json::json!({"serverId": "per-chat", "scopeId": "chat-lighthouse"})],
             "the daemon was not told which chat the terminal is for"
         );
+    }
+
+    /// The answer's own model reaches the daemon, a session serves the next
+    /// file on the same machine only, and no terminal is selected for it.
+    #[gpui_kit::test]
+    fn a_shown_file_attaches_to_the_terminal_it_names(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TerminalAttach>(conduit_protocol::TerminalAttached {
+            handle: "h1".into(),
+            cwd: "/".into(),
+            supported: true,
+            ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
+        });
+        let rpc = daemon.rpc();
+        let open = |model: Option<&str>, cx: &mut TestAppContext| {
+            let key = ("c1".into(), "box".into(), model.map(Into::into));
+            let rpc = rpc.clone();
+            let task = cx.update(|cx| attached(&rpc, key, cx));
+            cx.foreground_executor().block_test(task)
+        };
+        for model in [Some("nova-reply"), Some("nova-reply"), None] {
+            assert_eq!(open(model, cx).as_deref(), Ok("h1"));
+        }
+        assert_eq!(
+            daemon.calls::<methods::TerminalAttach>(),
+            [
+                serde_json::json!({"serverId": "box", "scopeId": "c1", "modelId": "nova-reply"}),
+                serde_json::json!({"serverId": "box", "scopeId": "c1"}),
+            ]
+        );
+        assert!(daemon.calls::<methods::TerminalSelect>().is_empty());
+    }
+
+    /// A slow file does not cover the one clicked after it, and gives way to
+    /// none the model shows by itself.
+    #[gpui_kit::test]
+    fn the_last_file_clicked_opens(cx: &mut TestAppContext) {
+        use crate::views::{sheet, terminal::viewer::FileSheet};
+        use serde_json::json;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TerminalAttach>(conduit_protocol::TerminalAttached {
+            handle: "h1".into(),
+            cwd: "/".into(),
+            supported: true,
+            ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
+        });
+        daemon.on::<methods::TerminalRead>(|asked| {
+            Ok(serde_json::json!({
+                "name": asked["path"], "contentType": "text/plain", "text": "High water"
+            }))
+        });
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        let click = |path: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let at = ChatFileTerminalDto {
+                server_id: "box".into(),
+                path: path.into(),
+                page: None,
+                model_id: None,
+            };
+            let stores = stores.clone();
+            vcx.update(|window, cx| open_shown_file(stores, "c1".into(), at, |_| true, window, cx));
+            vcx.run_until_parked();
+        };
+        let open = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| {
+                sheet::current::<FileSheet>(cx).map(|s| s.read(cx).name().to_string())
+            })
+        };
+
+        let slow = daemon.hold_one::<methods::TerminalRead>(0);
+        click("slow.txt", vcx);
+        assert_eq!(open(vcx), None);
+        click("quick.txt", vcx);
+        assert_eq!(open(vcx).as_deref(), Some("quick.txt"));
+        slow.release();
+        vcx.run_until_parked();
+        assert_eq!(open(vcx).as_deref(), Some("quick.txt"));
+
+        vcx.update(|_, cx| sheet::dismiss(cx));
+        vcx.run_until_parked();
+        let display = |model: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let stores = stores.clone();
+            let request = TerminalDisplayFile {
+                chat_id: "c1".into(),
+                path: "shown.txt".into(),
+                page: None,
+                model_id: Some(model.into()),
+            };
+            vcx.update(|window, cx| display_file(stores, window.window_handle(), request, cx));
+            vcx.run_until_parked();
+        };
+        daemon.returns::<methods::TerminalServers>(TerminalServers {
+            servers: vec![terminal("box", "Bench", false)],
+            selected_id: Some("box".into()),
+        });
+        for (clicked, opens) in [(true, "slow.txt"), (false, "shown.txt")] {
+            let slow = daemon.hold_one::<methods::TerminalRead>(0);
+            if clicked {
+                click("slow.txt", vcx);
+            }
+            display("nova", vcx);
+            assert_eq!(open(vcx), None);
+            slow.release();
+            vcx.run_until_parked();
+            assert_eq!(open(vcx).as_deref(), Some(opens));
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
+
+        // Shown before the click, its terminal looked up after it.
+        let lookup = daemon.hold_one::<methods::TerminalServers>(0);
+        display("nova", vcx);
+        click("quick.txt", vcx);
+        lookup.release();
+        vcx.run_until_parked();
+        assert_eq!(open(vcx).as_deref(), Some("quick.txt"));
+
+        // Each is on its own model's machine.
+        display("otter", vcx);
+        let models: Vec<_> = daemon
+            .calls::<methods::TerminalAttach>()
+            .into_iter()
+            .map(|asked| asked["modelId"].clone())
+            .collect();
+        assert_eq!(models, [json!(null), json!("nova"), json!("otter")]);
     }
 }
