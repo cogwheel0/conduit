@@ -3053,6 +3053,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "シェル",
+  "terminalShellsNote": "シェルは、ページを閉じていても、終了するまでサーバーで動き続けます。",
+  "terminalShellsNone": "このページで実行中のシェルはありません。",
+  "terminalShellsFailed": "実行中のシェルを一覧にできませんでした。",
+  "terminalShellUnnamed": "シェル",
+  "terminalShellStarted": "開始: {when}",
+  "terminalShellShown": "表示中",
+  "terminalEndShell": "シェルを終了",
+  "terminalEndShellTitle": "このシェルを終了しますか?",
+  "terminalEndShellMessage": "中で実行中のものはすべて停止します。この操作は取り消せません。",
+  "terminalEndShellFailed": "シェルを終了できませんでした。",
+  "terminalOpenShellFailed": "このシェルを開けません。終了している可能性があります。",
+  "terminalShellStillRuns": "シェルはサーバーで動き続けています。",
   "terminalUploadAction": "アップロード",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

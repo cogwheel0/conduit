@@ -1909,6 +1909,12 @@ abstract final class ConduitMethods {
   /// Keeps a directory's listing and the ports live (`terminal.changed`).
   static const String terminalWatch = 'terminal.watch';
 
+  /// The shells of the handle's page that run on the server, shown or not.
+  static const String terminalShells = 'terminal.shells';
+
+  /// Ends a shell, with whatever runs in it.
+  static const String terminalEndShell = 'terminal.endShell';
+
   /// Lets a handle go: its watch, its port previews.
   static const String terminalDetach = 'terminal.detach';
   static const String computerPrefix = 'computer.';
