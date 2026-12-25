@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_overlay.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
@@ -549,13 +551,18 @@ void main() {
         Rect at(Finder what) => tester.getRect(what);
         Finder dot() => find.byKey(const ValueKey('voice-status-dot'));
         final panel = at(find.byKey(const ValueKey('voice-overlay-expanded')));
-        final before = (at(dot()), at(end));
+        final minimize = find.byWidgetPredicate(
+          (widget) =>
+              widget is AdaptiveTooltip &&
+              widget.message == l10n.voiceCallMinimize,
+        );
+        final before = (at(dot()), at(minimize), at(end));
         void nothingMoved() {
           expect(
             at(find.byKey(const ValueKey('voice-overlay-expanded'))),
             panel,
           );
-          expect((at(dot()), at(end)), before);
+          expect((at(dot()), at(minimize), at(end)), before);
         }
 
         controller.update(own);
@@ -600,6 +607,67 @@ void main() {
         await tester.pumpAndSettle();
         expect(line, findsNothing);
         nothingMoved();
+
+        // While the chat's model works, its request can be stopped, and the
+        // call says when that model did not get what was said.
+        const working = ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.sending,
+          transcript: 'No, stop',
+          canStopWork: true,
+          workRequest: 3,
+        );
+        final stopWork = find.widgetWithText(
+          AdaptiveButton,
+          l10n.voiceCallStopWork,
+        );
+        final missed = find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              widget.semanticsLabel ==
+                  l10n.voiceCallModelMissedWords('Kestrel 8B Instruct Preview'),
+        );
+        expect(stopWork, findsNothing);
+        controller.update(working);
+        await tester.pumpAndSettle();
+        expect(stopWork, findsOneWidget);
+        expect(missed, findsNothing);
+        nothingMoved();
+        controller.update(working.copyWith(modelMissedWords: true));
+        await tester.pumpAndSettle();
+        expect(missed, findsOneWidget);
+        expect(line, findsNothing);
+        expect(at(missed).bottom, lessThanOrEqualTo(at(end).top));
+        expect(at(missed).overlaps(at(stopWork)), isFalse);
+        expect(at(stopWork).right, lessThanOrEqualTo(at(minimize).left));
+        expect(tester.takeException(), isNull);
+        nothingMoved();
+        // It stays while the voice speaks or the user is muted.
+        for (final phase in [
+          ChatVoiceModePhase.speaking,
+          ChatVoiceModePhase.muted,
+          ChatVoiceModePhase.paused,
+        ]) {
+          controller.update(working.copyWith(phase: phase));
+          await tester.pumpAndSettle();
+          expect(stopWork, findsOneWidget, reason: phase.name);
+        }
+        // Pressed, it is off until it is known what came of it.
+        final answered = controller.stopWorkAnswer = Completer<void>();
+        bool on() => tester.widget<AdaptiveButton>(stopWork).onPressed != null;
+        await tester.tap(stopWork);
+        await tester.pump();
+        expect(controller.stoppedWork, [3]);
+        expect(on(), isFalse);
+        nothingMoved();
+        answered.complete();
+        await tester.pumpAndSettle();
+        expect(on(), isTrue);
+        // The next request can be stopped at once.
+        controller.stopWorkAnswer = Completer<void>();
+        await tester.tap(stopWork);
+        controller.update(working.copyWith(workRequest: () => 4));
+        await tester.pumpAndSettle();
+        expect(on(), isTrue);
 
         // An error is told instead of it in the island, and beside it else.
         controller.update(
@@ -858,6 +926,14 @@ class _TestVoiceModeController extends ChatVoiceModeController {
 
   final ChatVoiceModeSnapshot initialState;
   int cancelSpeakingCalls = 0;
+  final stoppedWork = <int>[];
+  Completer<void>? stopWorkAnswer;
+
+  @override
+  Future<void> stopWork(int request) async {
+    stoppedWork.add(request);
+    await stopWorkAnswer?.future;
+  }
 
   @override
   bool isRealtimeCall = false;
