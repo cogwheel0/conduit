@@ -369,6 +369,15 @@ class PushSync {
         stop,
       )).withHistoryFromMessagesList();
       final changed = _namesOf(stored, messages, settled, legacy: edit.legacy);
+      // Those of them that go without their text, which the server keeps as it
+      // has it by now.
+      var textless = keepsLeftOut && changed != null
+          ? _withServersText(rows, messages, changed.difference(settled))
+          : const <String>{};
+      if (textless.isNotEmpty) {
+        if (!await client.mergesMessageFields()) textless = const {};
+        keepsLeftOut = await client.keepsAnswersLeftOut();
+      }
 
       // With [repair] the save before took all but those of its messages: they
       // go alone.
@@ -383,6 +392,13 @@ class PushSync {
               if (!named.contains(m.id)) m.id,
         };
         final sent = _leaveOut(blob, leftOut);
+        if (!keepsLeftOut) textless = const {};
+        for (final id in textless) {
+          if (sent[id] case final Map<String, dynamic> message) {
+            sent[id] = {...message}
+              ..removeWhere((field, _) => kMessageTextFields.contains(field));
+          }
+        }
         if (alone != null) {
           return {
             'history': {'messages': sent},
@@ -410,8 +426,15 @@ class PushSync {
 
       Future<Map<String, dynamic>?> save({Set<String>? repair}) async {
         final blob = updateBlob(repair: repair);
-        await _db.messagesDao.forgetServerCopy(chatId, but: leftOut);
-        return client.updateChat(chatId, blob);
+        await _db.messagesDao.forgetServerCopy(
+          chatId,
+          but: {...leftOut, ...textless},
+        );
+        final answer = await client.updateChat(chatId, blob);
+        // The answer has these as they were sent, not with the text they keep.
+        return answer == null || textless.isEmpty
+            ? answer
+            : client.getChatRaw(chatId);
       }
 
       final first = await save();
@@ -470,7 +493,14 @@ class PushSync {
                 prints,
                 recovered,
               );
-        if (!stopNow && missing == _Missing.nothing && owed.isEmpty) break;
+        final bare = _leftWithoutText(resp, rows, textless);
+        if (!stopNow &&
+            missing == _Missing.nothing &&
+            owed.isEmpty &&
+            bare.isEmpty) {
+          break;
+        }
+        textless = textless.difference(bare);
         rows = placed;
         keepsLeftOut =
             missing != _Missing.all && await client.keepsAnswersLeftOut();
@@ -490,7 +520,7 @@ class PushSync {
             ours: recovered,
           );
         }
-        final again = await save(repair: {...recovered, ...owed});
+        final again = await save(repair: {...recovered, ...owed, ...bare});
         if (again == null) {
           DebugLogger.warning(
             'update-404',
@@ -678,6 +708,7 @@ class PushSync {
           landed,
           rows,
           leftOut,
+          textless: textless,
         );
         // One left out is weighed again by each later save, until a pull has
         // stored the server's copy, which has no mark.
