@@ -151,6 +151,7 @@ final class FakeHermesServer {
       'title': title,
       'source': source,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
+      'last_active': _now(),
     };
     messages[id] = <Map<String, dynamic>>[
       for (final (question, answer) in turns) ...<Map<String, dynamic>>[
