@@ -1,3 +1,5 @@
+import 'reserved_prefixes.dart';
+
 /// Canonical RPC method names.
 ///
 /// Both peers reference these constants instead of string literals, so a
@@ -2054,66 +2056,7 @@ abstract final class ConduitMethods {
 
   /// Every namespace the protocol reserves. A method outside these prefixes
   /// is a typo, and the daemon's fallback handler says so.
-  static const Set<String> reservedPrefixes = {
-    'system.',
-    'events.',
-    'ui.',
-    accountsPrefix,
-    serversPrefix,
-    authPrefix,
-    chatsPrefix,
-    foldersPrefix,
-    turnsPrefix,
-    composerPrefix,
-    modelsPrefix,
-    capabilitiesPrefix,
-    filesPrefix,
-    draftsPrefix,
-    queuePrefix,
-    mentionsPrefix,
-    skillsPrefix,
-    contextPrefix,
-    knowledgePrefix,
-    notesPrefix,
-    channelsPrefix,
-    workspacePrefix,
-    directPrefix,
-    mcpPrefix,
-    hermesPrefix,
-    terminalPrefix,
-    computerPrefix,
-    voicePrefix,
-    dictationPrefix,
-    recordingsPrefix,
-    librechatPrefix,
-    intentsPrefix,
-    settingsPrefix,
-    settingsPagesPrefix,
-    syncPrefix,
-    socketPrefix,
-    profilePrefix,
-    memoriesPrefix,
-    releaseNotesPrefix,
-    dataPrefix,
-    chatSettingsPrefix,
-    valvesPrefix,
-    accessPrefix,
-    messagesPrefix,
-    handoffPrefix,
-    notificationsPrefix,
-    webhooksPrefix,
-    integrationsPrefix,
-    chatPromptsPrefix,
-    mcpAppsPrefix,
-    embedsPrefix,
-    diagramsPrefix,
-    speechPrefix,
-    calendarPrefix,
-    automationsPrefix,
-    adminPrefix,
-    applePrefix,
-    locationPrefix,
-  };
+  static const Set<String> reservedPrefixes = reservedMethodPrefixes;
 
   /// Whether [method] sits in a namespace this protocol version defines.
   static bool isReserved(String method) =>
