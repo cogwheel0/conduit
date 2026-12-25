@@ -134,11 +134,13 @@ pub struct TerminalPane {
     /// Bumped by each attach and the release: an older one's late handle is
     /// let go.
     generation: u64,
-    /// The account the page is of.
+    /// The account the page is of; none while the window doesn't know it.
     account: Option<String>,
     /// The last attach was the page's own, for a session that had ended: it
     /// makes no second one by itself.
     again: bool,
+    /// The daemon's process that has the handle.
+    daemon: Option<u32>,
     /// Handles let go whose `terminal.detach` failed (a transport that
     /// dropped again, say): each keeps the machine, Computer included, in
     /// a daemon that outlived it. Asked again at the next attach (a
@@ -198,7 +200,7 @@ impl TerminalPane {
             cx.subscribe(
                 &stores.connection,
                 |this, _, e: &ConnectionEvent, cx| match e {
-                    ConnectionEvent::Connected { .. } => this.attach(cx),
+                    ConnectionEvent::Connected { .. } => this.connected(cx),
                     ConnectionEvent::Daemon(event) => {
                         if let Event::TerminalChanged(changed) = event.as_ref()
                             && this.handle() == Some(changed.handle.as_str())
@@ -262,6 +264,7 @@ impl TerminalPane {
             generation: 0,
             account,
             again: false,
+            daemon: None,
             unretired: vec![],
             _tasks: vec![],
             _subscriptions: subscriptions,
@@ -322,6 +325,27 @@ impl TerminalPane {
         self.shell_title.as_deref()
     }
 
+    /// The window has a daemon again. The one that has this page's handle
+    /// still has it, with the shell and what runs there: only what may have
+    /// been missed is read. Any other has none.
+    fn connected(&mut self, cx: &mut Context<Self>) {
+        let daemon = self.stores.connection.read(cx).process();
+        let Attach::Ready(attached) = &self.attach else {
+            return self.attach(cx);
+        };
+        if daemon.is_none() || daemon != self.daemon {
+            return self.attach(cx);
+        }
+        let supported = attached.supported;
+        self.detach_unretired(cx);
+        self.files.update(cx, |f, cx| f.refresh(cx));
+        self.load_ports(cx);
+        let link = self.console.read(cx).status().clone();
+        if supported && !matches!(link, LinkStatus::Connected | LinkStatus::Connecting) {
+            self.connect(cx);
+        }
+    }
+
     /// Attaches to the server (again), then connects, lists and watches.
     pub fn attach(&mut self, cx: &mut Context<Self>) {
         self.again = false;
@@ -341,7 +365,11 @@ impl TerminalPane {
                 if p.generation != generation {
                     return;
                 }
-                if list.is_ok_and(|list| list.active_account_id == p.account) {
+                let account = p.account.clone().or_else(|| {
+                    let known = p.stores.accounts.read(cx);
+                    known.active().map(|a| a.id.clone())
+                });
+                if list.is_ok_and(|list| list.active_account_id == account) {
                     p.again = true;
                     p.attach_now(cx);
                 } else if p.attach == Attach::Pending {
@@ -368,6 +396,7 @@ impl TerminalPane {
         self.generation += 1;
         let generation = self.generation;
         self.attach = Attach::Pending;
+        self.daemon = self.stores.connection.read(cx).process();
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::TerminalAttach>(&TerminalAttach {
@@ -1333,6 +1362,60 @@ mod tests {
             assert_eq!(calls(), asked, "{what}, asked");
             let listed = pane.read_with(vcx, |p, cx| p.files.read(cx).entries().len());
             assert_eq!(listed, usize::from(!away), "{what}");
+            let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            assert_eq!(said, 0, "{what}");
+        }
+    }
+
+    /// The daemon is the same after the socket dropped, but the session of the
+    /// page's terminal ended meanwhile: it attaches again, once, also a page
+    /// made before the window knew the account; for another account, never.
+    #[gpui_kit::test]
+    fn a_session_that_ended_while_the_socket_was_down_attaches_again(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{other, two};
+        use crate::stores::connection::{ConnectionEvent, DaemonPhase};
+        use crate::stores::session::tests::{handshake, request};
+        for (known, away) in [(true, false), (false, false), (true, true)] {
+            let what = format!("account known {known}, away {away}");
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::AccountsList>(if away { other() } else { two() });
+            daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+            daemon.returns::<methods::TerminalAttach>(attached("0.h"));
+            daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+                path: "/".into(),
+                entries: vec![],
+            });
+            let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
+            stores.connection.update(vcx, |c, _| {
+                c.daemon = DaemonPhase::Running { pid: 7, port: 1 };
+            });
+            pane.update(vcx, |p, cx| {
+                if !known {
+                    p.account = None;
+                }
+                p.attach(cx)
+            });
+            vcx.run_until_parked();
+            let calls = || {
+                let attaches = daemon.calls::<methods::TerminalAttach>().len();
+                (attaches, daemon.calls::<methods::TerminalDetach>().len())
+            };
+            let before = calls();
+
+            let ended = conduit_daemon::protocol::error(
+                crate::views::terminal::viewer::SESSION_ENDED,
+                "the account changed",
+            );
+            daemon.once::<methods::TerminalList>(Err(ended));
+            stores.connection.update(vcx, |_, cx| {
+                cx.emit(ConnectionEvent::Connected {
+                    handshake: Box::new(handshake(Some(false))),
+                    request: request(),
+                });
+            });
+            vcx.run_until_parked();
+            let more = usize::from(!away);
+            assert_eq!(calls(), (before.0 + more, before.1 + more), "{what}");
             let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
             assert_eq!(said, 0, "{what}");
         }
