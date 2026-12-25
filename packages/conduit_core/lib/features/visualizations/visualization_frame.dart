@@ -16,14 +16,13 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
-import '../web_embed/page_scripts.dart' show kPageScriptNonce;
+import '../web_embed/page_scripts.dart' show kPageScriptNonce, pageScriptPolicy;
 import '../web_embed/web_embed_document.dart' show escapeHtmlAttribute;
 
-/// The frame's content security policy: `VISUALIZATION_CSP`, but only its
-/// script elements run ([kPageScriptNonce]), not every inline script.
+/// The frame's content security policy (`VISUALIZATION_CSP`). Beside it stands
+/// [pageScriptPolicy]: only its script elements run, not every inline script.
 const String kVisualizationFramePolicy =
-    "default-src 'none'; script-src 'nonce-$kPageScriptNonce'; "
-    "script-src-attr 'none'; "
+    "default-src 'none'; script-src 'unsafe-inline'; script-src-attr 'none'; "
     "style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; "
     "font-src 'none'; media-src 'none'; frame-src 'none'; "
     "object-src 'none'; worker-src 'none'; base-uri 'none'; "
@@ -32,8 +31,7 @@ const String kVisualizationFramePolicy =
 /// The host page's policy. A srcdoc frame inherits it on top of its own, so
 /// it allows what the frame needs and, besides, only the frame itself.
 const String _hostPolicy =
-    "default-src 'none'; script-src 'nonce-$kPageScriptNonce'; "
-    "script-src-attr 'none'; "
+    "default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src data: blob:; frame-src about:; "
     "child-src about:; connect-src 'none'; font-src 'none'; "
     "media-src 'none'; object-src 'none'; worker-src 'none'; "
@@ -309,6 +307,8 @@ String visualizationFrameDocument() =>
     '<!doctype html><html><head><meta charset="utf-8">'
     '<meta http-equiv="Content-Security-Policy" '
     'content="$kVisualizationFramePolicy">'
+    '<meta http-equiv="Content-Security-Policy" '
+    'content="${pageScriptPolicy()}">'
     '<meta name="viewport" content="width=device-width, initial-scale=1">'
     '<style>$_frameStyles</style></head>'
     '<body><main id="visualization-root" inert></main>'
@@ -363,6 +363,8 @@ String visualizationHostPage({
 ''';
   return '<!doctype html><html><head><meta charset="utf-8">'
       '<meta http-equiv="Content-Security-Policy" content="$_hostPolicy">'
+      '<meta http-equiv="Content-Security-Policy" '
+      'content="${pageScriptPolicy()}">'
       '<meta name="viewport" content="width=device-width, initial-scale=1">'
       '<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;'
       'background:transparent}#visualization-frame{display:block;'

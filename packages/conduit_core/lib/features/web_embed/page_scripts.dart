@@ -12,8 +12,10 @@ import 'html_tags.dart';
 /// The nonce of a page's script elements.
 const String kPageScriptNonce = 'conduit';
 
-/// The policy's words for the scripts of such a page; [hosts] are those its
-/// script files may come from.
+/// A policy for the scripts of such a page, to stand beside the one that says
+/// what it may load, never in its place: a script file with the nonce may come
+/// from any host as far as this one goes. All policies of a page count.
+/// [hosts] are those its script files may come from without the nonce.
 String pageScriptPolicy({Iterable<String> hosts = const []}) {
   final elements = ["'nonce-$kPageScriptNonce'", ...hosts].join(' ');
   return "script-src $elements; script-src-elem $elements; "

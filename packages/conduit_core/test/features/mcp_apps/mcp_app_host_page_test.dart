@@ -16,10 +16,11 @@ String _page({
       '<!doctype html><html><head><script>start()</script></head>'
       '<body><script src="https://cdn.tides.example/a.js"></script></body></html>',
   List<Object?> resourceDomains = const ['https://cdn.tides.example'],
+  String csp = _serverPolicy,
 }) => mcpAppHostPage(
   OpenWebUiMcpAppResource(
     html: html,
-    csp: _serverPolicy,
+    csp: csp,
     ui: {
       'csp': {'resourceDomains': resourceDomains},
     },
@@ -57,7 +58,10 @@ void main() {
 
   test('what is no host adds nothing to the policy', () {
     final page = ComposedPage(
-      _page(resourceDomains: ["'unsafe-inline'", 'x; script-src *', 'a b', 7]),
+      _page(
+        resourceDomains: ["'unsafe-inline'", 'x; script-src *', 'a b', 7],
+        csp: "default-src 'none'; script-src 'unsafe-inline' blob:",
+      ),
     );
     page.expectOnlyItsScripts(hosts: ['blob:']);
   });

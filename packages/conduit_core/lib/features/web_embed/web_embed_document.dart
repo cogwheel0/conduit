@@ -102,8 +102,9 @@ enum WebEmbedNetwork {
   /// site.
   allowed,
 
-  /// Inline markup fetches nothing: its page allows its own scripts
-  /// ([pageScriptPolicy]), inline styles and `data:`/`blob:` media only, and its frame inherits that. A
+  /// Inline markup fetches nothing: its page allows inline scripts and
+  /// styles and `data:`/`blob:` media only, no script but its own
+  /// ([pageScriptPolicy]), and its frame inherits that. A
   /// web page's frame may show only that page's origin. The policy covers
   /// loads alone: that no host is connected to ahead of one takes the web
   /// view's own rules (`webViewHostRules`), which Android's has none of.
@@ -151,8 +152,8 @@ String? webEmbedPage(
         );
 }
 
-final String _blockedInlinePolicy =
-    "default-src 'none'; ${pageScriptPolicy()}; "
+const String _blockedInlinePolicy =
+    "default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; "
     // No 'self': the page loads at [webEmbedBaseUrl], and its markup must
     // not be able to frame that origin either.
@@ -259,7 +260,12 @@ String wrapSandboxedHtmlDocument(
   );
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'srcdoc="$encodedSource"',
-    policy: network == WebEmbedNetwork.blocked ? _blockedInlinePolicy : null,
+    policies: [
+      if (network == WebEmbedNetwork.blocked) ...[
+        _blockedInlinePolicy,
+        pageScriptPolicy(),
+      ],
+    ],
     fillAvailableHeight: fillAvailableHeight,
   );
 }
@@ -273,21 +279,22 @@ String wrapSandboxedRemoteDocument(
   final encodedSource = escapeHtmlAttribute(source.toString());
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'src="$encodedSource"',
-    policy: network == WebEmbedNetwork.blocked
-        ? _blockedRemotePolicy(source)
-        : null,
+    policies: [
+      if (network == WebEmbedNetwork.blocked) _blockedRemotePolicy(source),
+    ],
     fillAvailableHeight: fillAvailableHeight,
   );
 }
 
 String _wrapSandboxedFrameDocument({
   required String sourceAttribute,
-  required String? policy,
+  required List<String> policies,
   required bool fillAvailableHeight,
 }) {
-  final policyMeta = policy == null
-      ? ''
-      : '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n';
+  final policyMeta = [
+    for (final policy in policies)
+      '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n',
+  ].join();
   return '''
 <!DOCTYPE html>
 <html>

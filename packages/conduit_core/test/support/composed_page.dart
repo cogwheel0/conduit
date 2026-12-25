@@ -20,8 +20,8 @@ final class ComposedPage {
   List<String> get policies => _policiesOf(frame);
 
   /// Checks what keeps the page in its frame to its own scripts: no origin it
-  /// shares, no script a policy lets run but by its nonce, from [hosts] or as a
-  /// handler, and the nonce on every script element.
+  /// shares, no script file but from [hosts], no inline script but by the nonce
+  /// or as a handler, and the nonce on every script element.
   void expectOnlyItsScripts({
     List<String> hosts = const [],
     bool handlers = true,
@@ -29,15 +29,31 @@ final class ComposedPage {
     expect(sandbox, isNot(contains('allow-same-origin')));
     expect(sandbox, isNot(contains('allow-top-navigation')));
     // A srcdoc frame is under its host page's policies too, and all count.
-    final holding = [..._policiesOf(host), ...policies]
-        .map(_directives)
-        .where((policy) => !_elements(policy).contains("'unsafe-inline'"));
-    expect(holding, isNotEmpty);
-    for (final policy in holding) {
-      expect(_elements(policy), ["'nonce-conduit'", ...hosts]);
-      final attributes = policy['script-src-attr'];
-      expect(attributes, [handlers ? "'unsafe-inline'" : "'none'"]);
+    final all = [..._policiesOf(host), ...policies].map(_directives);
+    final elements = [
+      for (final policy in all)
+        ?policy['script-src-elem'] ??
+            policy['script-src'] ??
+            policy['default-src'],
+    ];
+    // The nonce lets a script file in from anywhere, so one goes without it.
+    final files = elements.where(
+      (words) => !words.any((word) => word.startsWith("'nonce-")),
+    );
+    expect(files, isNotEmpty, reason: 'nothing holds a script file');
+    for (final words in files) {
+      expect(words.where((word) => !word.startsWith("'")), hosts);
     }
+    // `'unsafe-inline'` lets any inline script run, so one goes without it.
+    final inline = elements.where((words) => !words.contains("'unsafe-inline'"));
+    expect(inline, isNotEmpty, reason: 'nothing holds an inline script');
+    for (final words in inline) {
+      expect(words, ["'nonce-conduit'", ...hosts]);
+    }
+    expect(
+      all.any((policy) => policy['script-src-attr']?.single == "'none'"),
+      !handlers,
+    );
     for (final document in [host, frame]) {
       for (final tag in htmlTags(document)) {
         if (tag.name != 'script') continue;
@@ -45,12 +61,6 @@ final class ComposedPage {
       }
     }
   }
-
-  static List<String> _elements(Map<String, List<String>> policy) =>
-      policy['script-src-elem'] ??
-      policy['script-src'] ??
-      policy['default-src'] ??
-      ["'unsafe-inline'"];
 
   static Map<String, List<String>> _directives(String policy) => {
     for (final directive in policy.split(';'))
