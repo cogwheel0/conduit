@@ -40,6 +40,7 @@ final class RealtimeCallState {
     this.userCaption = '',
     this.assistantCaption = '',
     this.request,
+    this.stopping = false,
     this.ownReply = false,
     this.missed = false,
     this.error,
@@ -93,6 +94,9 @@ final class RealtimeCallState {
   /// [RealtimeCallEngine.stopWork]; null when there is none.
   final int? request;
 
+  /// A stop of [request] was asked for, and it isn't known yet what came of it.
+  final bool stopping;
+
   /// [missed], while that work goes on and the voice is not speaking.
   bool get modelMissedWords =>
       missed &&
@@ -126,6 +130,7 @@ final class RealtimeCallState {
     bool? ownReply,
     bool? missed,
     int? Function()? request,
+    bool? stopping,
     String? error,
     ChatVoiceModeError? errorKind,
   }) => RealtimeCallState(
@@ -145,6 +150,7 @@ final class RealtimeCallState {
     ownReply: ownReply ?? this.ownReply,
     missed: missed ?? this.missed,
     request: request == null ? this.request : request(),
+    stopping: stopping ?? this.stopping,
     error: error ?? this.error,
     errorKind: errorKind ?? this.errorKind,
   );
