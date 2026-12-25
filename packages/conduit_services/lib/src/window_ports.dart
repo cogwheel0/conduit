@@ -4,12 +4,16 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
     show realtimePcmAudioFactoryProvider, realtimeWebRtcMediaFactoryProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart'
     show voiceModeInputProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart'
+    show hermesConnectionSwitchPromptProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         hermesConfigProvider,
         hermesModelSwitchPromptProvider,
         hostHermesDashboardBridgeFactoryProvider,
         hostHermesDashboardSignOutProvider;
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
@@ -110,6 +114,35 @@ final class WindowPorts {
       // phone asks its screen (`hermesModelSwitch`).
       hermesModelSwitchPromptProvider.overrideWithValue(
         uiRequests.confirmHermesModelSwitch,
+      ),
+      // A message, or a call's first words, in a chat whose Hermes session is
+      // on another saved connection offers to switch, as a phone does.
+      hermesConnectionSwitchPromptProvider.overrideWith(
+        (ref) => (name, {required removed, required withoutHistory}) {
+          final strings = ref.read(coreStringsProvider);
+          if (removed) {
+            return uiRequests.confirm(
+              title: strings.hermesConnectionRemovedPromptTitle(name),
+              message: [
+                strings.hermesConnectionRemovedPromptMessage,
+                withoutHistory
+                    ? strings.hermesKeepCurrentWithoutHistory
+                    : strings.hermesConnectionRemovedSendsHistory(name),
+              ].join('\n\n'),
+              confirmLabel: strings.continueAction,
+              cancelLabel: strings.cancel,
+            );
+          }
+          return uiRequests.confirm(
+            title: strings.hermesSwitchConnectionPromptTitle(name),
+            message: [
+              strings.hermesSwitchConnectionPromptMessage(name),
+              if (withoutHistory) strings.hermesKeepCurrentWithoutHistory,
+            ].join('\n\n'),
+            confirmLabel: strings.hermesSwitchConnectionConfirm,
+            cancelLabel: strings.hermesKeepCurrentConnection,
+          );
+        },
       ),
       // A server's `chat:handoff` is asked of the windows, which open the
       // new chat themselves; a phone's coordinator asks its screen.

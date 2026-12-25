@@ -1007,7 +1007,18 @@ void main() {
     )..turns = turns;
     addTearDown(chats.dispose);
 
-    await chats.get(_chat);
+    // Nor is the gateway in use asked for it.
+    final before = gateway.restCalls.length;
+    await expectLater(
+      chats.get(_chat),
+      throwsA(
+        isA<RpcError>().having((e) => e.args['reason'], 'reason', 'staleNotRead'),
+      ),
+    );
+    expect(
+      gateway.restCalls.skip(before).where((c) => '${c.$2}'.contains('stored-1')),
+      isEmpty,
+    );
 
     expect(turns.openMessages(_chat), isNull);
   });

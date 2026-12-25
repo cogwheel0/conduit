@@ -27,7 +27,7 @@ final class FakeHermesServer {
   FakeHermesServer._(this._server, this.key);
 
   final HttpServer _server;
-  final String key;
+  String key;
 
   final Map<String, Map<String, dynamic>> sessions = {};
   final Map<String, List<Map<String, dynamic>>> messages = {};
