@@ -31,7 +31,7 @@ String tailscalePageScript(
   if (always.isEmpty) return '';
   return '''
 (() => {
-  const always = ${jsonEncode(always.toList()..sort())};
+  const always = ${jsonEncode([for (final key in always.toList()..sort()) ..._asWebViewsWrite(key)])};
   const hostOf = (address) => {
     try { return new URL(address).hostname; } catch (_) { return ''; }
   };
@@ -42,4 +42,14 @@ String tailscalePageScript(
   }
 $webEmbedBlockedNetworkScript})();
 ''';
+}
+
+/// A host's [key] as a page's `URL` writes that host: an IPv4 address also as
+/// an IPv6 one can hold it, which has one key with it here and stays apart
+/// there.
+List<String> _asWebViewsWrite(String key) {
+  final bytes = tailscaleKeyAddressBytes(key);
+  if (bytes == null || bytes.length != 4) return [key];
+  String group(int at) => ((bytes[at] << 8) | bytes[at + 1]).toRadixString(16);
+  return [key, '::ffff:${group(0)}:${group(2)}'];
 }

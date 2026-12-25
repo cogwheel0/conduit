@@ -749,7 +749,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto TerminalPort': 0xe3c46244959d,
   'dto TerminalPortRef': 0x6f341bc545c1,
   'dto TerminalPorts': 0xbfe789f68674,
-  'dto TerminalPreview': 0xd61f5d3c6bbb,
+  'dto TerminalPreview': 0x29b4f54234c3,
   'dto TerminalScope': 0xa39aef50716f,
   'dto TerminalSelect': 0xc06b0dcbce08,
   'dto TerminalServerDto': 0x7cd119d5d2d5,

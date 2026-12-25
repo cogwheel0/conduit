@@ -3869,7 +3869,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "http://127.0.0.1:41234/k1",
   "scripts": [
     "addEventListener(1)"
-  ]
+  ],
+  "server": "https://terminal.example.com"
 }''',
 
   'hermesSettings': r'''

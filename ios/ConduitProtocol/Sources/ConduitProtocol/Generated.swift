@@ -44695,30 +44695,38 @@ public struct TerminalPreview: Codable, Equatable, Sendable {
   /// Scripts a web view showing the preview runs at the start of each
   /// page (the core's `terminalPreviewNavigationScript`).
   public var scripts: [String]
+  /// The terminal the page comes from, which [url] doesn't say: what a web
+  /// view showing the preview asks `tailscale.webviewProxy` with.
+  public var server: String
 
   public init(
     url: String,
-    scripts: [String] = []
+    scripts: [String] = [],
+    server: String = ""
   ) {
     self.url = url
     self.scripts = scripts
+    self.server = server
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
     case scripts
+    case server
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
     self.scripts = try container.decodeIfPresent([String].self, forKey: .scripts) ?? []
+    self.server = try container.decodeIfPresent(String.self, forKey: .server) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.scripts, forKey: .scripts)
+    try container.encode(self.server, forKey: .server)
   }
 }
 
@@ -58884,7 +58892,7 @@ let wireEntries: [UInt64] = [
   0xe3c46244959d, // dto TerminalPort
   0x6f341bc545c1, // dto TerminalPortRef
   0xbfe789f68674, // dto TerminalPorts
-  0xd61f5d3c6bbb, // dto TerminalPreview
+  0x29b4f54234c3, // dto TerminalPreview
   0xa39aef50716f, // dto TerminalScope
   0xc06b0dcbce08, // dto TerminalSelect
   0x7cd119d5d2d5, // dto TerminalServerDto

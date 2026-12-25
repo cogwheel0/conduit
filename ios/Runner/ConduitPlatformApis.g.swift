@@ -3092,12 +3092,12 @@ struct PlatformWebSignInRequest: Hashable, CustomStringConvertible {
   /// Names this sign-in in the questions the web view asks Dart.
   var sessionId: String
   var title: String
-  /// The page it opens on.
+  /// The page it opens on, where [pageScript] runs first in every frame.
   var url: String
-  /// Body of an async JavaScript function (argument `url`) answering
-  /// whether the user is signed in; run on a page Dart agrees to.
+  var pageScript: String
+  /// Body of an async JavaScript function (argument `url`: [checkUrl]): is
+  /// the user signed in? Run on a page Dart agrees to.
   var checkScript: String
-  /// The `url` argument of [checkScript].
   var checkUrl: String
   var cancelLabel: String
   var reloadLabel: String
@@ -3109,16 +3109,18 @@ struct PlatformWebSignInRequest: Hashable, CustomStringConvertible {
     let sessionId = pigeonVar_list[0] as! String
     let title = pigeonVar_list[1] as! String
     let url = pigeonVar_list[2] as! String
-    let checkScript = pigeonVar_list[3] as! String
-    let checkUrl = pigeonVar_list[4] as! String
-    let cancelLabel = pigeonVar_list[5] as! String
-    let reloadLabel = pigeonVar_list[6] as! String
-    let loadFailedMessage = pigeonVar_list[7] as! String
+    let pageScript = pigeonVar_list[3] as! String
+    let checkScript = pigeonVar_list[4] as! String
+    let checkUrl = pigeonVar_list[5] as! String
+    let cancelLabel = pigeonVar_list[6] as! String
+    let reloadLabel = pigeonVar_list[7] as! String
+    let loadFailedMessage = pigeonVar_list[8] as! String
 
     return PlatformWebSignInRequest(
       sessionId: sessionId,
       title: title,
       url: url,
+      pageScript: pageScript,
       checkScript: checkScript,
       checkUrl: checkUrl,
       cancelLabel: cancelLabel,
@@ -3131,6 +3133,7 @@ struct PlatformWebSignInRequest: Hashable, CustomStringConvertible {
       sessionId,
       title,
       url,
+      pageScript,
       checkScript,
       checkUrl,
       cancelLabel,
@@ -3142,7 +3145,7 @@ struct PlatformWebSignInRequest: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.sessionId, rhs.sessionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.url, rhs.url) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checkScript, rhs.checkScript) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checkUrl, rhs.checkUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.cancelLabel, rhs.cancelLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reloadLabel, rhs.reloadLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.loadFailedMessage, rhs.loadFailedMessage)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.sessionId, rhs.sessionId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.url, rhs.url) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageScript, rhs.pageScript) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checkScript, rhs.checkScript) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.checkUrl, rhs.checkUrl) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.cancelLabel, rhs.cancelLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.reloadLabel, rhs.reloadLabel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.loadFailedMessage, rhs.loadFailedMessage)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -3150,6 +3153,7 @@ struct PlatformWebSignInRequest: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: sessionId, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: title, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: url, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pageScript, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: checkScript, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: checkUrl, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: cancelLabel, hasher: &hasher)
@@ -3158,7 +3162,7 @@ struct PlatformWebSignInRequest: Hashable, CustomStringConvertible {
   }
 
   public var description: String {
-    return "PlatformWebSignInRequest(sessionId: \(String(describing: sessionId)), title: \(String(describing: title)), url: \(String(describing: url)), checkScript: \(String(describing: checkScript)), checkUrl: \(String(describing: checkUrl)), cancelLabel: \(String(describing: cancelLabel)), reloadLabel: \(String(describing: reloadLabel)), loadFailedMessage: \(String(describing: loadFailedMessage)))"
+    return "PlatformWebSignInRequest(sessionId: \(String(describing: sessionId)), title: \(String(describing: title)), url: \(String(describing: url)), pageScript: \(String(describing: pageScript)), checkScript: \(String(describing: checkScript)), checkUrl: \(String(describing: checkUrl)), cancelLabel: \(String(describing: cancelLabel)), reloadLabel: \(String(describing: reloadLabel)), loadFailedMessage: \(String(describing: loadFailedMessage)))"
   }
 }
 

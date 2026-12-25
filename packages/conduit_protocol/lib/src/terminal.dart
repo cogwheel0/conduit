@@ -247,6 +247,10 @@ abstract class TerminalPreview with _$TerminalPreview {
     /// Scripts a web view showing the preview runs at the start of each
     /// page (the core's `terminalPreviewNavigationScript`).
     @Default(<String>[]) List<String> scripts,
+
+    /// The terminal the page comes from, which [url] doesn't say: what a web
+    /// view showing the preview asks `tailscale.webviewProxy` with.
+    @Default('') String server,
   }) = _TerminalPreview;
 
   factory TerminalPreview.fromJson(Map<String, dynamic> json) =>

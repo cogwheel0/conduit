@@ -735,7 +735,11 @@ final class TerminalsService {
   Future<TerminalPreview> previewPort(TerminalPortRef request) async {
     final session = _session();
     final h = _handle(request.handle);
-    const scripts = <String>[terminalPreviewNavigationScript];
+    TerminalPreview shown(PortPreview preview) => TerminalPreview(
+      url: preview.entryUrl,
+      scripts: const [terminalPreviewNavigationScript],
+      server: '${h.server.baseUrl}',
+    );
     // Before a preview already open: one opened while the server's version
     // was unknown, or before its upgrade, would show the refusal as a page.
     if (h.server.isSystem &&
@@ -746,9 +750,7 @@ final class TerminalsService {
       );
     }
     final existing = h.previews[request.port];
-    if (existing != null) {
-      return TerminalPreview(url: existing.entryUrl, scripts: scripts);
-    }
+    if (existing != null) return shown(existing);
     // The port proxy's root for this port: `{terminal}/proxy/{port}/`.
     final base = TerminalPreviewNavigator.proxy(
       terminalBaseUri: h.server.baseUrl,
@@ -784,7 +786,7 @@ final class TerminalsService {
       );
     }
     h.previews[request.port] = preview;
-    return TerminalPreview(url: preview.entryUrl, scripts: scripts);
+    return shown(preview);
   }
 
   bool _disposed = false;

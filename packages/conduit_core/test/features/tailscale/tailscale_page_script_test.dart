@@ -86,6 +86,30 @@ void main() {
     ]);
   });
 
+  test('an address is the same server however a page writes it', () {
+    for (final saved in ['100.64.1.5', '[::ffff:100.64.1.5]']) {
+      router.setServerOverrides([
+        (url: 'http://$saved:3000', routing: _always),
+      ]);
+      final has = _hasWebRtc(
+        tailscalePageScript(router, page: Uri.parse('https://pier.example/')),
+        [
+          ('http://100.64.1.5:3000/', []),
+          ('http://[::ffff:100.64.1.5]:3000/', []),
+          ('http://[::ffff:6440:105]/', []),
+          ('about:blank', ['http://[::ffff:6440:105]:3000']),
+          ('http://[::ffff:6440:106]/', []),
+          ('http://[::6440:105]/', []),
+        ],
+      );
+      if (has == null) return;
+      check(
+        because: saved,
+        has,
+      ).deepEquals([false, false, false, false, true, true]);
+    }
+  });
+
   test('no server set to Always: no script, unless one may be', () {
     router.setServerOverrides(const [
       (url: 'https://pier.example', routing: ServerTailscaleRouting.never),

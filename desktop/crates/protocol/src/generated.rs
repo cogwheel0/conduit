@@ -18869,6 +18869,10 @@ pub struct TerminalPreview {
     /// page (the core's `terminalPreviewNavigationScript`).
     #[serde(default)]
     pub scripts: Vec<String>,
+    /// The terminal the page comes from, which `url` doesn't say: what a web
+    /// view showing the preview asks `tailscale.webviewProxy` with.
+    #[serde(default)]
+    pub server: String,
 }
 
 /// Payload of `terminal.displayFile`: a model's tool asks to show a file
@@ -33866,7 +33870,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xe3c46244959d, // dto TerminalPort
     0x6f341bc545c1, // dto TerminalPortRef
     0xbfe789f68674, // dto TerminalPorts
-    0xd61f5d3c6bbb, // dto TerminalPreview
+    0x29b4f54234c3, // dto TerminalPreview
     0xa39aef50716f, // dto TerminalScope
     0xc06b0dcbce08, // dto TerminalSelect
     0x7cd119d5d2d5, // dto TerminalServerDto
