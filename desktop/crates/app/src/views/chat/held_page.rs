@@ -150,7 +150,7 @@ struct Declared {
     /// Every host under it, not itself.
     under: bool,
     host: String,
-    port: u16,
+    port: u32,
     own_port: bool,
 }
 
@@ -180,9 +180,11 @@ impl Declared {
             (!host.is_empty() && host.chars().all(named)).then_some((host, port))?
         };
         let port = match port.strip_prefix(':') {
-            None => standard,
-            Some(digits) if digits.bytes().all(|b| b.is_ascii_digit()) => digits.parse().ok()?,
-            Some(_) => return None,
+            None if port.is_empty() => standard,
+            Some(digits) if digits.len() <= 5 && digits.bytes().all(|b| b.is_ascii_digit()) => {
+                digits.parse().ok()?
+            }
+            _ => return None,
         };
         Some(Self {
             scheme: scheme.to_string(),
@@ -212,7 +214,9 @@ impl Declared {
 
     fn names(&self, url: &url::Url) -> bool {
         url.scheme() == self.scheme
-            && url.port_or_known_default() == Some(self.port)
+            && url.port_or_known_default().map(u32::from) == Some(self.port)
+            && url.username().is_empty()
+            && url.password().is_none()
             && url.host_str().is_some_and(|host| {
                 if self.under {
                     host.strip_suffix(&self.host)
@@ -421,12 +425,17 @@ mod mac {
 mod tests {
     use super::*;
 
-    #[test]
-    fn declared_hosts_become_the_cores_rules() {
-        let fixture: Value = serde_json::from_str(include_str!(
+    /// The cases every UI with such pages runs.
+    fn host_cases() -> Value {
+        serde_json::from_str(include_str!(
             "../../../../../../packages/conduit_core/test/fixtures/web_embed/host_rules.json"
         ))
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn declared_hosts_become_the_cores_rules() {
+        let fixture = host_cases();
         let cases = fixture["cases"].as_array().unwrap();
         assert!(!cases.is_empty());
         for case in cases {
@@ -442,20 +451,16 @@ mod tests {
 
     #[test]
     fn a_frame_shows_its_own_documents_and_the_declared_sites() {
-        let frames = ["https://map.example", "https://*.chart.example:8443"].map(String::from);
-        for (url, shown) in [
-            ("about:blank", true),
-            ("about:srcdoc", true),
-            ("https://map.example/harbour?z=4", true),
-            ("https://a.chart.example:8443/", true),
-            ("https://chart.example:8443/", false),
-            ("https://a.chart.example/", false),
-            ("http://map.example/", false),
-            ("https://map.example.pier.example/", false),
-            ("data:text/html,x", false),
-            ("javascript:x", false),
-        ] {
-            assert_eq!(frame_may_show(url, &frames), shown, "{url}");
+        let addresses = &host_cases()["addresses"];
+        let frames: Vec<String> = serde_json::from_value(addresses["hosts"].clone()).unwrap();
+        for url in ["about:blank", "about:srcdoc"] {
+            assert!(frame_may_show(url, &frames), "{url}");
+        }
+        let cases = addresses["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let url = case["address"].as_str().unwrap();
+            assert_eq!(frame_may_show(url, &frames), case["allowed"], "{url}");
         }
     }
 

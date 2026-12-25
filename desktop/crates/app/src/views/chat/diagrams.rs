@@ -368,9 +368,8 @@ struct Job {
 struct Renderer {
     view: Option<Rc<InlineWebView>>,
     loaded: bool,
-    /// When it was made: a page that has not loaded by [`LOAD_TIMEOUT`]
-    /// never will.
-    created: Instant,
+    /// A page that has not loaded by then never will.
+    load_by: Instant,
     queue: VecDeque<Job>,
     in_flight: Option<(Job, Instant)>,
 }
@@ -513,7 +512,7 @@ fn enqueue(job: Job, window: &mut Window, cx: &mut App) {
                 Renderer {
                     view,
                     loaded: false,
-                    created: Instant::now(),
+                    load_by: Instant::now() + LOAD_TIMEOUT,
                     queue: VecDeque::new(),
                     in_flight: None,
                 },
@@ -592,6 +591,17 @@ fn drawable_size(width: Option<f64>, height: Option<f64>) -> Option<(f32, f32)> 
     }
 }
 
+/// The rules the renderer's page is held to can't be set, so it never loads:
+/// what waits for it shows its code now.
+fn page_refused(wk: u64, cx: &mut App) {
+    RENDERERS.with(|r| {
+        if let Some(renderer) = r.borrow_mut().get_mut(&wk) {
+            renderer.load_by = Instant::now();
+        }
+    });
+    pump(wk, cx);
+}
+
 fn make_renderer(
     handle: AnyWindowHandle,
     window: &mut Window,
@@ -616,6 +626,14 @@ fn make_renderer(
     let view = InlineWebView::held(builder, window, &[], &[])?;
     view.load(&renderer_page());
     let wk = window_key(window);
+    if let Some(refused) = view.refused() {
+        cx.spawn(async move |cx| {
+            if refused.await.is_ok() {
+                cx.update(|cx| page_refused(wk, cx));
+            }
+        })
+        .detach();
+    }
     let renderer = cx.svg_renderer();
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
@@ -709,7 +727,7 @@ fn pump(wk: u64, cx: &mut App) {
             .is_some_and(|(_, at)| at.elapsed() >= RENDER_TIMEOUT)
         {
             Some(Stuck::Job)
-        } else if !renderer.loaded && renderer.created.elapsed() >= LOAD_TIMEOUT {
+        } else if !renderer.loaded && Instant::now() >= renderer.load_by {
             Some(Stuck::Page)
         } else {
             None
@@ -1308,45 +1326,11 @@ pub fn diagram_block(
 }
 
 #[cfg(test)]
+mod renderer_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A size the page could not give (an aspect ratio of almost nothing
-    /// makes a height of Infinity, which JSON sends as null) ends that
-    /// diagram as failed, never a message that cannot be read and a job
-    /// left in flight; a size past the limit is not drawn either.
-    #[test]
-    fn a_diagram_without_a_size_it_can_draw_fails() {
-        let message: PageMessage = serde_json::from_str(
-            r#"{"type":"done","id":3,"ok":true,"png":"data:image/png;base64,AA","width":640,"height":null}"#,
-        )
-        .expect("read, with no height");
-        assert_eq!(message.id, 3);
-        assert_eq!(drawable_size(message.width, message.height), None);
-        assert_eq!(drawable_size(Some(640.), Some(320.)), Some((640., 320.)));
-        assert_eq!(drawable_size(Some(640.), Some(1e9)), None);
-        assert_eq!(drawable_size(Some(f64::INFINITY), Some(10.)), None);
-        assert_eq!(drawable_size(Some(0.), Some(10.)), None);
-        // Each side within the limit, the area past it.
-        assert_eq!(drawable_size(Some(2400.), Some(2400.)), None);
-        assert_eq!(
-            drawable_size(Some(2400.), Some(1600.)),
-            Some((2400., 1600.))
-        );
-        // The page bounds what it draws the same way.
-        assert!(RENDERER_JS.contains("Number.isFinite(r)&&r>=0.2&&r<=10"));
-        assert!(RENDERER_JS.contains(&format!("MAX_SIDE={MAX_SIDE},MAX_AREA={MAX_AREA};")));
-        // A chart whose type does not exist registers itself before it
-        // throws: whatever was registered on the canvas is destroyed.
-        let chart = RENDERER_JS
-            .find("try{new Chart(c,cfg);")
-            .expect("built inside the try");
-        let cleanup = RENDERER_JS[chart..]
-            .find("finally{const made=Chart.getChart(c);if(made)made.destroy();")
-            .expect("destroyed in finally");
-        assert!(cleanup > 0);
-        assert!(!RENDERER_JS.contains("const chart=new Chart(c,cfg);"));
-    }
 
     fn key_n(n: u64) -> Key {
         Key {
@@ -1520,7 +1504,7 @@ mod tests {
                     Renderer {
                         view: None,
                         loaded: true,
-                        created: Instant::now(),
+                        load_by: Instant::now() + LOAD_TIMEOUT,
                         queue: VecDeque::from([Job {
                             id: 1,
                             key: key.clone(),
