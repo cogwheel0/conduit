@@ -7,8 +7,8 @@ import 'package:test/test.dart';
 /// The desktop app as a call sees it: answers `calls.command` and
 /// `speech.command` at once, and says what the test tells it to.
 final class CallWindow {
-  CallWindow(this.bus, this.calls, this.speech) {
-    bus.attach('window', _deliver);
+  CallWindow(this.bus, this.calls, this.speech, {String id = 'window'}) {
+    bus.attach(id, _deliver);
   }
 
   final EventBus bus;

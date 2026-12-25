@@ -2264,8 +2264,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// and in the chat. `ok` is false when there was nothing to undo.
   /// Another Hermes app's session (read-only here): its history is not
   /// this app's to branch or undo, whoever asks. Read after the session's
-  /// scope opened, which is when its owner is known.
+  /// scope opened, which is when its owner is known. Nor is a session of
+  /// another connection.
   static void _refuseReadOnlyHermes(HermesService hermes, String sessionId) {
+    hermes.connection.requireSession(sessionId);
     if (hermes.chatState(sessionId).readOnly) {
       throw RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -3642,6 +3644,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<SteerResult> steer(SteerTurn request) async {
     final text = composerWireText(request.text, request.mentions).trim();
     if (text.isEmpty) return const SteerResult(accepted: false);
+    // Not taken: the window gives the words back.
+    final sessionId = hermesSessionOf(request.chatId);
+    if (sessionId != null &&
+        (_hermes?.connection.isElsewhere(sessionId) ?? false)) {
+      return const SteerResult(accepted: false);
+    }
     final account = AccountScope.capture(_container);
     final session = await _sessionFor(request.chatId, account: account);
     try {

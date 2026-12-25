@@ -809,6 +809,7 @@ final class HermesService {
 
   /// A turn started or ended in [sessionId]: its row's spinner follows.
   void setRunning(String sessionId, bool running) {
+    if (running) _transcripts.keep(sessionId);
     final changed = running
         ? _running.add(sessionId)
         : _running.remove(sessionId);

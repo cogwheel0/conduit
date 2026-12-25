@@ -13,6 +13,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
+import 'support/call_window.dart';
 import 'support/core.dart';
 import 'support/fake_hermes_server.dart';
 
@@ -20,8 +21,19 @@ import 'support/fake_hermes_server.dart';
 /// switched to Orchard: whatever goes on in it offers to switch back. Kept,
 /// it goes on in a new session on Orchard, never under Harbour's.
 final class _Bench {
-  _Bench._(this.turns, this.admin, this.harbour, this.orchard);
+  _Bench._(
+    this.hermes,
+    this.turns,
+    this.admin,
+    this.harbour,
+    this.orchard,
+    this.call,
+  );
 
+  /// Says [words] in a call in the chat, and hears it answered.
+  final Future<void> Function(String chatId, String model, String words) call;
+
+  final HermesService hermes;
   final TurnsService turns;
   final HermesAdminService admin;
   final FakeHermesServer harbour;
@@ -71,7 +83,31 @@ final class _Bench {
     addTearDown(turns.dispose);
     final admin = HermesAdminService(container, hermes: hermes);
     addTearDown(admin.dispose);
-    final bench = _Bench._(turns, admin, harbour, orchard);
+    Future<void> call(String chatId, String model, String words) async {
+      final speech = SpeechService(
+        container,
+        events: events,
+        voice: VoiceService(container),
+      );
+      final calls = CallsService(
+        container,
+        events: events,
+        turns: turns,
+        ports: runtime.calls,
+        speech: speech,
+      );
+      final window = CallWindow(events, calls, speech, id: 'call');
+      await calls.start(CallStart(chatId: chatId, model: model));
+      await window.until(() => window.listens.isNotEmpty);
+      window.say(window.listens.single.listen, words);
+      await window.until(() => window.spoken.join(' ').contains(words));
+      await calls.end();
+      events.detach('call');
+      await calls.dispose();
+      await speech.dispose();
+    }
+
+    final bench = _Bench._(hermes, turns, admin, harbour, orchard, call);
 
     final finished = StreamController<TurnFinished>.broadcast();
     addTearDown(finished.close);
@@ -225,6 +261,17 @@ void main() {
   }
 
   for (final accept in [true, false]) {
+    test('the first words of a call ask too, '
+        '${accept ? 'switching' : 'staying'}', () async {
+      final bench = await _Bench.start();
+      bench.accept = accept;
+      await bench.call(bench.chatId, bench.model, 'And the last one');
+      expect(bench.asked, ['Switch to Harbour?']);
+      accept ? bench.expectOnHarbour() : bench.expectOnOrchard();
+    });
+  }
+
+  for (final accept in [true, false]) {
     test('long after its last answer it is the same, '
         '${accept ? 'switching' : 'staying'}', () async {
       final bench = await _Bench.start(scopeGone: true);
@@ -269,6 +316,17 @@ void main() {
       held.scope.container.read(chatMessagesProvider).map((m) => m.content),
       contains(contains('From pier two.')),
     );
+  });
+
+  test('typing in it is its connection\'s, also after its key is renewed, and '
+      'not another\'s', () async {
+    final bench = await _Bench.start();
+    bench.answered.ignore();
+    final connection = bench.hermes.connection;
+    expect(connection.isElsewhere(bench.harbourSession), isTrue);
+    await bench.admin.activate(bench.harbourId);
+    await bench.renewHarbour();
+    expect(connection.isElsewhere(bench.harbourSession), isFalse);
   });
 
   test('its connection\'s key renewed while another is in use: it is still '
