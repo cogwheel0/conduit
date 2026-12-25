@@ -455,7 +455,7 @@ final class _LibreChatConversationOwner {
 
 /// Refuses a new LibreChat chat while temporary chat is on, before anything
 /// is sent: LibreChat would keep it in the history.
-final class LibreChatTemporaryChatException implements Exception {
+final class LibreChatTemporaryChatException implements TemporaryChatRefused {
   const LibreChatTemporaryChatException();
 
   @override

@@ -67,6 +67,7 @@ void main() {
       expect(told.capabilities, contains('vision'), reason: flag);
       expect(told.capabilities, isNot(contains(flag)));
       expect(told.connection, isNull, reason: flag);
+      expect(told.fromDevice, isFalse, reason: flag);
       expect(told.logo, isNull, reason: flag);
       expect(told.description, 'The river desk');
     }
@@ -75,7 +76,7 @@ void main() {
   test('Apple\'s models, and those of a connection, are told as such',
       () async {
     final registry = DirectModelRegistry();
-    final [told, river] = await _told([
+    final [told, river, relayed] = await _told([
       ...registry.replaceProfileModels(
         DirectConnectionProfile.appleOnDevice(),
         [
@@ -94,9 +95,24 @@ void main() {
         ),
         [DirectRemoteModel(id: 'sample')],
       ),
+      ...registry.replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'weir',
+          name: 'Weir',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://weir.example',
+        ),
+        [DirectRemoteModel(id: 'sample')],
+        source: DirectModelSource.openWebUi,
+        openWebUiUrlIndex: 0,
+      ),
     ], registry: registry);
     expect(told.capabilities, contains('apple_on_device'));
     expect(told.connection, isNotNull);
     expect(river.connection, 'River');
+    expect(told.fromDevice && river.fromDevice, isTrue);
+    // A connection the server keeps: asked through it.
+    expect(relayed.connection, 'Weir');
+    expect(relayed.fromDevice, isFalse);
   });
 }

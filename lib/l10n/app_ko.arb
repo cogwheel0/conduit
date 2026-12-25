@@ -4581,6 +4581,8 @@
   "computerTypeText": "컴퓨터에 입력",
   "computerSend": "보내기",
   "computerZoom": "확대",
+  "temporaryChatsTurnedOff": "서버에서 이 계정의 임시 채팅을 껐습니다.",
+  "temporaryChatNotAllowed": "서버에서 이 계정의 임시 채팅을 껐습니다. 보내려면 임시 채팅을 끄세요.",
   "libreChatTemporaryChatOff": "LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "베타",

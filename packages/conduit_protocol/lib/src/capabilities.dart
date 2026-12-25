@@ -91,6 +91,13 @@ abstract class Capabilities with _$Capabilities {
     /// can't be saved, and takes no comparison. A stored one goes on.
     @Default(false) bool temporaryChatsOnly,
 
+    /// The account may not start temporary chats: a new chat with a model of
+    /// its server offers no switch, and `turns.send` refuses one
+    /// (`temporaryChatNotAllowed`). One with a model that runs from this
+    /// device (`ModelSummary.fromDevice`) may be temporary. An open one goes
+    /// on.
+    @Default(false) bool temporaryChatsOff,
+
     // Connection kinds.
     @Default(false) bool directConnections,
     @Default(false) bool mcp,

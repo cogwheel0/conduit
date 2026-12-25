@@ -4809,6 +4809,8 @@
   "computerTypeText": "Saisir sur l’ordinateur",
   "computerSend": "Envoyer",
   "computerZoom": "Agrandir",
+  "temporaryChatsTurnedOff": "Votre serveur a désactivé les chats temporaires pour votre compte.",
+  "temporaryChatNotAllowed": "Votre serveur a désactivé les chats temporaires pour votre compte. Désactivez le chat temporaire pour envoyer.",
   "libreChatTemporaryChatOff": "LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bêta",

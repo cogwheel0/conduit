@@ -28,6 +28,7 @@ computerTitle
 computerEnabledDescription
 temporaryChatByDefault
 temporaryChatByDefaultDescription
+temporaryChatsTurnedOff
 citationShowTitles
 citationShowTitlesDescription
 disableHapticsWhileStreaming
