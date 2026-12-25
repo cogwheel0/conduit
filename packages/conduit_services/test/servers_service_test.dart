@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/server_version_warning_controller.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -77,6 +78,34 @@ void main() {
     expect(renamed.name, 'Renamed');
     expect(renamed.hasStoredSession, isTrue);
     expect((await auth.status()).isAuthenticated, isTrue);
+  });
+
+  test('a newer server is used all the same, and said until that is put '
+      'away, for each version', () async {
+    addTearDown(() => owui.version = '0.13.1');
+    Future<ServerStatus> says(String version) {
+      owui.version = version;
+      return servers.status();
+    }
+
+    expect((await says('0.13.1')).versionNotice, isFalse);
+    final newer = await says('99.0.0');
+    expect(newer.reachability, ServerReachability.reachable);
+    expect(newer.isVersionSupported, isFalse);
+    expect(newer.versionNotice, isTrue);
+    expect((await auth.status()).isAuthenticated, isTrue);
+
+    await servers.dismissVersionNotice(
+      ServerVersionRef(
+        serverId: newer.activeServerId!,
+        version: newer.version,
+      ),
+    );
+    expect((await says('99.0.0')).versionNotice, isFalse);
+    // As after another start, from what was stored.
+    runtime.container.invalidate(serverVersionWarningDismissedProvider);
+    expect((await says('99.0.0')).versionNotice, isFalse);
+    expect((await says('99.0.1')).versionNotice, isTrue);
   });
 
   test('an address with a user or password in it is refused', () async {

@@ -20,6 +20,8 @@ import '../../navigation/widgets/chats_drawer.dart'
     show sidebarSectionDisclosureIcon;
 
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show readModelsAgain;
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart'
@@ -163,6 +165,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       edgeOffset: sidebarRefreshIndicatorEdgeOffset(context),
       onRefresh: () async {
         ConduitHaptics.lightImpact();
+        readModelsAgain(ProviderScope.containerOf(context, listen: false));
         if (showJobs) ref.invalidate(hermesJobsProvider);
         ref.invalidate(hermesArchivedSessionsProvider);
         ref.invalidate(hermesBotsProvider);

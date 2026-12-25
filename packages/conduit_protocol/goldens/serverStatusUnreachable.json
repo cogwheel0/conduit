@@ -42,6 +42,7 @@
   },
   "reachability": "unreachable",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
