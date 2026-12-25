@@ -1561,7 +1561,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final tools = session.root
           ? scope.read(selectedToolIdsProvider)
           : request.toolIds;
-      final agreed = await _yesTo(earlier, session);
+      // No wait without a yes: the app could open another chat in it.
+      final agreed = earlier == null ? null : await _yesTo(earlier, session);
       account.require('the settings on their way were saved');
       final accepted = await _run(
         session,
@@ -3497,13 +3498,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       // The call holds the yes, and takes the chat along once it listens.
       final wanted = asked;
-      agreed = await _yesTo(
-        earlier,
-        session,
-        requireWanted: () {
-          if (!wanted.isWanted) throw _callOver;
-        },
-      );
+      agreed = earlier == null
+          ? null
+          : await _yesTo(
+              earlier,
+              session,
+              requireWanted: () {
+                if (!wanted.isWanted) throw _callOver;
+              },
+            );
       account.require('the settings on their way were saved');
     } on Object {
       _release(session);

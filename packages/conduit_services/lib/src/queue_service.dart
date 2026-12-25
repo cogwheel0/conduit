@@ -314,7 +314,7 @@ extension TurnsQueue on TurnsService {
           when scope.read(activeChatDraftQueueProvider) != null) {
         earlier = _agreedTo(session, model, request.earlierMessages);
       }
-      final agreed = await _yesTo(earlier, session);
+      final agreed = earlier == null ? null : await _yesTo(earlier, session);
       if (!session.scope.isDisposed) {
         // The batch takes the chat along as it goes out, if one does.
         queue.retryAdmission(agreed: agreed);

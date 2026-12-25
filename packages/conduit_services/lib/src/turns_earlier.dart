@@ -23,12 +23,11 @@ extension EarlierMessagesTurns on TurnsService {
   /// ([takeAgreedEarlierMessages]), unless it was deleted by then or
   /// [requireWanted] throws. Settings on their way into the chat go along, as
   /// for Save Chat.
-  Future<EarlierMessagesYes?> _yesTo(
-    EarlierMessages? earlier,
+  Future<EarlierMessagesYes> _yesTo(
+    EarlierMessages earlier,
     _ChatSession session, {
     void Function()? requireWanted,
   }) async {
-    if (earlier == null) return null;
     await Future.wait([...session.changes]);
     void require() {
       _refuseDeleted(earlier.chatId);
