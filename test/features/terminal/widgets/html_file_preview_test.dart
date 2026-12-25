@@ -227,10 +227,17 @@ void main() {
   });
 
   testWidgets('on an iPhone rules of the web view hold the network, and the '
-      'page waits for them', (tester) async {
+      'page waits for them, as does the next one', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
-      await show(tester, preview('<h1>Tides</h1>'));
+      await show(
+        tester,
+        SingleChildScrollView(
+          child: Column(
+            children: [preview('<h1>Tides</h1>'), preview('<h1>Harbour</h1>')],
+          ),
+        ),
+      );
 
       final view = webViews.shown.single;
       final params = view.widget.params;
@@ -245,6 +252,16 @@ void main() {
       );
       expect('${params.initialData!.baseUrl}', kWebEmbedBaseUrl);
       expect(view.page.document, isNull);
+
+      void startLoading(_SurfaceState view) =>
+          view.widget.params.onLoadStart!(
+            InAppWebViewController.fromPlatform(platform: view.page),
+            WebUri(kWebEmbedBaseUrl),
+          );
+      startLoading(view);
+      await tester.pump();
+      expect(webViews.shown, hasLength(2));
+      startLoading(webViews.shown.last);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

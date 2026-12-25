@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/web_embed/page_scripts.dart'
@@ -6,6 +7,7 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show webEmbedBlockedNetworkScript;
 import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 /// Whether web views here are WebKit's, which take [heldContentBlockers].
@@ -18,6 +20,7 @@ bool get webViewTakesHostRules =>
 ///
 /// The plugin reads them before it loads a page given as `initialData`, and
 /// loads none where they can't be set. A page loaded later may be there first.
+/// A view with rules is built in a [HeldWebViewTurn].
 List<ContentBlocker> heldContentBlockers({
   Iterable<String> hosts = const [],
   Iterable<String> frameHosts = const [],
@@ -26,6 +29,74 @@ List<ContentBlocker> heldContentBlockers({
     for (final rule in webViewHostRules(hosts: hosts, frameHosts: frameHosts))
       ContentBlocker.fromMap(rule),
 ];
+
+/// How long a view keeps its turn when it never says that its page loads.
+const Duration heldWebViewTurnLimit = Duration(seconds: 2);
+
+/// The views that are to be built, the one whose turn it is first.
+final List<_HeldWebViewTurnState> _turns = [];
+Timer? _turnLimit;
+
+/// Builds web views with [heldContentBlockers] one after the other.
+///
+/// The plugin stores the rules of every view under one name. WebKit before
+/// iOS 26 sets several lists at once, so that views built together could get
+/// each other's rules, or an error and no page.
+class HeldWebViewTurn extends StatefulWidget {
+  const HeldWebViewTurn({super.key, this.onTurn, required this.builder});
+
+  /// Called once, when the view is about to be built.
+  final VoidCallback? onTurn;
+
+  /// Builds the web view, which calls `loading` when its own page starts to
+  /// load: its rules are set by then.
+  final Widget Function(BuildContext context, VoidCallback loading) builder;
+
+  @override
+  State<HeldWebViewTurn> createState() => _HeldWebViewTurnState();
+}
+
+class _HeldWebViewTurnState extends State<HeldWebViewTurn> {
+  bool _begun = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!webViewTakesHostRules) {
+      _begun = true;
+      widget.onTurn?.call();
+      return;
+    }
+    _turns.add(this);
+    if (_turns.length == 1) _begin();
+  }
+
+  @override
+  void dispose() {
+    // Once begun, its rules may still be on their way to the store.
+    if (!_begun) _turns.remove(this);
+    super.dispose();
+  }
+
+  void _begin() {
+    _begun = true;
+    _turnLimit = Timer(heldWebViewTurnLimit, _end);
+    widget.onTurn?.call();
+  }
+
+  void _end() {
+    if (_turns.isEmpty || _turns.first != this) return;
+    _turnLimit?.cancel();
+    _turns.removeAt(0);
+    if (_turns.isEmpty) return;
+    final next = _turns.first;
+    next.setState(next._begin);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _begun ? widget.builder(context, _end) : const SizedBox.expand();
+}
 
 /// Takes WebRTC out of every frame ([webEmbedBlockedNetworkScript]), and lets
 /// the page's scripts make others ([pageMadeScriptsScript]). On Android

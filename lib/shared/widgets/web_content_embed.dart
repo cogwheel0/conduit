@@ -895,100 +895,101 @@ class _WebContentFrameState extends State<WebContentFrame> {
     }
 
     final requestId = _loadRequestId;
+    Widget page([VoidCallback? loading]) => InAppWebView(
+      key: ValueKey<int>(requestId),
+      gestureRecognizers: _gestureRecognizers,
+      initialUserScripts: UnmodifiableListView([
+        UserScript(
+          // This script reaches remote frames too, so it must not contain
+          // tool arguments. Inline srcdoc content receives its private
+          // argument bootstrap from _injectSandboxBootstrap instead.
+          source: _allFrameBootstrapScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: false,
+          allowedOriginRules: const {'*'},
+        ),
+        if (widget.offline) ...[
+          heldNetworkScript(),
+          UserScript(
+            source: webEmbedBlockedLinksScript,
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+            forMainFrameOnly: false,
+            allowedOriginRules: const {'*'},
+          ),
+        ],
+      ]),
+      initialSettings: InAppWebViewSettings(
+        javaScriptEnabled: true,
+        // Keep script-created popups disabled. onCreateWindow therefore
+        // represents a platform-approved user popup request even when
+        // Android omits its gesture/navigation metadata.
+        javaScriptCanOpenWindowsAutomatically: false,
+        supportMultipleWindows: true,
+        transparentBackground: true,
+        useShouldOverrideUrlLoading: true,
+        blockNetworkLoads: widget.offline,
+        contentBlockers: widget.offline ? heldContentBlockers() : const [],
+      ),
+      // Not loaded from here as below: WebKit reads the rules first, and
+      // a page given with the web view waits for them, or is not loaded
+      // where they can't be set.
+      initialData: _rulesHoldTheNetwork
+          ? InAppWebViewInitialData(
+              data: widget.source,
+              baseUrl: WebUri(kWebEmbedBaseUrl),
+              historyUrl: WebUri(kWebEmbedBaseUrl),
+            )
+          : null,
+      onWebViewCreated: (controller) {
+        unawaited(_handleWebViewCreated(controller, requestId));
+      },
+      onLoadStart: (_, _) => loading?.call(),
+      onLoadStop: (controller, _) async {
+        if (requestId != _loadRequestId) {
+          return;
+        }
+        _scheduleHeightUpdates(controller, requestId);
+      },
+      onReceivedError: (controller, request, error) {
+        if (!_shouldSurfaceLoadFailure(
+          isForMainFrame: request.isForMainFrame ?? false,
+          remoteEmbedUrls: _remoteFrameDocumentUrls,
+          requestUrl: request.url.toString(),
+        )) {
+          return;
+        }
+        _surfaceLoadError(
+          requestId,
+          _EmbedLoadFailure(description: error.description),
+        );
+      },
+      onReceivedHttpError: (controller, request, errorResponse) {
+        if (!_shouldSurfaceLoadFailure(
+          isForMainFrame: request.isForMainFrame ?? false,
+          remoteEmbedUrls: _remoteFrameDocumentUrls,
+          requestUrl: request.url.toString(),
+        )) {
+          return;
+        }
+        _surfaceLoadError(
+          requestId,
+          _EmbedLoadFailure(statusCode: errorResponse.statusCode),
+        );
+      },
+      shouldOverrideUrlLoading: (controller, navigationAction) =>
+          _handleNavigationAction(controller, navigationAction, requestId),
+      onCreateWindow: (controller, createWindowAction) =>
+          _handleCreateWindow(createWindowAction, requestId),
+    );
     final webView = Stack(
       children: [
         Positioned.fill(
-          child: InAppWebView(
-            key: ValueKey<int>(requestId),
-            gestureRecognizers: _gestureRecognizers,
-            initialUserScripts: UnmodifiableListView([
-              UserScript(
-                // This script reaches remote frames too, so it must not contain
-                // tool arguments. Inline srcdoc content receives its private
-                // argument bootstrap from _injectSandboxBootstrap instead.
-                source: _allFrameBootstrapScript,
-                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-                forMainFrameOnly: false,
-                allowedOriginRules: const {'*'},
-              ),
-              if (widget.offline) ...[
-                heldNetworkScript(),
-                UserScript(
-                  source: webEmbedBlockedLinksScript,
-                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-                  forMainFrameOnly: false,
-                  allowedOriginRules: const {'*'},
-                ),
-              ],
-            ]),
-            initialSettings: InAppWebViewSettings(
-              javaScriptEnabled: true,
-              // Keep script-created popups disabled. onCreateWindow therefore
-              // represents a platform-approved user popup request even when
-              // Android omits its gesture/navigation metadata.
-              javaScriptCanOpenWindowsAutomatically: false,
-              supportMultipleWindows: true,
-              transparentBackground: true,
-              useShouldOverrideUrlLoading: true,
-              blockNetworkLoads: widget.offline,
-              contentBlockers: widget.offline
-                  ? heldContentBlockers()
-                  : const [],
-            ),
-            // Not loaded from here as below: WebKit reads the rules first, and
-            // a page given with the web view waits for them, or is not loaded
-            // where they can't be set.
-            initialData: _rulesHoldTheNetwork
-                ? InAppWebViewInitialData(
-                    data: widget.source,
-                    baseUrl: WebUri(kWebEmbedBaseUrl),
-                    historyUrl: WebUri(kWebEmbedBaseUrl),
-                  )
-                : null,
-            onWebViewCreated: (controller) {
-              unawaited(_handleWebViewCreated(controller, requestId));
-            },
-            onLoadStop: (controller, _) async {
-              if (requestId != _loadRequestId) {
-                return;
-              }
-              _scheduleHeightUpdates(controller, requestId);
-            },
-            onReceivedError: (controller, request, error) {
-              if (!_shouldSurfaceLoadFailure(
-                isForMainFrame: request.isForMainFrame ?? false,
-                remoteEmbedUrls: _remoteFrameDocumentUrls,
-                requestUrl: request.url.toString(),
-              )) {
-                return;
-              }
-              _surfaceLoadError(
-                requestId,
-                _EmbedLoadFailure(description: error.description),
-              );
-            },
-            onReceivedHttpError: (controller, request, errorResponse) {
-              if (!_shouldSurfaceLoadFailure(
-                isForMainFrame: request.isForMainFrame ?? false,
-                remoteEmbedUrls: _remoteFrameDocumentUrls,
-                requestUrl: request.url.toString(),
-              )) {
-                return;
-              }
-              _surfaceLoadError(
-                requestId,
-                _EmbedLoadFailure(statusCode: errorResponse.statusCode),
-              );
-            },
-            shouldOverrideUrlLoading: (controller, navigationAction) =>
-                _handleNavigationAction(
-                  controller,
-                  navigationAction,
-                  requestId,
-                ),
-            onCreateWindow: (controller, createWindowAction) =>
-                _handleCreateWindow(createWindowAction, requestId),
-          ),
+          child: widget.offline
+              ? HeldWebViewTurn(
+                  key: ValueKey<int>(requestId),
+                  builder: (_, loading) => page(loading),
+                )
+              : page(),
         ),
         if (_isLoading)
           const Positioned.fill(

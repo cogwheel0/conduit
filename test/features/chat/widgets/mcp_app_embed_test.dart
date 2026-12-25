@@ -10,6 +10,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
@@ -195,6 +196,9 @@ final class _OpenApp {
   PlatformInAppWebViewWidgetCreationParams get view => webViews.built.last;
 
   Uri get documentUrl => view.initialData!.baseUrl!.uriValue;
+
+  void startLoading() =>
+      view.onLoadStart!(controller, WebUri('$documentUrl'));
 
   Future<NavigationActionPolicy?> navigate(
     Uri url, {
@@ -407,10 +411,101 @@ void main() {
       // The plugin sets the rules before a page given with the web view.
       expect(app.view.initialData, isNotNull);
       expect(app.view.initialUserScripts, contains(_blocksWebRtc));
+      app.startLoading();
       await tester.pumpWidget(const SizedBox());
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  group('on an iPhone apps opened together', () {
+    late _WebViews webViews;
+
+    Future<void> show(WidgetTester tester, List<String> ids) async {
+      await tester.pumpWidget(
+        _harness(
+          _ServingApi(),
+          child: Column(
+            children: [
+              for (final id in ids)
+                McpAppEmbed(key: ValueKey(id), app: _app, cacheId: id),
+            ],
+          ),
+        ),
+      );
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    /// How many pages were opened so far.
+    int opened() => {
+      for (final view in webViews.built) '${view.initialData!.baseUrl}',
+    }.length;
+
+    Future<void> onIPhone(Future<void> Function() body) async {
+      webViews = _installWebViews();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        await body();
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }
+
+    testWidgets('get their web views one after the other, each when the one '
+        'before loads its page, and their time to start with it', (
+      tester,
+    ) => onIPhone(() async {
+      await show(tester, ['a', 'b']);
+      expect(opened(), 1);
+      expect(find.byType(InAppWebView), findsOneWidget);
+      // The page of the first, and not another it may be sent to.
+      final first = _OpenApp(webViews);
+      first.view.onLoadStart!(first.controller, WebUri('about:blank'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(opened(), 1);
+
+      first.startLoading();
+      await tester.pump();
+      expect(opened(), 2);
+      _OpenApp(webViews).startLoading();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(McpAppEmbed).first),
+      )!;
+      await tester.pump(const Duration(milliseconds: 29500));
+      expect(find.text(l10n.mcpAppDidNotStart), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(l10n.mcpAppDidNotStart), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
+    }));
+
+    testWidgets('wait for one closed before its page loads only so long', (
+      tester,
+    ) => onIPhone(() async {
+      await show(tester, ['a', 'b']);
+      await show(tester, ['b']);
+      expect(opened(), 1);
+      await tester.pump(heldWebViewTurnLimit);
+      await tester.pump();
+      expect(opened(), 2);
+      _OpenApp(webViews).startLoading();
+      await tester.pumpWidget(const SizedBox());
+    }));
+
+    testWidgets('pass over one closed while it waited', (
+      tester,
+    ) => onIPhone(() async {
+      await show(tester, ['a', 'b', 'c']);
+      await show(tester, ['a', 'c']);
+      _OpenApp(webViews).startLoading();
+      await tester.pump();
+      expect(opened(), 2);
+      expect(find.byType(InAppWebView), findsNWidgets(2));
+      _OpenApp(webViews).startLoading();
+      await tester.pumpWidget(const SizedBox());
+    }));
   });
 
   testWidgets('it is not shown, and says why, on an Android web view that may '

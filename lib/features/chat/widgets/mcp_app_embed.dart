@@ -303,12 +303,6 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
           if (mounted) setState(() => _started = true);
         },
       );
-      _startTimer = Timer(_startTimeout, () {
-        if (!mounted || _started) return;
-        setState(() => _failure = l10n.mcpAppDidNotStart);
-        _host?.teardown();
-        _host = null;
-      });
       setState(() {});
     } on McpAppRpcException catch (error) {
       if (mounted && attempt == _attempt) {
@@ -324,6 +318,18 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
       );
       setState(() => _failure = l10n.mcpAppLoadFailed(l10n.errorMessage));
     }
+  }
+
+  void _startClock() {
+    if (_host == null) return;
+    _startTimer = Timer(_startTimeout, () {
+      if (!mounted || _started) return;
+      setState(
+        () => _failure = AppLocalizations.of(context)!.mcpAppDidNotStart,
+      );
+      _host?.teardown();
+      _host = null;
+    });
   }
 
   Map<String, dynamic> _hostContext() => {
@@ -457,7 +463,11 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
                 Positioned.fill(
                   child: HorizontalGestureExclusion(
                     excludePrioritizedGestures: true,
-                    child: _webView(resource),
+                    child: HeldWebViewTurn(
+                      key: ValueKey(_documentUrl),
+                      onTurn: _startClock,
+                      builder: (_, loading) => _webView(resource, loading),
+                    ),
                   ),
                 ),
                 if (!_started)
@@ -474,7 +484,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
     );
   }
 
-  Widget _webView(OpenWebUiMcpAppResource resource) {
+  Widget _webView(OpenWebUiMcpAppResource resource, VoidCallback loading) {
     final origin = _documentUrl.origin;
     final connect = resource.declaredDomains('connectDomains');
     final allowedRequests = [
@@ -533,7 +543,9 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
       // Android loads the page without asking shouldOverrideUrlLoading, so
       // its start is what marks it loaded there.
       onLoadStart: (_, url) {
-        if (url?.uriValue == _documentUrl) _documentLoaded = true;
+        if (url?.uriValue != _documentUrl) return;
+        _documentLoaded = true;
+        loading();
       },
       shouldOverrideUrlLoading: (_, action) async {
         final url = action.request.url?.uriValue;

@@ -516,6 +516,10 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _didNotStart = false;
       _runtimeError = null;
     });
+  }
+
+  void _startClock(_Page page) {
+    if (page != _page) return;
     _startTimer?.cancel();
     _startTimer = Timer(_startTimeout, () {
       if (mounted && _page == page && !_ready) {
@@ -817,7 +821,12 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
                   height: _height,
                   child: page == null
                       ? const SizedBox.expand()
-                      : _webView(page, title),
+                      : HeldWebViewTurn(
+                          key: ValueKey<String>(page.origin),
+                          onTurn: () => _startClock(page),
+                          builder: (_, loading) =>
+                              _webView(page, title, loading),
+                        ),
                 ),
               ),
             if (status != null)
@@ -836,12 +845,11 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
     );
   }
 
-  Widget _webView(_Page page, String title) {
+  Widget _webView(_Page page, String title, VoidCallback loading) {
     final origin = page.origin;
     return HorizontalGestureExclusion(
       excludePrioritizedGestures: true,
       child: InAppWebView(
-        key: ValueKey<String>(origin),
         gestureRecognizers: _gestures,
         initialData: InAppWebViewInitialData(
           data: visualizationHostPage(
@@ -863,6 +871,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         onLoadStart: (_, url) {
           if (page == _page && url?.uriValue == page.url) {
             _documentLoaded = true;
+            loading();
           }
         },
         shouldOverrideUrlLoading: (_, action) async {

@@ -258,19 +258,23 @@ void main() {
       expect(frameHeight(), 320);
     });
 
-    testWidgets('is held to no host, and has no WebRTC in any frame', (
-      tester,
-    ) async {
+    testWidgets('is held to no host, and has no WebRTC in any frame; the next '
+        'one waits until its page loads', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       try {
         final webViews = _installWebViews();
         await tester.pumpWidget(
           _harness(
             fetched: [],
-            child: _visualization(
-              arguments: _arguments('<svg><rect width="4"/></svg>'),
-              result: _accepted,
-              status: 'completed',
+            child: ListView(
+              children: [
+                for (final width in [4, 5])
+                  _visualization(
+                    arguments: _arguments('<svg><rect width="$width"/></svg>'),
+                    result: _accepted,
+                    status: 'completed',
+                  ),
+              ],
             ),
           ),
         );
@@ -286,6 +290,20 @@ void main() {
         final script = view.initialUserScripts!.single;
         expect(script.source, contains(webEmbedBlockedNetworkScript));
         expect(script.forMainFrameOnly, isFalse);
+
+        expect(find.byType(InAppWebView), findsOneWidget);
+        void startLoading() {
+          final frame = _Frame(webViews.built.last);
+          frame.view.onLoadStart!(
+            InAppWebViewController.fromPlatform(platform: frame.page),
+            WebUri('${frame.url}'),
+          );
+        }
+
+        startLoading();
+        await tester.pump();
+        expect(find.byType(InAppWebView), findsNWidgets(2));
+        startLoading();
         await tester.pumpWidget(const SizedBox());
       } finally {
         debugDefaultTargetPlatformOverride = null;
