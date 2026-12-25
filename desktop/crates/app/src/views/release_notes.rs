@@ -28,6 +28,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::session::Route;
 use crate::views::sheet::{self, SheetBody};
+use crate::views::status::{banner_pill, over_content};
 
 /// The sheet's width (Add Account's).
 pub const WIDTH: f32 = 480.;
@@ -175,9 +176,8 @@ fn stores(cx: &App) -> Option<Stores> {
 pub fn banner(window: &mut Window, cx: &mut App) -> Option<Div> {
     let state = notes(cx)?.read(cx).banner.clone()?;
     let l10n = cx.l10n().clone();
-    let t = cx.conduit().clone();
-    let r = t.roles;
-    let title = l10n.release_notes_announcement_title(&state.current_version);
+    let mark = cx.conduit().roles.text;
+    let title = SharedString::from(l10n.release_notes_announcement_title(&state.current_version));
     let learn = Button::new(
         "release-notes-learn",
         l10n.desktop_release_notes_learn_more(),
@@ -196,49 +196,21 @@ pub fn banner(window: &mut Window, cx: &mut App) -> Option<Div> {
         }
     }));
     let _ = window;
-    Some(
-        div()
-            .absolute()
-            .top(px(conduit_components::views::shell::header::height_for(
-                &cx.conduit().metrics,
-            ) + 6.))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .px(px(16.))
+    Some(over_content(
+        banner_pill("release-notes-banner", title.clone(), 16., cx)
+            .pr(px(5.))
+            .py(px(3.))
+            .child(icon(IconName::Megaphone, 14., mark).flex_none())
             .child(
                 div()
-                    .id("release-notes-banner")
-                    .role(Role::Status)
-                    .aria_label(SharedString::from(title.clone()))
-                    .max_w(px(560.))
-                    .min_h(px(32.))
-                    .pl(px(12.))
-                    .pr(px(5.))
-                    .py(px(3.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(16.))
-                    .bg(conduit_components::views::kit::raised_fill(&t))
-                    .border_1()
-                    .border_color(r.border)
-                    .shadow(conduit_components::views::kit::pill_shadow(&t))
-                    .text_size(px(t.metrics.small))
-                    .text_color(r.text)
-                    .child(conduit_components::views::overlays::card_marker(px(16.)))
-                    .child(icon(IconName::Megaphone, 14., r.text).flex_none())
-                    .child(
-                        div()
-                            .min_w_0()
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .child(SharedString::from(title)),
-                    )
-                    .child(learn)
-                    .child(close),
-            ),
-    )
+                    .min_w_0()
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .child(title),
+            )
+            .child(div().flex_none().child(learn))
+            .child(div().flex_none().child(close)),
+        cx,
+    ))
 }
 
 /// Learn More: the banner's notes in a sheet; the banner goes once read.

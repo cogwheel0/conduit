@@ -634,7 +634,8 @@ void main() {
           .whereType<String>()
           .toList(growable: false);
       check(imageUrls).deepEquals(<String>[newerTwoBytes]);
-      check(messages.first['content']).equals('older');
+      check(messages.first['content'])
+          .equals('older\n\n$kDirectOmittedAttachmentsReplayText');
     });
 
     test('Hermes replay bounds aggregate message characters newest-first', () {
@@ -671,7 +672,8 @@ void main() {
         ),
       ]);
 
-      check(messages.single['content']).equals('Keep the prompt');
+      check(messages.single['content'])
+          .equals('Keep the prompt\n\n$kDirectOmittedAttachmentsReplayText');
     });
 
     test('Hermes replay omits data URLs over the decoded-byte budget', () {
@@ -686,7 +688,8 @@ void main() {
         ),
       ], maxReplayDecodedImageBytes: 1);
 
-      check(messages.single['content']).equals('Keep the prompt');
+      check(messages.single['content'])
+          .equals('Keep the prompt\n\n$kDirectOmittedAttachmentsReplayText');
     });
 
     test('Hermes replay ignores forged persisted document descriptors', () {
@@ -791,7 +794,8 @@ void main() {
         ),
       ], maxReplayDocumentCharacters: 'newer-text'.length);
 
-      check(messages.first['content']).equals('older visible');
+      check(messages.first['content'])
+          .equals('older visible\n\n$kDirectOmittedAttachmentsReplayText');
       check(messages.last['content'].toString()).contains('newer-text');
       check(messages.map((message) => message['content']).join('\n'))
           .not((content) => content.contains('older-text'));

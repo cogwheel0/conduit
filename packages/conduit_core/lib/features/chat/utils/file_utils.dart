@@ -109,19 +109,28 @@ bool isDrawableImageName(String name) =>
 /// What a client that knows no type sends for a file.
 const _typesOfAnything = {'application/octet-stream', 'binary/octet-stream'};
 
+/// The type a server's file [record] gives it, lower-cased; empty when it gives
+/// none.
+String declaredFileType(Map<dynamic, dynamic> record) {
+  final meta = record['meta'] ?? record['metadata'];
+  Object? type;
+  for (final of in [if (meta is Map) meta, record]) {
+    type ??=
+        of['content_type'] ?? of['mimeType'] ?? of['mime_type'] ?? of['mime'];
+  }
+  return '${type ?? ''}'.trim().toLowerCase();
+}
+
 /// Whether a server's file [record] (`GET /api/v1/files/{id}`) is an image:
 /// by the type it declares, else by its name ([isDrawableImageName]), since
 /// Open WebUI stores no type for an upload that gave none.
 bool isImageFileRecord(Map<String, dynamic> record) {
-  final meta = record['meta'];
-  final type =
-      (meta is Map ? meta['content_type'] : null) ??
-      record['content_type'] ??
-      record['mime'];
+  final type = declaredFileType(record);
   if (isVideoFile({...record, 'content_type': type})) return false;
-  final declared = '${type ?? ''}'.split(';').first.trim().toLowerCase();
+  final declared = type.split(';').first.trim();
   if (declared.startsWith('image/')) return true;
   if (declared.isNotEmpty && !_typesOfAnything.contains(declared)) return false;
+  final meta = record['meta'] ?? record['metadata'];
   final name =
       '${record['filename'] ?? record['name'] ?? (meta is Map ? meta['name'] : null) ?? ''}';
   return name.contains('.') && isDrawableImageName(name);
