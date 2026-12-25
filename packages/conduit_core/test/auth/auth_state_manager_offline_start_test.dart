@@ -138,6 +138,40 @@ void main() {
     });
   }
 
+  test('a server that tells an account no more than anybody is read twice and '
+      'renews once, however long the app is open; a new sign-in asks anew', () {
+    onFakeTime(() async {
+      server
+        ..namesAccountSettings = false
+        ..configAnswersLeft = 50;
+      int reads() => server.requests.where((r) => r == 'GET /api/config').length;
+      late int before;
+      final (:process, :began) = await startedAfter(
+        const Duration(minutes: 20),
+        online: true,
+        beforeStart: () => before = reads(),
+      );
+      check(reads() - before).isLessOrEqual(2);
+      check(server.refreshes).length.equals(1);
+      check(process.current.token).not((it) => it.equals(began));
+
+      before = reads();
+      await Future<void>.delayed(const Duration(minutes: 35));
+      // The session's own renewals go on, and are followed by no read.
+      check(server.refreshes.length).isGreaterThan(2);
+      check(server.refreshes.length).isLessThan(6);
+      check(reads()).equals(before);
+      check(process.current.status).equals(AuthStatus.authenticated);
+
+      server.namesAccountSettings = true;
+      check(await process.auth.login(email, password, rememberCredentials: true))
+          .isTrue();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      final settings = process.container.read(backendConfigProvider).value;
+      check(settings?.enableCalendar).equals(true);
+    });
+  });
+
   test('started while the server refuses the token and its refresh cannot '
       'get through: the account stays open with what it holds, and renews '
       'by itself once the network lets it, with no sign-in', () {

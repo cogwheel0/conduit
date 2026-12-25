@@ -422,6 +422,27 @@ void main() {
     api.updateAuthToken(legacyToken(user: 'user-1'));
     await api.getBackendConfig(withAudio: false);
     check(renewals).equals(2);
+
+    // The renewed token gets no more than the old one: this server says no
+    // more to that session, which is not renewed for it again.
+    asked.clear();
+    api.updateAuthToken(token(4));
+    next = token(5);
+    await api.getBackendConfig(withAudio: false);
+    check(asked).deepEquals(['Bearer ${token(4)}', 'Bearer ${token(5)}']);
+    check(renewals).equals(3);
+    api.updateAuthToken(token(6));
+    next = token(7);
+    await api.getBackendConfig(withAudio: false);
+    check(renewals).equals(3);
+
+    // Another sign-in is asked for anew.
+    api.updateAuthToken(
+      sessionToken(user: 'user-1', session: 'session-b', exp: 8),
+    );
+    next = sessionToken(user: 'user-1', session: 'session-b', exp: 9);
+    await api.getBackendConfig(withAudio: false);
+    check(renewals).equals(4);
   });
 
   test('a 401 that refuses something other than the token is neither '

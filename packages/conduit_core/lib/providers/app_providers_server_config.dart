@@ -409,7 +409,10 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     ref.listen<String?>(apiAuthTokenMirrorProvider, (_, next) {
       final told = state.value;
       if (next == null || told == null) return;
-      if (told.hasAppSessions && told.enableCalendar == null) {
+      if (told.hasAppSessions &&
+          told.enableCalendar == null &&
+          told.enableMemories == null &&
+          (api?.renewalMayTellMore ?? false)) {
         _refreshInBackground();
       }
     });

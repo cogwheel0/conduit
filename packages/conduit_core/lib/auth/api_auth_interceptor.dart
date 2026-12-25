@@ -621,6 +621,21 @@ class ApiAuthInterceptor extends Interceptor {
         ].any(features.containsKey);
   }
 
+  /// The session whose renewed token got the settings as anybody does: its
+  /// server says no more, and neither a renewal nor a read is owed for it.
+  String? _toldAsAnybody;
+
+  /// How many reads of the settings are renewing the session right now.
+  int _renewingForConfig = 0;
+
+  /// Whether a renewed token may be told more in `/api/config` than the one
+  /// before: not where one was told the same already, nor while the read that
+  /// asked for it is about to go again by itself.
+  bool get renewalMayTellMore =>
+      _renewingForConfig == 0 &&
+      (_toldAsAnybody == null ||
+          _toldAsAnybody != openWebUiSessionKey(_authToken));
+
   /// Asks once more with the session's token of now, renewed if need be. The
   /// answer stands when there is none: every other request says what is wrong
   /// with the session.
@@ -629,12 +644,23 @@ class ApiAuthInterceptor extends Interceptor {
     ResponseInterceptorHandler handler,
   ) async {
     final options = response.requestOptions;
+    final session = openWebUiSessionKey(
+      options.extra[_requestAuthTokenExtraKey] as String,
+    );
     final renew = renewSession;
-    if (_refusedAnEarlierToken(options, response, refused: true)) {
+    if (options.extra[_resentExtraKey] == true) _toldAsAnybody = session;
+    if (_toldAsAnybody == session) {
+      handler.next(response);
+    } else if (_refusedAnEarlierToken(options, response, refused: true)) {
       await _resendAcceptedOnce(response, _resend!, handler);
     } else if (renew != null &&
         _refusedTheSessionToken(options, response, refused: true)) {
-      await _renewAndResendAcceptedOnce(response, renew, _resend!, handler);
+      _renewingForConfig++;
+      try {
+        await _renewAndResendAcceptedOnce(response, renew, _resend!, handler);
+      } finally {
+        _renewingForConfig--;
+      }
     } else {
       handler.next(response);
     }

@@ -36,6 +36,13 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   Duration accessLifetime;
   bool bearerSessions;
 
+  /// Whether `/api/config` tells an account more than anybody.
+  var namesAccountSettings = true;
+
+  /// How often `/api/config` is answered before it no longer is, so that a
+  /// client that never stops asking ends.
+  var configAnswersLeft = 1000;
+
   /// Users by email: their id and password.
   final users = <String, ({String id, String password})>{};
 
@@ -211,6 +218,8 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         ?.replaceFirst('Bearer ', '');
     final native = version != '0.14.1';
     switch ((options.method, path)) {
+      case ('GET', '/api/config') when configAnswersLeft-- <= 0:
+        return _detail(500, 'Asked too often.');
       case ('GET', '/api/config'):
         return _json({
           'status': true,
@@ -220,7 +229,8 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
             'auth_sessions': bearerSessions,
             // A token that ran out is not refused here: it is answered as
             // nobody.
-            if (_authorized(bearer) != null) 'enable_calendar': true,
+            if (_authorized(bearer) != null && namesAccountSettings)
+              'enable_calendar': true,
           },
         });
       case ('POST', '/api/v1/auths/signin' || '/api/v1/auths/ldap'):
