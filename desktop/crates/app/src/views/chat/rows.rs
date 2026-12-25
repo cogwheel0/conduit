@@ -1443,6 +1443,7 @@ impl AssistantRow {
                 model: col.model.clone(),
                 streaming: col.streaming,
                 stored: item.stored,
+                runs_again: col.runs_again(item),
                 ..Default::default()
             };
             let mut flags = self.flags.clone();
@@ -3815,7 +3816,7 @@ impl ColumnOffer {
                     .blocks
                     .iter()
                     .any(|b| b.kind == MessageBlockKind::Error),
-            retries: !of.current && branch && flags.can_regenerate(),
+            retries: !of.current && branch && super::actions::runs_again(flags, item),
             continues: !of.current && branch,
         }
     }
@@ -4212,10 +4213,7 @@ mod activity_tests {
             versions: vec!["b0".into(), "b1".into()],
             version: (2, 2),
         };
-        let stored = RowItem {
-            stored: true,
-            ..Default::default()
-        };
+        let stored = answer(vec![], "");
         assert_eq!(
             ColumnOffer::of(&mine, &stored, &other),
             ColumnOffer {

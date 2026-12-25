@@ -1,5 +1,7 @@
 //! The core's shared gate cases for a row (moved whole from `rows.rs`).
 
+use gpui_kit::TestAppContext;
+
 use super::*;
 use crate::shared_cases::{bool_at, cases_at, same, str_at, verdict};
 
@@ -72,5 +74,77 @@ fn an_answer_that_is_not_run_again_offers_none_of_the_ways() {
             ),
             (runs_again, runs_again, runs_again)
         );
+    }
+}
+
+/// A column of a finished comparison that failed is run again, the current one
+/// from its error and another from the row under it too, unless its turn may
+/// have done its work.
+#[gpui_kit::test]
+fn a_failed_column_is_run_again_unless_it_may_have_run(cx: &mut TestAppContext) {
+    use crate::stores::chat::{ChatStore, CompareColumn, empty_block};
+    cx.update(crate::views::test_globals);
+    let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+    let vcx = cx.add_empty_window();
+    for (kind, again) in [
+        ("failure.serverProblem", true),
+        ("failure.hermesUnsure", false),
+    ] {
+        for failed in ["a1", "b1"] {
+            let column = |id: &str| {
+                let mut error = empty_block(MessageBlockKind::Error);
+                error.r#type = Some(kind.into());
+                CompareColumn {
+                    answer_id: id.into(),
+                    current: id == "a1",
+                    blocks: if id == failed { vec![error] } else { vec![] },
+                    ..Default::default()
+                }
+            };
+            let item = RowItem {
+                key: "a1".into(),
+                role: MessageRole::Assistant,
+                stored: true,
+                columns: vec![column("a1"), column("b1")],
+                // The message itself is the current column.
+                runs_again: failed != "a1" || again,
+                ..Default::default()
+            };
+            let mut flags = RowFlags {
+                can_branch: true,
+                ..Default::default()
+            };
+            flags.abilities.branch = true;
+            let host = RowHost {
+                store: store.downgrade(),
+                pane: RowSink::None,
+                server_id: None,
+                composer: None,
+            };
+            let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item.clone(), flags)));
+            vcx.update(|_, cx| {
+                row.update(cx, |r, cx| {
+                    let layout = r.compare_layout(&item);
+                    r.columns(&item, layout, None, cx);
+                })
+            });
+            let columns = row.read_with(vcx, |r, _| r.compare.clone());
+            for (id, view) in columns {
+                let expected = id != failed || again;
+                view.read_with(vcx, |c, _| {
+                    let of = c.column_of.as_ref().unwrap();
+                    assert_eq!(
+                        (
+                            crate::views::chat::actions::runs_again(&c.flags, c.item()),
+                            ColumnOffer::of(&c.flags, c.item(), of).retries,
+                        ),
+                        (expected, expected && id == "b1"),
+                        "{kind} in {failed}: {id}"
+                    );
+                });
+            }
+        }
     }
 }

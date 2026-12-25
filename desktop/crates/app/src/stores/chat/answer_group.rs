@@ -6,7 +6,7 @@
 use conduit_protocol::{AnswerPresentationDto, ChatMessageDto, MessageBlockDto, MessageBlockKind};
 use gpui_kit::{AppContext as _, Context, Task};
 
-use super::{ChatStore, LiveTurn, Row};
+use super::{ChatStore, CompareColumn, LiveTurn, Row, RowItem};
 
 /// Where an answer row sits in its answer.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,6 +41,18 @@ fn may_run_again(answer: Option<&AnswerPresentationDto>, blocks: &[MessageBlockD
         None => !blocks.iter().any(|b| {
             b.kind == MessageBlockKind::Error && b.r#type.as_deref() == Some("failure.hermesUnsure")
         }),
+    }
+}
+
+impl CompareColumn {
+    /// Whether this column's answer may be run again: the current one is the
+    /// message of `row`; another has no actions of its own ([`may_run_again`]).
+    pub fn runs_again(&self, row: &RowItem) -> bool {
+        if self.current {
+            row.runs_again
+        } else {
+            may_run_again(None, &self.blocks)
+        }
     }
 }
 
