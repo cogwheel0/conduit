@@ -76,6 +76,163 @@ final class _ChatStop {
       }();
 }
 
+/// What goes to the server of the answers this device finished itself.
+extension _SettledAnswers on PushSync {
+  /// [rows] with each answer this device finished itself ([settled]: stopped
+  /// or cut off, [kStoppedHereMetadataKey], [kSettledHereMetadataKey]) as it
+  /// is to go to the server, against the server's copy of the chat read now
+  /// with the [client] this push sends with.
+  ///
+  /// The push replaces the chat's whole history, and the server holds a
+  /// finished answer as the client sends it. So an answer settled here goes
+  /// as the fuller of the two copies ([_finishedOver]), never one that holds
+  /// less than the server's. One the server does not have yet goes as it is.
+  ///
+  /// One stopped here whose Stop the server never took: while the server
+  /// holds it not done, that stop is asked again ([stop]), and the chat is
+  /// read again once it is taken ([_afterStop]). Until then the answer goes
+  /// as the server holds it, its finish kept on this device alone and the
+  /// push left owed; one the server does not have stays out.
+  ///
+  /// Every other answer goes as the server holds it when the server holds it
+  /// finished and this device does not ([_caughtUp]).
+  Future<ChatRows> _withSettledAnswers(
+    SyncApiClient client,
+    String chatId,
+    ChatRows rows,
+    Set<String> settled,
+    _ChatStop stop,
+  ) async {
+    if (settled.isEmpty) return rows;
+    final raw = await client.getChatRaw(chatId);
+    final server = stop.copies = PushSync._serverMessages(chatId, raw?['chat']);
+    // One the server holds not finished, `done: false` or a copy saved
+    // while it streamed: its Stop is still owed.
+    final stopOwed = rows.messages.any((message) {
+      final copy = server[message.id];
+      return PushSync._isStoppedHere(message) &&
+          copy != null &&
+          copy.payload['done'] != true;
+    });
+    if (stopOwed) {
+      if (await stop.ask(raw) == _StopOutcome.taken) {
+        return _afterStop(
+          client,
+          chatId,
+          rows,
+          stop,
+          before: server,
+          ours: settled,
+        );
+      }
+      stop.owed = true;
+    }
+    final absent = <String>{};
+    final messages = <MessageRowData>[];
+    for (final message in rows.messages) {
+      final copy = server[message.id];
+      if (!settled.contains(message.id)) {
+        messages.add(await _caughtUp(message, copy, rows.messages));
+      } else if (copy == null) {
+        if (PushSync._isStoppedHere(message)) {
+          absent.add(message.id);
+          stop.unsent.add(message.id);
+        }
+        messages.add(message);
+      } else if (PushSync._isStoppedHere(message) && copy.payload['done'] != true) {
+        stop.unsent.add(message.id);
+        messages.add(
+          withDerivedChildren(answerAt(copy, message), rows.messages),
+        );
+      } else {
+        messages.add(await _settledOver(message, copy, rows.messages));
+      }
+    }
+    return rows.withMessages(messages).withoutMessages(absent);
+  }
+
+  /// [rows] for the update that follows a stop the server took, built on the
+  /// chat as the server holds it once that stop is done, read again now:
+  /// [before], the copy the stop was asked over, may have moved since.
+  ///
+  /// The answers this device finished ([ours]) go as the fuller copy
+  /// ([_finishedOver]). Every other answer goes as the server holds it now
+  /// when the server holds it finished and this device does not
+  /// ([_caughtUp]), whether this stop finished it or it was finished before.
+  Future<ChatRows> _afterStop(
+    SyncApiClient client,
+    String chatId,
+    ChatRows rows,
+    _ChatStop stop, {
+    required Map<String, MessageRowData> before,
+    required Set<String> ours,
+  }) async {
+    final after = stop.copies = PushSync._serverMessages(
+      chatId,
+      (await client.getChatRaw(chatId))?['chat'],
+    );
+    final absent = <String>{};
+    var finishedNow = false;
+    final messages = <MessageRowData>[];
+    for (final message in rows.messages) {
+      final copy = after[message.id];
+      if (copy == null) {
+        if (PushSync._isStoppedHere(message)) {
+          absent.add(message.id);
+          stop.unsent.add(message.id);
+        }
+        messages.add(message);
+      } else if (ours.contains(message.id)) {
+        final held = before[message.id];
+        // Finished by this stop alone, with the text it held: still the
+        // unfinished copy a settle finishes, and not another device's answer.
+        final finishedByStop =
+            held != null &&
+            held.payload['done'] == false &&
+            held.content == copy.content &&
+            PushSync._deepEquality.equals(
+              held.payload['output'],
+              copy.payload['output'],
+            );
+        finishedNow |= finishedByStop;
+        messages.add(
+          await _settledOver(
+            message,
+            copy,
+            rows.messages,
+            serverFinished: !finishedByStop,
+          ),
+        );
+      } else {
+        messages.add(await _caughtUp(message, copy, rows.messages));
+      }
+    }
+    if (finishedNow) throw _WordsMayFollow(chatId);
+    return rows.withMessages(messages).withoutMessages(absent);
+  }
+
+  /// [local], an answer this device finished, as it goes over [server]
+  /// ([_finishedOver]), where it sits in [all]; stored here when that is not
+  /// the row it was, so a later push sends it again until one lands.
+  Future<MessageRowData> _settledOver(
+    MessageRowData local,
+    MessageRowData server,
+    List<MessageRowData> all, {
+    bool serverFinished = true,
+  }) async {
+    var finished = withDerivedChildren(
+      _finishedOver(local, server, serverFinished: serverFinished),
+      all,
+    );
+    final news = PushSync._showsOther(finished, local);
+    if (news || PushSync._isTakenFromServer(local)) {
+      finished = PushSync._marked(finished, kTakenFromServerMetadataKey);
+    }
+    if (PushSync._differs(finished, local)) await _storeFinished(finished, news: news);
+    return finished;
+  }
+}
+
 /// The answers [rows] sent finished that [response], the chat as the
 /// server stored it, still holds as not done.
 Set<String> _answersKeptUnfinished(
@@ -291,4 +448,17 @@ class _AnswersOwed implements OutboxDeferralException {
 
   @override
   String toString() => 'unfinished answers owed to chat $chatId: $reason';
+}
+
+/// A push whose stop has just finished an answer of this device's with the text
+/// the server had stored. An Open WebUI with Redis no longer lists a run, and
+/// answers its Stop, before the stopped answer is saved: that save may still
+/// come, and one of this push over it would replace the words. So the answer
+/// goes with the next push, weighed against what the server holds by then.
+class _WordsMayFollow extends _AnswersOwed implements TimedOutboxDeferral {
+  const _WordsMayFollow(String chatId)
+    : super(chatId, 'the stop has just finished one');
+
+  @override
+  Duration get retryAfter => const Duration(seconds: 2);
 }

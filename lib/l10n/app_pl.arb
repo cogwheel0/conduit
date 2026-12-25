@@ -59,28 +59,6 @@
       }
     }
   },
-  "serverIncompatibleResolution": "Aby kontynuować, obniż wersję serwera do {maxVersion} lub starszej albo poczekaj na aktualizację aplikacji obsługującą nowszą wersję.",
-  "@serverIncompatibleResolution": {
-    "description": "Tells the user how to resolve an unsupported server version",
-    "placeholders": {
-      "maxVersion": {
-        "type": "String",
-        "example": "0.10.2"
-      }
-    }
-  },
-  "serverIncompatibleRecheck": "Sprawdź ponownie serwer",
-  "@serverIncompatibleRecheck": {
-    "description": "Button that re-fetches the server version after a downgrade"
-  },
-  "serverIncompatibleSwitchServer": "Użyj innego serwera",
-  "@serverIncompatibleSwitchServer": {
-    "description": "Button that lets the user connect to a different server from the incompatibility gate"
-  },
-  "serverIncompatibleStillUnsupported": "Ten serwer jest nadal nowszy niż wersja obsługiwana przez tę aplikację.",
-  "@serverIncompatibleStillUnsupported": {
-    "description": "Status shown after a recheck when the server version is still too new"
-  },
   "settingsCategoryApp": "Aplikacja",
   "@settingsCategoryApp": {
     "description": "Settings category for app appearance, chat, voice, and notifications."
