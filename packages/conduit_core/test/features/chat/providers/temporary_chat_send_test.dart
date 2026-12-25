@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:checks/checks.dart';
@@ -919,6 +920,7 @@ void main() {
       ServerConfig Function()? at,
       List<ServerConfig> accounts = const [home],
       SocketService? socket,
+      bool Function()? mayHaveOne,
     }) async {
       final container = signedInTo(
         server,
@@ -926,6 +928,8 @@ void main() {
           activeServerProvider.overrideWith((_) async => at?.call() ?? home),
           personalConnectionsOfferedProvider.overrideWithValue(true),
           serverConfigsProvider.overrideWith((_) async => accounts),
+          if (mayHaveOne != null)
+            temporaryChatAllowedProvider.overrideWith((_) => mayHaveOne()),
           if (socket != null)
             temporaryChatNeedsSocketProvider.overrideWithValue(true),
         ],
@@ -1241,34 +1245,55 @@ void main() {
       }
     }
 
-    for (final MapEntry(key: what, value: (start, told)) in starts.entries) {
-      test('a $what goes out with what it was agreed to with, whatever is '
-          'picked while the account is asked, and asks it nothing after the '
-          'handover', () async {
+    for (final (MapEntry(key: what, value: (start, told)), picked, later) in [
+      for (final entry in starts.entries) ...[
+        (
+          entry,
+          const ['direct_server:tide-tables', 'tides'],
+          const Model(id: 'model-2', name: 'Model 2'),
+        ),
+        // Without any tool, and the Direct model picked again.
+        (entry, const <String>[], null),
+      ],
+    ]) {
+      test('a $what goes out with what it was agreed to with, '
+          '${picked.length} tools, whatever is picked while the account is '
+          'asked, and asks it nothing after the handover', () async {
         final server = _Server();
         final container = await opened(server);
         final tools = container.read(selectedToolIdsProvider.notifier);
         final terminal = container.read(selectedTerminalIdProvider.notifier);
-        tools.set(['direct_server:tide-tables', 'tides']);
+        tools.set(picked);
         terminal.set('pier');
         await pumpEventQueue();
+        final after =
+            later ??
+            container.read(directModelRegistryProvider).replaceProfileModels(
+              DirectConnectionProfile(
+                id: 'reef',
+                name: 'Reef',
+                adapterKey: 'ollama',
+                baseUrl: 'http://reef.example.test',
+              ),
+              [DirectRemoteModel(id: 'reef')],
+            ).single;
         server.onSettings = () {
-          container
-              .read(selectedModelProvider.notifier)
-              .set(const Model(id: 'model-2', name: 'Model 2'));
-          tools.set(['direct_server:gone']);
+          container.read(selectedModelProvider.notifier).set(after);
+          tools.set(['direct_server:gone', 'gone']);
           terminal.set('gone');
         };
         container.listen(activeConversationProvider, (_, next) {
           if (next?.id != chatId) server.refusesSettings = true;
         });
         final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+        // The page waits itself, and reads the tools after it.
+        if (what == 'message') await readyToTakeEarlierMessages(container, yes);
         await (what == 'message'
             ? durableSend(
                 container,
                 'Any egrets?',
                 null,
-                toolIds: ['direct_server:tide-tables', 'tides'],
+                toolIds: container.read(selectedToolIdsProvider),
                 agreed: yes,
               )
             : start(container, yes));
@@ -1280,10 +1305,36 @@ void main() {
             (message as Map)['content'],
         ]).deepEquals(told);
         check(request['model']).equals('model-1');
-        check(request['tool_ids'] as List).contains('tides');
+        final sentTools = '${request['tool_ids']} ${request['tool_servers']}';
+        check(sentTools.contains('tides')).equals(picked.isNotEmpty);
+        check(sentTools).not((it) => it.contains('gone'));
         check(request['terminal_id']).equals('pier');
-        check(container.read(selectedModelProvider)?.id).equals('model-2');
+        check(container.read(selectedModelProvider)?.id).equals(after.id);
       });
+
+      if (picked.isNotEmpty) continue;
+      for (final taken in [false, true]) {
+        test('a $what of an account that may not have temporary chats '
+            '${taken ? 'any more once it was agreed to ' : ''}is refused and '
+            'asks nothing', () async {
+          final server = _Server();
+          var may = taken;
+          final container = await opened(server, mayHaveOne: () => may);
+          final yes = taken
+              ? EarlierMessagesYes(earlierMessagesNotSent(container)!)
+              : null;
+          server.onSettings = () {
+            may = false;
+            container.invalidate(temporaryChatAllowedProvider);
+          };
+          await check(start(container, yes))
+              .throws<TemporaryChatCannotGoOnException>();
+          check(server.completions).isEmpty();
+          check(container.read(activeConversationProvider)?.id).equals(chatId);
+          check(container.read(chatMessagesProvider).map((m) => m.content))
+              .deepEquals(['Any herons?', 'Two.']);
+        });
+      }
     }
 
     test('stays as it was when the connection it would hang on changed after '

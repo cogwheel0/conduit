@@ -17,7 +17,8 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         isManualModelSelectionProvider,
         modelsProvider,
-        selectedModelProvider;
+        selectedModelProvider,
+        userPermissionsProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -720,6 +721,49 @@ void main() {
     check(turns.scopeOf(chatId)!.read(selectedModelProvider)?.id)
         .equals(models[_By.direct]);
     picked.set(null);
+  });
+
+  test('an account that may not have temporary chats is not asked', () async {
+    final chatId = await begunWith(_By.direct);
+    final yes = await yesFor(chatId);
+    Future<void> rights(bool temporary) async {
+      owui.permissions = {
+        'chat': {'temporary': temporary},
+      };
+      runtime.container.invalidate(userPermissionsProvider);
+      await runtime.container.read(userPermissionsProvider.future);
+    }
+
+    await rights(false);
+    final before = asked();
+    for (final agreement in [null, yes]) {
+      for (final start in <Future<Object?> Function()>[
+        () => turns.send(
+          SendTurn(
+            model: models[_By.openWebUi],
+            text: 'Egrets?',
+            chatId: chatId,
+            earlierMessages: agreement,
+          ),
+        ),
+        () => turns.holdForCall(
+          chatId: chatId,
+          model: models[_By.openWebUi],
+          earlierMessages: agreement,
+        ),
+      ]) {
+        await check(start()).throws<RpcError>(
+          (it) => it
+              .has((e) => e.args['reason'], 'reason')
+              .equals('temporaryChatCannotGoOn'),
+        );
+      }
+    }
+    check(asked()).deepEquals(before);
+    check((await turns.readChat(chatId)).messages).length.equals(2);
+    // With the Direct model it goes on.
+    await ask(_By.direct, 'Egrets?', chatId);
+    await rights(true);
   });
 
   test('a Standard call takes it along as it listens, and says its words '

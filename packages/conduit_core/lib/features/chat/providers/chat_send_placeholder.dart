@@ -365,7 +365,9 @@ Future<void> durableSend(
     _requireChatStillOpen(ref, asked.chat);
   }
   // The voice's own reply was given without any.
-  if (voice?.reply == null) toolIds = agreed?._toolsOr(toolIds) ?? toolIds;
+  if (agreed?._choices case final choices? when voice?.reply == null) {
+    toolIds = choices.toolIds;
+  }
   // A host that checks what is taken itself gives its own reason.
   final onTaken =
       onContextTaken ??

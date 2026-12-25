@@ -1,5 +1,12 @@
 part of 'turns_service.dart';
 
+/// [TemporaryChatCannotGoOnException], as the windows are told.
+const _cannotGoOn = RpcError(
+  code: ConduitErrorCodes.unsupported,
+  args: <String, String>{'reason': 'temporaryChatCannotGoOn'},
+  debugMessage: 'the account may not have temporary chats',
+);
+
 /// A temporary chat a Direct or Apple model was asked in last, asked a model
 /// of the account's next.
 extension EarlierMessagesTurns on TurnsService {
@@ -11,7 +18,11 @@ extension EarlierMessagesTurns on TurnsService {
     Model model,
     String? agreement,
   ) {
-    final earlier = earlierMessagesNotSent(_actOn(session), model: model);
+    final scope = _actOn(session);
+    final earlier = earlierMessagesNotSent(scope, model: model);
+    if (earlier != null && !mayStartTemporaryChat(scope.read, model)) {
+      throw _cannotGoOn;
+    }
     if (earlier != null && earlier.agreement != agreement) {
       throw _notAgreed(earlier);
     }

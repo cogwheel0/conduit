@@ -4810,6 +4810,7 @@
   "computerZoom": "Inzoomen",
   "temporaryChatsTurnedOff": "Je server heeft tijdelijke chats uitgeschakeld voor je account.",
   "temporaryChatNotAllowed": "Je server heeft tijdelijke chats uitgeschakeld voor je account. Zet tijdelijke chat uit om te verzenden.",
+  "temporaryChatCannotGoOn": "Je server heeft tijdelijke chats uitgeschakeld voor je account. Sla de chat op om met dit model te verzenden, of kies een model dat niet van deze server is.",
   "libreChatTemporaryChatOff": "LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bèta",

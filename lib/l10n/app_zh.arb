@@ -4811,6 +4811,7 @@
   "computerZoom": "放大",
   "temporaryChatsTurnedOff": "您的服务器已为您的账户关闭临时聊天。",
   "temporaryChatNotAllowed": "您的服务器已为您的账户关闭临时聊天。请关闭临时聊天后再发送。",
+  "temporaryChatCannotGoOn": "您的服务器已为您的账户关闭临时聊天。如需使用此模型发送，请先保存聊天，或选择不属于此服务器的模型。",
   "libreChatTemporaryChatOff": "LibreChat 会保存所有聊天。请关闭临时聊天后再发送。",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "测试版",

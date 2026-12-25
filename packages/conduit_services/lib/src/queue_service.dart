@@ -445,6 +445,13 @@ extension TurnsQueue on TurnsService {
       admissionFailed: queue.admissionFailed,
       refusal: queue.admissionFailed ? queue.refusal : null,
       refusalArgs: switch (queue) {
+        _
+            when unsaid != null &&
+                !mayStartTemporaryChat(
+                  scope.read,
+                  scope.read(selectedModelProvider),
+                ) =>
+          _cannotGoOn.args,
         _ when unsaid != null =>
           _notAgreed(unsaid).args,
         ChatDraftQueue(admissionFailed: false) => null,

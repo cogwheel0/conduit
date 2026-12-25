@@ -1091,19 +1091,6 @@ void _refuseRegeneratingDeviceDocuments(dynamic ref, [ChatMessage? question]) {
   );
 }
 
-/// The handover ([takeAgreedEarlierMessages]) for a regenerate that cuts the
-/// transcript first: before the cut, and once what [regenerateMessage] refuses
-/// for the answer to [question] is known not to.
-void takeEarlierMessagesToRegenerate(
-  dynamic ref,
-  ChatMessage question,
-  EarlierMessagesYes? agreed,
-) {
-  if (earlierMessagesNotSent(ref) == null) return;
-  _refuseRegeneratingDeviceDocuments(ref, question);
-  takeAgreedEarlierMessages(ref, agreed);
-}
-
 Future<void> regenerateMessage(
   dynamic ref,
   String userMessageContent,
@@ -1228,7 +1215,9 @@ Future<void> regenerateMessage(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  requireEarlierMessagesSent(ref);
+  if (earlierMessagesNotSent(ref, model: selectedModel) case final earlier?) {
+    throw EarlierMessagesNotSent(earlier);
+  }
   if (!reviewerMode &&
       !modelCanRegenerateIn(activeConversation, selectedModel)) {
     throw const ChatBackendNotReadyException(

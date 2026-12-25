@@ -10846,6 +10846,10 @@
   "@temporaryChatNotAllowed": {
     "description": "Shown when a new temporary chat is not sent, because the Open WebUI server's administrator has switched off temporary chats for this account. The switch is named as in temporaryChat."
   },
+  "temporaryChatCannotGoOn": "Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server.",
+  "@temporaryChatCannotGoOn": {
+    "description": "Shown when a message is not sent in a temporary chat that a Direct connection or an Apple model answered so far: the model picked now is from the Open WebUI account, whose administrator has switched off temporary chats. Saving the chat, or a model from elsewhere, is the way on. To save is as in saveChat."
+  },
   "libreChatTemporaryChatOff": "LibreChat saves every chat. Turn off Temporary Chat to send.",
   "@libreChatTemporaryChatOff": {
     "description": "Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat."

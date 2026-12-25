@@ -163,11 +163,6 @@ final class EarlierMessagesYes {
   _TurnChoices? get _takenChoices => _taken ? _choices : null;
   _TurnUserSettings? get _takenSettings => _taken ? _ready?.settings : null;
 
-  /// The tools the turn goes with, [asked] where they were not read yet.
-  List<String>? _toolsOr(List<String>? asked) => switch (_choices) {
-    final choices? => choices.toolIds.isEmpty ? null : choices.toolIds,
-    null => asked,
-  };
 }
 
 /// The composer's choices for a turn, but for its model ([turnModelNow]).
@@ -196,12 +191,31 @@ Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes]) {
   return asked == null || asked.id == selected?.id ? selected : asked;
 }
 
+/// A temporary chat a Direct or Apple model was asked in last, whose next turn
+/// is on a model of an account that may not have temporary chats
+/// ([mayStartTemporaryChat]): it would go on as a new one of the account's.
+/// Thrown before the person is asked, and before anything is written or sent.
+/// Saved, or with a model that is not the account's, the chat goes on.
+final class TemporaryChatCannotGoOnException implements TemporaryChatRefused {
+  const TemporaryChatCannotGoOnException();
+
+  @override
+  String toString() =>
+      'TemporaryChatCannotGoOnException: this account may not have temporary '
+      'chats; save the chat, or pick a model that is not the account\'s';
+}
+
 /// Refuses a turn on the selected model that would take what was said before
 /// to the account's server without a [yes] to just that. Nothing of the turn is
-/// written before it.
+/// written before it. An account that may not have the chat is not asked about
+/// ([TemporaryChatCannotGoOnException]).
 void requireEarlierMessagesSent(dynamic ref, [EarlierMessagesYes? yes]) {
-  final earlier = earlierMessagesNotSent(ref, model: turnModelNow(ref, yes));
+  final model = turnModelNow(ref, yes);
+  final earlier = earlierMessagesNotSent(ref, model: model);
   if (earlier == null) return;
+  if (!mayStartTemporaryChat(ref.read, model)) {
+    throw const TemporaryChatCannotGoOnException();
+  }
   if (yes == null || yes._taken || yes.agreed.agreement != earlier.agreement) {
     throw EarlierMessagesNotSent(earlier);
   }
@@ -327,6 +341,20 @@ bool takeAgreedEarlierMessages(dynamic ref, EarlierMessagesYes? yes) {
       .mark(fromId: chat.id, toId: next.id);
   ref.read(activeConversationProvider.notifier).set(next);
   return true;
+}
+
+/// The handover ([takeAgreedEarlierMessages]) for a regenerate that cuts the
+/// transcript first: before the cut, and once what [regenerateMessage] refuses
+/// for the answer to [question] is known not to.
+void takeEarlierMessagesToRegenerate(
+  dynamic ref,
+  ChatMessage question,
+  EarlierMessagesYes? agreed,
+) {
+  final model = turnModelNow(ref, agreed);
+  if (earlierMessagesNotSent(ref, model: model) == null) return;
+  _refuseRegeneratingDeviceDocuments(ref, question);
+  takeAgreedEarlierMessages(ref, agreed);
 }
 
 /// Whether what the composer holds for the chat [previousId] goes along to

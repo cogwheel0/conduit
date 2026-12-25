@@ -6642,6 +6642,7 @@
   "computerZoom": "拡大",
   "temporaryChatsTurnedOff": "サーバーがこのアカウントの一時チャットをオフにしています。",
   "temporaryChatNotAllowed": "サーバーがこのアカウントの一時チャットをオフにしています。送信するには一時チャットをオフにしてください。",
+  "temporaryChatCannotGoOn": "サーバーがこのアカウントの一時チャットをオフにしています。このモデルで送信するにはチャットを保存するか、このサーバー以外のモデルを選んでください。",
   "libreChatTemporaryChatOff": "LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "ベータ",
