@@ -1,5 +1,6 @@
 //! Showing a terminal's file, as mobile's preview dialog does: text in a
-//! sheet (with Copy and Download…), a picture in the app's image viewer, a
+//! sheet (with Copy and Download…; HTML as a page too, [`super::html_page`]),
+//! a picture in the app's image viewer, a
 //! PDF in PDFKit's viewer at the page asked for ([`super::pdf`]), video and
 //! audio in Quick Look, and when nothing can show it, mobile's "Preview
 //! unavailable. Use Download instead."
@@ -14,15 +15,16 @@ use std::sync::Arc;
 use base64::Engine as _;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::mono_font;
-use conduit_components::views::kit::Button;
-use conduit_protocol::{TerminalFileContent, TerminalPath, methods};
+use conduit_components::views::kit::{Button, Segment, Segmented};
+use conduit_protocol::{TerminalFileContent, TerminalHtmlFile, TerminalPath, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, ClipboardItem, Context, FocusHandle, Global, Role,
+    AnyElement, AnyWindowHandle, App, ClipboardItem, Context, Entity, FocusHandle, Global, Role,
     SharedString, Task, Window, WindowId, div, px,
 };
 
 use super::files;
+use super::html_page::{HtmlPage, Left, Side};
 use super::names::undisguised_name;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -234,7 +236,7 @@ pub fn show(
                     // preview.
                     let _ = window_handle.update(cx, |_, window, cx| {
                         sheet::open(window, 640., cx, move |window, cx| {
-                            FileSheet::new(stores, of, name, None, window, cx)
+                            FileSheet::new(stores, of, name, None, None, window, cx)
                         });
                     });
                 }
@@ -262,7 +264,7 @@ pub fn show(
                 };
                 let _ = window_handle.update(cx, |_, window, cx| {
                     sheet::open(window, 640., cx, move |window, cx| {
-                        FileSheet::new(stores, of, name, text, window, cx)
+                        FileSheet::new(stores, of, name, text, content.html, window, cx)
                     });
                 });
             }
@@ -284,6 +286,7 @@ pub struct FileSheet {
     of: Source,
     name: String,
     text: Option<String>,
+    page: Option<Entity<HtmlPage>>,
     copied: bool,
     focus: FocusHandle,
 }
@@ -294,6 +297,7 @@ impl FileSheet {
         of: Source,
         name: String,
         text: Option<String>,
+        html: Option<TerminalHtmlFile>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -301,11 +305,19 @@ impl FileSheet {
         cx.observe(&stores.accounts, |_, _, cx| cx.notify())
             .detach();
         window.focus(&focus, cx);
+        let page = text.clone().zip(html).map(|(text, html)| {
+            let page = cx.new(|cx| HtmlPage::new(text.into(), html, window, cx));
+            cx.observe(&page, |_, _, cx| cx.notify()).detach();
+            cx.subscribe(&page, |sheet, _, _: &Left, cx| sheet.done(cx))
+                .detach();
+            page
+        });
         Self {
             stores,
             of,
             name,
             text,
+            page,
             copied: false,
             focus,
         }
@@ -317,6 +329,64 @@ impl FileSheet {
 
     pub fn text(&self) -> Option<&str> {
         self.text.as_deref()
+    }
+
+    /// The page of an HTML file.
+    pub fn page(&self) -> Option<&Entity<HtmlPage>> {
+        self.page.as_ref()
+    }
+
+    /// Over an HTML file: Page and Source, and what the one shown lacks.
+    fn page_head(&self, cx: &App) -> Vec<AnyElement> {
+        let Some(entity) = &self.page else {
+            return vec![];
+        };
+        let page = entity.read(cx);
+        let l = cx.l10n();
+        let t = cx.conduit();
+        let mut head = vec![];
+        if page.offers_page() {
+            let entity = entity.downgrade();
+            let sides = [
+                (Side::Page, l.html_file_page()),
+                (Side::Source, l.html_file_source()),
+            ];
+            let shown = sides.iter().position(|(side, _)| *side == page.side());
+            head.push(
+                div()
+                    .flex()
+                    .child(
+                        Segmented::new(
+                            "terminal-html-side",
+                            self.name.clone(),
+                            sides.iter().map(|(_, l)| Segment::new(l.clone())).collect(),
+                            shown.unwrap_or_default(),
+                        )
+                        .on_select(Rc::new(move |i, window, cx| {
+                            entity
+                                .update(cx, |page, cx| page.show(sides[i].0, window, cx))
+                                .ok();
+                        })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let note = if page.too_long() {
+            Some(l.html_file_too_long())
+        } else {
+            page.misses_parts().then(|| l.html_file_missing_parts())
+        };
+        head.extend(note.map(|note| {
+            div()
+                .id("terminal-html-note")
+                .role(Role::Status)
+                .aria_label(SharedString::from(note.clone()))
+                .text_size(px(t.metrics.small))
+                .text_color(t.roles.text_subtle)
+                .child(SharedString::from(note))
+                .into_any_element()
+        }));
+        head
     }
 
     fn done(&mut self, cx: &mut Context<Self>) {
@@ -411,8 +481,10 @@ impl Render for FileSheet {
         let r = t.roles;
         let m = t.metrics;
         let l = cx.l10n().clone();
-        let body = match &self.text {
-            Some(text) => div()
+        let page = self.page.as_ref().and_then(|p| p.read(cx).element());
+        let body = match (page, &self.text) {
+            (Some(page), _) => page,
+            (None, Some(text)) => div()
                 .id("terminal-file-text")
                 .role(Role::Document)
                 .aria_label(SharedString::from(self.name.clone()))
@@ -432,7 +504,7 @@ impl Render for FileSheet {
                         .child(SharedString::from(line.to_string()))
                 }))
                 .into_any_element(),
-            None => div()
+            (None, None) => div()
                 .id("terminal-file-unavailable")
                 .role(Role::Status)
                 .text_size(px(m.control))
@@ -464,6 +536,7 @@ impl Render for FileSheet {
                     .truncate()
                     .child(SharedString::from(undisguised_name(path)))
             }))
+            .children(self.page_head(cx))
             .child(body)
     }
 }
@@ -534,6 +607,35 @@ mod tests {
         }
     }
 
+    /// Esc in an HTML file's page closes the sheet: the web view has the keys.
+    #[gpui_kit::test]
+    fn esc_in_the_page_closes_the_sheet(cx: &mut gpui_kit::TestAppContext) {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        daemon.returns::<methods::TerminalRead>(TerminalFileContent {
+            html: Some(TerminalHtmlFile {
+                too_long: false,
+                misses_parts: false,
+            }),
+            ..content("text/html", Some("<p>High water</p>"), None)
+        });
+        vcx.update(|window, cx| {
+            let asked = Asked {
+                path: "/srv/tides.html".into(),
+                page: None,
+                failed: String::new(),
+            };
+            let until = Until::new(&stores, |_| true, cx);
+            show(stores.clone(), "h1".into(), asked, until, window, cx).detach();
+        });
+        vcx.run_until_parked();
+        let sheet = vcx.update(|_, cx| sheet::current::<FileSheet>(cx).expect("no sheet"));
+        let page = sheet.read_with(vcx, |s, _| s.page().cloned().expect("no page"));
+        page.update(vcx, |_, cx| cx.emit(Left));
+        vcx.run_until_parked();
+        assert!(vcx.update(|_, cx| sheet::current::<FileSheet>(cx).is_none()));
+    }
+
     fn content(kind: &str, text: Option<&str>, b64: Option<&str>) -> TerminalFileContent {
         TerminalFileContent {
             name: "f".into(),
@@ -541,6 +643,7 @@ mod tests {
             path: None,
             text: text.map(Into::into),
             base64: b64.map(Into::into),
+            html: None,
         }
     }
 

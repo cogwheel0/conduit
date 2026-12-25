@@ -377,11 +377,14 @@ addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
 const url=a.href;if(!/^https?:/i.test(url))return;\
 if(url.includes('#')&&url.split('#')[0]===location.href.split('#')[0])return;e.preventDefault();\
-parent.postMessage({type:'conduit-open-link',url},'*');},true);})();";
+parent.postMessage({type:'conduit-open-link',url},'*');},true);\
+addEventListener('keydown',(e)=>{if(e.isTrusted&&parent!==window&&e.key==='Escape'&&!e.defaultPrevented)\
+parent.postMessage({type:'conduit-escape'},'*');});})();";
 
 /// The host page's half: what the embed's frame posts goes on to the app
 /// through its own handler (the top document's only: see `web_guard`), as
-/// `{"type":"height","height":N}` or `{"type":"open","url":"…"}`. The app
+/// `{"type":"height","height":N}`, `{"type":"open","url":"…"}` or, for an
+/// Esc the page left unused, `{"type":"escape"}`. The app
 /// opens a link only after a click or key press it saw in the web view.
 const EMBED_HOST_SCRIPT: &str = "<script>window.addEventListener('message',(e)=>{\
 const f=document.getElementById('embed-frame');if(!f||e.source!==f.contentWindow)return;\
@@ -390,7 +393,10 @@ const host=(m)=>window.webkit.messageHandlers.conduitHost.postMessage(JSON.strin
 if(d.type==='conduit-embed-height'){const h=Number(d.height);\
 if(Number.isFinite(h)&&h>0)host({type:'height',height:h});}\
 else if(d.type==='conduit-open-link'&&typeof d.url==='string'){\
-host({type:'open',url:d.url});}});</script>";
+host({type:'open',url:d.url});}\
+else if(d.type==='conduit-escape'){host({type:'escape'});}});\
+window.addEventListener('keydown',(e)=>{if(e.isTrusted&&e.key==='Escape')\
+window.webkit.messageHandlers.conduitHost.postMessage('{\"type\":\"escape\"}');});</script>";
 
 /// The page for HTML or SVG a tool returned, shown inline in an answer:
 /// the Preview window's page and policy (no network: inline scripts and

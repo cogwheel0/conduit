@@ -12,6 +12,8 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/web_embed/html_file_page.dart'
+    show kHtmlFilePageMaxLength;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -270,6 +272,35 @@ void main() {
       {'path': '/srv/'},
       {'path': '/srv/tides/'},
     ]);
+  });
+
+  test('an HTML file says whether it has a page, and what that lacks', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    const own = '<p>High water</p>';
+    for (final (name, content, html) in [
+      ('tides.html', own, const TerminalHtmlFile()),
+      ('tides.HTM', '', const TerminalHtmlFile()),
+      (
+        'tides.html',
+        '$own<img src="https://tides.example/chart.png">',
+        const TerminalHtmlFile(missesParts: true),
+      ),
+      (
+        'tides.html',
+        '<img src="chart.png">'.padRight(kHtmlFilePageMaxLength + 1),
+        const TerminalHtmlFile(tooLong: true),
+      ),
+      ('tides.txt', own, null),
+    ]) {
+      server.content = content;
+      final read = await terminals.read(
+        TerminalPath(handle: box.handle, path: '/srv/$name'),
+      );
+      check(because: name, read.text).equals(content);
+      check(because: name, read.html).equals(html);
+    }
   });
 
   group('live terminal watches', () {

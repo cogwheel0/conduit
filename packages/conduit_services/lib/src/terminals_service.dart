@@ -11,9 +11,11 @@ import 'package:conduit_core/features/terminal/services/terminal_port_preview.da
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -427,22 +429,41 @@ final class TerminalsService {
     }
   }
 
-  Future<TerminalFileContent> read(TerminalPath request) async {
-    final result = await _inItsSession(
-      request.handle,
-      (h) => _service().readFile(
-        h.server,
-        request.path,
-        sessionScopeId: h.scopeId,
-      ),
-    );
-    final bytes = result.bytes;
-    return TerminalFileContent(
-      name: result.fileName,
-      contentType: result.contentType,
-      path: result.path,
-      text: result.text,
-      base64: bytes == null ? null : base64Encode(bytes),
+  Future<TerminalFileContent> read(TerminalPath request) =>
+      _inItsSession(request.handle, (h) async {
+        final file = await _service().readFile(
+          h.server,
+          request.path,
+          sessionScopeId: h.scopeId,
+        );
+        final bytes = file.bytes;
+        return TerminalFileContent(
+          name: file.fileName,
+          contentType: file.contentType,
+          path: file.path,
+          text: file.text,
+          base64: bytes == null ? null : base64Encode(bytes),
+          html: await _html(file),
+        );
+      });
+
+  Future<TerminalHtmlFile?> _html(TerminalFileReadResult file) async {
+    final text = file.text;
+    if (text == null ||
+        !isHtmlFile(name: file.fileName, contentType: file.contentType)) {
+      return null;
+    }
+    if (text.length > kHtmlFilePageMaxLength) {
+      return const TerminalHtmlFile(tooLong: true);
+    }
+    return TerminalHtmlFile(
+      missesParts: await _container
+          .read(workerManagerProvider)
+          .schedule(
+            htmlFileLoadsOtherFiles,
+            text,
+            debugLabel: 'html_file_page',
+          ),
     );
   }
 

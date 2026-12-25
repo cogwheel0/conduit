@@ -285,6 +285,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'terminalEntry': TerminalEntry.fromJson,
       'terminalListing': TerminalListing.fromJson,
       'terminalFileContent': TerminalFileContent.fromJson,
+      'terminalHtmlFile': TerminalHtmlFile.fromJson,
       'terminalFileAction': TerminalFileAction.fromJson,
       'terminalPort': TerminalPort.fromJson,
       'terminalPorts': TerminalPorts.fromJson,

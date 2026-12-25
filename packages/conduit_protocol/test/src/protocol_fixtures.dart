@@ -1316,7 +1316,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     path: '/srv/logo.png',
     text: 'hello',
     base64: 'iVBORw0K',
+    html: TerminalHtmlFile(missesParts: true),
   ),
+  'terminalHtmlFile': const TerminalHtmlFile(tooLong: true, missesParts: true),
   'terminalFileAction': const TerminalFileAction(
     handle: 'h1',
     op: TerminalFileOp.move,

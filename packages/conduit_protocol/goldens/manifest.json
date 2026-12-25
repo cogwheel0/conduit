@@ -964,6 +964,7 @@
   "terminalFileAction": "TerminalFileAction",
   "terminalFileContent": "TerminalFileContent",
   "terminalHandleRef": "TerminalHandleRef",
+  "terminalHtmlFile": "TerminalHtmlFile",
   "terminalListing": "TerminalListing",
   "terminalPath": "TerminalPath",
   "terminalPort": "TerminalPort",
