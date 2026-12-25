@@ -35332,6 +35332,13 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// Set by `notes.save` when the note had been deleted elsewhere: the
   /// text was kept as this new note, and this is the deleted one's id.
   public var recoveredFrom: String?
+  /// The note this device keeps beside it as its conflict copy: a text that
+  /// gave way when this one was changed in two places, whichever of the two
+  /// it was. With several, the one filled last. Null when there is none, and
+  /// for a copy an app from before this field made: it is a copy in the list
+  /// alone, until another is filled. Its id can change as it reaches the
+  /// server; `notes.get` takes the old one too.
+  public var conflictCopyId: String?
 
   public init(
     summary: NoteSummary,
@@ -35340,7 +35347,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     pages: [NotePageDto] = [],
     pageId: String = "main",
     markdown: String = "",
-    recoveredFrom: String? = nil
+    recoveredFrom: String? = nil,
+    conflictCopyId: String? = nil
   ) {
     self.summary = summary
     self.ops = ops
@@ -35349,6 +35357,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.pageId = pageId
     self.markdown = markdown
     self.recoveredFrom = recoveredFrom
+    self.conflictCopyId = conflictCopyId
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35359,6 +35368,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     case pageId
     case markdown
     case recoveredFrom
+    case conflictCopyId
   }
 
   public init(from decoder: Decoder) throws {
@@ -35370,6 +35380,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId) ?? "main"
     self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown) ?? ""
     self.recoveredFrom = try container.decodeIfPresent(String.self, forKey: .recoveredFrom)
+    self.conflictCopyId = try container.decodeIfPresent(String.self, forKey: .conflictCopyId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35381,6 +35392,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     try container.encode(self.pageId, forKey: .pageId)
     try container.encode(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.recoveredFrom, forKey: .recoveredFrom)
+    try container.encodeIfPresent(self.conflictCopyId, forKey: .conflictCopyId)
   }
 }
 
@@ -44597,8 +44609,10 @@ public enum TerminalPortsOpen: Codable, Hashable, Sendable {
 }
 
 /// Reply to `terminal.attach`: a handle for the server in that scope.
-/// The shell is `WS /terminal/{handle}`, each connection a new session;
-/// files, ports and uploads name the handle too. The daemon holds the
+/// The shell is `WS /terminal/{handle}`: the page's newest live one, or a new
+/// one. `?last=` names the one the page had, which goes before the newest;
+/// `?shell=` one of `terminal.shells`, which it is or the socket closes. Files,
+/// ports and uploads name the handle too. The daemon holds the
 /// credential; the handle is all the window has.
 public struct TerminalAttached: Codable, Equatable, Sendable {
   public var handle: String
@@ -44606,6 +44620,10 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
   public var cwd: String
   /// Whether the server says it has a terminal at all.
   public var supported: Bool
+  /// Whether `terminal.shells` can tell which shells of the page run: not
+  /// for a direct terminal, whose key several people may use, nor for a
+  /// server that may list everyone's.
+  public var listsShells: Bool
   /// What the terminal's listening ports open in.
   public var portsOpenIn: TerminalPortsOpen
 
@@ -44613,11 +44631,13 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
     handle: String,
     cwd: String = "/",
     supported: Bool = true,
+    listsShells: Bool = false,
     portsOpenIn: TerminalPortsOpen = .preview
   ) {
     self.handle = handle
     self.cwd = cwd
     self.supported = supported
+    self.listsShells = listsShells
     self.portsOpenIn = portsOpenIn
   }
 
@@ -44625,6 +44645,7 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
     case handle
     case cwd
     case supported
+    case listsShells
     case portsOpenIn
   }
 
@@ -44633,6 +44654,7 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
     self.handle = try container.decode(String.self, forKey: .handle)
     self.cwd = try container.decodeIfPresent(String.self, forKey: .cwd) ?? "/"
     self.supported = try container.decodeIfPresent(Bool.self, forKey: .supported) ?? true
+    self.listsShells = try container.decodeIfPresent(Bool.self, forKey: .listsShells) ?? false
     self.portsOpenIn = try container.decodeIfPresent(TerminalPortsOpen.self, forKey: .portsOpenIn) ?? .preview
   }
 
@@ -44641,6 +44663,7 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
     try container.encode(self.handle, forKey: .handle)
     try container.encode(self.cwd, forKey: .cwd)
     try container.encode(self.supported, forKey: .supported)
+    try container.encode(self.listsShells, forKey: .listsShells)
     try container.encode(self.portsOpenIn, forKey: .portsOpenIn)
   }
 }
@@ -44945,6 +44968,108 @@ public struct TerminalPorts: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.ports, forKey: .ports)
+  }
+}
+
+/// A shell that runs on the terminal's server.
+public struct TerminalShellDto: Codable, Equatable, Sendable {
+  public var id: String
+  public var startedAtMs: Int?
+  /// What runs in it now, such as `vim`, where the server says.
+  public var program: String?
+  /// Whether the handle's page shows it.
+  public var shown: Bool
+
+  public init(
+    id: String,
+    startedAtMs: Int? = nil,
+    program: String? = nil,
+    shown: Bool = false
+  ) {
+    self.id = id
+    self.startedAtMs = startedAtMs
+    self.program = program
+    self.shown = shown
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case startedAtMs
+    case program
+    case shown
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.startedAtMs = try container.decodeIfPresent(Int.self, forKey: .startedAtMs)
+    self.program = try container.decodeIfPresent(String.self, forKey: .program)
+    self.shown = try container.decodeIfPresent(Bool.self, forKey: .shown) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.startedAtMs, forKey: .startedAtMs)
+    try container.encodeIfPresent(self.program, forKey: .program)
+    try container.encode(self.shown, forKey: .shown)
+  }
+}
+
+/// Reply to `terminal.shells`: the live shells of the handle's page, newest
+/// first. Empty without [TerminalAttached.listsShells].
+public struct TerminalShells: Codable, Equatable, Sendable {
+  public var shells: [TerminalShellDto]
+
+  public init(
+    shells: [TerminalShellDto] = []
+  ) {
+    self.shells = shells
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case shells
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.shells = try container.decodeIfPresent([TerminalShellDto].self, forKey: .shells) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.shells, forKey: .shells)
+  }
+}
+
+/// Params for `terminal.endShell`: a shell `terminal.shells` listed.
+public struct TerminalShellRef: Codable, Equatable, Sendable {
+  public var handle: String
+  public var shellId: String
+
+  public init(
+    handle: String,
+    shellId: String
+  ) {
+    self.handle = handle
+    self.shellId = shellId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case handle
+    case shellId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.handle = try container.decode(String.self, forKey: .handle)
+    self.shellId = try container.decode(String.self, forKey: .shellId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.handle, forKey: .handle)
+    try container.encode(self.shellId, forKey: .shellId)
   }
 }
 
@@ -55180,6 +55305,24 @@ public enum Methods {
     public typealias Result = ConduitProtocol.TerminalWatching
   }
 
+  /// The shells of the handle's page that run on the server, shown or not.
+  ///
+  /// `terminal.shells`: TerminalHandleRef -> TerminalShells.
+  public enum TerminalShells: ConduitMethod {
+    public static let name = "terminal.shells"
+    public typealias Params = ConduitProtocol.TerminalHandleRef
+    public typealias Result = ConduitProtocol.TerminalShells
+  }
+
+  /// Ends a shell, with whatever runs in it.
+  ///
+  /// `terminal.endShell`: TerminalShellRef -> OkResult.
+  public enum TerminalEndShell: ConduitMethod {
+    public static let name = "terminal.endShell"
+    public typealias Params = ConduitProtocol.TerminalShellRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// Lets a handle go: its watch, its port previews.
   ///
   /// `terminal.detach`: TerminalHandleRef -> OkResult.
@@ -56011,6 +56154,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "terminal.ports", params: "TerminalHandleRef", result: "TerminalPorts"),
   MethodSpec(name: "terminal.previewPort", params: "TerminalPortRef", result: "TerminalPreview"),
   MethodSpec(name: "terminal.watch", params: "TerminalWatch", result: "TerminalWatching"),
+  MethodSpec(name: "terminal.shells", params: "TerminalHandleRef", result: "TerminalShells"),
+  MethodSpec(name: "terminal.endShell", params: "TerminalShellRef", result: "OkResult"),
   MethodSpec(name: "terminal.detach", params: "TerminalHandleRef", result: "OkResult"),
   MethodSpec(name: "computer.status", params: "ComputerScope", result: "ComputerStatus"),
   MethodSpec(name: "computer.open", params: "ComputerOpen", result: "ComputerView"),
@@ -57546,6 +57691,9 @@ public enum Conformance {
     "TerminalSelect",
     "TerminalServerDto",
     "TerminalServers",
+    "TerminalShellDto",
+    "TerminalShellRef",
+    "TerminalShells",
     "TerminalWatch",
     "TerminalWatching",
     "TextAppend",
@@ -58409,6 +58557,9 @@ public enum Conformance {
     case "TerminalSelect": return try json.roundTrip(TerminalSelect.self)
     case "TerminalServerDto": return try json.roundTrip(TerminalServerDto.self)
     case "TerminalServers": return try json.roundTrip(TerminalServers.self)
+    case "TerminalShellDto": return try json.roundTrip(TerminalShellDto.self)
+    case "TerminalShellRef": return try json.roundTrip(TerminalShellRef.self)
+    case "TerminalShells": return try json.roundTrip(TerminalShells.self)
     case "TerminalWatch": return try json.roundTrip(TerminalWatch.self)
     case "TerminalWatching": return try json.roundTrip(TerminalWatching.self)
     case "TextAppend": return try json.roundTrip(TextAppend.self)
@@ -59106,7 +59257,7 @@ let wireEntries: [UInt64] = [
   0x6b55254dcaab, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
   0x1ae7c0b62dd4, // dto NoteDetach
-  0xa5ec02267e3b, // dto NoteDetail
+  0x8a462f44da77, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
   0xee8e2c20dc1e, // dto NoteOpen
@@ -59267,7 +59418,7 @@ let wireEntries: [UInt64] = [
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
   0x7a62b805dabb, // dto TerminalAttach
-  0x293406cd56ed, // dto TerminalAttached
+  0xed82a21a743c, // dto TerminalAttached
   0x587ed68ef7be, // dto TerminalChanged
   0x60458438364c, // dto TerminalDisplayFile
   0xd948ee6e4f8a, // dto TerminalEntry
@@ -59284,6 +59435,9 @@ let wireEntries: [UInt64] = [
   0xc06b0dcbce08, // dto TerminalSelect
   0x7cd119d5d2d5, // dto TerminalServerDto
   0x3b1cba052c34, // dto TerminalServers
+  0x5d1611dafdfd, // dto TerminalShellDto
+  0x479ab655e0a5, // dto TerminalShellRef
+  0x678e5298f17e, // dto TerminalShells
   0xc9168315765a, // dto TerminalWatch
   0x725b85508ae5, // dto TerminalWatching
   0x530167acd209, // dto TextAppend
@@ -60063,6 +60217,7 @@ let wireEntries: [UInt64] = [
   0x9029c1aca5c2, // method terminal.attach
   0x17924fba0572, // method terminal.detach
   0x4478b81b2db5, // method terminal.download
+  0x1d7fea807986, // method terminal.endShell
   0x4f6deb2b8579, // method terminal.fileAction
   0x55133fca17a5, // method terminal.list
   0x77a0218bb7af, // method terminal.ports
@@ -60070,6 +60225,7 @@ let wireEntries: [UInt64] = [
   0xc2763430ccae, // method terminal.read
   0xc588e41c8c68, // method terminal.select
   0x5f1f256e53b6, // method terminal.servers
+  0xfc5af49220bd, // method terminal.shells
   0x5b8a3faa26ee, // method terminal.watch
   0xad77b3fb9614, // method turns.continue
   0xeb1c1e9254ba, // method turns.edit
@@ -60753,6 +60909,7 @@ let wireEntries: [UInt64] = [
   0x6e4309941038, // name ConduitMethods.terminalAttach
   0x7feebf379799, // name ConduitMethods.terminalDetach
   0xcad26ec983a0, // name ConduitMethods.terminalDownload
+  0x0652e43373c2, // name ConduitMethods.terminalEndShell
   0xd1e790495a77, // name ConduitMethods.terminalFileAction
   0xba0c13a1f8ea, // name ConduitMethods.terminalList
   0xbaa913bde8e3, // name ConduitMethods.terminalPorts
@@ -60761,6 +60918,7 @@ let wireEntries: [UInt64] = [
   0x245d22a98437, // name ConduitMethods.terminalRead
   0x541038027d97, // name ConduitMethods.terminalSelect
   0x50b3156bcf5e, // name ConduitMethods.terminalServers
+  0xbb3059b11996, // name ConduitMethods.terminalShells
   0x6f5b2e839d03, // name ConduitMethods.terminalWatch
   0x633dd803133a, // name ConduitMethods.turnsContinue
   0x4f0a1dbc0fc7, // name ConduitMethods.turnsEdit

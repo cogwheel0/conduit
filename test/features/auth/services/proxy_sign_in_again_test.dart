@@ -11,6 +11,7 @@ import 'package:conduit/platform/native_chat_page.dart'
     show nativeChatPageChosenProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
@@ -94,6 +95,10 @@ final _asked = NotifierProvider<_Asked, String?>(_Asked.new);
 final _active = NotifierProvider<_ActiveId, ServerConfig>(_ActiveId.new);
 
 void main() {
+  /// Where the router sends who opens the proxy's page, if elsewhere.
+  String? instead;
+  setUp(() => instead = null);
+
   Future<ProviderContainer> openChat(
     WidgetTester tester, {
     String initialLocation = '/',
@@ -103,12 +108,24 @@ void main() {
       navigatorKey: NavigationService.navigatorKey,
       observers: [NavigationLoggingObserver()],
       initialLocation: initialLocation,
+      redirect: (_, state) =>
+          state.matchedLocation == Routes.proxyAuth ? instead : null,
       routes: [
         GoRoute(
-          path: '/',
-          builder: (_, _) => const Scaffold(
-            body: Column(children: [Text('Chat'), LiveConnectionButton()]),
-          ),
+          path: Routes.connectionIssue,
+          builder: (_, _) => const Scaffold(body: Text('Issue')),
+        ),
+        // In a navigator of its own, as the app's chat is.
+        ShellRoute(
+          builder: (_, _, child) => child,
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(
+                body: Column(children: [Text('Chat'), LiveConnectionButton()]),
+              ),
+            ),
+          ],
         ),
         GoRoute(
           path: Routes.splash,
@@ -363,6 +380,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chat'), findsOneWidget);
     expect(find.text(_notice), findsOneWidget);
+    await noticeGoes(tester);
+  }, variant: phones);
+
+  testWidgets("a proxy page the router sends elsewhere can be opened again", (
+    tester,
+  ) async {
+    final container = await openChat(tester);
+    instead = Routes.connectionIssue;
+    final answers = <ProxyAuthResult?>[];
+    void open() => openProxyRenewal(
+      NavigationService.context!,
+      _server,
+      onFinished: (result, _) => answers.add(result),
+    );
+    open();
+    await tester.pumpAndSettle();
+    expect(find.text('Issue'), findsOneWidget);
+    expect(answers, [null]);
+    expect(container.read(proxySignInForRouteEditingProvider), isFalse);
+
+    instead = null;
+    open();
+    await tester.pumpAndSettle();
+    expect(find.text('Proxy page'), findsOneWidget);
+    expect(container.read(proxySignInForRouteEditingProvider), isTrue);
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(answers, hasLength(2));
+    expect(answers.last?.success, isTrue);
+    expect(container.read(proxySignInForRouteEditingProvider), isFalse);
+  }, variant: phones);
+
+  testWidgets('a proxy page that is left before it is built can be opened '
+      'again', (tester) async {
+    final container = await openChat(tester);
+    final answers = <ProxyAuthResult?>[];
+    final router = GoRouter.of(NavigationService.context!);
+    void open() => openProxyRenewal(
+      NavigationService.context!,
+      _server,
+      onFinished: (result, _) => answers.add(result),
+    );
+    open();
+    expect(router.state.matchedLocation, Routes.proxyAuth);
+    router.go(Routes.connectionIssue);
+    await tester.pumpAndSettle();
+    expect(find.text('Issue'), findsOneWidget);
+    expect(answers, [null]);
+    expect(container.read(proxySignInForRouteEditingProvider), isFalse);
+    open();
+    await tester.pumpAndSettle();
+    expect(find.text('Proxy page'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(answers, [null, null]);
+  }, variant: phones);
+
+  testWidgets("asked for while a sheet of the chat's is open, the notice comes "
+      'once that is closed', (tester) async {
+    final container = await openChat(tester);
+    ThemedSheets.showCustom<void>(
+      context: tester.element(find.text('Chat')),
+      builder: (_) => const Text('Models'),
+    ).ignore();
+    await tester.pumpAndSettle();
+    final sheet = tester.element(find.text('Models'));
+    // Not where dialogs open.
+    expect(
+      Navigator.of(sheet),
+      isNot(NavigationService.navigator),
+    );
+    await answered(tester, container, byProxy: true);
+    expect(find.text('Models'), findsOneWidget);
+    expect(find.text(_notice), findsNothing);
+    Navigator.of(sheet).pop();
+    await tester.pumpAndSettle();
+    await noticeGoes(tester);
+  }, variant: phones);
+
+  testWidgets('asked for while a dialog is open, the notice comes once that '
+      'is closed', (tester) async {
+    final container = await openChat(tester);
+    final navigator = NavigationService.navigator!;
+    showDialog<void>(
+      context: navigator.context,
+      builder: (_) => const AlertDialog(title: Text('Question')),
+    ).ignore();
+    await tester.pumpAndSettle();
+    await answered(tester, container, byProxy: true);
+    expect(find.text('Question'), findsOneWidget);
+    expect(find.text(_notice), findsNothing);
+    navigator.pop();
+    await tester.pumpAndSettle();
     await noticeGoes(tester);
   }, variant: phones);
 

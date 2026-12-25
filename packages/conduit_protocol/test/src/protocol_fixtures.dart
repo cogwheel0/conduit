@@ -947,6 +947,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
     ],
     recoveredFrom: 'n0',
+    conflictCopyId: 'n3',
   ),
   'noteOpen': const NoteOpen(id: 'n2', pageId: 'p2'),
   'notePage': const NotePageDto(id: 'p2', title: 'Beds'),
@@ -1293,6 +1294,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     handle: 'h1',
     cwd: '/home/ada',
     supported: false,
+    listsShells: true,
     portsOpenIn: TerminalPortsOpen.computer,
   ),
   'terminalPath': const TerminalPath(handle: 'h1', path: '/home/ada/'),
@@ -1326,6 +1328,16 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'terminalPorts': const TerminalPorts(
     ports: <TerminalPort>[TerminalPort(port: 8080)],
   ),
+  'terminalShell': const TerminalShellDto(
+    id: 's-1',
+    startedAtMs: 1767225600000,
+    program: 'vim',
+    shown: true,
+  ),
+  'terminalShells': const TerminalShells(
+    shells: <TerminalShellDto>[TerminalShellDto(id: 's-1')],
+  ),
+  'terminalShellRef': const TerminalShellRef(handle: 'h1', shellId: 's-1'),
   'terminalHandleRef': const TerminalHandleRef(handle: 'h1'),
   'terminalPortRef': const TerminalPortRef(handle: 'h1', port: 3000),
   'terminalPreview': const TerminalPreview(
