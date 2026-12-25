@@ -106,7 +106,10 @@ const _longestAttributeRead = 10;
       to = i = skip(i, (unit) => !_isSpace(unit) && unit != _close);
     }
     if (_attributesRead.contains(attribute)) {
-      attributes.putIfAbsent(attribute, () => html.substring(from, to).trim());
+      attributes.putIfAbsent(
+        attribute,
+        () => _decoded(html.substring(from, to)).trim(),
+      );
     }
   }
   return (
@@ -115,6 +118,28 @@ const _longestAttributeRead = 10;
     end: null,
   );
 }
+
+/// An attribute's [value] with its character references read: those by number,
+/// and the names an address can be disguised with.
+String _decoded(String value) => value.contains('&')
+    ? value.replaceAllMapped(_reference, (match) {
+        final number = match[1] != null
+            ? int.parse(match[1]!)
+            : match[2] != null
+            ? int.parse(match[2]!, radix: 16)
+            : null;
+        if (number == null) return _named[match[3]]!;
+        return number > 0x10FFFF ? '' : String.fromCharCode(number);
+      })
+    : value;
+
+final _reference = RegExp(
+  '&(?:#([0-9]{1,8});?|#[xX]([0-9a-fA-F]{1,8});?|(${_named.keys.join('|')});)',
+);
+const _named = {
+  'amp': '&', 'colon': ':', 'sol': '/', 'period': '.', 'quot': '"', //
+  'apos': "'", 'num': '#', 'Tab': '\t', 'NewLine': '\n',
+};
 
 const _slash = 0x2F;
 const _close = 0x3E;

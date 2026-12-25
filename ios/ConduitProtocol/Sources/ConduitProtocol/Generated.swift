@@ -6693,10 +6693,11 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [error] -- at most one;
-/// 6. [codeExecution] -- one per execution;
-/// 7. [sources] -- at most one;
-/// 8. [followUps] -- at most one, only once the answer is finished.
+/// 5. [madeArtifacts] -- at most one;
+/// 6. [error] -- at most one;
+/// 7. [codeExecution] -- one per execution;
+/// 8. [sources] -- at most one;
+/// 9. [followUps] -- at most one, only once the answer is finished.
 ///
 /// A kind this build does not know (from a newer daemon) is skipped.
 public enum MessageBlockKind: Codable, Hashable, Sendable {
@@ -6769,6 +6770,12 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// [MessageBlockDto.summary] (plain text, the model's own words; absent
   /// without one). Hosts word each state themselves.
   case compaction
+  /// The artifacts the answer made or changed with Open WebUI's
+  /// `manage_artifact` tool, which its server keeps
+  /// ([MessageBlockDto.madeArtifacts]): one chip each, which opens its page
+  /// with `embeds.artifact`. Not [ChatMessageDto.artifacts], which are written
+  /// into the answer's text.
+  case madeArtifacts
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -6789,6 +6796,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "embeds": self = .embeds
     case "changedFiles": self = .changedFiles
     case "compaction": self = .compaction
+    case "madeArtifacts": self = .madeArtifacts
     default: self = .unknown(rawValue)
     }
   }
@@ -6811,6 +6819,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .embeds: return "embeds"
     case .changedFiles: return "changedFiles"
     case .compaction: return "compaction"
+    case .madeArtifacts: return "madeArtifacts"
     case .unknown(let raw): return raw
     }
   }
@@ -6822,6 +6831,39 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// An artifact Open WebUI's server keeps, as an answer names it.
+public struct MadeArtifactDto: Codable, Equatable, Sendable {
+  public var id: String
+  /// The model's words: plain text on one line, never markdown. May be
+  /// empty.
+  public var title: String
+
+  public init(
+    id: String,
+    title: String
+  ) {
+    self.id = id
+    self.title = title
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.title = try container.decode(String.self, forKey: .title)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
   }
 }
 
@@ -7118,6 +7160,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   public var followUps: [String]?
   /// `embeds`: what the answer carries, in order.
   public var embeds: [EmbedDto]?
+  /// `madeArtifacts`: in the order the answer last changed them.
+  public var madeArtifacts: [MadeArtifactDto]?
   /// `changedFiles`: each changed file, in the order the tools changed
   /// them.
   public var changedFiles: [ChangedFileDto]?
@@ -7153,6 +7197,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     sources: [ChatSourceDto]? = nil,
     followUps: [String]? = nil,
     embeds: [EmbedDto]? = nil,
+    madeArtifacts: [MadeArtifactDto]? = nil,
     changedFiles: [ChangedFileDto]? = nil,
     hermesError: HermesErrorDto? = nil,
     group: SectionGroupDto? = nil
@@ -7181,6 +7226,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.sources = sources
     self.followUps = followUps
     self.embeds = embeds
+    self.madeArtifacts = madeArtifacts
     self.changedFiles = changedFiles
     self.hermesError = hermesError
     self.group = group
@@ -7211,6 +7257,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case sources
     case followUps
     case embeds
+    case madeArtifacts
     case changedFiles
     case hermesError
     case group
@@ -7242,6 +7289,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.sources = try container.decodeIfPresent([ChatSourceDto].self, forKey: .sources)
     self.followUps = try container.decodeIfPresent([String].self, forKey: .followUps)
     self.embeds = try container.decodeIfPresent([EmbedDto].self, forKey: .embeds)
+    self.madeArtifacts = try container.decodeIfPresent([MadeArtifactDto].self, forKey: .madeArtifacts)
     self.changedFiles = try container.decodeIfPresent([ChangedFileDto].self, forKey: .changedFiles)
     self.hermesError = try container.decodeIfPresent(HermesErrorDto.self, forKey: .hermesError)
     self.group = try container.decodeIfPresent(SectionGroupDto.self, forKey: .group)
@@ -7273,6 +7321,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.sources, forKey: .sources)
     try container.encodeIfPresent(self.followUps, forKey: .followUps)
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
+    try container.encodeIfPresent(self.madeArtifacts, forKey: .madeArtifacts)
     try container.encodeIfPresent(self.changedFiles, forKey: .changedFiles)
     try container.encodeIfPresent(self.hermesError, forKey: .hermesError)
     try container.encodeIfPresent(self.group, forKey: .group)
@@ -21378,6 +21427,120 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.html, forKey: .html)
     try container.encode(self.baseUrl, forKey: .baseUrl)
+  }
+}
+
+/// Params for `embeds.artifact`: an artifact as an answer's block named it.
+public struct ArtifactDocumentQuery: Codable, Equatable, Sendable {
+  public var artifact: MadeArtifactDto
+  /// `light` or `dark`.
+  public var theme: String
+  /// A BCP 47 tag, such as `en` or `pt-BR`.
+  public var locale: String
+
+  public init(
+    artifact: MadeArtifactDto,
+    theme: String = "light",
+    locale: String = "en"
+  ) {
+    self.artifact = artifact
+    self.theme = theme
+    self.locale = locale
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case artifact
+    case theme
+    case locale
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.artifact = try container.decode(MadeArtifactDto.self, forKey: .artifact)
+    self.theme = try container.decodeIfPresent(String.self, forKey: .theme) ?? "light"
+    self.locale = try container.decodeIfPresent(String.self, forKey: .locale) ?? "en"
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.artifact, forKey: .artifact)
+    try container.encode(self.theme, forKey: .theme)
+    try container.encode(self.locale, forKey: .locale)
+  }
+}
+
+/// Reply to `embeds.artifact`: the artifact's page, opened for this account
+/// now, and asked for anew at each tap. Shown, and never stored, logged or
+/// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
+/// `gone`, `tooLarge` or `failed`.
+///
+/// It holds the address it was opened at and what the page saved: no description
+/// of it prints them.
+public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ArtifactDocument(<redacted>)" }
+  public var debugDescription: String { description }
+
+  /// The page, to load as a string.
+  public var html: String
+  /// The address to load [html] at.
+  public var baseUrl: String
+  /// What the web view may reach, and nothing else, unless [anySite].
+  public var hosts: [String]
+  /// The page may load from any site, as in Open WebUI's web client: hold the
+  /// web view to no hosts, and leave out the scripts that keep a page from
+  /// the network. Links and windows still go to the user first.
+  public var anySite: Bool
+  /// The page asks for files that are not its own, on other sites or elsewhere
+  /// on the server, which it does not get: say that parts of it may be missing.
+  /// Never with [anySite].
+  public var loadsOtherSites: Bool
+  /// The artifact in Open WebUI's web client, which asks for a sign-in: what
+  /// Open in Browser and sharing use.
+  public var webAddress: String
+
+  public init(
+    html: String,
+    baseUrl: String,
+    hosts: [String] = [],
+    anySite: Bool = false,
+    loadsOtherSites: Bool = false,
+    webAddress: String
+  ) {
+    self.html = html
+    self.baseUrl = baseUrl
+    self.hosts = hosts
+    self.anySite = anySite
+    self.loadsOtherSites = loadsOtherSites
+    self.webAddress = webAddress
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case html
+    case baseUrl
+    case hosts
+    case anySite
+    case loadsOtherSites
+    case webAddress
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.html = try container.decode(String.self, forKey: .html)
+    self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
+    self.hosts = try container.decodeIfPresent([String].self, forKey: .hosts) ?? []
+    self.anySite = try container.decodeIfPresent(Bool.self, forKey: .anySite) ?? false
+    self.loadsOtherSites = try container.decodeIfPresent(Bool.self, forKey: .loadsOtherSites) ?? false
+    self.webAddress = try container.decode(String.self, forKey: .webAddress)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.html, forKey: .html)
+    try container.encode(self.baseUrl, forKey: .baseUrl)
+    try container.encode(self.hosts, forKey: .hosts)
+    try container.encode(self.anySite, forKey: .anySite)
+    try container.encode(self.loadsOtherSites, forKey: .loadsOtherSites)
+    try container.encode(self.webAddress, forKey: .webAddress)
   }
 }
 
@@ -52755,14 +52918,20 @@ public enum Methods {
   }
 
   /// The page an embed is shown as ([EmbedDocument]). Refused
-  /// `rpc.invalidParams` for an MCP App, or for an embed with nothing to
-  /// show.
+  /// `rpc.invalidParams` for an MCP App, or an embed with nothing to show.
   ///
   /// `embeds.document`: EmbedDocumentQuery -> EmbedDocument.
   public enum EmbedsDocument: ConduitMethod {
     public static let name = "embeds.document"
     public typealias Params = ConduitProtocol.EmbedDocumentQuery
     public typealias Result = ConduitProtocol.EmbedDocument
+  }
+
+  /// `embeds.artifact`: ArtifactDocumentQuery -> ArtifactDocument.
+  public enum EmbedsArtifact: ConduitMethod {
+    public static let name = "embeds.artifact"
+    public typealias Params = ConduitProtocol.ArtifactDocumentQuery
+    public typealias Result = ConduitProtocol.ArtifactDocument
   }
 
   /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
@@ -55446,6 +55615,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "mcpApps.context", params: "McpAppContext", result: "OkResult"),
   MethodSpec(name: "mcpApps.close", params: "McpAppRef", result: "OkResult"),
   MethodSpec(name: "embeds.document", params: "EmbedDocumentQuery", result: "EmbedDocument"),
+  MethodSpec(name: "embeds.artifact", params: "ArtifactDocumentQuery", result: "ArtifactDocument"),
   MethodSpec(name: "diagrams.render", params: "DiagramQuery", result: "DiagramSceneDto"),
   MethodSpec(name: "speech.get", params: nil, result: "SpeechState"),
   MethodSpec(name: "speech.toggle", params: "SpeechToggle", result: "SpeechState"),
@@ -56558,6 +56728,8 @@ public enum Conformance {
     "AppleReport",
     "AppleToolDefinition",
     "ArchivedVisibility",
+    "ArtifactDocument",
+    "ArtifactDocumentQuery",
     "ArtifactDto",
     "AttachmentAvailability",
     "AttachmentRouteDto",
@@ -56973,6 +57145,7 @@ public enum Conformance {
     "LibreChatVerify",
     "LocationCommand",
     "LocationReport",
+    "MadeArtifactDto",
     "MarkUnread",
     "McpAppContext",
     "McpAppDto",
@@ -57416,6 +57589,8 @@ public enum Conformance {
     case "AppleReport": return try json.roundTrip(AppleReport.self)
     case "AppleToolDefinition": return try json.roundTrip(AppleToolDefinition.self)
     case "ArchivedVisibility": return try json.roundTrip(ArchivedVisibility.self)
+    case "ArtifactDocument": return try json.roundTrip(ArtifactDocument.self)
+    case "ArtifactDocumentQuery": return try json.roundTrip(ArtifactDocumentQuery.self)
     case "ArtifactDto": return try json.roundTrip(ArtifactDto.self)
     case "AttachmentAvailability": return try json.roundTrip(AttachmentAvailability.self)
     case "AttachmentRouteDto": return try json.roundTrip(AttachmentRouteDto.self)
@@ -57831,6 +58006,7 @@ public enum Conformance {
     case "LibreChatVerify": return try json.roundTrip(LibreChatVerify.self)
     case "LocationCommand": return try json.roundTrip(LocationCommand.self)
     case "LocationReport": return try json.roundTrip(LocationReport.self)
+    case "MadeArtifactDto": return try json.roundTrip(MadeArtifactDto.self)
     case "MarkUnread": return try json.roundTrip(MarkUnread.self)
     case "McpAppContext": return try json.roundTrip(McpAppContext.self)
     case "McpAppDto": return try json.roundTrip(McpAppDto.self)
@@ -58285,6 +58461,8 @@ let wireEntries: [UInt64] = [
   0x75907f8dea12, // dto AppleReport
   0x10afdc4d8fcb, // dto AppleToolDefinition
   0x0ddcf3f9a735, // dto ArchivedVisibility
+  0x95f6c3aea87a, // dto ArtifactDocument
+  0x54af3aa79eaa, // dto ArtifactDocumentQuery
   0xbac2f952ad73, // dto ArtifactDto
   0x9b630414ce12, // dto AttachmentAvailability
   0x3d495fb98a69, // dto AttachmentRouteDto
@@ -58700,6 +58878,7 @@ let wireEntries: [UInt64] = [
   0x40ecc8f20c5c, // dto LibreChatVerify
   0xef27195931f6, // dto LocationCommand
   0xc80dffb92aae, // dto LocationReport
+  0xc0098bb9f996, // dto MadeArtifactDto
   0x1563b49db164, // dto MarkUnread
   0x82b2b1d2e12b, // dto McpAppContext
   0x88e0fcae1bda, // dto McpAppDto
@@ -58734,7 +58913,7 @@ let wireEntries: [UInt64] = [
   0x7b0eefb814d0, // dto MergeProgress
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
-  0xe5c7ef3e1ffc, // dto MessageBlockDto
+  0x3e6d7abefb12, // dto MessageBlockDto
   0x9021171d04b4, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
@@ -59136,7 +59315,7 @@ let wireEntries: [UInt64] = [
   0xaf8a6808ed66, // enum McpAppEventKind
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
-  0x342ed0fc30c0, // enum MessageBlockKind
+  0xcec97d8544ac, // enum MessageBlockKind
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel
@@ -59447,6 +59626,7 @@ let wireEntries: [UInt64] = [
   0x30c013b9ce25, // method direct.test
   0xd530aa40ea58, // method drafts.get
   0x9dea42681691, // method drafts.save
+  0x392cf0d80c18, // method embeds.artifact
   0xc7f68b3b8907, // method embeds.document
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
@@ -60103,6 +60283,7 @@ let wireEntries: [UInt64] = [
   0x54d0b00d6947, // name ConduitMethods.draftsGet
   0xcf0edfe76d38, // name ConduitMethods.draftsPrefix
   0xb253f9e220bf, // name ConduitMethods.draftsSave
+  0x1b505eba9f8b, // name ConduitMethods.embedsArtifact
   0xdcef53795d97, // name ConduitMethods.embedsDocument
   0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
   0x117b5e850531, // name ConduitMethods.eventsSubscribe

@@ -1228,6 +1228,11 @@ abstract base class CoreStrings {
   ///
   /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
   String get voiceCallNotAllowed;
+
+  /// Changes here aren't saved, and the page can't use your tools. Open it in a browser for that.
+  ///
+  /// Shown once under a page (an artifact a model made, such as a tracker) when that page tries to save something or to use one of the user's tools, which it can't in this app yet.
+  String get artifactNoChanges;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1952,6 +1957,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
+
+  @override
+  String get artifactNoChanges => 'Changes here aren\'t saved, and the page can\'t use your tools. Open it in a browser for that.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2676,6 +2684,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
+
+  @override
+  String get artifactNoChanges => 'Změny se tady neukládají a stránka nemůže používat vaše nástroje. K tomu ji otevřete v prohlížeči.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3400,6 +3411,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
+
+  @override
+  String get artifactNoChanges => 'Änderungen hier werden nicht gespeichert, und die Seite kann deine Tools nicht verwenden. Öffne sie dafür in einem Browser.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4124,6 +4138,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
+
+  @override
+  String get artifactNoChanges => 'Los cambios que hagas aquí no se guardan y la página no puede usar tus herramientas. Para eso, ábrela en un navegador.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4848,6 +4865,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
+
+  @override
+  String get artifactNoChanges => 'Les modifications faites ici ne sont pas enregistrées et la page ne peut pas utiliser vos outils. Pour cela, ouvrez-la dans un navigateur.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5572,6 +5592,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
+
+  @override
+  String get artifactNoChanges => 'Le modifiche fatte qui non vengono salvate e la pagina non può usare i tuoi strumenti. Per farlo, aprila in un browser.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6296,6 +6319,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
+
+  @override
+  String get artifactNoChanges => 'ここでの変更は保存されず、このページはツールを使えません。必要な場合はブラウザで開いてください。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7020,6 +7046,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
+
+  @override
+  String get artifactNoChanges => '여기서 변경한 내용은 저장되지 않으며 페이지가 도구를 사용할 수 없습니다. 필요하면 브라우저에서 여세요.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -7744,6 +7773,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
+
+  @override
+  String get artifactNoChanges => 'Wijzigingen hier worden niet opgeslagen en de pagina kan je tools niet gebruiken. Open de pagina daarvoor in een browser.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8468,6 +8500,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
+
+  @override
+  String get artifactNoChanges => 'Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9192,6 +9227,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
+
+  @override
+  String get artifactNoChanges => 'Изменения здесь не сохраняются, и страница не может использовать ваши инструменты. Для этого откройте её в браузере.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -9916,6 +9954,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
+
+  @override
+  String get artifactNoChanges => 'Zmeny sa tu neukladajú a stránka nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -10640,6 +10681,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
+
+  @override
+  String get artifactNoChanges => '在此处所做的更改不会保存，页面也无法使用你的工具。如需这些功能，请在浏览器中打开。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11364,4 +11408,7 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
+
+  @override
+  String get artifactNoChanges => '在此處所做的變更不會儲存，頁面也無法使用你的工具。如需這些功能，請在瀏覽器中開啟。';
 }
