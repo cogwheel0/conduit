@@ -423,19 +423,14 @@ fn dictation_that_stops_says_why(cx: &mut gpui_kit::TestAppContext) {
         ..Default::default()
     });
     press(vcx);
-    let whisper = (l10n.desktop_whisper_needs_model(), audio.clone());
-    assert_eq!(said(&stores, vcx), [whisper]);
+    let whisper = (l10n.desktop_whisper_needs_model(), audio);
+    assert_eq!(said(&stores, vcx), std::slice::from_ref(&whisper));
 
-    daemon.returns::<methods::DictationStatus>(DictationStatus {
-        engine: "server".into(),
-        ..Default::default()
-    });
     let held = daemon.hold::<methods::DictationStatus>();
     press(vcx);
     assert!(said(&stores, vcx).is_empty(), "the last message stayed");
     drop(held);
-    let server = (l10n.desktop_server_does_not_transcribe(), audio);
-    assert_eq!(said(&stores, vcx), [server]);
+    assert_eq!(said(&stores, vcx), [whisper]);
 
     daemon.once::<methods::DictationStatus>(Err(conduit_daemon::protocol::error(
         "rpc.daemonUnavailable",

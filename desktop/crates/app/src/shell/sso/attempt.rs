@@ -9,6 +9,8 @@ use conduit_protocol::TailscaleWebViewProxyDto;
 use gpui_kit::Task;
 use gpui_kit::{AnyWindowHandle, App};
 
+use crate::stores::accounts::AccountsStore;
+
 /// A sign-in under way. Its window opens only after a lookup, so leaving it
 /// closes the window or keeps it from opening.
 #[derive(Clone, Default)]
@@ -78,6 +80,26 @@ impl Attempt {
         if let Some(window) = window {
             let _ = window.update(cx, |_, window, _| window.remove_window());
         }
+    }
+}
+
+/// The account in charge of the chats as a sign-in's form last knew it.
+pub struct InCharge(Option<Option<String>>);
+
+impl InCharge {
+    pub fn new(accounts: &AccountsStore) -> Self {
+        Self(accounts.known_scope())
+    }
+
+    /// Whether another one is in charge now, or none any more: the switch that
+    /// leaves the sign-in behind. A list not read yet, or read for the first
+    /// time, says nothing of one.
+    pub fn changed(&mut self, accounts: &AccountsStore) -> bool {
+        let Some(now) = accounts.known_scope() else {
+            return false;
+        };
+        let was = self.0.replace(now);
+        was.is_some() && was != self.0
     }
 }
 
