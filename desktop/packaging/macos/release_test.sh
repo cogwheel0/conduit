@@ -1148,6 +1148,32 @@ STUB
     fail "a create that hung: image '$(cat "$tmp/create-hangs/Conduit.dmg" 2>/dev/null)', steps: $(steps "$tmp/create-hangs/Conduit.dmg")"
     sed 's/^/      /' "$tmp/out.txt"
   fi
+
+  # The killed call can be seen to end while its watchdog is still running:
+  # this `kill` holds the watchdog there until the script has paused it.
+  watchdog_late() { # dmg
+    (
+      export PATH="$tmp/disk-bin:$PATH" STUB_HANG=1 STUB_CALLS="$1.calls" STUB_STEPS="$1.steps"
+      mkdir -p "$(dirname "$1")"
+      mkfifo "$1.steps.hang"
+      # shellcheck disable=SC2016
+      bash -c '. "$1/lib.sh"
+        kill() {
+          builtin kill "$@" || return
+          case "$1" in
+            -KILL) until [ -e "$paused" ]; do :; done ;;
+            -STOP) : >"$paused" ;;
+          esac
+        }
+        paused="$2.paused"
+        hdiutil_within 300 create "$2"' _ "$here" "$1"
+    )
+  }
+  expect 1 "a hung call whose watchdog is still running when the call ends fails too" \
+    watchdog_late "$tmp/watchdog-late/Conduit.dmg"
+  grep -q '^hdiutil: no answer in 300 s, stopped$' "$tmp/out.txt" &&
+    pass "and still says it was stopped at the limit" ||
+    { fail "a hung call whose watchdog ended late said:"; sed 's/^/      /' "$tmp/out.txt"; }
 fi
 
 echo
