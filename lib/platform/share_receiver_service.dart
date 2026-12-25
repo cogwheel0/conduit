@@ -19,6 +19,7 @@ import '../core/services/media_upload_controller.dart';
 import '../core/services/native_sheet_bridge.dart';
 import '../core/utils/current_localizations.dart';
 import '../features/chat/services/file_attachment_service.dart';
+import '../features/chat/services/shared_link_opener.dart';
 import '../features/navigation/providers/sidebar_providers.dart';
 import '../shared/services/navigation_service.dart';
 import '../shared/widgets/platform_ui/platform_ui.dart';
@@ -499,7 +500,9 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           scheduleProcessPending();
           return;
         }
-        result = await _processPayload(ref.container, pending);
+        result = await _openSharedChatIn(pending)
+            ? SharedPayloadProcessResult.consumed
+            : await _processPayload(ref.container, pending);
         if (result == SharedPayloadProcessResult.retry) {
           scheduleProcessPending(const Duration(milliseconds: 300));
           return;
@@ -793,6 +796,16 @@ String? _normalizeSharedFilePath(String? value) {
   }
 
   return trimmed;
+}
+
+/// Opens the shared chat [payload] links to, or says why it does not open.
+/// False when it is no such link, or none of the user's servers has it: it is
+/// then text for a message, as any share, and no server was asked.
+Future<bool> _openSharedChatIn(SharedPayload payload) async {
+  final link = sharedChatLinkIn(payload);
+  final context = NavigationService.context;
+  if (link == null || context == null) return false;
+  return openSharedChat(context, link, scope: 'share/receiver');
 }
 
 Future<SharedPayloadProcessResult> _processPayload(

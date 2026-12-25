@@ -7,6 +7,8 @@ import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/utils/server_file_share.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show parseSharedChatLink;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/models/file_info.dart';
@@ -18,12 +20,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../widgets/enhanced_image_attachment.dart';
+import 'shared_link_opener.dart';
 
 /// Opens a link tapped in a message Open WebUI holds. One to a file on the
 /// account's own server opens as that file does when attached: an image in
 /// the viewer, any other shared, read as the account in use at the tap
 /// ([sendAuthorizedInOpenWebUiSession]). One to a channel there, or a thread in
-/// it, opens in the app. Any other link goes to [launchExternalLink].
+/// it, opens in the app, as does a shared chat's link on a server of the
+/// user's. Any other link goes to [launchExternalLink].
 Future<void> openMessageLink(
   BuildContext context,
   WidgetRef ref,
@@ -31,6 +35,14 @@ Future<void> openMessageLink(
   required String scope,
 }) async {
   final tap = ++_linkTaps;
+  // Asked without a wait: a channel's link is opened for the account in charge
+  // at the tap.
+  if (parseSharedChatLink(url) case final link?) {
+    if (!await openSharedChat(context, link, scope: scope)) {
+      await launchExternalLink(url, scope: scope);
+    }
+    return;
+  }
   if (url.contains('/channels/')) {
     if (await _openChannelLink(context, url, tap)) return;
     if (!context.mounted) return;
