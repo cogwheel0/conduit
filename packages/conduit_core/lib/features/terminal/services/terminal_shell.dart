@@ -75,8 +75,17 @@ final class TerminalShell {
       '\x1b[?1049l\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l'
       '\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[r\x1b[0m\x1b[H\x1b[2J\x1b[3J';
 
-  /// The server sends a replay in pieces of this size, the last one shorter.
+  /// The server sends a replay in pieces of this size, the last one shorter;
+  /// before 0.16.5 all of it in one piece.
   static const int _replayPiece = 64 * 1024;
+
+  /// The most of its output a server keeps, and so the longest replay.
+  static const int _kept = 1024 * 1024;
+
+  /// A replay comes at once. No server says where it ends, so after this long
+  /// without a piece it has: long enough for a slow connection, as an old
+  /// question answered again would be typed into the shell.
+  static const Duration _replayQuiet = Duration(seconds: 10);
 
   final TerminalService _service;
   final TerminalServerInfo _server;
@@ -94,6 +103,8 @@ final class TerminalShell {
   bool _heard = false;
   bool _replaying = false;
   bool _lastPiece = false;
+  int? _replayStart;
+  Timer? _quiet;
   bool _closed = false;
 
   /// The shell this is, on the server.
@@ -111,6 +122,7 @@ final class TerminalShell {
   /// Lets the shell go: it goes on where the server keeps it.
   Future<void> close() async {
     _closed = true;
+    _quiet?.cancel();
     final channel = _channel;
     _channel = null;
     unawaited(_subscription?.cancel() ?? Future<void>.value());
@@ -162,6 +174,8 @@ final class TerminalShell {
     session = to;
     _joined = _replaying = join;
     _heard = _lastPiece = false;
+    _replayStart = null;
+    _waitForReplay();
     _channel = channel;
     if (_resize case final resize?) channel.sink.add(resize);
     _subscription = channel.stream.listen(
@@ -175,8 +189,12 @@ final class TerminalShell {
   void _onMessage(dynamic message) {
     if (message is! Object) return;
     if (_joined && message is String) {
-      if (_piece(message) case final length?) {
-        _lastPiece = length < _replayPiece;
+      if (_piece(message) case (:final start, :final end)?) {
+        _lastPiece =
+            end - start != _replayPiece ||
+            end - (_replayStart ??= start) >= _kept;
+        // It is on its way, however long it takes.
+        _quiet?.cancel();
         if (!_heard) {
           _heard = true;
           _output.add((data: utf8.encode(resetScreen), replay: true));
@@ -195,9 +213,16 @@ final class TerminalShell {
     }
     _output.add((data: message, replay: _replaying));
     if (_lastPiece) _replaying = false;
+    _waitForReplay();
+  }
+
+  void _waitForReplay() {
+    _quiet?.cancel();
+    if (_replaying) _quiet = Timer(_replayQuiet, () => _replaying = false);
   }
 
   void _onDone() {
+    _quiet?.cancel();
     _channel = null;
     if (_closed) return;
     // Refused: another window has it, it ended since it was listed, or it
@@ -211,9 +236,9 @@ final class TerminalShell {
     unawaited(_output.close());
   }
 
-  /// How long the piece of output is that [message] announces; null when it
+  /// Where in the output the piece is that [message] announces; null when it
   /// announces none.
-  static int? _piece(String message) {
+  static ({int start, int end})? _piece(String message) {
     if (!message.startsWith('{')) return null;
     try {
       final note = jsonDecode(message);
@@ -222,7 +247,7 @@ final class TerminalShell {
         'start': final int start,
         'end': final int end,
       }) {
-        return end - start;
+        return (start: start, end: end);
       }
     } on FormatException {
       // Not one, then.

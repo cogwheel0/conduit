@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -111,6 +112,74 @@ void main() {
     verifyNever(() => service.createSession(server, sessionScopeId: 'scope'));
   });
 
+  const full = 64 * 1024;
+  // What is announced, with how long it is quiet before it.
+  for (final (what, pieces, old) in [
+    (
+      'all of it in one long piece, as Open Terminal 0.16.2 sends it',
+      [(0, 3 * full + 5, 0), (3 * full + 5, 3 * full + 6, 0)],
+      [true, false],
+    ),
+    (
+      'full pieces only, and then nothing for a while',
+      [(0, full, 0), (full, 2 * full, 9), (2 * full, 2 * full + 1, 11)],
+      [true, true, false],
+    ),
+    (
+      'full pieces only, as much as a server keeps',
+      [
+        for (var i = 3; i < 19; i++) (i * full, (i + 1) * full, 0),
+        (19 * full, 20 * full, 0),
+      ],
+      [for (var i = 0; i < 16; i++) true, false],
+    ),
+    (
+      'nothing, for a shell that had said nothing',
+      [(0, 1, 11), (1, 2, 0)],
+      [false, false],
+    ),
+  ]) {
+    test('the replay ends with $what', () {
+      fakeAsync((time) {
+        late TerminalShell shell;
+        unawaited(open().then((opened) => shell = opened));
+        time.flushMicrotasks();
+        final heard = <(Object, bool)>[];
+        shell.output.listen((o) => heard.add((o.data, o.replay)));
+        for (final (start, end, quiet) in pieces) {
+          time.elapse(Duration(seconds: quiet));
+          channels['live']!.incoming
+            ..add(piece(start, end))
+            ..add(bytes('$start'));
+          time.flushMicrotasks();
+        }
+        check(utf8.decode(heard.first.$1 as List<int>))
+            .equals(TerminalShell.resetScreen);
+        check([for (final (_, replay) in heard.skip(1)) replay])
+            .deepEquals(old);
+        unawaited(shell.close());
+        time.flushMicrotasks();
+        check(time.pendingTimers).isEmpty();
+      });
+    });
+  }
+
+  test('an announced piece of the replay may take its time', () {
+    fakeAsync((time) {
+      late TerminalShell shell;
+      unawaited(open().then((opened) => shell = opened));
+      time.flushMicrotasks();
+      final heard = <bool>[];
+      shell.output.listen((o) => heard.add(o.replay));
+      channels['live']!.incoming.add(piece(0, 1024 * 1024));
+      time.elapse(const Duration(seconds: 30));
+      channels['live']!.incoming.add(bytes('old'));
+      time.flushMicrotasks();
+      check(heard).deepEquals([true, true]);
+      unawaited(shell.close());
+    });
+  });
+
   test('a server that keeps no list of its own shells is not asked', () async {
     final shell = await open(mayJoin: false);
     final heard = <bool>[];
@@ -164,26 +233,28 @@ void main() {
     check(opened).deepEquals(['live', 'new-1']);
   });
 
-  test('a joined shell that does not say what is old gives way to a new one',
-      () async {
-    final shell = await open();
-    final heard = <(Object, bool)>[];
-    shell.output.listen((o) => heard.add((o.data, o.replay)));
+  test(
+    'a joined shell that does not say what is old gives way to a new one',
+    () async {
+      final shell = await open();
+      final heard = <(Object, bool)>[];
+      shell.output.listen((o) => heard.add((o.data, o.replay)));
 
-    channels['live']!.incoming
-      ..add('{"type":"pong"}')
-      ..add(bytes('old \x1b[6n'))
-      ..add(bytes('more'));
-    await pumpEventQueue();
-    check(heard).isEmpty();
-    check(opened).deepEquals(['live', 'new-1']);
-    check(shell.session.sessionId).equals('new-1');
+      channels['live']!.incoming
+        ..add('{"type":"pong"}')
+        ..add(bytes('old \x1b[6n'))
+        ..add(bytes('more'));
+      await pumpEventQueue();
+      check(heard).isEmpty();
+      check(opened).deepEquals(['live', 'new-1']);
+      check(shell.session.sessionId).equals('new-1');
 
-    final now = bytes('now');
-    channels['new-1']!.incoming.add(now);
-    await pumpEventQueue();
-    check(heard).deepEquals([(now, false)]);
-  });
+      final now = bytes('now');
+      channels['new-1']!.incoming.add(now);
+      await pumpEventQueue();
+      check(heard).deepEquals([(now, false)]);
+    },
+  );
 
   test('a joined shell that ends later is not replaced', () async {
     final shell = await open();
