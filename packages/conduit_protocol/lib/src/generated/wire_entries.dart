@@ -12,6 +12,7 @@ const Map<String, int> wireEntries = <String, int>{
   'constant kMinUiFontSize': 0x61047fdbc0c6,
   'constant negotiatedSubprotocol': 0x2985ed73dc40,
   'constant redactedOutsideDart': 0xf3c6cae3e470,
+  'constant reservedMethodPrefixes': 0xf87a215298e1,
   'dto AboutInfo': 0x68f8dc2cad75,
   'dto AcceptedResult': 0xe5cf6c16a7e9,
   'dto AccessEdit': 0x11e0c5c77d99,

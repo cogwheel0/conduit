@@ -33250,6 +33250,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x61047fdbc0c6, // constant kMinUiFontSize
     0x2985ed73dc40, // constant negotiatedSubprotocol
     0xf3c6cae3e470, // constant redactedOutsideDart
+    0xf87a215298e1, // constant reservedMethodPrefixes
     0x68f8dc2cad75, // dto AboutInfo
     0xe5cf6c16a7e9, // dto AcceptedResult
     0x11e0c5c77d99, // dto AccessEdit
