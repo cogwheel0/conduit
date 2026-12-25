@@ -978,7 +978,11 @@ class _WebContentFrameState extends State<WebContentFrame> {
           forMainFrameOnly: false,
           allowedOriginRules: const {'*'},
         ),
-        if (!widget.offline) ...tailscalePageScripts(_resolvedRemoteUri),
+        // A page held to its own files is without WebRTC anyway.
+        if (!widget.offline || widget.anySite)
+          ...tailscalePageScripts(
+            _hasHosts ? Uri.parse(widget.hosts.first) : _resolvedRemoteUri,
+          ),
         if (widget.offline) ...[
           if (!widget.anySite) heldNetworkScript(),
           UserScript(
