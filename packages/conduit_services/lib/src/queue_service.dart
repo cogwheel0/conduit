@@ -38,11 +38,34 @@ extension TurnsQueue on TurnsService {
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
 
+  /// `queue.add`: [queueAdd], its context judged for the model the message
+  /// will go to ([_shownModel]), whichever wrote the running answer. Only
+  /// judged: the scope keeps the running answer's model until the batch goes.
+  Future<QueueState> queueAddToShown(QueueAdd request) async {
+    if (request.openChat || request.context.isEmpty) return queueAdd(request);
+    final account = AccountScope.capture(_container);
+    Model? shown;
+    try {
+      shown = await _shownModel(_queueSession(request.chatId));
+    } on Exception catch (error) {
+      // The batch asks again when it goes, and is refused then with the
+      // reason; its context is judged by the last answer's model till then.
+      DebugLogger.warning(
+        'queue-model-unknown',
+        scope: 'daemon/turns',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+    account.require('the message is queued');
+    return queueAdd(request, model: shown);
+  }
+
   /// Queues what the composer holds behind [QueueAdd.chatId]'s running
   /// answer, as mobile's Queue does: its files and context go with it.
   /// With [QueueAdd.openChat], those are the app composer's tray, as the
-  /// page showed it.
-  QueueState queueAdd(QueueAdd request) {
+  /// page showed it. [model] is the model the message goes to when that is
+  /// not the scope's.
+  QueueState queueAdd(QueueAdd request, {Model? model}) {
     // The app composer's tray is the open chat's only files and context,
     // named or not: files of the request's own would be left behind.
     if ((request.shownTray != null && !request.openChat) ||
@@ -83,7 +106,7 @@ extension TurnsQueue on TurnsService {
       context.add(contextFromDto(attachment));
     }
     try {
-      return _enqueue(session, request);
+      return _enqueue(session, request, model: model);
     } on RpcError {
       tray.clearAll();
       context.clear();
@@ -146,11 +169,14 @@ extension TurnsQueue on TurnsService {
 
   /// Queues [request]'s words with what [session]'s tray holds, which the
   /// core takes for the draft.
-  QueueState _enqueue(_ChatSession session, QueueAdd request) {
+  QueueState _enqueue(_ChatSession session, QueueAdd request, {Model? model}) {
     final queue = session.scope.container.read(chatDraftQueueProvider.notifier);
     final QueuedChatDraft? draft;
     try {
-      draft = queue.enqueue(composerWireText(request.text, request.mentions));
+      draft = queue.enqueue(
+        composerWireText(request.text, request.mentions),
+        model: model,
+      );
     } on ChatContextNotTakenException {
       // As a send carrying it is refused.
       throw TurnsService._contextNotOffered;
@@ -643,8 +669,7 @@ extension _QueuedAnswers on TurnsService {
   Future<QueuedCompletionInfo> _queuedInfo(
     _ChatSession session,
     String messageId,
-  ) async =>
-      await _queuedInfoOrNull(session, messageId) ?? _throwNotQueued();
+  ) async => await _queuedInfoOrNull(session, messageId) ?? _throwNotQueued();
 
   Never _throwNotQueued() => throw const RpcError(
     code: ConduitErrorCodes.notFound,
