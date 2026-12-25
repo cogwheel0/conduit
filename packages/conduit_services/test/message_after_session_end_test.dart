@@ -4,11 +4,11 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
-import 'package:conduit_core/database/app_database.dart'
-    show AppDatabase, MessageRow;
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -21,6 +21,7 @@ import 'package:conduit_core/sync/chat_locks.dart'
     show ConversationLocks, chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/queued_completions_service.dart';
 import 'package:riverpod/riverpod.dart' show ProviderSubscription;
 import 'package:test/test.dart';
 
@@ -68,6 +69,7 @@ void main() {
   late AuthService auth;
   late DraftsService drafts;
   late TurnsService turns;
+  late ChatsService chats;
   late StepClock clock;
   late _Locks locks;
   late _Engine engine;
@@ -114,13 +116,23 @@ void main() {
     addTearDown(auth.dispose);
     drafts = DraftsService(runtime.container, temporary: TemporaryChats());
     clock = StepClock();
+    final queued = QueuedCompletionsService(runtime.container, events);
+    addTearDown(queued.dispose);
     turns = TurnsService(
       runtime.container,
       events,
       now: clock.now,
       pause: clock.pause,
+      queued: queued,
     );
     addTearDown(turns.dispose);
+    chats = ChatsService(
+      runtime.container,
+      events: events,
+      pause: clock.pause,
+      queued: queued,
+    )..turns = turns;
+    addTearDown(chats.dispose);
     final added = await accounts.add(
       AddAccount(
         server: ServerDraft(name: 'Marsh', url: owui.url),
@@ -181,7 +193,7 @@ void main() {
     await send('Herons?');
     subscribeWindow(events, turns, 'window', const [chatId]);
     await clock.during(answered.future);
-    expect(owui.chats.completions, hasLength(1));
+    check(owui.chats.completions).length.equals(1);
     await drafts.save(const DraftSave(chatId: chatId, text: draft));
   }
 
@@ -206,9 +218,9 @@ void main() {
     await send('Do herons fly?', to: to);
     await clock.during(ended);
     final told = await auth.status();
-    expect(told.phase, AuthPhase.credentialError);
-    expect(told.errorCode, ConduitErrorCodes.sessionExpired);
-    expect(owui.chats.completions, hasLength(1));
+    check(told.phase).equals(AuthPhase.credentialError);
+    check(told.errorCode).equals(ConduitErrorCodes.sessionExpired);
+    check(owui.chats.completions).length.equals(1);
   }
 
   /// The session ends as anything else is refused, not the message.
@@ -260,7 +272,7 @@ void main() {
     final signedIn = await auth.loginWithPassword(
       PasswordLogin(username: '$who@example.com', password: 'pw-$who'),
     );
-    expect(signedIn.isAuthenticated, isTrue);
+    check(signedIn.isAuthenticated).isTrue();
   }
 
   Future<void> outboxEmpties(AppDatabase database) => clock.during(
@@ -273,12 +285,9 @@ void main() {
   Future<String> draftInTheBox() async =>
       (await drafts.get(const DraftRef(chatId: chatId))).text;
 
-  final refused = throwsA(
-    isA<RpcError>().having(
-      (e) => e.code,
-      'code',
-      ConduitErrorCodes.sessionExpired,
-    ),
+  Future<void> isRefused(Future<Object?> turn) => check(turn).throws<RpcError>(
+    (it) =>
+        it.has((e) => e.code, 'code').equals(ConduitErrorCodes.sessionExpired),
   );
 
   /// The first question and its answer, by id.
@@ -296,16 +305,10 @@ void main() {
     await signIn('ada');
     final database = await openedFor('user-ada');
     await outboxEmpties(database);
-    expect(owui.chats.completions, hasLength(1));
-    expect(
-      await database.select(database.messages).get(),
-      everyElement(
-        isA<MessageRow>().having(
-          (m) => m.content,
-          'content',
-          isNot(contains('fly')),
-        ),
-      ),
+    check(owui.chats.completions).length.equals(1);
+    check(await database.select(database.messages).get()).every(
+      (it) =>
+          it.has((m) => m.content, 'content').not((it) => it.contains('fly')),
     );
   }
 
@@ -316,9 +319,9 @@ void main() {
     final database = await openedFor('user-ada');
     await outboxEmpties(database);
 
-    expect(owui.chats.completions, hasLength(2));
-    expect('${owui.chats.stored[chatId]}', contains('Do herons fly?'));
-    expect(await draftInTheBox(), draft);
+    check(owui.chats.completions).length.equals(2);
+    check('${owui.chats.stored[chatId]}').contains('Do herons fly?');
+    check(await draftInTheBox()).equals(draft);
   });
 
   test('so is the first message of a new chat, which goes once', () async {
@@ -326,11 +329,35 @@ void main() {
     await signIn('ada');
     await outboxEmpties(await openedFor('user-ada'));
 
-    expect(owui.chats.completions, hasLength(2));
-    expect(
-      owui.chats.stored.values.where((chat) => '$chat'.contains('fly?')),
-      hasLength(1),
+    check(owui.chats.completions).length.equals(2);
+    check(owui.chats.stored.values.where((chat) => '$chat'.contains('fly?')))
+        .length
+        .equals(1);
+  });
+
+  test('a window that learns of the new chat from the reply finds its answer '
+      'waiting, not being written, as soon as it can read it', () async {
+    await chatWithAnAnswer();
+    final ended = theEnd();
+    owui.revokeSessions();
+    final accepted = await clock.during(
+      turns.send(const SendTurn(model: 'harbor-model', text: 'Do herons fly?')),
     );
+    await clock.during(ended);
+    subscribeWindow(events, turns, 'late', [accepted.chatId]);
+    // Signed out, no chat is read: the sign-in page is up.
+    check(await chats.get(accepted.chatId)).isNull();
+
+    final made = owui.chats.holdNewChats = Completer<void>();
+    addTearDown(() {
+      if (!made.isCompleted) made.complete();
+    });
+    await signIn('ada');
+    await openedFor('user-ada');
+    final waiting = (await chats.get(accepted.chatId))!.messages.last;
+    check(waiting.id).equals(accepted.assistantMessageId);
+    check(waiting.streaming).isFalse();
+    check(waiting.queued).isNotNull();
   });
 
   test('a message told as not sent, as it could not be stored in time, is '
@@ -346,7 +373,7 @@ void main() {
       ),
     );
     clock.advance(const Duration(seconds: 5));
-    await expectLater(sending, refused);
+    await isRefused(sending);
 
     await letGo();
     await neverStored();
@@ -366,7 +393,7 @@ void main() {
       ),
     );
     clock.advance(const Duration(seconds: 5));
-    await expectLater(editing, refused);
+    await isRefused(editing);
 
     await letGo();
     await neverStored();
@@ -388,11 +415,11 @@ void main() {
         ),
       );
       await letGo();
-      expect((await clock.during(editing)).chatId, chatId);
+      check((await clock.during(editing)).chatId).equals(chatId);
 
       await signIn('ada');
       await outboxEmpties(await openedFor('user-ada'));
-      expect(owui.chats.completions, hasLength(2));
+      check(owui.chats.completions).length.equals(2);
     },
   );
 
@@ -439,11 +466,11 @@ void main() {
       await endSession();
       clock.advance(const Duration(seconds: 5));
       await pumpEventQueue();
-      expect(told, isNull);
+      check(told).isNull();
 
       admitted.complete();
-      expect((await clock.during(going)).assistantMessageId, isNotEmpty);
-      expect(owui.chats.completions, hasLength(2));
+      check((await clock.during(going)).assistantMessageId).isNotEmpty();
+      check(owui.chats.completions).length.equals(2);
     });
   }
 
@@ -471,14 +498,14 @@ void main() {
     subscribeWindow(events, turns, 'columns', const [chatId]);
     await letGo();
     final accepted = await clock.during(sending);
-    expect(accepted.chatId, chatId);
+    check(accepted.chatId).equals(chatId);
     // Each column's answer ends in the window, not the first one's alone.
-    expect(failed, hasLength(2));
-    expect(failed.first, accepted.assistantMessageId);
+    check(failed).length.equals(2);
+    check(failed.first).equals(accepted.assistantMessageId);
 
     await signIn('ada');
     await outboxEmpties(await openedFor('user-ada'));
-    expect(owui.chats.completions, hasLength(2));
+    check(owui.chats.completions).length.equals(2);
   });
 
   test('a new Hermes chat in the app is told as sent once its run starts, not '
@@ -528,7 +555,7 @@ void main() {
     made.complete();
     await clock.during(hermesServer.runHeld('tide'));
 
-    expect((await clock.during(sending)).chatId, isNotEmpty);
+    check((await clock.during(sending)).chatId).isNotEmpty();
   });
 
   test('the chats are read after signing in again, also when what waits can\'t '
@@ -541,7 +568,7 @@ void main() {
     await signIn('ada');
     await openedFor('user-ada');
     await pumpEventQueue();
-    expect(engine.pulls, contains('account-certified'));
+    check(engine.pulls).contains('account-certified');
   });
 
   test(
@@ -581,9 +608,9 @@ void main() {
         ),
       )..ignore();
       await pumpEventQueue();
-      expect(gone, isTrue);
+      check(gone).isTrue();
       // By its own end, not by the clock.
-      await expectLater(clock.during(going), refused);
+      await isRefused(clock.during(going));
     },
   );
 
@@ -593,8 +620,8 @@ void main() {
     final database = await openedFor('user-bob');
     await outboxEmpties(database);
 
-    expect(await draftInTheBox(), isEmpty);
-    expect(owui.chats.completions, hasLength(1));
-    expect('${owui.chats.stored[chatId]}', isNot(contains('fly')));
+    check(await draftInTheBox()).isEmpty();
+    check(owui.chats.completions).length.equals(1);
+    check('${owui.chats.stored[chatId]}').not((it) => it.contains('fly'));
   });
 }

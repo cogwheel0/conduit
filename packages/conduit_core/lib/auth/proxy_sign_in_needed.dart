@@ -32,14 +32,11 @@ final class ProxySignInNeeded extends Notifier<String?> {
   /// Some proxies guard a few addresses only, or let a few through.
   static const _pauseAfterQuestion = Duration(seconds: 30);
 
-  Future<bool?>? _question;
+  Future<_Answer>? _question;
   Timer? _pause;
 
   /// What another answer said since the last question: that a proxy gave it.
   bool? _seen;
-
-  /// Whether the last question was refused by Open WebUI itself.
-  bool _sessionRefused = false;
 
   @override
   String? build() {
@@ -91,7 +88,7 @@ final class ProxySignInNeeded extends Notifier<String?> {
       _pause = null;
       _seen = true;
     }
-    return await _putQuestion(api) == false && !_sessionRefused;
+    return await _putQuestion(api) == _Answer.server;
   }
 
   Future<bool> _takesTheSession(ApiService? api) async {
@@ -114,39 +111,54 @@ final class ProxySignInNeeded extends Notifier<String?> {
         : null;
   }
 
-  Future<bool?> _putQuestion(ApiService api) {
+  Future<_Answer> _putQuestion(ApiService api) {
     if (_question case final question?) return question;
     if (_pause != null || _seen == null || _seen == (state != null)) {
-      return Future.value();
+      return Future.value(_Answer.none);
     }
     _seen = null;
     _pause = Timer(_pauseAfterQuestion, () {
       _pause = null;
       _putQuestion(api).ignore();
     });
-    late final Future<bool?> question;
+    late final Future<_Answer> question;
     return question = _question = () async {
-      final needed = await _isAskedFor(api);
-      if (!identical(question, _question)) return null;
+      final answer = await _askWho(api);
+      if (!identical(question, _question)) return _Answer.none;
       _question = null;
-      if (needed != null) state = needed ? api.serverConfig.id : null;
+      if (answer != _Answer.none) {
+        state = answer == _Answer.proxy ? api.serverConfig.id : null;
+      }
       _putQuestion(api).ignore();
-      return needed;
+      return answer;
     }();
   }
 
-  /// Null without an answer that tells: none, or a server in trouble. Open
-  /// WebUI's own refusal is reported as any request's is, and ends the
-  /// session there.
-  Future<bool?> _isAskedFor(ApiService api) async {
-    _sessionRefused = false;
+  static Future<_Answer> _askWho(ApiService api) async {
     try {
       await api.getCurrentUser();
-      return false;
+      return _Answer.server;
     } catch (error) {
-      if (turnedAwayByProxy(error)) return true;
-      _sessionRefused = error is DioException && isConfirmedAuthFailure(error);
-      return _sessionRefused ? false : null;
+      if (turnedAwayByProxy(error)) return _Answer.proxy;
+      return error is DioException && isConfirmedAuthFailure(error)
+          ? _Answer.sessionRefused
+          : _Answer.none;
     }
   }
+}
+
+/// Who answered the question who is signed in.
+enum _Answer {
+  /// Open WebUI, with the user.
+  server,
+
+  /// Open WebUI, refusing the session. That is reported as any request's
+  /// refusal is, and ends the session there.
+  sessionRefused,
+
+  /// A proxy in its place.
+  proxy,
+
+  /// Nobody whose answer tells: none came, or the server is in trouble.
+  none,
 }
