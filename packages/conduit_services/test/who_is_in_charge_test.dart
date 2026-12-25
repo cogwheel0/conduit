@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart'
     show authStateManagerProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -380,10 +381,12 @@ void main() {
     final before = await bench.settled();
     bench._store.unreadable = true;
     final locked = await bench.accounts.list();
-    expect(locked.libreChatAccounts.map((a) => a.hasSession), [false, false]);
-    expect(locked.inCharge, before.inCharge);
+    check(
+      locked.libreChatAccounts.map((a) => a.hasSession),
+    ).deepEquals([false, false]);
+    check(locked.inCharge).equals(before.inCharge);
     bench._store.unreadable = false;
-    expect((await bench.settled()).inCharge, before.inCharge);
+    check((await bench.settled()).inCharge).equals(before.inCharge);
   });
 
   // Its server is slow to answer while other accounts are picked.
@@ -420,16 +423,16 @@ void main() {
       for (final pick in picks) {
         final list =
             (await bench.pick(id(pick)) as AccountChangeResult).accounts;
-        expect(bench.owner(list).id, id(pick));
-        expect(words, isNot(contains(list.inCharge)));
+        check(bench.owner(list).id).equals(id(pick));
+        check(words).not((it) => it.contains(list.inCharge));
         await pumpEventQueue(times: 50);
-        expect(bench.heard.last, list.inCharge);
+        check(bench.heard.last).equals(list.inCharge);
         words.add(list.inCharge);
       }
       answer.complete();
       await leaving;
-      expect((await bench.settled()).inCharge, words.last);
-      expect(bench.heard.last, words.last);
+      check((await bench.settled()).inCharge).equals(words.last);
+      check(bench.heard.last).equals(words.last);
     });
   }
 
@@ -446,17 +449,14 @@ void main() {
     };
     await bench.accounts.remove(AccountRef(accountId: leaving, force: true));
     final after = await bench.settled();
-    expect(bench.owner(after).id, next);
-    expect(after.inCharge, isNot(before.inCharge));
-    await expectLater(
-      bench.pick(leaving),
-      throwsA(
-        isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.notFound),
-      ),
+    check(bench.owner(after).id).equals(next);
+    check(after.inCharge).not((it) => it.equals(before.inCharge));
+    await check(bench.pick(leaving)).throws<RpcError>(
+      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
     );
     answer.complete();
-    expect((await bench.settled()).inCharge, after.inCharge);
-    expect(bench.heard.last, after.inCharge);
+    check((await bench.settled()).inCharge).equals(after.inCharge);
+    check(bench.heard.last).equals(after.inCharge);
   });
 
   test('a new sign-in to the account in charge is another, also while a '
@@ -475,12 +475,12 @@ void main() {
     final first = await bench.settled();
     await bench.signIn('ada');
     final again = await bench.settled();
-    expect(bench.owner(again).id, bench.owner(first).id);
-    expect(again.inCharge, isNot(first.inCharge));
+    check(bench.owner(again).id).equals(bench.owner(first).id);
+    check(again.inCharge).not((it) => it.equals(first.inCharge));
     answer.complete();
     await leaving;
-    expect((await bench.settled()).inCharge, again.inCharge);
-    expect(bench.heard.last, again.inCharge);
+    check((await bench.settled()).inCharge).equals(again.inCharge);
+    check(bench.heard.last).equals(again.inCharge);
   });
 
   test(
@@ -494,9 +494,9 @@ void main() {
         bench.pick(bench.libreChat.first),
       ]);
       final after = await bench.settled();
-      expect(bench.owner(after), bench.owner(before));
-      expect(after.inCharge, isNot(before.inCharge));
-      expect(bench.heard.last, after.inCharge);
+      check(bench.owner(after)).equals(bench.owner(before));
+      check(after.inCharge).not((it) => it.equals(before.inCharge));
+      check(bench.heard.last).equals(after.inCharge);
     },
   );
 
@@ -508,7 +508,7 @@ void main() {
         final bench = await _ready(at);
         final run = await bench.run(() => at.change(bench));
         printOnFailure('$run ${bench.steps}\n${bench.read}\n${bench.heard}');
-        expect(run, (
+        check(run).equals((
           read: at.changes,
           heard: at.changes,
           told: true,
@@ -534,7 +534,7 @@ void main() {
           wrong.add('$n ${bench.steps[n]}: nobody is in charge');
         }
       }
-      expect(wrong, isEmpty);
+      check(wrong).isEmpty();
     });
   }
 }
