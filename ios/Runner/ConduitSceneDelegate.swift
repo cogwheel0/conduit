@@ -62,7 +62,7 @@ import UIKit
     window.makeKeyAndVisible()
 
     // The connection options can't be filtered, so a stray sign-in redirect
-    // that launched the app reaches the router, which drops it.
+    // that launched the app reaches Flutter, which opens no link.
     super.scene(scene, willConnectTo: session, options: connectionOptions)
     handleInitialShareUrlContexts(connectionOptions.urlContexts)
   }

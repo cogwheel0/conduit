@@ -141,6 +141,15 @@ final class TerminalShell {
   /// Open Terminal before 0.16.2 ends it then, and has no word on its output.
   bool goesOn = false;
 
+  /// Whether the shell that was joined is there: once it is heard of, or has
+  /// had the time to say what it said before. False when it refused.
+  Future<bool> get isShown => _shown.future;
+  final Completer<bool> _shown = Completer<bool>();
+
+  void _show(bool shown) {
+    if (!_shown.isCompleted) _shown.complete(shown);
+  }
+
   /// The shell this is, on the server.
   late TerminalSessionInfo session;
 
@@ -157,6 +166,7 @@ final class TerminalShell {
   Future<void> close() async {
     _closed = true;
     _quiet?.cancel();
+    _show(false);
     final channel = _channel;
     _channel = null;
     unawaited(_subscription?.cancel() ?? Future<void>.value());
@@ -228,6 +238,7 @@ final class TerminalShell {
       rethrow;
     }
     session = to;
+    if (!join) _show(true);
     _joined = _replaying = join;
     goesOn = false;
     _heard = _lastPiece = false;
@@ -256,6 +267,7 @@ final class TerminalShell {
         _quiet?.cancel();
         if (!_heard) {
           _heard = true;
+          _show(true);
           _output.add((data: utf8.encode(resetScreen), replay: true));
         }
         return;
@@ -277,7 +289,12 @@ final class TerminalShell {
 
   void _waitForReplay() {
     _quiet?.cancel();
-    if (_replaying) _quiet = Timer(_replayQuiet, () => _replaying = false);
+    if (_replaying) {
+      _quiet = Timer(_replayQuiet, () {
+        _replaying = false;
+        _show(true);
+      });
+    }
   }
 
   void _onDone() {
@@ -289,6 +306,7 @@ final class TerminalShell {
     if (_joined && !_heard) {
       _joinFailed('closed');
       if (_chosen) {
+        _show(false);
         _output.addError(const TerminalShellGone());
         return unawaited(_output.close());
       }

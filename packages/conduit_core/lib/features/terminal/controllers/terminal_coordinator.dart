@@ -18,6 +18,27 @@ import 'terminal_controller_gateways.dart';
 import 'terminal_screen.dart';
 import 'terminal_session_controller.dart';
 
+/// A terminal page whose shells the server lists: its server, the service of
+/// the account in use, and its session.
+final class TerminalShellsPage {
+  const TerminalShellsPage(this.service, this.server, this.scope);
+
+  final TerminalService service;
+  final TerminalServerInfo server;
+  final String scope;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TerminalShellsPage &&
+      identical(other.service, service) &&
+      other.server.selectionId == server.selectionId &&
+      other.server.modelId == server.modelId &&
+      other.scope == scope;
+
+  @override
+  int get hashCode => Object.hash(service, server.selectionId, scope);
+}
+
 /// Composition root for the terminal tab.
 ///
 /// The coordinator owns provider synchronization, controller lifetimes,
@@ -33,11 +54,13 @@ final class TerminalCoordinator<S extends TerminalScreen>
     required this.screen,
     required bool Function() isActive,
     required String Function() disconnectedLabel,
+    required String Function() shellGoesOnLabel,
     required void Function(TerminalBrowserFailure failure) onBrowserFailure,
     required void Function(TerminalContextFailure failure) onContextFailure,
     required TerminalBrowserPlatformGateway platformGateway,
     void Function(void Function() callback)? schedulePostFrame,
   }) : _read = read,
+       _shellGoesOnLabel = shellGoesOnLabel,
        _schedulePostFrame = schedulePostFrame ?? scheduleMicrotask,
        _gateway = RiverpodTerminalControllerGateway(
          read: read,
@@ -93,7 +116,11 @@ final class TerminalCoordinator<S extends TerminalScreen>
     // terminals are listed again, and the sync that follows starts anew.
     _serviceSubscription = listen<TerminalService?>(
       terminalServiceProvider,
-      (_, _) => _browserController.stopLiveUpdates(),
+      (_, _) {
+        _browserController.stopLiveUpdates();
+        // So is [shellsPage].
+        _schedulePostFrame(_relayChange);
+      },
     );
     // The shell writes files while the console is shown; list the
     // directory again when the Files panel comes back.
@@ -133,6 +160,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
 
   final TerminalProviderRead _read;
   final void Function(void Function() callback) _schedulePostFrame;
+  final String Function() _shellGoesOnLabel;
   final RiverpodTerminalControllerGateway _gateway;
 
   /// The emulator adapter the widgets render and type into.
@@ -201,13 +229,70 @@ final class TerminalCoordinator<S extends TerminalScreen>
   }
 
   void deactivate() {
-    if (!_disposed) unawaited(_contextController.deactivate());
+    if (_disposed) return;
+    unawaited(_contextController.deactivate());
+    _schedulePostFrame(_relayChange);
   }
 
   Future<void> connect() => _contextController.connect();
 
-  Future<void> disconnect() =>
-      _sessionController.disconnect(showClosedBanner: false);
+  /// Lets the shell go, and says so on the screen when it goes on.
+  Future<void> disconnect() async {
+    final left = _sessionController.keptShellId;
+    await _sessionController.disconnect(showClosedBanner: false);
+    final page = shellsPage;
+    if (page == null || left == null) return;
+    final at = _sessionController.connection;
+    final bool goesOn;
+    try {
+      goesOn = (await page.service.liveShells(
+        page.server,
+        sessionScopeId: page.scope,
+      )).any((shell) => shell.id == left);
+    } on Object {
+      return;
+    }
+    if (goesOn && page == shellsPage && _sessionController.connection == at) {
+      screen.write('\r\n[${_shellGoesOnLabel()}]\r\n');
+    }
+  }
+
+  /// The page whose shells can be listed: null where the server might list
+  /// everyone's, or none is shown. Another page is another value.
+  TerminalShellsPage? get shellsPage {
+    final service = _gateway.service;
+    final server = _gateway.selectedServer;
+    if (_disposed ||
+        !_gateway.isActive ||
+        service == null ||
+        server == null ||
+        !_contextController.listsShells) {
+      return null;
+    }
+    return TerminalShellsPage(service, server, _gateway.sessionScopeId);
+  }
+
+  /// The shell on the screen; null when none is.
+  String? get shownShellId => _sessionController.shellId;
+
+  /// Shows the shell [id] on [page], while that is the page shown, and says
+  /// whether it is there now. No other shell takes its place.
+  Future<bool> openShell(TerminalShellsPage page, String id) async {
+    if (page != shellsPage) return false;
+    await _sessionController.disconnect(showClosedBanner: false);
+    return page == shellsPage && await _contextController.connect(shellId: id);
+  }
+
+  /// Ends the shell [id] of [page], if the server still lists it there.
+  Future<void> endShell(TerminalShellsPage page, String id) async {
+    if (page != shellsPage) return;
+    final live = await page.service.liveShells(
+      page.server,
+      sessionScopeId: page.scope,
+    );
+    if (page != shellsPage || !live.any((shell) => shell.id == id)) return;
+    await page.service.endShell(page.server, id, sessionScopeId: page.scope);
+  }
 
   Future<void> reloadBrowser() => _contextController.reloadBrowser();
 
