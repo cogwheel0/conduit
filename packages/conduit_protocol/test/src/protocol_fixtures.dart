@@ -1319,7 +1319,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     path: '/srv/logo.png',
     text: 'hello',
     base64: 'iVBORw0K',
+    html: TerminalHtmlFile(missesParts: true),
   ),
+  'terminalHtmlFile': const TerminalHtmlFile(tooLong: true, missesParts: true),
   'terminalFileAction': const TerminalFileAction(
     handle: 'h1',
     op: TerminalFileOp.move,
@@ -3699,14 +3701,37 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     artifact: MadeArtifactDto(id: 'artifact-1', title: 'Gift card'),
     theme: 'dark',
     locale: 'de',
+    saves: true,
+  ),
+  'artifactPageMessage': const ArtifactPageMessage(
+    pageId: 'page-1',
+    payload: 'one message of the page, as JSON',
+  ),
+  'artifactPageMessageAnswered': const ArtifactPageMessage(
+    pageId: 'page-1',
+    allow: true,
+  ),
+  'artifactPageAnswer': const ArtifactPageAnswer(
+    deliver: ['one message for the page, as JSON'],
+  ),
+  'artifactPageAnswerAsks': const ArtifactPageAnswer(ask: 'Gift card'),
+  'artifactPageAnswerClosed': const ArtifactPageAnswer(closed: true),
+  'artifactPageMessageLink': const ArtifactPageMessage(
+    pageId: 'page-1',
+    link: 'https://tides.example/harbour',
+  ),
+  'artifactPageAnswerLink': const ArtifactPageAnswer(
+    link: 'https://tides.example/harbour',
   ),
   'artifactDocument': const ArtifactDocument(
     html: '<!doctype html><p>Gift card</p>',
     baseUrl: 'https://embed.conduit.local/',
     hosts: ['https://chat.example.com'],
-    anySite: true,
+    frameScripts: '(() => {})();',
+    contentRules: '[]',
     loadsOtherSites: true,
     webAddress: 'https://chat.example.com/artifacts/artifact-1',
+    pageId: 'page-1',
   ),
   'queuedCompletion': const QueuedCompletionDto(
     failed: true,

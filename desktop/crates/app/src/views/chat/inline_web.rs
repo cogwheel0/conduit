@@ -121,6 +121,9 @@ pub struct InlineWebView {
 }
 
 impl InlineWebView {
+    /// Whether [`Self::held`] ones can be had on this computer.
+    pub const HELD: bool = cfg!(target_os = "macos");
+
     /// [`Self::new`] for a page someone else wrote, which reaches only
     /// `hosts` (and shows `frame_hosts` in frames): [`super::held_page`].
     /// `builder` must have no page; it is given to [`Self::load`].
@@ -574,7 +577,9 @@ mod mac {
 mod tests {
     use super::*;
     use conduit_components::views::overlays::{Overlay, card_marker, overlays};
-    use gpui_kit::{Context, Render, TestAppContext, point, size};
+    use gpui_kit::{Context, Render, SharedString, TestAppContext, point, size};
+
+    use crate::views::sheet::{self, SheetBody};
 
     type Seen = Rc<RefCell<Vec<Bounds<Pixels>>>>;
 
@@ -610,6 +615,63 @@ mod tests {
             |y: f32, height: f32| Bounds::new(point(px(0.), px(y)), size(px(300.), px(height)));
         let seen = seen.borrow();
         assert_eq!(seen[seen.len() - 2..], [at(48., 262.), at(0., 400.)]);
+    }
+
+    const FOOTER: f32 = 40.;
+
+    /// A sheet's body too tall for it, all of it a view's place.
+    struct Tall(Seen);
+
+    impl Render for Tall {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let seen = self.0.clone();
+            div().w_full().h(px(4_000.)).child(
+                canvas(
+                    move |bounds, window, _| {
+                        seen.borrow_mut().push(bounds.intersect(&free(window)))
+                    },
+                    |_, _, _, _| {},
+                )
+                .size_full(),
+            )
+        }
+    }
+
+    impl SheetBody for Tall {
+        fn cancel(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+
+        fn label(&self, _: &App) -> SharedString {
+            "Synthetic".into()
+        }
+
+        fn footer(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
+            Some(div().h(px(FOOTER)).into_any_element())
+        }
+    }
+
+    /// In a sheet too low for its body, which scrolls, a view ends above the
+    /// buttons: they are seen and take their clicks.
+    #[gpui_kit::test]
+    fn a_view_ends_above_the_buttons_of_a_low_sheet(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let vcx = cx.add_empty_window();
+        let seen = Seen::default();
+        let of = seen.clone();
+        vcx.update(|window, cx| sheet::open(window, 400., cx, move |_, _| Tall(of)))
+            .expect("the sheet opens");
+        vcx.run_until_parked();
+        let low = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
+        let height = vcx
+            .cx
+            .update(|cx| low.update(cx, |_, window, _| window.viewport_size().height))
+            .unwrap();
+        let shows = *seen.borrow().last().expect("nothing was drawn");
+        assert!(height < px(4_000.), "as tall as its body: {height:?}");
+        assert!(shows.size.height > px(0.));
+        assert!(
+            shows.bottom() <= height - px(FOOTER),
+            "{shows:?} in {height:?}"
+        );
     }
 
     type Draw = Box<dyn Fn(&mut App) -> AnyElement>;

@@ -3865,7 +3865,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "contentType": "image/png",
   "path": "/srv/logo.png",
   "text": "hello",
-  "base64": "iVBORw0K"
+  "base64": "iVBORw0K",
+  "html": {
+    "tooLong": false,
+    "missesParts": true
+  }
+}''',
+
+  'terminalHtmlFile': r'''
+{
+  "tooLong": true,
+  "missesParts": true
 }''',
 
   'terminalFileAction': r'''
@@ -9665,7 +9675,57 @@ const Map<String, String> protocolGoldens = <String, String>{
     "title": "Gift card"
   },
   "theme": "dark",
-  "locale": "de"
+  "locale": "de",
+  "saves": true
+}''',
+
+  'artifactPageMessage': r'''
+{
+  "pageId": "page-1",
+  "payload": "one message of the page, as JSON",
+  "closed": false
+}''',
+
+  'artifactPageMessageAnswered': r'''
+{
+  "pageId": "page-1",
+  "allow": true,
+  "closed": false
+}''',
+
+  'artifactPageAnswer': r'''
+{
+  "deliver": [
+    "one message for the page, as JSON"
+  ],
+  "closed": false
+}''',
+
+  'artifactPageAnswerAsks': r'''
+{
+  "deliver": [],
+  "ask": "Gift card",
+  "closed": false
+}''',
+
+  'artifactPageAnswerClosed': r'''
+{
+  "deliver": [],
+  "closed": true
+}''',
+
+  'artifactPageMessageLink': r'''
+{
+  "pageId": "page-1",
+  "link": "https://tides.example/harbour",
+  "closed": false
+}''',
+
+  'artifactPageAnswerLink': r'''
+{
+  "deliver": [],
+  "closed": false,
+  "link": "https://tides.example/harbour"
 }''',
 
   'artifactDocument': r'''
@@ -9675,9 +9735,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hosts": [
     "https://chat.example.com"
   ],
-  "anySite": true,
+  "anySite": false,
+  "frameScripts": "(() => {})();",
+  "contentRules": "[]",
   "loadsOtherSites": true,
-  "webAddress": "https://chat.example.com/artifacts/artifact-1"
+  "webAddress": "https://chat.example.com/artifacts/artifact-1",
+  "pageId": "page-1"
 }''',
 
   'queuedCompletion': r'''
