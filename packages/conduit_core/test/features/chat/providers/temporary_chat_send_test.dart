@@ -76,6 +76,7 @@ final class _Server implements HttpClientAdapter {
     switch (options.path) {
       case '/api/v1/users/user/settings':
         await hold(_Wait.settings);
+        body = const <String, dynamic>{'ui': <String, dynamic>{}};
       case final path when path.startsWith('/api/v1/files/file-1'):
         await hold(_Wait.file);
         body = const <String, dynamic>{'id': 'file-1', 'filename': 'tides.txt'};

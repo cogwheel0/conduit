@@ -97,15 +97,17 @@ NoteTextThere noteTextThere(NoteRow note, Object? serverData) {
 }
 
 /// Whether note data [text] says all that [part] does, so that nothing is lost
-/// with [part]: its Markdown stands in there as it is, and every file it lists
-/// is listed. False when [part] is more than Markdown, which nobody compares
-/// here.
+/// with [part]: its Markdown stands in there as it is, its indent included, and
+/// every file it lists or attaches is there. False when [part] is more than
+/// Markdown, which nobody compares here.
 bool noteTextHolds(Map<String, dynamic> text, Map<String, dynamic> part) {
   String? markdown(Map<String, dynamic> data) => switch (data['content']) {
-    {'md': final String md} => md.trim(),
+    {'md': final String md} => md.trimRight(),
     _ => null,
   };
   Set<String> files(Map<String, dynamic> data) => {
+    if (data['content'] case final Map content)
+      ...noteContentFileIds(Map<String, dynamic>.from(content)),
     if (data['files'] case final List files)
       for (final file in files)
         if (file is Map) '${file['id'] ?? file['url']}',
