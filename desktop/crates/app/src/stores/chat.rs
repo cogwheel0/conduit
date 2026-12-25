@@ -1429,14 +1429,6 @@ impl ChatStore {
         self.queue_call::<methods::QueueRemove>(draft, cx)
     }
 
-    pub fn queue_retry(&mut self, cx: &mut Context<Self>) -> Task<bool> {
-        let retry = conduit_protocol::QueueRetry {
-            id: self.chat_id.clone(),
-            earlier_messages: None,
-        };
-        self.queue_call::<methods::QueueRetry>(retry, cx)
-    }
-
     /// Stops the running answer and sends one queued message now. The task
     /// says the core's outcome (`admitted`, `stopFailed`, ...).
     pub fn queue_send_now(
