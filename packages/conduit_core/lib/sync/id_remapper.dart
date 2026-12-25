@@ -504,6 +504,18 @@ class IdRemapper {
       if (serverRow != null) {
         // A pull already inserted the server note: discard the local duplicate,
         // repoint its ops + conflict back-pointers, drop its FTS rows + row.
+        // That it is a conflict copy, only this device knows.
+        if (local.isConflictCopy) {
+          await (_db.update(
+            _db.notes,
+          )..where((t) => t.id.equals(serverId))).write(
+            NotesCompanion(
+              isConflictCopy: const Value(true),
+              conflictOf: Value(local.conflictOf),
+              conflictFill: Value(local.conflictFill),
+            ),
+          );
+        }
         await _rewriteNoteConflictOf(localId, serverId);
         await _rewriteOutboxChatId(localId, serverId);
         await _deleteNoteRow(localId); // trigger #12 purges local FTS rows.
@@ -581,6 +593,7 @@ class IdRemapper {
             rawExtra: Value(from.rawExtra),
             isConflictCopy: Value(from.isConflictCopy),
             conflictOf: Value(from.conflictOf),
+            conflictFill: Value(from.conflictFill),
           ),
         );
   }
