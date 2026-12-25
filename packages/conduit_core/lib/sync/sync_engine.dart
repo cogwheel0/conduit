@@ -588,14 +588,22 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   @override
   Future<void> drainOutbox() => _drainOutbox();
 
-  Future<void> _drainOutbox({bool retries = true, bool freed = false}) =>
+  Future<void> _drainOutbox({
+    bool retries = true,
+    bool freed = false,
+    bool woken = false,
+  }) =>
       _whileOpen(() async {
         if (!_refreshBoundDependencies() || _inert) return;
         await _migrateLegacyTaskQueueIfNeeded();
         final drainer = _ensureDrainer();
         if (drainer == null) return;
         try {
-          await drainer.drain(retries: retries, freed: freed);
+          await drainer.drain(
+            retries: retries,
+            freed: freed,
+            woken: woken,
+          );
         } finally {
           _clearStaleDrainerIfIdle(drainer);
         }
@@ -897,7 +905,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final wake = _outboxWake = OutboxWake(
       clock: clock,
       gate: OutboxRetryGate(() => ref),
-      drain: ({required retries}) => _drainOutbox(retries: retries).ignore(),
+      drain: ({required retries}) =>
+          _drainOutbox(retries: retries, woken: true).ignore(),
     );
     late final OutboxDrainer drainer;
     return _drainer = drainer = OutboxDrainer(

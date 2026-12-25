@@ -70,6 +70,38 @@ class _Runner implements RequestCompletionRunner {
   }
 }
 
+/// Its first try lasts until [first].
+class _Held extends _Runner {
+  _Held(super.times, super.error);
+
+  final first = Completer<void>();
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) async {
+    ran.add(clock.now());
+    if (ran.length == 1) await first.future;
+    if (ran.length <= times) throw error!;
+  }
+}
+
+/// Always put off, each try after 1.5 seconds.
+class _Lasting extends _Runner {
+  _Lasting() : super(99);
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) async {
+    ran.add(clock.now());
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    throw _Busy();
+  }
+}
+
 /// Writes a reply in 'chat-slow' until [over], beside the tries [others] has.
 class _Slow implements RequestCompletionRunner {
   _Slow(this.others);
@@ -251,6 +283,56 @@ void main() {
       check(runner.at).deepEquals([0, 1]);
     });
   }
+
+  for (final (name, tries) in [('over', 1), ('still under way', 9)]) {
+    wakeTest('one put off for another reply goes once as it is due, beside a '
+        'long reply in another chat: that reply $name', (db, open) async {
+      await send(db, 'chat-slow');
+      await send(db);
+      final runner = _Runner(tries, _Busy());
+      final slow = _Slow(runner);
+      final app = open(slow);
+      final drained = app.engine.drainOutbox();
+      await _seconds(0);
+      await app.engine.drainOutbox();
+      check(runner.at).deepEquals([0]);
+      await _seconds(30);
+      check(runner.at).deepEquals([0, 1]);
+      slow.over.complete();
+      await drained;
+    });
+
+    wakeTest('one asked for while the try that puts it off is under way goes '
+        'once as it is due: the other reply $name', (db, open) async {
+      await send(db);
+      final runner = _Held(tries, _Busy());
+      final app = open(runner);
+      final drained = app.engine.drainOutbox();
+      await _seconds(0);
+      check(runner.at).deepEquals([0]);
+      await app.engine.drainOutbox();
+      runner.first.complete();
+      await drained;
+      await _seconds(30);
+      check(runner.at).deepEquals([0, 1]);
+    });
+  }
+
+  wakeTest('two put off, each due while the other is tried, do not wake each '
+      'other for ever', (db, open) async {
+    await send(db);
+    await send(db, 'chat-egret');
+    final first = _Lasting(), second = _Lasting();
+    final app = open(_ByChat({'chat-heron': first, 'chat-egret': second}));
+    final drained = app.engine.drainOutbox();
+    await _seconds(0);
+    await app.engine.drainOutbox();
+    await drained;
+    await _seconds(60);
+    check(first.ran.length).isLessOrEqual(3);
+    check(second.ran.length).isLessOrEqual(3);
+    check(first.ran.length + second.ran.length).isGreaterThan(2);
+  });
 
   wakeTest('one that failed before a restart is tried as it comes due', (
     db,

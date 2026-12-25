@@ -171,13 +171,14 @@ class OutboxDrainer {
   /// for something else (another reply, a sign-in) is not here.
   final Map<int, int> _retries = {};
 
-  /// When each op put off until something else is over is due, by its seq.
-  final Map<int, int> _putOff = {};
+  /// The ops put off until something else is over, by their seq: when each is
+  /// due, and whether a drain was asked for since its last try began. That may
+  /// have been because what it waits for is over, and nothing may ask again:
+  /// the host drains once more as it comes due.
+  final Map<int, ({int at, bool asked})> _putOff = {};
 
-  /// Those of [_putOff] a drain passed by as not due yet. It may have been
-  /// asked for because what they wait for is over, and nothing may ask again:
-  /// the host drains once more as they come due, and only once.
-  final Map<int, int> _passedBy = {};
+  /// How many drains were asked for that count for [_putOff].
+  int _asks = 0;
 
   /// Queue-domain keys currently held by a worker. Claims are serialized through
   /// [_claimTail] so a returned op is reserved in this set before any other
@@ -205,10 +206,11 @@ class OutboxDrainer {
   /// Completes as the running drain ends.
   Completer<void>? _drained;
 
-  /// The ops whose attempt is under way, and those of them that were as the
-  /// connection came back ([onConnectivityRegained]): the backoff reset
-  /// passed them by, so one whose attempt fails goes again at once.
-  final Set<int> _underWay = <int>{};
+  /// The ops whose attempt is under way, each with [_asks] as it began, and
+  /// those of them that were as the connection came back
+  /// ([onConnectivityRegained]): the backoff reset passed them by, so one whose
+  /// attempt fails goes again at once.
+  final Map<int, int> _underWay = <int, int>{};
   final Set<int> _dueOnFailure = <int>{};
 
   /// The ops under way as inbuilt Tailscale became ready
@@ -262,8 +264,13 @@ class OutboxDrainer {
   /// where it is: the host drains only for an op put off for a time of its own,
   /// and may try nothing again beside it.
   ///
-  /// With [freed] what held an op up has gone, so that it can go now.
-  Future<void> drain({bool retries = true, bool freed = false}) async {
+  /// With [freed] what held an op up has gone, so that it can go now. [woken]
+  /// is the host's own, as something comes due.
+  Future<void> drain({
+    bool retries = true,
+    bool freed = false,
+    bool woken = false,
+  }) async {
     // Before anything is claimed, locked or sent: a drain held here leaves
     // the chats it would touch free for everything else.
     if (_testGate case final gate?) await gate();
@@ -272,15 +279,20 @@ class OutboxDrainer {
     // Due, and so tried now if it can be; one that cannot (a parked op goes
     // first, say, or it is gone) is not come back to.
     final now = _clock.nowEpochSeconds();
-    final waiting = _retries.length;
+    final waiting = _retries.length + _putOff.length;
     if (_takesRetries) _retries.removeWhere((_, at) => at <= now);
-    _putOff.removeWhere((_, at) => at <= now);
-    _passedBy.removeWhere((_, at) => at <= now);
-    // One a pull asks for says nothing: what waits may itself have pulled.
-    if (!freed) _passedBy.addAll(_putOff);
+    _putOff.removeWhere((_, op) => op.at <= now);
+    // One a pull asks for says nothing, as what waits may itself have pulled,
+    // and a wake says nothing of the others.
+    if (!freed && !woken) {
+      _asks++;
+      _putOff.updateAll((_, op) => (at: op.at, asked: true));
+    }
     if (_draining) {
       _askRerun();
-      if (freed || _retries.length < waiting) _startSpareWorker();
+      if (freed || _retries.length + _putOff.length < waiting) {
+        _startSpareWorker();
+      }
       await _tellWait(running: true);
       return;
     }
@@ -333,7 +345,11 @@ class OutboxDrainer {
       }
       tell(
         timed: timed,
-        retry: [..._retries.values, ..._passedBy.values].minOrNull,
+        retry: [
+          ..._retries.values,
+          for (final op in _putOff.values)
+            if (op.asked) op.at,
+        ].minOrNull,
       );
     } catch (error, stack) {
       DebugLogger.error(
@@ -401,7 +417,7 @@ class OutboxDrainer {
   /// Makes due what Tailscale's refusal held, and what is under way now if
   /// it turns out refused too; no drain of its own.
   Future<void> releaseTailscaleHeld() {
-    _dueOnRefusal.addAll(_underWay);
+    _dueOnRefusal.addAll(_underWay.keys);
     return _db.outboxDao.releaseTailscaleRefused(
       nowEpochSeconds: _clock.nowEpochSeconds(),
     );
@@ -424,7 +440,7 @@ class OutboxDrainer {
   /// does not go through. For a host that drains this outbox its own way
   /// once the reset is done.
   Future<void> resetBackoff() async {
-    _dueOnFailure.addAll(_underWay);
+    _dueOnFailure.addAll(_underWay.keys);
     await _db.outboxDao.resetBackoffForPending(
       nowEpochSeconds: _clock.nowEpochSeconds(),
     );
@@ -551,14 +567,14 @@ class OutboxDrainer {
 
   Future<void> _worker() async {
     while (true) {
+      final asks = _asks;
       final op = await _claimNextReserved();
       if (op == null) return;
 
       final busyKey = OutboxDao.busyKeyFor(op);
-      _underWay.add(op.seq);
+      _underWay[op.seq] = asks;
       _retries.remove(op.seq);
       _putOff.remove(op.seq);
-      _passedBy.remove(op.seq);
       try {
         await _process(op);
       } finally {
@@ -778,8 +794,9 @@ class OutboxDrainer {
         error: timed ? kTimedDeferral : '$kUntimedDeferral$message',
         nextAttemptAt: at,
       );
-      if (!timed) _putOff[op.seq] = at;
-      if (timed) await _tellWait();
+      final asked = !timed && _underWay[op.seq] != _asks;
+      if (!timed) _putOff[op.seq] = (at: at, asked: asked);
+      if (timed || asked) await _tellWait();
       return;
     }
 
