@@ -37606,8 +37606,9 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// refused message's answer would say); null when it says nothing more.
   public var refusal: String?
   /// The same reason for a UI to say in its own language, as the `args` of
-  /// a refused `turns.send` name it: `reason` (`fileRefused`), `refusal`
-  /// (which file reason) and the `name` and `limit` its sentence takes.
+  /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
+  /// (which file reason) and the `name` and `limit` its sentence takes, or
+  /// `reason` `directChatOtherModel` alone.
   /// Null where there is none; [refusal] is for one a UI does not know.
   public var refusalArgs: [String: String]?
   /// The answer the queue waited for failed: the queued messages hold

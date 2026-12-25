@@ -15655,8 +15655,9 @@ pub struct QueueState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
     /// The same reason for a UI to say in its own language, as the `args` of
-    /// a refused `turns.send` name it: `reason` (`fileRefused`), `refusal`
-    /// (which file reason) and the `name` and `limit` its sentence takes.
+    /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
+    /// (which file reason) and the `name` and `limit` its sentence takes, or
+    /// `reason` `directChatOtherModel` alone.
     /// Null where there is none; `refusal` is for one a UI does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal_args: Option<BTreeMap<String, String>>,
