@@ -31,6 +31,12 @@ enum CallErrorKind {
   inputUnavailable,
   timeout,
   noSpeech,
+
+  /// The call was cut off: its connection was lost or its time was up.
+  callCutOff,
+
+  /// The voice provider set up in the app did not take the call.
+  callRefused,
   message,
   other,
 }

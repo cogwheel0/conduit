@@ -9,6 +9,8 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/media_upload.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/services/local_document_extraction_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -83,6 +85,14 @@ void main() {
         l10n,
         const FileRefusal(FileRefusalReason.fileTooLarge, limit: 8),
       ),
+    );
+    expect(
+      said(
+        const AttachmentRouteRefusedException(
+          ChatSendRefusal.directChatOtherModel,
+        ).toString(),
+      ),
+      l10n.chatStaysOnDeviceNeedsDirectModel,
     );
     expect(
       said(

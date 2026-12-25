@@ -10,6 +10,15 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart'
     show SentValues, kLeastSecretCharacters;
 
+/// The values of [cookies] that a server must not be quoted with.
+Iterable<String> libreChatCookieSecrets(LibreChatCookies cookies) => [
+  for (final cookie in cookies.all)
+    // Names a kind of sign-in ("openid"), a word of ordinary sentences.
+    if (cookie.name != LibreChatCookies.tokenProviderName &&
+        cookie.value.length >= kLeastSecretCharacters)
+      cookie.value,
+];
+
 /// Renews [current]'s access token with the server. Throws
 /// [LibreChatSessionExpiredException] when the session is over, and anything
 /// else when the attempt failed but the session may still be good.
@@ -47,11 +56,7 @@ final class LibreChatSessionHandle {
 
   void _noteSent(LibreChatSession session) => _sent.use([
     session.accessToken,
-    for (final cookie in session.cookies.all)
-      // Names a kind of sign-in ("openid"), a word of ordinary sentences.
-      if (cookie.name != LibreChatCookies.tokenProviderName &&
-          cookie.value.length >= kLeastSecretCharacters)
-        cookie.value,
+    ...libreChatCookieSecrets(session.cookies),
   ]);
   final LibreChatSessionStore _store;
   final LibreChatSessionRenewer _renew;

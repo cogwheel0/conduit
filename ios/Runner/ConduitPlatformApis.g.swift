@@ -7058,15 +7058,14 @@ protocol NativeChatPageHostApi {
   /// Takes the page away: sliding out when [stepAside], at once otherwise.
   /// It goes once nothing is presented over it any more.
   func dismiss(stepAside: Bool) throws
-  /// How loud the dictation hears the person now, 0 to 10, while it
-  /// listens; sent apart from the state, at most a few times a second.
+  /// How loud the dictation hears the person, 0 to 10, a few times a second.
   func dictationLevel(level: Int64) throws
-  /// Presents [picker] from the page, for the composer, which has checked
-  /// the chat takes what it picks: what is picked comes back as an
-  /// `attachFiles` hand-off with [token] as its `revision`, a web page's
-  /// address through `attachWebPage` with [token]. The composer takes it
-  /// only while the chat, account and model it was asked for still show.
-  /// [fileExtensions] limits the Files picker; null: any file.
+  /// Sends [text], what a dictation left in the draft, as Return would.
+  func sendDictation(text: String) throws
+  /// Presents [picker] for the composer, which has checked that the chat takes
+  /// it: what is picked comes back with [token], as an `attachFiles` hand-off's
+  /// `revision` or through `attachWebPage`, and is taken only while its chat,
+  /// account and model still show. [fileExtensions], for Files; null: any.
   func presentPicker(picker: PlatformNativeChatPicker, fileExtensions: [String]?, token: Int64) throws
   /// Shows Tool settings for [targets] (what the composer lists for the
   /// chat's model, tools and filters) in the page's own sheet, over it.
@@ -7134,8 +7133,7 @@ class NativeChatPageHostApiSetup {
     } else {
       dismissChannel.setMessageHandler(nil)
     }
-    /// How loud the dictation hears the person now, 0 to 10, while it
-    /// listens; sent apart from the state, at most a few times a second.
+    /// How loud the dictation hears the person, 0 to 10, a few times a second.
     let dictationLevelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.dictationLevel\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       dictationLevelChannel.setMessageHandler { message, reply in
@@ -7151,12 +7149,26 @@ class NativeChatPageHostApiSetup {
     } else {
       dictationLevelChannel.setMessageHandler(nil)
     }
-    /// Presents [picker] from the page, for the composer, which has checked
-    /// the chat takes what it picks: what is picked comes back as an
-    /// `attachFiles` hand-off with [token] as its `revision`, a web page's
-    /// address through `attachWebPage` with [token]. The composer takes it
-    /// only while the chat, account and model it was asked for still show.
-    /// [fileExtensions] limits the Files picker; null: any file.
+    /// Sends [text], what a dictation left in the draft, as Return would.
+    let sendDictationChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.sendDictation\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      sendDictationChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let textArg = args[0] as! String
+        do {
+          try api.sendDictation(text: textArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      sendDictationChannel.setMessageHandler(nil)
+    }
+    /// Presents [picker] for the composer, which has checked that the chat takes
+    /// it: what is picked comes back with [token], as an `attachFiles` hand-off's
+    /// `revision` or through `attachWebPage`, and is taken only while its chat,
+    /// account and model still show. [fileExtensions], for Files; null: any.
     let presentPickerChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeChatPageHostApi.presentPicker\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       presentPickerChannel.setMessageHandler { message, reply in

@@ -306,6 +306,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           final nextMessages = _restoreLiveTransportRunState(
             _preserveFreshLocalMessageState(
               _withRunningReplies(next.messages),
+              // A new chat's first turn was on screen before the chat was.
+              ofShownChat:
+                  previous == null || isSameStoredConversation(previous, next),
             ),
             next,
             settleOrphanedDirect: true,

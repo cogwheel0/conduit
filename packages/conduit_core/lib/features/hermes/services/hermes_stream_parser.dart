@@ -21,11 +21,6 @@ const String kHermesBudgetExhaustedNotice =
 const String kHermesIncompleteNotice =
     'Hermes stopped before finishing, so this answer may be incomplete.';
 
-/// Shown when a Hermes restart interrupted a run (`run.interrupted`, or a run
-/// whose outcome Conduit had to acknowledge as unknown).
-const String kHermesRunInterruptedMessage =
-    'Hermes restarted, so this run was interrupted.';
-
 /// A restart cut the run off, and Hermes does not know how far it got.
 const HermesRunError kHermesUnknownAdmission = HermesRunError(
   'Hermes restarted while this message ran and does not know how far it '
@@ -496,7 +491,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
   final isToolLifecycle = eventType?.contains('tool') ?? false;
   if (eventType == 'run.interrupted' ||
       !isToolLifecycle && _lifecycleStatus(eventType, data) == 'interrupted') {
-    yield _runInterrupted;
+    yield const HermesRunError.interrupted();
     yield const HermesRunDone();
     return;
   }
@@ -965,11 +960,6 @@ HermesRunError _failure(
 /// The turn is over, but not what came of it: Conduit can't read its output.
 const HermesRunError _unreadableOutput = HermesRunError(
   'The Hermes response output exceeded Conduit\'s size or shape limit.',
-  code: AnswerErrorCode.hermesUnsure,
-);
-
-const HermesRunError _runInterrupted = HermesRunError(
-  kHermesRunInterruptedMessage,
   code: AnswerErrorCode.hermesUnsure,
 );
 

@@ -5,6 +5,8 @@ import 'package:conduit_core/features/direct_connections/controllers/direct_conn
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/providers/apple_pcc_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -288,6 +290,7 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
       directMcpServersProvider,
       openWebUiDirectConnectionsAvailableProvider,
       openWebUiDirectConnectionsMovedToTetherProvider,
+      directChatsReachOpenWebUiProvider,
       openWebUiDirectConnectionsProvider,
       directHistoryPolicyProvider,
       if (apple) ...[

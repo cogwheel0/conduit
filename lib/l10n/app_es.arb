@@ -44,6 +44,7 @@
   "autoSelect": "Predeterminado del servidor",
   "loadingModels": "Cargando modelos...",
   "failedToLoadModels": "No se pudieron cargar los modelos",
+  "attachmentLoadFailed": "No se pudo cargar este archivo.",
   "failedToLoadFiles": "No se pudieron cargar los archivos",
   "availableModels": "Modelos disponibles",
   "noResults": "Sin resultados",
@@ -4640,6 +4641,10 @@
   "accountsAddressConfirmTitle": "¿Comprobar esta dirección?",
   "accountsAddressConfirmMessage": "Para asegurarse de que {host} es este servidor, Conduit le envía la sesión de una cuenta guardada aquí. Continúa solo si confías en esta dirección.",
   "accountsAddressConfirmAction": "Comprobar dirección",
+  "serverHttpsOfferTitle": "¿Usar https?",
+  "serverHttpsOfferMessage": "Este servidor responde en {address}. Solo ahí se pueden enviar mensajes y mostrar imágenes, y tu inicio de sesión viaja cifrado.",
+  "serverHttpsOfferAccept": "Usar https",
+  "serverHttpsOfferDecline": "Mantener http",
   "chatHandoffPromptTitle": "¿Cambiar a {model}?",
   "chatHandoffPromptMessage": "Tu servidor sugiere continuar en una nueva conversación con {model}. Cualquier mensaje sugerido esperará en el cuadro de texto hasta que lo envíes.",
   "chatHandoffStartNewChat": "Iniciar nueva conversación",
@@ -5591,6 +5596,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Este chat permanece en tu dispositivo. Elige un modelo de una conexión directa.",
   "chatBackendHermesTurnedOff": "El Agente Hermes está desactivado. Actívalo en Ajustes → Agente Hermes y vuelve a intentarlo.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5757,6 +5763,8 @@
   "fileRefusalTooMuchText": "Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos.",
   "fileRefusalTooMuchChatPdfText": "Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites.",
   "fileRefusalAttachedElsewhere": "Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.",
+  "fileRefusalAttachedForAnotherModel": "{name} se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.",
+  "fileRefusalNotSentWithEdit": "{name} no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.",
   "fileRefusalNotRegenerated": "Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.",
   "answerErrorUnreachable": "No se pudo conectar con {name}. Comprueba tu conexión e inténtalo de nuevo.",
   "answerErrorTimedOut": "{name} tardó demasiado en responder. Inténtalo de nuevo.",
@@ -5782,6 +5790,8 @@
   "answerErrorHermesTooOld": "Este Hermes es demasiado antiguo para esto. Actualiza Hermes e inténtalo de nuevo.",
   "answerErrorHermesSavedMessage": "Hermes guardó tu mensaje y lo ejecutará cuando vuelva. No lo envíes de nuevo.",
   "answerErrorUnknown": "Algo salió mal con esta respuesta. Inténtalo de nuevo.",
+  "answerErrorCallCutOff": "La llamada se cortó. Inicia otra para seguir.",
+  "answerErrorCallRefused": "El servicio de voz no aceptó la llamada. Comprueba sus modelos y su voz en Ajustes.",
   "answerErrorServerSays": "{name} dice: «{words}»",
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chats archivados nativos",
@@ -5903,6 +5913,7 @@
   "commandLost": "Comando perdido",
   "commandNoOutput": "Sin salida",
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
+  "serverTakesHttpsOnly": "Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
   "savedServersUnread": "Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.",

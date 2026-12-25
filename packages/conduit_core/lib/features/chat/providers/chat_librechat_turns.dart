@@ -601,6 +601,7 @@ Future<void> _sendLibreChatMessage(
   onAssistantPlaceholderCreated,
   ChatMessage? replacing,
   required bool temporary,
+  List<FileUploadState> states = const [],
 }) async {
   if (voice?.reply != null) {
     throw StateError('LibreChat chats do not keep spoken answers.');
@@ -632,6 +633,7 @@ Future<void> _sendLibreChatMessage(
     libreChatUploadedFilesProvider.notifier,
   ) as LibreChatUploadedFiles;
   final fileIds = attachments ?? const <String>[];
+  refuseOtherModelFiles(fileIds, taken: uploads.has, states: states);
   final files = uploads.recordsFor(fileIds);
   // The send's own tools: a follow-up that leaves the composer alone does
   // not take the tools picked for the unsent draft.

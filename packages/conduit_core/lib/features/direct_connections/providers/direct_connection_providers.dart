@@ -429,7 +429,7 @@ final openWebUiDirectConnectionsAvailableProvider = Provider<bool>(
 final openWebUiDirectConnectionsMovedToTetherProvider = Provider<bool>((ref) {
   if (!ref.watch(isAuthenticatedProvider2)) return false;
   final api = ref.watch(apiServiceProvider);
-  final config = ref.watch(backendConfigProvider).asData?.value;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
   return api != null &&
       config != null &&
       config.serverId == api.serverConfig.id &&

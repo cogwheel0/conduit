@@ -7462,18 +7462,15 @@ interface NativeChatPageHostApi {
    * It goes once nothing is presented over it any more.
    */
   fun dismiss(stepAside: Boolean)
-  /**
-   * How loud the dictation hears the person now, 0 to 10, while it
-   * listens; sent apart from the state, at most a few times a second.
-   */
+  /** How loud the dictation hears the person, 0 to 10, a few times a second. */
   fun dictationLevel(level: Long)
+  /** Sends [text], what a dictation left in the draft, as Return would. */
+  fun sendDictation(text: String)
   /**
-   * Presents [picker] from the page, for the composer, which has checked
-   * the chat takes what it picks: what is picked comes back as an
-   * `attachFiles` hand-off with [token] as its `revision`, a web page's
-   * address through `attachWebPage` with [token]. The composer takes it
-   * only while the chat, account and model it was asked for still show.
-   * [fileExtensions] limits the Files picker; null: any file.
+   * Presents [picker] for the composer, which has checked that the chat takes
+   * it: what is picked comes back with [token], as an `attachFiles` hand-off's
+   * `revision` or through `attachWebPage`, and is taken only while its chat,
+   * account and model still show. [fileExtensions], for Files; null: any.
    */
   fun presentPicker(picker: PlatformNativeChatPicker, fileExtensions: List<String>?, token: Long)
   /**
@@ -7558,6 +7555,24 @@ interface NativeChatPageHostApi {
             val levelArg = args[0] as Long
             val wrapped: List<Any?> = try {
               api.dictationLevel(levelArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeChatPageHostApi.sendDictation$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val textArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.sendDictation(textArg)
               listOf(null)
             } catch (exception: Throwable) {
               ConduitPlatformApisPigeonUtils.wrapError(exception)

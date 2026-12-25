@@ -44,6 +44,7 @@
   "autoSelect": "服务器默认",
   "loadingModels": "加载模型中...",
   "failedToLoadModels": "无法加载模型",
+  "attachmentLoadFailed": "无法加载此文件。",
   "failedToLoadFiles": "无法加载文件",
   "availableModels": "可用模型",
   "noResults": "无结果",
@@ -4640,6 +4641,10 @@
   "accountsAddressConfirmTitle": "要检查此地址吗？",
   "accountsAddressConfirmMessage": "为确认 {host} 就是这台服务器，Conduit 会向它发送此设备上已保存账户的会话。仅在你信任此地址时继续。",
   "accountsAddressConfirmAction": "检查地址",
+  "serverHttpsOfferTitle": "使用 https？",
+  "serverHttpsOfferMessage": "此服务器通过 {address} 响应。只有使用该地址才能发送消息和显示图片，并且你的登录信息会加密传输。",
+  "serverHttpsOfferAccept": "使用 https",
+  "serverHttpsOfferDecline": "保留 http",
   "chatHandoffPromptTitle": "切换到 {model}？",
   "chatHandoffPromptMessage": "服务器建议使用 {model} 在新对话中继续。建议的消息会留在输入框中，直到你发送。",
   "chatHandoffStartNewChat": "开始新对话",
@@ -5591,6 +5596,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "此聊天仅保留在您的设备上。请选择直接连接的模型。",
   "chatBackendHermesTurnedOff": "Hermes Agent 已关闭。请在“设置 → Hermes Agent”中开启，然后重试。",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5757,6 +5763,8 @@
   "fileRefusalTooMuchText": "这些文件的文本过多。请移除一个，或附加更短的文件。",
   "fileRefusalTooMuchChatPdfText": "此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。",
   "fileRefusalAttachedElsewhere": "Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。",
+  "fileRefusalAttachedForAnotherModel": "{name} 是为其他模型附加的。请将其移除，然后重新附加。",
+  "fileRefusalNotSentWithEdit": "编辑消息时无法将 {name} 发送给此模型。请附加该文件并发送新消息。",
   "fileRefusalNotRegenerated": "“重新生成”无法再次发送文件。请附上文件重新发送消息。",
   "answerErrorUnreachable": "无法连接到 {name}。请检查网络连接，然后重试。",
   "answerErrorTimedOut": "{name} 响应时间过长。请重试。",
@@ -5782,6 +5790,8 @@
   "answerErrorHermesTooOld": "此 Hermes 版本过旧，不支持此操作。请更新 Hermes，然后重试。",
   "answerErrorHermesSavedMessage": "Hermes 已保存您的消息，恢复后会执行。请勿再次发送。",
   "answerErrorUnknown": "此回答出了点问题。请重试。",
+  "answerErrorCallCutOff": "通话已中断。要继续，请开始新的通话。",
+  "answerErrorCallRefused": "语音服务未接受通话。请在设置中检查其各个模型和语音。",
   "answerErrorServerSays": "{name} 提示：“{words}”",
   "labsTitle": "实验室",
   "labsArchivedChats": "原生已存档聊天",
@@ -5903,6 +5913,7 @@
   "commandLost": "命令连接已断开",
   "commandNoOutput": "无输出",
   "tailscaleAlwaysNotConnected": "此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。",
+  "serverTakesHttpsOnly": "此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。",
   "tailscaleAlwaysNotInBuild": "此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。",
   "savedServersUnread": "Conduit 无法连接，因为无法读取已保存的服务器列表：请重启 Conduit，或将此服务器的“Tailscale 路由”设为“仅直连”。",

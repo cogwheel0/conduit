@@ -1,3 +1,4 @@
+import 'package:conduit_core/voice/voice_session.dart' show ChatVoiceModeError;
 import 'package:meta/meta.dart';
 
 enum RealtimeCallPhase { connecting, live, ended }
@@ -22,6 +23,7 @@ final class RealtimeCallState {
     this.assistantCaption = '',
     this.ownReply = false,
     this.error,
+    this.errorKind = ChatVoiceModeError.other,
   });
 
   final RealtimeCallPhase phase;
@@ -66,6 +68,11 @@ final class RealtimeCallState {
   /// Why the call ended, safe to show; null when it ended normally.
   final String? error;
 
+  /// What the call says for [error]: [ChatVoiceModeError.message] only for
+  /// a sentence of Conduit's or Open WebUI's own, never for a provider's
+  /// words, which can hold prompts or keys.
+  final ChatVoiceModeError errorKind;
+
   RealtimeCallState copyWith({
     RealtimeCallPhase? phase,
     bool? muted,
@@ -82,6 +89,7 @@ final class RealtimeCallState {
     String? assistantCaption,
     bool? ownReply,
     String? error,
+    ChatVoiceModeError? errorKind,
   }) => RealtimeCallState(
     phase: phase ?? this.phase,
     muted: muted ?? this.muted,
@@ -98,6 +106,7 @@ final class RealtimeCallState {
     assistantCaption: assistantCaption ?? this.assistantCaption,
     ownReply: ownReply ?? this.ownReply,
     error: error ?? this.error,
+    errorKind: errorKind ?? this.errorKind,
   );
 }
 

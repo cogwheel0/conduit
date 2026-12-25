@@ -8,7 +8,9 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSendNotSent;
+    show ChatSendNotSent, isModelCompatibleWithConversation;
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -19,8 +21,10 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:riverpod/riverpod.dart' show AsyncValue, AsyncValueExtensions;
 
 /// Why a chat's backend cannot take a turn now.
 enum ChatBackendNotReady {
@@ -43,6 +47,10 @@ enum ChatBackendNotReady {
   /// no longer offered: the core would refuse it only after an edit has cut
   /// the transcript.
   modelUnavailable,
+
+  /// The chat is kept on this device by a Direct connection, and the model is
+  /// not one that runs from here ([ChatSendRefusal.directChatOtherModel]).
+  directChatOtherModel,
 
   /// The list of the chat's models could not be read, so nobody can say
   /// whether its model is gone: trying again may do.
@@ -74,6 +82,18 @@ ChatBackendNotReady? chatBackendNotReady(
   Conversation? conversation,
   bool openChatDecides = false,
 }) {
+  final binding = (ref.read(directModelRegistryProvider) as DirectModelRegistry)
+      .resolve(model);
+  // Minted for a connection this device holds, but no longer bound to one:
+  // not an Open WebUI model, and nothing can answer it.
+  final gone = binding == null && hasReservedDirectIdentity(model);
+  if (!gone &&
+      !isModelCompatibleWithConversation(
+        conversation: conversation,
+        hasTrustedDirectBinding: binding?.source == DirectModelSource.device,
+      )) {
+    return ChatBackendNotReady.directChatOtherModel;
+  }
   final byChat = openChatDecides && conversation != null;
   if (_answersOnHermes(model, conversation, byChat: byChat)) {
     final config = ref.read(hermesConfigProvider) as HermesConfig;
@@ -94,14 +114,8 @@ ChatBackendNotReady? chatBackendNotReady(
         ? ChatBackendNotReady.libreChatSignedOut
         : null;
   }
-  final binding = (ref.read(directModelRegistryProvider) as DirectModelRegistry)
-      .resolve(model);
   if (binding?.source == DirectModelSource.device) return null;
-  // Minted for a connection this device holds, but no longer bound to one:
-  // not an Open WebUI model, and nothing can answer it.
-  if (binding == null && hasReservedDirectIdentity(model)) {
-    return ChatBackendNotReady.modelUnavailable;
-  }
+  if (gone) return ChatBackendNotReady.modelUnavailable;
   if (ref.read(reviewerModeProvider) == true) return null;
   return openWebUiSignedIn(ref) ? null : ChatBackendNotReady.openWebUiSignedOut;
 }
@@ -269,6 +283,45 @@ Future<void>? accountStoreForTurn(
     }
     if (!opened && !_onDevice(ref, model)) throw _storeClosed;
   }();
+}
+
+/// How long a new chat waits to hear whether its account may keep it.
+const Duration kAccountRightsWait = Duration(seconds: 3);
+
+/// Waits, no longer than [kAccountRightsWait], until the account said for the
+/// first time in this session what it may do: a new chat that is to be stored,
+/// and which it may only have as a temporary one, must not be before that is
+/// known. Null when it is
+/// known, could not be read, or is nothing to this turn: also once another
+/// account took over from the [session] the turn was asked for in.
+///
+/// Unanswered in time, the chat is kept, as for an account that may.
+Future<void>? accountRightsForNewChat(
+  dynamic ref,
+  Model model,
+  Object? session,
+) {
+  if (session != null &&
+          !identical(session, ref.read(openWebUiAuthSessionEpochProvider)) ||
+      ref.read(apiServiceProvider) == null ||
+      !_belongsToAccount(
+        ref,
+        model,
+        conversation: null,
+        temporary: false,
+      )) {
+    return null;
+  }
+  final user = ref.read(currentUserProvider2) as User?;
+  if (user == null ||
+      user.role == 'admin' ||
+      ref.read(accountPermissionsProvider) != null ||
+      !(ref.read(userPermissionsProvider) as AsyncValue<Object?>).isLoading) {
+    return null;
+  }
+  return (ref.read(userPermissionsProvider.future) as Future<Object?>)
+      .timeout(kAccountRightsWait)
+      .then<void>((_) {}, onError: (Object _) {});
 }
 
 /// Refuses a turn that belongs in the account's store and has none, so that no

@@ -28,6 +28,75 @@ void main() {
     });
   });
 
+  test('chatFileName finds the name wherever a record has it', () {
+    for (final (file, name) in <(Object?, String?)>[
+      ({'name': 'a.pdf', 'filename': 'b.pdf'}, 'a.pdf'),
+      ({'filename': 'b.pdf'}, 'b.pdf'),
+      (
+        {
+          'filename': 'upload-123.pdf',
+          'meta': {'name': 'Tide tables.pdf'},
+        },
+        'Tide tables.pdf',
+      ),
+      (
+        {
+          'meta': {'name': 'c.pdf'},
+        },
+        'c.pdf',
+      ),
+      (
+        {
+          'filename': ' ',
+          'file': {
+            'meta': {'name': 'd.pdf'},
+          },
+        },
+        'd.pdf',
+      ),
+      ({'name': '', 'url': 'f1'}, null),
+      ('f1', null),
+    ]) {
+      check(because: '$file', chatFileName(file)).equals(name);
+    }
+  });
+
+  test('webReferenceOf takes an address on the web, never a file', () {
+    WebReference? of(String url, [String type = 'text']) =>
+        webReferenceOf({'type': type, 'url': url, 'name': url});
+    final page = {
+      'type': 'text',
+      'url': 'https://tides.example/low',
+      'name': 'https://tides.example/low',
+      'file': {
+        'meta': {'name': 'Tide tables'},
+      },
+    };
+    check(webReferenceOf(page)).equals((
+      title: 'Tide tables',
+      address: Uri.parse('https://tides.example/low'),
+    ));
+    check(of('https://tides.example/a.pdf', 'file')?.address).isNotNull();
+    for (final url in [
+      'https://docs.example/guide?example=/api/v1/files/f1/content',
+      'https://docs.example/api/v1/files/f1/content',
+    ]) {
+      check(because: url, of(url)?.address).equals(Uri.parse(url));
+    }
+    for (final url in ['intent://tides.example', 'javascript:alert(1)']) {
+      check(because: url, of(url)).isNotNull();
+      check(because: url, of(url)!.address).isNull();
+    }
+    for (final url in [
+      'f1',
+      '/api/v1/files/f1/content',
+      'https://owui.example/api/v1/files/f1/content',
+      'direct-local:tides',
+    ]) {
+      check(because: url, of(url, 'file')).isNull();
+    }
+  });
+
   group('chatFilesWithShown', () {
     test('a file the reply stores with a URL is not shown twice', () {
       final files = chatFilesWithShown(

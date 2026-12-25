@@ -6,6 +6,7 @@ import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -76,6 +77,7 @@ void main() {
               ),
             ),
             socketServiceProvider.overrideWithValue(null),
+            isOnlineProvider.overrideWith((ref) => true),
             syncApiClientProvider.overrideWith(
               (ref) => FakeSyncApiClient(server),
             ),

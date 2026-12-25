@@ -44,6 +44,7 @@
   "autoSelect": "Serverstandard",
   "loadingModels": "Modelle werden geladen...",
   "failedToLoadModels": "Modelle konnten nicht geladen werden",
+  "attachmentLoadFailed": "Diese Datei konnte nicht geladen werden.",
   "failedToLoadFiles": "Dateien konnten nicht geladen werden",
   "availableModels": "Verfügbare Modelle",
   "noResults": "Keine Ergebnisse",
@@ -4640,6 +4641,10 @@
   "accountsAddressConfirmTitle": "Diese Adresse prüfen?",
   "accountsAddressConfirmMessage": "Um sicherzugehen, dass {host} dieser Server ist, schickt Conduit dorthin die Sitzung eines hier gespeicherten Kontos. Fahre nur fort, wenn du dieser Adresse vertraust.",
   "accountsAddressConfirmAction": "Adresse prüfen",
+  "serverHttpsOfferTitle": "https verwenden?",
+  "serverHttpsOfferMessage": "Dieser Server antwortet unter {address}. Nur dort lassen sich Nachrichten senden und Bilder anzeigen, und deine Anmeldung wird verschlüsselt übertragen.",
+  "serverHttpsOfferAccept": "https verwenden",
+  "serverHttpsOfferDecline": "Bei http bleiben",
   "chatHandoffPromptTitle": "Zu {model} wechseln?",
   "chatHandoffPromptMessage": "Dein Server schlägt vor, in einem neuen Chat mit {model} weiterzumachen. Eine vorgeschlagene Nachricht wartet im Eingabefeld, bis du sie sendest.",
   "chatHandoffStartNewChat": "Neuen Chat starten",
@@ -5591,6 +5596,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "Dieser Chat bleibt auf deinem Gerät. Wähle ein Modell einer Direktverbindung.",
   "chatBackendHermesTurnedOff": "Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
@@ -5757,6 +5763,8 @@
   "fileRefusalTooMuchText": "Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an.",
   "fileRefusalTooMuchChatPdfText": "Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst.",
   "fileRefusalAttachedElsewhere": "Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.",
+  "fileRefusalAttachedForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.",
+  "fileRefusalNotSentWithEdit": "{name} kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.",
   "fileRefusalNotRegenerated": "Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.",
   "answerErrorUnreachable": "{name} ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
   "answerErrorTimedOut": "{name} hat zu lange für die Antwort gebraucht. Versuche es erneut.",
@@ -5782,6 +5790,8 @@
   "answerErrorHermesTooOld": "Dieses Hermes ist dafür zu alt. Aktualisiere Hermes und versuche es erneut.",
   "answerErrorHermesSavedMessage": "Hermes hat deine Nachricht gespeichert und führt sie aus, sobald es wieder da ist. Sende sie nicht noch einmal.",
   "answerErrorUnknown": "Bei dieser Antwort ist etwas schiefgegangen. Versuche es erneut.",
+  "answerErrorCallCutOff": "Der Anruf wurde unterbrochen. Starte einen neuen, um weiterzumachen.",
+  "answerErrorCallRefused": "Der Sprachdienst hat den Anruf nicht angenommen. Prüfe Modelle und Stimme in den Einstellungen.",
   "answerErrorServerSays": "{name} meldet: „{words}“",
   "labsTitle": "Labor",
   "labsArchivedChats": "Native archivierte Chats",
@@ -5903,6 +5913,7 @@
   "commandLost": "Verbindung zum Befehl verloren",
   "commandNoOutput": "Keine Ausgabe",
   "tailscaleAlwaysNotConnected": "Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.",
+  "serverTakesHttpsOnly": "Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.",
   "tailscaleAlwaysNotInBuild": "Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.",
   "tailscaleAlwaysNoRoute": "Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.",
   "savedServersUnread": "Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.",

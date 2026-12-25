@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -717,6 +718,18 @@ void main() {
         alwaysRefused: 'off',
       ),
       const QueuedCompletionDto(alwaysRefused: 'off'),
+    );
+    // So is the mark of a server that takes messages over https only.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.pending,
+          isOffline: false,
+          lastError: kHttpsOnlyError,
+        ),
+      ),
+      const QueuedCompletionDto(errorType: 'httpsOnly'),
     );
   });
 

@@ -40,44 +40,140 @@ void _lostKeysTests() {
       check(platform.subscriptions).length.equals(1);
     });
 
+    /// Has the platform fail to list the keys the next time.
+    void failNextList(_Harness h) => h.platform.listGate = Completer<void>()
+      ..future.ignore()
+      ..completeError(StateError('locked'));
+
     // A loss noticed in the minute after a recovery waits for that minute to
     // end, then is set up; another in the same minute adds no second setup.
-    test('a key lost again within the minute is set up once the minute '
-        'ends', () {
-      fakeAsync((async) {
-        T run<T>(Future<T> future) {
-          T? result;
-          future.then((value) => result = value);
-          async.elapse(const Duration(seconds: 1));
-          return result as T;
-        }
+    for (final fails in [false, true]) {
+      test(
+        'a key lost again within the minute is set up once the minute '
+        'ends${fails ? ', when the keys cannot be listed then too' : ''}',
+        () {
+          _onFakeClock((async, run) {
+            final h = run(
+              _Harness.start(targets: [_owui, _hermes], clock: _clockOf(async)),
+            );
+            run(h.coordinator.setEnabled(true));
+            int hermesCreates() =>
+                h.log.where((line) => line == 'create ${_hermes.scope}').length;
 
+            h.platform.subscriptions.clear();
+            run(h.coordinator.retry(_owui.scope));
+            final recovered = h.record(_hermes.scope).sid;
+            check(hermesCreates()).equals(2);
+
+            for (var loss = 0; loss < 2; loss++) {
+              h.platform.subscriptions.clear();
+              run(h.coordinator.retry(_owui.scope));
+            }
+            check(h.record(_hermes.scope).sid).equals(recovered);
+            if (fails) failNextList(h);
+
+            async.elapse(_Harness.timings.resumeRetryInterval);
+            async.flushMicrotasks();
+            check(h.record(_hermes.scope).sid)
+                .not((it) => it.equals(recovered));
+            check(h.status(_hermes.scope)).equals(PushStatus.on);
+            check(hermesCreates()).equals(3);
+          });
+        },
+      );
+    }
+
+    // The accounts the user keeps are still set up. The one signed out is not,
+    // though its session ends only after its push.
+    for (final (over, fails) in [
+      (true, false),
+      (false, false),
+      (false, true),
+    ]) {
+      test('a key lost before a sign-out is not set up again '
+          '${over ? 'after it' : 'while it runs'}'
+          '${fails ? ', when the keys cannot be listed' : ''}', () {
+        _onFakeClock((async, run) {
+          final h = run(
+            _Harness.start(
+              targets: [_owui, _owui2, _hermes],
+              // So that a removal can still run when the minute ends.
+              timings: const PushTimings(
+                testTimeout: Duration(milliseconds: 300),
+                testPollInterval: Duration(milliseconds: 10),
+              ),
+              clock: _clockOf(async),
+            ),
+          );
+          run(h.coordinator.setEnabled(true));
+          int creates(PushTarget target) =>
+              h.log.where((line) => line == 'create ${target.scope}').length;
+          // Twice within the minute: the second waits for it to end.
+          for (var loss = 0; loss < 2; loss++) {
+            h.platform.subscriptions.clear();
+            run(h.coordinator.retry(_hermes.scope));
+          }
+          final (kept, left) = (creates(_owui), creates(_owui2));
+
+          final gate = Completer<void>();
+          if (!over) {
+            async.elapse(
+              _Harness.timings.resumeRetryInterval - const Duration(seconds: 4),
+            );
+            h.server(_owui2).unsubscribeGate = gate;
+          }
+          final leaving = h.coordinator.releaseOpenWebUiAccounts([
+            _owui2.accountId,
+          ]);
+          if (over) {
+            run(leaving);
+          } else {
+            async.elapse(const Duration(seconds: 1));
+            if (fails) failNextList(h);
+            async.elapse(const Duration(seconds: 2));
+            check(h.log).any((it) => it.startsWith('unsubscribe-waiting'));
+            // The minute has ended, and the removal has not.
+            check(creates(_owui)).equals(kept + 1);
+            check(h.record(_owui2.scope).sid).isNotNull();
+            h.server(_owui2).unsubscribeGate = null;
+            gate.complete();
+          }
+          async.elapse(_Harness.timings.resumeRetryInterval);
+          async.flushMicrotasks();
+
+          check(creates(_owui)).equals(kept + 1);
+          check(creates(_owui2)).equals(left);
+          check(h.record(_owui2.scope).sid).isNull();
+        });
+      });
+    }
+
+    test('a key lost while a setup waits is set up too, though the account it '
+        'waited for has signed out', () {
+      _onFakeClock((async, run) {
         final h = run(
           _Harness.start(
-            targets: [_owui, _hermes],
-            clock: () => async.getClock(DateTime(2026, 12, 22)).now(),
+            targets: [_owui, _owui2, _hermes],
+            clock: _clockOf(async),
           ),
         );
         run(h.coordinator.setEnabled(true));
-        int hermesCreates() =>
-            h.log.where((line) => line == 'create ${_hermes.scope}').length;
-
-        h.platform.subscriptions.clear();
-        run(h.coordinator.retry(_owui.scope));
-        final recovered = h.record(_hermes.scope).sid;
-        check(hermesCreates()).equals(2);
-
+        void lose(PushTarget target) =>
+            h.platform.subscriptions.remove(h.record(target.scope).sid);
         for (var loss = 0; loss < 2; loss++) {
-          h.platform.subscriptions.clear();
-          run(h.coordinator.retry(_owui.scope));
+          lose(_owui2);
+          run(h.coordinator.retry(_hermes.scope));
         }
-        check(h.record(_hermes.scope).sid).equals(recovered);
+        lose(_owui);
+        final lost = h.record(_owui.scope).sid;
+        run(h.coordinator.releaseOpenWebUiAccounts([_owui2.accountId]));
 
         async.elapse(_Harness.timings.resumeRetryInterval);
         async.flushMicrotasks();
-        check(h.record(_hermes.scope).sid).not((it) => it.equals(recovered));
-        check(h.status(_hermes.scope)).equals(PushStatus.on);
-        check(hermesCreates()).equals(3);
+        check(h.record(_owui.scope).sid)
+            .isNotNull()
+            .not((it) => it.equals(lost!));
+        check(h.status(_owui.scope)).equals(PushStatus.on);
       });
     });
   });

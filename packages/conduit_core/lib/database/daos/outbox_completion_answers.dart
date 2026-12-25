@@ -272,6 +272,19 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
+  /// [markDeferred] for a try the server is known not to have taken: the next
+  /// is the first again, and asks for the queue as that one did.
+  Future<void> deferNotTaken(int seq, String error, int at) =>
+      transaction(() async {
+        final op = await opBySeq(seq);
+        if (op == null) return;
+        await markDeferred(seq, error: error, nextAttemptAt: at);
+        final payload = jsonDecode(op.payload) as Map<String, dynamic>;
+        if (payload case {'tried': {'queued': final bool asked}}) {
+          await _write(op, payload, {'tried': false, if (asked) 'queue': true});
+        }
+      });
+
   /// Marks the requests of chat [chatId] still to be made: the person has named
   /// the chat, and none of them asks the server for a title. In the rename's
   /// own transaction, and kept with the request over a restart.
