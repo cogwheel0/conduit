@@ -278,7 +278,7 @@ extension TurnsQueue on TurnsService {
   }
 
   QueueState queueRetry(String chatId) {
-    final session = _queueSession(chatId);
+    final session = _queueSession(chatId)..queueTakesShownModel = true;
     session.scope.container
         .read(chatDraftQueueProvider.notifier)
         .retryAdmission();
@@ -430,6 +430,11 @@ extension TurnsQueue on TurnsService {
       return QueueState(chatId: session.chatId ?? '');
     }
     final state = _queueState(session);
+    if (state.admissionFailed) {
+      session.queueTakesShownModel = true;
+    } else if (state.drafts.isEmpty) {
+      session.queueTakesShownModel = false;
+    }
     if (state.drafts.isNotEmpty) {
       session.linger?.cancel();
     } else if (session.lastQueue?.drafts.isNotEmpty ?? false) {
@@ -497,11 +502,12 @@ extension TurnsQueue on TurnsService {
           // waits for all of it, without holding admission, so words said
           // meanwhile can still talk over that answer.
           await _untilQuiet(session, waitedOut: waitedOut);
+          final shown = await _shownModel(session);
           try {
             await _run(
               session,
               account: account,
-              modelId: model.id,
+              modelId: (shown ?? model).id,
               userMessageId: null,
               onAdmitted: () async {
                 if (!session.scope.isDisposed &&
@@ -516,6 +522,10 @@ extension TurnsQueue on TurnsService {
                 if (!session.scope.isDisposed &&
                     scope.read(chatDraftQueueProvider.notifier).holdsNow()) {
                   throw const _QueueHeld();
+                }
+                // Only now: a turn that went before this one had its own.
+                if (shown != null && !session.scope.isDisposed) {
+                  _choose(scope, shown, keepContext: true);
                 }
               },
               start: (onPlaceholder) => _sendBatch(
@@ -545,6 +555,26 @@ extension TurnsQueue on TurnsService {
       }
     }());
     return sent.future;
+  }
+
+  /// The model [session]'s window shows now, for a queue that was refused or
+  /// sent again by the user; null where the batch goes with the chat's own, as
+  /// in the app's open chat. A model that cannot be told is null too: the
+  /// batch is refused for its own then.
+  Future<Model?> _shownModel(_ChatSession session) async {
+    final chatId = session.chatId;
+    final modelNow = this.modelNow;
+    if (!session.queueTakesShownModel ||
+        session.root ||
+        chatId == null ||
+        modelNow == null) {
+      return null;
+    }
+    try {
+      return await _resolveModel(await modelNow(chatId));
+    } on Object {
+      return null;
+    }
   }
 
   /// The batch's send, once admitted while the chat is quiet.

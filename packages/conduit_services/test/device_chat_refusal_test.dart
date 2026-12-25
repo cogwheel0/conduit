@@ -6,9 +6,6 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
-import 'package:conduit_core/models/model.dart';
-import 'package:conduit_core/providers/app_providers.dart'
-    show isManualModelSelectionProvider, modelsProvider, selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -143,14 +140,21 @@ void main() {
       await refused(what, turn);
     }
 
-    // A message that waited in the queue is refused for it too, and says so.
-    final refusedInQueue = Completer<QueueState>();
+    // So is a queued message whose own model went away meanwhile, once the
+    // server's is picked for it.
+    final models = ModelsService(runtime.container, scopeOf: turns.scopeOf);
+    addTearDown(models.dispose);
+    turns.modelNow = models.modelFor;
+    final refusals = <String, Completer<QueueState>>{
+      'model': Completer(),
+      'reason': Completer(),
+    };
     events.tap((event, _, payload) {
-      if (event != ConduitEvents.queueChanged || refusedInQueue.isCompleted) {
-        return;
-      }
+      if (event != ConduitEvents.queueChanged) return;
       final queue = QueueState.fromJson(payload);
-      if (queue.admissionFailed) refusedInQueue.complete(queue);
+      if (!queue.admissionFailed) return;
+      final told = refusals[queue.refusalArgs?.keys.single];
+      if (told?.isCompleted == false) told!.complete(queue);
     });
     final running = provider.asked('hold:tide Spring tides?');
     await turns.send(
@@ -165,14 +169,12 @@ void main() {
     );
     await running;
     turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And neap tides?'));
-    final scope = turns.scopeOf(first.chatId)!;
-    final listed = await runtime.container.read(modelsProvider.future);
-    scope.read(isManualModelSelectionProvider.notifier).set(true);
-    scope
-        .read(selectedModelProvider.notifier)
-        .set(listed.firstWhere((Model model) => model.id == 'harbor-model'));
+    await direct.remove(saved.connections.single.id);
     provider.release('tide');
-    final queue = await refusedInQueue.future;
+    await refusals['model']!.future;
+    await models.select('harbor-model', chatId: first.chatId);
+    turns.queueRetry(first.chatId);
+    final queue = await refusals['reason']!.future;
     check(queue.drafts.single.text).equals('And neap tides?');
     check(queue.refusalArgs)
         .isNotNull()

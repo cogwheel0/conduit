@@ -297,6 +297,7 @@ final class ProtocolServices {
       temporary: temporaryChat,
       scopeOf: turns.scopeOf,
     );
+    turns.modelNow = models.modelFor;
     _composer = ComposerService(container, readChat: turns.readChat);
     _prompts = PromptsService(container);
     _direct = DirectService(container);

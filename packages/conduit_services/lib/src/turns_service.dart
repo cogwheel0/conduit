@@ -6186,6 +6186,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// every answer a scope projects.
   HermesCardsService? hermesCards;
 
+  /// The model a window's chat shows now, for a turn that names none
+  /// ([ModelsService.modelFor]): a refused queue goes on with it.
+  Future<String> Function(String chatId)? modelNow;
+
   /// Opens [chatId]'s live scope, or joins the one open, and keeps it open
   /// until [releaseScope]: a window showing a Hermes chat follows its
   /// agent's work there between turns.
@@ -6930,6 +6934,11 @@ final class _ChatSession {
 
   /// The queue as `queue.changed` last published it.
   QueueState? lastQueue;
+
+  /// The queue was refused, or sent again by the user (`queue.retry`): its
+  /// next batch goes with the model the chat shows then, not the one the
+  /// chat's last turn ran on ([TurnsQueue._shownModel]).
+  bool queueTakesShownModel = false;
 
   /// A merge (Merge Responses) writing in this chat.
   _Merge? merge;
