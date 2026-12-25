@@ -25,6 +25,7 @@ import '../../../platform/native_chat_page.dart'
     show nativeChatPageChosenProvider;
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../../shared/widgets/themed_sheets.dart';
 import '../views/proxy_auth_page.dart';
 
 /// Whose answers do not come through the proxy of an Open WebUI account.
@@ -105,9 +106,16 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
     if (due) showNext();
   }
 
+  // A sheet over the chat alone changes no page.
+  void sheetsChanged() {
+    if (due) showNext();
+  }
+
   NavigationService.pageChanges.addListener(pageChanged);
+  ThemedSheets.activeSheetListenable.addListener(sheetsChanged);
   ref.onDispose(() {
     NavigationService.pageChanges.removeListener(pageChanged);
+    ThemedSheets.activeSheetListenable.removeListener(sheetsChanged);
     close();
   });
   void showAgain() {
@@ -203,7 +211,11 @@ void openProxyRenewal(
   }
 
   final config = ProxyAuthConfig(serverConfig: server, onFinished: answer);
-  _whenNotShown(GoRouter.of(context), config, () => answer(null));
+  _whenGone(
+    GoRouter.of(context),
+    answered: () => answered,
+    onGone: () => answer(null),
+  );
   // Opened, not awaited: a router refresh leaves a push's future
   // unanswered, and the renewal with it. The page answers here instead.
   unawaited(
@@ -211,21 +223,20 @@ void openProxyRenewal(
   );
 }
 
-/// Tells [onNotShown] when [router] goes elsewhere than to the page about to be
-/// opened with [config], which then has no page to answer for it.
-void _whenNotShown(
-  GoRouter router,
-  ProxyAuthConfig config,
-  VoidCallback onNotShown,
-) {
+/// Tells [onGone] when [router] goes elsewhere than to the proxy's page about
+/// to be opened, or leaves it before it is built: it has no page then to answer
+/// for it. Until [answered], as a page that is built answers itself.
+void _whenGone(
+  GoRouter router, {
+  required bool Function() answered,
+  required VoidCallback onGone,
+}) {
   final delegate = router.routerDelegate;
-  bool shown() {
+  // By its place: a refresh of the router can lose what it was opened with.
+  bool there() {
     var found = false;
     delegate.currentConfiguration.visitRouteMatches((match) {
-      found =
-          match is ImperativeRouteMatch &&
-          match.matchedLocation == Routes.proxyAuth &&
-          identical(match.matches.extra, config);
+      found = match.matchedLocation == Routes.proxyAuth;
       return !found;
     });
     return found;
@@ -233,8 +244,10 @@ void _whenNotShown(
 
   late final VoidCallback look;
   look = () {
+    if (!answered() && there()) return;
     delegate.removeListener(look);
-    if (!shown()) onNotShown();
+    // Later: the router can tell while widgets build.
+    scheduleMicrotask(onGone);
   };
   delegate.addListener(look);
 }

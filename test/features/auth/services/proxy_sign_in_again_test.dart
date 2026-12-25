@@ -11,6 +11,7 @@ import 'package:conduit/platform/native_chat_page.dart'
     show nativeChatPageChosenProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
@@ -114,11 +115,17 @@ void main() {
           path: Routes.connectionIssue,
           builder: (_, _) => const Scaffold(body: Text('Issue')),
         ),
-        GoRoute(
-          path: '/',
-          builder: (_, _) => const Scaffold(
-            body: Column(children: [Text('Chat'), LiveConnectionButton()]),
-          ),
+        // In a navigator of its own, as the app's chat is.
+        ShellRoute(
+          builder: (_, _, child) => child,
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(
+                body: Column(children: [Text('Chat'), LiveConnectionButton()]),
+              ),
+            ),
+          ],
         ),
         GoRoute(
           path: Routes.splash,
@@ -403,6 +410,53 @@ void main() {
     expect(answers, hasLength(2));
     expect(answers.last?.success, isTrue);
     expect(container.read(proxySignInForRouteEditingProvider), isFalse);
+  }, variant: phones);
+
+  testWidgets('a proxy page that is left before it is built can be opened '
+      'again', (tester) async {
+    final container = await openChat(tester);
+    final answers = <ProxyAuthResult?>[];
+    final router = GoRouter.of(NavigationService.context!);
+    void open() => openProxyRenewal(
+      NavigationService.context!,
+      _server,
+      onFinished: (result, _) => answers.add(result),
+    );
+    open();
+    expect(router.state.matchedLocation, Routes.proxyAuth);
+    router.go(Routes.connectionIssue);
+    await tester.pumpAndSettle();
+    expect(find.text('Issue'), findsOneWidget);
+    expect(answers, [null]);
+    expect(container.read(proxySignInForRouteEditingProvider), isFalse);
+    open();
+    await tester.pumpAndSettle();
+    expect(find.text('Proxy page'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(answers, [null, null]);
+  }, variant: phones);
+
+  testWidgets("asked for while a sheet of the chat's is open, the notice comes "
+      'once that is closed', (tester) async {
+    final container = await openChat(tester);
+    ThemedSheets.showCustom<void>(
+      context: tester.element(find.text('Chat')),
+      builder: (_) => const Text('Models'),
+    ).ignore();
+    await tester.pumpAndSettle();
+    final sheet = tester.element(find.text('Models'));
+    // Not where dialogs open.
+    expect(
+      Navigator.of(sheet),
+      isNot(NavigationService.navigator),
+    );
+    await answered(tester, container, byProxy: true);
+    expect(find.text('Models'), findsOneWidget);
+    expect(find.text(_notice), findsNothing);
+    Navigator.of(sheet).pop();
+    await tester.pumpAndSettle();
+    await noticeGoes(tester);
   }, variant: phones);
 
   testWidgets('asked for while a dialog is open, the notice comes once that '
