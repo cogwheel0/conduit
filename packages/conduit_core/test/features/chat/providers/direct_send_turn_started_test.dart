@@ -24,6 +24,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_provide
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -75,8 +77,10 @@ final class _WaitingAdapter implements DirectProviderAdapter {
     asked = Completer<void>();
   }
 
+  _WaitingAdapter({this.key = kOllamaAdapterKey});
+
   @override
-  String get key => kOllamaAdapterKey;
+  final String key;
 
   @override
   Future<List<DirectRemoteModel>> listModels(
@@ -121,6 +125,15 @@ final class _NoImageGeneration extends ImageGenerationEnabledNotifier {
   bool build() => false;
 }
 
+final class _ImageGeneration extends ImageGenerationEnabledNotifier {
+  _ImageGeneration({required this.on});
+
+  final bool on;
+
+  @override
+  bool build() => on;
+}
+
 final class _NoCodeInterpreter extends CodeInterpreterEnabledNotifier {
   @override
   bool build() => false;
@@ -139,12 +152,15 @@ ProviderContainer _directContainer(
   List<FileUploadState> tray = const [],
   Future<List<int>> Function()? trustKey,
   _Account? account,
+  bool drawsOnOpenRouter = false,
 }) {
   final profile = DirectConnectionProfile(
     id: 'profile-one',
     name: 'Local provider',
-    adapterKey: kOllamaAdapterKey,
-    baseUrl: 'http://localhost:11434',
+    adapterKey: adapter.key,
+    baseUrl: drawsOnOpenRouter
+        ? 'https://openrouter.ai/api/v1'
+        : 'http://localhost:11434',
   );
   final models = DirectModelRegistry();
   final model = models.replaceProfileModels(profile, [
@@ -191,7 +207,9 @@ ProviderContainer _directContainer(
       if (trustKey != null)
         directDeviceTrustKeyProvider.overrideWith((ref) => trustKey()),
       webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
-      imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+      imageGenerationEnabledProvider.overrideWith(
+        () => _ImageGeneration(on: drawsOnOpenRouter),
+      ),
       codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
     ],
   );
@@ -885,6 +903,48 @@ void main() {
       await turn2;
     },
   );
+
+  test('a picture asked for on OpenRouter names the earlier one that its '
+      'request, words alone, does not carry', () async {
+    final adapter = _WaitingAdapter(key: kOpenAiCompatibleAdapterKey);
+    final container = _directContainer(adapter, drawsOnOpenRouter: true);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'shown',
+        role: 'user',
+        content: 'Which bird?',
+        timestamp: DateTime.utc(2026),
+        files: const [
+          {
+            'type': 'image',
+            'url': 'data:image/png;base64,AAAA',
+            'name': 'heron.png',
+          },
+        ],
+      ),
+      ChatMessage(
+        id: 'seen',
+        role: 'assistant',
+        content: 'A heron.',
+        timestamp: DateTime.utc(2026),
+      ),
+    ]);
+    final send = durableSend(container, 'Draw it in snow', null);
+    await adapter.asked.future;
+    check(adapter.requests.single.enableImageGeneration).isTrue();
+    adapter.events
+      ..add(const DirectContentDelta('Here it is.'))
+      ..add(const DirectStreamDone());
+    await adapter.finish();
+    await send;
+    check(
+      container
+          .read(chatMessagesProvider)
+          .last
+          .statusHistory
+          .map((status) => status.description),
+    ).deepEquals([CoreStrings.of('en').attachmentLeftOut('heron.png')]);
+  });
 
   test(
     'temporary Direct sends keep placeholder ownership across turns',

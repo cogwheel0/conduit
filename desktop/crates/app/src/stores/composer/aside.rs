@@ -378,6 +378,16 @@ impl ComposerStore {
         }
     }
 
+    /// `text` is stored again for the draft put aside, if that is `ticket`'s.
+    pub(super) fn stored_aside(&mut self, ticket: CompositionTicket, text: &str) -> bool {
+        let aside = self.aside.as_mut();
+        let Some(aside) = aside.filter(|aside| aside.used.draft == ticket.round) else {
+            return false;
+        };
+        (aside.saved, aside.alone) = (text.to_string(), text.to_string());
+        true
+    }
+
     /// The draft's own ticket, while something from outside has the box too.
     fn draft_ticket(&self) -> CompositionTicket {
         let aside = self.aside.as_ref().filter(|_| self.from_outside());

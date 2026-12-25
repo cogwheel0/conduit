@@ -354,15 +354,19 @@ class AdaptiveAlertDialogInput {
 class AdaptiveAlertDialog {
   AdaptiveAlertDialog._();
 
+  /// [goesWithPage] keeps it a route of the app's, so that it closes with the
+  /// page it is over: iOS 26's own alert stays until it is answered.
   static Future<void> show({
     required BuildContext context,
     required String title,
     String? message,
     required List<AlertAction> actions,
+    bool goesWithPage = false,
   }) async {
     // CNAlert opens in the app theme's brightness (read through
     // LegacyDesignCompatibility), so a forced light or dark theme stays native.
-    if (PlatformUiCapabilities.usesNativeIOS26 &&
+    if (!goesWithPage &&
+        PlatformUiCapabilities.usesNativeIOS26 &&
         actions.any(_isEnabled) &&
         actions.where((a) => a.style == AlertActionStyle.cancel).length <= 1 &&
         actions.where((a) => a.style == AlertActionStyle.primary).length <= 1) {

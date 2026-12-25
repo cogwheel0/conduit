@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/server_prints.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
@@ -183,6 +184,58 @@ void main() {
     await rename();
     check(said('a1')).equals('Cel');
   });
+
+  // The browser saves a new file list without its messages, which does not date
+  // the chat: no other device reads it again.
+  for (final (name, change) in [
+    ('a rename', rename),
+    (
+      'an edited answer',
+      () async {
+        await db.chatsDao.saveAnswerTextWithOutbox(
+          _chatId,
+          'a1',
+          text: 'Celadon, thick.',
+          updatedAt: 7000,
+        );
+        await push.pushUpdateChat(_chatId);
+        check(said('a1')).equals('Celadon, thick.');
+      },
+    ),
+    (
+      'a change queued by an old version',
+      () =>
+          push.pushUpdateChat(_chatId, edits: ChatUpdateEdits.decode('{}')),
+    ),
+  ]) {
+    test('$name leaves the server its files, computer and what this app does '
+        'not know', () async {
+      server.updateChat(_chatId, {
+        'files': [
+          {'id': 'f1', 'name': 'cones.pdf'},
+        ],
+        'machine_id': 'shed',
+        'working_directory': '/kiln',
+        'glaze_index': 1,
+      });
+      await pull.pullChat(_chatId);
+      const newer = {
+        'files': [
+          {'id': 'f1', 'name': 'cones.pdf'},
+          {'id': 'f2', 'name': 'ash.pdf'},
+        ],
+        'machine_id': 'studio',
+        'working_directory': '/glazes',
+        'glaze_index': 2,
+      };
+      server.updateChat(_chatId, newer);
+
+      await change();
+
+      final chat = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+      check({for (final key in newer.keys) key: chat[key]}).deepEquals(newer);
+    });
+  }
 
   test('is up to date when nothing changed elsewhere', () async {
     await rename();

@@ -81,7 +81,7 @@ class ThemedDialogs {
   /// which answers false.
   ///
   /// Earlier iOS shows a Cupertino alert, and Android a themed Material
-  /// dialog.
+  /// dialog. [goesWithPage] is [AdaptiveAlertDialog.show]'s.
   static Future<bool> confirm(
     BuildContext context, {
     required String title,
@@ -90,6 +90,7 @@ class ThemedDialogs {
     String? cancelText,
     bool isDestructive = false,
     bool barrierDismissible = true,
+    bool goesWithPage = false,
     BuildContext? anchorContext,
   }) async {
     final l10n = AppLocalizations.of(context);
@@ -126,6 +127,7 @@ class ThemedDialogs {
         context: context,
         title: title,
         message: message,
+        goesWithPage: goesWithPage,
         actions: [
           AlertAction(
             title: effectiveCancelText,

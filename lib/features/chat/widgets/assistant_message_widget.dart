@@ -116,6 +116,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
+import 'made_artifacts.dart';
 import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
 
@@ -1562,6 +1563,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                     ),
                   ),
                 ],
+
+                MadeArtifacts(
+                  message: widget.message,
+                  versionIndex: _activeVersionIndex,
+                ),
 
                 // Display error banner if message or active version has an error
                 if (_getActiveError() != null) ...[

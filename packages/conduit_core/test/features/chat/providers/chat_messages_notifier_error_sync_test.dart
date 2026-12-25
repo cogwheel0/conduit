@@ -331,7 +331,8 @@ const _generic = 'Open WebUI: Server Connection Error';
 
 class _SyncClock implements SyncClock {
   @override
-  int nowEpochSeconds() => 7000;
+  int nowEpochSeconds() => now;
+  int now = 7000;
 }
 
 /// No completion is queued where it is used.
@@ -1593,6 +1594,7 @@ void main() {
           unawaited(drainer.drain().then((_) => drained = true));
           async.elapse(const Duration(seconds: 1));
           check(drained).isTrue();
+          clock.now += 2;
         },
       );
     }
@@ -1602,10 +1604,8 @@ void main() {
                 as Map)['messages'][answerId]
             as Map<String, dynamic>;
 
-    // The server is stopped while the answer streams, Stop is pressed, and
-    // the server is started again with no task running and its copy of the
-    // answer not done and empty. What streamed here reaches it, as the outbox
-    // drains once the connection is back, or at the next launch.
+    // Stop is pressed while the server is away, which then has no task
+    // running and its copy of the answer not done and empty.
     for (final relaunched in [false, true]) {
       test('a Stop while the server is away reaches it once it is back'
           '${relaunched ? ', after a relaunch' : ''}: the queued update stops '
@@ -1645,9 +1645,8 @@ void main() {
 
           if (relaunched) container.dispose();
 
-          // The server is back, with no task running; it holds the answer as
-          // it stopped it. The chat's body is read, as a sync does, and keeps
-          // what was stopped here; then the outbox drains.
+          // The server is back. A sync reads the chat, which keeps what was
+          // stopped here. One drain stops the chat, the next sends the answer.
           pull();
           check(storedAnswer(async, db))
             ..has((it) => it['content'], 'content').equals('Gales veer')
@@ -1655,6 +1654,7 @@ void main() {
               (it) => (it['metadata'] as Map?)?[kStoppedHereMetadataKey],
               'stopped here',
             ).equals(true);
+          drain();
           drain();
 
           check(answerOn(server))

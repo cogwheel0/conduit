@@ -32,6 +32,7 @@ void main() {
               ? WebEmbedNetwork.blocked
               : WebEmbedNetwork.allowed,
           isForMainFrame: input['isForMainFrame'] as bool? ?? false,
+          address: input['address'] as String? ?? kWebEmbedBaseUrl,
         ),
         'inlineFragment' => webEmbedShouldAllowInlineFragmentNavigation(
           input['targetUrl'] as String,

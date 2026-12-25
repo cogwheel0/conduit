@@ -48,7 +48,7 @@ ChatMessageError chatMessageErrorFor(
 /// the chat, account or connection it was asked for changed meanwhile, or
 /// its model is not one its chat sends with. Its placeholder ends with
 /// [kMessageNotSentMessage].
-final class ChatSendNotSent extends StateError {
+class ChatSendNotSent extends StateError {
   ChatSendNotSent(super.message);
 }
 

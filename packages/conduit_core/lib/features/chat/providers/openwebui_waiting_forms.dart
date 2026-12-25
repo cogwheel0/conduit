@@ -308,14 +308,21 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
         data['data'] is! Map) {
       return false;
     }
-    final kept = deadlineFor(chatId) != null;
-    final live = kept ? _live() : _liveShowing(chatId, event['message_id']);
+    final type = data['type'] as String;
+    final asked = Map<String, dynamic>.from(data['data'] as Map);
+    // Only a form is kept for a chat the person has left.
+    final kept =
+        type == 'request:elicitation' && deadlineFor(chatId) != null;
+    final shown = kept ? null : _showing(chatId, event['message_id']);
+    final live = kept
+        ? _live()
+        : shown?.read(openWebUiLivePromptProvider.notifier);
     if (live == null) return false;
     // Held, or waiting behind another chat's prompt: the live prompt decides.
     live.handleSocketRequest(
       conversationId: chatId,
-      type: data['type'] as String,
-      data: Map<String, dynamic>.from(data['data'] as Map),
+      type: type,
+      data: asked,
       acknowledge: ack,
       socket: socket,
       open: !kept,
@@ -323,18 +330,18 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     return true;
   }
 
-  /// The live prompt of the app's page, or of a chat's own window, that has
-  /// [chatId] open while its answer [answerId] has a request out in the outbox.
-  /// The answer of the first of two waiting messages is fetched, with no stream
-  /// here to take its form.
-  OpenWebUiLivePromptNotifier? _liveShowing(String chatId, Object? answerId) {
+  /// The app's page, or a chat's own window, that has [chatId] open while its
+  /// answer [answerId] has a request out in the outbox. The answer of the first
+  /// of two waiting messages is fetched, with no stream here to take what its
+  /// tools ask.
+  ProviderContainer? _showing(String chatId, Object? answerId) {
     for (final container in [
       ref.container,
       for (final scope in ref.read(chatSessionRegistryProvider).scopes)
         if (scope.isShown) scope.container,
     ]) {
       if (openChatAwaitsAnswer(container, chatId, answerId)) {
-        return container.read(openWebUiLivePromptProvider.notifier);
+        return container;
       }
     }
     return null;

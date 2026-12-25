@@ -9331,17 +9331,21 @@ public struct CallStart: Codable, Equatable, Sendable {
   public var model: String?
   public var folderId: String?
   public var temporary: Bool
+  /// As [SendTurn.earlierMessages], for a call in such a chat.
+  public var earlierMessages: String?
 
   public init(
     chatId: String? = nil,
     model: String? = nil,
     folderId: String? = nil,
-    temporary: Bool = false
+    temporary: Bool = false,
+    earlierMessages: String? = nil
   ) {
     self.chatId = chatId
     self.model = model
     self.folderId = folderId
     self.temporary = temporary
+    self.earlierMessages = earlierMessages
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9349,6 +9353,7 @@ public struct CallStart: Codable, Equatable, Sendable {
     case model
     case folderId
     case temporary
+    case earlierMessages
   }
 
   public init(from decoder: Decoder) throws {
@@ -9357,6 +9362,7 @@ public struct CallStart: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.temporary = try container.decodeIfPresent(Bool.self, forKey: .temporary) ?? false
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9365,6 +9371,7 @@ public struct CallStart: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encode(self.temporary, forKey: .temporary)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -37829,7 +37836,8 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
   /// (which file reason) and the `name` and `limit` its sentence takes, or
   /// why the chat's backend took no turn (`backend` and `reason`, `reason`
-  /// alone, or `model` alone for a model that is gone).
+  /// alone, or `model` alone for a model that is gone), or what to ask first
+  /// (`earlierMessagesNotSent`, [SendTurn.earlierMessages]).
   /// Null where there is none; [refusal] is for one a UI does not know.
   public var refusalArgs: [String: String]?
   /// The answer the queue waited for failed: the queued messages hold
@@ -38049,6 +38057,40 @@ public struct QueueDraftRef: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.draftId, forKey: .draftId)
+  }
+}
+
+/// Params for `queue.retry`: chat [id]'s queue.
+public struct QueueRetry: Codable, Equatable, Sendable {
+  public var id: String
+  /// As [SendTurn.earlierMessages]: messages that wait in a temporary chat a
+  /// Direct or Apple model was asked in last, for a model of the account's.
+  /// Refused without it, they stay as they are.
+  public var earlierMessages: String?
+
+  public init(
+    id: String,
+    earlierMessages: String? = nil
+  ) {
+    self.id = id
+    self.earlierMessages = earlierMessages
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case earlierMessages
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -43376,7 +43418,8 @@ public enum UiRequestKind: Codable, Hashable, Sendable {
   /// A tool wants to run and the user must allow or deny it. Bound to
   /// `Cmd/Ctrl+Alt+Enter` / `Backspace`.
   case toolApproval
-  /// Open WebUI asked the user a free-text question mid-turn.
+  /// Open WebUI asked the user a free-text question mid-turn. With
+  /// `detail.chatId` it is shown and answered with that chat only.
   case inputPrompt
   /// An MCP server is requesting authorization for a capability.
   case mcpApproval
@@ -45285,6 +45328,20 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// [context], [knowledge] or [compareModels], nor without [openChat]
   /// (`invalidParams`).
   public var followUp: Bool
+  /// In a temporary chat a Direct connection or an Apple model was asked in
+  /// last, a turn on a model of the account's is refused (`conflict`,
+  /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
+  /// would go to that account's server, which has not been sent it. The
+  /// refusal's args are what to ask the person: `server`, its saved name;
+  /// `serverHost`, where another account has that name too; `model`;
+  /// `documents`, where the chat has some, whose text stays on this device;
+  /// and `onlyTemporary`, where every chat of the account is temporary.
+  ///
+  /// After a yes, the same message with this set to the refusal's
+  /// `agreement`. The chat goes on as another temporary chat, the account's:
+  /// `route.remap` names it, as does the answer. A yes holds for the chat as
+  /// it was then: one that has changed is refused again.
+  public var earlierMessages: String?
 
   public init(
     chatId: String? = nil,
@@ -45305,7 +45362,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
     chatParams: [String: JSONValue]? = nil,
     openChat: Bool = false,
     shownTray: [String]? = nil,
-    followUp: Bool = false
+    followUp: Bool = false,
+    earlierMessages: String? = nil
   ) {
     self.chatId = chatId
     self.model = model
@@ -45326,6 +45384,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.openChat = openChat
     self.shownTray = shownTray
     self.followUp = followUp
+    self.earlierMessages = earlierMessages
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -45348,6 +45407,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     case openChat
     case shownTray
     case followUp
+    case earlierMessages
   }
 
   public init(from decoder: Decoder) throws {
@@ -45371,6 +45431,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
     self.shownTray = try container.decodeIfPresent([String].self, forKey: .shownTray)
     self.followUp = try container.decodeIfPresent(Bool.self, forKey: .followUp) ?? false
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -45394,6 +45455,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     try container.encode(self.openChat, forKey: .openChat)
     try container.encodeIfPresent(self.shownTray, forKey: .shownTray)
     try container.encode(self.followUp, forKey: .followUp)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -52349,10 +52411,10 @@ public enum Methods {
 
   /// Lets a queue whose last batch was refused try again.
   ///
-  /// `queue.retry`: ChatRef -> QueueState.
+  /// `queue.retry`: QueueRetry -> QueueState.
   public enum QueueRetry: ConduitMethod {
     public static let name = "queue.retry"
-    public typealias Params = ConduitProtocol.ChatRef
+    public typealias Params = ConduitProtocol.QueueRetry
     public typealias Result = ConduitProtocol.QueueState
   }
 
@@ -55644,7 +55706,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "queue.edit", params: "QueueEdit", result: "QueueState"),
   MethodSpec(name: "queue.remove", params: "QueueDraftRef", result: "QueueState"),
   MethodSpec(name: "queue.sendNow", params: "QueueDraftRef", result: "QueueSendNowResult"),
-  MethodSpec(name: "queue.retry", params: "ChatRef", result: "QueueState"),
+  MethodSpec(name: "queue.retry", params: "QueueRetry", result: "QueueState"),
   MethodSpec(name: "queue.restore", params: "QueueDraftRef", result: "QueueState"),
   MethodSpec(name: "queue.removeFile", params: "QueueFileRef", result: "QueueState"),
   MethodSpec(name: "mentions.search", params: "ComposerSearch", result: "MentionList"),
@@ -57356,6 +57418,7 @@ public enum Conformance {
     "QueueDraftRef",
     "QueueEdit",
     "QueueFileRef",
+    "QueueRetry",
     "QueueSendNowResult",
     "QueueState",
     "QueuedAttachmentDto",
@@ -58218,6 +58281,7 @@ public enum Conformance {
     case "QueueDraftRef": return try json.roundTrip(QueueDraftRef.self)
     case "QueueEdit": return try json.roundTrip(QueueEdit.self)
     case "QueueFileRef": return try json.roundTrip(QueueFileRef.self)
+    case "QueueRetry": return try json.roundTrip(QueueRetry.self)
     case "QueueSendNowResult": return try json.roundTrip(QueueSendNowResult.self)
     case "QueueState": return try json.roundTrip(QueueState.self)
     case "QueuedAttachmentDto": return try json.roundTrip(QueuedAttachmentDto.self)
@@ -58613,7 +58677,7 @@ let wireEntries: [UInt64] = [
   0x69a839b4dc60, // dto CalendarWallTime
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
-  0xd22d71c37945, // dto CallStart
+  0xc7f9cf7ac020, // dto CallStart
   0x8c28e1992e78, // dto CallState
   0x6229e530c27d, // dto CancelledResult
   0x6302af5462a0, // dto Capabilities
@@ -59092,6 +59156,7 @@ let wireEntries: [UInt64] = [
   0x719a6ac36156, // dto QueueDraftRef
   0xe887a3347085, // dto QueueEdit
   0x5c4d7891dabc, // dto QueueFileRef
+  0xf914f1564f20, // dto QueueRetry
   0x6e8ea836d008, // dto QueueSendNowResult
   0x7b6026350f3f, // dto QueueState
   0x03f13ed876a7, // dto QueuedAttachmentDto
@@ -59130,7 +59195,7 @@ let wireEntries: [UInt64] = [
   0xc5494f0a7df8, // dto SavedCredentialsResult
   0xddf54be14e5a, // dto SectionGroupDto
   0xee8a5854cb31, // dto SelectModel
-  0x38b9b23765fb, // dto SendTurn
+  0xe9abcb9d7124, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
   0x4900cda6eef7, // dto ServerAddressCheckRequest
   0x09ebcc6e94ef, // dto ServerAddressCheckResult
@@ -59936,7 +60001,7 @@ let wireEntries: [UInt64] = [
   0xd809cc594d51, // method queue.remove
   0xfc891f5389bc, // method queue.removeFile
   0x5acc06c42e64, // method queue.restore
-  0x4fe571990e43, // method queue.retry
+  0x55a9722b892b, // method queue.retry
   0x320dc86ce008, // method queue.sendNow
   0xaec6e858e574, // method recordings.append
   0x943f6082c91b, // method recordings.begin

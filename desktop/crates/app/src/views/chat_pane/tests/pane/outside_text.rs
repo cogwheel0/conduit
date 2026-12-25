@@ -203,7 +203,7 @@ fn the_draft_is_back_once_a_handoffs_prompt_is_deleted(cx: &mut TestAppContext) 
 fn a_refused_shared_text_is_back_alone_over_the_draft(cx: &mut TestAppContext) {
     for temporary in [false, true] {
         let (daemon, stores, pane, vcx) = bench(cx);
-        keep_drafts(&daemon);
+        let kept = keep_drafts(&daemon);
         daemon.on::<methods::TurnsSend>(|_| {
             Err(conduit_daemon::RpcError::new(
                 conduit_protocol::ErrorCode::ServerError,
@@ -212,6 +212,9 @@ fn a_refused_shared_text_is_back_alone_over_the_draft(cx: &mut TestAppContext) {
         shared_over_a_draft(true, temporary, &stores, &pane, vcx);
         send(&daemon, &pane, vcx);
         assert_eq!(text_of(&pane, vcx), SHARED);
+        // A temporary chat keeps neither.
+        let stored = kept.lock().unwrap().get("").cloned().unwrap_or_default();
+        assert_eq!(stored, if temporary { "" } else { DRAFT });
         assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
         empty_by_hand(&pane, vcx);
         assert_draft_is_back(&pane, vcx);

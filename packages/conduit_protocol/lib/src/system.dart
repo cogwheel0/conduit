@@ -59,7 +59,8 @@ enum UiRequestKind {
   @JsonValue('toolApproval')
   toolApproval,
 
-  /// Open WebUI asked the user a free-text question mid-turn.
+  /// Open WebUI asked the user a free-text question mid-turn. With
+  /// `detail.chatId` it is shown and answered with that chat only.
   @JsonValue('inputPrompt')
   inputPrompt,
 

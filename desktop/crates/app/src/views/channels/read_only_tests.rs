@@ -3,6 +3,7 @@
 use gpui_kit::{TestAppContext, VisualTestContext};
 
 use super::*;
+use crate::stores::composer::Attachment;
 use crate::views::sheet::bench::bench;
 
 #[gpui_kit::test]
@@ -48,6 +49,21 @@ fn the_box_of_a_read_only_channel_stays_while_it_holds_words(cx: &mut TestAppCon
     assert_eq!(shown(vcx), (true, true), "the words went out of sight");
     assert!(!sends(vcx), "a post that can only be refused");
     write("", vcx);
+    assert_eq!(shown(vcx), (false, true));
+    // A file alone is held too, with its Remove.
+    let files = |files: Vec<Attachment>, vcx: &mut VisualTestContext| {
+        pane.update(vcx, |p, cx| {
+            p.composer_store.update(cx, |c, cx| {
+                c.attachments = files;
+                cx.notify();
+            })
+        });
+        vcx.run_until_parked();
+    };
+    let file = Attachment::uploaded_for_test(7, "seedlings.pdf", "f7");
+    files(vec![file], vcx);
+    assert_eq!(shown(vcx), (true, true), "the file went out of sight");
+    files(vec![], vcx);
     assert_eq!(shown(vcx), (false, true));
     // A post refused by now gives its words back.
     write("Seedlings by Friday", vcx);

@@ -23,7 +23,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart' as backend;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show PrimaryAccountRef, PrimarySwitchIntent, primaryAccountProvider;
+    show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -38,11 +38,11 @@ import 'turns_service.dart';
 
 /// An account in charge of the chats, or none, in one sign-in. [session] is
 /// Open WebUI's ([openWebUiSessionKeyProvider]): LibreChat's accounts are each
-/// one person's.
+/// one person's. Null where it, or [hasSession], can't be told now.
 typedef _InCharge = ({
   PrimaryAccount primary,
   String? id,
-  bool hasSession,
+  bool? hasSession,
   String? session,
 });
 
@@ -124,7 +124,17 @@ final class AccountsService {
             previous != next) {
           _container.read(contextAttachmentsProvider.notifier).clear();
         }
+        final owner = _owner;
+        if (owner != null &&
+            next.id != null &&
+            (next.id != owner.id || next.kind.name != owner.primary.name)) {
+          _tookOver = true;
+        }
         _announceSoon();
+      }),
+      // Where a change ended: on its way it names nobody new.
+      _container.listen<bool>(accountChangeUnderWayProvider, (_, underWay) {
+        if (!underWay) _announceSoon();
       }),
       // LibreChat accounts saved, removed, signed in or out.
       _container.listen<Object?>(
@@ -160,6 +170,10 @@ final class AccountsService {
   /// Who was in charge when last asked, and what windows know it under
   /// ([AccountList.inCharge]).
   _InCharge? _owner;
+
+  /// Whether another account than [_owner] was in charge since, also if it is
+  /// not any more: there and back is two changes.
+  bool _tookOver = false;
   String _inCharge = '';
 
   /// Whether the services share an app's container. Its own listeners then
@@ -199,6 +213,7 @@ final class AccountsService {
   /// What tells that another account, or sign-in, took the chats, read without
   /// a wait.
   Object _movesWithOwner() => (
+    _container.read(accountChangeUnderWayProvider),
     _primary(),
     _container.read(settledActiveAccountIdProvider),
     _container.read(activeLibreChatAccountProvider)?.id,
@@ -218,7 +233,11 @@ final class AccountsService {
     final configs = results[1]! as List<ServerConfig>;
     final libreChat =
         results[2]!
-            as ({List<LibreChatAccountSummary> accounts, String? activeId});
+            as ({
+              List<LibreChatAccountSummary> accounts,
+              String? activeId,
+              bool known,
+            });
     final configsById = <String, ServerConfig>{
       for (final config in configs) config.id: config,
     };
@@ -279,9 +298,6 @@ final class AccountsService {
     // would be another change of who is in charge, and the next list one more.
     if (_movesWithOwner() != owner) return list();
     final primary = _primary();
-    final hasSession = primary == PrimaryAccount.libreChat
-        ? libreChat.accounts.any((a) => a.isActive && a.hasSession)
-        : entries.any((entry) => entry.isActive && entry.hasSession);
     return AccountList(
       accounts: accounts,
       // An Open WebUI account parked for a LibreChat one in charge is not
@@ -296,50 +312,76 @@ final class AccountsService {
       primary: primary,
       activeLibreChatAccountId: libreChat.activeId,
       libreChatSession: _libreChatSession(),
-      inCharge: _nameInCharge((
-        primary: primary,
-        id: primary == PrimaryAccount.libreChat ? libreChat.activeId : activeId,
-        hasSession: hasSession,
-        session: primary == PrimaryAccount.libreChat
-            ? null
-            : _container.read(openWebUiSessionKeyProvider),
-      )),
+      inCharge: _nameInCharge(
+        primary == PrimaryAccount.openWebUi
+            ? (
+                primary: primary,
+                id: activeId,
+                hasSession: entries.any((e) => e.isActive && e.hasSession),
+                session: _container.read(openWebUiSessionKeyProvider),
+              )
+            : libreChat.known
+            ? (
+                primary: primary,
+                id: libreChat.activeId,
+                hasSession: _hasLibreChatSession(libreChat.activeId),
+                session: null,
+              )
+            : null,
+      ),
     );
   }
 
-  String _nameInCharge(_InCharge now) {
+  /// The windows' word for [now], null where it can't be told. The word stays
+  /// over what can't be told, and over an account that is being left: nobody in
+  /// charge on the way is part of the one change, or of none.
+  String _nameInCharge(_InCharge? now) {
     final before = _owner;
-    // Open WebUI steps back before a LibreChat account takes the chats:
-    // nobody has them between, and that is one change, not two.
+    final changing = _container.read(accountChangeUnderWayProvider);
     if (before != null &&
-        before.primary == PrimaryAccount.openWebUi &&
-        now.id == null &&
-        PrimarySwitchIntent.read()?.from ==
-            PrimaryAccountRef(
-              backend.PrimaryAccountKind.openWebUi,
-              before.id,
-            )) {
+        (now == null ||
+            changing &&
+                (now.id == null ||
+                    now.primary == before.primary && now.id == before.id))) {
       return _inCharge;
     }
-    // The session is not known while the sign-in is read again, as after
-    // another address: the account's saved one stands meanwhile.
+    if (now == null) return '';
+    if (changing) {
+      // Its sign-in is still being taken up.
+      now = (primary: now.primary, id: now.id, hasSession: null, session: null);
+    }
+    bool stays(Object? was, Object? isNow) =>
+        was == null || isNow == null || was == isNow;
     final same =
+        !_tookOver &&
         before != null &&
         before.primary == now.primary &&
         before.id == now.id &&
-        before.hasSession == now.hasSession &&
-        (before.session == null ||
-            now.session == null ||
-            before.session == now.session);
+        stays(before.hasSession, now.hasSession) &&
+        stays(before.session, now.session);
     if (!same) _inCharge = _uuid.v4();
+    _tookOver = false;
     _owner = (
       primary: now.primary,
       id: now.id,
-      hasSession: now.hasSession,
+      hasSession: now.hasSession ?? (same ? before.hasSession : null),
       session: now.session ?? (same ? before.session : null),
     );
     return _inCharge;
   }
+
+  /// Whether the LibreChat account in charge, [accountId], has a session, as
+  /// the one in use says: a credential store that can't be read ends none.
+  bool? _hasLibreChatSession(String? accountId) =>
+      switch (_container.read(libreChatSessionProvider)) {
+        AsyncData(value: LibreChatSignedInState(:final account))
+            when account.id == accountId =>
+          true,
+        AsyncData(value: LibreChatNeedsSignIn(:final account))
+            when account.id == accountId =>
+          false,
+        _ => null,
+      };
 
   PrimaryAccount _primary() =>
       _container.read(backend.primaryAccountKindProvider) ==
@@ -349,7 +391,9 @@ final class AccountsService {
 
   /// The saved LibreChat accounts, newest-used first, as the phone's
   /// Accounts page lists them.
-  Future<({List<LibreChatAccountSummary> accounts, String? activeId})>
+  Future<
+    ({List<LibreChatAccountSummary> accounts, String? activeId, bool known})
+  >
   _libreChatAccounts() async {
     final LibreChatRegistry registry;
     try {
@@ -363,7 +407,11 @@ final class AccountsService {
         scope: 'daemon/accounts',
         data: <String, Object?>{'errorType': error.runtimeType.toString()},
       );
-      return (accounts: const <LibreChatAccountSummary>[], activeId: null);
+      return (
+        accounts: const <LibreChatAccountSummary>[],
+        activeId: null,
+        known: false,
+      );
     }
     final store = _container.read(libreChatRegistryStoreProvider);
     final sorted = [...registry.accounts]
@@ -404,7 +452,7 @@ final class AccountsService {
           );
         }(),
     ];
-    return (accounts: accounts, activeId: registry.activeId);
+    return (accounts: accounts, activeId: registry.activeId, known: true);
   }
 
   LibreChatSessionPhase _libreChatSession() =>
@@ -748,13 +796,6 @@ final class AccountsService {
           'the switch to ${request.accountId} was asked over another '
           'account than the one in charge',
     );
-    void requireBound() {
-      if (bound != null && !bound.isCurrent) throw refused;
-    }
-
-    final bool Function()? stillFrom = bound == null
-        ? null
-        : () => bound.isCurrent;
     if (bound != null && bound.primary?.id != askedOver) throw refused;
     try {
       if (LibreChatAccount.isLibreChatAccountId(request.accountId)) {
@@ -764,44 +805,26 @@ final class AccountsService {
           scope: bound,
         );
       }
-      if (_primary() == PrimaryAccount.libreChat) {
-        // Open WebUI comes back out of its park, through the core's switch.
-        final addition = _libreChatAddition;
-        final result = await _container
-            .read(primaryAccountSwitcherProvider)
-            .useOpenWebUi(
-              request.accountId,
-              force: true,
-              mayLeave: () => _mayLeave(force: request.force),
-              stillFrom: stillFrom,
-            );
-        switch (result) {
-          case PrimarySwitchResult.unknownAccount:
-            throw _noSuchAccount(request.accountId);
-          case PrimarySwitchResult.blockedByActiveReply:
-            return await _result(AccountChangeOutcome.blockedByActiveReply);
-          case PrimarySwitchResult.done:
-        }
-        if (addition?.accountId != request.accountId) _ended(addition);
-        return await _result(
-          await _settled(AccountChangeOutcome.needsSignIn),
-          announce: true,
-        );
-      }
-      await _requireAccount(request.accountId);
-      requireBound();
-      final activeId = _container.read(settledActiveAccountIdProvider);
-      if (activeId != request.accountId &&
-          !await _mayLeave(force: request.force)) {
+      final addition = _libreChatAddition;
+      final result = await _container
+          .read(primaryAccountSwitcherProvider)
+          .switchOpenWebUi(
+            request.accountId,
+            force: request.force,
+            mayLeave: () async =>
+                _primary() == PrimaryAccount.openWebUi &&
+                    _container.read(settledActiveAccountIdProvider) ==
+                        request.accountId ||
+                await _mayLeave(force: request.force),
+            stillFrom: bound == null ? null : () => bound.isCurrent,
+          );
+      if (result == OpenWebUiAccountChangeResult.blockedByActiveReply) {
         return await _result(AccountChangeOutcome.blockedByActiveReply);
       }
-      requireBound();
-      final outcome = await _controller.switchTo(
-        request.accountId,
-        force: request.force,
-        stillFrom: stillFrom,
-      );
-      return await _result(await _settled(_outcome(outcome)), announce: true);
+      if (addition?.accountId != request.accountId) _ended(addition);
+      return await _result(await _settled(_outcome(result)), announce: true);
+    } on AccountNotSaved {
+      throw _noSuchAccount(request.accountId);
     } on AccountChangeSuperseded {
       // Another account took charge while it waited its turn.
       throw refused;
