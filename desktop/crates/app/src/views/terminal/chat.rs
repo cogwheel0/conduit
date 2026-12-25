@@ -180,6 +180,7 @@ fn attached(rpc: &Rpc, key: ShowKey, began: &InSession, cx: &mut App) -> Attache
         server_id: key.1.clone(),
         scope_id: key.0.clone(),
         model_id: key.2.clone(),
+        account_id: began.account(cx),
     });
     let mine = Rc::new(());
     let (asked, me) = (key.clone(), mine.clone());

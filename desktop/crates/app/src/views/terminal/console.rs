@@ -99,6 +99,11 @@ pub struct Console {
     focus: FocusHandle,
     link: Option<TerminalLink>,
     status: LinkStatus,
+    /// Whether the last shell's socket went, and not the shell.
+    lost: bool,
+    /// The test tells how its shell opens and ends.
+    #[cfg(test)]
+    pub opens_no_socket: bool,
     /// Bumped by every connect and disconnect: a late wake from an older
     /// socket is ignored.
     generation: u64,
@@ -284,6 +289,9 @@ impl Console {
             focus,
             link: None,
             status: LinkStatus::Disconnected,
+            lost: false,
+            #[cfg(test)]
+            opens_no_socket: false,
             generation: 0,
             marked: None,
             option_as_meta: false,
@@ -298,8 +306,29 @@ impl Console {
         }
     }
 
+    /// How often it connected to a shell or let one go so far.
+    #[cfg(test)]
+    pub fn connects(&self) -> u64 {
+        self.generation
+    }
+
+    /// What the socket's thread tells of the shell last connected to.
+    #[cfg(test)]
+    pub fn link_opened(&mut self, cx: &mut Context<Self>) {
+        self.on_wake(self.generation, Wake::Opened, cx);
+    }
+
+    #[cfg(test)]
+    pub fn link_ended(&mut self, end: TerminalEnd, cx: &mut Context<Self>) {
+        self.on_wake(self.generation, Wake::Closed(end), cx);
+    }
+
     pub fn status(&self) -> &LinkStatus {
         &self.status
+    }
+
+    pub fn lost(&self) -> bool {
+        self.lost
     }
 
     pub fn emulator(&self) -> &Emulator {
@@ -327,9 +356,15 @@ impl Console {
     /// first.
     pub fn connect(&mut self, http: &HttpClient, handle: &str, cx: &mut Context<Self>) {
         self.close_link();
+        self.lost = false;
         self.generation += 1;
         let generation = self.generation;
         self.set_status(LinkStatus::Connecting, cx);
+        #[cfg(test)]
+        if self.opens_no_socket {
+            self.link = Some(TerminalLink::to_nowhere());
+            return;
+        }
         let (tx, mut rx) = mpsc::unbounded::<Wake>();
         let mut feeder = self.emulator.feeder();
         let size = self.emulator.size();
@@ -415,11 +450,12 @@ impl Console {
             Wake::Closed(end) => {
                 self.emulator.set_writer(None);
                 self.link = None;
+                self.lost = end.is_lost();
                 let failed = match &end {
                     TerminalEnd::Refused(_) => true,
                     // 4xxx: the daemon or the terminal refused the session.
                     TerminalEnd::Closed(Some(code)) => (4000..5000).contains(code),
-                    TerminalEnd::Closed(None) | TerminalEnd::Dropped => false,
+                    TerminalEnd::Closed(None) | TerminalEnd::Lost | TerminalEnd::Dropped => false,
                 };
                 log::info!("terminal: closed ({end:?})");
                 self.set_status(
@@ -1383,105 +1419,7 @@ pub fn view(
 pub const SETTLE: Duration = Duration::from_millis(150);
 
 #[cfg(test)]
-mod key_tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    use conduit_components::ActiveConduitTheme as _;
-    use gpui_kit::{KeyBinding, TestAppContext};
-
-    use super::*;
-    use crate::actions::{GoBack, MoveFocusToNextArea, NewTemporaryChat, RegenerateLastAnswer};
-    use crate::keymap::{KeyOs, Keymap};
-
-    struct Host {
-        console: Entity<Console>,
-        _keys: gpui_kit::Subscription,
-    }
-
-    impl Render for Host {
-        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let t = cx.conduit().clone();
-            div().size_full().child(view(&self.console, &t, window, cx))
-        }
-    }
-
-    /// Off the Mac a terminal with the keyboard lets the app's chords
-    /// through to the app (Ctrl+Shift, F6, Alt+←, and its own Ctrl+Shift+C
-    /// Copy) and still gives the shell Ctrl and a letter. The Mac's console
-    /// keeps every key it can send, as before.
-    #[gpui_kit::test]
-    fn off_the_mac_a_terminal_lets_the_apps_chords_through(cx: &mut TestAppContext) {
-        cx.update(crate::views::test_globals);
-        let ran: Rc<RefCell<Vec<&'static str>>> = Rc::default();
-        cx.update(|cx| {
-            // These chords as `menus::bind_keys` binds them off the Mac.
-            cx.bind_keys([
-                KeyBinding::new("ctrl-shift-n", NewTemporaryChat, None),
-                KeyBinding::new("ctrl-r", RegenerateLastAnswer, None),
-                KeyBinding::new("f6", MoveFocusToNextArea, None),
-                KeyBinding::new("alt-left", GoBack, None),
-            ]);
-            crate::menus::bind_console_keys(KeyOs::Linux, &Keymap::default(), None, cx);
-            let log = |name: &'static str, ran: &Rc<RefCell<Vec<&'static str>>>| {
-                let ran = ran.clone();
-                move || ran.borrow_mut().push(name)
-            };
-            let new_temporary = log("new temporary chat", &ran);
-            cx.on_action(move |_: &NewTemporaryChat, _| new_temporary());
-            let regenerate = log("regenerate", &ran);
-            cx.on_action(move |_: &RegenerateLastAnswer, _| regenerate());
-            let next_area = log("next area", &ran);
-            cx.on_action(move |_: &MoveFocusToNextArea, _| next_area());
-            let back = log("back", &ran);
-            cx.on_action(move |_: &GoBack, _| back());
-        });
-        let (host, vcx) = cx.add_window_view(|_, cx| {
-            let console = cx.new(Console::new);
-            let keys = intercept_keys(console.downgrade(), cx);
-            Host {
-                console,
-                _keys: keys,
-            }
-        });
-        let console = vcx.update(|_, cx| host.read(cx).console.clone());
-        vcx.update(|window, cx| {
-            let focus = console.read(cx).focus.clone();
-            window.focus(&focus, cx);
-        });
-        vcx.run_until_parked();
-
-        vcx.simulate_keystrokes("ctrl-shift-n f6 alt-left");
-        vcx.run_until_parked();
-        assert_eq!(*ran.borrow(), ["new temporary chat", "next area", "back"]);
-        vcx.simulate_keystrokes("ctrl-r");
-        vcx.run_until_parked();
-        assert_eq!(ran.borrow().len(), 3, "Ctrl+R is the shell's");
-
-        // The terminal's own Copy, not ^C to the shell.
-        vcx.update(|_, cx| {
-            console.update(cx, |c, _| {
-                c.emulator().feed(b"synthetic output");
-                c.emulator().select_all();
-            })
-        });
-        vcx.simulate_keystrokes("ctrl-shift-c");
-        vcx.run_until_parked();
-        let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
-        assert!(
-            copied.is_some_and(|t| t.contains("synthetic output")),
-            "Ctrl+Shift+C copies the selection"
-        );
-
-        // The Mac's console sends every key it can, as it always has.
-        vcx.update(|_, cx| {
-            crate::menus::bind_console_keys(KeyOs::Mac, &Keymap::default(), None, cx)
-        });
-        vcx.simulate_keystrokes("ctrl-shift-n");
-        vcx.run_until_parked();
-        assert_eq!(ran.borrow().len(), 3, "the Mac's console keeps ⌃⇧N");
-    }
-}
+mod key_tests;
 
 #[cfg(test)]
 mod contrast_tests;
