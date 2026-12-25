@@ -1026,6 +1026,10 @@ class FakeOpenWebUiServer {
       } else {
         page = pages.single;
       }
+      final Object? revision = patch['page_revision'];
+      if (revision != null && revision != (page['revision'] ?? 0)) {
+        throw FakeOpenWebUiHttpException(409, 'Page content changed');
+      }
       if (incoming['content'] is Map) {
         page['content'] = <String, dynamic>{
           'json': null,
