@@ -3771,6 +3771,10 @@
   "@htmlFileWebViewTooOld": {
     "description": "Shown above the source of an HTML file on an Android device whose web view cannot keep the page from the network. Android System WebView is the system component's name."
   },
+  "webViewTooOldForPage": "This device's web view is too old to show this safely. Updating Android System WebView may help.",
+  "@webViewTooOldForPage": {
+    "description": "Shown in place of an MCP app or a visualization on an Android device whose web view cannot hold the page to the hosts it may reach. Android System WebView is the system component's name."
+  },
   "terminalFeatureDisabled": "This terminal server does not expose an interactive shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

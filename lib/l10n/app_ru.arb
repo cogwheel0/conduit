@@ -1390,6 +1390,7 @@
   "htmlFileMissingParts": "Эта страница использует внешние файлы. Здесь они не загружаются, поэтому некоторых частей может не хватать.",
   "htmlFileTooLong": "Этот файл слишком большой, чтобы показать его как страницу, поэтому показан его исходный код.",
   "htmlFileWebViewTooOld": "Веб-компонент этого устройства слишком старый, чтобы безопасно показать страницу, поэтому показан её исходный код. Может помочь обновление Android System WebView.",
+  "webViewTooOldForPage": "Веб-компонент этого устройства слишком старый, чтобы безопасно показать это содержимое. Может помочь обновление Android System WebView.",
   "terminalFeatureDisabled": "Этот сервер терминала не предоставляет интерактивную оболочку.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

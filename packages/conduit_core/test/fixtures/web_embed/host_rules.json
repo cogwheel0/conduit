@@ -1,0 +1,820 @@
+{
+  "about": "What an MCP app declares, and the WebKit content rules its page is held to (the core's web_view_host_rules.dart): `hosts` are its connect and resource domains, `frameHosts` its frame domains. Every UI that shows such a page in WebKit runs these.",
+  "cases": [
+    {
+      "name": "no host: nothing loads",
+      "hosts": [],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a host",
+      "hosts": [
+        "https://tides.example"
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "its own port is left out, another is not",
+      "hosts": [
+        "https://tides.example:443",
+        "http://tides.example:80",
+        "wss://pier.example:8443",
+        "ws://quay.example:80",
+        "ws://quay.example:443"
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://pier\\.example:8443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://pier\\.example:8443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://quay\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://quay\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://quay\\.example:443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://quay\\.example:443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a host's own port of the other scheme stays",
+      "hosts": [
+        "http://tides.example:443"
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://tides\\.example:443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://tides\\.example:443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "every host under one",
+      "hosts": [
+        "https://*.tides.example"
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://[^/]*\\.tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://[^/]*\\.tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "capitals, a slash at the end, an address of six",
+      "hosts": [
+        "HTTPS://Tides.Example/",
+        "http://[::1]:3000"
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://\\[::1\\]:3000/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://\\[::1\\]:3000/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "one named twice",
+      "hosts": [
+        "https://tides.example",
+        "wss://tides.example"
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "what is no host stays blocked",
+      "hosts": [
+        "*",
+        "https://*",
+        "https://tides.example/path",
+        "https://user@tides.example",
+        "javascript:x",
+        "https://tid|es.example",
+        "tides.example",
+        ""
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a site shown in a frame loads from anywhere, the app's own frames don't",
+      "hosts": [],
+      "frameHosts": [
+        "https://map.example"
+      ],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://map\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://map\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": ".*",
+            "url-filter-is-case-sensitive": false,
+            "load-context": [
+              "child-frame"
+            ],
+            "if-frame-url": [
+              "^https?://map\\.example/"
+            ]
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a host, and two sites, one of them on every host under it",
+      "hosts": [
+        "https://tides.example"
+      ],
+      "frameHosts": [
+        "https://map.example",
+        "https://*.chart.example:8443"
+      ],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://tides\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://map\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://map\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://[^/]*\\.chart\\.example:8443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://[^/]*\\.chart\\.example:8443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": ".*",
+            "url-filter-is-case-sensitive": false,
+            "load-context": [
+              "child-frame"
+            ],
+            "if-frame-url": [
+              "^https?://map\\.example/",
+              "^https?://[^/]*\\.chart\\.example:8443/"
+            ]
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "what is no site frees no frame",
+      "hosts": [],
+      "frameHosts": [
+        "*",
+        "https://map.example/path"
+      ],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        }
+      ]
+    }
+  ]
+}
