@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "Titel genereren…",
   "desktopNoteLoadFailed": "Kan deze notitie niet openen.",
   "desktopNoteMissingMessage": "Hij is mogelijk op een ander apparaat verwijderd.",
+  "desktopNoteCopyKept": "Deze notitie is op twee plaatsen gewijzigd. De andere versie staat in een conflictkopie.",
+  "desktopNoteOpenCopy": "Kopie openen",
   "desktopNoteRecovered": "Deze notitie is op een ander apparaat verwijderd. Je wijzigingen zijn bewaard als nieuwe notitie.",
   "desktopNoteUnsavedTitle": "Je wijzigingen in ‘{title}’ bewaren?",
   "desktopNoteUnsavedMessage": "Ze kunnen niet meer in deze notitie worden bewaard. Je kunt ze als eigen notitie bewaren.",

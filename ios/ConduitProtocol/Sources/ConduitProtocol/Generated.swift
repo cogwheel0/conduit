@@ -9638,6 +9638,9 @@ public struct CallReport: Codable, Equatable, Sendable {
   public var done: Bool
   public var level: Double?
   public var failure: CallListenFailure?
+  /// With [CallReportKind.words], the language this computer's own
+  /// recognizer listened in (`de-DE`). Null for words of a server.
+  public var language: String?
 
   public init(
     id: Int? = nil,
@@ -9649,7 +9652,8 @@ public struct CallReport: Codable, Equatable, Sendable {
     text: String? = nil,
     done: Bool = false,
     level: Double? = nil,
-    failure: CallListenFailure? = nil
+    failure: CallListenFailure? = nil,
+    language: String? = nil
   ) {
     self.id = id
     self.ok = ok
@@ -9661,6 +9665,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     self.done = done
     self.level = level
     self.failure = failure
+    self.language = language
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9674,6 +9679,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     case done
     case level
     case failure
+    case language
   }
 
   public init(from decoder: Decoder) throws {
@@ -9688,6 +9694,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     self.done = try container.decodeIfPresent(Bool.self, forKey: .done) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level)
     self.failure = try container.decodeIfPresent(CallListenFailure.self, forKey: .failure)
+    self.language = try container.decodeIfPresent(String.self, forKey: .language)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9702,6 +9709,7 @@ public struct CallReport: Codable, Equatable, Sendable {
     try container.encode(self.done, forKey: .done)
     try container.encodeIfPresent(self.level, forKey: .level)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.language, forKey: .language)
   }
 }
 
@@ -21581,21 +21589,28 @@ public struct ArtifactDocumentQuery: Codable, Equatable, Sendable {
   public var theme: String
   /// A BCP 47 tag, such as `en` or `pt-BR`.
   public var locale: String
+  /// Whether the window passes the page's messages on
+  /// (`embeds.artifactMessage`), so that it can save. Without it the page
+  /// says that changes aren't saved.
+  public var saves: Bool
 
   public init(
     artifact: MadeArtifactDto,
     theme: String = "light",
-    locale: String = "en"
+    locale: String = "en",
+    saves: Bool = false
   ) {
     self.artifact = artifact
     self.theme = theme
     self.locale = locale
+    self.saves = saves
   }
 
   private enum CodingKeys: String, CodingKey {
     case artifact
     case theme
     case locale
+    case saves
   }
 
   public init(from decoder: Decoder) throws {
@@ -21603,6 +21618,7 @@ public struct ArtifactDocumentQuery: Codable, Equatable, Sendable {
     self.artifact = try container.decode(MadeArtifactDto.self, forKey: .artifact)
     self.theme = try container.decodeIfPresent(String.self, forKey: .theme) ?? "light"
     self.locale = try container.decodeIfPresent(String.self, forKey: .locale) ?? "en"
+    self.saves = try container.decodeIfPresent(Bool.self, forKey: .saves) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21610,13 +21626,15 @@ public struct ArtifactDocumentQuery: Codable, Equatable, Sendable {
     try container.encode(self.artifact, forKey: .artifact)
     try container.encode(self.theme, forKey: .theme)
     try container.encode(self.locale, forKey: .locale)
+    try container.encode(self.saves, forKey: .saves)
   }
 }
 
 /// Reply to `embeds.artifact`: the artifact's page, opened for this account
 /// now, and asked for anew at each tap. Shown, and never stored, logged or
 /// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
-/// `gone`, `tooLarge` or `failed`.
+/// `gone`, `tooLarge` or `failed`, and with `args.webAddress` ([webAddress])
+/// where it is known.
 ///
 /// It holds the address it was opened at and what the page saved: no description
 /// of it prints them.
@@ -21631,9 +21649,15 @@ public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConver
   /// What the web view may reach, and nothing else, unless [anySite].
   public var hosts: [String]
   /// The page may load from any site, as in Open WebUI's web client: hold the
-  /// web view to no hosts, and leave out the scripts that keep a page from
-  /// the network. Links and windows still go to the user first.
+  /// web view to no hosts. Links and windows still go to the user first.
   public var anySite: Bool
+  /// Run this in every frame, before the page's own scripts. It is right for
+  /// [anySite] or not.
+  public var frameScripts: String
+  /// WebKit content rules (a rule list's JSON) that hold the page to [hosts]:
+  /// set them before the page loads, and load none where they can't be set.
+  /// Null with [anySite].
+  public var contentRules: String?
   /// The page asks for files that are not its own, on other sites or elsewhere
   /// on the server, which it does not get: say that parts of it may be missing.
   /// Never with [anySite].
@@ -21641,21 +21665,29 @@ public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConver
   /// The artifact in Open WebUI's web client, which asks for a sign-in: what
   /// Open in Browser and sharing use.
   public var webAddress: String
+  /// Names the open page in `embeds.artifactMessage`.
+  public var pageId: String
 
   public init(
     html: String,
     baseUrl: String,
     hosts: [String] = [],
     anySite: Bool = false,
+    frameScripts: String = "",
+    contentRules: String? = nil,
     loadsOtherSites: Bool = false,
-    webAddress: String
+    webAddress: String,
+    pageId: String
   ) {
     self.html = html
     self.baseUrl = baseUrl
     self.hosts = hosts
     self.anySite = anySite
+    self.frameScripts = frameScripts
+    self.contentRules = contentRules
     self.loadsOtherSites = loadsOtherSites
     self.webAddress = webAddress
+    self.pageId = pageId
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -21663,8 +21695,11 @@ public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConver
     case baseUrl
     case hosts
     case anySite
+    case frameScripts
+    case contentRules
     case loadsOtherSites
     case webAddress
+    case pageId
   }
 
   public init(from decoder: Decoder) throws {
@@ -21673,8 +21708,11 @@ public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConver
     self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
     self.hosts = try container.decodeIfPresent([String].self, forKey: .hosts) ?? []
     self.anySite = try container.decodeIfPresent(Bool.self, forKey: .anySite) ?? false
+    self.frameScripts = try container.decodeIfPresent(String.self, forKey: .frameScripts) ?? ""
+    self.contentRules = try container.decodeIfPresent(String.self, forKey: .contentRules)
     self.loadsOtherSites = try container.decodeIfPresent(Bool.self, forKey: .loadsOtherSites) ?? false
     self.webAddress = try container.decode(String.self, forKey: .webAddress)
+    self.pageId = try container.decode(String.self, forKey: .pageId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21683,8 +21721,134 @@ public struct ArtifactDocument: Codable, Equatable, Sendable, CustomStringConver
     try container.encode(self.baseUrl, forKey: .baseUrl)
     try container.encode(self.hosts, forKey: .hosts)
     try container.encode(self.anySite, forKey: .anySite)
+    try container.encode(self.frameScripts, forKey: .frameScripts)
+    try container.encodeIfPresent(self.contentRules, forKey: .contentRules)
     try container.encode(self.loadsOtherSites, forKey: .loadsOtherSites)
     try container.encode(self.webAddress, forKey: .webAddress)
+    try container.encode(self.pageId, forKey: .pageId)
+  }
+}
+
+/// Params for `embeds.artifactMessage`, about the open page [pageId]
+/// ([ArtifactDocument.pageId]): one of [payload], [allow], [link] and [closed].
+/// The page is closed as well when the account changes, and then it gets
+/// [ArtifactPageAnswer.closed]. A message with nothing in it asks just that, as
+/// `accounts.changed` comes for less.
+///
+/// A page belongs to the window that opened it: it closes with that window, and
+/// for another one it is closed.
+///
+/// It holds what the page saves: no description of it prints that.
+public struct ArtifactPageMessage: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ArtifactPageMessage(<redacted>)" }
+  public var debugDescription: String { description }
+
+  public var pageId: String
+  /// What the page posted to the web view's message handler `conduitHost`,
+  /// from its main frame. Taken only for a page opened with
+  /// [ArtifactDocumentQuery.saves].
+  public var payload: String?
+  /// The user's answer to [ArtifactPageAnswer.ask].
+  public var allow: Bool?
+  /// Where a link or a window of the page leads. Ask the user before
+  /// [ArtifactPageAnswer.link] is opened, and show that one.
+  public var link: String?
+  /// The window took the page away: what it still wanted to save is not sent.
+  public var closed: Bool
+
+  public init(
+    pageId: String,
+    payload: String? = nil,
+    allow: Bool? = nil,
+    link: String? = nil,
+    closed: Bool = false
+  ) {
+    self.pageId = pageId
+    self.payload = payload
+    self.allow = allow
+    self.link = link
+    self.closed = closed
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case pageId
+    case payload
+    case allow
+    case link
+    case closed
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.pageId = try container.decode(String.self, forKey: .pageId)
+    self.payload = try container.decodeIfPresent(String.self, forKey: .payload)
+    self.allow = try container.decodeIfPresent(Bool.self, forKey: .allow)
+    self.link = try container.decodeIfPresent(String.self, forKey: .link)
+    self.closed = try container.decodeIfPresent(Bool.self, forKey: .closed) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.pageId, forKey: .pageId)
+    try container.encodeIfPresent(self.payload, forKey: .payload)
+    try container.encodeIfPresent(self.allow, forKey: .allow)
+    try container.encodeIfPresent(self.link, forKey: .link)
+    try container.encode(self.closed, forKey: .closed)
+  }
+}
+
+/// Reply to `embeds.artifactMessage`.
+///
+/// It holds what the page saves: no description of it prints that.
+public struct ArtifactPageAnswer: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ArtifactPageAnswer(<redacted>)" }
+  public var debugDescription: String { description }
+
+  /// Hand each to the page's function `conduitDeliver`, in this order.
+  public var deliver: [String]
+  /// Ask the user whether the page of the artifact with this title, which can
+  /// be empty, may save changes for everybody who can open it, and send
+  /// [ArtifactPageMessage.allow]. Comes once for an open page.
+  public var ask: String?
+  /// The page is no longer open, as its account is gone: take it away.
+  public var closed: Bool
+  /// What to open for [ArtifactPageMessage.link], as the page's own address
+  /// goes nowhere; null for a link the app opens none of.
+  public var link: String?
+
+  public init(
+    deliver: [String] = [],
+    ask: String? = nil,
+    closed: Bool = false,
+    link: String? = nil
+  ) {
+    self.deliver = deliver
+    self.ask = ask
+    self.closed = closed
+    self.link = link
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case deliver
+    case ask
+    case closed
+    case link
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.deliver = try container.decodeIfPresent([String].self, forKey: .deliver) ?? []
+    self.ask = try container.decodeIfPresent(String.self, forKey: .ask)
+    self.closed = try container.decodeIfPresent(Bool.self, forKey: .closed) ?? false
+    self.link = try container.decodeIfPresent(String.self, forKey: .link)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.deliver, forKey: .deliver)
+    try container.encodeIfPresent(self.ask, forKey: .ask)
+    try container.encode(self.closed, forKey: .closed)
+    try container.encodeIfPresent(self.link, forKey: .link)
   }
 }
 
@@ -35449,6 +35613,13 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// alone, until another is filled. Its id can change as it reaches the
   /// server; `notes.get` takes the old one too.
   public var conflictCopyId: String?
+  /// When [conflictCopyId] was last filled, in the order this device filled
+  /// conflict copies: made, or given a newer text.
+  public var conflictCopyFill: Int?
+  /// The last such fill of any copy, also of one that is gone. A window that
+  /// keeps the one it was told first knows by a higher [conflictCopyFill]
+  /// that a text went into the copy since. Null when the answer doesn't say.
+  public var conflictFills: Int?
 
   public init(
     summary: NoteSummary,
@@ -35458,7 +35629,9 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     pageId: String = "main",
     markdown: String = "",
     recoveredFrom: String? = nil,
-    conflictCopyId: String? = nil
+    conflictCopyId: String? = nil,
+    conflictCopyFill: Int? = nil,
+    conflictFills: Int? = nil
   ) {
     self.summary = summary
     self.ops = ops
@@ -35468,6 +35641,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.markdown = markdown
     self.recoveredFrom = recoveredFrom
     self.conflictCopyId = conflictCopyId
+    self.conflictCopyFill = conflictCopyFill
+    self.conflictFills = conflictFills
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35479,6 +35654,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     case markdown
     case recoveredFrom
     case conflictCopyId
+    case conflictCopyFill
+    case conflictFills
   }
 
   public init(from decoder: Decoder) throws {
@@ -35491,6 +35668,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown) ?? ""
     self.recoveredFrom = try container.decodeIfPresent(String.self, forKey: .recoveredFrom)
     self.conflictCopyId = try container.decodeIfPresent(String.self, forKey: .conflictCopyId)
+    self.conflictCopyFill = try container.decodeIfPresent(Int.self, forKey: .conflictCopyFill)
+    self.conflictFills = try container.decodeIfPresent(Int.self, forKey: .conflictFills)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35503,6 +35682,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     try container.encode(self.markdown, forKey: .markdown)
     try container.encodeIfPresent(self.recoveredFrom, forKey: .recoveredFrom)
     try container.encodeIfPresent(self.conflictCopyId, forKey: .conflictCopyId)
+    try container.encodeIfPresent(self.conflictCopyFill, forKey: .conflictCopyFill)
+    try container.encodeIfPresent(self.conflictFills, forKey: .conflictFills)
   }
 }
 
@@ -44941,6 +45122,39 @@ public struct TerminalListing: Codable, Equatable, Sendable {
   }
 }
 
+/// An HTML file's text as a page. The page may load nothing.
+public struct TerminalHtmlFile: Codable, Equatable, Sendable {
+  /// Too long to be drawn: its source alone.
+  public var tooLong: Bool
+  /// It would load something it doesn't hold itself.
+  public var missesParts: Bool
+
+  public init(
+    tooLong: Bool = false,
+    missesParts: Bool = false
+  ) {
+    self.tooLong = tooLong
+    self.missesParts = missesParts
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case tooLong
+    case missesParts
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.tooLong = try container.decodeIfPresent(Bool.self, forKey: .tooLong) ?? false
+    self.missesParts = try container.decodeIfPresent(Bool.self, forKey: .missesParts) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.tooLong, forKey: .tooLong)
+    try container.encode(self.missesParts, forKey: .missesParts)
+  }
+}
+
 /// Reply to `terminal.read` and `terminal.download`: [text] when the
 /// server read it as text, otherwise the bytes as [base64].
 public struct TerminalFileContent: Codable, Equatable, Sendable {
@@ -44951,19 +45165,23 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
   public var path: String?
   public var text: String?
   public var base64: String?
+  /// Set for an HTML file read as [text], which can be drawn as a page.
+  public var html: TerminalHtmlFile?
 
   public init(
     name: String,
     contentType: String = "application/octet-stream",
     path: String? = nil,
     text: String? = nil,
-    base64: String? = nil
+    base64: String? = nil,
+    html: TerminalHtmlFile? = nil
   ) {
     self.name = name
     self.contentType = contentType
     self.path = path
     self.text = text
     self.base64 = base64
+    self.html = html
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -44972,6 +45190,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     case path
     case text
     case base64
+    case html
   }
 
   public init(from decoder: Decoder) throws {
@@ -44981,6 +45200,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     self.path = try container.decodeIfPresent(String.self, forKey: .path)
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
     self.base64 = try container.decodeIfPresent(String.self, forKey: .base64)
+    self.html = try container.decodeIfPresent(TerminalHtmlFile.self, forKey: .html)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44990,6 +45210,7 @@ public struct TerminalFileContent: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.path, forKey: .path)
     try container.encodeIfPresent(self.text, forKey: .text)
     try container.encodeIfPresent(self.base64, forKey: .base64)
+    try container.encodeIfPresent(self.html, forKey: .html)
   }
 }
 
@@ -53356,8 +53577,7 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
-  /// The page an embed is shown as ([EmbedDocument]). Refused
-  /// `rpc.invalidParams` for an MCP App, or an embed with nothing to show.
+  /// An embed's page. `rpc.invalidParams` for an MCP App, or for no page.
   ///
   /// `embeds.document`: EmbedDocumentQuery -> EmbedDocument.
   public enum EmbedsDocument: ConduitMethod {
@@ -53371,6 +53591,13 @@ public enum Methods {
     public static let name = "embeds.artifact"
     public typealias Params = ConduitProtocol.ArtifactDocumentQuery
     public typealias Result = ConduitProtocol.ArtifactDocument
+  }
+
+  /// `embeds.artifactMessage`: ArtifactPageMessage -> ArtifactPageAnswer.
+  public enum EmbedsArtifactMessage: ConduitMethod {
+    public static let name = "embeds.artifactMessage"
+    public typealias Params = ConduitProtocol.ArtifactPageMessage
+    public typealias Result = ConduitProtocol.ArtifactPageAnswer
   }
 
   /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
@@ -56091,6 +56318,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "mcpApps.close", params: "McpAppRef", result: "OkResult"),
   MethodSpec(name: "embeds.document", params: "EmbedDocumentQuery", result: "EmbedDocument"),
   MethodSpec(name: "embeds.artifact", params: "ArtifactDocumentQuery", result: "ArtifactDocument"),
+  MethodSpec(name: "embeds.artifactMessage", params: "ArtifactPageMessage", result: "ArtifactPageAnswer"),
   MethodSpec(name: "diagrams.render", params: "DiagramQuery", result: "DiagramSceneDto"),
   MethodSpec(name: "speech.get", params: nil, result: "SpeechState"),
   MethodSpec(name: "speech.toggle", params: "SpeechToggle", result: "SpeechState"),
@@ -57210,6 +57438,8 @@ public enum Conformance {
     "ArtifactDocument",
     "ArtifactDocumentQuery",
     "ArtifactDto",
+    "ArtifactPageAnswer",
+    "ArtifactPageMessage",
     "AttachmentAvailability",
     "AttachmentRouteDto",
     "AuthSnapshot",
@@ -57855,6 +58085,7 @@ public enum Conformance {
     "TerminalFileAction",
     "TerminalFileContent",
     "TerminalHandleRef",
+    "TerminalHtmlFile",
     "TerminalListing",
     "TerminalPath",
     "TerminalPort",
@@ -58078,6 +58309,8 @@ public enum Conformance {
     case "ArtifactDocument": return try json.roundTrip(ArtifactDocument.self)
     case "ArtifactDocumentQuery": return try json.roundTrip(ArtifactDocumentQuery.self)
     case "ArtifactDto": return try json.roundTrip(ArtifactDto.self)
+    case "ArtifactPageAnswer": return try json.roundTrip(ArtifactPageAnswer.self)
+    case "ArtifactPageMessage": return try json.roundTrip(ArtifactPageMessage.self)
     case "AttachmentAvailability": return try json.roundTrip(AttachmentAvailability.self)
     case "AttachmentRouteDto": return try json.roundTrip(AttachmentRouteDto.self)
     case "AuthSnapshot": return try json.roundTrip(AuthSnapshot.self)
@@ -58723,6 +58956,7 @@ public enum Conformance {
     case "TerminalFileAction": return try json.roundTrip(TerminalFileAction.self)
     case "TerminalFileContent": return try json.roundTrip(TerminalFileContent.self)
     case "TerminalHandleRef": return try json.roundTrip(TerminalHandleRef.self)
+    case "TerminalHtmlFile": return try json.roundTrip(TerminalHtmlFile.self)
     case "TerminalListing": return try json.roundTrip(TerminalListing.self)
     case "TerminalPath": return try json.roundTrip(TerminalPath.self)
     case "TerminalPort": return try json.roundTrip(TerminalPort.self)
@@ -58955,9 +59189,11 @@ let wireEntries: [UInt64] = [
   0x75907f8dea12, // dto AppleReport
   0x10afdc4d8fcb, // dto AppleToolDefinition
   0x0ddcf3f9a735, // dto ArchivedVisibility
-  0x95f6c3aea87a, // dto ArtifactDocument
-  0x54af3aa79eaa, // dto ArtifactDocumentQuery
+  0xb4f9f3c6199b, // dto ArtifactDocument
+  0x5dc60b6692b1, // dto ArtifactDocumentQuery
   0xbac2f952ad73, // dto ArtifactDto
+  0x289905de1db2, // dto ArtifactPageAnswer
+  0x9800219f642e, // dto ArtifactPageMessage
   0x9b630414ce12, // dto AttachmentAvailability
   0x3d495fb98a69, // dto AttachmentRouteDto
   0xb9c1431ca81a, // dto AuthSnapshot
@@ -59003,7 +59239,7 @@ let wireEntries: [UInt64] = [
   0x53cb5cdc23a3, // dto CalendarVisibility
   0x69a839b4dc60, // dto CalendarWallTime
   0xc947d7b3c0e4, // dto CallCommand
-  0xd1ca5c701947, // dto CallReport
+  0x15224416dc82, // dto CallReport
   0xc7f9cf7ac020, // dto CallStart
   0x5347c96dd772, // dto CallState
   0x7ba30e87b971, // dto CallStopWork
@@ -59434,7 +59670,7 @@ let wireEntries: [UInt64] = [
   0x6b55254dcaab, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
   0x1ae7c0b62dd4, // dto NoteDetach
-  0x8a462f44da77, // dto NoteDetail
+  0x482cdef270c6, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
   0xee8e2c20dc1e, // dto NoteOpen
@@ -59601,8 +59837,9 @@ let wireEntries: [UInt64] = [
   0x60458438364c, // dto TerminalDisplayFile
   0xd948ee6e4f8a, // dto TerminalEntry
   0x1d58786f0f6a, // dto TerminalFileAction
-  0x4504f15c7ba2, // dto TerminalFileContent
+  0x561f90469b0c, // dto TerminalFileContent
   0xcbc56226716d, // dto TerminalHandleRef
+  0xcf5912503f4c, // dto TerminalHtmlFile
   0xf58b64b647f4, // dto TerminalListing
   0x4ec48a1de5de, // dto TerminalPath
   0xe3c46244959d, // dto TerminalPort
@@ -60129,6 +60366,7 @@ let wireEntries: [UInt64] = [
   0xd530aa40ea58, // method drafts.get
   0x9dea42681691, // method drafts.save
   0x392cf0d80c18, // method embeds.artifact
+  0x6b55f6df3e70, // method embeds.artifactMessage
   0xc7f68b3b8907, // method embeds.document
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
@@ -60792,6 +61030,7 @@ let wireEntries: [UInt64] = [
   0xcf0edfe76d38, // name ConduitMethods.draftsPrefix
   0xb253f9e220bf, // name ConduitMethods.draftsSave
   0x1b505eba9f8b, // name ConduitMethods.embedsArtifact
+  0x5ada004680ae, // name ConduitMethods.embedsArtifactMessage
   0xdcef53795d97, // name ConduitMethods.embedsDocument
   0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
   0x117b5e850531, // name ConduitMethods.eventsSubscribe

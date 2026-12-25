@@ -657,6 +657,14 @@
   "@desktopNoteMissingMessage": {
     "description": "Shown under Note not found: the note is gone."
   },
+  "desktopNoteCopyKept": "This note was changed in two places. The other version is in a conflict copy.",
+  "@desktopNoteCopyKept": {
+    "description": "Quiet line in an open note's pane, with Open Copy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
+  },
+  "desktopNoteOpenCopy": "Open Copy",
+  "@desktopNoteOpenCopy": {
+    "description": "Button beside desktopNoteCopyKept: opens the conflict copy. Title Case."
+  },
   "desktopNoteRecovered": "This note was deleted on another device. Your changes were kept as a new note.",
   "@desktopNoteRecovered": {
     "description": "Notice in a note's pane: the note was deleted elsewhere while it had changes here, which were kept as a new note."
