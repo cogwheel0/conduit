@@ -468,6 +468,8 @@
   "voiceCallNoticeReplyIncomplete": "La réponse de la voix a été interrompue.",
   "voiceCallNoticeTranscriptNotSaved": "Une partie de l'appel n'a pas pu être enregistrée dans le chat.",
   "voiceCallAnsweredByVoice": "Réponse de la voix. La question n'a pas été transmise à {model}.",
+  "voiceCallModelMissedWords": "{model} n'a pas reçu ceci et continue son travail.",
+  "voiceCallStopWork": "Arrêter le travail",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -5940,7 +5942,7 @@
   "tailscaleAlwaysNoRoute": "Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse.",
   "savedServersUnread": "Conduit ne peut pas se connecter, car il n'a pas pu lire votre liste de serveurs enregistrés : redémarrez Conduit ou réglez le Routage Tailscale de ce serveur sur Direct uniquement.",
   "webPageServersUnread": "Impossible d'afficher cette page, car Conduit n'a pas pu lire votre liste de serveurs enregistrés. Redémarrez Conduit.",
-  "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout.",
+  "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout. Certaines vidéos en direct dans ses pages web ne fonctionnent pas.",
   "toolSignInNotSetUp": "La connexion à cet outil n'est pas correctement configurée sur le serveur. Adressez-vous à un administrateur.",
   "toolSignInMessageSentWithout": "{tool} nécessite une connexion de votre part ; votre message a donc été envoyé sans cet outil.",
   "toolSignInsTitle": "Connexions aux outils",

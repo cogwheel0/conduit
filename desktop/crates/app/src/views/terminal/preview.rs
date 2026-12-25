@@ -127,6 +127,9 @@ pub struct PortPreview {
     /// Retry's lookup of the Tailscale rule.
     asking: Option<Task<()>>,
     scripts: Vec<String>,
+    /// The terminal the page comes from: its rule goes by that, as the page's
+    /// own address is the daemon's.
+    server: String,
     origin: String,
     entry: String,
     port: u16,
@@ -265,7 +268,7 @@ impl PortPreview {
                 }
             }),
             #[cfg(target_os = "macos")]
-            _follow: Self::follow_rule(cx),
+            _follow: self.follow_rule(cx),
             #[cfg(target_os = "macos")]
             _guard: crate::views::chat::web_guard::guard(webview.read(cx).raw(), |_| {}),
             webview,
@@ -277,9 +280,15 @@ impl PortPreview {
     /// Keeps the open page's Tailscale rule current.
     #[cfg(target_os = "macos")]
     fn follow_rule(
+        &self,
         cx: &mut Context<Self>,
     ) -> Option<crate::shell::sso::tailscale_proxy::Following> {
-        crate::shell::sso::tailscale_proxy::follow_page(String::new(), None, Self::take_rule, cx)
+        crate::shell::sso::tailscale_proxy::follow_page(
+            self.server.clone(),
+            None,
+            Self::take_rule,
+            cx,
+        )
     }
 
     /// Tailscale changed while the page is open: it takes the rule as it is
@@ -316,7 +325,7 @@ impl PortPreview {
         let start = entry_to(&self.entry, &self.url, &self.origin);
         let this = cx.entity().downgrade();
         let handle = window.window_handle();
-        let asking = with_rule(cx, move |rule, cx| {
+        let asking = with_rule(&self.server, cx, move |rule, cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 this.update(cx, |p, cx| p.show(&start, rule, window, cx))
             });
@@ -523,12 +532,13 @@ impl gpui_kit::Global for OpenPreviews {}
 /// Runs `open` with the daemon's Tailscale rule for a page that may load
 /// from anywhere; false when it can't be had, and `open` doesn't run.
 fn with_rule(
+    server: &str,
     cx: &mut App,
     open: impl FnOnce(Option<conduit_protocol::TailscaleWebViewProxyDto>, &mut App) + 'static,
 ) -> Task<bool> {
     #[cfg(target_os = "macos")]
     return crate::shell::sso::tailscale_proxy::with_current_rule(
-        String::new(),
+        server.to_string(),
         None,
         cx,
         move |rule, cx| {
@@ -542,6 +552,7 @@ fn with_rule(
     );
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = server;
         open(None, cx);
         Task::ready(true)
     }
@@ -557,7 +568,8 @@ fn open_window(
     cx: &mut App,
 ) {
     let current = move |cx: &mut App| cx.default_global::<super::AccountWindows>().0 == asked_under;
-    let opening = with_rule(cx, move |rule, cx| {
+    let server = preview.server.clone();
+    let opening = with_rule(&server, cx, move |rule, cx| {
         if current(cx) {
             open_with_rule(preview, port, rule, cx);
         }
@@ -601,6 +613,7 @@ fn open_with_rule(
                 page: None,
                 asking: None,
                 scripts: preview.scripts,
+                server: preview.server,
                 url: format!("{origin}/"),
                 origin,
                 entry: entry.clone(),
@@ -627,6 +640,7 @@ mod tests {
     use super::*;
 
     const ORIGIN: &str = "http://127.0.0.1:50123";
+    const SERVER: &str = "https://terminal.example.com";
 
     /// A preview answered after another account signed in opens no window:
     /// the account change already ended the last account's previews.
@@ -637,6 +651,7 @@ mod tests {
         daemon.returns::<methods::TerminalPreviewPort>(conduit_protocol::TerminalPreview {
             url: "http://127.0.0.1:50123/?key=k".into(),
             scripts: vec![],
+            server: SERVER.into(),
         });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
@@ -669,6 +684,7 @@ mod tests {
         daemon.returns::<methods::TerminalPreviewPort>(conduit_protocol::TerminalPreview {
             url: "http://127.0.0.1:50123/?key=k".into(),
             scripts: vec![],
+            server: SERVER.into(),
         });
         daemon.once::<methods::TailscaleWebviewProxy>(Err(conduit_daemon::protocol::error(
             conduit_daemon::protocol::codes::DISCONNECTED,
@@ -696,13 +712,13 @@ mod tests {
         });
     }
 
-    /// How often a preview asked for its rule: each time for a page that may
-    /// load from anywhere, so with no target, and with no routing of its own.
+    /// How often a preview asked for its rule: each time for the terminal's
+    /// page, and with no routing of its own.
     #[cfg(target_os = "macos")]
     fn rule_lookups(daemon: &crate::stores::rpc::fake::FakeDaemon) -> usize {
         let calls = daemon.calls::<methods::TailscaleWebviewProxy>();
         for call in &calls {
-            assert_eq!(call["targetUrl"], "");
+            assert_eq!(call["targetUrl"], SERVER);
             assert!(call["routing"].is_null());
         }
         calls.len()
@@ -730,6 +746,7 @@ mod tests {
             page: None,
             asking: None,
             scripts: vec![],
+            server: SERVER.into(),
             origin: ORIGIN.into(),
             entry: format!("{ORIGIN}/?key=k"),
             port: 5173,
@@ -737,7 +754,7 @@ mod tests {
             can_back: true,
             can_forward: false,
         });
-        let _following = preview.update(cx, |_, cx| PortPreview::follow_rule(cx));
+        let _following = preview.update(cx, |p, cx| p.follow_rule(cx));
         tailscale.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(rule_lookups(&daemon), 1);

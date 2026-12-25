@@ -4108,6 +4108,15 @@ pub struct CallState {
     /// was done was. False while the voice still speaks.
     #[serde(default)]
     pub answered_by_voice: bool,
+    /// In a realtime call, whether the voice kept what the user said last to
+    /// itself while the chat's model works on an earlier request, which goes
+    /// on unchanged. False while somebody speaks.
+    #[serde(default)]
+    pub model_missed_words: bool,
+    /// Whether the chat's model works on a request of a realtime call:
+    /// `calls.stopWork` stops it and no other answer, and the call goes on.
+    #[serde(default)]
+    pub can_stop_work: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4154,6 +4163,8 @@ impl Default for CallState {
             transcript: Default::default(),
             reply: Default::default(),
             answered_by_voice: Default::default(),
+            model_missed_words: Default::default(),
+            can_stop_work: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -9132,6 +9143,10 @@ pub struct EmbedDocument {
     pub html: String,
     /// The address to load `html` at.
     pub base_url: String,
+    /// Runs in every frame before the page's own scripts
+    /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
+    #[serde(default)]
+    pub page_script: String,
 }
 
 /// Params for `embeds.artifact`: an artifact as an answer's block named it.
@@ -18710,6 +18725,11 @@ pub struct TailscaleWebViewProxyDto {
     pub match_domains: Vec<String>,
     #[serde(default)]
     pub excluded_domains: Vec<String>,
+    /// Runs in every frame before the page's own scripts: it keeps a page of
+    /// a server set to Always off WebRTC, which the proxy doesn't carry.
+    /// Empty when no server is.
+    #[serde(default)]
+    pub page_script: String,
 }
 
 impl std::fmt::Debug for TailscaleWebViewProxyDto {
@@ -18728,6 +18748,7 @@ impl Default for TailscaleWebViewProxyDto {
             password: Default::default(),
             match_domains: Default::default(),
             excluded_domains: Default::default(),
+            page_script: Default::default(),
         }
     }
 }
@@ -18987,6 +19008,10 @@ pub struct TerminalPreview {
     /// page (the core's `terminalPreviewNavigationScript`).
     #[serde(default)]
     pub scripts: Vec<String>,
+    /// The terminal the page comes from, which `url` doesn't say: what a web
+    /// view showing the preview asks `tailscale.webviewProxy` with.
+    #[serde(default)]
+    pub server: String,
 }
 
 /// Payload of `terminal.displayFile`: a model's tool asks to show a file
@@ -24823,7 +24848,7 @@ pub mod methods {
         type Result = super::CallState;
     }
 
-    /// Stops the answer being said and listens again.
+    /// Stops the answer being said; the request a realtime call waits for.
     ///
     /// `calls.skip`: no params -> CallState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -24831,6 +24856,16 @@ pub mod methods {
 
     impl RpcMethod for CallsSkip {
         const NAME: &'static str = "calls.skip";
+        type Params = NoParams;
+        type Result = super::CallState;
+    }
+
+    /// `calls.stopWork`: no params -> CallState.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct CallsStopWork;
+
+    impl RpcMethod for CallsStopWork {
+        const NAME: &'static str = "calls.stopWork";
         type Params = NoParams;
         type Result = super::CallState;
     }
@@ -29269,6 +29304,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("CallState"),
     },
     MethodSpec {
+        name: "calls.stopWork",
+        params: None,
+        result: Some("CallState"),
+    },
+    MethodSpec {
         name: "calls.report",
         params: Some("CallReport"),
         result: Some("OkResult"),
@@ -33443,7 +33483,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xd22d71c37945, // dto CallStart
-    0x811b233ad7e3, // dto CallState
+    0x8c28e1992e78, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0x56e688bba5f4, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
@@ -33595,7 +33635,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1952e91eafd0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
-    0x62f4d947aace, // dto EmbedDocument
+    0xd7f9d2c2fc75, // dto EmbedDocument
     0x4654565a69cc, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
@@ -34027,7 +34067,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1bf8655acbea, // dto TailscalePeerDto
     0xa6a28a568ab1, // dto TailscaleSnapshotDto
     0x1ca43c120a97, // dto TailscaleStatusDto
-    0x6ee8217708ee, // dto TailscaleWebViewProxyDto
+    0x75f666920a9d, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
     0x7a62b805dabb, // dto TerminalAttach
@@ -34043,7 +34083,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xe3c46244959d, // dto TerminalPort
     0x6f341bc545c1, // dto TerminalPortRef
     0xbfe789f68674, // dto TerminalPorts
-    0xd61f5d3c6bbb, // dto TerminalPreview
+    0x29b4f54234c3, // dto TerminalPreview
     0xa39aef50716f, // dto TerminalScope
     0xc06b0dcbce08, // dto TerminalSelect
     0x7cd119d5d2d5, // dto TerminalServerDto
@@ -34446,6 +34486,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x898eb475f035, // method calls.resume
     0x3dfd0ac85e27, // method calls.skip
     0xb0a9a9f8d502, // method calls.start
+    0xe9acd95acbfb, // method calls.stopWork
     0x0594ce050c7a, // method channels.addMembers
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete
@@ -35092,6 +35133,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9c2fd21daa8a, // name ConduitMethods.callsResume
     0x4fd553314185, // name ConduitMethods.callsSkip
     0xf9556f7ed6e2, // name ConduitMethods.callsStart
+    0x1c9a5aa6e0c1, // name ConduitMethods.callsStopWork
     0x119bdda76579, // name ConduitMethods.capabilitiesPrefix
     0xe6a0a263d301, // name ConduitMethods.channelsAddMembers
     0x852b1601bb6d, // name ConduitMethods.channelsAppAction

@@ -587,6 +587,8 @@
   "voiceCallNoticeReplyIncomplete": "음성 답변이 중간에 끊겼습니다.",
   "voiceCallNoticeTranscriptNotSaved": "통화 일부를 채팅에 저장하지 못했습니다.",
   "voiceCallAnsweredByVoice": "음성이 답했습니다. {model}에는 묻지 않았습니다.",
+  "voiceCallModelMissedWords": "{model}에 전달되지 않았습니다. 작업은 계속됩니다.",
+  "voiceCallStopWork": "작업 중지",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -5712,7 +5714,7 @@
   "tailscaleAlwaysNoRoute": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.",
   "savedServersUnread": "저장된 서버 목록을 읽지 못해 Conduit이 연결할 수 없습니다. Conduit을 다시 시작하거나 이 서버의 Tailscale 라우팅을 '직접 연결만'으로 설정하세요.",
   "webPageServersUnread": "저장된 서버 목록을 읽지 못해 이 페이지를 표시할 수 없습니다. Conduit을 다시 시작하세요.",
-  "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다.",
+  "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다. 이 서버의 웹 페이지에서는 일부 실시간 영상이 작동하지 않습니다.",
   "toolSignInNotSetUp": "이 도구의 로그인이 서버에 올바르게 설정되지 않았습니다. 관리자에게 문의하세요.",
   "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다.",
   "toolSignInsTitle": "도구 로그인",

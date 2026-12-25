@@ -468,6 +468,8 @@
   "voiceCallNoticeReplyIncomplete": "La respuesta de la voz se cortó.",
   "voiceCallNoticeTranscriptNotSaved": "No se pudo guardar parte de la llamada en el chat.",
   "voiceCallAnsweredByVoice": "Ha respondido la voz. No se ha preguntado a {model}.",
+  "voiceCallModelMissedWords": "{model} no ha recibido esto y sigue trabajando.",
+  "voiceCallStopWork": "Detener el trabajo",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -5940,7 +5942,7 @@
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
   "savedServersUnread": "Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.",
   "webPageServersUnread": "No se puede mostrar esta página porque Conduit no pudo leer tu lista de servidores guardados. Reinicia Conduit.",
-  "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto.",
+  "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto. Algunos vídeos en directo en sus páginas web no funcionan.",
   "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
   "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta.",
   "toolSignInsTitle": "Sesiones de herramientas",

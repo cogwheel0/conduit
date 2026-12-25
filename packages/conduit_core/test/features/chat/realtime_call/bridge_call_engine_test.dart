@@ -5,15 +5,13 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_engine.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
-import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
-import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_prompt.dart';
-import 'package:conduit_core/features/chat/realtime_call/realtime_call_protocol.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
+import 'bridge_call_fakes.dart';
 import 'own_answer_cases.dart';
 
 extension on BridgeCallEngine {
@@ -23,237 +21,6 @@ extension on BridgeCallEngine {
   }
 }
 
-/// A bridge that holds the engine to Open WebUI's rules: every command goes
-/// through the same checks the server makes, and any it would refuse is
-/// recorded in [refused].
-final class _Transport implements RealtimeBridgeTransport {
-  final _events = StreamController<Map<String, Object?>>();
-  final _closed = Completer<String?>();
-  final _protocol = RealtimeCallProtocol();
-  final sent = <Map<String, Object?>>[];
-  final refused = <String>[];
-  var opened = 0;
-
-  void receive(Map<String, Object?> event) {
-    _protocol.observe(event);
-    _events.add(event);
-  }
-
-  void drop(String message) {
-    if (!_closed.isCompleted) _closed.complete(message);
-  }
-
-  List<String?> get types => [for (final c in sent) c['type'] as String?];
-
-  @override
-  Future<RealtimeBridgeReady> open() async {
-    opened++;
-    return (model: 'gpt-realtime', voice: 'marin');
-  }
-
-  @override
-  Stream<Map<String, Object?>> get events => _events.stream;
-
-  @override
-  void send(Map<String, Object?> command) {
-    sent.add(command);
-    if (command['type'] == 'bridge.ping') return;
-    try {
-      _protocol.command(command);
-    } on RealtimeProtocolException catch (error) {
-      refused.add('${command['type']}: $error');
-    }
-  }
-
-  @override
-  ChatVoiceModeError endKind = ChatVoiceModeError.callCutOff;
-  @override
-  Future<String?> get closed => _closed.future;
-
-  @override
-  Future<void> close() async {
-    if (!_closed.isCompleted) _closed.complete(null);
-  }
-}
-
-final class _Audio implements RealtimePcmAudioPort {
-  final frames = StreamController<Uint8List>();
-  final _reports = StreamController<RealtimePlaybackReport>();
-  final enqueued = <String>[];
-  final ended = <String>[];
-  final clears = <int>[];
-  final pauses = <bool>[];
-  var rendered = <RealtimeRenderedItem>[];
-  bool? captureEnabled;
-  var received = 0;
-  Completer<void>? startGate;
-  Completer<void>? stopGate;
-  var stops = 0;
-
-  /// A report after everything queued has played, as the engine reports it:
-  /// tagged with the latest clear it was asked for.
-  void idle() => _reports.add(
-    RealtimePlaybackReport(
-      clearId: clears.isEmpty ? 0 : clears.last,
-      playbackActive: false,
-      queuedSamples: 0,
-      receivedSamples: received,
-    ),
-  );
-
-  /// Whether the microphone and the speaker are open.
-  var open = false;
-  Object? startError;
-
-  @override
-  Future<void> start() async {
-    open = true;
-    received = 0;
-    clears.clear();
-    captureEnabled = false;
-    await startGate?.future;
-    if (startError case final error?) {
-      open = false;
-      throw error;
-    }
-  }
-
-  /// How many commands the server had been sent as the audio was given up.
-  int Function()? commandsSent;
-  int? sentBeforeRelease;
-
-  @override
-  Future<List<RealtimeRenderedItem>> release() async {
-    sentBeforeRelease = commandsSent?.call();
-    open = false;
-    received = 0;
-    clears.clear();
-    captureEnabled = false;
-    return rendered;
-  }
-
-  @override
-  Stream<Uint8List> get captureFrames => frames.stream;
-
-  @override
-  Stream<RealtimePlaybackReport> get reports => _reports.stream;
-
-  final _failures = StreamController<String>();
-
-  void fail(String message) => _failures.add(message);
-
-  @override
-  Stream<String> get failures => _failures.stream;
-
-  @override
-  void setCaptureEnabled(bool enabled) => captureEnabled = enabled;
-
-  @override
-  void enqueue({
-    required String responseId,
-    required String itemId,
-    required int contentIndex,
-    required Uint8List pcm,
-  }) {
-    enqueued.add(itemId);
-    received += pcm.length ~/ 2;
-  }
-
-  @override
-  void endResponse(String responseId) => ended.add(responseId);
-
-  @override
-  void setPlaybackPaused(bool paused) => pauses.add(paused);
-
-  @override
-  Future<List<RealtimeRenderedItem>> clear(int clearId) async {
-    clears.add(clearId);
-    return rendered;
-  }
-
-  @override
-  Duration get outputLatency => const Duration(milliseconds: 50);
-
-  @override
-  Future<void> stop() async {
-    stops++;
-    await stopGate?.future;
-  }
-}
-
-final class _Turn implements DelegatedTurn {
-  _Turn({this.assistantMessageId = 'answer-1'});
-
-  final _changes = StreamController<DelegatedTurnState>.broadcast();
-  var cancelled = false;
-
-  @override
-  final String? assistantMessageId;
-
-  @override
-  var state = DelegatedTurnState.working;
-
-  @override
-  var answer = '';
-
-  void move(DelegatedTurnState next, {String answer = ''}) {
-    state = next;
-    this.answer = answer;
-    _changes.add(next);
-  }
-
-  @override
-  Stream<DelegatedTurnState> get changes => _changes.stream;
-
-  var closed = false;
-
-  @override
-  void close() => closed = true;
-
-  @override
-  Future<void> cancel() async {
-    cancelled = true;
-    move(DelegatedTurnState.cancelled);
-  }
-}
-
-final class _Host implements BridgeCallHost {
-  var snapshot = <Map<String, String>>[];
-  final exchanges = <RealtimeVoiceExchange>[];
-  final merges = <(String, Map<String, Object?>)>[];
-  final delegated = <String>[];
-  final notices = <ChatVoiceModeNotice>[];
-  var turn = _Turn();
-  Completer<void>? gate;
-
-  @override
-  List<Map<String, String>> chatSnapshot() => snapshot;
-
-  @override
-  Future<void> recordExchange(RealtimeVoiceExchange exchange) async =>
-      exchanges.add(exchange);
-
-  @override
-  Future<void> mergeSpeech(
-    String assistantMessageId,
-    Map<String, Object?> voice,
-  ) async => merges.add((assistantMessageId, voice));
-
-  @override
-  Future<DelegatedTurn> delegate(
-    String text, {
-    required Map<String, Object?> userVoice,
-    String? spokenContext,
-  }) async {
-    delegated.add(text);
-    await gate?.future;
-    return turn;
-  }
-
-  @override
-  void notice(ChatVoiceModeNotice notice) => notices.add(notice);
-}
-
 Future<void> _settle() async {
   for (var i = 0; i < 5; i++) {
     await Future<void>.delayed(Duration.zero);
@@ -261,15 +28,15 @@ Future<void> _settle() async {
 }
 
 void main() {
-  late _Transport transport;
-  late _Audio audio;
-  late _Host host;
+  late FakeBridgeTransport transport;
+  late FakeCallAudio audio;
+  late FakeCallHost host;
   late BridgeCallEngine engine;
 
   setUp(() async {
-    transport = _Transport();
-    audio = _Audio();
-    host = _Host();
+    transport = FakeBridgeTransport();
+    audio = FakeCallAudio();
+    host = FakeCallHost();
     engine = BridgeCallEngine(
       transport: transport,
       audio: audio,
@@ -649,7 +416,7 @@ void main() {
         case CallStep.endsAnswer:
           await replyEnds('resp-$item');
         case CallStep.passesOn:
-          host.turn = _Turn();
+          host.turn = FakeDelegatedTurn();
           replyStarts('resp-$item', {'input_item_id': 'item-$item'});
           delegates('resp-$item', 'fn-$item');
           await replyEnds('resp-$item');
@@ -659,6 +426,10 @@ void main() {
           engine.setHeld(true);
         case CallStep.finishes:
           host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
+        case CallStep.fails:
+          host.turn.move(DelegatedTurnState.failed);
+        case CallStep.stopsWork:
+          await engine.stopWork();
         case CallStep.tells || CallStep.isAboutToTell:
           final result = transport.sent.lastWhere(
             (command) => command['type'] == 'bridge.result',
@@ -673,11 +444,13 @@ void main() {
     }
   }
 
-  for (final (steps, own) in ownAnswerCases) {
-    test('an answer of its own is ${own ? 'told' : 'not told'} after '
+  for (final (steps, says) in callSaysCases) {
+    test('the call says ${says.name} after '
         '${steps.map((step) => step.name).join(', ')}', () async {
       await plays(steps);
-      check(engine.state.answeredByVoice).equals(own);
+      final RealtimeCallState(:answeredByVoice, :modelMissedWords) = engine.state;
+      check(answeredByVoice).equals(says == CallSays.answeredByVoice);
+      check(modelMissedWords).equals(says == CallSays.modelMissed);
     });
   }
 
@@ -864,7 +637,7 @@ void main() {
   });
 
   test('a request the chat cannot take now is reported back', () async {
-    host.turn = _Turn(assistantMessageId: null)
+    host.turn = FakeDelegatedTurn(assistantMessageId: null)
       ..state = DelegatedTurnState.deferred;
     say('item-1', 'Summarize this');
     await _settle();
@@ -1252,11 +1025,11 @@ void main() {
     });
 
     test('one that connects without its audio opens it afterwards', () async {
-      final audio = _Audio();
+      final audio = FakeCallAudio();
       final early = BridgeCallEngine(
-        transport: _Transport(),
+        transport: FakeBridgeTransport(),
         audio: audio,
-        host: _Host(),
+        host: FakeCallHost(),
       )..setHeld(true);
       addTearDown(early.end);
       await early.connect(Future.value());
@@ -1315,11 +1088,11 @@ void main() {
 
     test('the connection is kept through a hold of minutes', () {
       fakeAsync((async) {
-        final transport = _Transport();
+        final transport = FakeBridgeTransport();
         final held = BridgeCallEngine(
           transport: transport,
-          audio: _Audio(),
-          host: _Host(),
+          audio: FakeCallAudio(),
+          host: FakeCallHost(),
         );
         unawaited(held.connect(held.openAudio()));
         async.flushMicrotasks();
@@ -1416,12 +1189,12 @@ void main() {
 
   test('a call ended while its audio starts opens no connection', () async {
     final gate = Completer<void>();
-    final quiet = _Transport();
-    final slow = _Audio()..startGate = gate;
+    final quiet = FakeBridgeTransport();
+    final slow = FakeCallAudio()..startGate = gate;
     final early = BridgeCallEngine(
       transport: quiet,
       audio: slow,
-      host: _Host(),
+      host: FakeCallHost(),
     );
 
     final connecting = early.connect(early.openAudio());
@@ -1437,12 +1210,12 @@ void main() {
   test('a transcript that never comes does not keep the voice held, nor '
       'brings back what it answered before', () {
     fakeAsync((async) {
-      transport = _Transport();
-      final audio = _Audio();
+      transport = FakeBridgeTransport();
+      final audio = FakeCallAudio();
       final engine = BridgeCallEngine(
         transport: transport,
         audio: audio,
-        host: _Host(),
+        host: FakeCallHost(),
       );
       unawaited(engine.connect(engine.openAudio()));
       async.flushMicrotasks();
@@ -1482,9 +1255,9 @@ void main() {
   test('a bridge that stops answering pings ends the call', () {
     fakeAsync((async) {
       final silent = BridgeCallEngine(
-        transport: _Transport(),
-        audio: _Audio(),
-        host: _Host(),
+        transport: FakeBridgeTransport(),
+        audio: FakeCallAudio(),
+        host: FakeCallHost(),
       );
       unawaited(silent.connect(silent.openAudio()));
       async.flushMicrotasks();

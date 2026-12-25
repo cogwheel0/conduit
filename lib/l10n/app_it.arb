@@ -468,6 +468,8 @@
   "voiceCallNoticeReplyIncomplete": "La risposta della voce si è interrotta prima della fine.",
   "voiceCallNoticeTranscriptNotSaved": "Non è stato possibile salvare nella chat una parte della chiamata.",
   "voiceCallAnsweredByVoice": "Ha risposto la voce. La domanda non è stata inoltrata a {model}.",
+  "voiceCallModelMissedWords": "{model} non ha ricevuto questo e sta ancora lavorando.",
+  "voiceCallStopWork": "Interrompi il lavoro",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -5940,7 +5942,7 @@
   "tailscaleAlwaysNoRoute": "Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.",
   "savedServersUnread": "Conduit non può connettersi perché non è riuscito a leggere l'elenco dei server salvati: riavvia Conduit o imposta il Routing Tailscale di questo server su Solo diretto.",
   "webPageServersUnread": "Impossibile mostrare questa pagina perché Conduit non è riuscito a leggere l'elenco dei server salvati. Riavvia Conduit.",
-  "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto.",
+  "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto. Alcuni video dal vivo nelle sue pagine web non funzionano.",
   "toolSignInNotSetUp": "L'accesso a questo strumento non è configurato correttamente sul server. Rivolgiti a un amministratore.",
   "toolSignInMessageSentWithout": "{tool} richiede il tuo accesso, quindi il messaggio è stato inviato senza questo strumento.",
   "toolSignInsTitle": "Accessi agli strumenti",

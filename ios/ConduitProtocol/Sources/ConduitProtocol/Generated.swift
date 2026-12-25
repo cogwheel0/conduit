@@ -9149,6 +9149,13 @@ public struct CallState: Codable, Equatable, Sendable {
   /// the user said last: the chat's model was not asked, so nothing it says
   /// was done was. False while the voice still speaks.
   public var answeredByVoice: Bool
+  /// In a realtime call, whether the voice kept what the user said last to
+  /// itself while the chat's model works on an earlier request, which goes
+  /// on unchanged. False while somebody speaks.
+  public var modelMissedWords: Bool
+  /// Whether the chat's model works on a request of a realtime call:
+  /// `calls.stopWork` stops it and no other answer, and the call goes on.
+  public var canStopWork: Bool
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9181,6 +9188,8 @@ public struct CallState: Codable, Equatable, Sendable {
     transcript: String = "",
     reply: String = "",
     answeredByVoice: Bool = false,
+    modelMissedWords: Bool = false,
+    canStopWork: Bool = false,
     level: Double = 0.0,
     muted: Bool = false,
     canPause: Bool = false,
@@ -9202,6 +9211,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.transcript = transcript
     self.reply = reply
     self.answeredByVoice = answeredByVoice
+    self.modelMissedWords = modelMissedWords
+    self.canStopWork = canStopWork
     self.level = level
     self.muted = muted
     self.canPause = canPause
@@ -9225,6 +9236,8 @@ public struct CallState: Codable, Equatable, Sendable {
     case transcript
     case reply
     case answeredByVoice
+    case modelMissedWords
+    case canStopWork
     case level
     case muted
     case canPause
@@ -9249,6 +9262,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.transcript = try container.decodeIfPresent(String.self, forKey: .transcript) ?? ""
     self.reply = try container.decodeIfPresent(String.self, forKey: .reply) ?? ""
     self.answeredByVoice = try container.decodeIfPresent(Bool.self, forKey: .answeredByVoice) ?? false
+    self.modelMissedWords = try container.decodeIfPresent(Bool.self, forKey: .modelMissedWords) ?? false
+    self.canStopWork = try container.decodeIfPresent(Bool.self, forKey: .canStopWork) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
@@ -9273,6 +9288,8 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encode(self.transcript, forKey: .transcript)
     try container.encode(self.reply, forKey: .reply)
     try container.encode(self.answeredByVoice, forKey: .answeredByVoice)
+    try container.encode(self.modelMissedWords, forKey: .modelMissedWords)
+    try container.encode(self.canStopWork, forKey: .canStopWork)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.canPause, forKey: .canPause)
@@ -21416,30 +21433,38 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   public var html: String
   /// The address to load [html] at.
   public var baseUrl: String
+  /// Runs in every frame before the page's own scripts
+  /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
+  public var pageScript: String
 
   public init(
     html: String,
-    baseUrl: String
+    baseUrl: String,
+    pageScript: String = ""
   ) {
     self.html = html
     self.baseUrl = baseUrl
+    self.pageScript = pageScript
   }
 
   private enum CodingKeys: String, CodingKey {
     case html
     case baseUrl
+    case pageScript
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.html = try container.decode(String.self, forKey: .html)
     self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
+    self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.html, forKey: .html)
     try container.encode(self.baseUrl, forKey: .baseUrl)
+    try container.encode(self.pageScript, forKey: .pageScript)
   }
 }
 
@@ -44241,6 +44266,10 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
   public var password: String
   public var matchDomains: [String]
   public var excludedDomains: [String]
+  /// Runs in every frame before the page's own scripts: it keeps a page of
+  /// a server set to Always off WebRTC, which the proxy doesn't carry.
+  /// Empty when no server is.
+  public var pageScript: String
 
   public init(
     enabled: Bool = false,
@@ -44249,7 +44278,8 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     username: String = "",
     password: String = "",
     matchDomains: [String] = [],
-    excludedDomains: [String] = []
+    excludedDomains: [String] = [],
+    pageScript: String = ""
   ) {
     self.enabled = enabled
     self.host = host
@@ -44258,6 +44288,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.password = password
     self.matchDomains = matchDomains
     self.excludedDomains = excludedDomains
+    self.pageScript = pageScript
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -44268,6 +44299,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     case password
     case matchDomains
     case excludedDomains
+    case pageScript
   }
 
   public init(from decoder: Decoder) throws {
@@ -44279,6 +44311,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.password = try container.decodeIfPresent(String.self, forKey: .password) ?? ""
     self.matchDomains = try container.decodeIfPresent([String].self, forKey: .matchDomains) ?? []
     self.excludedDomains = try container.decodeIfPresent([String].self, forKey: .excludedDomains) ?? []
+    self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44290,6 +44323,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     try container.encode(self.password, forKey: .password)
     try container.encode(self.matchDomains, forKey: .matchDomains)
     try container.encode(self.excludedDomains, forKey: .excludedDomains)
+    try container.encode(self.pageScript, forKey: .pageScript)
   }
 }
 
@@ -44948,30 +44982,38 @@ public struct TerminalPreview: Codable, Equatable, Sendable {
   /// Scripts a web view showing the preview runs at the start of each
   /// page (the core's `terminalPreviewNavigationScript`).
   public var scripts: [String]
+  /// The terminal the page comes from, which [url] doesn't say: what a web
+  /// view showing the preview asks `tailscale.webviewProxy` with.
+  public var server: String
 
   public init(
     url: String,
-    scripts: [String] = []
+    scripts: [String] = [],
+    server: String = ""
   ) {
     self.url = url
     self.scripts = scripts
+    self.server = server
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
     case scripts
+    case server
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
     self.scripts = try container.decodeIfPresent([String].self, forKey: .scripts) ?? []
+    self.server = try container.decodeIfPresent(String.self, forKey: .server) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.scripts, forKey: .scripts)
+    try container.encode(self.server, forKey: .server)
   }
 }
 
@@ -53134,11 +53176,18 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CallState
   }
 
-  /// Stops the answer being said and listens again.
+  /// Stops the answer being said; the request a realtime call waits for.
   ///
   /// `calls.skip`: no params -> CallState.
   public enum CallsSkip: ConduitMethod {
     public static let name = "calls.skip"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.CallState
+  }
+
+  /// `calls.stopWork`: no params -> CallState.
+  public enum CallsStopWork: ConduitMethod {
+    public static let name = "calls.stopWork"
     public typealias Params = EmptyParams
     public typealias Result = ConduitProtocol.CallState
   }
@@ -55694,6 +55743,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calls.resume", params: nil, result: "CallState"),
   MethodSpec(name: "calls.mute", params: nil, result: "CallState"),
   MethodSpec(name: "calls.skip", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.stopWork", params: nil, result: "CallState"),
   MethodSpec(name: "calls.report", params: "CallReport", result: "OkResult"),
   MethodSpec(name: "calendar.agenda", params: "CalendarAgendaQuery", result: "CalendarAgenda"),
   MethodSpec(name: "calendar.setVisible", params: "CalendarVisibility", result: "CalendarAgenda"),
@@ -58575,7 +58625,7 @@ let wireEntries: [UInt64] = [
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
   0xd22d71c37945, // dto CallStart
-  0x811b233ad7e3, // dto CallState
+  0x8c28e1992e78, // dto CallState
   0x6229e530c27d, // dto CancelledResult
   0x56e688bba5f4, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
@@ -58727,7 +58777,7 @@ let wireEntries: [UInt64] = [
   0x1952e91eafd0, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
-  0x62f4d947aace, // dto EmbedDocument
+  0xd7f9d2c2fc75, // dto EmbedDocument
   0x4654565a69cc, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
@@ -59159,7 +59209,7 @@ let wireEntries: [UInt64] = [
   0x1bf8655acbea, // dto TailscalePeerDto
   0xa6a28a568ab1, // dto TailscaleSnapshotDto
   0x1ca43c120a97, // dto TailscaleStatusDto
-  0x6ee8217708ee, // dto TailscaleWebViewProxyDto
+  0x75f666920a9d, // dto TailscaleWebViewProxyDto
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
   0x7a62b805dabb, // dto TerminalAttach
@@ -59175,7 +59225,7 @@ let wireEntries: [UInt64] = [
   0xe3c46244959d, // dto TerminalPort
   0x6f341bc545c1, // dto TerminalPortRef
   0xbfe789f68674, // dto TerminalPorts
-  0xd61f5d3c6bbb, // dto TerminalPreview
+  0x29b4f54234c3, // dto TerminalPreview
   0xa39aef50716f, // dto TerminalScope
   0xc06b0dcbce08, // dto TerminalSelect
   0x7cd119d5d2d5, // dto TerminalServerDto
@@ -59578,6 +59628,7 @@ let wireEntries: [UInt64] = [
   0x898eb475f035, // method calls.resume
   0x3dfd0ac85e27, // method calls.skip
   0xb0a9a9f8d502, // method calls.start
+  0xe9acd95acbfb, // method calls.stopWork
   0x0594ce050c7a, // method channels.addMembers
   0xc10817ae2dd0, // method channels.appAction
   0x65b11a213306, // method channels.delete
@@ -60224,6 +60275,7 @@ let wireEntries: [UInt64] = [
   0x9c2fd21daa8a, // name ConduitMethods.callsResume
   0x4fd553314185, // name ConduitMethods.callsSkip
   0xf9556f7ed6e2, // name ConduitMethods.callsStart
+  0x1c9a5aa6e0c1, // name ConduitMethods.callsStopWork
   0x119bdda76579, // name ConduitMethods.capabilitiesPrefix
   0xe6a0a263d301, // name ConduitMethods.channelsAddMembers
   0x852b1601bb6d, // name ConduitMethods.channelsAppAction

@@ -624,6 +624,7 @@ Widget buildTerminalPreviewWebView(
     initialSettings: settings,
     onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
     initialUserScripts: UnmodifiableListView([
+      ...tailscalePageScripts(request.uri),
       for (final source in terminalPreviewUserScripts(host.preview.navigator))
         UserScript(
           source: source,
