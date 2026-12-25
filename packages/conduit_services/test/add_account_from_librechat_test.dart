@@ -8,6 +8,10 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
     show LibreChatAuthService, LibreChatSignedIn;
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/storage_providers.dart'
+    show optimizedStorageServiceProvider;
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -16,85 +20,139 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
-/// An Open WebUI account added while a LibreChat account has the chats, and a
-/// LibreChat account picked while the new one's sign-in is being finished.
+/// Two signed-in LibreChat accounts, the first in charge, and an Open WebUI
+/// server with one user.
+final class _Bench {
+  _Bench._(
+    this.storage,
+    this.accounts,
+    this.auth,
+    this.owui,
+    this.libreChat,
+  );
+
+  final OptimizedStorageService storage;
+  final AccountsService accounts;
+  final AuthService auth;
+  final FakeOwuiAuthServer owui;
+  final List<String> libreChat;
+
+  /// With [openWebUi], an Open WebUI account whose session has ended.
+  static Future<_Bench> start({ServerConfig? openWebUi}) async {
+    final temporary = Directory.systemTemp.createTempSync('adding-test');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final fake = FakeLibreChatServer()
+      ..addUser(email: 'avery@example.com', password: 'pw-avery')
+      ..addUser(email: 'blake@example.com', password: 'pw-blake');
+    final runtime = await startTestCore(
+      temporary,
+      overrides: [libreChatHttpAdapterProvider.overrideWithValue(fake)],
+    );
+    addTearDown(runtime.dispose);
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    if (openWebUi != null) {
+      await storage.saveServerConfigs([openWebUi]);
+      await storage.setActiveServerId(openWebUi.id);
+      await storage.bindAccountUser(openWebUi.id, 'user-cleo');
+    }
+    final owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    final server = LibreChatServer(baseUrl: fake.baseUrl);
+    final saved = <String>[];
+    for (final name in ['avery', 'blake']) {
+      final signIn = LibreChatAuthService(server, adapter: fake);
+      addTearDown(signIn.close);
+      final signedIn = await signIn.signIn(
+        email: '$name@example.com',
+        password: 'pw-$name',
+      ) as LibreChatSignedIn;
+      saved.add(
+        (await runtime.container.read(libreChatAccountsProvider).saveSignedIn(
+          server: server,
+          session: signedIn.session,
+          activate: false,
+        )).id,
+      );
+    }
+    final accounts = AccountsService(runtime.container, events: EventBus());
+    addTearDown(accounts.dispose);
+    await accounts.switchTo(AccountRef(accountId: saved.first));
+    return _Bench._(
+      storage,
+      accounts,
+      AuthService(runtime.container),
+      owui,
+      saved,
+    );
+  }
+
+  /// Begins adding an account on [url]; its id.
+  Future<String> add(String url) async {
+    final before = {for (final a in (await accounts.list()).accounts) a.id};
+    final added = await accounts.add(
+      AddAccount(server: ServerDraft(name: 'Fake', url: url)),
+    );
+    expect(added.accounts.addingAccount, isTrue);
+    return added.accounts.accounts
+        .singleWhere((account) => !before.contains(account.id))
+        .id;
+  }
+
+  /// Signs in to the account being added, up to where the server is asked:
+  /// the first answers it, the second is what came of it.
+  Future<(void Function(), Future<Object?>)> signingIn() async {
+    final answered = Completer<void>();
+    final asked = Completer<void>();
+    owui
+      ..hold = answered.future
+      ..onHeld = asked;
+    final ended = auth
+        .loginWithPassword(
+          const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+        )
+        .then<Object?>((snapshot) => snapshot, onError: (Object e) => e);
+    await asked.future;
+    return (
+      () {
+        owui.hold = null;
+        answered.complete();
+      },
+      ended,
+    );
+  }
+}
+
+/// An Open WebUI account added while a LibreChat account has the chats, and
+/// another account picked before the new one is signed in.
 void main() {
   for (final (another, force) in [(true, false), (true, true), (false, false)]) {
     test('${another ? 'another' : 'the same'} LibreChat account picked'
         '${force ? ' with Switch Anyway' : ''} while '
         'an Open WebUI account added from there is being signed in to keeps '
         'the chats, and the new one stays signed out', () async {
-      final temporary = Directory.systemTemp.createTempSync('adding-test');
-      addTearDown(() => temporary.deleteSync(recursive: true));
-      final fake = FakeLibreChatServer()
-        ..addUser(email: 'avery@example.com', password: 'pw-avery')
-        ..addUser(email: 'blake@example.com', password: 'pw-blake');
-      final runtime = await startTestCore(
-        temporary,
-        overrides: [libreChatHttpAdapterProvider.overrideWithValue(fake)],
-      );
-      addTearDown(runtime.dispose);
-      final owui = await FakeOwuiAuthServer.start(
-        users: const {
-          'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
-        },
-      );
-      addTearDown(owui.close);
-      final server = LibreChatServer(baseUrl: fake.baseUrl);
-      final saved = <String>[];
-      for (final name in ['avery', 'blake']) {
-        final signIn = LibreChatAuthService(server, adapter: fake);
-        addTearDown(signIn.close);
-        final signedIn = await signIn.signIn(
-          email: '$name@example.com',
-          password: 'pw-$name',
-        ) as LibreChatSignedIn;
-        saved.add(
-          (await runtime.container.read(libreChatAccountsProvider).saveSignedIn(
-            server: server,
-            session: signedIn.session,
-            activate: false,
-          )).id,
-        );
-      }
-      final accounts = AccountsService(runtime.container, events: EventBus());
-      addTearDown(accounts.dispose);
-      final auth = AuthService(runtime.container);
-      await accounts.switchTo(AccountRef(accountId: saved.first));
+      final bench = await _Bench.start();
+      await bench.add(bench.owui.url);
+      final (answer, signingIn) = await bench.signingIn();
 
-      final added = await accounts.add(
-        AddAccount(server: ServerDraft(name: 'Fake', url: owui.url)),
-      );
-      expect(added.accounts.addingAccount, isTrue);
-
-      final answered = Completer<void>();
-      final asked = Completer<void>();
-      owui
-        ..hold = answered.future
-        ..onHeld = asked;
-      final signingIn = auth
-          .loginWithPassword(
-            const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-          )
-          .then<Object?>((snapshot) => snapshot, onError: (Object e) => e);
-      await asked.future;
-
-      final picked = another ? saved.last : saved.first;
-      final switched = accounts.switchTo(
+      final picked = another ? bench.libreChat.last : bench.libreChat.first;
+      final switched = bench.accounts.switchTo(
         AccountRef(
           accountId: picked,
           force: force,
-          askedOver: force ? saved.first : null,
+          askedOver: force ? bench.libreChat.first : null,
         ),
       );
       await pumpEventQueue(times: 200);
-      answered.complete();
-      owui.hold = null;
+      answer();
       expect((await switched).outcome, AccountChangeOutcome.done);
       final ended = await signingIn;
       await pumpEventQueue(times: 500);
 
-      final list = await accounts.list();
+      final list = await bench.accounts.list();
       printOnFailure('$ended\n$list');
       expect(ended, isNot(
         isA<AuthSnapshot>().having((s) => s.isAuthenticated, 'signed in', isTrue),
@@ -108,4 +166,73 @@ void main() {
       );
     });
   }
+
+  // A sign-in that ends before the switch gets to it is done: that account
+  // stays signed in, for later.
+  test('whenever the sign-in ends beside the switch, the picked LibreChat '
+      'account keeps the chats', () async {
+    for (var moment = 0; moment < 40; moment += 4) {
+      final bench = await _Bench.start();
+      await bench.add(bench.owui.url);
+      final (answer, signingIn) = await bench.signingIn();
+      answer();
+      await Future<void>.delayed(Duration(milliseconds: moment));
+      await bench.accounts.switchTo(
+        AccountRef(accountId: bench.libreChat.last),
+      );
+      await signingIn;
+      await pumpEventQueue(times: 500);
+
+      final list = await bench.accounts.list();
+      final reason = 'after $moment ms: $list';
+      expect(list.primary, PrimaryAccount.libreChat, reason: reason);
+      expect(list.activeLibreChatAccountId, bench.libreChat.last);
+      expect(list.addingAccount, isFalse, reason: reason);
+      expect(list.accounts.single.isActive, isFalse, reason: reason);
+    }
+  });
+
+  test('a signed-out Open WebUI account picked instead ends the addition: '
+      'Cancel then takes no account away', () async {
+    final bench = await _Bench.start(
+      openWebUi: const ServerConfig(
+        id: 'cleo',
+        name: 'Loom',
+        url: 'http://127.0.0.1:9',
+      ),
+    );
+    const signedOut = 'cleo';
+    final adding = await bench.add(bench.owui.url);
+
+    final picked = await bench.accounts.switchTo(
+      AccountRef(accountId: signedOut),
+    );
+    expect(picked.accounts.activeAccountId, signedOut);
+    expect(picked.accounts.addingAccount, isFalse);
+
+    final cancelled = await bench.accounts.cancelAdd();
+    expect(cancelled.outcome, AccountChangeOutcome.unchanged);
+    expect(
+      cancelled.accounts.accounts.map((account) => account.id),
+      unorderedEquals([signedOut, adding]),
+    );
+    expect(cancelled.accounts.activeAccountId, signedOut);
+  });
+
+  test('the LibreChat account in charge picked again, and another one while '
+      'the addition ends: the last one picked has the chats, and neither is '
+      'told otherwise', () async {
+    final bench = await _Bench.start();
+    await bench.add(bench.owui.url);
+    final [first, second] = bench.libreChat;
+    final again = bench.accounts
+        .switchTo(AccountRef(accountId: first, force: true, askedOver: first))
+        .then<Object>((result) => result, onError: (Object e) => e);
+    final other = await bench.accounts.switchTo(AccountRef(accountId: second));
+    final told = await again;
+
+    expect(other.accounts.activeLibreChatAccountId, second);
+    expect((await bench.accounts.list()).activeLibreChatAccountId, second);
+    expect(told, isA<RpcError>());
+  });
 }
