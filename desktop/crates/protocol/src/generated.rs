@@ -4046,6 +4046,10 @@ pub enum CallStandardReason {
     HermesVoiceLiveOff,
     #[serde(rename = "noAudio")]
     NoAudio,
+    /// The chat's Hermes session is on another saved connection than the one
+    /// in use; the call's first words offer to switch.
+    #[serde(rename = "hermesOtherConnection")]
+    HermesOtherConnection,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -34107,7 +34111,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xe968ddb4b5f9, // enum CallPhase
     0x6a7c3121bbc1, // enum CallRefusal
     0x305b1581fdb7, // enum CallReportKind
-    0x4095d4acc191, // enum CallStandardReason
+    0x0fe990cbaccd, // enum CallStandardReason
     0x352aa8698da2, // enum ChannelAppReplyKind
     0x89bc1d323092, // enum ChannelKind
     0xe12577b2cf60, // enum ChannelMemberChangeResult

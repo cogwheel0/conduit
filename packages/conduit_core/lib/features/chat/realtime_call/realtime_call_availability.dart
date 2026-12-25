@@ -5,7 +5,11 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show UsesModel, chatModelNow, chatOwnsSelection;
+    show
+        UsesModel,
+        chatModelNow,
+        chatOwnsSelection,
+        openChatIsOnAnotherHermesConnection;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -81,6 +85,11 @@ enum RealtimeCallBlock {
   /// The Hermes profile does not run voice calls through GPT-Live, has no
   /// OpenAI key for it, or could not say.
   hermesVoiceLiveOff,
+
+  /// The chat's Hermes session is on another saved connection than the one in
+  /// use, which would hear the call. A Standard call's first words offer to
+  /// switch, as a typed message does.
+  hermesOtherConnection,
 }
 
 /// The voice a realtime call with a model would use, or why it has none: a
@@ -94,6 +103,14 @@ typedef RealtimeCallRoute = ({
 
 RealtimeCallRoute _blocked(RealtimeCallBlock block) =>
     (bridge: null, hermes: null, block: block);
+
+/// Whether [service], found for a realtime call, may still open it: its
+/// connection is the one in use, and the open chat's session is on it. Asked
+/// again as the call is set up, as either can change until then.
+bool hermesMayOpenCall(Ref ref, HermesDesktopApiService service) =>
+    service.config.connectionId ==
+        ref.read(hermesConfigProvider).connectionId &&
+    !openChatIsOnAnotherHermesConnection(ref);
 
 /// Finds the realtime voice for a call with [model] in the open chat, or in
 /// the new chat the call starts when [newChat]: Open WebUI's own when its
@@ -143,6 +160,10 @@ Future<RealtimeCallRoute> resolveRealtimeCallRoute(
     if (service is! HermesDesktopApiService) {
       return _blocked(RealtimeCallBlock.unsupportedBackend);
     }
+    // The model's id does not say which connection it is from.
+    if (!newChat && openChatIsOnAnotherHermesConnection(ref)) {
+      return _blocked(RealtimeCallBlock.hermesOtherConnection);
+    }
     try {
       final status = await service.voiceLiveStatus().timeout(
         const Duration(seconds: 3),
@@ -152,6 +173,9 @@ Future<RealtimeCallRoute> resolveRealtimeCallRoute(
       }
     } on Object {
       return _blocked(RealtimeCallBlock.hermesVoiceLiveOff);
+    }
+    if (!newChat && !hermesMayOpenCall(ref, service)) {
+      return _blocked(RealtimeCallBlock.hermesOtherConnection);
     }
     return (bridge: null, hermes: service, block: null);
   }

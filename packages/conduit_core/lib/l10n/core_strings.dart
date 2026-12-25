@@ -1233,6 +1233,26 @@ abstract base class CoreStrings {
   ///
   /// Shown once under a page (an artifact a model made, such as a tracker) when that page tries to save something or to use one of the user's tools, which it can't in this app yet.
   String get artifactNoChanges;
+
+  /// Switch to {name}?
+  ///
+  /// Title of the dialog asking whether to switch to the Hermes connection that owns a chat session.
+  String hermesSwitchConnectionPromptTitle(Object name);
+
+  /// This chat's Hermes session belongs to {name}. Switch to continue it, or keep the current connection to start a new session.
+  ///
+  /// Message of the dialog asking whether to switch to the Hermes connection that owns this chat's session.
+  String hermesSwitchConnectionPromptMessage(Object name);
+
+  /// Switch
+  ///
+  /// Confirm button that switches to another Hermes connection.
+  String get hermesSwitchConnectionConfirm;
+
+  /// Keep Current
+  ///
+  /// Button that keeps the current Hermes connection instead of switching.
+  String get hermesKeepCurrentConnection;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1960,6 +1980,18 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Changes here aren\'t saved, and the page can\'t use your tools. Open it in a browser for that.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Switch to $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'This chat\'s Hermes session belongs to $name. Switch to continue it, or keep the current connection to start a new session.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Switch';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Keep Current';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2687,6 +2719,18 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Změny se tady neukládají a stránka nemůže používat vaše nástroje. K tomu ji otevřete v prohlížeči.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Přepnout na $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Relace Hermes tohoto chatu patří k připojení $name. Přepněte, abyste v ní mohli pokračovat, nebo ponechte současné připojení a začněte novou relaci.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Přepnout';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Ponechat současné';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3414,6 +3458,18 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Änderungen hier werden nicht gespeichert, und die Seite kann deine Tools nicht verwenden. Öffne sie dafür in einem Browser.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Zu $name wechseln?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Die Hermes-Sitzung dieses Chats gehört zu $name. Wechsle, um sie fortzusetzen, oder behalte die aktuelle Verbindung, um eine neue Sitzung zu beginnen.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Wechseln';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Aktuelle behalten';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4141,6 +4197,18 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Los cambios que hagas aquí no se guardan y la página no puede usar tus herramientas. Para eso, ábrela en un navegador.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '¿Cambiar a $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La sesión de Hermes de este chat pertenece a $name. Cambia para continuarla o conserva la conexión actual para iniciar una sesión nueva.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Cambiar';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Conservar la actual';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4868,6 +4936,18 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Les modifications faites ici ne sont pas enregistrées et la page ne peut pas utiliser vos outils. Pour cela, ouvrez-la dans un navigateur.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Passer à $name ?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La session Hermes de cette conversation appartient à $name. Changez pour la poursuivre, ou gardez la connexion actuelle pour démarrer une nouvelle session.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Changer';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Garder l\'actuelle';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5595,6 +5675,18 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Le modifiche fatte qui non vengono salvate e la pagina non può usare i tuoi strumenti. Per farlo, aprila in un browser.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Passare a $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La sessione Hermes di questa chat appartiene a $name. Passa a quella connessione per continuarla, oppure mantieni quella attuale per iniziare una nuova sessione.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Passa';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Mantieni quella attuale';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6322,6 +6414,18 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'ここでの変更は保存されず、このページはツールを使えません。必要な場合はブラウザで開いてください。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '$name に切り替えますか？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'このチャットの Hermes セッションは $name のものです。切り替えて続けるか、現在の接続のまま新しいセッションを始めてください。';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切り替える';
+
+  @override
+  String get hermesKeepCurrentConnection => '現在の接続のまま';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7049,6 +7153,18 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get artifactNoChanges => '여기서 변경한 내용은 저장되지 않으며 페이지가 도구를 사용할 수 없습니다. 필요하면 브라우저에서 여세요.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '$name(으)로 전환할까요?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '이 채팅의 Hermes 세션은 $name에 속해 있습니다. 전환하여 계속하거나, 현재 연결을 유지해 새 세션을 시작하세요.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '전환';
+
+  @override
+  String get hermesKeepCurrentConnection => '현재 연결 유지';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -7776,6 +7892,18 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Wijzigingen hier worden niet opgeslagen en de pagina kan je tools niet gebruiken. Open de pagina daarvoor in een browser.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Overschakelen naar $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'De Hermes-sessie van deze chat hoort bij $name. Schakel over om verder te gaan, of houd de huidige verbinding om een nieuwe sessie te starten.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Overschakelen';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Huidige houden';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8503,6 +8631,18 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Przełączyć na „$name”?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Sesja Hermes tego czatu należy do połączenia „$name”. Przełącz się, aby ją kontynuować, albo zostań przy obecnym połączeniu, aby rozpocząć nową sesję.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Przełącz';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Zostań przy obecnym';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9230,6 +9370,18 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Изменения здесь не сохраняются, и страница не может использовать ваши инструменты. Для этого откройте её в браузере.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Переключиться на $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Сеанс Hermes этого чата принадлежит подключению $name. Переключитесь, чтобы продолжить его, или оставьте текущее подключение, чтобы начать новый сеанс.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Переключить';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Оставить текущее';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -9957,6 +10109,18 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Zmeny sa tu neukladajú a stránka nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Prepnúť na $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Relácia Hermes tohto chatu patrí k pripojeniu $name. Prepnite, ak v nej chcete pokračovať, alebo ponechajte aktuálne pripojenie a začnite novú reláciu.';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Prepnúť';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Ponechať aktuálne';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -10684,6 +10848,18 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get artifactNoChanges => '在此处所做的更改不会保存，页面也无法使用你的工具。如需这些功能，请在浏览器中打开。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '切换到 $name？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 会话属于 $name。切换即可继续该会话，或保留当前连接以开始新会话。';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切换';
+
+  @override
+  String get hermesKeepCurrentConnection => '保留当前连接';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11411,4 +11587,16 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get artifactNoChanges => '在此處所做的變更不會儲存，頁面也無法使用你的工具。如需這些功能，請在瀏覽器中開啟。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '切換到 $name？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 工作階段屬於 $name。切換即可繼續該工作階段，或保留目前連線以開始新的工作階段。';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切換';
+
+  @override
+  String get hermesKeepCurrentConnection => '保留目前連線';
 }

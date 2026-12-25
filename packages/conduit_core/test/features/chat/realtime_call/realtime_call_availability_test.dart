@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
@@ -13,11 +16,14 @@ import 'package:conduit_core/features/direct_connections/models/direct_remote_mo
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -29,6 +35,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/voice/voice_session.dart';
+import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -198,6 +205,111 @@ void main() {
           .equals(RealtimeCallBlock.hermesVoiceLiveOff);
       check((await hermesRoute('{"mode":"gpt-live","available":false}')).block)
           .equals(RealtimeCallBlock.hermesVoiceLiveOff);
+    });
+  });
+
+  // Both offer the same model: its id does not say whose it is.
+  group('two saved Hermes connections', () {
+    /// The route of a call in [chat] while Orchard is the connection in use.
+    Future<RealtimeCallRoute> routeIn(
+      Conversation? chat, {
+      bool newChat = false,
+      void Function(ProviderContainer)? whileAsked,
+    }) async {
+      late final ProviderContainer container;
+      HermesDesktopApiService serviceOf(HermesConnectionProfile profile) {
+        final service = HermesDesktopApiService(
+          config: _hermesConfigOf(profile),
+          dashboardBridgeFactory: ({required root, required accessHeaders}) =>
+              _StatusBridge(
+                '{"mode":"gpt-live","available":true}',
+                asked: () => whileAsked?.call(container),
+              ),
+        );
+        addTearDown(service.close);
+        return service;
+      }
+
+      container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+          activeConversationProvider.overrideWith(() => _Active(chat)),
+          temporaryChatEnforcedProvider.overrideWithValue(false),
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabase.new),
+          appDatabaseProvider.overrideWith((ref) {
+            final database = AppDatabase(NativeDatabase.memory());
+            ref.onDispose(() => unawaited(database.close()));
+            return database;
+          }),
+          selectedModelProvider.overrideWith(_HermesSelected.new),
+          hermesConfigProvider.overrideWith(_TwoConnections.new),
+          hermesApiServiceProvider.overrideWith(
+            (ref) => serviceOf(
+              ref.watch(hermesConfigProvider).connectionId == _harbour.id
+                  ? _harbour
+                  : _orchard,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      if (chat != null && chat.messages.isNotEmpty) {
+        await rememberMixedHermesMessageProvenanceForTest(
+          container,
+          conversation: chat,
+          assistantMessage: chat.messages.last,
+        );
+        container.read(chatMessagesProvider.notifier).setMessages(chat.messages);
+      }
+      return container.read(realtimeCallRouteResolverProvider)(
+        hermesSyntheticModel(),
+        newChat: newChat,
+      );
+    }
+
+    test('a chat whose session is on the other one has no realtime call '
+        'through the one in use', () async {
+      final result = await routeIn(_mixedChatOn(_harbour));
+      check(result.hermes).isNull();
+      check(result.block).isNotNull();
+    });
+
+    test('nor has a session of the other one still open', () async {
+      final result = await routeIn(
+        markNativeHermesConversation(
+          _chat('local:hermes_20261111_harbour').copyWith(
+            metadata: {
+              kHermesConnectionIdentityMetadataKey:
+                  HermesConfigController.connectionIdentityFor(_harbour),
+            },
+          ),
+        ),
+      );
+      check(result.hermes).isNull();
+      check(result.block).isNotNull();
+    });
+
+    test('nor when the one in use changes while Hermes is asked', () async {
+      final result = await routeIn(
+        _mixedChatOn(_orchard),
+        whileAsked: (container) =>
+            (container.read(hermesConfigProvider.notifier) as _TwoConnections)
+                .use(_harbour),
+      );
+      check(result.hermes).isNull();
+    });
+
+    test('a chat of the one in use, a new chat, and one with no session yet '
+        'have it', () async {
+      check((await routeIn(_mixedChatOn(_orchard))).hermes).isNotNull();
+      check(
+        (await routeIn(_mixedChatOn(_harbour), newChat: true)).hermes,
+      ).isNotNull();
+      check((await routeIn(null)).hermes).isNotNull();
+      check((await routeIn(_chat('plain-chat'))).hermes).isNotNull();
     });
   });
 
@@ -498,9 +610,10 @@ void main() {
 }
 
 final class _StatusBridge implements HermesDashboardBridge {
-  _StatusBridge(this.body);
+  _StatusBridge(this.body, {this.asked});
 
   final String body;
+  final void Function()? asked;
 
   @override
   Future<({int status, String body})> request(
@@ -509,7 +622,10 @@ final class _StatusBridge implements HermesDashboardBridge {
     String? body,
     bool urgent = false,
     bool Function()? beforeSend,
-  }) async => (status: 200, body: this.body);
+  }) async {
+    asked?.call();
+    return (status: 200, body: this.body);
+  }
 
   @override
   Future<void> reload() async {}
@@ -517,3 +633,81 @@ final class _StatusBridge implements HermesDashboardBridge {
   @override
   Future<void> close() async {}
 }
+
+const _orchard = HermesConnectionProfile(
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  name: 'Orchard',
+  baseUrl: 'https://orchard.example',
+  documentTrustPrincipalId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+);
+const _harbour = HermesConnectionProfile(
+  id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  name: 'Harbour',
+  baseUrl: 'https://harbour.example',
+  documentTrustPrincipalId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+);
+
+HermesConfig _hermesConfigOf(HermesConnectionProfile profile) => HermesConfig(
+  enabled: true,
+  connectionId: profile.id,
+  baseUrl: profile.baseUrl,
+  mode: HermesBackendMode.desktopGateway,
+  desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+);
+
+final class _TwoConnections extends HermesConfigController {
+  @override
+  HermesConfig build() => _hermesConfigOf(_orchard);
+
+  void use(HermesConnectionProfile profile) => state = _hermesConfigOf(profile);
+
+  @override
+  List<HermesConnectionProfile> get connections => const [_orchard, _harbour];
+
+  @override
+  HermesConnectionProfile? connectionForIdentity(String connectionIdentity) =>
+      connections
+          .where(
+            (profile) =>
+                HermesConfigController.connectionIdentityFor(profile) ==
+                connectionIdentity,
+          )
+          .firstOrNull;
+
+  @override
+  String documentTrustPrincipalId() => connections
+      .singleWhere((profile) => profile.id == state.connectionId)
+      .documentTrustPrincipalId;
+}
+
+final class _HermesSelected extends SelectedModel {
+  @override
+  Model build() => hermesSyntheticModel();
+}
+
+final class _OpenDatabase extends OpenWebUiDatabaseAccessNotifier {
+  @override
+  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+/// An Open WebUI chat whose last answer came from a session on [profile].
+Conversation _mixedChatOn(HermesConnectionProfile profile) =>
+    withChatStorageProvenance(
+      _chat('chat-1').copyWith(
+        messages: [
+          ChatMessage(
+            id: 'reply-1',
+            role: 'assistant',
+            content: 'The ferry leaves at nine.',
+            timestamp: DateTime.utc(2026),
+            metadata: {
+              'hermesSessionId': 'ferry-session',
+              'hermesRunId': 'ferry-run',
+              kHermesConnectionIdentityMetadataKey:
+                  HermesConfigController.connectionIdentityFor(profile),
+            },
+          ),
+        ],
+      ),
+      ChatStorageKind.openWebUi,
+    );

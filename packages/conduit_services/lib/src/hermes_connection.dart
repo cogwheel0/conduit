@@ -59,6 +59,19 @@ final class HermesConnectionKey {
   String get gateway =>
       hermesConnectionIdentity(_container.read(hermesConfigProvider));
 
+  /// What a chat of the connection in use carries, for the core to tell whose
+  /// it is once another is (`kHermesConnectionIdentityMetadataKey`).
+  String? get identity {
+    final id = _container.read(hermesConfigProvider).connectionId;
+    for (final saved
+        in _container.read(hermesConfigProvider.notifier).connections) {
+      if (saved.id == id) {
+        return HermesConfigController.connectionIdentityFor(saved);
+      }
+    }
+    return null;
+  }
+
   /// Refuses work kept for another gateway than the one in use; names
   /// neither, as a gateway's identity holds its address.
   static RpcError otherGateway() => const RpcError(

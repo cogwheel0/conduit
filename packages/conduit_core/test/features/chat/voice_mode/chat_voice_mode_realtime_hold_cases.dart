@@ -9,6 +9,8 @@ final class _HeldCall {
 
   /// The voice of a Hermes call, in place of [bridge].
   final _VoiceMedia? voice;
+  /// The paths of what the Hermes gateway was asked.
+  final asked = <String>[];
   final callKit = _AvailableCallKitService();
   final bridge = _RealtimeBridge();
   final audio = _RealtimeAudio();
@@ -29,8 +31,9 @@ final class _HeldCall {
       realtimeCallRouteResolverProvider.overrideWithValue(
         (_, {newChat = false}) async => voice == null
             ? (bridge: bridge, hermes: null, block: null)
-            : (bridge: null, hermes: _voiceGateway(), block: null),
+            : (bridge: null, hermes: _voiceGateway(asked), block: null),
       ),
+      hermesConfigProvider.overrideWith(_SwitchedHermes.new),
     ],
   );
 
@@ -445,6 +448,19 @@ void _realtimeHoldCases() {
     check(call.phase).equals(ChatVoiceModePhase.ended);
   });
 
+  test('another Hermes connection in use while the call is set up: neither '
+      'gateway is asked for a voice', () async {
+    final voice = _VoiceMedia();
+    final call = _HeldCall(voice: voice);
+    voice.beforeOffer = () =>
+        (call.container.read(hermesConfigProvider.notifier) as _SwitchedHermes)
+            .use('harbour');
+    check(await call.start()).equals(ChatVoiceModeStartResult.failed);
+    check(call.phase).equals(ChatVoiceModePhase.error);
+    check(call.asked).isEmpty();
+    check(voice.closed).isTrue();
+  });
+
   test('a connection lost during a hold ends the call and says why', () async {
     final call = _HeldCall();
     await call.start();
@@ -459,7 +475,8 @@ void _realtimeHoldCases() {
 }
 
 /// A gateway whose voice session opens at once.
-HermesDesktopApiService _voiceGateway() => HermesDesktopApiService(
+HermesDesktopApiService _voiceGateway([List<String>? asked]) =>
+    HermesDesktopApiService(
   config: HermesConfig(
     enabled: true,
     mode: HermesBackendMode.desktopGateway,
@@ -470,18 +487,29 @@ HermesDesktopApiService _voiceGateway() => HermesDesktopApiService(
   dio: Dio()
     ..interceptors.add(
       InterceptorsWrapper(
-        onRequest: (options, handler) => handler.resolve(
-          Response(
-            requestOptions: options,
-            statusCode: 200,
-            data: utf8.encode(
-              '{"auth_required":false,"transport":{"sdp":"answer"}}',
+        onRequest: (options, handler) {
+          asked?.add(options.path);
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: utf8.encode(
+                '{"auth_required":false,"transport":{"sdp":"answer"}}',
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     ),
 );
+
+final class _SwitchedHermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig();
+
+  void use(String connectionId) =>
+      state = HermesConfig(connectionId: connectionId);
+}
 
 final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
   final inbox = StreamController<String>.broadcast();
@@ -489,6 +517,7 @@ final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
   var open = false;
   var released = false;
   var closed = false;
+  void Function()? beforeOffer;
 
   @override
   Stream<String> get messages => inbox.stream;
@@ -500,8 +529,10 @@ final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
   Stream<RealtimeMediaLevels> get levels => const Stream.empty();
 
   @override
-  Future<String> createOffer({String dataChannel = 'oai-events'}) async =>
-      'offer';
+  Future<String> createOffer({String dataChannel = 'oai-events'}) async {
+    beforeOffer?.call();
+    return 'offer';
+  }
 
   @override
   Future<void> acceptAnswer(String sdp) async =>

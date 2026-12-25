@@ -655,3 +655,24 @@ Future<void>? prepareChatTurnBackend(
       : _requireAnsweringBackendReady(ref, temporary);
   return ready?.then((_) => ask());
 }
+
+/// Whether the open chat's Hermes session is on another saved connection than
+/// the one in use, for a call, which sends no message that would ask first.
+/// So when it cannot be told.
+bool openChatIsOnAnotherHermesConnection(Ref ref) {
+  final chat = ref.read(activeConversationProvider);
+  try {
+    if (isNativeHermesConversation(chat)) {
+      final identity = chat!.metadata[kHermesConnectionIdentityMetadataKey];
+      if (identity is! String) return false;
+      return ref
+              .read(hermesConfigProvider.notifier)
+              .connectionForIdentity(identity)
+              ?.id !=
+          ref.read(hermesConfigProvider).connectionId;
+    }
+    return _hermesConnectionOwningMixedChatSession(ref) != null;
+  } catch (_) {
+    return true;
+  }
+}

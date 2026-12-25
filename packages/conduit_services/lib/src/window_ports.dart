@@ -7,9 +7,12 @@ import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         hermesConfigProvider,
+        hermesConnectionSwitchPromptProvider,
         hermesModelSwitchPromptProvider,
         hostHermesDashboardBridgeFactoryProvider,
         hostHermesDashboardSignOutProvider;
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
@@ -110,6 +113,19 @@ final class WindowPorts {
       // phone asks its screen (`hermesModelSwitch`).
       hermesModelSwitchPromptProvider.overrideWithValue(
         uiRequests.confirmHermesModelSwitch,
+      ),
+      // A message, or a call's first words, in a chat whose Hermes session is
+      // on another saved connection offers to switch, as a phone does.
+      hermesConnectionSwitchPromptProvider.overrideWith(
+        (ref) => (name) {
+          final strings = ref.read(coreStringsProvider);
+          return uiRequests.confirm(
+            title: strings.hermesSwitchConnectionPromptTitle(name),
+            message: strings.hermesSwitchConnectionPromptMessage(name),
+            confirmLabel: strings.hermesSwitchConnectionConfirm,
+            cancelLabel: strings.hermesKeepCurrentConnection,
+          );
+        },
       ),
       // A server's `chat:handoff` is asked of the windows, which open the
       // new chat themselves; a phone's coordinator asks its screen.

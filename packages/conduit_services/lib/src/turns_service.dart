@@ -68,6 +68,8 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
     show HermesDesktopApiService;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
@@ -5755,6 +5757,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the core is not up yet',
         );
       }
+      final identity = hermes.connection.identity;
       final messages = await hermes.transcript(sessionId, reload: true);
       final now = DateTime.now();
       return markNativeHermesConversation(
@@ -5767,6 +5770,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           metadata: <String, dynamic>{
             'backend': 'hermes',
             'hermesSessionId': sessionId,
+            kHermesConnectionIdentityMetadataKey: ?identity,
             // A Bot Chat runs as its bot, as the phone opens it.
             ...hermes.chatMetadata(sessionId),
           },
