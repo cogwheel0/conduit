@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../features/notes/utils/note_page_data.dart';
 import '../../sync/note_conflict.dart';
+import '../../sync/note_sent_texts.dart';
 import '../app_database.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/notes.dart';
@@ -238,6 +239,12 @@ LIMIT 1
           ...noteReadAccounts(decodeJsonMap(existing.rawExtra)),
         if (readerId != null && readerId.isNotEmpty) readerId,
       ];
+      final text =
+          existing != null &&
+              existing.dirtyData &&
+              serverUpdatedAt > (existing.serverUpdatedAt ?? serverUpdatedAt)
+          ? noteTextThere(existing, serverRaw['data'])
+          : NoteTextThere.changed;
       final decision = resolveNoteMerge(
         serverUpdatedAt: serverUpdatedAt,
         local: existing == null
@@ -246,9 +253,11 @@ LIMIT 1
                 serverUpdatedAt: existing.serverUpdatedAt,
                 deleted: existing.deleted,
                 dirtyTitle: existing.dirtyTitle,
-                dirtyData: existing.dirtyData,
+                // Nothing is owed where both sides say the same.
+                dirtyData: existing.dirtyData && text != NoteTextThere.same,
                 dirtyPinned: existing.dirtyPinned,
                 isConflictCopy: existing.isConflictCopy,
+                textKept: text == NoteTextThere.kept,
               ),
       );
 
@@ -302,6 +311,7 @@ LIMIT 1
             serverUpdatedAt: serverUpdatedAt,
             decision: decision,
             readAccounts: readAccounts,
+            textKept: text == NoteTextThere.kept,
           );
           break;
       }
@@ -352,6 +362,7 @@ LIMIT 1
     required int serverUpdatedAt,
     required NoteMergeDecision decision,
     required List<String> readAccounts,
+    required bool textKept,
   }) async {
     // Spawn the conflict copy BEFORE overwriting the canonical row's local
     // data, so the LOCAL data is captured intact.
@@ -379,7 +390,18 @@ LIMIT 1
         title: decision.takeServerTitle
             ? serverRow.title
             : Value(existing.title),
-        data: decision.takeServerData ? serverRow.data : Value(existing.data),
+        data: decision.takeServerData
+            ? serverRow.data
+            : Value(
+                textKept
+                    ? jsonEncode(
+                        noteDataWithEditsOf(
+                          decodeJsonMap(existing.data),
+                          decodeJsonMap(serverRow.data.value),
+                        ),
+                      )
+                    : existing.data,
+              ),
         meta: serverRow.meta,
         // Pin mirror is never touched by the title/data merge (WARNING A).
         updatedAt: Value(mergedUpdatedAt),

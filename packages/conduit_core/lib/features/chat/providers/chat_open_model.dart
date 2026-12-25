@@ -40,7 +40,10 @@ Model? _pickIn(ChatModelRead read, Conversation? chat) {
   return chat == null && directBindingOf(pick) == null ? null : pick;
 }
 
-String _savedModelId(Conversation? chat) => chat?.model?.trim() ?? '';
+/// A shared chat's is its owner's: nothing is sent there, and the next chat
+/// keeps the model selected.
+String _savedModelId(Conversation? chat) =>
+    isSharedLinkChatId(chat?.id) ? '' : chat?.model?.trim() ?? '';
 
 /// Whether the open chat's saved model, or a pick made in it (or in a new
 /// chat), says what is selected, rather than an automatic choice.

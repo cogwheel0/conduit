@@ -19,7 +19,7 @@ _AgentChat? _agentChatOf(Conversation? conversation) {
     id: conversation.id,
     // Open WebUI runs an agent only in a chat saved in its own database.
     eligible:
-        !isTemporaryChat(conversation.id) &&
+        !isChatIdOnlyHere(conversation.id) &&
         chatMutationOwnerScopeForConversation(conversation) ==
             openWebUiChatMutationOwnerScope(conversation.id),
   );

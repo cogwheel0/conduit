@@ -1150,23 +1150,12 @@ _AttachmentFactsMap _durableAttachmentFactsFromState(
   return facts;
 }
 
-String _contentTypeFromFileInfo(Map<dynamic, dynamic> fileInfo) {
-  final meta = fileInfo['meta'] ?? fileInfo['metadata'];
-  Object? contentType;
-  if (meta is Map) {
-    contentType = meta['content_type'] ?? meta['mimeType'] ?? meta['mime_type'];
-  }
-  contentType ??=
-      fileInfo['content_type'] ?? fileInfo['mimeType'] ?? fileInfo['mime_type'];
-  return contentType?.toString().trim() ?? '';
-}
-
 /// What Open WebUI's record of a file (`GET /api/v1/files/{id}`) says of it:
 /// the original name under `meta.name` (`filename` on older servers), and
 /// its type and size.
 _AttachmentFacts _attachmentFactsFromFileInfo(Map<dynamic, dynamic> fileInfo) {
   final meta = fileInfo['meta'] ?? fileInfo['metadata'];
-  final contentType = _contentTypeFromFileInfo(fileInfo);
+  final contentType = openWebUiFileContentType(fileInfo);
   final name =
       ((meta is Map ? meta['name'] : null) ??
               fileInfo['filename'] ??

@@ -37,7 +37,7 @@ pub(crate) static CHART_JS: &str = include_str!("../../../../../../assets/chartj
 pub const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
     style-src 'unsafe-inline'; img-src data: blob:; font-src data:; \
     media-src data: blob:; frame-src 'self' about:; child-src 'self' about:; \
-    connect-src 'none'; form-action 'none'; base-uri 'none'";
+    connect-src 'none'; form-action 'none'; base-uri about:";
 
 /// What a code block previews as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +186,25 @@ fn held_frame(html: &str) -> String {
     )
 }
 
+/// Goes first in a page shown in a `srcdoc` frame. The frame's base is the
+/// blank page around it, so a link to `#end` would put an empty page in this
+/// one's place; with its own address as the base, the browser follows and
+/// scrolls such a link itself, once the page's own handlers are through. A link
+/// to nothing or to a blank page would still empty it: with a `#`, one leads to
+/// the top and the other nowhere ([`own_document`]).
+const PART_LINKS_HEAD: &str = "<base href=\"about:srcdoc\"><script>\
+addEventListener('click',(e)=>{\
+const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
+const to=a.getAttribute('href').trim();\
+if(/^(about:blank)?$/i.test(to))a.setAttribute('href',to+'#');},true);</script>";
+
+/// Whether a page made here may go to `url`: its own document and its frame's.
+/// Not a part of the blank page around the frame, which would take the
+/// frame's place.
+pub fn own_document(url: &str) -> bool {
+    (url.starts_with("about:") && !url.starts_with("about:blank#")) || url.starts_with("data:")
+}
+
 /// `snippet` placed at the start of `html`'s head: after `<head>` when it
 /// has one, else after `<html>`, else after a doctype, else first.
 fn into_head(html: &str, snippet: &str) -> String {
@@ -229,6 +248,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
                 bg = theme.background,
                 fg = theme.text,
             );
+            head.push_str(PART_LINKS_HEAD);
             // Chart.js is offered to pages that use it (its CDN is blocked).
             if code.contains("Chart") || code.contains("chart.js") {
                 head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
@@ -350,6 +370,7 @@ else{go();}}\
 setTimeout(report,0);setTimeout(report,250);setTimeout(report,1000);\
 addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
+if(a.getAttribute('href').trim().startsWith('#'))return;\
 const url=a.href;if(!/^https?:/i.test(url))return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);})();";
 
@@ -387,6 +408,7 @@ pub fn embed_document(source: &str, args_text: &str, theme: &PreviewTheme) -> St
             js_string(args_text)
         ));
     }
+    head.push_str(PART_LINKS_HEAD);
     head.push_str(&format!("<script>{EMBED_FRAME_SCRIPT}</script>"));
     if source.contains("Chart") || source.contains("chart.js") {
         head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
@@ -1022,9 +1044,7 @@ mod macos {
                 .with_background_color(bg)
                 .with_initialization_script_for_main_only(held_page::frame_scripts(), false)
                 // Only the document itself (and its about:srcdoc frame).
-                .with_navigation_handler(|url: String| {
-                    url.starts_with("about:") || url.starts_with("data:")
-                })
+                .with_navigation_handler(|url: String| super::own_document(&url))
                 .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
@@ -1207,6 +1227,33 @@ mod tests {
             &PreviewTheme::plain(true),
         );
         assert!(chart.contains("Chart.js v4"));
+    }
+
+    /// `#end` in a `srcdoc` frame leads to the blank page around it, unless
+    /// the page's base is its own address; and the frame may not go there.
+    #[test]
+    fn a_link_to_a_part_of_a_page_never_takes_the_pages_place() {
+        for (url, may) in [
+            ("about:blank", true),
+            ("about:srcdoc", true),
+            ("about:srcdoc#end", true),
+            ("data:text/html,x", true),
+            ("about:blank#end", false),
+            ("about:blank#", false),
+            ("https://tides.example/#end", false),
+        ] {
+            assert_eq!(own_document(url), may, "{url}");
+        }
+        let theme = PreviewTheme::plain(false);
+        let source = "<a href=\"#end\">End</a>";
+        for page in [
+            preview_document(PreviewKind::Html, source, &theme),
+            embed_document(source, "", &theme),
+        ] {
+            assert!(page.contains(&escape_html(PART_LINKS_HEAD)));
+            // Without this the browser ignores the base.
+            assert!(page.contains("base-uri about:"));
+        }
     }
 
     #[test]

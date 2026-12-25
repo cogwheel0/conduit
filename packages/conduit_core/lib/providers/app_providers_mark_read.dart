@@ -19,7 +19,7 @@ Future<bool> markConversationRead(
   }
   final identity = ChatStorageIdentity.parse(scopedId);
   final id = identity.rawId;
-  if (isTemporaryChat(id)) {
+  if (isChatIdOnlyHere(id)) {
     return true;
   }
 
