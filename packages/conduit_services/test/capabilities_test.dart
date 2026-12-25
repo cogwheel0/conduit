@@ -124,6 +124,7 @@ void main() {
             ),
           ),
           temporaryChatEnforcedProvider.overrideWithValue(on('temporaryOnly')),
+          temporaryChatAllowedProvider.overrideWithValue(!on('temporaryOff')),
           tetherDevicesProvider.overrideWith(_Devices.new),
         ],
       );
@@ -160,6 +161,7 @@ void main() {
         accountFeaturesProvider.overrideWithValue(const AccountFeatures()),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
         temporaryChatEnforcedProvider.overrideWithValue(false),
+        temporaryChatAllowedProvider.overrideWithValue(true),
         tetherDevicesProvider.overrideWith(_Devices.new),
       ],
     );
@@ -184,6 +186,7 @@ void main() {
         accountFeaturesProvider.overrideWithValue(const AccountFeatures()),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
         temporaryChatEnforcedProvider.overrideWithValue(false),
+        temporaryChatAllowedProvider.overrideWithValue(true),
         tetherDevicesProvider.overrideWith(_Devices.new),
         directChatsReachOpenWebUiProvider.overrideWith(
           (ref) => ref.watch(offered).isOdd,
@@ -223,6 +226,7 @@ void main() {
         tetherDevicesProvider.overrideWith(_Devices.new),
         openWebUiAccountAvailableProvider.overrideWithValue(false),
         temporaryChatEnforcedProvider.overrideWithValue(false),
+        temporaryChatAllowedProvider.overrideWithValue(true),
         backendConfigProvider.overrideWith(() => _FollowingConfig(config)),
         accountFeaturesProvider.overrideWith((ref) {
           ref.watch(due);

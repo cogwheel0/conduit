@@ -133,6 +133,7 @@ import '../widgets/chat_backend_not_ready_notice.dart';
 import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
+import '../widgets/temporary_chat_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
 import '../widgets/chat_comparison_widgets.dart';
@@ -719,6 +720,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   // would be sent on whichever model happens to be listed first.
   bool _initialModelChosen = false;
   bool _screenRequestInFlight = false;
+  ({Object? draft, ChatSendPlaceholderHandle handle})? _firstSend;
 
   bool get _wantsPinToTop => _pinToTopState.isActive;
   bool get _shouldAutoFollowPinnedTurn =>
@@ -876,6 +878,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
     final sourceConversationGeneration = _conversationOwnerGeneration;
+    final sourceId = conversationScopedId(ref.read(activeConversationProvider)!);
     setState(() {
       _isSavingTemporary = true;
     });
@@ -889,6 +892,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted) return;
       switch (outcome) {
         case TemporaryChatSaveOutcome.saved:
+          if (ref.read(activeConversationProvider) case final saved?) {
+            ref
+                .read(screenRequestProvider)
+                ?.chatMoved(from: sourceId, to: conversationScopedId(saved));
+          }
           AdaptiveSnackBar.show(
             context,
             message: AppLocalizations.of(context)!.chatSaved,
@@ -1719,20 +1727,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// While the page can't send, whatever it waits for calls this again.
   void _scheduleScreenRequest() {
     final request = ref.read(screenRequestProvider);
-    if (request == null || !_canTakeScreenRequest) return;
-    request.askedIn ??= captureChatSendOwner(ref);
-    if (_screenRequestScheduled) return;
+    if (request == null || !_initialModelChosen) return;
+    request.askIn(ref);
+    if (!_canTakeScreenRequest || _screenRequestScheduled) return;
     _screenRequestScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _screenRequestScheduled = false;
       if (!mounted || !_canTakeScreenRequest) return;
       final request = ref.read(screenRequestProvider);
       if (request == null) return;
-      final askedIn = request.askedIn ??= captureChatSendOwner(ref);
+      request.askIn(ref);
 
       _screenRequestInFlight = true;
       final unsaid =
-          !chatSendOwnerIsCurrent(ref, askedIn) ||
+          !request.isForOpenChat(ref, firstSend: _firstSend) ||
           (await _sendMessage(
             'Here is the content of my screen:\n\n${request.text}\n\n'
             'Can you summarize this?',
@@ -1753,7 +1761,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   bool get _canTakeScreenRequest =>
-      _initialModelChosen &&
       !_screenRequestInFlight &&
       debugCanSubmitChatMessageForTesting(
         isLoadingConversation: ref.read(isLoadingConversationProvider),
@@ -1996,6 +2003,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           attachmentStates: sentFiles?.attachments,
         );
         pendingSends = handles;
+        _noteFirstSend(owner, handles.first);
         onComparisonCommitted?.call(handles.first);
         _releaseMessageSendAdmission(sendOwner);
         _activatePinToTopAnchor(
@@ -2015,6 +2023,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
+            _noteFirstSend(owner, handle);
             _releaseMessageSendAdmission(sendOwner);
             pendingSend = handle;
             onSendPrepared?.call(handle);
@@ -2095,16 +2104,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // for the context to be removed or another model chosen.
       if (mounted) showChatContextNotTaken(context);
       return false;
-    } on LibreChatTemporaryChatException {
+    } on TemporaryChatRefused catch (error) {
       // Refused before anything was sent; the draft stays for once temporary
       // chat is off.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.libreChatTemporaryChatOff,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
+      if (mounted) showTemporaryChatRefused(context, error);
       return false;
     } on LibreChatReplyRunningException {
       // Refused before anything was written; the draft stays for once the
@@ -2144,6 +2147,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (pendingSend == null && pendingSends.isEmpty) return null;
     }
     return didDispatch;
+  }
+
+  void _noteFirstSend(ChatSendOwner owner, ChatSendPlaceholderHandle handle) {
+    if (owner.chat.conversation != null) return;
+    _firstSend = (draft: owner.chat.draft, handle: handle);
   }
 
   void _releaseMessageSendAdmission(Object sendOwner) {
@@ -5623,6 +5631,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       held: holdsNewChatActions,
       temporary: isTemporary,
       temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
+      temporaryChatAllowed: mayStartTemporaryChat(ref.watch, selectedModel),
       hermes: isHermes,
       libreChat:
           (selectedModel != null && isLibreChatModel(selectedModel)) ||

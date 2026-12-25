@@ -61,6 +61,10 @@ final class CapabilitiesService {
       temporaryChatEnforcedProvider,
       (_, _) => _updateSoon(),
     );
+    _temporaryAllowed = _container.listen<bool>(
+      temporaryChatAllowedProvider,
+      (_, _) => _updateSoon(),
+    );
     _primary = _container.listen<PrimaryAccountKind>(
       primaryAccountKindProvider,
       (_, _) => _updateSoon(),
@@ -100,6 +104,7 @@ final class CapabilitiesService {
   _libreChat;
   late final ProviderSubscription<PrimaryAccountKind> _primary;
   late final ProviderSubscription<bool> _temporaryOnly;
+  late final ProviderSubscription<bool> _temporaryAllowed;
   late final ProviderSubscription<bool> _apple;
   late final ProviderSubscription<bool> _appleOn;
   late final ProviderSubscription<bool> _history;
@@ -141,6 +146,8 @@ final class CapabilitiesService {
       // Not LibreChat's chats, though Open WebUI can be signed in beside it.
       temporaryChatsOnly:
           !ownedByLibreChat && _container.read(temporaryChatEnforcedProvider),
+      temporaryChatsOff:
+          !ownedByLibreChat && !_container.read(temporaryChatAllowedProvider),
       notOffered: _notOffered,
     );
     final historyOffered = _container.read(directChatsReachOpenWebUiProvider);
@@ -173,6 +180,7 @@ final class CapabilitiesService {
     _libreChat.close();
     _primary.close();
     _temporaryOnly.close();
+    _temporaryAllowed.close();
     _apple.close();
     _appleOn.close();
     _history.close();

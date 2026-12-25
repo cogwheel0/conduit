@@ -351,6 +351,7 @@ void main() {
           await outbox.drain();
           check(server.lost).isEmpty();
           older();
+          client.rememberedAsKeeping = true;
           asking.clear();
           for (final op in await db.select(db.outboxOps).get()) {
             await db.outboxDao.requeueParked(

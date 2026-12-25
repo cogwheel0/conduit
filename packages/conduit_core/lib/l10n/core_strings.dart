@@ -139,6 +139,11 @@ abstract base class CoreStrings {
   /// Description for the temporary chat by default setting.
   String get temporaryChatByDefaultDescription;
 
+  /// Your server has turned off temporary chats for your account.
+  ///
+  /// Settings, under Start Temporary Chats, which is off and greyed: the Open WebUI server's administrator has switched off temporary chats for this account.
+  String get temporaryChatsTurnedOff;
+
   /// Show Citation Page Titles
   ///
   /// Toggle title for labeling inline citation badges with page titles instead of domains.
@@ -964,10 +969,20 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures.
   String get fileRefusalModelReadsNoImages;
 
+  /// The image generation model makes pictures from words alone. Remove the picture, or choose another image generation model in Settings.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. A picture was asked for with a picture attached, and the model chosen in Settings (Default Image Generation Model) can't take one.
+  String get fileRefusalImageModelTakesNoImages;
+
   /// This Hermes server can't read PDFs. Attach a text or DOCX file instead.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it.
   String get fileRefusalPdfNotTaken;
+
+  /// Write what the picture should show. The image generation model can't work from an attached picture alone.
+  ///
+  /// Shown as a notice when a message with files is not sent, or as an answer's error. A picture was asked for with a picture attached and no words, and the model that makes pictures needs some.
+  String get fileRefusalPictureNeedsWords;
 
   /// {count, plural, one{You can attach 1 image.} other{You can attach up to {count} images.}}
   ///
@@ -1293,6 +1308,51 @@ abstract base class CoreStrings {
   ///
   /// Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change.
   String get artifactSaveUnknown;
+
+  /// Switch to {name}?
+  ///
+  /// Title of the dialog asking whether to switch to the Hermes connection that owns a chat session.
+  String hermesSwitchConnectionPromptTitle(Object name);
+
+  /// This chat's Hermes session belongs to {name}. Switch to continue it, or keep the current connection to start a new session.
+  ///
+  /// Message of the dialog asking whether to switch to the Hermes connection that owns this chat's session.
+  String hermesSwitchConnectionPromptMessage(Object name);
+
+  /// The new session starts without the chat's earlier messages, which this connection can't be given.
+  ///
+  /// Added to the message of the dialog that offers another Hermes connection, when the current one can't take the earlier messages of the chat into a new session.
+  String get hermesKeepCurrentWithoutHistory;
+
+  /// Continue with {name}?
+  ///
+  /// Title of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use.
+  String hermesConnectionRemovedPromptTitle(Object name);
+
+  /// The Hermes connection of this chat was removed, or now points to another server.
+  ///
+  /// First line of the dialog shown before a chat whose own Hermes connection was removed, or moved to another server, goes on with the connection in use.
+  String get hermesConnectionRemovedPromptMessage;
+
+  /// If you continue, everything said in this chat so far is sent to {name}, which starts a new session with it.
+  ///
+  /// Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.
+  String hermesConnectionRemovedSendsHistory(Object name);
+
+  /// Continue
+  ///
+  /// Button label to continue an action or flow.
+  String get continueAction;
+
+  /// Switch
+  ///
+  /// Confirm button that switches to another Hermes connection.
+  String get hermesSwitchConnectionConfirm;
+
+  /// Keep Current
+  ///
+  /// Button that keeps the current Hermes connection instead of switching.
+  String get hermesKeepCurrentConnection;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1363,6 +1423,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Do not save new chats unless you choose to keep them.';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Your server has turned off temporary chats for your account.';
 
   @override
   String get citationShowTitles => 'Show Citation Page Titles';
@@ -1860,7 +1923,13 @@ final class _CoreStringsEn extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'This model doesn\'t read pictures. Remove the picture, or choose a model that reads them.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'The image generation model makes pictures from words alone. Remove the picture, or choose another image generation model in Settings.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'This Hermes server can\'t read PDFs. Attach a text or DOCX file instead.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Write what the picture should show. The image generation model can\'t work from an attached picture alone.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'You can attach 1 image.', other: 'You can attach up to $count images.');
@@ -2056,6 +2125,33 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'It isn\'t known whether a change was saved, because your server didn\'t answer. Check it once your server can be reached.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Switch to $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'This chat\'s Hermes session belongs to $name. Switch to continue it, or keep the current connection to start a new session.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'The new session starts without the chat\'s earlier messages, which this connection can\'t be given.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Continue with $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'The Hermes connection of this chat was removed, or now points to another server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'If you continue, everything said in this chat so far is sent to $name, which starts a new session with it.';
+
+  @override
+  String get continueAction => 'Continue';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Switch';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Keep Current';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2126,6 +2222,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Nové chaty se nebudou ukládat do historie, pokud je sami neuložíte';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Váš server pro váš účet vypnul dočasné chaty.';
 
   @override
   String get citationShowTitles => 'Zobrazovat názvy stránek u citací';
@@ -2623,7 +2722,13 @@ final class _CoreStringsCs extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Tento model nečte obrázky. Odeberte obrázek, nebo vyberte model, který je čte.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Model pro generování obrázků tvoří obrázky jen ze slov. Odeberte obrázek, nebo v Nastavení vyberte jiný model pro generování obrázků.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Tento server Hermes neumí číst PDF. Přiložte místo toho textový soubor nebo DOCX.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Napište, co má být na obrázku. Model pro generování obrázků nemůže pracovat jen s přiloženým obrázkem.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Můžete přiložit 1 obrázek.', few: 'Můžete přiložit nejvýše $count obrázky.', many: 'Můžete přiložit nejvýše $count obrázku.', other: 'Můžete přiložit nejvýše $count obrázků.');
@@ -2819,6 +2924,33 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'Není známo, zda se změna uložila, protože server neodpověděl. Zkontrolujte ji, až bude server dostupný.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Přepnout na $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Relace Hermes tohoto chatu patří k připojení $name. Přepněte, abyste v ní mohli pokračovat, nebo ponechte současné připojení a začněte novou relaci.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nová relace začne bez dřívějších zpráv chatu, protože je tomuto připojení nelze předat.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Pokračovat s připojením $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Připojení Hermes tohoto chatu bylo odebráno nebo teď vede na jiný server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Pokud budete pokračovat, vše, co v tomto chatu dosud zaznělo, se odešle do připojení $name, které s tím začne novou relaci.';
+
+  @override
+  String get continueAction => 'Pokračovat';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Přepnout';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Ponechat současné';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -2889,6 +3021,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Neue Chats werden nicht im Verlauf gespeichert, es sei denn, du speicherst sie manuell';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Dein Server hat temporäre Chats für dein Konto ausgeschaltet.';
 
   @override
   String get citationShowTitles => 'Seitentitel in Quellenangaben anzeigen';
@@ -3386,7 +3521,13 @@ final class _CoreStringsDe extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Dieses Modell liest keine Bilder. Entferne das Bild oder wähle ein Modell, das Bilder liest.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Das Modell für die Bildgenerierung macht Bilder nur aus Worten. Entferne das Bild oder wähle in den Einstellungen ein anderes Modell für die Bildgenerierung.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Dieser Hermes-Server kann keine PDFs lesen. Hänge stattdessen eine Text- oder DOCX-Datei an.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Schreib, was das Bild zeigen soll. Das Modell für die Bildgenerierung kann nicht allein mit einem angehängten Bild arbeiten.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Du kannst 1 Bild anhängen.', other: 'Du kannst bis zu $count Bilder anhängen.');
@@ -3582,6 +3723,33 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'Es ist nicht bekannt, ob eine Änderung gespeichert wurde, weil dein Server nicht geantwortet hat. Prüfe sie, sobald dein Server erreichbar ist.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Zu $name wechseln?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Die Hermes-Sitzung dieses Chats gehört zu $name. Wechsle, um sie fortzusetzen, oder behalte die aktuelle Verbindung, um eine neue Sitzung zu beginnen.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Die neue Sitzung beginnt ohne die bisherigen Nachrichten des Chats, weil sie dieser Verbindung nicht übergeben werden können.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Mit $name fortfahren?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Die Hermes-Verbindung dieses Chats wurde entfernt oder führt jetzt zu einem anderen Server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Wenn du fortfährst, wird alles, was in diesem Chat bisher gesagt wurde, an $name gesendet und dort eine neue Sitzung damit begonnen.';
+
+  @override
+  String get continueAction => 'Weiter';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Wechseln';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Aktuelle behalten';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -3652,6 +3820,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Los nuevos chats no se guardarán en el historial a menos que elijas guardarlos';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Tu servidor ha desactivado los chats temporales para tu cuenta.';
 
   @override
   String get citationShowTitles => 'Mostrar títulos de página en las citas';
@@ -4149,7 +4320,13 @@ final class _CoreStringsEs extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Este modelo no lee imágenes. Quita la imagen o elige un modelo que las lea.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'El modelo de generación de imágenes solo crea imágenes a partir de palabras. Quita la imagen o elige otro modelo de generación de imágenes en Ajustes.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Este servidor de Hermes no puede leer PDF. Adjunta un archivo de texto o DOCX.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Escribe qué debe mostrar la imagen. El modelo de generación de imágenes no puede trabajar solo con una imagen adjunta.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Puedes adjuntar 1 imagen.', many: 'Puedes adjuntar hasta $count imágenes.', other: 'Puedes adjuntar hasta $count imágenes.');
@@ -4345,6 +4522,33 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'No se sabe si un cambio se guardó, porque tu servidor no respondió. Compruébalo cuando se pueda acceder a tu servidor.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '¿Cambiar a $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La sesión de Hermes de este chat pertenece a $name. Cambia para continuarla o conserva la conexión actual para iniciar una sesión nueva.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La sesión nueva empieza sin los mensajes anteriores del chat, porque no se pueden pasar a esta conexión.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '¿Continuar con $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'La conexión de Hermes de este chat se eliminó o ahora apunta a otro servidor.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si continúas, todo lo dicho hasta ahora en este chat se envía a $name, que inicia una sesión nueva con ello.';
+
+  @override
+  String get continueAction => 'Continuar';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Cambiar';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Conservar la actual';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4415,6 +4619,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Les nouveaux chats ne seront pas enregistrés dans l\'historique sauf si vous choisissez de les enregistrer';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Votre serveur a désactivé les chats temporaires pour votre compte.';
 
   @override
   String get citationShowTitles => 'Afficher les titres des pages citées';
@@ -4912,7 +5119,13 @@ final class _CoreStringsFr extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Ce modèle ne lit pas les images. Retirez l\'image ou choisissez un modèle qui les lit.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Le modèle de génération d\'images ne crée des images qu\'à partir de mots. Retirez l\'image ou choisissez un autre modèle de génération d\'images dans les réglages.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Ce serveur Hermes ne peut pas lire les PDF. Joignez plutôt un fichier texte ou DOCX.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Écrivez ce que l\'image doit montrer. Le modèle de génération d\'images ne peut pas travailler à partir d\'une image jointe seule.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Vous pouvez joindre 1 image.', many: 'Vous pouvez joindre jusqu’à $count images.', other: 'Vous pouvez joindre jusqu’à $count images.');
@@ -5108,6 +5321,33 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'On ne sait pas si une modification a été enregistrée, car votre serveur n\'a pas répondu. Vérifiez-la dès que votre serveur est joignable.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Passer à $name ?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La session Hermes de cette conversation appartient à $name. Changez pour la poursuivre, ou gardez la connexion actuelle pour démarrer une nouvelle session.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La nouvelle session démarre sans les messages précédents de la conversation, car ils ne peuvent pas être transmis à cette connexion.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Continuer avec $name ?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'La connexion Hermes de cette conversation a été supprimée ou mène désormais à un autre serveur.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si vous continuez, tout ce qui a été dit jusqu\'ici dans cette conversation est envoyé à $name, qui démarre une nouvelle session avec.';
+
+  @override
+  String get continueAction => 'Continuer';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Changer';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Garder l\'actuelle';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5178,6 +5418,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Le nuove chat non verranno salvate nella cronologia a meno che tu non scelga di salvarle';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Il tuo server ha disattivato le chat temporanee per il tuo account.';
 
   @override
   String get citationShowTitles => 'Mostra i titoli delle pagine citate';
@@ -5675,7 +5918,13 @@ final class _CoreStringsIt extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Questo modello non legge immagini. Rimuovi l\'immagine o scegli un modello che le legge.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Il modello per la generazione di immagini crea immagini solo a partire da parole. Rimuovi l\'immagine o scegli un altro modello per la generazione di immagini nelle impostazioni.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Questo server Hermes non può leggere i PDF. Allega invece un file di testo o DOCX.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Scrivi cosa deve mostrare l\'immagine. Il modello per la generazione di immagini non può lavorare solo con un\'immagine allegata.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Puoi allegare 1 immagine.', many: 'Puoi allegare fino a $count immagini.', other: 'Puoi allegare fino a $count immagini.');
@@ -5871,6 +6120,33 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'Non si sa se una modifica è stata salvata, perché il server non ha risposto. Controllala quando il server sarà raggiungibile.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Passare a $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La sessione Hermes di questa chat appartiene a $name. Passa a quella connessione per continuarla, oppure mantieni quella attuale per iniziare una nuova sessione.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La nuova sessione inizia senza i messaggi precedenti della chat, perché non possono essere passati a questa connessione.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Continuare con $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'La connessione Hermes di questa chat è stata rimossa o ora punta a un altro server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Se continui, tutto ciò che è stato detto finora in questa chat viene inviato a $name, che avvia una nuova sessione con questi messaggi.';
+
+  @override
+  String get continueAction => 'Continua';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Passa';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Mantieni quella attuale';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -5941,6 +6217,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => '保存を選択しない限り、新しいチャットは履歴に保存されません';
+
+  @override
+  String get temporaryChatsTurnedOff => 'サーバーがこのアカウントの一時チャットをオフにしています。';
 
   @override
   String get citationShowTitles => '引用にページタイトルを表示';
@@ -6438,7 +6717,13 @@ final class _CoreStringsJa extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'このモデルは画像を読み込めません。画像を削除するか、画像を読み込めるモデルを選んでください。';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'この画像生成モデルは言葉だけから画像を作ります。画像を削除するか、設定で別の画像生成モデルを選んでください。';
+
+  @override
   String get fileRefusalPdfNotTaken => 'この Hermes サーバーは PDF を読み取れません。代わりにテキストまたは DOCX ファイルを添付してください。';
+
+  @override
+  String get fileRefusalPictureNeedsWords => '画像に何を表示するかを書いてください。画像生成モデルは、添付された画像だけでは画像を作成できません。';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '添付できる画像は $count 枚までです。');
@@ -6634,6 +6919,33 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'サーバーから応答がなかったため、保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '$name に切り替えますか？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'このチャットの Hermes セッションは $name のものです。切り替えて続けるか、現在の接続のまま新しいセッションを始めてください。';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'この接続にはこれまでのメッセージを渡せないため、新しいセッションはそれらなしで始まります。';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '$name で続けますか？';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'このチャットの Hermes 接続は削除されたか、別のサーバーを指すようになりました。';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '続けると、このチャットのこれまでの内容がすべて $name に送信され、それをもとに新しいセッションが始まります。';
+
+  @override
+  String get continueAction => '続行';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切り替える';
+
+  @override
+  String get hermesKeepCurrentConnection => '現在の接続のまま';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -6704,6 +7016,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => '새 채팅은 저장하지 않으면 기록에 남지 않습니다';
+
+  @override
+  String get temporaryChatsTurnedOff => '서버에서 이 계정의 임시 채팅을 껐습니다.';
 
   @override
   String get citationShowTitles => '인용에 페이지 제목 표시';
@@ -7201,7 +7516,13 @@ final class _CoreStringsKo extends CoreStrings {
   String get fileRefusalModelReadsNoImages => '이 모델은 이미지를 읽지 않습니다. 이미지를 제거하거나 이미지를 읽는 모델을 선택하세요.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => '이 이미지 생성 모델은 글로만 이미지를 만듭니다. 이미지를 제거하거나 설정에서 다른 이미지 생성 모델을 선택하세요.';
+
+  @override
   String get fileRefusalPdfNotTaken => '이 Hermes 서버는 PDF를 읽을 수 없습니다. 대신 텍스트 또는 DOCX 파일을 첨부하세요.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => '이미지에 무엇을 담을지 적어 주세요. 이미지 생성 모델은 첨부된 이미지만으로는 작업할 수 없습니다.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '이미지는 최대 $count개까지 첨부할 수 있습니다.');
@@ -7397,6 +7718,33 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => '서버가 응답하지 않아 저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '$name(으)로 전환할까요?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '이 채팅의 Hermes 세션은 $name에 속해 있습니다. 전환하여 계속하거나, 현재 연결을 유지해 새 세션을 시작하세요.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '이 연결에는 채팅의 이전 메시지를 전달할 수 없으므로 새 세션은 이전 메시지 없이 시작됩니다.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '$name(으)로 계속할까요?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => '이 채팅의 Hermes 연결이 삭제되었거나 이제 다른 서버를 가리킵니다.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '계속하면 이 채팅에서 지금까지 나눈 모든 내용이 $name(으)로 전송되고, 그 내용으로 새 세션이 시작됩니다.';
+
+  @override
+  String get continueAction => '계속';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '전환';
+
+  @override
+  String get hermesKeepCurrentConnection => '현재 연결 유지';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -7467,6 +7815,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Nieuwe chats worden niet opgeslagen in de geschiedenis, tenzij je ervoor kiest ze op te slaan';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Je server heeft tijdelijke chats uitgeschakeld voor je account.';
 
   @override
   String get citationShowTitles => 'Paginatitels in bronvermeldingen tonen';
@@ -7964,7 +8315,13 @@ final class _CoreStringsNl extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Dit model leest geen afbeeldingen. Verwijder de afbeelding of kies een model dat ze leest.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Het model voor afbeeldingsgeneratie maakt afbeeldingen alleen uit woorden. Verwijder de afbeelding of kies in Instellingen een ander model voor afbeeldingsgeneratie.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Deze Hermes-server kan geen pdf\'s lezen. Voeg in plaats daarvan een tekst- of DOCX-bestand toe.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Schrijf wat de afbeelding moet laten zien. Het model voor afbeeldingsgeneratie kan niet met alleen een bijgevoegde afbeelding werken.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Je kunt 1 afbeelding toevoegen.', other: 'Je kunt maximaal $count afbeeldingen toevoegen.');
@@ -8160,6 +8517,33 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'Het is niet bekend of een wijziging is opgeslagen, omdat je server niet antwoordde. Controleer dit zodra je server bereikbaar is.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Overschakelen naar $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'De Hermes-sessie van deze chat hoort bij $name. Schakel over om verder te gaan, of houd de huidige verbinding om een nieuwe sessie te starten.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'De nieuwe sessie begint zonder de eerdere berichten van de chat, omdat die niet aan deze verbinding kunnen worden doorgegeven.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Doorgaan met $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'De Hermes-verbinding van deze chat is verwijderd of verwijst nu naar een andere server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Als je doorgaat, wordt alles wat tot nu toe in deze chat is gezegd naar $name gestuurd, die er een nieuwe sessie mee begint.';
+
+  @override
+  String get continueAction => 'Doorgaan';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Overschakelen';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Huidige houden';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8230,6 +8614,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Nowe czaty nie będą zapisywane w historii, chyba że zdecydujesz się je zapisać';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Twój serwer wyłączył czaty tymczasowe dla Twojego konta.';
 
   @override
   String get citationShowTitles => 'Pokazuj tytuły stron w cytowaniach';
@@ -8727,7 +9114,13 @@ final class _CoreStringsPl extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Model generowania obrazów tworzy obrazy tylko na podstawie słów. Usuń obraz lub wybierz w Ustawieniach inny model generowania obrazów.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Napisz, co ma przedstawiać obraz. Model generowania obrazów nie może pracować na samym załączonym obrazie.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Możesz załączyć 1 obraz.', few: 'Możesz załączyć maksymalnie $count obrazy.', many: 'Możesz załączyć maksymalnie $count obrazów.', other: 'Możesz załączyć maksymalnie $count obrazu.');
@@ -8923,6 +9316,33 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'Nie wiadomo, czy zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Przełączyć na „$name”?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Sesja Hermes tego czatu należy do połączenia „$name”. Przełącz się, aby ją kontynuować, albo zostań przy obecnym połączeniu, aby rozpocząć nową sesję.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nowa sesja zacznie się bez wcześniejszych wiadomości czatu, ponieważ nie można ich przekazać temu połączeniu.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Kontynuować z połączeniem „$name”?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „$name”, które rozpocznie z tym nową sesję.';
+
+  @override
+  String get continueAction => 'Kontynuuj';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Przełącz';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Zostań przy obecnym';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -8993,6 +9413,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Новые чаты не будут сохраняться в историю, если вы не сохраните их вручную';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Ваш сервер отключил временные чаты для вашего аккаунта.';
 
   @override
   String get citationShowTitles => 'Показывать заголовки страниц в источниках';
@@ -9490,7 +9913,13 @@ final class _CoreStringsRu extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Эта модель не читает изображения. Удалите изображение или выберите модель, которая их читает.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Модель генерации изображений создаёт изображения только по словам. Удалите изображение или выберите в настройках другую модель генерации изображений.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Этот сервер Hermes не умеет читать PDF. Приложите вместо него текстовый файл или DOCX.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Напишите, что должно быть на изображении. Модель генерации изображений не может работать только с прикреплённым изображением.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Можно приложить не более $count изображения.', few: 'Можно приложить не более $count изображений.', many: 'Можно приложить не более $count изображений.', other: 'Можно приложить не более $count изображения.');
@@ -9686,6 +10115,33 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'Неизвестно, сохранилось ли одно из изменений: сервер не ответил. Проверьте его, когда сервер станет доступен.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Переключиться на $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Сеанс Hermes этого чата принадлежит подключению $name. Переключитесь, чтобы продолжить его, или оставьте текущее подключение, чтобы начать новый сеанс.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Новый сеанс начнётся без предыдущих сообщений чата: их нельзя передать этому подключению.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Продолжить с $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Подключение Hermes этого чата удалено или теперь ведёт на другой сервер.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Если вы продолжите, всё сказанное в этом чате до сих пор будет отправлено подключению $name, которое начнёт с этим новый сеанс.';
+
+  @override
+  String get continueAction => 'Продолжить';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Переключить';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Оставить текущее';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -9756,6 +10212,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Nové chaty sa nebudú ukladať do histórie, pokiaľ ich sami neuložíte';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Váš server vypol dočasné chaty pre váš účet.';
 
   @override
   String get citationShowTitles => 'Zobrazovať názvy stránok pri citáciách';
@@ -10253,7 +10712,13 @@ final class _CoreStringsSk extends CoreStrings {
   String get fileRefusalModelReadsNoImages => 'Tento model nečíta obrázky. Odstráňte obrázok alebo vyberte model, ktorý ich číta.';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => 'Model na generovanie obrázkov tvorí obrázky len zo slov. Odstráňte obrázok alebo v Nastaveniach vyberte iný model na generovanie obrázkov.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX.';
+
+  @override
+  String get fileRefusalPictureNeedsWords => 'Napíšte, čo má byť na obrázku. Model na generovanie obrázkov nemôže pracovať len s priloženým obrázkom.';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Môžete priložiť 1 obrázok.', few: 'Môžete priložiť najviac $count obrázky.', many: 'Môžete priložiť najviac $count obrázka.', other: 'Môžete priložiť najviac $count obrázkov.');
@@ -10449,6 +10914,33 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => 'Nie je známe, či sa zmena uložila, pretože server neodpovedal. Skontrolujte ju, keď bude server dostupný.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Prepnúť na $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Relácia Hermes tohto chatu patrí k pripojeniu $name. Prepnite, ak v nej chcete pokračovať, alebo ponechajte aktuálne pripojenie a začnite novú reláciu.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nová relácia sa začne bez predchádzajúcich správ chatu, pretože ich tomuto pripojeniu nemožno odovzdať.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Pokračovať s pripojením $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Pripojenie Hermes tohto chatu bolo odstránené alebo teraz vedie na iný server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Ak budete pokračovať, všetko, čo v tomto chate doteraz odznelo, sa odošle do pripojenia $name, ktoré s tým začne novú reláciu.';
+
+  @override
+  String get continueAction => 'Pokračovať';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Prepnúť';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Ponechať aktuálne';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -10519,6 +11011,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => '新聊天不会保存到历史记录，除非您选择保存';
+
+  @override
+  String get temporaryChatsTurnedOff => '您的服务器已为您的账户关闭临时聊天。';
 
   @override
   String get citationShowTitles => '显示引用页面标题';
@@ -11016,7 +11511,13 @@ final class _CoreStringsZh extends CoreStrings {
   String get fileRefusalModelReadsNoImages => '此模型无法读取图片。请移除图片，或选择能读取图片的模型。';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => '此图像生成模型只能根据文字生成图片。请移除图片，或在设置中选择其他图像生成模型。';
+
+  @override
   String get fileRefusalPdfNotTaken => '此 Hermes 服务器无法读取 PDF。请改为附加文本或 DOCX 文件。';
+
+  @override
+  String get fileRefusalPictureNeedsWords => '请写下图片应显示的内容。图像生成模型无法仅凭附加的图片生成图片。';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '最多可以附加 $count 张图片。');
@@ -11212,6 +11713,33 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => '服务器没有响应，因此不清楚某项更改是否已保存。请在能够连接服务器后检查。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '切换到 $name？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 会话属于 $name。切换即可继续该会话，或保留当前连接以开始新会话。';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '新会话将不包含此聊天之前的消息，因为无法将它们传给此连接。';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '使用 $name 继续？';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 连接已被移除，或现在指向另一台服务器。';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果继续，此聊天到目前为止的所有内容都会发送到 $name，并由其据此开始新会话。';
+
+  @override
+  String get continueAction => '继续';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切换';
+
+  @override
+  String get hermesKeepCurrentConnection => '保留当前连接';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11282,6 +11810,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => '新聊天不會儲存到歷史記錄，除非您選擇儲存';
+
+  @override
+  String get temporaryChatsTurnedOff => '您的伺服器已為您的帳戶關閉暫時聊天。';
 
   @override
   String get citationShowTitles => '顯示引用頁面標題';
@@ -11779,7 +12310,13 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get fileRefusalModelReadsNoImages => '此模型無法讀取圖片。請移除圖片，或選擇能讀取圖片的模型。';
 
   @override
+  String get fileRefusalImageModelTakesNoImages => '此圖像生成模型只能依文字生成圖片。請移除圖片，或在設定中選擇其他圖像生成模型。';
+
+  @override
   String get fileRefusalPdfNotTaken => '此 Hermes 伺服器無法讀取 PDF。請改為附加文字或 DOCX 檔案。';
+
+  @override
+  String get fileRefusalPictureNeedsWords => '請寫下圖片應顯示的內容。圖像生成模型無法僅憑附加的圖片產生圖像。';
 
   @override
   String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '最多可以附加 $count 張圖片。');
@@ -11975,4 +12512,31 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get artifactSaveUnknown => '伺服器沒有回應，因此不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '切換到 $name？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 工作階段屬於 $name。切換即可繼續該工作階段，或保留目前連線以開始新的工作階段。';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '新的工作階段不會包含此聊天先前的訊息，因為無法將它們傳給此連線。';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '使用 $name 繼續？';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 連線已被移除，或現在指向另一部伺服器。';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果繼續，此聊天到目前為止的所有內容都會傳送到 $name，並由其據此開始新的工作階段。';
+
+  @override
+  String get continueAction => '繼續';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切換';
+
+  @override
+  String get hermesKeepCurrentConnection => '保留目前連線';
 }
