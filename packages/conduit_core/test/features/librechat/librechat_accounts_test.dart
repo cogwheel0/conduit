@@ -465,6 +465,7 @@ void main() {
           .read(libreChatAccountsProvider)
           .saveSignedIn(server: server, session: await signIn());
       await container.read(libreChatAccountsProvider).signOut(account.id);
+      await pumpEventQueue();
       check(fake.refreshTokens).isEmpty();
       check(container.read(activeLibreChatAccountProvider)).isNull();
       // Its notifications name its chats: they go with it.
@@ -491,6 +492,7 @@ void main() {
           .read(preferredBackendProvider.notifier)
           .set(PreferredBackend.libreChat);
       await accounts.signOut(account.id);
+      await pumpEventQueue();
       check(before).deepEquals([1]);
     });
 
@@ -536,8 +538,8 @@ void main() {
       ).throws<StateError>();
     });
 
-    test('signing in again while the old sign-out waits keeps the new '
-        'sign-in', () async {
+    test('signing in again while the server still ends the old session keeps '
+        'the new sign-in', () async {
       final accounts = container.read(libreChatAccountsProvider);
       final account = await accounts.saveSignedIn(
         server: server,
@@ -548,14 +550,14 @@ void main() {
         await release.future;
         return FakeLibreChatResponse.json({'message': 'Logout successful'});
       });
-      final signingOut = accounts.signOut(account.id);
-      await pumpEventQueue();
+      // Gone from this device whatever its server says, and when.
+      await accounts.signOut(account.id);
+      check(ended).deepEquals(['librechat:${account.id}']);
       final again = await signIn();
       await accounts.saveSignedIn(server: server, session: again);
 
       release.complete();
-      await signingOut;
-      check(ended).isEmpty();
+      await pumpEventQueue();
       check(
         await SecureLibreChatSessionStore(secure, account.id).read(),
       ).equals(again);
@@ -875,33 +877,6 @@ void main() {
       check(
         (await container.read(libreChatRegistryStoreProvider).read()).accounts,
       ).isEmpty();
-    });
-
-    test('a renewal while the sign-out waits does not stop it', () async {
-      final accounts = container.read(libreChatAccountsProvider);
-      final account = await accounts.saveSignedIn(
-        server: server,
-        session: await signIn(),
-      );
-      final release = Completer<void>();
-      fake.on('POST', '/api/auth/logout', (request, match) async {
-        await release.future;
-        return FakeLibreChatResponse.json({'message': 'Logout successful'});
-      });
-      final signingOut = accounts.signOut(account.id);
-      await pumpEventQueue();
-      // A request renews the session meanwhile, storing what it rotated to.
-      final store = SecureLibreChatSessionStore(secure, account.id);
-      await store.write(await signIn());
-
-      release.complete();
-      await signingOut;
-      check(await store.read()).isNull();
-      check(
-        (await container.read(libreChatRegistryProvider.future)).byId(
-          account.id,
-        ),
-      ).isNull();
     });
 
     test('a role that cannot be read grants nothing', () async {

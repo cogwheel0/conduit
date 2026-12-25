@@ -1,7 +1,8 @@
 /// Who is in charge (`AccountList.inCharge`) over every way a switch goes:
 /// however far it came when a window asks, and wherever it fails, the word
 /// changes once when somebody else, or another sign-in, has the chats in the
-/// end, and not at all otherwise.
+/// end, and not at all otherwise. And somebody saved is in charge after a
+/// failure too, unless nobody is saved.
 library;
 
 import 'dart:async';
@@ -432,6 +433,56 @@ void main() {
     });
   }
 
+  test('an account whose server is slow to sign it out is gone at once: the '
+      'next has the chats, and it can not be picked again', () async {
+    final bench = await _Bench.start();
+    final [leaving, next] = bench.libreChat;
+    await bench.pick(leaving);
+    final before = await bench.settled();
+    final answer = Completer<void>();
+    addTearDown(() => answer.isCompleted ? null : answer.complete());
+    bench.libreChatServer.beforeAnswer = (request) async {
+      if (request.path.endsWith('/logout')) await answer.future;
+    };
+    await bench.accounts.remove(AccountRef(accountId: leaving, force: true));
+    final after = await bench.settled();
+    expect(bench.owner(after).id, next);
+    expect(after.inCharge, isNot(before.inCharge));
+    await expectLater(
+      bench.pick(leaving),
+      throwsA(
+        isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.notFound),
+      ),
+    );
+    answer.complete();
+    expect((await bench.settled()).inCharge, after.inCharge);
+    expect(bench.heard.last, after.inCharge);
+  });
+
+  test('a new sign-in to the account in charge is another, also while a '
+      'server is slow to sign another account out', () async {
+    final bench = await _Bench.start();
+    await bench.pick(bench.libreChat.first);
+    final answer = Completer<void>();
+    addTearDown(() => answer.isCompleted ? null : answer.complete());
+    bench.libreChatServer.beforeAnswer = (request) async {
+      if (request.path.endsWith('/logout')) await answer.future;
+    };
+    final leaving = bench.accounts.remove(
+      AccountRef(accountId: bench.libreChat.first, force: true),
+    );
+    await bench.pick(bench.openWebUi.first);
+    final first = await bench.settled();
+    await bench.signIn('ada');
+    final again = await bench.settled();
+    expect(bench.owner(again).id, bench.owner(first).id);
+    expect(again.inCharge, isNot(first.inCharge));
+    answer.complete();
+    await leaving;
+    expect((await bench.settled()).inCharge, again.inCharge);
+    expect(bench.heard.last, again.inCharge);
+  });
+
   test(
     'there and back, picked at once: another is in charge all the same',
     () async {
@@ -466,8 +517,8 @@ void main() {
       },
     );
 
-    test('${at.name}, and each step fails once: one change where somebody '
-        'else is in charge then, else none', () async {
+    test('${at.name}, and each step fails once: somebody is in charge, and '
+        'one change where it is somebody else', () async {
       final wrong = <String>[];
       for (var n = 0; ; n++) {
         final bench = await _ready(at);
@@ -476,6 +527,11 @@ void main() {
         final changes = run.moved ? 1 : 0;
         if (run.read != changes || run.heard != changes || !run.told) {
           wrong.add('$n ${bench.steps[n]}: $run');
+        }
+        final list = await bench.settled();
+        if (bench.owner(list).id == null &&
+            (list.accounts.isNotEmpty || list.libreChatAccounts.isNotEmpty)) {
+          wrong.add('$n ${bench.steps[n]}: nobody is in charge');
         }
       }
       expect(wrong, isEmpty);

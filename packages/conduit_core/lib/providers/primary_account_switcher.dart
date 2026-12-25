@@ -1,21 +1,22 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show persistOpenWebUiBackendPreference;
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show pushSignOutHookProvider;
 import 'package:conduit_core/providers/account_change_chats.dart'
     show AccountChange;
 import 'package:conduit_core/providers/account_change_superseded.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show openWebUiAccountsProvider;
+    show activeServerProvider, openWebUiAccountsProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -119,54 +120,249 @@ final primaryBootRecoveryPendingProvider = Provider<bool>((ref) {
 /// [recoverAtStart] and the app never comes up with no account in charge.
 ///
 /// Switches run one at a time, in the order they were asked for: one that
-/// read where the tab stood while another was moving it would undo it.
+/// read where the tab stood while another was moving it would undo it. So
+/// everything that changes who has the chats is asked of it: a switch, a
+/// backend without accounts ([chooseBackend]), a sign-out with its hand-over,
+/// and an account added, signed in or left. What one reads at its turn holds
+/// until it is done. None waits here for a server to end a session: that is
+/// asked once the account is gone from this device.
 final class PrimaryAccountSwitcher {
   PrimaryAccountSwitcher(this._ref);
 
   final Ref _ref;
   Future<void> _lastSwitch = Future<void>.value();
 
+  /// The addition whose Cancel put its account away and could not remove it.
+  String? _cancelling;
+
   Future<T> _afterLastSwitch<T>(Future<T> Function() run) {
     final next = _lastSwitch.then(
-      (_) => _ref.read(accountChangeUnderWayProvider.notifier).during(run),
+      (_) => _ref.read(accountChangeUnderWayProvider.notifier).during(() async {
+        try {
+          return await run();
+        } finally {
+          // The next one, and whoever asks who is in charge once this is
+          // done, reads the account it ended on.
+          await _ref
+              .read(activeServerProvider.future)
+              .then<void>((_) {}, onError: (Object _) {});
+        }
+      }),
     );
     _lastSwitch = next.then<void>((_) {}, onError: (Object _) {});
     return next;
   }
 
-  /// Hands the Chats tab over after a sign-out left it with no account: to
-  /// the LibreChat account [candidates] names, else its Open WebUI account,
-  /// else to choosing the backend again. It waits for the switches asked
-  /// for before it, and goes ahead only if [unclaimed] still holds then: a
-  /// switch that ran meanwhile keeps the tab. The candidates are read at
-  /// its turn, and one gone by the time it is switched to gives way to the
-  /// next. Returns whether it handed the tab over.
-  Future<bool> handOverUnclaimedTab({
-    required bool Function() unclaimed,
-    required Future<({String? libreChatId, String? openWebUiId})> Function()
-    candidates,
+  /// Makes [backend] the preferred one, as a page that sets up Direct, an
+  /// Apple model or Hermes does, or [PreferredBackend.unset] once the last of
+  /// them is gone. With [from], only while that is still the preferred one at
+  /// its turn. Returns whether it was set.
+  Future<bool> chooseBackend(
+    PreferredBackend backend, {
+    PreferredBackend? from,
   }) => _afterLastSwitch(() async {
-    // Each try that finds its account gone leaves one fewer to pick.
-    for (var attempt = 0; attempt < 3; attempt++) {
-      if (!unclaimed()) return false;
-      final next = await candidates();
-      if (!unclaimed()) return false;
-      final PrimarySwitchResult result;
-      if (next.libreChatId case final id?) {
-        result = await _useLibreChat(id, force: true);
-      } else if (next.openWebUiId case final id?) {
-        result = _primaryResult(await _useOpenWebUi(id, force: true));
-      } else {
-        break;
-      }
-      if (result != PrimarySwitchResult.unknownAccount) return true;
+    if (from != null && _ref.read(preferredBackendProvider) != from) {
+      return false;
     }
-    if (!unclaimed()) return false;
-    await _ref
-        .read(preferredBackendProvider.notifier)
-        .set(PreferredBackend.unset);
+    await _ref.read(preferredBackendProvider.notifier).set(backend);
     return true;
   });
+
+  /// A sign-in to Open WebUI finished: it has the chats, unless Direct has
+  /// them, which an Open WebUI account joins.
+  Future<void> openWebUiSignedIn() => _afterLastSwitch(_preferOpenWebUi);
+
+  Future<void> _preferOpenWebUi() async {
+    if (_ref.read(preferredBackendProvider) == PreferredBackend.direct) return;
+    await _ref
+        .read(preferredBackendProvider.notifier)
+        .set(PreferredBackend.owui);
+  }
+
+  /// Signs out of Open WebUI account [accountId] and removes it: see
+  /// [OpenWebUiAccountsController.signOut]. Only what its server does with its
+  /// push subscription is waited for before its turn, while the session still
+  /// works: bounded, and never throws.
+  Future<OpenWebUiAccountChangeResult> signOutOfOpenWebUi(
+    String accountId, {
+    bool force = false,
+  }) async {
+    final push = _ref.read(pushSignOutHookProvider);
+    if (push.inUse) {
+      // One that is refused below keeps its subscription.
+      if (!force &&
+          await _isActiveOpenWebUi(accountId) &&
+          _ref.read(accountChangeReplyGuardProvider)()) {
+        return OpenWebUiAccountChangeResult.blockedByActiveReply;
+      }
+      await push.beforeOpenWebUiSignOut(accountId);
+    }
+    return _afterLastSwitch(
+      () => _ref
+          .read(openWebUiAccountsControllerProvider)
+          .signOut(accountId, force: force),
+    );
+  }
+
+  /// Makes [config] the Open WebUI account to sign in to: see
+  /// [AuthStateManager.selectUnauthenticatedServerConfig].
+  Future<bool> selectUnauthenticatedOpenWebUi(
+    ServerConfig config, {
+    bool Function()? canCommit,
+    bool Function(OpenWebUiRegistry stored)? joins,
+  }) => _afterLastSwitch(
+    () => _ref
+        .read(authStateManagerProvider.notifier)
+        .selectUnauthenticatedServerConfig(
+          config,
+          canCommit: canCommit,
+          joins: joins,
+        ),
+  );
+
+  /// Leaves the addition in progress as this is asked: see
+  /// [OpenWebUiAccountsController.abandonPendingSignIn].
+  Future<bool> abandonPendingSignIn() {
+    final stillInProgress = _ref
+        .read(accountAdditionOriginProvider.notifier)
+        .stillInProgress();
+    return _afterLastSwitch(
+      () async =>
+          stillInProgress() &&
+          await _ref
+              .read(openWebUiAccountsControllerProvider)
+              .abandonPendingSignIn(),
+    );
+  }
+
+  /// Runs [change], a switch to [to]. One that fails with [to] in charge
+  /// already leaves it there; otherwise it goes back to who had the chats, or
+  /// where they are gone, on to [to]. The failure is told, and somebody is in
+  /// charge.
+  Future<T> _orSomebodyInCharge<T>(
+    PrimaryAccountRef to,
+    Future<T> Function() change,
+  ) async {
+    final from = _ref.read(primaryAccountProvider);
+    final backend = _ref.read(preferredBackendProvider);
+    try {
+      return await change();
+    } on AccountChangeSuperseded {
+      rethrow;
+    } catch (error, stackTrace) {
+      final there = await _isInCharge(to).catchError((Object _) => false);
+      if (there || !await _putInCharge(from, backend: backend)) {
+        await _putInCharge(to);
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  /// Puts [account] in charge after a switch failed, with [backend] preferred
+  /// as it was, when it isn't already. False when it can't be: the switch's
+  /// intent then stays, for the next start.
+  Future<bool> _putInCharge(
+    PrimaryAccountRef account, {
+    PreferredBackend? backend,
+  }) async {
+    try {
+      if (!await _isInCharge(account)) {
+        if (account.id != null) {
+          final accounts = await _ref
+              .read(optimizedStorageServiceProvider)
+              .getServerConfigsStrict();
+          await _complete(account, accounts);
+        }
+      }
+      if (backend != null && _ref.read(preferredBackendProvider) != backend) {
+        await _preferBackend(backend);
+      }
+      if (!await _isInCharge(account)) return false;
+      await PrimarySwitchIntent.clear();
+      return true;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'primary-switch-undo-failed',
+        scope: 'accounts/primary',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+  }
+
+  /// Read where it is kept: a switch that failed leaves what is in memory
+  /// behind. No account is in charge only with a backend that needs none.
+  Future<bool> _isInCharge(PrimaryAccountRef account) async {
+    if (_ref.read(primaryAccountKindProvider) != account.kind) return false;
+    final id = account.id;
+    if (id == null) {
+      return switch (_ref.read(preferredBackendProvider)) {
+        PreferredBackend.direct ||
+        PreferredBackend.hermes ||
+        PreferredBackend.unset => true,
+        PreferredBackend.owui || PreferredBackend.libreChat => false,
+      };
+    }
+    if (account.kind == PrimaryAccountKind.openWebUi) {
+      return _isActiveOpenWebUi(id);
+    }
+    return (await _ref.read(libreChatRegistryProvider.future)).activeId == id;
+  }
+
+  /// Signs out of LibreChat account [accountId] with its local history. When
+  /// it was in charge of the Chats tab, the most recently used other LibreChat
+  /// account takes over, else an Open WebUI account, else the backend is
+  /// chosen again. Returns whether it handed the tab over.
+  Future<bool> signOutOfLibreChat(String accountId) =>
+      _afterLastSwitch(() async {
+        try {
+          await _ref.read(libreChatAccountsProvider).signOut(accountId);
+        } catch (_) {
+          // It can fail with the account gone: somebody else is in charge.
+          await _handOverUnclaimedTab();
+          rethrow;
+        }
+        return _handOverUnclaimedTab();
+      });
+
+  /// Hands the Chats tab over when LibreChat has it with no account in charge.
+  Future<bool> _handOverUnclaimedTab() async {
+    final registry = await _ref.read(libreChatRegistryProvider.future);
+    if (_ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat ||
+        registry.active != null) {
+      return false;
+    }
+    final libreChat = [...registry.accounts]
+      ..sort(
+        (a, b) => (b.lastUsedAt ?? DateTime(0)).compareTo(
+          a.lastUsedAt ?? DateTime(0),
+        ),
+      );
+    final openWebUi = libreChat.isEmpty
+        ? await _ref.read(openWebUiAccountsProvider.future)
+        : const [];
+    final to = switch ((libreChat.firstOrNull?.id, openWebUi.firstOrNull?.id)) {
+      (final id?, _) => PrimaryAccountRef(PrimaryAccountKind.libreChat, id),
+      (_, final id?) => PrimaryAccountRef(PrimaryAccountKind.openWebUi, id),
+      _ => null,
+    };
+    if (to == null) {
+      await _ref
+          .read(preferredBackendProvider.notifier)
+          .set(PreferredBackend.unset);
+      return true;
+    }
+    try {
+      to.kind == PrimaryAccountKind.libreChat
+          ? await _useLibreChat(to.id!, force: true)
+          : await _useOpenWebUi(to.id!, force: true);
+    } catch (_) {
+      // There is nobody to go back to: tried once more.
+      if (!await _putInCharge(to)) rethrow;
+    }
+    return true;
+  }
 
   /// Makes LibreChat account [accountId] the primary account.
   ///
@@ -201,14 +397,17 @@ final class PrimaryAccountSwitcher {
         ? null
         : _ref.read(accountAdditionOriginProvider.notifier).endLater();
     return _afterLastSwitch(
-      () => _useLibreChat(
-        accountId,
-        force: force,
-        leaving: leaving,
-        endAddition: endAddition,
-        mayLeave: mayLeave,
-        stillFrom: stillFrom,
-        stillCurrent: stillCurrent,
+      () => _orSomebodyInCharge(
+        PrimaryAccountRef(PrimaryAccountKind.libreChat, accountId),
+        () => _useLibreChat(
+          accountId,
+          force: force,
+          leaving: leaving,
+          endAddition: endAddition,
+          mayLeave: mayLeave,
+          stillFrom: stillFrom,
+          stillCurrent: stillCurrent,
+        ),
       ),
     );
   }
@@ -219,21 +418,33 @@ final class PrimaryAccountSwitcher {
   /// another account is active, or [stillAdding] says so.
   ///
   /// Parked first, so a park that fails leaves the addition open, and the
-  /// sign-out, of an account no longer active, hands over to no other.
+  /// sign-out, of an account no longer active, hands over to no other. One
+  /// that failed after the park goes on from there when it is asked again.
   Future<PrimarySwitchResult?> cancelAddition(
     String accountId, {
     required String backTo,
     required bool Function() stillAdding,
   }) => _afterLastSwitch(() async {
-    if (!stillAdding() ||
-        !await _ref
+    if (!stillAdding()) return null;
+    final storage = _ref.read(optimizedStorageServiceProvider);
+    final active = await storage.getEffectiveActiveServerId();
+    if (active != null || _cancelling != accountId) {
+      try {
+        if (!await _ref
             .read(authStateManagerProvider.notifier)
             .parkActiveAccount(only: accountId)) {
-      return null;
+          return null;
+        }
+      } catch (_) {
+        // It can fail after the account is put away, closing its database.
+        if (await _isActiveOpenWebUi(accountId)) rethrow;
+      }
+      _cancelling = accountId;
     }
     await _ref
         .read(openWebUiAccountsControllerProvider)
         .signOut(accountId, force: true);
+    _cancelling = null;
     // Signed out of meanwhile, there is none to go back to: whoever has the
     // chats keeps them.
     final back = await _useLibreChat(backTo, force: true);
@@ -247,10 +458,7 @@ final class PrimaryAccountSwitcher {
   Future<void> openWebUiAdditionSignedIn(String accountId) =>
       _afterLastSwitch(() async {
         if (!await _isActiveOpenWebUi(accountId)) return;
-        await persistOpenWebUiBackendPreference(
-          current: _ref.read(preferredBackendProvider),
-          persist: _ref.read(preferredBackendProvider.notifier).set,
-        );
+        await _preferOpenWebUi();
       });
 
   Future<bool> _isActiveOpenWebUi(String accountId) async =>
@@ -259,15 +467,12 @@ final class PrimaryAccountSwitcher {
           .getEffectiveActiveServerId() ==
       accountId;
 
-  /// [stillWanted], from a recovery, is asked just before the switch puts
-  /// the backend in charge: one the user chose meanwhile stands.
   Future<PrimarySwitchResult> _useLibreChat(
     String accountId, {
     required bool force,
     String? leaving,
     void Function()? endAddition,
     Future<bool> Function()? mayLeave,
-    bool Function()? stillWanted,
     bool Function()? stillFrom,
     bool Function()? stillCurrent,
   }) async {
@@ -330,10 +535,10 @@ final class PrimaryAccountSwitcher {
     }
 
     if (!current()) await superseded();
-    _ref.read(accountChangeStopRepliesProvider)();
-    _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await PrimarySwitchIntent(from: from, to: to).write();
     if (!current()) await superseded();
+    _ref.read(accountChangeStopRepliesProvider)();
+    _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     if (from.kind == PrimaryAccountKind.openWebUi) {
       parkedId = await _parkOpenWebUi();
       if (!current()) await superseded();
@@ -353,10 +558,6 @@ final class PrimaryAccountSwitcher {
       return PrimarySwitchResult.unknownAccount;
     }
     if (!current()) await superseded();
-    if (stillWanted != null && !stillWanted()) {
-      await PrimarySwitchIntent.clear();
-      return PrimarySwitchResult.done;
-    }
     // The last write: a step superseded while it is made takes it back too.
     await _preferBackend(PreferredBackend.libreChat);
     preferred = true;
@@ -388,7 +589,7 @@ final class PrimaryAccountSwitcher {
     bool Function()? stillFrom,
   }) => _afterLastSwitch(
     () async => _primaryResult(
-      await _useOpenWebUi(
+      await _pickOpenWebUi(
         accountId,
         force: force,
         mayLeave: mayLeave,
@@ -407,9 +608,9 @@ final class PrimaryAccountSwitcher {
   };
 
   /// [useOpenWebUi], with how the account itself came into use. Throws
-  /// [AccountNotSaved] for one not saved here. Every pick of an Open WebUI account goes through
-  /// here, whoever has the chats as it is made: a switch asked for before it
-  /// can still change that.
+  /// [AccountNotSaved] for one not saved here. Every pick of an Open WebUI
+  /// account goes through here, whoever has the chats as it is made: a switch
+  /// asked for before it can still change that.
   Future<OpenWebUiAccountChangeResult> switchOpenWebUi(
     String accountId, {
     bool force = false,
@@ -417,7 +618,7 @@ final class PrimaryAccountSwitcher {
     bool Function()? stillFrom,
   }) => _afterLastSwitch(
     () async =>
-        await _useOpenWebUi(
+        await _pickOpenWebUi(
           accountId,
           force: force,
           mayLeave: mayLeave,
@@ -426,11 +627,25 @@ final class PrimaryAccountSwitcher {
         (throw const AccountNotSaved()),
   );
 
+  Future<OpenWebUiAccountChangeResult?> _pickOpenWebUi(
+    String accountId, {
+    required bool force,
+    required Future<bool> Function()? mayLeave,
+    required bool Function()? stillFrom,
+  }) => _orSomebodyInCharge(
+    PrimaryAccountRef(PrimaryAccountKind.openWebUi, accountId),
+    () => _useOpenWebUi(
+      accountId,
+      force: force,
+      mayLeave: mayLeave,
+      stillFrom: stillFrom,
+    ),
+  );
+
   Future<OpenWebUiAccountChangeResult?> _useOpenWebUi(
     String accountId, {
     required bool force,
     Future<bool> Function()? mayLeave,
-    bool Function()? stillWanted,
     bool Function()? stillFrom,
   }) async {
     void requireFrom() {
@@ -461,18 +676,9 @@ final class PrimaryAccountSwitcher {
     if (!force && _ref.read(accountChangeReplyGuardProvider)()) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
+    await PrimarySwitchIntent(from: from, to: to).write();
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
-    await PrimarySwitchIntent(from: from, to: to).write();
-    if (stillWanted != null && !stillWanted()) {
-      await PrimarySwitchIntent.clear();
-      return OpenWebUiAccountChangeResult.done;
-    }
-    // Not past here: the next write puts Open WebUI in charge itself.
-    if (!(stillFrom?.call() ?? true)) {
-      await PrimarySwitchIntent.clear();
-      throw const AccountChangeSuperseded();
-    }
     // Open WebUI owns the tab before its account switch runs, so that
     // switch's own fallbacks see Open WebUI in charge.
     await _preferBackend(PreferredBackend.owui);
@@ -489,17 +695,9 @@ final class PrimaryAccountSwitcher {
 
   Future<void> _recoverAtStart() async {
     final intent = PrimarySwitchIntent.read();
-    final chosenAtStart = _ref.read(preferredBackendProvider);
     final storage = _ref.read(optimizedStorageServiceProvider);
     final registry = await _ref.read(libreChatRegistryProvider.future);
     final openWebUiAccounts = await storage.getServerConfigsStrict();
-    // Routing goes on after a while; a backend the user chose while storage
-    // was slow to answer stands, over a switch that was cut short.
-    bool stillWanted() => _ref.read(preferredBackendProvider) == chosenAtStart;
-    if (!stillWanted()) {
-      if (intent != null) await PrimarySwitchIntent.clear();
-      return;
-    }
     // A switch to LibreChat makes its account active last, so a switch cut
     // short can be finished whenever its target account is still saved.
     final target = intent?.to;
@@ -531,12 +729,11 @@ final class PrimaryAccountSwitcher {
       case PrimaryBootRecovery.none:
         return;
       case PrimaryBootRecovery.completeSwitch:
-        await _complete(intent!.to, openWebUiAccounts, stillWanted);
+        await _complete(intent!.to, openWebUiAccounts);
       case PrimaryBootRecovery.revertSwitch:
-        await _complete(intent!.from, openWebUiAccounts, stillWanted);
+        await _complete(intent!.from, openWebUiAccounts);
       case PrimaryBootRecovery.unparkOpenWebUi:
         final id = openWebUiAccounts.first.id;
-        if (!stillWanted()) break;
         await _preferBackend(PreferredBackend.owui);
         await _ref
             .read(openWebUiAccountsControllerProvider)
@@ -550,7 +747,6 @@ final class PrimaryAccountSwitcher {
   Future<void> _complete(
     PrimaryAccountRef target,
     List<ServerConfig> openWebUiAccounts,
-    bool Function() stillWanted,
   ) {
     final id = target.id;
     final openWebUiId = openWebUiAccounts.any((account) => account.id == id)
@@ -560,12 +756,10 @@ final class PrimaryAccountSwitcher {
       PrimaryAccountKind.libreChat when id != null => _useLibreChat(
         id,
         force: true,
-        stillWanted: stillWanted,
       ),
       PrimaryAccountKind.openWebUi when openWebUiId != null => _useOpenWebUi(
         openWebUiId,
         force: true,
-        stillWanted: stillWanted,
       ).then(_primaryResult),
       _ => Future<PrimarySwitchResult>.value(PrimarySwitchResult.done),
     };
@@ -610,61 +804,4 @@ final class PrimaryAccountSwitcher {
     await _ref.read(authStateManagerProvider.notifier).parkActiveAccount();
     return wasParked ? null : active;
   }
-}
-
-/// Signs out of LibreChat account [accountId] with its local history. When
-/// it was in charge of the Chats tab, the most recently used other
-/// LibreChat account takes over, else an Open WebUI account, else the
-/// backend is chosen again. Returns whether it handed the tab over.
-Future<bool> signOutOfLibreChatAndHandOver(
-  ProviderContainer container,
-  String accountId,
-) =>
-    container.read(primaryAccountProvider) ==
-        PrimaryAccountRef(PrimaryAccountKind.libreChat, accountId)
-    ? container
-          .read(accountChangeUnderWayProvider.notifier)
-          .during(() => _signOutOfLibreChatAndHandOver(container, accountId))
-    : _signOutOfLibreChatAndHandOver(container, accountId);
-
-Future<bool> _signOutOfLibreChatAndHandOver(
-  ProviderContainer container,
-  String accountId,
-) async {
-  await container.read(libreChatAccountsProvider).signOut(accountId);
-  // Whether the tab needs handing over is asked once the account is gone:
-  // the server can take a while to end the session, and the account may
-  // have been put in charge meanwhile, leaving LibreChat with none. The
-  // accounts left can take a moment to read too, and an account chosen
-  // meanwhile keeps the tab -- handing it over would undo that choice -- so
-  // this is asked again right before the tab is handed over.
-  bool tabStillUnclaimed() =>
-      container.read(primaryAccountKindProvider) ==
-          PrimaryAccountKind.libreChat &&
-      container.read(activeLibreChatAccountProvider) == null;
-  if (!tabStillUnclaimed()) return false;
-  // The accounts left are read at the handover's turn, after any switch
-  // already under way: the most recently used LibreChat account, else an
-  // Open WebUI one.
-  Future<({String? libreChatId, String? openWebUiId})> candidates() async {
-    final remaining =
-        [...(await container.read(libreChatRegistryProvider.future)).accounts]
-          ..sort(
-            (a, b) => (b.lastUsedAt ?? DateTime(0)).compareTo(
-              a.lastUsedAt ?? DateTime(0),
-            ),
-          );
-    if (remaining.isNotEmpty) {
-      return (libreChatId: remaining.first.id, openWebUiId: null);
-    }
-    final openWebUi = await container.read(openWebUiAccountsProvider.future);
-    return (libreChatId: null, openWebUiId: openWebUi.firstOrNull?.id);
-  }
-
-  return container
-      .read(primaryAccountSwitcherProvider)
-      .handOverUnclaimedTab(
-        unclaimed: tabStillUnclaimed,
-        candidates: candidates,
-      );
 }

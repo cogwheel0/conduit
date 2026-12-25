@@ -259,6 +259,23 @@ void main() {
     });
   });
 
+  test('an account is removed without a wait for its server, which is told '
+      'then', () {
+    late Duration took;
+    finishesWithinBound(() async {
+      await device.twoAccounts();
+      final process = await device.start();
+      final began = clock.now();
+      await process.auth.signOutAccount('a', thenActivate: 'b');
+      took = clock.now().difference(began);
+      await device.checkSignedOut('a', tokenA);
+      await device.checkKept('b', tokenB);
+      await pumpEventQueue();
+      check(device.server.endedTokens).deepEquals([tokenA]);
+    });
+    check(took).equals(Duration.zero);
+  });
+
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
       'an earlier sign-out never answers, and nothing that comes of it later '
       'counts', () async {

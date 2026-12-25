@@ -11,8 +11,8 @@ import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 /// Unified auth providers using the new auth state manager
 /// These replace the old auth providers for better efficiency
@@ -43,16 +43,6 @@ Future<bool> completeOpenWebUiAuthentication({
   return success;
 }
 
-/// Persists Open WebUI as primary unless it was added as an optional sync
-/// target for an existing direct-primary install.
-Future<void> persistOpenWebUiBackendPreference({
-  required PreferredBackend current,
-  required Future<void> Function(PreferredBackend backend) persist,
-}) async {
-  if (current == PreferredBackend.direct) return;
-  await persist(PreferredBackend.owui);
-}
-
 /// Imperative auth actions wrapper to avoid side-effects during provider build
 class AuthActions {
   final Ref _ref;
@@ -63,10 +53,9 @@ class AuthActions {
   Future<bool> _completeOpenWebUiAuth(Future<bool> Function() authenticate) =>
       completeOpenWebUiAuthentication(
         authenticate: authenticate,
-        persistPreference: () => persistOpenWebUiBackendPreference(
-          current: _ref.read(preferredBackendProvider),
-          persist: _ref.read(preferredBackendProvider.notifier).set,
-        ),
+        persistPreference: _ref
+            .read(primaryAccountSwitcherProvider)
+            .openWebUiSignedIn,
       );
 
   Future<bool> login(
