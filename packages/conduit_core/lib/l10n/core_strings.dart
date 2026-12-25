@@ -1244,6 +1244,21 @@ abstract base class CoreStrings {
   /// Shown once under a page (an artifact a model made, such as a tracker) when that page tries to save something or to use one of the user's tools, which it can't in this app yet.
   String get artifactNoChanges;
 
+  /// Some of this page's files couldn't be loaded here, so parts of it may be missing.
+  ///
+  /// Shown under a page (an artifact a model made) when files that belong to it can't be loaded, for example because the server is behind a proxy with a sign-in of its own.
+  String get artifactMissingFiles;
+
+  /// This page tried to go to another address, which it can't do here. Open it in a browser for that.
+  ///
+  /// Shown under a page (an artifact a model made) after a script of it tried to go to another address. The page starts again.
+  String get artifactLeft;
+
+  /// This page couldn't be opened.
+  ///
+  /// Shown after a tap on a page a model made (an artifact) that couldn't be opened, for a reason not known.
+  String get artifactNotOpened;
+
   /// Switch to {name}?
   ///
   /// Title of the dialog asking whether to switch to the Hermes connection that owns a chat session.
@@ -1998,6 +2013,15 @@ final class _CoreStringsEn extends CoreStrings {
   String get artifactNoChanges => 'Changes here aren\'t saved, and the page can\'t use your tools. Open it in a browser for that.';
 
   @override
+  String get artifactMissingFiles => 'Some of this page\'s files couldn\'t be loaded here, so parts of it may be missing.';
+
+  @override
+  String get artifactLeft => 'This page tried to go to another address, which it can\'t do here. Open it in a browser for that.';
+
+  @override
+  String get artifactNotOpened => 'This page couldn\'t be opened.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Switch to $name?';
 
   @override
@@ -2741,6 +2765,15 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Změny se tady neukládají a stránka nemůže používat vaše nástroje. K tomu ji otevřete v prohlížeči.';
+
+  @override
+  String get artifactMissingFiles => 'Některé soubory této stránky se zde nepodařilo načíst, takže některé části mohou chybět.';
+
+  @override
+  String get artifactLeft => 'Tato stránka chtěla přejít na jinou adresu, což zde není možné. K tomu ji otevřete v prohlížeči.';
+
+  @override
+  String get artifactNotOpened => 'Tuto stránku se nepodařilo otevřít.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Přepnout na $name?';
@@ -3488,6 +3521,15 @@ final class _CoreStringsDe extends CoreStrings {
   String get artifactNoChanges => 'Änderungen hier werden nicht gespeichert, und die Seite kann deine Tools nicht verwenden. Öffne sie dafür in einem Browser.';
 
   @override
+  String get artifactMissingFiles => 'Einige Dateien dieser Seite konnten hier nicht geladen werden, daher können Teile fehlen.';
+
+  @override
+  String get artifactLeft => 'Diese Seite wollte zu einer anderen Adresse wechseln, was hier nicht möglich ist. Öffne sie dafür in einem Browser.';
+
+  @override
+  String get artifactNotOpened => 'Diese Seite konnte nicht geöffnet werden.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Zu $name wechseln?';
 
   @override
@@ -4231,6 +4273,15 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Los cambios que hagas aquí no se guardan y la página no puede usar tus herramientas. Para eso, ábrela en un navegador.';
+
+  @override
+  String get artifactMissingFiles => 'Algunos archivos de esta página no se pudieron cargar aquí, así que pueden faltar partes.';
+
+  @override
+  String get artifactLeft => 'Esta página intentó ir a otra dirección, algo que no puede hacer aquí. Para eso, ábrela en un navegador.';
+
+  @override
+  String get artifactNotOpened => 'No se pudo abrir esta página.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '¿Cambiar a $name?';
@@ -4978,6 +5029,15 @@ final class _CoreStringsFr extends CoreStrings {
   String get artifactNoChanges => 'Les modifications faites ici ne sont pas enregistrées et la page ne peut pas utiliser vos outils. Pour cela, ouvrez-la dans un navigateur.';
 
   @override
+  String get artifactMissingFiles => 'Certains fichiers de cette page n\'ont pas pu être chargés ici : des parties peuvent manquer.';
+
+  @override
+  String get artifactLeft => 'Cette page a essayé d\'aller à une autre adresse, ce qui n\'est pas possible ici. Pour cela, ouvrez-la dans un navigateur.';
+
+  @override
+  String get artifactNotOpened => 'Impossible d\'ouvrir cette page.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passer à $name ?';
 
   @override
@@ -5721,6 +5781,15 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Le modifiche fatte qui non vengono salvate e la pagina non può usare i tuoi strumenti. Per farlo, aprila in un browser.';
+
+  @override
+  String get artifactMissingFiles => 'Non è stato possibile caricare qui alcuni file di questa pagina, quindi alcune parti potrebbero mancare.';
+
+  @override
+  String get artifactLeft => 'Questa pagina ha provato ad andare a un altro indirizzo, cosa che qui non è possibile. Per farlo, aprila in un browser.';
+
+  @override
+  String get artifactNotOpened => 'Impossibile aprire questa pagina.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passare a $name?';
@@ -6468,6 +6537,15 @@ final class _CoreStringsJa extends CoreStrings {
   String get artifactNoChanges => 'ここでの変更は保存されず、このページはツールを使えません。必要な場合はブラウザで開いてください。';
 
   @override
+  String get artifactMissingFiles => 'このページの一部のファイルをここで読み込めなかったため、一部が表示されないことがあります。';
+
+  @override
+  String get artifactLeft => 'このページは別のアドレスに移動しようとしましたが、ここではできません。必要な場合はブラウザで開いてください。';
+
+  @override
+  String get artifactNotOpened => 'このページを開けませんでした。';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name に切り替えますか？';
 
   @override
@@ -7211,6 +7289,15 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get artifactNoChanges => '여기서 변경한 내용은 저장되지 않으며 페이지가 도구를 사용할 수 없습니다. 필요하면 브라우저에서 여세요.';
+
+  @override
+  String get artifactMissingFiles => '이 페이지의 일부 파일을 여기서 불러올 수 없어 일부가 보이지 않을 수 있습니다.';
+
+  @override
+  String get artifactLeft => '이 페이지가 다른 주소로 이동하려 했지만 여기서는 할 수 없습니다. 필요하면 브라우저에서 여세요.';
+
+  @override
+  String get artifactNotOpened => '이 페이지를 열 수 없습니다.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name(으)로 전환할까요?';
@@ -7958,6 +8045,15 @@ final class _CoreStringsNl extends CoreStrings {
   String get artifactNoChanges => 'Wijzigingen hier worden niet opgeslagen en de pagina kan je tools niet gebruiken. Open de pagina daarvoor in een browser.';
 
   @override
+  String get artifactMissingFiles => 'Sommige bestanden van deze pagina konden hier niet worden geladen, dus er kunnen delen ontbreken.';
+
+  @override
+  String get artifactLeft => 'Deze pagina probeerde naar een ander adres te gaan, wat hier niet kan. Open de pagina daarvoor in een browser.';
+
+  @override
+  String get artifactNotOpened => 'Deze pagina kon niet worden geopend.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Overschakelen naar $name?';
 
   @override
@@ -8701,6 +8797,15 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.';
+
+  @override
+  String get artifactMissingFiles => 'Nie udało się tu wczytać niektórych plików tej strony, więc może brakować niektórych części.';
+
+  @override
+  String get artifactLeft => 'Ta strona próbowała przejść pod inny adres, co tutaj nie jest możliwe. W tym celu otwórz ją w przeglądarce.';
+
+  @override
+  String get artifactNotOpened => 'Nie udało się otworzyć tej strony.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Przełączyć na „$name”?';
@@ -9448,6 +9553,15 @@ final class _CoreStringsRu extends CoreStrings {
   String get artifactNoChanges => 'Изменения здесь не сохраняются, и страница не может использовать ваши инструменты. Для этого откройте её в браузере.';
 
   @override
+  String get artifactMissingFiles => 'Некоторые файлы этой страницы не удалось загрузить здесь, поэтому некоторых частей может не хватать.';
+
+  @override
+  String get artifactLeft => 'Эта страница пыталась перейти по другому адресу, что здесь невозможно. Для этого откройте её в браузере.';
+
+  @override
+  String get artifactNotOpened => 'Не удалось открыть эту страницу.';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Переключиться на $name?';
 
   @override
@@ -10191,6 +10305,15 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get artifactNoChanges => 'Zmeny sa tu neukladajú a stránka nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.';
+
+  @override
+  String get artifactMissingFiles => 'Niektoré súbory tejto stránky sa tu nepodarilo načítať, takže niektoré časti môžu chýbať.';
+
+  @override
+  String get artifactLeft => 'Táto stránka chcela prejsť na inú adresu, čo tu nie je možné. Na to ju otvorte v prehliadači.';
+
+  @override
+  String get artifactNotOpened => 'Túto stránku sa nepodarilo otvoriť.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Prepnúť na $name?';
@@ -10938,6 +11061,15 @@ final class _CoreStringsZh extends CoreStrings {
   String get artifactNoChanges => '在此处所做的更改不会保存，页面也无法使用你的工具。如需这些功能，请在浏览器中打开。';
 
   @override
+  String get artifactMissingFiles => '此页面的部分文件无法在此处加载，因此部分内容可能缺失。';
+
+  @override
+  String get artifactLeft => '此页面尝试转到其他地址，但在此处无法这样做。如需前往，请在浏览器中打开。';
+
+  @override
+  String get artifactNotOpened => '无法打开此页面。';
+
+  @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切换到 $name？';
 
   @override
@@ -11681,6 +11813,15 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get artifactNoChanges => '在此處所做的變更不會儲存，頁面也無法使用你的工具。如需這些功能，請在瀏覽器中開啟。';
+
+  @override
+  String get artifactMissingFiles => '此頁面的部分檔案無法在此處載入，因此部分內容可能缺漏。';
+
+  @override
+  String get artifactLeft => '此頁面嘗試前往其他網址，但在此處無法這麼做。如需前往，請在瀏覽器中開啟。';
+
+  @override
+  String get artifactNotOpened => '無法開啟此頁面。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切換到 $name？';

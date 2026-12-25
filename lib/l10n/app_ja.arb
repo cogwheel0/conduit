@@ -1724,6 +1724,8 @@
   "voiceCallNoticeReplyIncomplete": "音声の返答が途中で途切れました。",
   "voiceCallNoticeTranscriptNotSaved": "通話の一部をチャットに保存できませんでした。",
   "voiceCallAnsweredByVoice": "音声が答えました。{model} には問い合わせていません。",
+  "voiceCallModelMissedWords": "{model} には伝わっていません。作業は続いています。",
+  "voiceCallStopWork": "作業を停止",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -7617,6 +7619,16 @@
   "attachmentLeftOut": "このチャットの前のほうにある {name} はモデルに送られませんでした。",
   "attachmentsLeftOut": "{count, plural, other{このチャットの前のほうにある添付ファイル {count} 件はモデルに送られませんでした。}}",
   "artifactNoChanges": "ここでの変更は保存されず、このページはツールを使えません。必要な場合はブラウザで開いてください。",
+  "artifactMissingFiles": "このページの一部のファイルをここで読み込めなかったため、一部が表示されないことがあります。",
+  "artifactLeft": "このページは別のアドレスに移動しようとしましたが、ここではできません。必要な場合はブラウザで開いてください。",
+  "artifactUntitled": "無題のページ",
+  "artifactOffline": "このページはサーバーに保存されていますが、現在サーバーに接続できません。",
+  "artifactSignedOut": "このページを開くには、もう一度サインインしてください。",
+  "artifactNotAllowed": "このアカウントにはこのページを開く権限がありません。",
+  "artifactGone": "このページはサーバーにもうありません。",
+  "artifactTooLarge": "このページは大きすぎるため、ここでは表示できません。",
+  "artifactNotOpened": "このページを開けませんでした。",
+  "artifactWebViewTooOld": "このデバイスの WebView は古く、ページを安全に表示できません。Android System WebView を更新すると解決する場合があります。",
   "answerErrorUnreachable": "{name} に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "answerErrorTimedOut": "{name} の応答に時間がかかりすぎました。もう一度お試しください。",
   "answerErrorCutOff": "回答が途中で止まりました。もう一度お試しください。",

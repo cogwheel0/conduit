@@ -278,6 +278,9 @@ attachmentsLeftOut
 # What an artifact's page says when it can't save
 # (features/artifacts/artifact_page.dart).
 artifactNoChanges
+artifactMissingFiles
+artifactLeft
+artifactNotOpened
 
 # The offer to switch Hermes connection, for the Mac's window
 # (packages/conduit_services, window_ports.dart).

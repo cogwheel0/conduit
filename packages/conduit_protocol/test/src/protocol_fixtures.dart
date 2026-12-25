@@ -334,6 +334,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'accountsChanged': const AccountsChanged(
     activeAccountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    inCharge: 'c3d4',
   ),
   'authSnapshotSignedOut': const AuthSnapshot(phase: AuthPhase.unauthenticated),
   'authSnapshotSignedOutNotice': const AuthSnapshot(
@@ -5125,6 +5126,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     transcript: 'Is the harbour note there',
     reply: 'Yes, it is.',
     answeredByVoice: true,
+    canPause: true,
+  ),
+  'callStateModelMissedWords': const CallState(
+    phase: CallPhase.sending,
+    call: 4,
+    mode: CallMode.realtime,
+    chatId: 'chat-harbour',
+    modelId: 'fake-model',
+    modelName: 'Kestrel 8B',
+    transcript: 'No, stop',
+    modelMissedWords: true,
+    canStopWork: true,
     canPause: true,
   ),
   'callStateError': const CallState(

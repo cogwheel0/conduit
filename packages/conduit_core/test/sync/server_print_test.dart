@@ -215,6 +215,123 @@ void main() {
     });
   });
 
+  // An answer's end is stored with its question, as shown, and stored again as
+  // its follow-ups come, seconds later. Another device then changes the chat
+  // before the save made here has landed.
+  group('what is still to be saved, once its turn is stored again,', () {
+    const followUps = {
+      'followUps': ['And the kiln?'],
+    };
+
+    Future<void> storeTurn(Map<String, dynamic> answer) async {
+      final chat = (await db.chatsDao.getChat(_chatId))!;
+      final shown = chatRowsFromDb(chat, await rows()).messages;
+      final question = shown[shown.length - 2];
+      final last = shown.last;
+      last.payload.addAll(answer);
+      await db.messagesDao.upsertLocalEchoTurn(
+        chatId: _chatId,
+        user: question,
+        assistant: last,
+      );
+    }
+
+    /// The server's copy of [id] with [change], newer than the one read here.
+    void onServer(String id, Map<String, dynamic> change) {
+      final chat = server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+      final messages = (chat['history'] as Map)['messages'] as Map;
+      (messages[id] as Map).addAll(change);
+      server.seedChat(id: _chatId, blob: chat, createdAt: 100, updatedAt: 6500);
+    }
+
+    Map<dynamic, dynamic> there(String id) =>
+        (((server.getChatById(_chatId)!['chat'] as Map)['history']
+                as Map)['messages'] as Map)[id]
+            as Map;
+
+    Future<void> readAndSave() async {
+      await pull.pullChat(_chatId);
+      await push.pushUpdateChat(_chatId);
+    }
+
+    for (final (name, again) in [
+      ('follow-ups', () => storeTurn(followUps)),
+      (
+        'the record of whose model it was',
+        () => db.messagesDao.recordAnswerViaTether(
+          chatId: _chatId,
+          messageId: 'a2',
+        ),
+      ),
+    ]) {
+      test('an edit of the answer outlasts $name', () async {
+        await seed();
+        await db.chatsDao.saveAnswerTextWithOutbox(
+          _chatId,
+          'a2',
+          text: 'Edited here',
+          updatedAt: 7000,
+        );
+        await again();
+        onServer('a2', followUps);
+
+        await readAndSave();
+
+        check((await db.messagesDao.getMessage(_chatId, 'a2'))!.content)
+            .equals('Edited here');
+        check(there('a2')['content']).equals('Edited here');
+      });
+    }
+
+    test('the record of a call stays on its question', () async {
+      await seed();
+      await db.chatsDao.patchMessageVoice(
+        _chatId,
+        'q2',
+        voice: {'duration': 4},
+        updatedAt: 7000,
+        enqueueUpdate: true,
+      );
+      await storeTurn(followUps);
+      onServer('a2', followUps);
+
+      await readAndSave();
+
+      check(there('q2')['meta'] as Map?).isNotNull()['voice'].isNotNull();
+    });
+
+    test('an answer that has just ended still gives way to the '
+        "server's", () async {
+      await seed();
+      await db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: _chatId,
+        messages: [
+          _row('q3', parent: 'a2'),
+          _row('a3', parent: 'q3'),
+        ],
+        currentMessageId: 'a3',
+        enqueueCompletion: false,
+      );
+      server.updateChat(_chatId, {
+        'history': {
+          'messages': {
+            'q3': _row('q3', parent: 'a2').payload,
+            'a3': _row('a3', parent: 'q3').payload,
+          },
+          'currentId': 'a3',
+        },
+      });
+      await storeTurn({'done': true});
+      onServer('a3', {'content': 'In full', 'done': true});
+
+      await readAndSave();
+
+      check((await db.messagesDao.getMessage(_chatId, 'a3'))!.content)
+          .equals('In full');
+      check(there('a3')['content']).equals('In full');
+    });
+  });
+
   /// Stores [id] with [change] made to its JSON, as no write that marks it.
   Future<void> store(String id, Map<String, dynamic> change) async {
     final row = (await db.messagesDao.getMessage(_chatId, id))!;
@@ -277,6 +394,7 @@ void main() {
         await store('a1', {
           'metadata': {kCompletionHeldMetadataKey: true},
         });
+        await store('q1', {'content': 'Asked again'});
         late Map<dynamic, dynamic> sent;
         client.onUpdateChat = (id, blob) {
           sent = (blob['history'] as Map)['messages'] as Map;
@@ -312,6 +430,7 @@ void main() {
       // It takes no save of this one, as of another person's answer.
       client.onUpdateChat = (_, blob) =>
           ((blob['history'] as Map)['messages'] as Map).remove('a1');
+      await store('q1', {'content': 'Asked again'});
       await push.pushUpdateChat(_chatId);
       check(await unknown()).deepEquals({'a1'});
     });

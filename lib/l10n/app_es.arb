@@ -468,6 +468,8 @@
   "voiceCallNoticeReplyIncomplete": "La respuesta de la voz se cortó.",
   "voiceCallNoticeTranscriptNotSaved": "No se pudo guardar parte de la llamada en el chat.",
   "voiceCallAnsweredByVoice": "Ha respondido la voz. No se ha preguntado a {model}.",
+  "voiceCallModelMissedWords": "{model} no ha recibido esto y sigue trabajando.",
+  "voiceCallStopWork": "Detener el trabajo",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -5786,6 +5788,16 @@
   "attachmentLeftOut": "El modelo no recibió {name}, enviado antes en el chat.",
   "attachmentsLeftOut": "{count, plural, one{El modelo no recibió 1 archivo adjunto enviado antes en el chat.} many{El modelo no recibió {count} archivos adjuntos enviados antes en el chat.} other{El modelo no recibió {count} archivos adjuntos enviados antes en el chat.}}",
   "artifactNoChanges": "Los cambios que hagas aquí no se guardan y la página no puede usar tus herramientas. Para eso, ábrela en un navegador.",
+  "artifactMissingFiles": "Algunos archivos de esta página no se pudieron cargar aquí, así que pueden faltar partes.",
+  "artifactLeft": "Esta página intentó ir a otra dirección, algo que no puede hacer aquí. Para eso, ábrela en un navegador.",
+  "artifactUntitled": "Página sin título",
+  "artifactOffline": "Esta página está en tu servidor, al que no se puede acceder ahora.",
+  "artifactSignedOut": "Vuelve a iniciar sesión para abrir esta página.",
+  "artifactNotAllowed": "Esta cuenta no tiene permiso para abrir esta página.",
+  "artifactGone": "Esta página ya no está en tu servidor.",
+  "artifactTooLarge": "Esta página es demasiado grande para mostrarla aquí.",
+  "artifactNotOpened": "No se pudo abrir esta página.",
+  "artifactWebViewTooOld": "La vista web de este dispositivo es demasiado antigua para mostrar la página de forma segura. Actualizar Android System WebView puede ayudar.",
   "answerErrorUnreachable": "No se pudo conectar con {name}. Comprueba tu conexión e inténtalo de nuevo.",
   "answerErrorTimedOut": "{name} tardó demasiado en responder. Inténtalo de nuevo.",
   "answerErrorCutOff": "La respuesta se detuvo antes de terminar. Inténtalo de nuevo.",

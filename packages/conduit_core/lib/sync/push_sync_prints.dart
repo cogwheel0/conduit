@@ -102,3 +102,70 @@ extension _ServerCopy on PushSync {
     );
   }
 }
+
+/// Whether each message of [rows], a chat stored as [messages], is known to
+/// say what the server had when this device last knew it.
+///
+/// Not while one is still marked as changed here: a save of it that failed may
+/// yet arrive, and one that says the same again has to be sent over it.
+bool _saysNothingNew(
+  ChatRows rows,
+  List<MessageRow> messages,
+  Map<String, String> prints,
+) {
+  final had = {for (final row in messages) row.id: row.serverPrint};
+  return rows.messages.isNotEmpty &&
+      !messages.any((row) => row.dirty) &&
+      rows.messages.every(
+        (message) =>
+            had[message.id] != null && had[message.id] == prints[message.id],
+      );
+}
+
+/// Makes [blob] a save of the chat's own settings. Without a history the
+/// server would not date the chat, and no other device would read it again.
+///
+/// The message shown last goes with a branch chosen here, and with an update
+/// that names no setting: one that follows from the messages, such as an answer
+/// taken back, whose delete may have moved the server to another branch.
+void _nameNoMessage(Map<String, dynamic> blob, ChatUpdateEdits edit) {
+  final history = blob['history'];
+  blob
+    ..remove('messages')
+    ..['history'] = {
+      'messages': <String, dynamic>{},
+      if ((edit.branch || edit.flags.isEmpty) &&
+          history is Map &&
+          history.containsKey('currentId'))
+        'currentId': history['currentId'],
+    };
+}
+
+/// Whether the chat the server answered with ([response], its messages
+/// [landed]) has the messages of [rows] and no other, and shows the same one
+/// last.
+bool _isAsHere(
+  ChatRows rows,
+  Map<String, MessageRowData>? landed,
+  Map<String, dynamic> response,
+) {
+  bool same(MessageRowData copy, MessageRowData message) =>
+      copy.parentId == message.parentId &&
+      (PushSync._deepEquality.equals(
+            asSent(copy.payload),
+            asSent(message.payload),
+          ) ||
+          messagePrint(copy.payload, null) ==
+              messagePrint(message.payload, null));
+  final history = (response['chat'] as Map?)?['history'];
+  return landed != null &&
+      landed.length == rows.messages.length &&
+      history is Map &&
+      history['currentId'] == rows.chat.currentMessageId &&
+      rows.messages.every(
+        (message) => switch (landed[message.id]) {
+          final copy? => same(copy, message),
+          null => false,
+        },
+      );
+}

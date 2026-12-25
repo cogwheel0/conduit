@@ -790,10 +790,12 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
           // The lock serializes against the drainer.
           settled.add(() async {
             try {
-              await chatLocks.runExclusive(
+              await _withChatNow(
+                db,
+                chatLocks,
                 activeConv.id,
-                () => db.chatsDao.cancelPendingCompletion(
-                  activeConv.id,
+                (chatId) => db.chatsDao.cancelPendingCompletion(
+                  chatId,
                   only: stoppedIds,
                   followed: followedMessages(ref.read(chatMessagesProvider)),
                 ),
