@@ -468,6 +468,8 @@
   "voiceCallNoticeReplyIncomplete": "Het antwoord van de stem werd afgebroken.",
   "voiceCallNoticeTranscriptNotSaved": "Een deel van de oproep kon niet in de chat worden opgeslagen.",
   "voiceCallAnsweredByVoice": "Beantwoord door de stem. {model} is niet gevraagd.",
+  "voiceCallModelMissedWords": "{model} heeft dit niet gekregen en werkt nog door.",
+  "voiceCallStopWork": "Stop met werken",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -5937,7 +5939,7 @@
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
   "savedServersUnread": "Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.",
   "webPageServersUnread": "Deze pagina kan niet worden getoond omdat Conduit de lijst met opgeslagen servers niet kon lezen. Start Conduit opnieuw.",
-  "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding.",
+  "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding. Sommige livevideo’s in webpagina’s van deze server werken niet.",
   "toolSignInNotSetUp": "Het inloggen bij dit hulpmiddel is niet goed ingesteld op de server. Vraag een beheerder om hulp.",
   "toolSignInMessageSentWithout": "Voor {tool} moet je inloggen, dus je bericht is zonder dit hulpmiddel verzonden.",
   "toolSignInsTitle": "Aanmeldingen bij hulpmiddelen",

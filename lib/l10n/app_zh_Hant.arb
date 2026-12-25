@@ -468,6 +468,8 @@
   "voiceCallNoticeReplyIncomplete": "語音回覆被中斷了。",
   "voiceCallNoticeTranscriptNotSaved": "部分通話內容無法儲存到聊天中。",
   "voiceCallAnsweredByVoice": "由語音回答，未詢問 {model}。",
+  "voiceCallModelMissedWords": "{model} 未收到這句話，仍在工作。",
+  "voiceCallStopWork": "停止工作",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -5938,7 +5940,7 @@
   "tailscaleAlwaysNoRoute": "此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。",
   "savedServersUnread": "Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。",
   "webPageServersUnread": "無法顯示此頁面，因為 Conduit 無法讀取已儲存的伺服器清單。請重新啟動 Conduit。",
-  "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。",
+  "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。此伺服器網頁中的部分即時視訊無法使用。",
   "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
   "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
   "toolSignInsTitle": "工具登入",

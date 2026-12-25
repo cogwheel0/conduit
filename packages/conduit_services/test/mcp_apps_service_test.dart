@@ -9,6 +9,10 @@ import 'package:conduit_core/features/artifacts/artifact_opener.dart';
 import 'package:conduit_core/features/artifacts/artifact_page.dart';
 import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart'
+    show ServerTailscaleRouting;
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleRouterProvider;
 import 'package:conduit_core/features/web_embed/page_scripts.dart'
     show pageScriptNoncesScript;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
@@ -176,6 +180,22 @@ void main() {
         // block an http frame as mixed content.
         expect(document.baseUrl, '$scheme://embed.conduit.local/');
       }
+    });
+
+    test("a page of a server set to Always brings its web view's script", () async {
+      final router = runtime.container.read(tailscaleRouterProvider)
+        ..setServerOverrides(const [
+          (url: 'https://quay.example', routing: ServerTailscaleRouting.always),
+        ]);
+      addTearDown(() => router.setServerOverrides(const []));
+      Future<String> script(String source) async => (await page(
+        EmbedDto(kind: EmbedKind.url, source: source),
+      )).pageScript;
+      expect(await script('https://quay.example/cam'), webEmbedBlockedNetworkScript);
+      expect(
+        await script('https://example.com/cam'),
+        allOf(contains('quay.example'), contains('ancestorOrigins')),
+      );
     });
 
     test('an embed with no page of its own is refused', () {

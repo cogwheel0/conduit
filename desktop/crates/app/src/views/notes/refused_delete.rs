@@ -208,6 +208,7 @@ mod tests {
         bench.refuse(Some("Tide tables"), cx);
         let changed = AccountsChanged {
             active_account_id: Some("b".into()),
+            ..Default::default()
         };
         let event = Event::AccountsChanged(changed);
         bench.emit(ConnectionEvent::Daemon(Box::new(event)), cx);
