@@ -272,7 +272,7 @@ class _FakeServerCreateAdapter implements HttpClientAdapter {
 }
 
 /// Holds the first `/api/config` read until [releaseFirst], then answers it
-/// for a server with memories on; refuses the second with a 500.
+/// for a server with memories on; refuses the second, a renewed token's.
 class _TwoConfigReads implements HttpClientAdapter {
   final releaseFirst = Completer<void>();
   final completionBodies = <Map<String, dynamic>>[];
@@ -2366,6 +2366,7 @@ void main() {
     final api = _buildApiServiceForTest(server);
 
     final first = api.getBackendConfig();
+    api.updateAuthToken('renewed');
     await expectLater(api.getBackendConfig(), throwsA(isA<DioException>()));
     final send = api.sendMessageSession(
       messages: _minimalMessages,
@@ -2375,8 +2376,7 @@ void main() {
       userSettings: const <String, dynamic>{},
     );
     server.releaseFirst.complete();
-    await first;
-    await send;
+    await (first, send).wait;
 
     check((server.completionBodies.single['features'] as Map)['memory'])
         .equals(true);

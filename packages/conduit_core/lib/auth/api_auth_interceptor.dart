@@ -185,6 +185,14 @@ class ApiAuthInterceptor extends Interceptor {
     }
   }
 
+  Object get session => (openWebUiSessionKey(_authToken), _authRevision);
+
+  /// What tells the requests of one session from another's: those of
+  /// [snapshot], or of the session in use. A renewed token is another.
+  Object requestIdentity(ApiAuthSnapshot? snapshot) => snapshot == null
+      ? (_authToken, _authRevision)
+      : (snapshot._token, snapshot._revision);
+
   ApiAuthSnapshot captureSnapshot() =>
       ApiAuthSnapshot._(_authToken, _authRevision);
 

@@ -423,17 +423,17 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       // server switch whose stored configs cannot be read, a storage write)
       // with nobody waiting on it, so it is logged rather than left to
       // escape. `refresh()` callers still get their error.
-      _refreshInBackground();
+      _refreshInBackground(takeUntaken: true);
     }
     return cached;
   }
 
-  void _refreshInBackground() {
+  void _refreshInBackground({bool takeUntaken = false}) {
     final read = Object();
     _reading = read;
     _readWith = ref.read(apiAuthTokenMirrorProvider);
     unawaited(
-      _refreshBackendConfig()
+      _refreshBackendConfig(takeUntaken: takeUntaken)
           .catchError((Object error, StackTrace stackTrace) {
             DebugLogger.error(
               'refresh-failed',
@@ -464,18 +464,48 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     if (!ref.mounted || _reading != null) return;
     final token = ref.read(apiAuthTokenMirrorProvider);
     if (token == null || token == _readWith) return;
-    final told = state.value;
-    final answered =
-        told != null &&
-        (!told.hasAppSessions ||
-            told.enableCalendar != null ||
-            told.enableMemories != null);
-    if (answered ||
+    if (_answersSession(state.value) ||
         !(ref.read(apiServiceProvider)?.renewalMayTellMore ?? false)) {
       return;
     }
     _refreshInBackground();
   }
+
+  /// An answer that came while the account was still settling, so that the
+  /// build it was read for no longer took it: the next build's, for the same
+  /// session, without another read.
+  ({ApiService api, Object session, BackendConfig config})? _untaken;
+
+  Future<BackendConfig?> _ask(
+    ApiService api, {
+    required bool takeUntaken,
+  }) async {
+    final session = api.session;
+    if (_untaken case final answer?
+        when takeUntaken &&
+            identical(answer.api, api) &&
+            answer.session == session &&
+            _answersSession(answer.config)) {
+      return answer.config;
+    }
+    final config = await api.getBackendConfig();
+    if (config != null && api.session == session) {
+      _untaken = (api: api, session: session, config: config);
+    }
+    return config;
+  }
+
+  /// What the server says to the session [api] sends as, for a caller that
+  /// finds nothing held for it: the account may still be settling.
+  Future<BackendConfig?> answerFor(ApiService api) =>
+      _ask(api, takeUntaken: true);
+
+  /// Whether [config] is an answer to a session, and not one as to nobody.
+  static bool _answersSession(BackendConfig? config) =>
+      config != null &&
+      (!config.hasAppSessions ||
+          config.enableCalendar != null ||
+          config.enableMemories != null);
 
   Future<void> refresh() => _refreshBackendConfig();
 
@@ -503,8 +533,11 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     state = AsyncData(tagged);
   }
 
-  Future<void> _refreshBackendConfig() async {
-    final loaded = await _loadBackendConfig(ref);
+  Future<void> _refreshBackendConfig({bool takeUntaken = false}) async {
+    final loaded = await _loadBackendConfig(
+      ref,
+      ask: (api) => _ask(api, takeUntaken: takeUntaken),
+    );
     if (loaded == null || !ref.mounted) {
       return;
     }
@@ -519,6 +552,7 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     final options = _resolveTransportAvailability(config);
     await _storage.saveLocalTransportOptions(options);
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+    _untaken = null;
     state = AsyncData(config);
   }
 }
@@ -528,7 +562,10 @@ typedef _OwnedBackendConfig = ({
   OpenWebUiCacheOwnershipSnapshot ownership,
 });
 
-Future<_OwnedBackendConfig?> _loadBackendConfig(Ref ref) async {
+Future<_OwnedBackendConfig?> _loadBackendConfig(
+  Ref ref, {
+  required Future<BackendConfig?> Function(ApiService api) ask,
+}) async {
   if (!ref.mounted) return null;
   // The notifier's build method owns dependency subscriptions. Refresh can
   // also be invoked later by UI actions, where adding a new `watch` dependency
@@ -552,7 +589,7 @@ Future<_OwnedBackendConfig?> _loadBackendConfig(Ref ref) async {
   if (ownership == null) return null;
 
   try {
-    final config = await api.getBackendConfig();
+    final config = await ask(api);
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
     if (config != null) {
       final forcedMode = config.enforcedTransportMode;

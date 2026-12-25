@@ -328,6 +328,29 @@ abstract class _ApiServiceBase {
   /// once another session has replaced it.
   bool authSnapshotIsCurrent(ApiAuthSnapshot authSnapshot) =>
       _authInterceptor.snapshotIsCurrent(authSnapshot);
+  /// Which session a request goes as now, a renewed token being the same one.
+  Object get session => _authInterceptor.session;
+
+  /// Reads of what the server says of itself that are under way ([_sharedGet]).
+  final Map<Object, Future<Response<dynamic>>> _sharedReads = {};
+  final Map<Object, Future<BackendConfig?>> _sharedConfigReads = {};
+
+  /// GET [path], or the answer of the same read when one is under way for the
+  /// same session: many ask at a start. Nothing is kept once it has answered.
+  /// Not for a read that must see what the server just changed.
+  Future<Response<dynamic>> _sharedGet(
+    String path, {
+    ApiAuthSnapshot? authSnapshot,
+  }) {
+    final key = (path, _authInterceptor.requestIdentity(authSnapshot));
+    return _sharedReads[key] ??= _dio
+        .get<dynamic>(path, options: _withAuthSnapshot(Options(), authSnapshot))
+        .whenComplete(() {
+          // Not returned: it is this very read, which would wait for itself.
+          _sharedReads.remove(key);
+        });
+  }
+
   Options _withAuthSnapshot(Options options, ApiAuthSnapshot? authSnapshot) {
     if (authSnapshot == null) return options;
     options.extra = <String, dynamic>{
@@ -877,7 +900,7 @@ abstract class _ApiServiceBase {
 
   Future<Map<String, dynamic>?> _loadPromptSuggestionConfig() async {
     try {
-      final response = await _dio.get('/api/config');
+      final response = await _sharedGet('/api/config');
       return _coerceResponseMap(response.data);
     } on DioException {
       return null;
@@ -1273,7 +1296,7 @@ abstract class _ApiServiceBase {
   Future<void> _readServerConfig() async {
     final reading = _serverVersionReading ??= () async {
       try {
-        final response = await _dio.get('/api/config');
+        final response = await _sharedGet('/api/config');
         final data = response.data is String && response.data != ''
             ? json.decode(response.data as String)
             : response.data;
@@ -1404,9 +1427,9 @@ abstract class _ApiServiceBase {
 
     try {
       _traceApi('Fetching server TTS defaults');
-      final response = await _dio.get(
+      final response = await _sharedGet(
         '/api/v1/audio/config',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+        authSnapshot: authSnapshot,
       );
       final data = response.data;
       final config = _coerceJsonMap(data);
@@ -1452,9 +1475,9 @@ abstract class _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi('Fetching server TTS voices');
-    final response = await _dio.get(
+    final response = await _sharedGet(
       '/api/v1/audio/voices',
-      options: _withAuthSnapshot(Options(), authSnapshot),
+      authSnapshot: authSnapshot,
     );
     final data = response.data;
     if (data is Map<String, dynamic>) {

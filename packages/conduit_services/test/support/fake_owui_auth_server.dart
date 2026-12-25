@@ -73,6 +73,9 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdModels;
   Completer<void> modelsAsked = Completer<void>();
 
+  /// What `/api/config` names in its `features` to an account alone.
+  Map<String, Object?> accountFeatures = const <String, Object?>{};
+
   /// While set, a read of `/api/config` waits for it.
   Completer<void>? holdConfig;
 
@@ -382,6 +385,8 @@ final class FakeOwuiAuthServer {
           'enable_websocket': models.isNotEmpty && !chats.servesPolling,
           'enable_code_execution': codeExecution,
           'enable_context_compaction': contextCompaction,
+          if (request.headers.value('authorization') != null)
+            ...accountFeatures,
         },
         if (codeEngine != null) 'code': <String, dynamic>{'engine': codeEngine},
         if (ttsEngine != null)

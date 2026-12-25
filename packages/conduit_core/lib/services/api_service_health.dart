@@ -311,7 +311,7 @@ mixin _HealthApi on _ApiServiceBase {
   /// This combines server verification and config fetching in a single call.
   Future<BackendConfig?> verifyAndGetConfig() async {
     try {
-      final response = await _dio.get('/api/config');
+      final response = await _sharedGet('/api/config');
       if (response.statusCode != 200) {
         return null;
       }
@@ -356,6 +356,21 @@ mixin _HealthApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
     bool withAudio = true,
   }) {
+    // As [_sharedGet], for the whole of it: the audio reads follow the first.
+    final key = (withAudio, _authInterceptor.requestIdentity(authSnapshot));
+    return _sharedConfigReads[key] ??=
+        _readBackendConfig(
+          authSnapshot: authSnapshot,
+          withAudio: withAudio,
+        ).whenComplete(() {
+          _sharedConfigReads.remove(key);
+        });
+  }
+
+  Future<BackendConfig?> _readBackendConfig({
+    required ApiAuthSnapshot? authSnapshot,
+    required bool withAudio,
+  }) {
     final answered = Completer<void>();
     _backendConfigReads.add(answered.future);
     void settle() {
@@ -380,9 +395,9 @@ mixin _HealthApi on _ApiServiceBase {
     required bool withAudio,
   }) async {
     try {
-      final response = await _dio.get(
+      final response = await _sharedGet(
         '/api/config',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+        authSnapshot: authSnapshot,
       );
       final data = response.data;
       Map<String, dynamic>? jsonMap;
@@ -428,7 +443,7 @@ mixin _HealthApi on _ApiServiceBase {
 
   Future<ServerAboutInfo> getServerAboutInfo() async {
     final results = await Future.wait<dynamic>([
-      _dio.get('/api/config').then((response) => response.data),
+      _sharedGet('/api/config').then((response) => response.data),
       (() async {
         try {
           return (await _dio.get('/api/version')).data;
