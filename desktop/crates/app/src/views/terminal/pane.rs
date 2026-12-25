@@ -138,6 +138,9 @@ pub struct TerminalPane {
     /// it once another is in use. While the window doesn't know it, the page
     /// waits.
     account: Option<String>,
+    /// The shell was open as the window had the daemon back: whether its
+    /// socket outlived that too is still to be heard.
+    kept: bool,
     /// The last attach was the page's own, for a session that had ended: it
     /// makes no second one by itself.
     again: bool,
@@ -182,7 +185,14 @@ impl TerminalPane {
         let mut subscriptions = vec![
             intercept,
             cx.subscribe(&console, |this, _, e: &ConsoleEvent, cx| match e {
-                ConsoleEvent::Status(_) => cx.notify(),
+                ConsoleEvent::Status(status) => {
+                    // Lost with the connection that is back already.
+                    let ended = *status == LinkStatus::Disconnected;
+                    if ended && std::mem::take(&mut this.kept) && this.console.read(cx).lost() {
+                        this.connect(cx);
+                    }
+                    cx.notify();
+                }
                 ConsoleEvent::Title(title) => {
                     this.shell_title = title.clone().filter(|t| !t.trim().is_empty());
                     cx.notify();
@@ -273,6 +283,7 @@ impl TerminalPane {
             keyboard_entry: false,
             generation: 0,
             account,
+            kept: false,
             again: false,
             daemon: None,
             unretired: vec![],
@@ -351,7 +362,8 @@ impl TerminalPane {
         self.files.update(cx, |f, cx| f.refresh(cx));
         self.load_ports(cx);
         let link = self.console.read(cx).status().clone();
-        if supported && !matches!(link, LinkStatus::Connected | LinkStatus::Connecting) {
+        self.kept = matches!(link, LinkStatus::Connected | LinkStatus::Connecting);
+        if supported && !self.kept {
             self.connect(cx);
         }
     }
@@ -408,7 +420,10 @@ impl TerminalPane {
             let handle = result.as_ref().ok().map(|a| a.handle.clone());
             let taken = this.update(cx, |p, cx| {
                 if p.generation != generation {
-                    return false;
+                    if let Ok(late) = result {
+                        p.retire(late.handle, cx);
+                    }
+                    return;
                 }
                 match result {
                     Ok(attached) => p.ready(attached, cx),
@@ -421,9 +436,8 @@ impl TerminalPane {
                         }
                     }
                 }
-                true
             });
-            if let (Err(_) | Ok(false), Some(handle)) = (taken, handle) {
+            if let (Err(_), Some(handle)) = (taken, handle) {
                 let detach = rpc.call::<methods::TerminalDetach>(&TerminalHandleRef { handle });
                 if let Err(e) = detach.await {
                     log::warn!("terminal.detach: {e}");
@@ -465,6 +479,7 @@ impl TerminalPane {
         let Some(http) = self.stores.connection.read(cx).http().cloned() else {
             return;
         };
+        self.kept = false;
         self.console
             .update(cx, |c, cx| c.connect(&http, &handle, cx));
     }

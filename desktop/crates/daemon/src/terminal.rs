@@ -50,8 +50,18 @@ pub enum TerminalEnd {
     Refused(String),
     /// It opened and later closed, with the code the far end gave.
     Closed(Option<u16>),
+    /// It opened and broke off: nobody closed it.
+    Lost,
     /// The window let it go.
     Dropped,
+}
+
+impl TerminalEnd {
+    /// Whether the socket went and not the shell: it broke off, or the daemon
+    /// gave up on a window that didn't answer its pings (going away).
+    pub fn is_lost(&self) -> bool {
+        matches!(self, Self::Lost | Self::Closed(Some(1001)))
+    }
 }
 
 enum Command {
@@ -115,7 +125,7 @@ pub fn spawn(
         on_open();
         for input in initial {
             if ws.send(input.message()).await.is_err() {
-                return on_closed(TerminalEnd::Closed(None));
+                return on_closed(TerminalEnd::Lost);
             }
         }
         let mut ping = interval(PING_EVERY);
@@ -125,7 +135,7 @@ pub fn spawn(
                 command = rx.recv() => match command {
                     Some(Command::Input(input)) => {
                         if ws.send(input.message()).await.is_err() {
-                            break TerminalEnd::Closed(None);
+                            break TerminalEnd::Lost;
                         }
                     }
                     Some(Command::Close) | None => {
@@ -136,7 +146,7 @@ pub fn spawn(
                 _ = ping.tick() => {
                     let ping = Message::text(r#"{"type":"ping"}"#);
                     if ws.send(ping).await.is_err() {
-                        break TerminalEnd::Closed(None);
+                        break TerminalEnd::Lost;
                     }
                 }
                 message = ws.next() => match message {
@@ -151,7 +161,7 @@ pub fn spawn(
                         break TerminalEnd::Closed(frame.map(|f| u16::from(f.code)));
                     }
                     Some(Ok(_)) => {}
-                    Some(Err(_)) | None => break TerminalEnd::Closed(None),
+                    Some(Err(_)) | None => break TerminalEnd::Lost,
                 },
             }
         };

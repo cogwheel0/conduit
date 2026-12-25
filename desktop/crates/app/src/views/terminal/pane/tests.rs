@@ -301,3 +301,86 @@ fn pane_of<'a>(
     vcx.run_until_parked();
     (pane, stores, vcx)
 }
+
+/// The connection to the daemon and the shell's own socket are lost together,
+/// and either is heard of first: the shell is connected again once. One that
+/// ended by itself, or is lost later on, is not.
+#[gpui_kit::test]
+fn a_shell_lost_with_the_connection_comes_back_once(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::two;
+    use crate::stores::connection::{ConnectionEvent, DaemonPhase};
+    use crate::stores::session::tests::{handshake, request};
+    use conduit_daemon::http::HttpClient;
+    use conduit_daemon::terminal::TerminalEnd;
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Heard {
+        Back,
+        Shell(End),
+        /// Disconnect is pressed.
+        Left,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum End {
+        Lost,
+        PingedOut,
+        Exit,
+    }
+    use {End::*, Heard::*};
+    // It takes a socket and says nothing: only the test tells how one goes.
+    let silent = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = silent.local_addr().unwrap().port();
+    for (heard, connects) in [
+        (vec![Shell(Lost), Back], 1),
+        (vec![Back, Shell(Lost)], 1),
+        (vec![Back, Shell(PingedOut)], 1),
+        (vec![Back, Shell(Lost), Shell(Lost)], 1),
+        (vec![Back, Shell(Exit)], 0),
+        (vec![Shell(Lost)], 0),
+        // Connected again and let go: two, and no third.
+        (vec![Shell(Lost), Back, Back, Left], 2),
+    ] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TerminalAttach>(TerminalAttached {
+            supported: true,
+            ..attached("0.h")
+        });
+        daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+        daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+            path: "/".into(),
+            entries: vec![],
+        });
+        let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
+        stores.connection.update(vcx, |c, _| {
+            c.daemon = DaemonPhase::Running { pid: 7, port: 1 };
+            c.reached_at(HttpClient::new(port, "token"));
+        });
+        pane.update(vcx, |p, cx| p.attach(cx));
+        vcx.run_until_parked();
+        let console = pane.read_with(vcx, |p, _| p.console.clone());
+        console.update(vcx, |c, cx| c.link_opened(cx));
+        let before = console.read_with(vcx, |c, _| c.connects());
+        for event in &heard {
+            match event {
+                Back => stores.connection.update(vcx, |_, cx| {
+                    cx.emit(ConnectionEvent::Connected {
+                        handshake: Box::new(handshake(Some(false))),
+                        request: request(),
+                    })
+                }),
+                Left => pane.update(vcx, |p, cx| p.disconnect(cx)),
+                Shell(end) => console.update(vcx, |c, cx| {
+                    let end = match end {
+                        Lost => TerminalEnd::Lost,
+                        PingedOut => TerminalEnd::Closed(Some(1001)),
+                        Exit => TerminalEnd::Closed(None),
+                    };
+                    c.link_opened(cx);
+                    c.link_ended(end, cx)
+                }),
+            }
+            vcx.run_until_parked();
+        }
+        let after = console.read_with(vcx, |c, _| c.connects());
+        assert_eq!(after - before, connects, "{heard:?}");
+    }
+}
