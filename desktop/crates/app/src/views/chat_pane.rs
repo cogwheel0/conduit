@@ -1003,9 +1003,10 @@ impl ChatPane {
     }
 
     /// So a new chat here is temporary, and its switch stays on. Not a Hermes
-    /// agent's, whose chats are not that server's.
+    /// agent's, picked or named with `@`: its chats are not that server's.
     fn temporary_fixed(&self, cx: &App) -> bool {
-        self.only_temporary(cx) && !self.composer_store.read(cx).is_hermes()
+        let next = self.composer_store.read(cx).next_model();
+        self.only_temporary(cx) && !next.is_some_and(|m| m.id.starts_with("hermes:"))
     }
 
     /// Whether a new chat starts temporary: `asked` to (by hand, when

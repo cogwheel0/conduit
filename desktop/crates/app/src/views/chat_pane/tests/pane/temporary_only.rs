@@ -322,3 +322,54 @@ fn a_new_chat_settles_though_its_pick_is_refused(cx: &mut TestAppContext) {
         assert_eq!(is_temporary(&pane, vcx), stored == "k");
     }
 }
+
+/// An `@` model answers the next message instead of the one picked: with a
+/// Hermes agent named, the new chat is that agent's, and with another model
+/// named over a picked agent it is the server's.
+#[gpui_kit::test]
+fn an_at_model_decides_whose_new_chat_it_is(cx: &mut TestAppContext) {
+    let agent = "hermes:agent:a";
+    for (picked, named) in [("k", agent), (agent, "k")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        drafts(&daemon);
+        let asked = picks_per_kind(&daemon, picked, picked);
+        daemon.on::<methods::TurnsSend>(|_| {
+            Ok(serde_json::json!({
+                "chatId": "c9", "userMessageId": "m1", "assistantMessageId": "a1"
+            }))
+        });
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        assert_eq!(is_temporary(&pane, vcx), picked == "k");
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer
+                .update(cx, |c, cx| c.set_text("Which beans first?", window, cx))
+        });
+        let name = |model: Option<&str>, vcx: &mut VisualTestContext| {
+            let model = model.map(|id| {
+                serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap()
+            });
+            pane.update(vcx, |p, cx| {
+                p.composer_store
+                    .update(cx, |c, cx| c.set_mention(model, cx))
+            });
+            vcx.run_until_parked();
+        };
+        name(Some(named), vcx);
+        assert_eq!(is_temporary(&pane, vcx), named == "k", "{named} named");
+        assert_eq!(text_of(&pane, vcx), "Which beans first?");
+        name(None, vcx);
+        assert_eq!(is_temporary(&pane, vcx), picked == "k", "none named");
+        name(Some(named), vcx);
+        assert!(asked.load(Ordering::SeqCst) < 40);
+
+        pane.update_in(vcx, |p, window, cx| {
+            p.send_text("Which beans first?".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["model"], named);
+        assert_eq!(sent[0]["temporary"], named == "k");
+    }
+}
