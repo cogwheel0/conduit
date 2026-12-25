@@ -832,6 +832,7 @@ void main() {
             name, {
             required removed,
             required withoutHistory,
+            required chatId,
           }) async {
             asked.add(name);
             return prompt == null ? accept : prompt();

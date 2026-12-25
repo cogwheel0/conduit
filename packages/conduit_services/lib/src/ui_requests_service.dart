@@ -90,6 +90,7 @@ final class UiRequestsService implements UiRequestPort {
     String message = '',
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   }) async {
     final response = await _ask(
       UiRequestKind.confirm,
@@ -99,6 +100,7 @@ final class UiRequestsService implements UiRequestPort {
         'confirmLabel': ?confirmLabel,
         'cancelLabel': ?cancelLabel,
       },
+      detail: <String, dynamic>{'chatId': ?chatId},
     );
     return response.choice == 'allow';
   }
@@ -313,13 +315,14 @@ final class UiRequestsService implements UiRequestPort {
     required String serverName,
     required String toolName,
     required String argumentsJson,
+    String? chatId,
     Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpAppToolCall,
       messageCode: 'mcpApp.toolCall',
       args: <String, String>{'serverName': serverName, 'toolName': toolName},
-      detail: <String, dynamic>{'arguments': argumentsJson},
+      detail: <String, dynamic>{'arguments': argumentsJson, 'chatId': ?chatId},
       until: until,
     );
     return response.choice == 'allow';
@@ -331,12 +334,14 @@ final class UiRequestsService implements UiRequestPort {
   /// settled as refused and every window closes its card.
   Future<bool> askMcpAppOpenLink({
     required String url,
+    String? chatId,
     Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpAppOpenLink,
       messageCode: 'mcpApp.openLink',
       args: <String, String>{'url': url},
+      detail: <String, dynamic>{'chatId': ?chatId},
       until: until,
     );
     return response.choice == 'allow';

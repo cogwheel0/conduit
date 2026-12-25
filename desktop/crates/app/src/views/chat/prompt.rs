@@ -178,6 +178,13 @@ impl PromptCard {
         cx.notify();
     }
 
+    /// [`Self::set_store`], when it is another chat's.
+    pub fn follow(&mut self, store: Option<Entity<ChatStore>>, cx: &mut Context<Self>) {
+        if self.store != store {
+            self.set_store(store, cx);
+        }
+    }
+
     fn prompt(&self, cx: &App) -> Option<ChatPromptDto> {
         self.store.as_ref()?.read(cx).prompt.clone()
     }

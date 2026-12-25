@@ -243,6 +243,7 @@ class _ApprovingUiRequests implements UiRequestPort {
     String message = '',
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   }) async => true;
 
   @override

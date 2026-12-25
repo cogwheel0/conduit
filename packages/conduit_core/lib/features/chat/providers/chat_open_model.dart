@@ -899,6 +899,7 @@ Future<void> _promptHermesConnectionSwitch(
         offered?.name ?? kept.$1 ?? '',
         removed: offered == null,
         withoutHistory: withoutHistory,
+        chatId: conversationId,
       );
     } catch (_) {
       accepted = false;

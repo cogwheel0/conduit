@@ -22,12 +22,14 @@ enum UiNoticeLevel { info, success, warning, error }
 /// the stream must not hang: a confirmation with no UI is a decline, and a
 /// prompt with no UI is a cancellation.
 abstract interface class UiRequestPort {
-  /// Returns false when the user declines *or* when no surface is available.
+  /// Returns false when the user declines *or* when no surface is available. A
+  /// question of one chat names it ([chatId]), for a host that shows several.
   Future<bool> confirm({
     required String title,
     String message,
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   });
 
   /// Returns the entered value unchanged, or null when cancelled, left empty, or
@@ -65,6 +67,7 @@ class NullUiRequestPort implements UiRequestPort {
     String message = '',
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   }) async => false;
 
   @override

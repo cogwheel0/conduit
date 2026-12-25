@@ -601,7 +601,12 @@ void main() {
           uiRequestPortProvider.overrideWithValue(const FlutterUiRequests()),
           hermesConnectionSwitchPromptProvider.overrideWith(
             (ref) =>
-                (name, {required removed, required withoutHistory}) =>
+                (
+                  name, {
+                  required removed,
+                  required withoutHistory,
+                  required chatId,
+                }) =>
                     confirmHermesConnectionSwitch(
                       ref.read(uiRequestPortProvider),
                       name,
