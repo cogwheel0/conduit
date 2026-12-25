@@ -352,6 +352,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
           _hermesMessageRowForChat(userRow, chatId),
           _hermesMessageRowForChat(assistantRow, chatId),
         ];
+        sendHandle._beginStoring();
         await database.chatsDao.appendMessagesWithUpdateOp(
           chatId: currentId,
           messages: rowsFor(currentId),
@@ -2258,6 +2259,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     }
     if (cancelled()) return;
     // Past its preflight, the turn goes to its run.
+    sendHandle?._beginStoring();
     noteRunStart(sessionId);
     onRunStarting?.call();
     await dispatchHermesTurn(
@@ -2577,6 +2579,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
 
   // Past its preflight, the turn goes to its run.
+  sendHandle?._beginStoring();
   noteRunStart(sessionId);
   onRunStarting?.call();
   await dispatchHermesRun(

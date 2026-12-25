@@ -131,6 +131,18 @@ const String _openWebUiAccessProhibited =
     'You do not have permission to access this resource. Please contact your '
     'administrator for assistance.';
 
+/// Whether [response] is Open WebUI refusing every password sign-in
+/// (`ENABLE_PASSWORD_AUTH=false`, 0.13.5 to 0.14.3), whatever was sent.
+bool openWebUiTakesNoPasswords(Response<dynamic> response) =>
+    response.statusCode == 403 &&
+    switch (response.data) {
+      {'detail': final detail} =>
+        detail ==
+            'The requested action has been restricted as a security measure.',
+      _ => false,
+    } &&
+    _passwordSignInPaths.any(response.requestOptions.uri.path.endsWith);
+
 /// The routes whose 403 [_openWebUiAccessProhibited] is an archived account.
 const List<String> _passwordSignInPaths = [
   '/api/v1/auths/signin',
@@ -414,18 +426,25 @@ bool isConfirmedAuthFailure(Object error) {
       text.contains('Forbidden');
 }
 
+const String _tokenRejected = 'Unauthorized: sign-in token rejected by server';
+
+/// Whether [error] is the server refusing a token, as it came or in the words
+/// of [loginValidationMessage].
+bool isRefusedToken(Object error) => error is DioException
+    ? isConfirmedAuthFailure(error)
+    : error.toString().contains(_tokenRejected);
+
 /// What a sign-in whose issued token the server then refused shows.
 String loginValidationMessage(Object error) {
   if (error is DioException) {
     return isConfirmedAuthFailure(error)
-        ? '${error.response?.statusCode} Unauthorized: '
-              'sign-in token rejected by server'
+        ? '${error.response?.statusCode} $_tokenRejected'
         : 'Unable to validate sign-in session';
   }
 
   final text = error.toString();
   if (text.contains('401') || text.contains('Unauthorized')) {
-    return '401 Unauthorized: sign-in token rejected by server';
+    return '401 $_tokenRejected';
   }
   return 'Unable to validate sign-in session';
 }
