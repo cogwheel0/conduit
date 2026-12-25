@@ -28,6 +28,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 import '../providers/apple_pcc_providers.dart';
 import '../services/apple_pcc_adapter.dart';
@@ -224,8 +225,8 @@ class _DirectConnectionsPageState extends ConsumerState<DirectConnectionsPage>
                 false)
             ? () async {
                 await ref
-                    .read(preferredBackendProvider.notifier)
-                    .set(PreferredBackend.direct);
+                    .read(primaryAccountSwitcherProvider)
+                    .chooseBackend(PreferredBackend.direct);
                 if (context.mounted) context.go(Routes.chat);
               }
             : null,

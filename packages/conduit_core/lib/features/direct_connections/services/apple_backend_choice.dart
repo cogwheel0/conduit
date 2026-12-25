@@ -5,6 +5,7 @@ import 'package:conduit_core/features/direct_connections/services/apple_pcc_host
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 /// Whether the backend chooser may choose the Apple model whose status is
 /// [status]: it answers now, with quota left.
@@ -29,5 +30,6 @@ Future<void> chooseAppleModelBackend(
     await read(directHistoryPolicyProvider.notifier)
         .setPolicy(DirectHistoryPolicy.localOnly);
   }
-  await read(preferredBackendProvider.notifier).set(PreferredBackend.direct);
+  await read(primaryAccountSwitcherProvider)
+      .chooseBackend(PreferredBackend.direct);
 }
