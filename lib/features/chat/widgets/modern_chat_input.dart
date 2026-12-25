@@ -133,6 +133,7 @@ import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
 import '../views/native_chat_page_link.dart';
 import '../../../platform/conduit_platform_apis.g.dart'
     show PlatformKeyboardAttachmentActionConfig, PlatformNativeChatDictation;
+import 'composer_notice_area.dart' show composerSystemInset;
 import 'composer_overflow_items.dart';
 import 'composer_overflow_menu.dart';
 import 'mention_text_controller.dart';
@@ -4968,13 +4969,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             SizedBox(
               height: _isFallbackAttachmentPanelVisible
                   ? _fallbackAttachmentPanelHeight
-                  : MediaQuery.viewInsetsOf(context).bottom > 0
-                  ? MediaQuery.viewInsetsOf(context).bottom + Spacing.sm
-                  : math.max(
-                      View.of(context).viewPadding.bottom /
-                          View.of(context).devicePixelRatio,
-                      Spacing.sm,
-                    ),
+                  : composerSystemInset(context),
               child: _isFallbackAttachmentPanelVisible
                   ? fallbackPanel
                   : const SizedBox.shrink(),

@@ -108,7 +108,7 @@ class ShownChats extends Notifier<Map<String, String>> {
     ref
         .read(shownTemporaryChatsProvider.notifier)
         .show(view, !hermes && isTemporaryChat(rawId) ? rawId : null);
-    final shows = id.isNotEmpty && !isTemporaryChat(rawId);
+    final shows = id.isNotEmpty && !isChatIdOnlyHere(rawId);
     if (shows ? state[view] == id : !state.containsKey(view)) return;
     final db = shows
         ? ref.read(conversationsProvider.notifier)._readDatabaseOf(id)

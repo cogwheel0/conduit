@@ -236,6 +236,11 @@ class IncomingShare {
       (text != null && text!.trim().isNotEmpty) || filePaths.isNotEmpty;
 }
 
+/// The shared chat [payload] is a link to, when it is that and nothing else:
+/// a link with words around it, or beside files, is text for a message.
+SharedChatLink? sharedChatLinkIn(IncomingShare payload) =>
+    payload.filePaths.isEmpty ? parseSharedChatLink(payload.text ?? '') : null;
+
 /// Retains ownership of staging copies whose rollback could not yet finish.
 ///
 /// Native payload IDs survive reconstruction, while plugin payloads are held
@@ -417,6 +422,28 @@ final class ShareImport {
       _openedFor == (payload.id ?? payload) &&
       !ref.read(isManualModelSelectionProvider) &&
       ref.read(defaultModelProvider).isLoading;
+
+  /// The share, or its id, whose link was found to be text ([leaveAsText]).
+  Object? _text;
+
+  /// The shared chat to open for [payload], when it is that chat's link
+  /// ([sharedChatLinkIn]) and not known to be on no account's server.
+  SharedChatLink? linkToOpen(IncomingShare payload) =>
+      _text == (payload.id ?? payload) ? null : sharedChatLinkIn(payload);
+
+  /// No account is on the server of [payload]'s link: it goes into a message.
+  void leaveAsText(IncomingShare payload) => _text = payload.id ?? payload;
+
+  /// Whether [payload] can be taken now: reading a shared chat needs no model,
+  /// a message does.
+  bool canTake(
+    IncomingShare payload, {
+    required bool chatReady,
+    required bool hasModel,
+  }) => linkToOpen(payload) != null
+      ? chatReady
+      : shareComposerReady(chatReady: chatReady, hasModel: hasModel) &&
+            !waitsForDefault(payload);
 
   /// Release the queue receipts only after native storage has removed this
   /// exact import. A failed release leaves terminal rows for orphan cleanup.
