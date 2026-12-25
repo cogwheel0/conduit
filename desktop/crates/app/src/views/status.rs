@@ -14,7 +14,9 @@ use conduit_components::views::kit::{Button, ClickHandler, IconButton, heading};
 use conduit_components::views::onboarding::first_run_frame;
 use conduit_components::views::overlays::card_marker;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, Entity, FontWeight, Role, SharedString, div, px, relative};
+use gpui_kit::{
+    AnyElement, App, Div, Entity, FontWeight, Role, SharedString, Stateful, div, px, relative,
+};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
@@ -376,10 +378,38 @@ fn choose_key_file(store: &Entity<ConnectionStore>, window: &mut gpui_kit::Windo
     .detach();
 }
 
-/// A pill over routed content while the connection recovers.
-pub fn reconnect_banner(text: SharedString, cx: &App) -> Div {
+/// The pill of a banner over the window's content ([`over_content`]), which
+/// `label` names. Its text goes in a box with `min_w_0`, to wrap rather than
+/// push what follows it out of the window.
+pub fn banner_pill(id: &'static str, label: SharedString, radius: f32, cx: &App) -> Stateful<Div> {
     let t = cx.conduit();
     let r = t.roles;
+    div()
+        .id(id)
+        .role(Role::Status)
+        .aria_label(label)
+        .min_w_0()
+        .max_w(px(560.))
+        .min_h(px(2. * radius))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(radius))
+        // A hairline and a small shadow, as the toolbar's capsules: lifted
+        // off the page without a halo around it.
+        .bg(conduit_components::views::kit::raised_fill(t))
+        .border_1()
+        .border_color(r.border)
+        .shadow(conduit_components::views::kit::pill_shadow(t))
+        .text_size(px(t.metrics.small))
+        .text_color(r.text)
+        .child(card_marker(px(radius)))
+}
+
+/// Puts a [`banner_pill`] under the toolbar, centred, with room at both sides.
+/// The main window adds its sidebar's width in front.
+pub fn over_content(pill: Stateful<Div>, cx: &App) -> Div {
     div()
         .absolute()
         .top(px(conduit_components::views::shell::header::height_for(
@@ -388,30 +418,27 @@ pub fn reconnect_banner(text: SharedString, cx: &App) -> Div {
         .left_0()
         .right_0()
         .flex()
-        .justify_center()
         .child(
             div()
-                .id("reconnect-banner")
-                .role(Role::Status)
-                .aria_label(text.clone())
-                .h(px(28.))
-                .px(px(12.))
+                .flex_1()
+                .min_w_0()
+                .px(px(16.))
                 .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded_full()
-                // A hairline and a small shadow, as the toolbar's capsules:
-                // lifted off the page without a halo around it.
-                .bg(conduit_components::views::kit::raised_fill(t))
-                .border_1()
-                .border_color(r.border)
-                .shadow(conduit_components::views::kit::pill_shadow(t))
-                .text_size(px(t.metrics.small))
-                .text_color(r.text)
-                .child(card_marker(px(14.)))
-                .child(gpui_kit::component::spinner::Spinner::new().color(r.text_subtle))
-                .child(text),
+                .justify_center()
+                .child(pill),
         )
+}
+
+/// A pill over routed content while the connection recovers.
+pub fn reconnect_banner(text: SharedString, cx: &App) -> Div {
+    let subtle = cx.conduit().roles.text_subtle;
+    over_content(
+        banner_pill("reconnect-banner", text.clone(), 14., cx)
+            .py(px(3.))
+            .child(gpui_kit::component::spinner::Spinner::new().color(subtle))
+            .child(div().min_w_0().child(text)),
+        cx,
+    )
 }
 
 /// The banner over the main frame while the active server is out of reach:
@@ -459,47 +486,17 @@ fn notice_banner(
     close: Option<AnyElement>,
     cx: &App,
 ) -> Div {
-    let t = cx.conduit();
-    let r = t.roles;
-    div()
-        .absolute()
-        .top(px(conduit_components::views::shell::header::height_for(
-            &cx.conduit().metrics,
-        ) + 6.))
-        .left_0()
-        .right_0()
-        .flex()
-        .justify_center()
-        .px(px(16.))
-        .child(
-            div()
-                .id(id)
-                .role(Role::Status)
-                .aria_label(text.clone())
-                .max_w(px(560.))
-                .min_h(px(28.))
-                .pl(px(12.))
-                .pr(px(if close.is_some() { 5. } else { 12. }))
-                .py(px(5.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(px(14.))
-                // A hairline and a small shadow, as the toolbar's capsules:
-                // lifted off the page without a halo around it.
-                .bg(conduit_components::views::kit::raised_fill(t))
-                .border_1()
-                .border_color(r.border)
-                .shadow(conduit_components::views::kit::pill_shadow(t))
-                .text_size(px(t.metrics.small))
-                .text_color(r.text)
-                .child(card_marker(px(14.)))
-                .child(mark.flex_none())
-                // A status alone is silent: this one is heard.
-                .child(live_text("live", Some(text.clone()), Priority::Medium))
-                .child(div().min_w_0().child(text))
-                .children(close),
-        )
+    over_content(
+        banner_pill(id, text.clone(), 14., cx)
+            .when(close.is_some(), |d| d.pr(px(5.)))
+            .py(px(5.))
+            .child(mark.flex_none())
+            // A status alone is silent: this one is heard.
+            .child(live_text("live", Some(text.clone()), Priority::Medium))
+            .child(div().min_w_0().child(text))
+            .children(close.map(|c| div().flex_none().child(c))),
+        cx,
+    )
 }
 
 /// "Export diagnostics" with its state line, for Settings › About.

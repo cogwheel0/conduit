@@ -3,6 +3,10 @@
 abstract final class ConduitHttpRoutes {
   /// `POST` multipart; streamed straight to the attachment queue so a 2 GB
   /// file never lands in a JSON string.
+  ///
+  /// `x-conduit-account` (percent-encoded, optional): the account whose server
+  /// the file is for. Refused (`auth.sessionExpired`), unread, when another one
+  /// is in use: the window hears of a switch after the daemon made it.
   static const String upload = '/upload';
 
   /// `GET /files/{serverId}/{fileId}` — proxied with the server's auth, TLS

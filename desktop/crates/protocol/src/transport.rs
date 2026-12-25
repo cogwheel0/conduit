@@ -36,7 +36,9 @@ pub mod routes {
     pub const RPC: &str = "/rpc";
 
     /// `POST` multipart: an attachment, streamed to the server. Answers with
-    /// an [`crate::UploadedFile`].
+    /// an [`crate::UploadedFile`]. `x-conduit-account` (percent-encoded,
+    /// optional) says whose server it is for: refused (`auth.sessionExpired`)
+    /// unread when another account is in use.
     pub const UPLOAD: &str = "/upload";
 
     /// `POST` a recording as the body, its type as `content-type`: answers

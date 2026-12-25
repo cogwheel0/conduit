@@ -41,6 +41,7 @@ use gpui_kit::{
 
 use super::code_runs::run_part;
 use super::lazy_chunk::LazyChunk;
+use super::left_out::says_left_out;
 use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
@@ -1467,6 +1468,7 @@ impl AssistantRow {
             }
             MessageBlockKind::Status => {
                 let line = status_line(block, &l10n)?;
+                let whole = says_left_out(block);
                 let pending = block.pending == Some(true);
                 let x = format!("x{i}");
                 let expanded = self.shows(&x, cx);
@@ -1565,7 +1567,8 @@ impl AssistantRow {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .h(px(ACTIVITY_ROW))
+                            .min_h(px(ACTIVITY_ROW))
+                            .when(!whole, |d| d.h(px(ACTIVITY_ROW)))
                             .text_size(px(DISCLOSURE_TEXT))
                             .text_color(r.text_subtle)
                             .when(can_open, |d| d.cursor_pointer())
@@ -1576,7 +1579,7 @@ impl AssistantRow {
                                     r.text_subtle,
                                 ))
                             })
-                            .child(SharedString::from(line))
+                            .child(div().min_w_0().child(SharedString::from(line)))
                             .when(can_open, |d| d.child(self.chevron_for(&x, &t, cx)))
                             .on_click(cx.listener({
                                 let x = x.clone();
