@@ -1325,7 +1325,7 @@ void main() {
   });
 
   group('ActiveChatsSync — logout / socket teardown', () {
-    test('clears the set when the bound socket becomes null', () {
+    test('clears the set when the bound socket becomes null', () async {
       final socket = _MockSocketService();
       final api = _FakeApiService();
       addTearDown(socket.disposeController);
@@ -1354,6 +1354,8 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         conversationsProvider.overrideWith(() => _FakeConversations(const [])),
       ]);
+      // Once the refresh it is told in is over.
+      await container.pump();
 
       check(container.read(activeChatIdsProvider)).isEmpty();
       // A queued callback from the disposed authenticated socket must not be

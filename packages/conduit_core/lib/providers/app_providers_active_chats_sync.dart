@@ -248,14 +248,10 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       if (identical(prev, next)) return;
       _boundApi = next;
       _bindSocket(_socket, force: true);
-      ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
-      final approvals = ref.read(pendingApprovalChatIdsProvider.notifier)
-        ..setAll(const {});
       // Between two clients there can be none: that is no other account.
-      if (next != null && next.serverConfig.id != _accountId) {
-        _accountId = next.serverConfig.id;
-        approvals.forgetDropped();
-      }
+      final another = next != null && next.serverConfig.id != _accountId;
+      if (another) _accountId = next.serverConfig.id;
+      _clearSoon(anotherAccount: another);
       // The same account reached another way keeps its list, which is then
       // not given again.
       _refreshSoon();
@@ -264,8 +260,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       if (identical(prev, next)) return;
       _boundAuthSessionEpoch = next;
       _bindSocket(_socket, force: true);
-      ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
-      ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
+      _clearSoon();
     });
 
     // Asks once the list is there, and again after a question that failed.
@@ -301,8 +296,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       // Logout / session teardown: the socket the spinners were derived from is
       // gone. Drop the whole set so a stale `generating` indicator cannot
       // survive into the next session.
-      ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
-      ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
+      _clearSoon();
       return;
     }
 
@@ -353,11 +347,39 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   /// more ahead of their turn, in the middle of a sign-in too.
   void _refreshSoon() => _refreshWaits ??= afterRefresh(ref.container, () {
     _refreshWaits = null;
-    if (ref.mounted) _refreshListed();
+    if (!ref.mounted) return;
+    _clear();
+    _refreshListed();
   });
 
   /// One wait at a time: it reads what there is once it is over.
   Future<void>? _refreshWaits;
+
+  /// Empties both sets, which were another session's, once the refresh a
+  /// listener here is told in is over. What follows them can have its new value
+  /// in that refresh already, and would get another.
+  void _clearSoon({bool anotherAccount = false}) {
+    _clearWanted = true;
+    _forgetWanted |= anotherAccount;
+    unawaited(
+      afterRefresh(ref.container, () {
+        if (ref.mounted) _clear();
+      }),
+    );
+  }
+
+  bool _clearWanted = false;
+  bool _forgetWanted = false;
+
+  void _clear() {
+    if (!_clearWanted) return;
+    final forget = _forgetWanted;
+    _clearWanted = _forgetWanted = false;
+    ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
+    final approvals = ref.read(pendingApprovalChatIdsProvider.notifier)
+      ..setAll(const {});
+    if (forget) approvals.forgetDropped();
+  }
 
   /// Asks the server about its account's chats listed now, unless this
   /// connection has asked. Others are none of its business: Direct and
