@@ -114,7 +114,6 @@ abstract class _ApiServiceBase {
   // Whether the server calls a reply still running a run
   // ([ServerVersionCompat.runsVersion]): null until its version says.
   bool? _servesRuns;
-  bool _keepsAnswersLeftOut = false;
   // What memory is for an account with no Memory setting of its own: null
   // until a signed-in read of `/api/config`, or the app's saved copy of one
   // ([seedMemoryDefault]), says.
@@ -1328,9 +1327,6 @@ abstract class _ApiServiceBase {
       ServerVersionCompat.runsVersion,
     );
     if (servesRuns != null) _setServesRuns(servesRuns);
-    _keepsAnswersLeftOut = ServerVersionCompat.keepsAnswersLeftOut(
-      rawVersion?.toString(),
-    );
   }
 
   void _setServesRuns(bool servesRuns) {

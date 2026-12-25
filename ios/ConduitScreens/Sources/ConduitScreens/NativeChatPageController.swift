@@ -766,6 +766,7 @@
       if facts.chatId != self.facts.chatId { chatOpened.close(from: self) }
       recordingsFollow(from: self.facts, to: facts)
       self.facts = facts
+      notices.shows(chat: facts.chatId, conversation: model?.conversation)
       // Another chat: an edit of the last one's question ends.
       if let editingQuestion, editingQuestion.conversation != model?.conversation || draft.chatId != facts.chatId {
         cancelEdit()

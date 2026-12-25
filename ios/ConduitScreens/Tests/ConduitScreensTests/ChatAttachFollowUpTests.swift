@@ -70,8 +70,12 @@ final class PageNoticesTests: XCTestCase {
     XCTAssertNotNil(notices.passing, "the same chat")
     // A new chat gets its id: the chat changes, the counter does not.
     notices.composer("The draft could not be saved", action: "Retry", revision: 2, chat: nil, conversation: 2)
+    notices.shows(chat: "chat-b", conversation: 2)
     XCTAssertFalse(notices.passed(0.25, seen: true, held: false, chat: "chat-b", conversation: 2))
     XCTAssertNotNil(notices.passing, "the same new chat, now stored")
+    // And New Chat after it is another chat, though neither had an id when
+    // the notice came.
+    XCTAssertTrue(notices.passed(0.25, seen: true, held: false, chat: nil, conversation: 3))
     // From a new chat to a stored one: both change.
     notices.composer("The draft could not be saved", action: "Retry", revision: 3, chat: nil, conversation: 3)
     XCTAssertTrue(notices.passed(0.25, seen: true, held: false, chat: "chat-c", conversation: 4))
