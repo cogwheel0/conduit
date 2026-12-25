@@ -788,6 +788,8 @@ pub struct AreaLists<'a> {
     pub notes: Option<&'a [NoteSummary]>,
     pub channels: Option<&'a [ChannelSummary]>,
     pub hermes: Option<&'a HermesSessions>,
+    /// Somebody waits for it and the archived ones: neither's failure shows.
+    pub hermes_asked: bool,
     /// The Hermes connection in use, by name, and how many are saved: the
     /// section's switcher row.
     pub hermes_connection: Option<(&'a str, usize)>,
@@ -1221,8 +1223,8 @@ fn hermes_rows<Tz: TimeZone>(
         // Ticked with nothing archived: no section. A read that failed says
         // so, with Try Again, as a failed area does, under the archived
         // sessions the daemon still knows, unless the conversations' message
-        // speaks for it: one read brings both.
-        let archived_failed = hermes.archived_failed && !failed;
+        // speaks for it: one read brings both. Nor while somebody waits for it.
+        let archived_failed = hermes.archived_failed && !failed && !lists.hermes_asked;
         if archived_failed || !archived.is_empty() {
             let open = !lists.closed(HermesGroup::Archived.key());
             out.push(SidebarItem::HermesGroup {
