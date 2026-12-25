@@ -178,6 +178,12 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.serversStatus,
     result: ServerStatus.fromJson,
   );
+  static const serversDismissVersionNotice =
+      ConduitMethodSpec<ServerVersionRef, OkResult>(
+        ConduitMethods.serversDismissVersionNotice,
+        params: ServerVersionRef.fromJson,
+        result: OkResult.fromJson,
+      );
   static const authStatus = ConduitMethodSpec<void, AuthSnapshot>(
     ConduitMethods.authStatus,
     result: AuthSnapshot.fromJson,
@@ -3086,6 +3092,7 @@ abstract final class ConduitMethodSpecs {
         serversAddressesRemove,
         serversAddressesReorder,
         serversStatus,
+        serversDismissVersionNotice,
         authStatus,
         authLoginWithPassword,
         authLoginWithLdap,

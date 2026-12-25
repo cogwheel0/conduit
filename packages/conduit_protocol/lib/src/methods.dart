@@ -114,11 +114,12 @@ abstract final class ConduitMethods {
   static const String serversAddressesReorder = 'servers.addresses.reorder';
 
   /// Live state of the active server: capabilities, version, reachability.
-  ///
-  /// Distinct from `accounts.list`, which reports stored configuration. This
-  /// one is about what the server is doing right now, and is what the version
-  /// gate and the connection-issue page both read.
+  /// `accounts.list` reports what is stored; this asks the server.
   static const String serversStatus = 'servers.status';
+
+  /// Puts `ServerStatus.versionNotice` away for one server and version.
+  static const String serversDismissVersionNotice =
+      'servers.dismissVersionNotice';
 
   /// The current session, without a token.
   static const String authStatus = 'auth.status';

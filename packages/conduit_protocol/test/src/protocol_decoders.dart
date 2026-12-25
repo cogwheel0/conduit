@@ -668,6 +668,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'serverStatusReachable': ServerStatus.fromJson,
       'serverStatusUnreachable': ServerStatus.fromJson,
       'serverStatusTooNew': ServerStatus.fromJson,
+      'serverVersionRef': ServerVersionRef.fromJson,
       'appPreferencesDefault': AppPreferences.fromJson,
       'appPreferencesFull': AppPreferences.fromJson,
       'appPreferencesPatch': AppPreferencesPatch.fromJson,

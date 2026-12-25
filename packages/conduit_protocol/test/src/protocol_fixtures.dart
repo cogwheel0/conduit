@@ -3209,7 +3209,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     reachability: ServerReachability.reachable,
     version: '0.99.0',
     isVersionSupported: false,
+    versionNotice: true,
     maxSupportedVersion: '0.11.3',
+  ),
+  'serverVersionRef': const ServerVersionRef(
+    serverId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    version: '99.0.0',
   ),
   'appPreferencesDefault': const AppPreferences(),
   'appPreferencesFull': const AppPreferences(

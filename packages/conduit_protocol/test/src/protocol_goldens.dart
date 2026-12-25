@@ -8364,6 +8364,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "reachability": "unknown",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
@@ -8414,6 +8415,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "reachable",
   "version": "0.11.3",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
@@ -8463,6 +8465,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "reachability": "unreachable",
   "isVersionSupported": true,
+  "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
@@ -8514,9 +8517,16 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reachability": "reachable",
   "version": "0.99.0",
   "isVersionSupported": false,
+  "versionNotice": true,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}
+}''',
+
+  'serverVersionRef': r'''
+{
+  "serverId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "version": "99.0.0"
 }''',
 
   'appPreferencesDefault': r'''
