@@ -3200,6 +3200,7 @@
   "backgroundServiceChannelName": "后台服务",
   "backgroundServiceChannelDescription": "Conduit 的后台服务",
   "assistantSummarizePage": "总结页面",
+  "assistantScreenNotSent": "屏幕内容未发送。请打开想用的聊天，然后重试。",
   "assistantAskAboutPage": "询问此页面",
   "shareImportInterrupted": "共享内容的导入已中断。请重新共享这些文件。",
   "shareImportTimedOut": "Conduit 已停止等待共享的文件。它们仍可能稍后到达，请先查看聊天，再决定是否重新共享。",

@@ -5031,6 +5031,7 @@
   "backgroundServiceChannelName": "バックグラウンドサービス",
   "backgroundServiceChannelDescription": "Conduit のバックグラウンドサービス",
   "assistantSummarizePage": "ページを要約",
+  "assistantScreenNotSent": "画面の内容は送信されませんでした。使いたいチャットを開いて、もう一度お試しください。",
   "assistantAskAboutPage": "ページについて質問",
   "shareImportInterrupted": "共有されたコンテンツの取り込みが中断されました。ファイルをもう一度共有してください。",
   "shareImportTimedOut": "共有されたファイルの待機を終了しました。あとから届く場合があるため、もう一度共有する前にチャットを確認してください。",

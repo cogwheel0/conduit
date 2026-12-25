@@ -37,6 +37,15 @@ class _Client extends FakeSyncApiClient {
   /// Runs once the chat was read for a push whose stop the server has taken.
   void Function()? onReadAfterStop;
 
+  /// Runs as the server takes the stop.
+  void Function()? onStop;
+
+  @override
+  Future<void> stopChatTasks(String chatId) async {
+    await super.stopChatTasks(chatId);
+    onStop?.call();
+  }
+
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
     final read = await super.getChatRaw(id);
@@ -268,6 +277,41 @@ void main() {
       }
     }
   }
+
+  // As it was saved while it streamed.
+  const noWordOnDone = {'done': null};
+
+  test('an answer stopped here waits for the rest also where the server\'s '
+      'copy does not say whether it is done, and only once', () async {
+    await seed(done: false, beside: noWordOnDone);
+    await finishHere('Tenmoku', stopped: true);
+    await check(push.pushUpdateChat(_chatId)).throws<TimedOutboxDeferral>();
+    serverWrites('Tenmoku, reduced.');
+    await push.pushUpdateChat(_chatId);
+    checkKept('Tenmoku, reduced.');
+  });
+
+  test('an answer another device finishes while the stop is asked is that '
+      'device\'s, also where the server\'s copy did not say it was not done',
+      () async {
+    const text = 'Tenmoku, reduced.';
+    await seed(done: false, content: text, beside: noWordOnDone);
+    await finishHere(
+      'Tenmoku',
+      stopped: true,
+      beside: {
+        'error': {'content': 'Cut off here.'},
+      },
+    );
+    client.onStop = () => serverWrites(text);
+    await push
+        .pushUpdateChat(_chatId)
+        .onError<TimedOutboxDeferral>((_, _) {});
+    await push.pushUpdateChat(_chatId);
+
+    checkKept(text);
+    check((stored()['a1'] as Map)['error']).isNull();
+  });
 
   test(
     'every answer is named to a server that may drop one left out',

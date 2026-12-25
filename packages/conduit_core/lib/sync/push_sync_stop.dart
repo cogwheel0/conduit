@@ -184,17 +184,20 @@ extension _SettledAnswers on PushSync {
         messages.add(message);
       } else if (ours.contains(message.id)) {
         final held = before[message.id];
-        // Finished by this stop alone, with the text it held: still the
-        // unfinished copy a settle finishes, and not another device's answer.
-        final finishedByStop =
+        // Nothing but this stop came between.
+        final asHeld =
             held != null &&
-            held.payload['done'] == false &&
             held.content == copy.content &&
             PushSync._deepEquality.equals(
               held.payload['output'],
               copy.payload['output'],
             );
-        finishedNow |= finishedByStop;
+        // Finished by this stop alone, with the text it held: still the
+        // unfinished copy a settle finishes, and not another device's answer.
+        final finishedByStop = asHeld && held.payload['done'] == false;
+        // One saved while it streamed says nothing of `done`. The rest of it
+        // may follow as well, but whose it is once finished is open.
+        finishedNow |= asHeld && held.payload['done'] != true;
         messages.add(
           await _settledOver(
             message,
