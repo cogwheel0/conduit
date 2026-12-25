@@ -457,7 +457,13 @@ impl NotePane {
         };
         div()
             .id("note-footer")
-            .role(Role::Status)
+            // No status: it changes with each key.
+            .role(Role::Group)
+            .aria_label(SharedString::from(format!(
+                "{}, {}",
+                l.word_count(words as i64),
+                l.char_count(chars as i64)
+            )))
             .w_full()
             .flex()
             .items_center()

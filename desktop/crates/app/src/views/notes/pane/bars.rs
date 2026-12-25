@@ -53,6 +53,23 @@ impl NotePane {
                         .into_any_element(),
                 ],
             )
+        } else if self.copy.shown() {
+            let (open, dismiss) = (entity.clone(), entity.clone());
+            (
+                l.desktop_note_copy_kept(),
+                vec![
+                    Button::new("note-copy-open", l.desktop_note_open_copy())
+                        .on_click(Rc::new(move |_, _, cx| {
+                            open.update(cx, |p, cx| p.open_copy(cx)).ok();
+                        }))
+                        .into_any_element(),
+                    Button::new("note-copy-ok", l.desktop_done())
+                        .on_click(Rc::new(move |_, _, cx| {
+                            dismiss.update(cx, |p, cx| p.dismiss_copy(cx)).ok();
+                        }))
+                        .into_any_element(),
+                ],
+            )
         } else if let Some(detail) = &self.detail
             && !detail.summary.can_edit
         {
@@ -70,6 +87,7 @@ impl NotePane {
             div()
                 .id("note-banner")
                 .role(Role::Status)
+                .aria_label(SharedString::from(text.clone()))
                 .w_full()
                 .flex()
                 .items_center()

@@ -26,6 +26,9 @@ enum AnswerErrorCode {
   /// Any refusal nothing more is known about.
   refused(showsWords: true),
   modelUnavailable(showsWords: true),
+
+  /// The model that makes pictures, chosen in Settings, not the chat's.
+  imageModelUnavailable(showsWords: true),
   chatTooLong(showsWords: true),
   declined(showsWords: true),
 
