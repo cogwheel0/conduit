@@ -385,7 +385,6 @@ pub fn js_string(value: &str) -> String {
 /// height is the content's, measured from the body: the document's own
 /// scroll height is never less than the frame, so an embed could grow but
 /// never shrink to a short page.
-/// And an Esc, once the page has had it and left it unused.
 pub const EMBED_FRAME_SCRIPT: &str = "(()=>{\
 const report=()=>{const b=document.body;if(!b)return;\
 const r=b.getBoundingClientRect(),m=parseFloat(getComputedStyle(b).marginBottom)||0;\
@@ -402,14 +401,21 @@ addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
 const url=a.href;if(!/^https?:/i.test(url))return;\
 if(url.includes('#')&&url.split('#')[0]===location.href.split('#')[0])return;e.preventDefault();\
-parent.postMessage({type:'conduit-open-link',url},'*');},true);\
-addEventListener('keydown',(e)=>{if(!e.isTrusted||parent===window||e.key!=='Escape')return;\
-setTimeout(()=>{if(!e.defaultPrevented)parent.postMessage({type:'conduit-escape'},'*');},0);},true);})();";
+parent.postMessage({type:'conduit-open-link',url},'*');},true);})();";
+
+/// Tells the app of an Esc in any of the page's frames, those the page makes
+/// too, once the page has had the key and left it unused:
+/// `{"type":"escape"}`. A page can post the same, so the app asks
+/// `web_guard` whether the key was pressed.
+pub const ESCAPE_SCRIPT: &str = "(()=>{\
+addEventListener('keydown',(e)=>{if(!e.isTrusted||e.key!=='Escape')return;\
+setTimeout(()=>{if(!e.defaultPrevented)top.postMessage({type:'conduit-escape'},'*');},0);},true);\
+if(top===window)addEventListener('message',(e)=>{if((e.data||{}).type==='conduit-escape')\
+window.webkit.messageHandlers.conduitHost.postMessage('{\"type\":\"escape\"}');});})();";
 
 /// The host page's half: what the embed's frame posts goes on to the app
 /// through its own handler (the top document's only: see `web_guard`), as
-/// `{"type":"height","height":N}`, `{"type":"open","url":"…"}` or, for an
-/// Esc the page left unused, `{"type":"escape"}`. The app
+/// `{"type":"height","height":N}` or `{"type":"open","url":"…"}`. The app
 /// opens a link only after a click or key press it saw in the web view.
 const EMBED_HOST_SCRIPT: &str = "<script>window.addEventListener('message',(e)=>{\
 const f=document.getElementById('embed-frame');if(!f||e.source!==f.contentWindow)return;\
@@ -418,10 +424,7 @@ const host=(m)=>window.webkit.messageHandlers.conduitHost.postMessage(JSON.strin
 if(d.type==='conduit-embed-height'){const h=Number(d.height);\
 if(Number.isFinite(h)&&h>0)host({type:'height',height:h});}\
 else if(d.type==='conduit-open-link'&&typeof d.url==='string'){\
-host({type:'open',url:d.url});}\
-else if(d.type==='conduit-escape'){host({type:'escape'});}});\
-window.addEventListener('keydown',(e)=>{if(e.isTrusted&&e.key==='Escape')\
-window.webkit.messageHandlers.conduitHost.postMessage('{\"type\":\"escape\"}');});</script>";
+host({type:'open',url:d.url});}});</script>";
 
 /// The page for HTML or SVG a tool returned, shown inline in an answer:
 /// the Preview window's page and policy (no network: inline scripts and

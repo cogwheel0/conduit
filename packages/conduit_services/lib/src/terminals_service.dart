@@ -455,15 +455,27 @@ final class TerminalsService {
     if (text.length > kHtmlFilePageMaxLength) {
       return const TerminalHtmlFile(tooLong: true);
     }
-    return TerminalHtmlFile(
-      missesParts: await _container
-          .read(workerManagerProvider)
-          .schedule(
-            htmlFileLoadsOtherFiles,
-            text,
-            debugLabel: 'html_file_page',
-          ),
-    );
+    try {
+      return TerminalHtmlFile(
+        missesParts: await _container
+            .read(workerManagerProvider)
+            .schedule(
+              htmlFileLoadsOtherFiles,
+              text,
+              debugLabel: 'html_file_page',
+            ),
+      );
+    } catch (error, stackTrace) {
+      // The text is there: the file opens, and its page with no word on
+      // what that lacks.
+      DebugLogger.error(
+        'html-file-check-failed',
+        scope: 'daemon/terminals',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const TerminalHtmlFile();
+    }
   }
 
   Future<TerminalFileContent> download(TerminalPath request) async {

@@ -15,6 +15,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart'
     show kHtmlFilePageMaxLength;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/worker_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -301,6 +302,27 @@ void main() {
       check(because: name, read.text).equals(content);
       check(because: name, read.html).equals(html);
     }
+  });
+
+  test('an HTML file is read also when its page cannot be checked', () async {
+    final unchecked = ProviderContainer(
+      parent: container,
+      overrides: [
+        workerManagerProvider.overrideWithValue(
+          WorkerManager(worker: const _NoWorker()),
+        ),
+      ],
+    );
+    addTearDown(unchecked.dispose);
+    final terminals = TerminalsService(unchecked);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    server.content = '<p>High water</p>';
+    final read = await terminals.read(
+      TerminalPath(handle: box.handle, path: '/srv/tides.html'),
+    );
+    check(read.text).equals(server.content);
+    check(read.html).equals(const TerminalHtmlFile());
   });
 
   group('live terminal watches', () {
@@ -1407,4 +1429,12 @@ Future<bool> _endedFor(ComputerView view) async {
   } on Object {
     return false;
   }
+}
+
+final class _NoWorker implements WorkerPort {
+  const _NoWorker();
+
+  @override
+  Future<R> run<Q, R>(WorkerCallback<Q, R> callback, Q message) =>
+      Future.error(StateError('no isolate to be had'));
 }

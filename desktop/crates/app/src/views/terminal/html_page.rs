@@ -15,6 +15,7 @@ use futures::StreamExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, SharedString, Task, WeakEntity, Window};
 
+use crate::stores::accounts::InSession;
 use crate::views::chat::embed::{PageMessage, page_message};
 use crate::views::chat::inline_web::{InlineWebView, inline_web};
 use crate::views::chat::link_question::LinkQuestion;
@@ -54,6 +55,7 @@ impl HtmlPage {
     pub fn new(
         text: SharedString,
         file: TerminalHtmlFile,
+        began: InSession,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -63,7 +65,7 @@ impl HtmlPage {
             side: Side::Page,
             failed: !InlineWebView::HELD,
             web: None,
-            question: LinkQuestion::default(),
+            question: LinkQuestion::new(began),
             #[cfg(target_os = "macos")]
             guard: None,
             _made: None,
@@ -144,6 +146,7 @@ impl HtmlPage {
             .with_incognito(true)
             .with_devtools(false)
             .with_background_color((255, 255, 255, 255))
+            .with_initialization_script_for_main_only(preview::ESCAPE_SCRIPT.to_string(), false)
             .with_navigation_handler(|url: String| preview::own_document(&url))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
         let Some(web) = InlineWebView::held(builder, window, &[], &[]) else {
@@ -187,15 +190,23 @@ impl HtmlPage {
         cx.notify();
     }
 
-    /// What the page sent: Esc, or a link, which is asked about right after a click or
-    /// key press in this page that the app saw itself.
+    /// What the page sent: Esc, or a link, which is asked about. Either only
+    /// right after a key press or click in this page that the app saw itself.
     fn heard(&mut self, body: &str, window: &mut Window, cx: &mut Context<Self>) {
         if page_message(body) == Some(PageMessage::Escape) {
-            return cx.emit(Left);
+            if self.escaped() {
+                cx.emit(Left);
+            }
+            return;
         }
         if let Some(url) = link_of(body, || self.user_activated()) {
             self.question.ask(&url, |p| &mut p.question, window, cx);
         }
+    }
+
+    #[cfg(test)]
+    pub fn ask(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.question.ask(url, |p| &mut p.question, window, cx);
     }
 
     fn user_activated(&self) -> bool {
@@ -204,6 +215,16 @@ impl HtmlPage {
             .web
             .as_ref()
             .is_some_and(|web| crate::views::chat::web_guard::take_activation(web.webview()));
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    fn escaped(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self
+            .web
+            .as_ref()
+            .is_some_and(|web| crate::views::chat::web_guard::take_escape(web.webview()));
         #[cfg(not(target_os = "macos"))]
         false
     }
@@ -249,11 +270,29 @@ mod tests {
         cx: &mut gpui_kit::TestAppContext,
     ) -> (gpui_kit::Entity<HtmlPage>, &mut gpui_kit::VisualTestContext) {
         cx.update(crate::views::test_globals);
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let accounts = cx.new(|_| crate::stores::accounts::AccountsStore::new(daemon.rpc()));
         let vcx = cx.add_empty_window();
         let page = vcx.update(|window, cx| {
-            cx.new(|cx| HtmlPage::new("<p>High water</p>".into(), file, window, cx))
+            let began = InSession::now(&accounts, cx);
+            cx.new(|cx| HtmlPage::new("<p>High water</p>".into(), file, began, window, cx))
         });
         (page, vcx)
+    }
+
+    /// A page's word that Esc was pressed closes nothing by itself.
+    #[gpui_kit::test]
+    fn a_page_cannot_close_its_own_sheet(cx: &mut gpui_kit::TestAppContext) {
+        let (page, vcx) = page_of(file(false), cx);
+        let left = Rc::new(std::cell::Cell::new(false));
+        let heard = left.clone();
+        vcx.update(|_, cx| cx.subscribe(&page, move |_, _: &Left, _| heard.set(true)))
+            .detach();
+        page.update_in(vcx, |p, window, cx| {
+            p.heard(r#"{"type":"escape"}"#, window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(!left.get());
     }
 
     /// Where no web view can be held, no page is ever offered.

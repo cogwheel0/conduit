@@ -302,11 +302,18 @@ impl FileSheet {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
-        cx.observe(&stores.accounts, |_, _, cx| cx.notify())
-            .detach();
+        cx.observe(&stores.accounts, |sheet, _, cx| {
+            // The page, and a link it asks about, end with the session.
+            if !sheet.of.began.lasts(cx) {
+                sheet.page = None;
+            }
+            cx.notify();
+        })
+        .detach();
         window.focus(&focus, cx);
         let page = text.clone().zip(html).map(|(text, html)| {
-            let page = cx.new(|cx| HtmlPage::new(text.into(), html, window, cx));
+            let began = of.began.clone();
+            let page = cx.new(|cx| HtmlPage::new(text.into(), html, began, window, cx));
             cx.observe(&page, |_, _, cx| cx.notify()).detach();
             cx.subscribe(&page, |sheet, _, _: &Left, cx| sheet.done(cx))
                 .detach();
@@ -634,6 +641,52 @@ mod tests {
         page.update(vcx, |_, cx| cx.emit(Left));
         vcx.run_until_parked();
         assert!(vcx.update(|_, cx| sheet::current::<FileSheet>(cx).is_none()));
+    }
+
+    /// Switched to another account, the file's page is gone, and a link it
+    /// asked about opens nothing. Its source stays.
+    #[gpui_kit::test]
+    fn a_page_ends_with_the_session_it_began_in(cx: &mut gpui_kit::TestAppContext) {
+        use crate::shell::sheet::HeldAnswers;
+        use crate::stores::accounts::tests::{other, two};
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        for (url, switches) in [
+            ("https://tides.example/", false),
+            ("https://late.example/", true),
+        ] {
+            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            let sheet = vcx.update(|window, cx| {
+                let of = Source {
+                    handle: "h1".into(),
+                    path: None,
+                    began: InSession::now(&stores.accounts, cx),
+                };
+                let (name, text) = ("tides.html".into(), "<p>High water</p>".into());
+                let html = Some(TerminalHtmlFile::default());
+                let stores = stores.clone();
+                cx.new(|cx| FileSheet::new(stores, of, name, Some(text), html, window, cx))
+            });
+            // A test's window takes no web view, which ends a page's question:
+            // asked after that.
+            vcx.run_until_parked();
+            let page = sheet.read_with(vcx, |s, _| s.page().cloned().expect("no page"));
+            page.update_in(vcx, |page, window, cx| page.ask(url, window, cx));
+            drop(page);
+            let mut answers =
+                vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+            if switches {
+                stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+            }
+            let _ = answers.remove(0).send(true);
+            vcx.run_until_parked();
+            assert_eq!(vcx.opened_url().as_deref(), Some("https://tides.example/"));
+            sheet.read_with(vcx, |s, _| {
+                assert_eq!(s.page().is_some(), !switches);
+                assert!(s.text().is_some());
+            });
+        }
     }
 
     fn content(kind: &str, text: Option<&str>, b64: Option<&str>) -> TerminalFileContent {

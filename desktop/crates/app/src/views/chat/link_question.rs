@@ -7,15 +7,25 @@ use gpui_kit::{App, Context, Task, Window};
 use super::markdown::{open_web_link, web_link};
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetCloser, SheetSpec, present_sheet_closable};
+use crate::stores::accounts::InSession;
 
-/// A page's question about a link, one at a time. Dropped, it opens nothing.
-#[derive(Default)]
+/// A page's question about a link, one at a time. Dropped, or once the account
+/// session the page is of is over, it opens nothing.
 pub struct LinkQuestion {
+    began: InSession,
     asking: Option<SheetCloser>,
     _asked: Option<Task<()>>,
 }
 
 impl LinkQuestion {
+    pub fn new(began: InSession) -> Self {
+        Self {
+            began,
+            asking: None,
+            _asked: None,
+        }
+    }
+
     /// Asks over `window` whether `url` is to open. `of` finds the question
     /// again in the page it is of.
     pub fn ask<V: 'static>(
@@ -42,8 +52,9 @@ impl LinkQuestion {
         self._asked = Some(cx.spawn(async move |page, cx| {
             let yes = answer.await;
             page.update(cx, |page, cx| {
-                of(page).asking = None;
-                if yes {
+                let question = of(page);
+                question.asking = None;
+                if yes && question.began.lasts(cx) {
                     open_web_link(target.as_str(), cx);
                 }
             })
