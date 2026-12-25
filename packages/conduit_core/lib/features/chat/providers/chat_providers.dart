@@ -225,6 +225,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
@@ -308,6 +309,8 @@ import 'package:conduit_core/features/chat/services/chat_backup.dart'
     show ChatImportPreview, prepareChatImport;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
+import 'package:conduit_core/features/chat/services/code_execution.dart'
+    show chatIsOpenWebUis;
 import 'package:conduit_core/features/chat/services/chat_data_controls.dart';
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart';
 import 'package:conduit_core/features/chat/services/chat_history_reader.dart';

@@ -2522,8 +2522,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     return ((await query.getSingle()).read(maxExpr) ?? -1) + 1;
   }
 
-  /// Adds [childId] to [parentId]'s stored `childrenIds`, which a push sends
-  /// as stored.
+  /// Adds [childId] to [parentId]'s stored `childrenIds`. No change to send: the
+  /// server lists a message's replies by their parent.
   Future<void> _appendChild(
     String chatId,
     String parentId,
@@ -2540,10 +2540,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     await (update(
       messages,
     )..where((t) => t.chatId.equals(chatId) & t.id.equals(parentId))).write(
-      MessagesCompanion(
-        payload: Value(jsonEncode(payload)),
-        dirty: const Value(true),
-      ),
+      MessagesCompanion(payload: Value(jsonEncode(payload))),
     );
   }
 
@@ -3563,6 +3560,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           kDeleteOnlyEmptyKey: true,
         },
       );
+      // That delete moves the server's end to the question.
+      await _outboxDao.enqueue(
+        kind: OutboxKind.updateChat,
+        chatId: chatId,
+        payload: const {kUpdateChatBranchEditKey: true},
+      );
     }
     final current = (await getChat(chatId))?.currentMessageId;
     final tip = gone.where((row) => row.id == current).firstOrNull;
@@ -4024,10 +4027,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     await (update(
       messages,
     )..where((t) => t.chatId.equals(chatId) & t.id.equals(parentId))).write(
-      MessagesCompanion(
-        payload: Value(updatedPayload),
-        dirty: const Value(true),
-      ),
+      MessagesCompanion(payload: Value(updatedPayload)),
     );
   }
 

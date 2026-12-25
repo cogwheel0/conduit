@@ -4058,6 +4058,10 @@ pub enum CallStandardReason {
     HermesVoiceLiveOff,
     #[serde(rename = "noAudio")]
     NoAudio,
+    /// The chat's Hermes session is on another saved connection than the one
+    /// in use; the call's first words offer to switch.
+    #[serde(rename = "hermesOtherConnection")]
+    HermesOtherConnection,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -4129,6 +4133,9 @@ pub struct CallState {
     /// `calls.stopWork` stops it and no other answer, and the call goes on.
     #[serde(default)]
     pub can_stop_work: bool,
+    /// The request `canStopWork` is about (`CallStopWork.request`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_request: Option<i64>,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4177,6 +4184,7 @@ impl Default for CallState {
             answered_by_voice: Default::default(),
             model_missed_words: Default::default(),
             can_stop_work: Default::default(),
+            work_request: None,
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -4194,6 +4202,14 @@ impl Default for CallState {
 
 fn default_call_state_phase() -> CallPhase {
     CallPhase::Idle
+}
+
+/// Params for `calls.stopWork`: the request as the window shows it
+/// (`CallState.workRequest`). Once it is over, nothing is stopped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallStopWork {
+    pub request: i64,
 }
 
 /// Params for `calls.start`: a call in chat `chatId`, or in a new chat
@@ -5987,7 +6003,7 @@ pub struct ChatSummary {
 /// (the phone's conversation menu rules), as loaded when it was listed: a
 /// permission still loading reads as not allowed, and the list is sent
 /// again once it loads. A window leaves out what is false.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMenuAbilities {
     /// Share Chat… (a LibreChat chat where its server allows links).
@@ -6011,6 +6027,30 @@ pub struct ChatMenuAbilities {
     /// Tags… (an Open WebUI chat the server holds).
     #[serde(default)]
     pub tags: bool,
+    /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
+    /// selection, the archive. False for another user's chat, and where the
+    /// Open WebUI account may not delete chats (its server refuses it).
+    #[serde(default = "default_chat_menu_abilities_delete")]
+    pub delete: bool,
+}
+
+impl Default for ChatMenuAbilities {
+    fn default() -> Self {
+        Self {
+            share: Default::default(),
+            duplicate: Default::default(),
+            r#move: Default::default(),
+            mark_unread: Default::default(),
+            generate_title: Default::default(),
+            export: Default::default(),
+            tags: Default::default(),
+            delete: default_chat_menu_abilities_delete(),
+        }
+    }
+}
+
+fn default_chat_menu_abilities_delete() -> bool {
+    true
 }
 
 /// A folder as the sidebar shows it.
@@ -6458,7 +6498,7 @@ pub struct ChatDetail {
 /// What one open chat offers right now, from the core's own rules (the
 /// account, the server's permissions, the backend). A window hides what is
 /// false rather than offering something the daemon would refuse.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatAbilities {
     /// Fork Chat: a new chat from a message (Open WebUI's fork, which needs
@@ -6491,6 +6531,23 @@ pub struct ChatAbilities {
     /// Deleting messages.
     #[serde(default)]
     pub delete_messages: bool,
+    /// False where the Open WebUI account may not edit questions and answers.
+    /// An editor already open may still be sent. The rules a message has of
+    /// its own come on top, for this and the next two.
+    #[serde(default = "default_chat_abilities_edit_messages")]
+    pub edit_messages: bool,
+    /// False where the account may not have an answer written again
+    /// (Regenerate, Retry, Regenerate With).
+    #[serde(default = "default_chat_abilities_regenerate")]
+    pub regenerate: bool,
+    /// False where the account may not have answers read aloud, in the
+    /// server's voice or the device's. One being read can still be stopped.
+    #[serde(default = "default_chat_abilities_read_aloud")]
+    pub read_aloud: bool,
+    /// Rating an answer: the account's own stored Open WebUI chat, where the
+    /// server takes ratings and the account may give them.
+    #[serde(default)]
+    pub rate: bool,
     /// Mark as Unread (the server keeps read state).
     #[serde(default)]
     pub mark_unread: bool,
@@ -6543,6 +6600,50 @@ pub struct ChatAbilities {
     /// on a server with context compaction on. Refused while it answers.
     #[serde(default)]
     pub compact: bool,
+}
+
+impl Default for ChatAbilities {
+    fn default() -> Self {
+        Self {
+            fork: Default::default(),
+            open_web_ui: Default::default(),
+            export: Default::default(),
+            export_json_only: Default::default(),
+            rollback: Default::default(),
+            merge: Default::default(),
+            branch: Default::default(),
+            delete_messages: Default::default(),
+            edit_messages: default_chat_abilities_edit_messages(),
+            regenerate: default_chat_abilities_regenerate(),
+            read_aloud: default_chat_abilities_read_aloud(),
+            rate: Default::default(),
+            mark_unread: Default::default(),
+            generate_title: Default::default(),
+            share: Default::default(),
+            save_temporary: Default::default(),
+            compare: Default::default(),
+            stop_answer: Default::default(),
+            branch_from_here: Default::default(),
+            undo_last_turn: Default::default(),
+            hermes_work: Default::default(),
+            hermes_context: Default::default(),
+            continue_response: Default::default(),
+            run_code: Default::default(),
+            compact: Default::default(),
+        }
+    }
+}
+
+fn default_chat_abilities_edit_messages() -> bool {
+    true
+}
+
+fn default_chat_abilities_regenerate() -> bool {
+    true
+}
+
+fn default_chat_abilities_read_aloud() -> bool {
+    true
 }
 
 /// Params for `chats.runCode`: a code block of `chatId` to run on the
@@ -16015,8 +16116,8 @@ pub struct RecordingDto {
     pub failure_noted: Option<i64>,
 }
 
-/// Reply to `recordings.list` and `recordings.discard`: the draft's
-/// recordings, oldest first.
+/// Reply to `recordings.list`, `recordings.discard` and
+/// `recordings.clearFailure`: the draft's recordings, oldest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingList {
@@ -16097,6 +16198,23 @@ pub struct RecordingRef {
     pub chat_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
+    /// As `RecordingTarget.openChat`.
+    #[serde(default)]
+    pub open_chat: bool,
+}
+
+/// Params for `recordings.clearFailure`: a recording was transcribed outside
+/// the services, by the Mac's own recognizer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingFailureRef {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    /// The `RecordingDto.failureNoted` that is over: one noted since stays.
+    pub noted: i64,
     /// As `RecordingTarget.openChat`.
     #[serde(default)]
     pub open_chat: bool,
@@ -24966,13 +25084,13 @@ pub mod methods {
         type Result = super::CallState;
     }
 
-    /// `calls.stopWork`: no params -> CallState.
+    /// `calls.stopWork`: CallStopWork -> CallState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct CallsStopWork;
 
     impl RpcMethod for CallsStopWork {
         const NAME: &'static str = "calls.stopWork";
-        type Params = NoParams;
+        type Params = super::CallStopWork;
         type Result = super::CallState;
     }
 
@@ -27832,6 +27950,18 @@ pub mod methods {
         type Result = super::VoiceTranscript;
     }
 
+    /// Forgets a saved recording's failure, for every window's next list.
+    ///
+    /// `recordings.clearFailure`: RecordingFailureRef -> RecordingList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct RecordingsClearFailure;
+
+    impl RpcMethod for RecordingsClearFailure {
+        const NAME: &'static str = "recordings.clearFailure";
+        type Params = super::RecordingFailureRef;
+        type Result = super::RecordingList;
+    }
+
     /// Checks an address for a LibreChat server and how to sign in there.
     ///
     /// `librechat.probe`: LibreChatProbe -> LibreChatProbeResult.
@@ -29435,7 +29565,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "calls.stopWork",
-        params: None,
+        params: Some("CallStopWork"),
         result: Some("CallState"),
     },
     MethodSpec {
@@ -30632,6 +30762,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "recordings.transcribe",
         params: Some("RecordingTranscribe"),
         result: Some("VoiceTranscript"),
+    },
+    MethodSpec {
+        name: "recordings.clearFailure",
+        params: Some("RecordingFailureRef"),
+        result: Some("RecordingList"),
     },
     MethodSpec {
         name: "librechat.probe",
@@ -31866,6 +32001,7 @@ pub mod conformance {
         "CallReport",
         "CallStart",
         "CallState",
+        "CallStopWork",
         "CancelledResult",
         "Capabilities",
         "ChangedFileDto",
@@ -32358,6 +32494,7 @@ pub mod conformance {
         "ReasoningOptions",
         "RecordingChunk",
         "RecordingDto",
+        "RecordingFailureRef",
         "RecordingList",
         "RecordingRef",
         "RecordingSaved",
@@ -32747,6 +32884,7 @@ pub mod conformance {
             "CallReport" => roundtrip::<super::CallReport>(json),
             "CallStart" => roundtrip::<super::CallStart>(json),
             "CallState" => roundtrip::<super::CallState>(json),
+            "CallStopWork" => roundtrip::<super::CallStopWork>(json),
             "CancelledResult" => roundtrip::<super::CancelledResult>(json),
             "Capabilities" => roundtrip::<super::Capabilities>(json),
             "ChangedFileDto" => roundtrip::<super::ChangedFileDto>(json),
@@ -33245,6 +33383,7 @@ pub mod conformance {
             "ReasoningOptions" => roundtrip::<super::ReasoningOptions>(json),
             "RecordingChunk" => roundtrip::<super::RecordingChunk>(json),
             "RecordingDto" => roundtrip::<super::RecordingDto>(json),
+            "RecordingFailureRef" => roundtrip::<super::RecordingFailureRef>(json),
             "RecordingList" => roundtrip::<super::RecordingList>(json),
             "RecordingRef" => roundtrip::<super::RecordingRef>(json),
             "RecordingSaved" => roundtrip::<super::RecordingSaved>(json),
@@ -33633,7 +33772,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
-    0x8c28e1992e78, // dto CallState
+    0x5347c96dd772, // dto CallState
+    0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
     0x56e688bba5f4, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
@@ -33678,7 +33818,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
-    0xb97d647b5cb1, // dto ChatAbilities
+    0x1a7168a42986, // dto ChatAbilities
     0x2ee814e793ca, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
@@ -33692,7 +33832,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
-    0xd288bd07e677, // dto ChatMenuAbilities
+    0xca103a1dd194, // dto ChatMenuAbilities
     0x9814f10d4214, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
@@ -34126,6 +34266,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8bffa8fe804a, // dto ReasoningOptions
     0x975d1bff6d8c, // dto RecordingChunk
     0xa4c5bada9a38, // dto RecordingDto
+    0xb3f5aad2aa32, // dto RecordingFailureRef
     0x12a02a15c0b1, // dto RecordingList
     0x70d2289f92b8, // dto RecordingRef
     0xe8080295da5f, // dto RecordingSaved
@@ -34386,7 +34527,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xe968ddb4b5f9, // enum CallPhase
     0x6a7c3121bbc1, // enum CallRefusal
     0x305b1581fdb7, // enum CallReportKind
-    0x4095d4acc191, // enum CallStandardReason
+    0x0fe990cbaccd, // enum CallStandardReason
     0x352aa8698da2, // enum ChannelAppReplyKind
     0x89bc1d323092, // enum ChannelKind
     0xe12577b2cf60, // enum ChannelMemberChangeResult
@@ -34641,7 +34782,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x898eb475f035, // method calls.resume
     0x3dfd0ac85e27, // method calls.skip
     0xb0a9a9f8d502, // method calls.start
-    0xe9acd95acbfb, // method calls.stopWork
+    0xa379b0ffa52f, // method calls.stopWork
     0x0594ce050c7a, // method channels.addMembers
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete
@@ -34964,6 +35105,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x320dc86ce008, // method queue.sendNow
     0xaec6e858e574, // method recordings.append
     0x943f6082c91b, // method recordings.begin
+    0x98384163ae9b, // method recordings.clearFailure
     0xcaf9257ec264, // method recordings.close
     0x5035f095a1e9, // method recordings.discard
     0xfedfd8140dba, // method recordings.list
@@ -35646,6 +35788,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xebc2a48f0cec, // name ConduitMethods.queueSendNow
     0xc7206fcf4d3c, // name ConduitMethods.recordingsAppend
     0xe4a91f4391ec, // name ConduitMethods.recordingsBegin
+    0x25dddeae6a3c, // name ConduitMethods.recordingsClearFailure
     0xbcb98497bab5, // name ConduitMethods.recordingsClose
     0xc86142d81ab5, // name ConduitMethods.recordingsDiscard
     0x8734f14aefb6, // name ConduitMethods.recordingsList

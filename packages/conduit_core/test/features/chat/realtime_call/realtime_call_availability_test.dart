@@ -1,7 +1,14 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
+    show AnswerState;
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -11,24 +18,34 @@ import 'package:conduit_core/features/chat/server_speech/server_speech_providers
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:conduit_core/voice/voice_session.dart';
+import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -109,7 +126,9 @@ void main() {
         activeConversationProvider.overrideWith(() => _Active(active)),
         apiServiceProvider.overrideWithValue(api),
         backendConfigProvider.overrideWith(
-          () => _Config(BackendConfig(serverId: 'server', enableRealtimeCall: realtimeOn)),
+          () => _Config(
+            BackendConfig(serverId: 'server', enableRealtimeCall: realtimeOn),
+          ),
         ),
         chatCallPermittedProvider.overrideWith((ref) async => permitted),
         directModelRegistryProvider.overrideWithValue(
@@ -161,6 +180,7 @@ void main() {
           activeConversationProvider.overrideWith(() => _Active(active)),
           temporaryChatEnforcedProvider.overrideWithValue(false),
           hermesApiServiceProvider.overrideWithValue(service),
+          hermesConfigProvider.overrideWithBuild((_, _) => service.config),
         ],
       );
       addTearDown(container.dispose);
@@ -198,6 +218,111 @@ void main() {
           .equals(RealtimeCallBlock.hermesVoiceLiveOff);
       check((await hermesRoute('{"mode":"gpt-live","available":false}')).block)
           .equals(RealtimeCallBlock.hermesVoiceLiveOff);
+    });
+  });
+
+  // Both offer the same model: its id does not say whose it is.
+  group('two saved Hermes connections', () {
+    /// The route of a call in [chat] while Orchard is the connection in use.
+    Future<RealtimeCallRoute> routeIn(
+      Conversation? chat, {
+      bool newChat = false,
+      void Function(ProviderContainer)? whileAsked,
+    }) async {
+      late final ProviderContainer container;
+      HermesDesktopApiService serviceOf(HermesConnectionProfile profile) {
+        final service = HermesDesktopApiService(
+          config: _hermesConfigOf(profile),
+          dashboardBridgeFactory: ({required root, required accessHeaders}) =>
+              _StatusBridge(
+                '{"mode":"gpt-live","available":true}',
+                asked: () => whileAsked?.call(container),
+              ),
+        );
+        addTearDown(service.close);
+        return service;
+      }
+
+      container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+          activeConversationProvider.overrideWith(() => _Active(chat)),
+          temporaryChatEnforcedProvider.overrideWithValue(false),
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabase.new),
+          appDatabaseProvider.overrideWith((ref) {
+            final database = AppDatabase(NativeDatabase.memory());
+            ref.onDispose(() => unawaited(database.close()));
+            return database;
+          }),
+          selectedModelProvider.overrideWith(_HermesSelected.new),
+          hermesConfigProvider.overrideWith(_TwoConnections.new),
+          hermesApiServiceProvider.overrideWith(
+            (ref) => serviceOf(
+              ref.watch(hermesConfigProvider).connectionId == _harbour.id
+                  ? _harbour
+                  : _orchard,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      if (chat != null && chat.messages.isNotEmpty) {
+        await rememberMixedHermesMessageProvenanceForTest(
+          container,
+          conversation: chat,
+          assistantMessage: chat.messages.last,
+        );
+        container.read(chatMessagesProvider.notifier).setMessages(chat.messages);
+      }
+      return container.read(realtimeCallRouteResolverProvider)(
+        hermesSyntheticModel(),
+        newChat: newChat,
+      );
+    }
+
+    test('a chat whose session is on the other one has no realtime call '
+        'through the one in use', () async {
+      final result = await routeIn(_mixedChatOn(_harbour));
+      check(result.hermes).isNull();
+      check(result.block).isNotNull();
+    });
+
+    test('nor has a session of the other one still open', () async {
+      final result = await routeIn(
+        markNativeHermesConversation(
+          _chat('local:hermes_20261111_harbour').copyWith(
+            metadata: {
+              kHermesConnectionIdentityMetadataKey:
+                  HermesConfigController.connectionIdentityFor(_harbour),
+            },
+          ),
+        ),
+      );
+      check(result.hermes).isNull();
+      check(result.block).isNotNull();
+    });
+
+    test('nor when the one in use changes while Hermes is asked', () async {
+      final result = await routeIn(
+        _mixedChatOn(_orchard),
+        whileAsked: (container) =>
+            (container.read(hermesConfigProvider.notifier) as _TwoConnections)
+                .use(_harbour),
+      );
+      check(result.hermes).isNull();
+    });
+
+    test('a chat of the one in use, a new chat, and one with no session yet '
+        'have it', () async {
+      check((await routeIn(_mixedChatOn(_orchard))).hermes).isNotNull();
+      check(
+        (await routeIn(_mixedChatOn(_harbour), newChat: true)).hermes,
+      ).isNotNull();
+      check((await routeIn(null)).hermes).isNotNull();
+      check((await routeIn(_chat('plain-chat'))).hermes).isNotNull();
     });
   });
 
@@ -341,118 +466,196 @@ void main() {
     ]);
   });
 
-  test('stopping a request of a call stops its own answer and no other',
-      () async {
-    ChatMessage answer(String id, {bool runs = true}) => ChatMessage(
-      id: id,
-      role: 'assistant',
-      content: '',
-      isStreaming: runs,
-      timestamp: DateTime.utc(2026),
+  ChatMessage answer(
+    String id, {
+    bool runs = true,
+    String role = 'assistant',
+    Map<String, dynamic>? metadata,
+  }) => ChatMessage(
+    id: id,
+    role: role,
+    content: '',
+    isStreaming: runs,
+    timestamp: DateTime.utc(2026),
+    metadata: metadata,
+  );
+  ChatMessage says(String id) => answer(id, role: 'user', runs: false);
+
+  /// The open chat with [messages], its requests in the outbox at [states].
+  Future<(ProviderContainer, DelegatedTurn)> following(
+    List<ChatMessage> messages, [
+    Map<String, AnswerState> states = const {},
+  ]) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        openChatAnswersProvider.overrideWith((_) => states),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'me',
+            username: 'ada',
+            email: 'ada@example.test',
+            role: 'user',
+          ),
+        ),
+        isOnlineProvider.overrideWith((ref) => true),
+        apiServiceProvider.overrideWithValue(null),
+      ],
     );
-    final waits = answer('ours', runs: false).copyWith(
-      metadata: {
+    addTearDown(container.dispose);
+    container
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..listen(openChatAnswersProvider, (_, _) {});
+    await pumpEventQueue();
+    // The account's set-up closes the chat that was open before it.
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(_chat('chat-1'), ChatStorageKind.openWebUi),
+        );
+    await pumpEventQueue();
+    container.read(chatMessagesProvider.notifier).addMessages(messages);
+    return (
+      container,
+      container
+          .read(Provider((ref) => ChatBridgeCallHost(ref, onNotice: (_) {})))
+          .follows('ours'),
+    );
+  }
+
+  Set<String> running(ProviderContainer container) => {
+    for (final message in container.read(chatMessagesProvider))
+      if (message.isStreaming) message.id,
+  };
+
+  test(
+    'stopping a request of a call stops its own answer and no other',
+    () async {
+      const hermes = {
         'transport': kHermesTransport,
         kHermesApprovalMeta: {'state': 'pending'},
-      },
-    );
-    for (final (what, messages, state, stops) in [
-      (
-        'it runs',
-        [answer('older', runs: false), answer('ours')],
-        DelegatedTurnState.cancelled,
-        1,
-      ),
-      ('it waits for the user', [waits], DelegatedTurnState.cancelled, 0),
-      // The other one must not be stopped for it.
-      (
-        'it is over',
-        [answer('ours', runs: false), answer('other')],
-        DelegatedTurnState.completed,
-        0,
-      ),
-      (
-        'a newer one runs too',
-        [answer('ours'), answer('other')],
-        DelegatedTurnState.working,
-        0,
-      ),
-      ('it is gone', [answer('other')], DelegatedTurnState.working, 0),
-      ('the chat is empty', <ChatMessage>[], DelegatedTurnState.working, 0),
-    ]) {
-      var stopsAsked = 0;
-      final container = ProviderContainer(
-        overrides: [
-          activeConversationProvider.overrideWith(
-            () => _Active(_chat('chat-1')),
-          ),
-          stopGenerationSettledProvider.overrideWithValue(() async {
-            stopsAsked++;
-            return true;
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(chatMessagesProvider.notifier).addMessages(messages);
-      final turn = container
-          .read(Provider((ref) => ChatBridgeCallHost(ref, onNotice: (_) {})))
-          .follows('ours');
-
-      check(because: what, await turn.cancel())
-          .equals(state != DelegatedTurnState.working);
-      check(because: what, stopsAsked).equals(stops);
-      check(because: what, turn.state).equals(state);
-    }
-  });
+      };
+      for (final (what, messages, states, stop, state, left) in [
+        (
+          'it runs',
+          [answer('older', runs: false), answer('ours')],
+          const <String, AnswerState>{},
+          DelegatedStop.stopped,
+          DelegatedTurnState.cancelled,
+          <String>{},
+        ),
+        (
+          'it waits for the user',
+          [answer('ours', runs: false, metadata: hermes)],
+          const <String, AnswerState>{},
+          DelegatedStop.stopped,
+          DelegatedTurnState.cancelled,
+          <String>{},
+        ),
+        (
+          'it is over',
+          [answer('ours', runs: false), answer('other')],
+          const <String, AnswerState>{},
+          DelegatedStop.stopped,
+          DelegatedTurnState.completed,
+          {'other'},
+        ),
+        (
+          'a newer one runs too',
+          [answer('ours'), answer('other')],
+          const <String, AnswerState>{},
+          DelegatedStop.notAsked,
+          DelegatedTurnState.working,
+          {'ours', 'other'},
+        ),
+        // The last one that streams is a placeholder nobody writes yet.
+        (
+          'a newer one only waits to be sent',
+          [says('q1'), answer('ours'), says('q2'), answer('other')],
+          const {'ours': AnswerState.written, 'other': AnswerState.waiting},
+          DelegatedStop.stopped,
+          DelegatedTurnState.cancelled,
+          {'other'},
+        ),
+        (
+          'it waits to be sent, and an older one is written',
+          [says('q1'), answer('other'), says('q2'), answer('ours')],
+          const {'other': AnswerState.written, 'ours': AnswerState.waiting},
+          DelegatedStop.notAsked,
+          DelegatedTurnState.working,
+          {'ours', 'other'},
+        ),
+        // Another device went on in the chat meanwhile.
+        (
+          'this app runs it, with a finished one behind it',
+          [
+            says('q1'),
+            answer('ours', metadata: {'transport': kDirectTransport}),
+            says('q2'),
+            answer('other', runs: false),
+          ],
+          const <String, AnswerState>{},
+          DelegatedStop.stopped,
+          DelegatedTurnState.cancelled,
+          <String>{},
+        ),
+        (
+          'it is gone',
+          [answer('other')],
+          const <String, AnswerState>{},
+          DelegatedStop.notAsked,
+          DelegatedTurnState.working,
+          {'other'},
+        ),
+        (
+          'the chat is empty',
+          <ChatMessage>[],
+          const <String, AnswerState>{},
+          DelegatedStop.notAsked,
+          DelegatedTurnState.working,
+          <String>{},
+        ),
+      ]) {
+        final (container, turn) = await following(messages, states);
+        final stopped = await turn.cancel();
+        check(because: what, stopped).equals(stop);
+        check(because: what, turn.state).equals(state);
+        check(because: what, running(container)).deepEquals(left);
+      }
+    },
+  );
 
   test('a stop that is owed is made once no other answer runs behind it, also '
       'after the call let go of the request', () async {
-    ChatMessage answer(String id) => ChatMessage(
-      id: id,
-      role: 'assistant',
-      content: '',
-      isStreaming: true,
-      timestamp: DateTime.utc(2026),
-    );
     for (final owed in [true, false]) {
-      var stopsAsked = 0;
-      final container = ProviderContainer(
-        overrides: [
-          activeConversationProvider.overrideWith(
-            () => _Active(_chat('chat-1')),
-          ),
-          stopGenerationSettledProvider.overrideWithValue(() async {
-            stopsAsked++;
-            return true;
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.listen(chatMessagesProvider, (_, _) {});
-      await pumpEventQueue();
-      final chat = container.read(chatMessagesProvider.notifier)
-        ..addMessages([answer('ours'), answer('other')]);
-      final turn = container
-          .read(Provider((ref) => ChatBridgeCallHost(ref, onNotice: (_) {})))
-          .follows('ours');
-
-      check(await turn.cancel(owed: owed)).isFalse();
+      final (container, turn) = await following([
+        answer('ours'),
+        answer('other'),
+      ]);
+      final chat = container.read(chatMessagesProvider.notifier);
+      check(await turn.cancel(owed: owed)).equals(DelegatedStop.notAsked);
       turn.close();
       chat.updateMessageById('other', (it) => it.copyWith(content: 'More'));
       await pumpEventQueue();
-      check(stopsAsked).equals(0);
-      chat.updateMessageById('other', (it) => it.copyWith(isStreaming: false));
+      check(running(container)).deepEquals({'ours', 'other'});
+      // Another one starts before the stop could be asked for.
+      chat
+        ..updateMessageById('other', (it) => it.copyWith(isStreaming: false))
+        ..addMessages([answer('third')]);
       await pumpEventQueue();
-      check(stopsAsked).equals(owed ? 1 : 0);
+      check(running(container)).deepEquals({'ours', 'third'});
+      chat.updateMessageById('third', (it) => it.copyWith(isStreaming: false));
+      await pumpEventQueue();
+      check(running(container)).deepEquals({if (!owed) 'ours'});
     }
   });
 
   test('a call writes nothing to a chat it did not start in', () async {
     final container = ProviderContainer(
       overrides: [
-        activeConversationProvider.overrideWith(
-          () => _Active(_chat('chat-1')),
-        ),
+        activeConversationProvider.overrideWith(() => _Active(_chat('chat-1'))),
       ],
     );
     addTearDown(container.dispose);
@@ -490,46 +693,48 @@ void main() {
         .throws<StateError>();
   });
 
-  test('small talk waits while the chat is answering, apart from requests',
-      () async {
-    final container = ProviderContainer(
-      overrides: [
-        activeConversationProvider.overrideWith(
-          () => _Active(_chat('chat-1')),
-        ),
-        isChatStreamingProvider.overrideWith(
-          (ref) => ref.watch(_answeringProvider),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    final notices = <ChatVoiceModeNotice>[];
-    final host = container.read(
-      Provider((ref) => ChatBridgeCallHost(ref, onNotice: notices.add)),
-    );
+  test(
+    'small talk waits while the chat is answering, apart from requests',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(
+            () => _Active(_chat('chat-1')),
+          ),
+          isChatStreamingProvider.overrideWith(
+            (ref) => ref.watch(_answeringProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notices = <ChatVoiceModeNotice>[];
+      final host = container.read(
+        Provider((ref) => ChatBridgeCallHost(ref, onNotice: notices.add)),
+      );
 
-    // A typed answer the call did not start is still running: what was said
-    // is held, and the call's writes go on.
-    await host.recordExchange(
-      const RealtimeVoiceExchange(
-        userText: 'Thanks',
-        userVoice: {},
-        voiceModel: 'gpt-realtime',
-        replyText: 'You are welcome.',
-        replyVoice: {},
-      ),
-    );
-    await pumpEventQueue();
-    check(notices).isEmpty();
-    // A request meanwhile hears that the chat is busy.
-    final request = await host.delegate('Plan my week', userVoice: const {});
-    check(request.state).equals(DelegatedTurnState.deferred);
+      // A typed answer the call did not start is still running: what was said
+      // is held, and the call's writes go on.
+      await host.recordExchange(
+        const RealtimeVoiceExchange(
+          userText: 'Thanks',
+          userVoice: {},
+          voiceModel: 'gpt-realtime',
+          replyText: 'You are welcome.',
+          replyVoice: {},
+        ),
+      );
+      await pumpEventQueue();
+      check(notices).isEmpty();
+      // A request meanwhile hears that the chat is busy.
+      final request = await host.delegate('Plan my week', userVoice: const {});
+      check(request.state).equals(DelegatedTurnState.deferred);
 
-    container.read(_answeringProvider.notifier).finish();
-    await pumpEventQueue();
-    // The held words are saved now; this container cannot store them.
-    check(notices).deepEquals([ChatVoiceModeNotice.transcriptNotSaved]);
-  });
+      container.read(_answeringProvider.notifier).finish();
+      await pumpEventQueue();
+      // The held words are saved now; this container cannot store them.
+      check(notices).deepEquals([ChatVoiceModeNotice.transcriptNotSaved]);
+    },
+  );
 
   test('a call without a chat does not adopt one the user opens', () {
     final container = ProviderContainer(
@@ -604,9 +809,10 @@ void main() {
 }
 
 final class _StatusBridge implements HermesDashboardBridge {
-  _StatusBridge(this.body);
+  _StatusBridge(this.body, {this.asked});
 
   final String body;
+  final void Function()? asked;
 
   @override
   Future<({int status, String body})> request(
@@ -615,7 +821,10 @@ final class _StatusBridge implements HermesDashboardBridge {
     String? body,
     bool urgent = false,
     bool Function()? beforeSend,
-  }) async => (status: 200, body: this.body);
+  }) async {
+    asked?.call();
+    return (status: 200, body: this.body);
+  }
 
   @override
   Future<void> reload() async {}
@@ -623,3 +832,81 @@ final class _StatusBridge implements HermesDashboardBridge {
   @override
   Future<void> close() async {}
 }
+
+const _orchard = HermesConnectionProfile(
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  name: 'Orchard',
+  baseUrl: 'https://orchard.example',
+  documentTrustPrincipalId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+);
+const _harbour = HermesConnectionProfile(
+  id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  name: 'Harbour',
+  baseUrl: 'https://harbour.example',
+  documentTrustPrincipalId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+);
+
+HermesConfig _hermesConfigOf(HermesConnectionProfile profile) => HermesConfig(
+  enabled: true,
+  connectionId: profile.id,
+  baseUrl: profile.baseUrl,
+  mode: HermesBackendMode.desktopGateway,
+  desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+);
+
+final class _TwoConnections extends HermesConfigController {
+  @override
+  HermesConfig build() => _hermesConfigOf(_orchard);
+
+  void use(HermesConnectionProfile profile) => state = _hermesConfigOf(profile);
+
+  @override
+  List<HermesConnectionProfile> get connections => const [_orchard, _harbour];
+
+  @override
+  HermesConnectionProfile? connectionForIdentity(String connectionIdentity) =>
+      connections
+          .where(
+            (profile) =>
+                HermesConfigController.connectionIdentityFor(profile) ==
+                connectionIdentity,
+          )
+          .firstOrNull;
+
+  @override
+  String documentTrustPrincipalId() => connections
+      .singleWhere((profile) => profile.id == state.connectionId)
+      .documentTrustPrincipalId;
+}
+
+final class _HermesSelected extends SelectedModel {
+  @override
+  Model build() => hermesSyntheticModel();
+}
+
+final class _OpenDatabase extends OpenWebUiDatabaseAccessNotifier {
+  @override
+  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+/// An Open WebUI chat whose last answer came from a session on [profile].
+Conversation _mixedChatOn(HermesConnectionProfile profile) =>
+    withChatStorageProvenance(
+      _chat('chat-1').copyWith(
+        messages: [
+          ChatMessage(
+            id: 'reply-1',
+            role: 'assistant',
+            content: 'The ferry leaves at nine.',
+            timestamp: DateTime.utc(2026),
+            metadata: {
+              'hermesSessionId': 'ferry-session',
+              'hermesRunId': 'ferry-run',
+              kHermesConnectionIdentityMetadataKey:
+                  HermesConfigController.connectionIdentityFor(profile),
+            },
+          ),
+        ],
+      ),
+      ChatStorageKind.openWebUi,
+    );

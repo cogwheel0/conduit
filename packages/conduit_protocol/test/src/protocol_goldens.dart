@@ -5986,6 +5986,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openChat": false
 }''',
 
+  'recordingFailureRef': r'''
+{
+  "id": "rec-1",
+  "chatId": "chat-1",
+  "noted": 2,
+  "openChat": false
+}''',
+
   'recordingTranscribe': r'''
 {
   "id": "rec-1",
@@ -7727,7 +7735,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
-        "tags": false
+        "tags": false,
+        "delete": true
       }
     }
   ]
@@ -7927,7 +7936,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": false,
     "generateTitle": false,
     "export": false,
-    "tags": false
+    "tags": false,
+    "delete": true
   }
 }''',
 
@@ -7952,7 +7962,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": true,
     "generateTitle": true,
     "export": true,
-    "tags": false
+    "tags": false,
+    "delete": true
   }
 }''',
 
@@ -7977,7 +7988,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": false,
     "generateTitle": false,
     "export": false,
-    "tags": false
+    "tags": false,
+    "delete": true
   }
 }''',
 
@@ -7989,7 +8001,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "markUnread": true,
   "generateTitle": true,
   "export": true,
-  "tags": true
+  "tags": true,
+  "delete": true
 }''',
 
   'chatList': r'''
@@ -8015,7 +8028,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
-        "tags": false
+        "tags": false,
+        "delete": true
       }
     }
   ],
@@ -8220,7 +8234,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
-      "tags": false
+      "tags": false,
+      "delete": true
     }
   },
   "messages": [
@@ -8258,6 +8273,10 @@ const Map<String, String> protocolGoldens = <String, String>{
     "merge": false,
     "branch": false,
     "deleteMessages": false,
+    "editMessages": true,
+    "regenerate": true,
+    "readAloud": true,
+    "rate": false,
     "markUnread": false,
     "generateTitle": false,
     "share": false,
@@ -8379,7 +8398,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": true,
       "generateTitle": false,
       "export": false,
-      "tags": true
+      "tags": true,
+      "delete": true
     }
   }
 }''',
@@ -8696,7 +8716,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
-        "tags": false
+        "tags": false,
+        "delete": true
       }
     },
     "messages": [],
@@ -8711,6 +8732,10 @@ const Map<String, String> protocolGoldens = <String, String>{
       "merge": false,
       "branch": false,
       "deleteMessages": false,
+      "editMessages": true,
+      "regenerate": true,
+      "readAloud": true,
+      "rate": false,
       "markUnread": false,
       "generateTitle": false,
       "share": false,
@@ -10728,7 +10753,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": false,
     "generateTitle": false,
     "export": false,
-    "tags": false
+    "tags": false,
+    "delete": true
   }
 }''',
 
@@ -10883,6 +10909,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   "merge": true,
   "branch": true,
   "deleteMessages": true,
+  "editMessages": true,
+  "regenerate": true,
+  "readAloud": true,
+  "rate": false,
   "markUnread": true,
   "generateTitle": true,
   "share": true,
@@ -10934,6 +10964,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   "merge": false,
   "branch": false,
   "deleteMessages": false,
+  "editMessages": true,
+  "regenerate": true,
+  "readAloud": true,
+  "rate": false,
   "markUnread": false,
   "generateTitle": false,
   "share": false,
@@ -10971,7 +11005,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
-      "tags": false
+      "tags": false,
+      "delete": true
     }
   },
   "messages": [],
@@ -10985,6 +11020,10 @@ const Map<String, String> protocolGoldens = <String, String>{
     "merge": false,
     "branch": false,
     "deleteMessages": false,
+    "editMessages": true,
+    "regenerate": true,
+    "readAloud": true,
+    "rate": false,
     "markUnread": false,
     "generateTitle": false,
     "share": false,
@@ -11031,7 +11070,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
-      "tags": false
+      "tags": false,
+      "delete": true
     }
   },
   "messages": [],
@@ -11045,6 +11085,10 @@ const Map<String, String> protocolGoldens = <String, String>{
     "merge": false,
     "branch": true,
     "deleteMessages": false,
+    "editMessages": true,
+    "regenerate": true,
+    "readAloud": true,
+    "rate": false,
     "markUnread": false,
     "generateTitle": false,
     "share": false,
@@ -11164,7 +11208,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
-      "tags": false
+      "tags": false,
+      "delete": true
     }
   },
   "messages": [],
@@ -11178,6 +11223,10 @@ const Map<String, String> protocolGoldens = <String, String>{
     "merge": false,
     "branch": false,
     "deleteMessages": false,
+    "editMessages": true,
+    "regenerate": true,
+    "readAloud": true,
+    "rate": false,
     "markUnread": false,
     "generateTitle": false,
     "share": false,
@@ -11290,7 +11339,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
-        "tags": false
+        "tags": false,
+        "delete": true
       }
     },
     "messages": [],
@@ -11304,6 +11354,10 @@ const Map<String, String> protocolGoldens = <String, String>{
       "merge": false,
       "branch": false,
       "deleteMessages": false,
+      "editMessages": true,
+      "regenerate": true,
+      "readAloud": true,
+      "rate": false,
       "markUnread": false,
       "generateTitle": false,
       "share": false,
@@ -11411,7 +11465,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
-        "tags": false
+        "tags": false,
+        "delete": true
       }
     },
     "messages": [],
@@ -11425,6 +11480,10 @@ const Map<String, String> protocolGoldens = <String, String>{
       "merge": false,
       "branch": false,
       "deleteMessages": false,
+      "editMessages": true,
+      "regenerate": true,
+      "readAloud": true,
+      "rate": false,
       "markUnread": false,
       "generateTitle": false,
       "share": false,
@@ -12489,6 +12548,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": false,
   "modelMissedWords": true,
   "canStopWork": true,
+  "workRequest": 3,
   "level": 0.0,
   "muted": false,
   "canPause": true,
@@ -12553,6 +12613,11 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "chat-harbour",
   "temporary": false
+}''',
+
+  'callStopWork': r'''
+{
+  "request": 3
 }''',
 
   'queueRetryAgreed': r'''

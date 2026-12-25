@@ -121,15 +121,10 @@ class TerminalSessionController {
 
       _disconnectedLabel = disconnectedLabel;
       _shell = shell;
-      var first = true;
       _shellSubscription = shell.output.listen(
         (output) {
           _lastShellId = shell.session.sessionId;
           _handleTerminalEvent(output);
-          // A shell that was joined starts with nothing on the screen. The
-          // sequences for it leave cells that a later change of size shows.
-          if (first && output.replay) screen.clear();
-          first = false;
         },
         onDone: () => _handleTerminalDisconnect(
           connectionGeneration: connectionGeneration,

@@ -30,6 +30,7 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'models_service.dart' show currentModel;
 import 'settled.dart';
+import 'stored_chat.dart';
 
 /// The container a chat with a live turn scope runs in, else null.
 typedef ChatScopeLookup = ProviderContainer? Function(String chatId);
@@ -487,10 +488,7 @@ final class ChatSettingsService {
     final active = scope?.read(activeConversationProvider);
     if (active != null && active.id == chatId) return active;
     try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      return await readStoredChat(_container, chatId);
     } on Object catch (error) {
       DebugLogger.warning(
         'chat-settings-chat-unread',

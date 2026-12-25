@@ -67,8 +67,8 @@ abstract class RecordingDto with _$RecordingDto {
       _$RecordingDtoFromJson(json);
 }
 
-/// Reply to `recordings.list` and `recordings.discard`: the draft's
-/// recordings, oldest first.
+/// Reply to `recordings.list`, `recordings.discard` and
+/// `recordings.clearFailure`: the draft's recordings, oldest first.
 @freezed
 abstract class RecordingList with _$RecordingList {
   const factory RecordingList({
@@ -138,6 +138,26 @@ abstract class RecordingRef with _$RecordingRef {
 
   factory RecordingRef.fromJson(Map<String, dynamic> json) =>
       _$RecordingRefFromJson(json);
+}
+
+/// Params for `recordings.clearFailure`: a recording was transcribed outside
+/// the services, by the Mac's own recognizer.
+@freezed
+abstract class RecordingFailureRef with _$RecordingFailureRef {
+  const factory RecordingFailureRef({
+    required String id,
+    String? chatId,
+    String? folderId,
+
+    /// The [RecordingDto.failureNoted] that is over: one noted since stays.
+    required int noted,
+
+    /// As [RecordingTarget.openChat].
+    @Default(false) bool openChat,
+  }) = _RecordingFailureRef;
+
+  factory RecordingFailureRef.fromJson(Map<String, dynamic> json) =>
+      _$RecordingFailureRefFromJson(json);
 }
 
 /// Params for `recordings.transcribe`: a saved recording, as text.
