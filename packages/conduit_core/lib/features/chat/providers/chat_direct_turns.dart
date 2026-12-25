@@ -645,6 +645,7 @@ Future<void> _dispatchDirectRunFromChat(
   required CancelToken preflightCancelToken,
   required bool enableWebSearch,
   required bool enableImageGeneration,
+  required String? imageGenerationModel,
   required String? reasoningEffort,
   required List<String> localMcpToolIds,
   Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
@@ -727,6 +728,7 @@ Future<void> _dispatchDirectRunFromChat(
         enableWebSearch: toolSelection.enableWebSearch,
         webSearchMode: webSearchMode,
         enableImageGeneration: enableImageGeneration,
+        imageGenerationModel: imageGenerationModel,
         reasoningEffort: reasoningEffort,
         localMcpToolIds: toolSelection.localMcpToolIds,
         ephemeralFilePartsByAttachmentId: ephemeralFilePartsByAttachmentId,
@@ -771,6 +773,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   required bool enableWebSearch,
   required DirectWebSearchMode webSearchMode,
   required bool enableImageGeneration,
+  required String? imageGenerationModel,
   required String? reasoningEffort,
   required List<String> localMcpToolIds,
   Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
@@ -1199,10 +1202,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
         // for the provider's own search tool.
         enableWebSearch: enableWebSearch && !useOnDeviceWebSearch,
         enableImageGeneration: enableImageGeneration,
-        imageGenerationModel:
-            route.profile.isOpenRouter && enableImageGeneration
-            ? ref.read(appSettingsProvider).openRouterImageGenerationModel
-            : null,
+        imageGenerationModel: imageGenerationModel,
         tools: toolRuntime,
         parameters:
             route.profile.adapterKey == kOllamaAdapterKey ||
