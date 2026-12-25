@@ -136,7 +136,7 @@ final class PrimaryAccountSwitcher {
   final Ref _ref;
   Future<void> _lastSwitch = Future<void>.value();
 
-  /// The addition whose Cancel put its account away and did not get to its end.
+  /// The addition whose Cancel put its account away and could not remove it.
   String? _cancelling;
 
   Future<T> _afterLastSwitch<T>(Future<T> Function() run) {
@@ -468,16 +468,13 @@ final class PrimaryAccountSwitcher {
       }
       _cancelling = accountId;
     }
-    final saved = await storage.getServerConfigsStrict();
-    if (saved.any((server) => server.id == accountId)) {
-      await _ref
-          .read(openWebUiAccountsControllerProvider)
-          .signOut(accountId, force: true);
-    }
+    await _ref
+        .read(openWebUiAccountsControllerProvider)
+        .signOut(accountId, force: true);
+    _cancelling = null;
     // Signed out of meanwhile, there is none to go back to: whoever has the
     // chats keeps them.
     final back = await _useLibreChat(backTo, force: true);
-    _cancelling = null;
     return back == PrimarySwitchResult.unknownAccount
         ? PrimarySwitchResult.done
         : back;
