@@ -15,7 +15,7 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show ChatMessageDeleteOutcome, deleteChatMessageGroup;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        agreeToEarlierMessages,
+        EarlierMessagesYes,
         earlierMessagesNotSent,
         chatMessagesProvider,
         durableSend,
@@ -613,10 +613,13 @@ void main() {
     Future<void> ask(String model, String text, {List<String>? files}) async {
       pick(model);
       // Yes, what was said before may go to the account's server.
-      if (earlierMessagesNotSent(app) case final earlier?) {
-        agreeToEarlierMessages(app, earlier);
-      }
-      return durableSend(app, text, files);
+      final earlier = earlierMessagesNotSent(app);
+      return durableSend(
+        app,
+        text,
+        files,
+        agreed: earlier == null ? null : EarlierMessagesYes(earlier),
+      );
     }
 
     Future<void> regenerate(String model) {

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -38,173 +41,7 @@ import 'package:test/test.dart';
 
 import '../../../support/on_fake_time.dart';
 
-/// What a send waits for before it goes out.
-enum _Wait { settings, model, file }
-
-/// A server that answers every chat at once, but for what [held] names, which
-/// it answers once [answer] completes.
-final class _Server implements HttpClientAdapter {
-  _Wait? held;
-  final asked = Completer<void>();
-  final answer = Completer<void>();
-  final created = <Object?>[];
-  final completions = <Map<String, dynamic>>[];
-  bool refusesSettings = false;
-  final completed = Completer<void>();
-
-  /// Holds the account's folders as [held] holds an answer.
-  bool holdsFolders = false;
-
-  /// What an answer streams from, when it does not come at once.
-  StreamController<Uint8List>? streams;
-
-  Future<void> hold(_Wait wait) async {
-    if (held == wait) await _wait();
-  }
-
-  Future<void> _wait() async {
-    if (!asked.isCompleted) asked.complete();
-    await answer.future;
-  }
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    Object body = const <String, dynamic>{};
-    var status = 200;
-    switch (options.path) {
-      case '/api/v1/users/user/settings':
-        await hold(_Wait.settings);
-        if (refusesSettings) status = 500;
-        body = const <String, dynamic>{'ui': <String, dynamic>{}};
-      case final path when path.startsWith('/api/v1/files/file-1'):
-        await hold(_Wait.file);
-        body = const <String, dynamic>{'id': 'file-1', 'filename': 'tides.txt'};
-      case '/api/config':
-        body = const <String, dynamic>{
-          'status': true,
-          'version': '0.14.3',
-          'features': <String, dynamic>{},
-        };
-      case '/api/v1/chats/new':
-        created.add(options.data);
-        body = <String, dynamic>{
-          'id': 'server-chat',
-          'title': 'New Chat',
-          'chat': <String, dynamic>{},
-          'created_at': 1782000000,
-          'updated_at': 1782000000,
-        };
-      case '/api/chat/completions':
-        completions.add(
-          jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
-        );
-        if (!completed.isCompleted) completed.complete();
-        if (streams case final streams?) {
-          return ResponseBody(
-            streams.stream,
-            200,
-            headers: {
-              Headers.contentTypeHeader: ['text/event-stream'],
-            },
-          );
-        }
-        body = const <String, dynamic>{
-          'choices': [
-            {
-              'message': {'content': 'Two herons.'},
-            },
-          ],
-        };
-      default:
-        status = 404;
-    }
-    return ResponseBody.fromString(
-      jsonEncode(body),
-      status,
-      headers: {
-        Headers.contentTypeHeader: ['application/json; charset=utf-8'],
-      },
-    );
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
-const _model = Model(id: 'model-1', name: 'Model 1');
-
-/// The account's models, which the server may hold back.
-final class _Models extends Models {
-  _Models(this.server, this.model);
-  final _Server server;
-  final Model model;
-
-  @override
-  Future<List<Model>> build() async {
-    await server.hold(_Wait.model);
-    return [model];
-  }
-}
-
-final class _Folders extends Folders {
-  _Folders(this.server);
-  final _Server server;
-
-  @override
-  Future<List<Folder>> build() async {
-    final folders = super.build();
-    if (server.holdsFolders) await server._wait();
-    return folders;
-  }
-}
-
-final class _Selected extends SelectedModel {
-  _Selected(this.model);
-  final Model model;
-
-  @override
-  Model? build() => model;
-}
-
-/// Whether the account may keep chats, which it is told late.
-final class _Rights extends Notifier<bool> {
-  _Rights(this.enforced);
-  final bool enforced;
-
-  @override
-  bool build() => enforced;
-
-  void enforce(bool on) => state = on;
-}
-
-/// The signed-in account's client, another's after [change].
-final class _Client extends Notifier<ApiService> {
-  _Client(this.server);
-  final _Server server;
-
-  @override
-  ApiService build() => _api('first');
-
-  void change() => state = _api('second');
-
-  ApiService _api(String id) {
-    final api = ApiService(
-      serverConfig: ServerConfig(
-        id: id,
-        name: 'Server',
-        url: 'https://$id.example.test',
-      ),
-      workerManager: WorkerManager(),
-    );
-    api.dio.httpClientAdapter = server;
-    api.dio.interceptors.clear();
-    return api;
-  }
-}
+part 'temporary_chat_send_support.dart';
 
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
@@ -1084,6 +921,7 @@ void main() {
         server,
         overrides: [
           activeServerProvider.overrideWith((_) async => at?.call() ?? home),
+          personalConnectionsOfferedProvider.overrideWithValue(true),
           serverConfigsProvider.overrideWith((_) async => accounts),
         ],
       );
@@ -1110,9 +948,9 @@ void main() {
       ProviderContainer container,
       EarlierMessages earlier,
     ) async {
-      agreeToEarlierMessages(container, earlier);
-      await readyToTakeEarlierMessages(container);
-      check(takeAgreedEarlierMessages(container)).isTrue();
+      final yes = EarlierMessagesYes(earlier);
+      await readyToTakeEarlierMessages(container, yes);
+      check(takeAgreedEarlierMessages(container, yes)).isTrue();
       return container.read(activeConversationProvider)!.id;
     }
 
@@ -1324,22 +1162,25 @@ void main() {
 
     // What starts after a yes, and what the server is told then.
     final starts =
-        <String, (Future<void> Function(ProviderContainer), List<String>)>{
+        <
+          String,
+          (
+            Future<void> Function(ProviderContainer, EarlierMessagesYes?),
+            List<String>,
+          )
+        >{
           'message': (
-            (c) => durableSend(c, 'Any egrets?', null),
+            (c, yes) => durableSend(c, 'Any egrets?', null, agreed: yes),
             ['Any herons?', 'Two.', 'Any egrets?'],
           ),
           'regenerated answer': (
-            (c) => regenerateHistoricalMessageById(c, 'a1'),
-            ['Any herons?'],
-          ),
-          'last answer again': (
-            (c) => c.read(regenerateLastMessageProvider)(),
+            (c, yes) => regenerateHistoricalMessageById(c, 'a1', agreed: yes),
             ['Any herons?'],
           ),
           'edit': (
-            (c) => resendEditedUserMessage(
+            (c, yes) => resendEditedUserMessage(
               c,
+              agreed: yes,
               messageId: 'q1',
               newText: 'Any egrets?',
             ),
@@ -1350,8 +1191,8 @@ void main() {
       test('a $what agreed to takes the chat along and goes out', () async {
         final server = _Server();
         final container = await opened(server);
-        agreeToEarlierMessages(container, earlierMessagesNotSent(container)!);
-        await start(container);
+        final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+        await start(container, yes);
         await server.completed.future;
         check([
           for (final message in server.completions.single['messages'] as List)
@@ -1360,7 +1201,6 @@ void main() {
         check(container.read(activeConversationProvider)?.id)
             .isNotNull()
             .not((it) => it.equals(chatId));
-        check(container.read(earlierMessagesYesProvider)).isNull();
         check(earlierMessagesNotSent(container)).isNull();
       });
 
@@ -1377,11 +1217,11 @@ void main() {
             asked.last,
           ];
           final container = await opened(server, messages: before);
-          agreeToEarlierMessages(container, earlierMessagesNotSent(container)!);
+          final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
           await check(
             what == 'message'
-                ? durableSend(container, 'Any egrets?', file)
-                : start(container),
+                ? durableSend(container, 'Any egrets?', file, agreed: yes)
+                : start(container, yes),
           ).throws<Object>();
           check(server.completions).isEmpty();
           check(container.read(activeConversationProvider)?.id).equals(chatId);
@@ -1394,6 +1234,64 @@ void main() {
         });
       }
     }
+
+    for (final MapEntry(key: what, value: (start, told)) in starts.entries) {
+      test('a $what with a tool server of the person\'s own goes out on the '
+          'settings read before the handover', () async {
+        final server = _Server();
+        final container = await opened(server);
+        container.read(selectedToolIdsProvider.notifier).set([
+          'direct_server:tide-tables',
+        ]);
+        await pumpEventQueue();
+        // The next read is the last the server answers.
+        server.settingsAnswered = server.settingsReads + 1;
+        final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+        await (what == 'message'
+            ? durableSend(
+                container,
+                'Any egrets?',
+                null,
+                toolIds: ['direct_server:tide-tables'],
+                agreed: yes,
+              )
+            : start(container, yes));
+        check(container.read(chatMessagesProvider).last.error).isNull();
+        await server.completed.future;
+        check([
+          for (final message in server.completions.single['messages'] as List)
+            (message as Map)['content'],
+        ]).deepEquals(told);
+      });
+    }
+
+    test('a message agreed to takes along just the context that was looked '
+        'at', () async {
+      final server = _Server();
+      final container = await opened(server);
+      final tray = container.read(contextAttachmentsProvider.notifier);
+      void add(String name) => tray.addWeb(
+        displayName: name,
+        content: 'About $name.',
+        url: 'https://birds.example.test/$name',
+      );
+      add('herons');
+      await durableSend(
+        container,
+        'Any egrets?',
+        null,
+        agreed: EarlierMessagesYes(earlierMessagesNotSent(container)!),
+        // Another one is added right after.
+        onContextTaken: (taken) {
+          check(taken.map((one) => one.displayName)).deepEquals(['herons']);
+          add('owls');
+        },
+      );
+      await server.completed.future;
+      final request = jsonEncode(server.completions.single);
+      check(request).contains('birds.example.test/herons');
+      check(request).not((it) => it.contains('birds.example.test/owls'));
+    });
 
     test('a waiting message removed before the handover can be put back '
         'after it', () async {
@@ -1419,6 +1317,13 @@ void main() {
       check(queue.restoreDraft(from, draft, 0)).isTrue();
       final now = container.read(activeChatDraftQueueProvider)!;
       check((now.chatId, now.drafts.single.text)).equals((next, 'Any egrets?'));
+
+      // Not under another account, should the chat be open there.
+      check(queue.removeDraft(draft.id)).isTrue();
+      final chat = container.read(activeConversationProvider);
+      changeAccount();
+      container.read(activeConversationProvider.notifier).set(chat);
+      check(queue.restoreDraft(from, draft, 0)).isFalse();
     });
 
     test('goes on as the account\'s after a yes, with its waiting messages and '

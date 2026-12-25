@@ -152,10 +152,12 @@ final class TemporaryChats {
   }
 
   /// The id [chatId] goes by now: a window can still name the chat by the one
-  /// it had before [goesOnAs]. Its own, once the chat it went on as is gone.
-  String currentId(String chatId) {
+  /// it had before [goesOnAs]. Its own, once the chat it went on as is gone:
+  /// neither kept here nor, where [isOpen] says so, open in the app.
+  String currentId(String chatId, {bool Function(String id)? isOpen}) {
     final next = _successors[chatId];
-    return next != null && contains(next) ? next : chatId;
+    if (next == null) return chatId;
+    return contains(next) || (isOpen?.call(next) ?? false) ? next : chatId;
   }
 
   /// Forgets them all: the account they were had under is no longer the

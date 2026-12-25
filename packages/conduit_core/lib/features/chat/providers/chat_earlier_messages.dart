@@ -3,7 +3,7 @@ part of 'chat_providers.dart';
 /// What of the open temporary chat the account's server has not been sent, as
 /// a model of the account is asked next: what a Direct connection or an Apple
 /// model was told. The person says first whether it may go there
-/// ([agreeToEarlierMessages]).
+/// ([EarlierMessagesYes]).
 @immutable
 final class EarlierMessages {
   const EarlierMessages._({
@@ -138,68 +138,82 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   return name == host ? (address, null) : (name, address);
 }
 
-/// The person's yes to [EarlierMessages], kept beside the open chat until what
-/// it was given for has started or was refused. It moves nothing by itself.
-final class EarlierMessagesYes extends Notifier<AgreedEarlierMessages?> {
-  @override
-  AgreedEarlierMessages? build() => null;
+/// The person's yes to [agreed], for one send, batch, regenerate, edit or call.
+/// What it was given for holds it and passes it on: nothing else can use it,
+/// and it is gone with that, however that ends. It moves nothing by itself.
+final class EarlierMessagesYes {
+  EarlierMessagesYes(this.agreed, {this.requireWanted});
 
-  void _set(AgreedEarlierMessages? yes) => state = yes;
+  final EarlierMessages agreed;
+
+  /// Asked at the last moment ([takeAgreedEarlierMessages]): throws once what
+  /// the yes is for is wanted no more.
+  final void Function()? requireWanted;
+
+  _HandoverReady? _ready;
+  bool _taken = false;
+
+  /// The settings read for the turn before the chat was taken along, for that
+  /// turn to go on with: it has none left to be refused for. Null for any other
+  /// turn, and for one with other tools.
+  _TurnUserSettings? _settingsFor(List<String> toolIds, String? terminalId) =>
+      switch (_ready) {
+        final ready?
+            when _taken &&
+                ready.terminalId == terminalId &&
+                listEquals(ready.toolIds, toolIds) =>
+          ready.settings,
+        _ => null,
+      };
 }
 
-/// A yes, and what comes of it ([EarlierMessagesYes]).
-typedef AgreedEarlierMessages = ({
-  EarlierMessages agreed,
-  void Function()? requireWanted,
-
-  /// What [readyToTakeEarlierMessages] waited for.
-  ({Object? api, Object? session, String? socket})? ready,
+/// What [readyToTakeEarlierMessages] waited for.
+typedef _HandoverReady = ({
+  Object api,
+  Object? session,
+  String? socket,
+  List<String> toolIds,
+  String? terminalId,
+  _TurnUserSettings settings,
 });
 
-final earlierMessagesYesProvider =
-    NotifierProvider<EarlierMessagesYes, AgreedEarlierMessages?>(
-      EarlierMessagesYes.new,
-    );
-
-EarlierMessagesYes _yesOf(dynamic ref) =>
-    ref.read(earlierMessagesYesProvider.notifier) as EarlierMessagesYes;
-
-/// The person said yes to [earlier]. The turn, batch or call it is for may take
-/// the chat along ([takeAgreedEarlierMessages]), which ends the yes. Who says it
-/// for a turn ends it when the turn was refused ([endEarlierMessagesYes]); a
-/// batch and a call end their own. [requireWanted] is asked at that last moment, and throws once it is
-/// wanted no more.
-void agreeToEarlierMessages(
-  dynamic ref,
-  EarlierMessages earlier, {
-  void Function()? requireWanted,
-}) =>
-    _yesOf(ref)
-        ._set((agreed: earlier, requireWanted: requireWanted, ready: null));
-
-/// What the yes was given for has started, or was refused.
-void endEarlierMessagesYes(dynamic ref) => _yesOf(ref)._set(null);
-
 /// Refuses a turn on the selected model that would take what was said before
-/// to the account's server unasked. Nothing of the turn is written before it.
-void requireEarlierMessagesSent(dynamic ref) {
+/// to the account's server without a [yes] to just that. Nothing of the turn is
+/// written before it.
+void requireEarlierMessagesSent(dynamic ref, [EarlierMessagesYes? yes]) {
   final earlier = earlierMessagesNotSent(ref);
   if (earlier == null) return;
-  final yes = ref.read(earlierMessagesYesProvider) as AgreedEarlierMessages?;
-  if (yes?.agreed.agreement != earlier.agreement) {
+  if (yes == null || yes._taken || yes.agreed.agreement != earlier.agreement) {
     throw EarlierMessagesNotSent(earlier);
   }
 }
 
-/// The waits of a handover, before the last checks of what starts: null where
-/// none is agreed to, or they are done. Throws as a send does when the account cannot take the
-/// turn, its server included: nothing moves for one that can't be reached.
-Future<void>? readyToTakeEarlierMessages(dynamic ref) {
-  final yes = ref.read(earlierMessagesYesProvider) as AgreedEarlierMessages?;
-  if (yes == null || earlierMessagesNotSent(ref) == null) return null;
-  if (yes.ready case final ready?
+/// The waits of a handover, before the last checks of what starts: null without
+/// a [yes], or where they are done. Throws as a send does when the account
+/// cannot take the turn, its server included: nothing moves for one that can't
+/// be reached. The turn's own settings are read here ([toolIds] are its tools),
+/// and go with the [yes].
+Future<void>? readyToTakeEarlierMessages(
+  dynamic ref,
+  EarlierMessagesYes? yes, {
+  List<String>? toolIds,
+}) {
+  if (yes == null || yes._taken || earlierMessagesNotSent(ref) == null) {
+    return null;
+  }
+  final tools = toolIds ?? ref.read(selectedToolIdsProvider) as List<String>;
+  final asked = ref.read(selectedModelProvider) as Model?;
+  final terminalId = asked == null
+      ? null
+      : terminalIdForModelRequest(
+          asked,
+          selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+        );
+  if (yes._ready case final ready?
       when identical(_readApiServiceOrNull(ref), ready.api) &&
           identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session) &&
+          ready.terminalId == terminalId &&
+          listEquals(ready.toolIds, tools) &&
           _connectedSocketSessionId(
                 _readOpenWebUiSocketForApi(ref, ready.api),
               ) ==
@@ -207,7 +221,6 @@ Future<void>? readyToTakeEarlierMessages(dynamic ref) {
     return null;
   }
   return () async {
-    final asked = ref.read(selectedModelProvider) as Model?;
     final api = _readApiServiceOrNull(ref);
     final session = _readOpenWebUiAuthSessionEpoch(ref);
     // A deletion still out decides what the chat says.
@@ -218,8 +231,12 @@ Future<void>? readyToTakeEarlierMessages(dynamic ref) {
       );
     }
     await accountStoreForTurn(ref, asked, temporary: true);
-    // The turn reads them too, and goes nowhere without.
-    await api.getUserSettings();
+    final settings = await _TurnUserSettings.read(
+      ref,
+      first: () => api.getUserSettings(),
+      toolIds: tools,
+      terminalId: terminalId,
+    );
     final socket = _readOpenWebUiSocketForApi(ref, api);
     final needsSocket = ref.read(temporaryChatNeedsSocketProvider) as bool;
     final socketSession = needsSocket
@@ -228,18 +245,20 @@ Future<void>? readyToTakeEarlierMessages(dynamic ref) {
     if (needsSocket && socketSession == null) {
       throw const TemporaryChatNeedsConnectionException();
     }
-    if (!identical(ref.read(earlierMessagesYesProvider), yes)) return;
-    _yesOf(ref)._set((
-      agreed: yes.agreed,
-      requireWanted: yes.requireWanted,
-      ready: (api: api, session: session, socket: socketSession),
-    ));
+    yes._ready = (
+      api: api,
+      session: session,
+      socket: socketSession,
+      toolIds: List.unmodifiable(tools),
+      terminalId: terminalId,
+      settings: settings,
+    );
   }();
 }
 
 /// The last step of what starts, once nothing can refuse it any more: goes on
-/// with the open temporary chat as one of the account's. A new temporary chat of
-/// the account's, with the same messages, takes the old one's place. No chat
+/// with the open temporary chat as one of the account's. A new temporary chat
+/// of the account's, with the same messages, takes the old one's place. No chat
 /// changes its owner: what still comes for the old one finds it gone. The queue
 /// and the draft ([draftFollowsChat]) follow by the old and the new id
 /// ([activeConversationInPlaceRemapProvider]).
@@ -247,12 +266,11 @@ Future<void>? readyToTakeEarlierMessages(dynamic ref) {
 /// Whether it did: false where there was nothing to ask. There is no wait in
 /// it. It throws, and leaves the chat as it was, when the person did not agree
 /// to just this ([EarlierMessagesNotSent]), or the account changed.
-bool takeAgreedEarlierMessages(dynamic ref) {
-  requireEarlierMessagesSent(ref);
+bool takeAgreedEarlierMessages(dynamic ref, EarlierMessagesYes? yes) {
   final now = earlierMessagesNotSent(ref);
   if (now == null) return false;
-  final yes = ref.read(earlierMessagesYesProvider) as AgreedEarlierMessages;
-  final ready = yes.ready;
+  requireEarlierMessagesSent(ref, yes);
+  final ready = yes!._ready;
   if (ready == null) throw EarlierMessagesNotSent(now);
   if (!identical(_readApiServiceOrNull(ref), ready.api) ||
       !identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session)) {
@@ -276,7 +294,7 @@ bool takeAgreedEarlierMessages(dynamic ref) {
       updatedAt: DateTime.now(),
     ),
   );
-  endEarlierMessagesYes(ref);
+  yes._taken = true;
   ref
       .read(activeConversationInPlaceRemapProvider.notifier)
       .mark(fromId: chat.id, toId: next.id);

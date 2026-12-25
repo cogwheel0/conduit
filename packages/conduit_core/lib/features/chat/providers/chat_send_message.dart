@@ -22,6 +22,7 @@ Future<void> _sendMessageInternal(
 
   /// This message as the caller has shown it: it goes on under the same ids.
   ChatSendPlaceholderHandle? shown,
+  EarlierMessagesYes? agreed,
 ]) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   // Everything below is captured from the chat on show: it must still be the
@@ -239,7 +240,7 @@ Future<void> _sendMessageInternal(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  requireEarlierMessagesSent(ref);
+  requireEarlierMessagesSent(ref, agreed);
 
   if (!usesHermes && directRoute == null) {
     _refuseDeviceDocuments(attachments, sentStates);
@@ -251,7 +252,7 @@ Future<void> _sendMessageInternal(
   }
   // Nothing refuses it any more, and nothing of it is written yet: the same
   // send goes on in the chat that took this one's place.
-  if (takeAgreedEarlierMessages(ref)) {
+  if (takeAgreedEarlierMessages(ref, agreed)) {
     return _sendMessageInternal(
       ref,
       message,
@@ -265,13 +266,14 @@ Future<void> _sendMessageInternal(
       attachmentStates,
       backendPrepared,
       filesHermesConnection,
-      // Taken, and asked about, above.
       null,
       filesModelId,
-      ownContext,
+      // Read, and asked about, above: not read again.
+      contextAttachments,
       preparedTurn,
       captureChatSendOwner(ref),
       shown,
+      agreed,
     );
   }
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
@@ -1071,16 +1073,20 @@ Future<void> _sendMessageInternal(
 
   if (!reviewerMode && api != null) {
     // Fetch user settings and server file info in parallel
-    final settingsFuture = _TurnUserSettings.read(
-      ref,
-      first: () => api.getUserSettings(),
-      toolIds: toolIds ?? const <String>[],
-      terminalId: terminalIdForModelRequest(
-        selectedModel,
-        selectedTerminalId: selectedTerminalId,
-      ),
-      refusesLater: true,
+    final turnTerminalId = terminalIdForModelRequest(
+      selectedModel,
+      selectedTerminalId: selectedTerminalId,
     );
+    final read = agreed?._settingsFor(toolIds ?? const [], turnTerminalId);
+    final settingsFuture = read != null
+        ? Future.value(read)
+        : _TurnUserSettings.read(
+            ref,
+            first: () => api.getUserSettings(),
+            toolIds: toolIds ?? const <String>[],
+            terminalId: turnTerminalId,
+            refusesLater: true,
+          );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
         final fileInfo = await api.getFileInfo(fileId);

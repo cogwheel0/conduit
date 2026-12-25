@@ -184,6 +184,7 @@ final class CallsService {
             startNewConversation: request.chatId == null,
             accounts: accounts,
             temporary: request.chatId == null ? request.temporary : null,
+            agreed: hold.agreed,
           )
           .then(
             (result) => _started(call, result),

@@ -1085,10 +1085,14 @@ void _refuseRegeneratingDeviceDocuments(dynamic ref, [ChatMessage? question]) {
 /// The handover ([takeAgreedEarlierMessages]) for a regenerate that cuts the
 /// transcript first: before the cut, and once what [regenerateMessage] refuses
 /// for the answer to [question] is known not to.
-void takeEarlierMessagesToRegenerate(dynamic ref, ChatMessage question) {
+void takeEarlierMessagesToRegenerate(
+  dynamic ref,
+  ChatMessage question,
+  EarlierMessagesYes? agreed,
+) {
   if (earlierMessagesNotSent(ref) == null) return;
   _refuseRegeneratingDeviceDocuments(ref, question);
-  takeAgreedEarlierMessages(ref);
+  takeAgreedEarlierMessages(ref, agreed);
 }
 
 Future<void> regenerateMessage(
@@ -1104,10 +1108,13 @@ Future<void> regenerateMessage(
   String? comparisonAnswerId,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+
+  /// The yes the chat was taken along with, before the transcript was cut.
+  EarlierMessagesYes? agreed,
 }) async {
   final conversationAtRegenerationStart =
       ref.read(activeConversationProvider) as Conversation?;
-  var regenerationMutationOwner = captureChatMutationOwner(
+  final regenerationMutationOwner = captureChatMutationOwner(
     ref,
     conversationAtRegenerationStart,
   );
@@ -1259,21 +1266,6 @@ Future<void> regenerateMessage(
   _refuseRegeneratingDeviceDocuments(ref);
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
-  if (readyToTakeEarlierMessages(ref) case final ready?) {
-    await ready;
-    if (!ownsCurrentPreparationState()) return;
-    if (!chatMutationTokenStillActive(ref, regenerationMutationOwner)) {
-      throw StateError(
-        'The conversation changed while preparing regeneration.',
-      );
-    }
-  }
-  if (takeAgreedEarlierMessages(ref)) {
-    regenerationMutationOwner = captureChatMutationOwner(
-      ref,
-      ref.read(activeConversationProvider),
-    );
-  }
   activeConversation = ref.read(activeConversationProvider);
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,
@@ -1347,7 +1339,9 @@ Future<void> regenerateMessage(
       selectedModel,
       selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
     );
-    final turnUserSettings = await _TurnUserSettings.read(
+    final turnUserSettings =
+        agreed?._settingsFor(selectedToolIds, terminalIdForApi) ??
+        await _TurnUserSettings.read(
       ref,
       first: () => api!.getUserSettings(),
       toolIds: selectedToolIds,

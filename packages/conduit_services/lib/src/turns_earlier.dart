@@ -18,18 +18,25 @@ extension EarlierMessagesTurns on TurnsService {
     return earlier;
   }
 
-  /// Gives the core the yes to [earlier] for what starts next in [session]: its
-  /// own last step takes the chat ([takeAgreedEarlierMessages]), unless it was
-  /// deleted by then. Settings on their way into the chat go along, as for Save
-  /// Chat.
-  Future<void> _agree(_ChatSession session, EarlierMessages earlier) async {
+  /// The yes to [earlier] (null where nothing was asked), for what starts next
+  /// in [session] to hold: its own last step takes the chat
+  /// ([takeAgreedEarlierMessages]), unless it was deleted by then or
+  /// [requireWanted] throws. Settings on their way into the chat go along, as
+  /// for Save Chat.
+  Future<EarlierMessagesYes?> _yesTo(
+    EarlierMessages? earlier,
+    _ChatSession session, {
+    void Function()? requireWanted,
+  }) async {
+    if (earlier == null) return null;
     await Future.wait([...session.changes]);
-    _refuseDeleted(earlier.chatId);
-    agreeToEarlierMessages(
-      session.scope.container,
-      earlier,
-      requireWanted: () => _refuseDeleted(earlier.chatId),
-    );
+    void require() {
+      _refuseDeleted(earlier.chatId);
+      requireWanted?.call();
+    }
+
+    require();
+    return EarlierMessagesYes(earlier, requireWanted: require);
   }
 
   /// The temporary chat [from] goes on as [to]: everything the services keep

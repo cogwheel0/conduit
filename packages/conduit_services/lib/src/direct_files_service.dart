@@ -124,7 +124,7 @@ final class DirectFilesService {
 
   /// The chat that took another's place, by the old id: what is held for
   /// either, or on its way to it, is one chat's. At most [_maxFences], the
-  /// oldest with no upload on its way forgotten first.
+  /// oldest forgotten first, but none a file or an upload still names.
   final Map<String, String> _successors = <String, String>{};
 
   /// Tries of each key still on their way: their key's fence is kept until
@@ -792,7 +792,10 @@ final class DirectFilesService {
     _successors[chatId] = next;
     if (_successors.length <= _maxFences) return;
     for (final old in _successors.keys) {
-      if (_chatUploads.containsKey(old)) continue;
+      if (_chatUploads.containsKey(old) ||
+          _held.values.any((held) => held.chatId == old)) {
+        continue;
+      }
       _successors.remove(old);
       break;
     }

@@ -339,6 +339,9 @@ Future<bool> resendEditedUserMessage(
   void Function()? onTaken,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+
+  /// The person's yes to what this takes to the account's server.
+  EarlierMessagesYes? agreed,
 }) async {
   var told = false;
   void taken() {
@@ -368,10 +371,10 @@ Future<bool> resendEditedUserMessage(
 
   var asked = captureChatSendOwner(ref);
   Future<void>? prepare() {
-    final prepared = prepareChatTurnBackend(ref);
+    final prepared = prepareChatTurnBackend(ref, agreed: agreed);
     return prepared == null
-        ? readyToTakeEarlierMessages(ref)
-        : prepared.then((_) => readyToTakeEarlierMessages(ref));
+        ? readyToTakeEarlierMessages(ref, agreed)
+        : prepared.then((_) => readyToTakeEarlierMessages(ref, agreed));
   }
 
   final prepared = prepare();
@@ -469,7 +472,9 @@ Future<bool> resendEditedUserMessage(
       messageId,
       includeTarget: false,
     );
-    if (takeAgreedEarlierMessages(ref)) asked = captureChatSendOwner(ref);
+    if (takeAgreedEarlierMessages(ref, agreed)) {
+      asked = captureChatSendOwner(ref);
+    }
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);
     cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
@@ -493,6 +498,7 @@ Future<bool> resendEditedUserMessage(
       backendPrepared: true,
       askedBy: asked,
       mayBeHeld: false,
+      agreed: agreed,
     );
     requireEditTaken(ref, cut);
     // A send can also end without going out, and says so by nothing else.

@@ -309,18 +309,15 @@ extension TurnsQueue on TurnsService {
     session.holds++;
     try {
       final queue = scope.read(chatDraftQueueProvider.notifier);
-      EarlierMessages? agreed;
+      EarlierMessages? earlier;
       if (scope.read(selectedModelProvider) case final model?
           when scope.read(activeChatDraftQueueProvider) != null) {
-        agreed = _agreedTo(session, model, request.earlierMessages);
+        earlier = _agreedTo(session, model, request.earlierMessages);
       }
-      await Future.wait([...session.changes]);
+      final agreed = await _yesTo(earlier, session);
       if (!session.scope.isDisposed) {
         // The batch takes the chat along as it goes out, if one does.
-        queue.retryAdmission(
-          agreed: agreed,
-          requireWanted: () => _refuseDeleted(agreed?.chatId),
-        );
+        queue.retryAdmission(agreed: agreed);
       }
       return _publishQueue(session, force: true);
     } finally {
@@ -519,6 +516,7 @@ extension TurnsQueue on TurnsService {
     void Function(ChatSendPlaceholderHandle handle)?
     onAssistantPlaceholderCreated,
     void Function()? onCommitted,
+    EarlierMessagesYes? agreed,
   }) {
     final account = AccountScope.capture(_container);
     final scope = session.scope.container;
@@ -581,6 +579,7 @@ extension TurnsQueue on TurnsService {
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
                 onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+                agreed: agreed,
                 onCommitted: onCommitted,
                 sent: sent,
               ),
@@ -636,12 +635,14 @@ extension TurnsQueue on TurnsService {
     onAssistantPlaceholderCreated,
     void Function()? onCommitted,
     required Completer<void> sent,
+    EarlierMessagesYes? agreed,
   }) async {
     final pending = session.pending;
     final sending = durableSend(
       scope,
       text,
       fileIds,
+      agreed: agreed,
       attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,

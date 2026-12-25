@@ -198,6 +198,9 @@ Future<void> regenerateHistoricalMessageById(
   String? columnAnswerId,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+
+  /// The person's yes to what this takes to the account's server.
+  EarlierMessagesYes? agreed,
 }) async {
   if (ref.read(isChatAnswerOwedProvider)) {
     DebugLogger.log(
@@ -266,7 +269,7 @@ Future<void> regenerateHistoricalMessageById(
     }
   }
 
-  if (readyToTakeEarlierMessages(ref) case final ready?) {
+  if (readyToTakeEarlierMessages(ref, agreed) case final ready?) {
     final owner = captureChatSendOwner(ref);
     final picked = ref.read(selectedModelProvider);
     await ready;
@@ -303,7 +306,7 @@ Future<void> regenerateHistoricalMessageById(
     return;
   }
   // Before the transcript is cut.
-  takeEarlierMessagesToRegenerate(ref, targetUser);
+  takeEarlierMessagesToRegenerate(ref, targetUser, agreed);
   final truncatedMessages = truncateMessagesAfterId(
     originalMessages,
     assistantMessageId,
@@ -368,6 +371,7 @@ Future<void> regenerateHistoricalMessageById(
             mutation.ownsCurrentState(ref, mutationRegistry),
         comparisonAnswerId: columnAnswerId,
         onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+        agreed: agreed,
       );
       // It gave up without an error: nothing took the answer's place.
       if (mutation.ownsCurrentState(ref, mutationRegistry)) {

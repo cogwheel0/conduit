@@ -648,6 +648,24 @@ void main() {
     });
   }
 
+  test('a file is still its chat\'s after many others went on', () async {
+    final chatId = await answeredChat('Start a chat that goes on early');
+    final service = serviceAt('many-went-on');
+    await service.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: chatId,
+      chat: (await files.chatOf(chatId)).chat,
+    );
+    service.goesOnAs(chatId, 'local:early');
+    for (var i = 0; i < 1100; i++) {
+      service.goesOnAs('was-$i', 'is-$i');
+    }
+    await service.releaseChat('local:early');
+    check(onDisk(rootOf('many-went-on'))).isEmpty();
+  });
+
   test('a deleted chat stays marked while an upload to it is on its way, '
       'however many chats are deleted after', () async {
     final chatId = await answeredChat('Start a chat to delete later');

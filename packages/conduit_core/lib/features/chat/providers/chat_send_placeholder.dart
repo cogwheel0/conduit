@@ -328,9 +328,13 @@ Future<void> durableSend(
   /// This message's files as [prepareHermesTurn] read them. A Hermes turn
   /// over another connection is refused; any other send ignores it.
   PreparedHermesTurn? preparedHermesTurn,
+
+  /// The person's yes to what this message takes to the account's server.
+  EarlierMessagesYes? agreed,
 }) => _whileNewChatSettingsTaken(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
-  if (readyToTakeEarlierMessages(ref) case final ready?) {
+  if (readyToTakeEarlierMessages(ref, agreed, toolIds: toolIds ?? const [])
+      case final ready?) {
     await ready;
     _requireChatStillOpen(ref, asked.chat);
   }
@@ -384,6 +388,7 @@ Future<void> durableSend(
       preparedHermesTurn,
       enforcedLate ? _askedAsTemporary(asked) : asked,
       shown,
+      agreed,
     );
   }
 
@@ -428,6 +433,7 @@ Future<void> durableSend(
     final prepared = prepareChatTurnBackend(
       ref,
       temporary: asked.temporary,
+      agreed: agreed,
     );
     if (prepared != null) {
       await prepared;

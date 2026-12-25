@@ -659,7 +659,8 @@ void showChatModel(
 /// for ([chatTurnModel]), then whether its backend can take the turn
 /// ([requireChatBackendReady]), and the chat's model once more. Throws
 /// [ChatBackendNotReadyException] for a backend that cannot take the turn,
-/// [EarlierMessagesNotSent] where the person has to be asked first, and
+/// [EarlierMessagesNotSent] where the person has to be asked first and [agreed]
+/// is no yes to it, and
 /// [StateError] when the chat, an account or the model changed while it
 /// waited, or it is no longer [wanted]: then no gateway is switched to and the
 /// selection stays. [temporary] is what the message was sent as
@@ -671,6 +672,7 @@ Future<void>? prepareChatTurnBackend(
   dynamic ref, {
   bool? temporary,
   bool Function()? wanted,
+  EarlierMessagesYes? agreed,
 }) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
@@ -684,8 +686,10 @@ Future<void>? prepareChatTurnBackend(
       ? model.then<void>((_) => _requireAnsweringBackendReady(ref, temporary))
       : _requireAnsweringBackendReady(ref, temporary);
   if (ready == null) {
-    requireEarlierMessagesSent(ref);
+    requireEarlierMessagesSent(ref, agreed);
     return null;
   }
-  return ready.then((_) => ask()).then((_) => requireEarlierMessagesSent(ref));
+  return ready
+      .then((_) => ask())
+      .then((_) => requireEarlierMessagesSent(ref, agreed));
 }

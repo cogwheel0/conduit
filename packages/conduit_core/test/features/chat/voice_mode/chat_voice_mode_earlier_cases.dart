@@ -2,18 +2,25 @@ part of 'chat_voice_mode_controller_test.dart';
 
 /// Answers what a handover reads of the account.
 final class _Harbor implements HttpClientAdapter {
+  /// What an answer waits for.
+  Completer<void>? gate;
+  final asked = Completer<void>();
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    '{"ui": {}}',
-    200,
-    headers: {
-      Headers.contentTypeHeader: ['application/json'],
-    },
-  );
+  ) async {
+    if (!asked.isCompleted) asked.complete();
+    await gate?.future;
+    return ResponseBody.fromString(
+      '{"ui": {}}',
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}
@@ -24,28 +31,46 @@ final class _Harbor implements HttpClientAdapter {
 void _earlierMessagesCases() {
   const chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
 
-  for (final (what, refuse, starts) in <(
-    String,
-    void Function(ProviderContainer, _FakeVoiceInputService),
-    bool,
-  )>[
-    ('listens', (_, _) {}, true),
-    (
-      'does not get the microphone, which dictation has',
-      (container, _) => container
-          .read(recorderOwnershipProvider)
-          .acquire(RecorderUse.dictation, Object()),
-      false,
-    ),
-    (
-      'may not use the microphone',
-      (_, input) => input.permissionsGranted = false,
-      false,
-    ),
-  ]) {
+  for (final (what, refuse, starts)
+      in <
+        (
+          String,
+          void Function(ProviderContainer, _FakeVoiceInputService, _Harbor),
+          bool,
+        )
+      >[
+        ('listens', (_, _, _) {}, true),
+        (
+          'does not get the microphone, which dictation has',
+          (container, _, _) => container
+              .read(recorderOwnershipProvider)
+              .acquire(RecorderUse.dictation, Object()),
+          false,
+        ),
+        (
+          'may not use the microphone',
+          (_, input, _) => input.permissionsGranted = false,
+          false,
+        ),
+        (
+          'is hung up while the server has not answered yet',
+          (container, _, harbor) {
+            harbor.gate = Completer<void>();
+            unawaited(
+              harbor.asked.future.then(
+                (_) => container
+                    .read(chatVoiceModeControllerProvider.notifier)
+                    .stop(),
+              ),
+            );
+          },
+          false,
+        ),
+      ]) {
     test('a call that $what ${starts ? 'takes' : 'leaves'} the temporary chat '
         'it was agreed to for', () async {
       final input = _FakeVoiceInputService();
+      final harbor = _Harbor();
       const server = ServerConfig(
         id: 'harbor',
         name: 'Harbor',
@@ -56,7 +81,7 @@ void _earlierMessagesCases() {
         workerManager: WorkerManager(),
       );
       api.dio
-        ..httpClientAdapter = _Harbor()
+        ..httpClientAdapter = harbor
         ..interceptors.clear();
       final container = ProviderContainer(
         overrides: [
@@ -115,19 +140,24 @@ void _earlierMessagesCases() {
               metadata: const {'backend': 'direct'},
             ),
           );
-      refuse(container, input);
-      agreeToEarlierMessages(container, earlierMessagesNotSent(container)!);
+      refuse(container, input, harbor);
 
       final result = await container
           .read(chatVoiceModeControllerProvider.notifier)
-          .start(startNewConversation: false, admittedModel: _model);
+          .start(
+            startNewConversation: false,
+            admittedModel: _model,
+            agreed: EarlierMessagesYes(earlierMessagesNotSent(container)!),
+          );
 
       check(result == ChatVoiceModeStartResult.started).equals(starts);
+      if (harbor.gate != null) {
+        check(result).equals(ChatVoiceModeStartResult.cancelled);
+      }
       final open = container.read(activeConversationProvider)!;
       check(open.id == chatId).equals(!starts);
       check(open.messages.map((message) => message.content))
           .deepEquals(['Any herons?', 'Two.']);
-      check(container.read(earlierMessagesYesProvider)).isNull();
       check(earlierMessagesNotSent(container) == null).equals(starts);
     });
   }

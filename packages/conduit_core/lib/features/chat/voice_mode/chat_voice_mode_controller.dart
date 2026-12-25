@@ -514,6 +514,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
+
+    /// The person's yes to what the call takes to the account's server.
+    EarlierMessagesYes? agreed,
   }) async {
     final stopGenerationAtRequest = _stopRequestGeneration;
     // The chat the call is for, as the user asked for it: the open one, or
@@ -528,9 +531,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
     // Unless it gets its turn: the provider can go before.
     var result = ChatVoiceModeStartResult.cancelled;
-    final readinessCancellation = admittedModel == null
-        ? Completer<void>()
-        : null;
+    final readinessCancellation = Completer<void>();
     // From the request on: an account that goes while the call starts ends it.
     account = VoiceCallAccount(
       ref,
@@ -569,7 +570,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             eligibility = await resolveVoiceCallEligibility(
               ref,
               newChat: startNewConversation,
-              cancellationSignal: readinessCancellation!.future,
+              cancellationSignal: readinessCancellation.future,
               cancellationRequested: cancellationRequested,
             );
           }
@@ -591,8 +592,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           }
 
           // Its waits, before the microphone is asked for.
-          if (readyToTakeEarlierMessages(ref) case final ready?) {
-            await ready;
+          if (readyToTakeEarlierMessages(ref, agreed) case final ready?) {
+            _pendingStartReadinessCancellation = readinessCancellation;
+            await Future.any([ready, readinessCancellation.future]);
             if (cancellationRequested()) {
               result = ChatVoiceModeStartResult.cancelled;
               return;
@@ -740,7 +742,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             }
             if (lostOwnership()) return;
             cancelIfRequested();
-            takeAgreedEarlierMessages(ref);
+            takeAgreedEarlierMessages(ref, agreed);
             if (_isCurrent(startToken) && state.isActive) {
               result = ChatVoiceModeStartResult.started;
             }
@@ -777,7 +779,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
               if (startNewConversation) {
                 startNewChat(ref, modelForNewConversation: model);
               } else {
-                takeAgreedEarlierMessages(ref);
+                takeAgreedEarlierMessages(ref, agreed);
               }
             },
           );
@@ -838,8 +840,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         )) {
           _pendingStartReadinessCancellation = null;
         }
-        // Taken by now, or refused: a later start asks again.
-        if (!_disposed) endEarlierMessagesYes(ref);
       }
     });
     _starting.remove(account);

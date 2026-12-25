@@ -1561,7 +1561,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final tools = session.root
           ? scope.read(selectedToolIdsProvider)
           : request.toolIds;
-      if (earlier != null) await _agree(session, earlier);
+      final agreed = await _yesTo(earlier, session);
       account.require('the settings on their way were saved');
       final accepted = await _run(
         session,
@@ -1591,6 +1591,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               onAssistantPlaceholderCreated: onPlaceholder,
               pendingFolderIdOverride: _folderOf(request),
               askedBy: appAsked,
+              agreed: agreed,
             );
           }
           trayHandedOver = true;
@@ -1604,6 +1605,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             onRefused: undoNewChat,
             folderId: _folderOf(request),
             askedBy: appAsked,
+            agreed: agreed,
           );
         },
       );
@@ -1614,9 +1616,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       // Refused before its send began: the tray's files stay as they are.
       if (!trayHandedOver && tray != null) unawaited(tray.release());
-      if (!session.scope.isDisposed) {
-        endEarlierMessagesYes(session.scope.container);
-      }
       claim?.end();
       _release(session);
     }
@@ -3438,6 +3437,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   // Voice calls
   // ---------------------------------------------------------------------------
 
+  static const _callOver = RpcError(
+    code: ConduitErrorCodes.cancelled,
+    debugMessage: 'the call ended before it took the chat',
+  );
+
   /// The scope a voice call runs in: [chatId]'s, or a new chat's (with
   /// [folderId], temporary when [temporary]), with [model] chosen. Held, so
   /// it outlives any turn, until the hold's `release`. [asked] is
@@ -3458,14 +3462,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final chosen = await _resolveModel(model, asked: asked, mayLeave: true);
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen, chatId);
+    final EarlierMessagesYes? agreed;
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
       if (!asked.isWanted) {
-        throw const RpcError(
-          code: ConduitErrorCodes.cancelled,
-          debugMessage: 'the call ended before it took the chat',
-        );
+        throw _callOver;
       }
       final earlier = _agreedTo(session, chosen, earlierMessages);
       final scope = _actOn(session);
@@ -3492,11 +3494,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
           folderId: (folderId?.isNotEmpty ?? false) ? folderId : null,
         );
       }
-      // The call takes the chat along once it listens.
-      if (earlier != null) {
-        await _agree(session, earlier);
-        account.require('the settings on their way were saved');
-      }
+      // The call holds the yes, and takes the chat along once it listens.
+      final wanted = asked;
+      agreed = await _yesTo(
+        earlier,
+        session,
+        requireWanted: () {
+          if (!wanted.isWanted) throw _callOver;
+        },
+      );
+      account.require('the settings on their way were saved');
     } on Object {
       _release(session);
       rethrow;
@@ -3506,6 +3513,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final hold = CallScopeHold._(
       session.scope,
       chatId: () => session.chatId,
+      agreed: agreed,
       release: () {
         if (released) return;
         released = true;
@@ -5617,6 +5625,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             contextAttachments,
             onAssistantPlaceholderCreated,
             onCommitted,
+            agreed,
           }) => _queuedSend(
             session,
             text,
@@ -5626,6 +5635,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             contextAttachments: contextAttachments,
             onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
             onCommitted: onCommitted,
+            agreed: agreed,
           ),
         ),
         // ...once the chat has settled after the answer before it, with the
@@ -7106,10 +7116,15 @@ final class CallScopeHold {
     this.scope, {
     required String? Function() chatId,
     required void Function() release,
+    this.agreed,
   }) : _chatId = chatId,
        _release = release;
 
   final ChatSessionScope scope;
+
+  /// The person's yes to what the call takes to the account's server: the
+  /// call's own, gone with it.
+  final EarlierMessagesYes? agreed;
   final String? Function() _chatId;
   final void Function() _release;
 

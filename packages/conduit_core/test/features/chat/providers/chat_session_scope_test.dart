@@ -208,6 +208,7 @@ void main() {
           contextAttachments,
           onAssistantPlaceholderCreated,
           onCommitted,
+          agreed,
         }) async {
           sent.add(text);
         }),

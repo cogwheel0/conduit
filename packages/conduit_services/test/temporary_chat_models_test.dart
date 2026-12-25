@@ -6,12 +6,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show earlierMessagesYesProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show asTheAccounts;
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        activeConversationInPlaceRemapProvider,
+        activeConversationProvider,
         isManualModelSelectionProvider,
         modelsProvider,
         selectedModelProvider;
@@ -161,6 +163,7 @@ void main() {
       container,
       events,
       directFiles: files,
+      followsAppChat: true,
       now: () => now,
       pause: (duration) {
         now = now.add(duration);
@@ -364,6 +367,13 @@ void main() {
     await turns.settled(gone.chatId);
   });
 
+  /// The files held on this computer.
+  Iterable<File> held() =>
+      Directory('${temporary.path}/held')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => !file.path.endsWith('.owner'));
+
   /// A yes to what [chatId]'s next turn on the account's model asks.
   Future<String> yesFor(String chatId) => turns
       .send(
@@ -374,18 +384,15 @@ void main() {
         onError: (Object e) => (e as RpcError).args['agreement']!,
       );
 
-  /// Runs [act] once a yes in [chatId] has had its waits, before the last step.
-  void beforeHandover(String chatId, void Function() act) {
-    var done = false;
-    final watch = turns.scopeOf(chatId)!.listen(earlierMessagesYesProvider, (
-      _,
-      yes,
-    ) {
-      if (done || yes?.ready == null) return;
-      done = true;
+  /// Runs [act] during the waits of a handover: as the server is asked for the
+  /// settings of the turn.
+  void duringTheWaits(void Function() act) {
+    owui.onRequest = (request) {
+      if (request != 'GET /api/v1/users/user/settings') return;
+      owui.onRequest = null;
       act();
-    });
-    addTearDown(watch.close);
+    };
+    addTearDown(() => owui.onRequest = null);
   }
 
   test('one deleted while it is handed over is gone, and nothing is '
@@ -393,7 +400,7 @@ void main() {
     final chatId = await begunWith(_By.direct);
     final yes = await yesFor(chatId);
     final before = (asked(), remaps.length, turns.temporary.ids.length);
-    beforeHandover(chatId, () => turns.temporary.delete(chatId));
+    duringTheWaits(() => turns.temporary.delete(chatId));
     await check(
       turns.send(
         SendTurn(
@@ -465,11 +472,6 @@ void main() {
     final gone = await ask(_By.openWebUi, 'Egrets?', chatId);
     await endOf(gone.assistantMessageId).future;
     await turns.settled(gone.chatId);
-    Iterable<File> held() =>
-        Directory('${temporary.path}/held')
-            .listSync(recursive: true)
-            .whereType<File>()
-            .where((file) => !file.path.endsWith('.owner'));
     check(held()).length.equals(1);
     await chats.delete(gone.chatId);
     check(held()).isEmpty();
@@ -572,6 +574,34 @@ void main() {
     await chats.delete(chatId);
     check(owui.requests.skip(before).where((r) => r.startsWith('DELETE')))
         .isEmpty();
+  });
+
+  test('a delete by the old id reaches the chat the app went on with itself, '
+      'and what is held for it', () async {
+    final container = runtime.container;
+    final chat = await turns.readChat(await begunWith(_By.direct));
+    final open = container.read(activeConversationProvider.notifier);
+    addTearDown(open.clear);
+    open.set(chat.copyWith(id: 'local:page'));
+    final before = held().length;
+    await files.hold(
+      name: 'terns.txt',
+      bytes: utf8.encode('Terns at noon.'),
+      model: await turns.modelForTurn(models[_By.direct]!),
+      chatId: 'local:page',
+      chat: container.read(activeConversationProvider),
+    );
+    check(held()).length.equals(before + 1);
+    // As the app's own page does it: no scope here has the chat.
+    container
+        .read(activeConversationInPlaceRemapProvider.notifier)
+        .mark(fromId: 'local:page', toId: 'local:next');
+    open.set(asTheAccounts(chat.copyWith(id: 'local:next')));
+    await pumpEventQueue();
+
+    await chats.delete('local:page');
+    check(container.read(activeConversationProvider)).isNull();
+    check(held()).length.equals(before);
   });
 
   test('a call in it asks too, and holding the chat for it moves '
