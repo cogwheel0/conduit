@@ -9,6 +9,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
     show LibreChatAuthService, LibreChatSignedIn;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/ports.dart'
+    show InMemorySecureKeyValueStore;
 import 'package:conduit_core/providers/storage_providers.dart'
     show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -29,6 +31,7 @@ final class _Bench {
     this.auth,
     this.owui,
     this.libreChat,
+    this.secrets,
   );
 
   final OptimizedStorageService storage;
@@ -36,6 +39,7 @@ final class _Bench {
   final AuthService auth;
   final FakeOwuiAuthServer owui;
   final List<String> libreChat;
+  final _HeldStore secrets;
 
   /// With [openWebUi], an Open WebUI account whose session has ended.
   static Future<_Bench> start({ServerConfig? openWebUi}) async {
@@ -44,8 +48,10 @@ final class _Bench {
     final fake = FakeLibreChatServer()
       ..addUser(email: 'avery@example.com', password: 'pw-avery')
       ..addUser(email: 'blake@example.com', password: 'pw-blake');
+    final secrets = _HeldStore();
     final runtime = await startTestCore(
       temporary,
+      secureStore: secrets,
       overrides: [libreChatHttpAdapterProvider.overrideWithValue(fake)],
     );
     addTearDown(runtime.dispose);
@@ -87,6 +93,7 @@ final class _Bench {
       AuthService(runtime.container),
       owui,
       saved,
+      secrets,
     );
   }
 
@@ -169,27 +176,41 @@ void main() {
 
   // A sign-in that ends before the switch gets to it is done: that account
   // stays signed in, for later.
-  test('whenever the sign-in ends beside the switch, the picked LibreChat '
-      'account keeps the chats', () async {
-    for (var moment = 0; moment < 40; moment += 4) {
-      final bench = await _Bench.start();
-      await bench.add(bench.owui.url);
-      final (answer, signingIn) = await bench.signingIn();
-      answer();
-      await Future<void>.delayed(Duration(milliseconds: moment));
-      await bench.accounts.switchTo(
-        AccountRef(accountId: bench.libreChat.last),
-      );
-      await signingIn;
-      await pumpEventQueue(times: 500);
+  test('a LibreChat account picked just as the sign-in ends keeps the chats, '
+      'and the new account stays signed in', () async {
+    final bench = await _Bench.start();
+    await bench.add(bench.owui.url);
+    final (answer, signingIn) = await bench.signingIn();
+    // The sign-in's last write.
+    final (writing, write) = bench.secrets.hold('auth_token_v2');
+    answer();
+    await writing;
 
-      final list = await bench.accounts.list();
-      final reason = 'after $moment ms: $list';
-      expect(list.primary, PrimaryAccount.libreChat, reason: reason);
-      expect(list.activeLibreChatAccountId, bench.libreChat.last);
-      expect(list.addingAccount, isFalse, reason: reason);
-      expect(list.accounts.single.isActive, isFalse, reason: reason);
-    }
+    final picked = bench.libreChat.last;
+    var switched = false;
+    final switching = bench.accounts
+        .switchTo(AccountRef(accountId: picked))
+        .whenComplete(() => switched = true);
+    await pumpEventQueue(times: 200);
+    expect(switched, isFalse);
+    write();
+    expect((await switching).outcome, AccountChangeOutcome.done);
+    final ended = await signingIn;
+    await pumpEventQueue(times: 500);
+
+    final list = await bench.accounts.list();
+    printOnFailure('$ended\n$list');
+    expect(
+      ended,
+      isA<AuthSnapshot>().having((s) => s.isAuthenticated, 'signed in', isTrue),
+    );
+    expect(list.primary, PrimaryAccount.libreChat);
+    expect(list.activeLibreChatAccountId, picked);
+    expect(list.addingAccount, isFalse);
+    expect(
+      list.accounts.map((a) => (a.isActive, a.hasSession)),
+      [(false, true)],
+    );
   });
 
   test('a signed-out Open WebUI account picked instead ends the addition: '
@@ -235,4 +256,28 @@ void main() {
     expect((await bench.accounts.list()).activeLibreChatAccountId, second);
     expect(told, isA<RpcError>());
   });
+}
+
+/// Secure storage that can hold one write.
+final class _HeldStore extends InMemorySecureKeyValueStore {
+  (String, Completer<void>, Completer<void>)? _hold;
+
+  /// Holds the next write of [key]: the first completes as it is reached, the
+  /// second lets it go on.
+  (Future<void>, void Function()) hold(String key) {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    _hold = (key, reached, open);
+    return (reached.future, open.complete);
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (_hold case (final held, final reached, final open) when held == key) {
+      _hold = null;
+      reached.complete();
+      await open.future;
+    }
+    await super.write(key: key, value: value);
+  }
 }
