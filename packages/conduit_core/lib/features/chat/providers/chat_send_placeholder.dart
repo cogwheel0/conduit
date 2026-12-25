@@ -1150,23 +1150,12 @@ _AttachmentFactsMap _durableAttachmentFactsFromState(
   return facts;
 }
 
-String _contentTypeFromFileInfo(Map<dynamic, dynamic> fileInfo) {
-  final meta = fileInfo['meta'] ?? fileInfo['metadata'];
-  Object? contentType;
-  if (meta is Map) {
-    contentType = meta['content_type'] ?? meta['mimeType'] ?? meta['mime_type'];
-  }
-  contentType ??=
-      fileInfo['content_type'] ?? fileInfo['mimeType'] ?? fileInfo['mime_type'];
-  return contentType?.toString().trim() ?? '';
-}
-
 /// What Open WebUI's record of a file (`GET /api/v1/files/{id}`) says of it:
 /// the original name under `meta.name` (`filename` on older servers), and
 /// its type and size.
 _AttachmentFacts _attachmentFactsFromFileInfo(Map<dynamic, dynamic> fileInfo) {
   final meta = fileInfo['meta'] ?? fileInfo['metadata'];
-  final contentType = _contentTypeFromFileInfo(fileInfo);
+  final contentType = openWebUiFileContentType(fileInfo);
   final name =
       ((meta is Map ? meta['name'] : null) ??
               fileInfo['filename'] ??
@@ -1304,17 +1293,21 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
 /// Refuses a send in [chat] whose context its backend does not take
 /// ([chatSendTakesContext]), before anything of it is stored or sent: the
 /// context and the draft stay. [context] is what the send carries (a queued
-/// batch's own); null is the composer's. A caller that leaves its page to
-/// send (a folder's new chat) asks before it goes.
+/// batch's own); null is the composer's. [model] is the model the send goes
+/// to; null is the selection. A caller that leaves its page to send (a
+/// folder's new chat) asks before it goes.
 void refuseContextNotTaken(
   dynamic ref, {
   required Conversation? chat,
   List<ChatContextAttachment>? context,
+  Model? model,
 }) {
   final List<ChatContextAttachment> carried =
       context ?? ref.read(contextAttachmentsProvider);
   if (carried.isEmpty) return;
-  if (!chatSendTakesContext(chatSendRouteFactsFor(ref, chat: chat))) {
+  if (!chatSendTakesContext(
+    chatSendRouteFactsFor(ref, chat: chat, model: model),
+  )) {
     throw const ChatContextNotTakenException();
   }
 }

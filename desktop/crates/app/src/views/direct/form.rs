@@ -602,8 +602,12 @@ impl DirectView {
         let l = cx.l10n();
         let key = saved.has_api_key && self.key_edit(cx).is_none();
         let names = saved.custom_header_names.iter();
-        let headers =
-            forms::headers_left_behind(names.filter(|_| !self.clear_headers), &self.headers, cx);
+        let headers = forms::headers_left_behind(
+            names.filter(|_| !self.clear_headers),
+            &self.headers,
+            forms::text,
+            cx,
+        );
         let certificate = saved.certificate_label.is_some() && self.certificate_edit().0.is_none();
         let private_key = saved.private_key_label.is_some() && self.private_key_edit().0.is_none();
         key.then(|| l.desktop_api_key())

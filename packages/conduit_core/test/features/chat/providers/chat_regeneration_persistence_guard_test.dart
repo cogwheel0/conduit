@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
@@ -302,7 +304,11 @@ void main() {
         .setMessages(conversation.messages);
 
     await check(container.read(regenerateLastMessageProvider)())
-        .throws<StateError>();
+        .throws<ChatBackendNotReadyException>(
+          (refused) => refused
+              .has((it) => it.reason, 'reason')
+              .equals(ChatBackendNotReady.modelCannotAnswer),
+        );
 
     check(api.completionCalls).equals(0);
     check(container.read(chatMessagesProvider)).length.equals(2);
