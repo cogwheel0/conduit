@@ -6191,6 +6191,13 @@ pub struct ChatMessageDto {
     /// On the part owning its answer's action row: every part it acts on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer_parts: Option<Vec<String>>,
+    /// On an answer: the message Regenerate, Regenerate With and Retry name
+    /// (`turns.regenerate`) to write it again whole. It is the first of its
+    /// `answerParts` after the last `serverWritten` message above it, which
+    /// stays. Null for this message itself. A comparison's column names its
+    /// own answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regenerate_from: Option<String>,
 }
 
 /// One model's column of a Compare Models answer.
@@ -7247,30 +7254,6 @@ pub struct ChatShare {
     /// chat's. A LibreChat link opens for whoever has it.
     #[serde(default)]
     pub audience_offered: bool,
-}
-
-/// A chat the account has made a link for, in `chats.shared`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SharedChatDto {
-    pub chat_id: String,
-    #[serde(default)]
-    pub title: String,
-    /// The link to copy, as `ChatShare.url` builds it; null when the server
-    /// sent no share id or its address is not one a link can be made from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    /// When the link last took the chat as it was (made or updated).
-    #[serde(default)]
-    pub updated_at_ms: i64,
-}
-
-/// Reply to `chats.shared`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct SharedChatList {
-    #[serde(default)]
-    pub chats: Vec<SharedChatDto>,
 }
 
 /// Params for `chats.setArchivedVisible`.
@@ -15677,7 +15660,8 @@ pub struct QueueState {
     /// The same reason for a UI to say in its own language, as the `args` of
     /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
     /// (which file reason) and the `name` and `limit` its sentence takes, or
-    /// `reason` `directChatOtherModel` alone.
+    /// why the chat's backend took no turn (`backend` and `reason`, `reason`
+    /// alone, or `model` alone for a model that is gone).
     /// Null where there is none; `refusal` is for one a UI does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal_args: Option<BTreeMap<String, String>>,
@@ -17738,6 +17722,30 @@ pub struct SharedLinkChatDto {
     /// Clone Chat is offered: the account may import chats.
     #[serde(default)]
     pub can_clone: bool,
+}
+
+/// A chat the account has made a link for, in `chats.shared`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedChatDto {
+    pub chat_id: String,
+    #[serde(default)]
+    pub title: String,
+    /// The link to copy, as `ChatShare.url` builds it; null when the server
+    /// sent no share id or its address is not one a link can be made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// When the link last took the chat as it was (made or updated).
+    #[serde(default)]
+    pub updated_at_ms: i64,
+}
+
+/// Reply to `chats.shared`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedChatList {
+    #[serde(default)]
+    pub chats: Vec<SharedChatDto>,
 }
 
 /// Where a reading is: the phone's `TtsPlaybackStatus`.
@@ -23482,7 +23490,9 @@ pub mod methods {
     }
 
     /// Signs the user out of a tool with `signedIn`, on the server. Answers
-    /// once `composer.options` says so.
+    /// once `composer.options` says so. Refused when it did not work, with
+    /// `auth.signInFailed` (`args.reason`: `notFinished`) when the server still
+    /// lists the user as signed in; the tool then stays as it was.
     ///
     /// `composer.signOutTool`: ToolSignInStart -> OkResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -33301,7 +33311,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xd288bd07e677, // dto ChatMenuAbilities
-    0xe5d17f66f040, // dto ChatMessageDto
+    0x9814f10d4214, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer

@@ -70,6 +70,7 @@ final class ChatDraftQueue {
     this.refusal,
     this.refusalReason,
     this.fileRefusal,
+    this.backendRefusal,
     this.held = false,
     this.stopRefused = false,
     this.answerUnseen = false,
@@ -115,6 +116,10 @@ final class ChatDraftQueue {
   /// words; null for any other refusal.
   final FileRefusal? fileRefusal;
 
+  /// Why the chat's backend did not take the last batch, for a UI to say in
+  /// its own words; null for any other refusal.
+  final ChatBackendNotReady? backendRefusal;
+
   /// The answer the drafts waited for failed: they wait for the user's Send
   /// ([ChatDraftQueueController.retryAdmission]), or for a later answer that
   /// ends well, rather than following it into the same failure.
@@ -140,6 +145,7 @@ final class ChatDraftQueue {
     String? Function()? refusal,
     ChatDraftRefusalReason? Function()? refusalReason,
     FileRefusal? fileRefusal,
+    ChatBackendNotReady? backendRefusal,
     bool? held,
     bool? stopRefused,
     bool? answerUnseen,
@@ -159,6 +165,7 @@ final class ChatDraftQueue {
     refusal: refusal == null ? this.refusal : refusal(),
     refusalReason: refusal == null ? this.refusalReason : refusalReason?.call(),
     fileRefusal: refusal == null ? this.fileRefusal : fileRefusal,
+    backendRefusal: refusal == null ? this.backendRefusal : backendRefusal,
     held: held ?? this.held,
     stopRefused: stopRefused ?? this.stopRefused,
     answerUnseen: answerUnseen ?? this.answerUnseen,

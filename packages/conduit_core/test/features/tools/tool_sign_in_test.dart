@@ -759,6 +759,21 @@ void main() {
       }
     });
 
+    test('ending when another account took over is not said to have worked',
+        () async {
+      server.signedIn = true;
+      await container.read(toolsListProvider.notifier).refresh();
+      container.read(selectedToolIdsProvider.notifier).set([_ferry]);
+      final held = Completer<void>();
+      server.hold = held.future;
+      final ending = failure(signIns().signOut(_ferry));
+      await server.arrived.future;
+      container.read(_epoch.notifier).change();
+      held.complete();
+      check(await ending).equals(ToolSignInFailure.superseded);
+      check(container.read(selectedToolIdsProvider)).deepEquals([_ferry]);
+    });
+
     test('is refused when the server can\'t start it, or names an address no '
         'page may open', () async {
       for (final (authorize, expected) in <(ResponseBody Function(), Object)>[

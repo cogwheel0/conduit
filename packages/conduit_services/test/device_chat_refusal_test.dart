@@ -89,9 +89,9 @@ void main() {
       for (final message in (await chats.get(first.chatId))!.messages)
         message.content,
     ];
-    final before = await stored();
+    var before = await stored();
     check(before).length.equals(2);
-    final asked = provider.requests.length;
+    var asked = provider.requests.length;
 
     final turnsOnTheServer = <(String, Future<Object?> Function())>[
       (
@@ -139,6 +139,53 @@ void main() {
     for (final (what, turn) in turnsOnTheServer) {
       await refused(what, turn);
     }
+
+    // So is a queued message whose own model went away meanwhile, once the
+    // server's is picked for it.
+    final models = ModelsService(runtime.container, scopeOf: turns.scopeOf);
+    addTearDown(models.dispose);
+    turns.modelNow = models.modelFor;
+    final refusals = <String, Completer<QueueState>>{
+      'model': Completer(),
+      'reason': Completer(),
+    };
+    events.tap((event, _, payload) {
+      if (event != ConduitEvents.queueChanged) return;
+      final queue = QueueState.fromJson(payload);
+      if (!queue.admissionFailed) return;
+      final told = refusals[queue.refusalArgs?.keys.single];
+      if (told?.isCompleted == false) told!.complete(queue);
+    });
+    final running = provider.asked('hold:tide Spring tides?');
+    await turns.send(
+      SendTurn(
+        chatId: first.chatId,
+        model: DirectModelId.encode(
+          saved.connections.single.id,
+          'scripted-model',
+        ),
+        text: 'hold:tide Spring tides?',
+      ),
+    );
+    await running;
+    turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And neap tides?'));
+    await direct.remove(saved.connections.single.id);
+    provider.release('tide');
+    await refusals['model']!.future;
+    await models.select('harbor-model', chatId: first.chatId);
+    turns.queueRetry(first.chatId);
+    final queue = await refusals['reason']!.future;
+    check(queue.drafts.single.text).equals('And neap tides?');
+    check(queue.refusalArgs)
+        .isNotNull()
+        .deepEquals({'reason': 'directChatOtherModel'});
+    turns.queueRemove(
+      QueueDraftRef(chatId: first.chatId, draftId: queue.drafts.single.id),
+    );
+    await turns.settled(first.chatId);
+    before = await stored();
+    check(before).length.equals(4);
+    asked = provider.requests.length;
 
     final account = (await accounts.list()).activeAccountId!;
     check(await auth.endSessionToSignInAgain(account)).isTrue();
