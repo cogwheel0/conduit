@@ -23,6 +23,14 @@ pub(super) struct Aside {
     saved: String,
     alone: String,
     unknown: bool,
+    /// When it was put aside, in milliseconds since the epoch.
+    at: i64,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 impl Aside {
@@ -59,6 +67,13 @@ impl ComposerStore {
     /// Whether the composition shown came from outside.
     pub fn from_outside(&self) -> bool {
         self.outside.is_some() && self.in_new_chat()
+    }
+
+    /// The message shown takes the recordings begun after this along as it is
+    /// sent: older ones belong to the draft put aside. None: all of them.
+    pub fn takes_recordings_after(&self) -> Option<i64> {
+        let aside = self.aside.as_ref().filter(|_| self.from_outside());
+        aside.map(|aside| aside.at)
     }
 
     /// What the box holds beside its words.
@@ -117,6 +132,7 @@ impl ComposerStore {
                 alone: self.draft_saved.clone(),
                 saved: std::mem::take(&mut self.draft_saved),
                 unknown: self.draft_unknown || self.draft.is_none(),
+                at: now_ms(),
                 used: self.take_draft(cx).with_mentions(mentions),
             });
             self.set_params(serde_json::Value::Null);

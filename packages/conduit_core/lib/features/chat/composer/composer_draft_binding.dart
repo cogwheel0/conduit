@@ -36,6 +36,9 @@ class _Draft {
   /// Whether [shown] is a text the app put in, not edited since.
   bool putIn = false;
 
+  /// When the app put in what [shown] began as.
+  DateTime? cameIn;
+
   /// Whether [shown] went out, though the input still has it.
   bool sent = false;
 
@@ -59,6 +62,7 @@ class _Draft {
     if (shown.isNotEmpty && !this.putIn) under = joinDrafts(under, shown);
     shown = text;
     this.putIn = putIn;
+    cameIn = putIn ? DateTime.now() : null;
     known = true;
   }
 
@@ -66,6 +70,7 @@ class _Draft {
   void uncover() {
     shown = under ?? '';
     under = null;
+    cameIn = null;
     putIn = sent = false;
   }
 
@@ -501,6 +506,18 @@ class ComposerDraftBinding {
     if (_controller.snapshotDraft().isEmpty) return;
     _staysEmpty = true;
     _controller.replacePlainText('');
+  }
+
+  /// What [origin]'s input shows takes the recordings begun after this along as
+  /// it is sent: older ones belong to the draft under it. Null: all of them.
+  /// With a draft under it and no time known, as after a restart, it is now.
+  DateTime? takesRecordingsAfter(ComposerDraftContext origin) {
+    final draft = _disposed
+        ? null
+        : _shows(origin)
+        ? _draft
+        : _find(origin);
+    return draft?.cameIn ?? (draft?.under == null ? null : DateTime.now());
   }
 
   /// Puts [text] into [target]'s input once any pending switch to [target]

@@ -461,6 +461,25 @@ void main() {
       expect(input.text, 'My draft');
     });
 
+    test('keeps its recordings while a text is over it, after a restart too',
+        () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      expect(binding.takesRecordingsAfter(newChat()), isNull);
+      final before = DateTime.now();
+      await binding.applyPrefill(newChat(), 'Shared');
+      final came = binding.takesRecordingsAfter(newChat())!;
+      expect(came.isBefore(before), isFalse);
+      await pumpEventQueue();
+      expect(binding.takesRecordingsAfter(newChat()), came);
+      await restart();
+      expect(input.text, 'Shared');
+      expect(binding.takesRecordingsAfter(newChat()), isNotNull);
+      await empty();
+      expect(input.text, 'My draft');
+      expect(binding.takesRecordingsAfter(newChat()), isNull);
+    });
+
     test('is back alone when a send that emptied the box is refused', () async {
       await drafts.save('new:', '', snapshot('My draft'));
       await binding.bind(newChat());

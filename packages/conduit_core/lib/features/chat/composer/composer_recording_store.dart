@@ -96,9 +96,17 @@ class ComposerRecordingStore {
       _database.composerRecordingsDao.watch(scope, chatId);
 
   /// The recordings draft [scope]/[chatId] holds at the time of the call: one
-  /// begun later is left out, even when it is saved before this answers.
-  Future<List<String>> savedIds(String scope, String chatId) =>
-      _database.composerRecordingsDao.savedIds(scope, chatId);
+  /// begun later is left out, even when it is saved before this answers, and
+  /// so is one not begun [after] a time.
+  Future<List<String>> savedIds(
+    String scope,
+    String chatId, {
+    DateTime? after,
+  }) => _database.composerRecordingsDao.savedIds(
+    scope,
+    chatId,
+    after: after?.millisecondsSinceEpoch,
+  );
 
   /// The recordings the app's message box lists: those that hold audio. One
   /// is stored before the microphone is asked for, and holds nothing until it

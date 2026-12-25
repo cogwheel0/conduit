@@ -1163,6 +1163,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
+  /// The native page sends, and empties its field before the answer is known.
+  bool _nativePageSends = false;
+
   /// Text typed on the native page for [chatId]: taken as typed here, so
   /// the draft is kept as this input keeps it.
   bool _applyNativeDraft(String? chatId, String text) {
@@ -1173,12 +1176,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Plain text would drop a picked model or skill; the page steps aside
     // for such a draft, and an edit on its way meanwhile is not taken.
     if (_controller.hasMentions) return false;
-    if (text.isEmpty) {
-      // The page empties its field as it sends, before the answer is known.
+    if (_nativePageSends && text.isEmpty) {
       _draftBinding?.emptyForNow();
     } else if (_controller.text != text) {
       _controller.replacePlainText(text);
     }
+    _nativePageSends = false;
     return true;
   }
 
@@ -1251,6 +1254,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// The native page is about to send the draft: its saved recordings are
   /// noted, read as the composer's own send reads them.
   void _nativeSendStarted(int send) {
+    _nativePageSends = true;
     final origin = ref.read(composerDraftContextProvider);
     final store = origin.store;
     if (origin.temporary || store == null) return;
@@ -1261,12 +1265,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
-  /// The recordings [draft] holds as it is sent, to discard once the send is
-  /// taken. A send does not wait for them: they are only its clean-up.
-  static Future<List<String>> _savedRecordingIds(ComposerDraftContext draft) {
+  /// The recordings that go with [draft] as it is sent, to discard once the
+  /// send is taken. A send does not wait for them: they are only its clean-up.
+  Future<List<String>> _savedRecordingIds(ComposerDraftContext draft) {
     final store = draft.store;
     if (draft.temporary || store == null) return Future.value(const []);
-    return store.recordings.savedIds(draft.scope, draft.chatId)..ignore();
+    final after = _draftBinding?.takesRecordingsAfter(draft);
+    return store.recordings.savedIds(draft.scope, draft.chatId, after: after)
+      ..ignore();
   }
 
   Future<void> _discardSentRecordings(

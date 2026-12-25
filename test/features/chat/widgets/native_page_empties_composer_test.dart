@@ -17,8 +17,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../support/native_database.dart';
 
 void main() {
-  testWidgets('the native page empties the box for a send, and the draft under '
-      'a shared text does not come up before the answer', (tester) async {
+  testWidgets('the draft under a shared text comes back once the native page '
+      'empties the box by hand, and not before the answer to a send', (
+    tester,
+  ) async {
     final db = AppDatabase(NativeDatabase.memory());
     final store = ComposerDraftStore(db);
     final link = NativeChatPageLink(
@@ -70,6 +72,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(text(), 'Shared');
 
+      expect(link.composer!.applyDraft(null, ''), isTrue);
+      await tester.pumpAndSettle();
+      expect(text(), 'My draft');
+
+      container.read(prefilledInputTextProvider.notifier).set('Shared');
+      await tester.pumpAndSettle();
+      link.composer!.sendStarted(1);
       expect(link.composer!.applyDraft(null, ''), isTrue);
       await tester.pumpAndSettle();
       expect(text(), isEmpty);

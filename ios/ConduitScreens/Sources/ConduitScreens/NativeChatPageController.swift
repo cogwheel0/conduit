@@ -1266,7 +1266,15 @@
     /// Flutter's composer clears, and put back if the send is refused.
     func send(_ words: String, typed: String?, compare: [String] = []) {
       guard let model, let transcript, ComposerRules.sends(dictation: facts.dictation) else { return }
+      // A send of the draft: the app notes its saved recordings, and
+      // discards them once the send is taken, as its own send does. Said
+      // before the field empties: emptied by hand, a draft under what it had
+      // comes back.
+      var number: Int?
       if typed != nil {
+        Self.sends += 1
+        number = Self.sends
+        handOff?(.sendStarted(Self.sends))
         composer.text = ""
         edited("")
       }
@@ -1275,14 +1283,6 @@
       // The conversation the words were typed in: once another shows, a
       // refusal leaves its field and the standard page alone.
       let conversation = model.conversation
-      // A send of the draft: the app notes its saved recordings, and
-      // discards them once the send is taken, as its own send does.
-      var number: Int?
-      if typed != nil {
-        Self.sends += 1
-        number = Self.sends
-        handOff?(.sendStarted(Self.sends))
-      }
       // What the send takes of the tray, as the person saw it at the tap:
       // the files drawn with its question, and what it names; a follow-up
       // takes nothing and leaves the tray as it is (`followUp`).
