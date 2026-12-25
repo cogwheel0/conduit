@@ -1,0 +1,89 @@
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show HermesTranscriptPagingState;
+import 'package:conduit_core/models/chat_message.dart';
+
+import 'hermes_connection.dart';
+
+/// What is kept here of one session's transcript. Hermes is where it is
+/// stored; this is what the windows are shown between reads.
+final class HermesTranscript {
+  /// Read from Hermes once, then kept as turns add to them.
+  List<ChatMessage>? messages;
+
+  /// The messages dropped since ([HermesTranscripts] keeps them for another
+  /// connection's chat too): the next read takes their ids.
+  List<ChatMessage>? previous;
+
+  /// The last read, whose ids a tool step's rows keep.
+  List<ChatMessage>? lastRead;
+
+  /// Tail-first paging (Desktop Gateway sessions and Bot Chats).
+  HermesTranscriptPagingState? paging;
+
+  /// Whether the session may have moved under [paging] since it was read: a
+  /// settled turn, an undo or a restore that no read followed, as when the
+  /// chat stays open. Its next older page starts from the window read again.
+  bool pagingMoved = false;
+
+  /// The chat's header, as its connection's list had it.
+  String title = '';
+  Map<String, Object> metadata = const <String, Object>{};
+}
+
+/// The transcripts kept, each filed under the connection it is of: two
+/// gateways can number their sessions alike.
+///
+/// A window goes on showing a chat after the connection changed, which only
+/// the connection before could read again. So its transcripts stay, and those
+/// of the one in use and of any before are dropped.
+final class HermesTranscripts {
+  HermesTranscripts(this._connection) : _inUse = _connection.identity ?? '';
+
+  final HermesConnectionKey _connection;
+  final Map<(String, String), HermesTranscript> _kept =
+      <(String, String), HermesTranscript>{};
+
+  /// The connection in use when it last changed.
+  String _inUse;
+
+  /// Under what [connection]'s are filed, null for the connection in use.
+  String _of(String? connection) =>
+      connection == null || _connection.isInUse(connection)
+      ? _connection.identity ?? ''
+      : connection;
+
+  /// [sessionId]'s on [connection], by its identity; null for the one in use.
+  HermesTranscript? find(String sessionId, {String? connection}) =>
+      _kept[(_of(connection), sessionId)];
+
+  /// [find], begun when there is none.
+  HermesTranscript keep(String sessionId, {String? connection}) =>
+      _kept.putIfAbsent((_of(connection), sessionId), HermesTranscript.new);
+
+  /// Drops the connection in use's [sessionId].
+  void remove(String sessionId) => _kept.remove((_of(null), sessionId));
+
+  /// Another connection that has [sessionId], where the one in use is not
+  /// known to; null when there is none.
+  ({String connection, HermesTranscript transcript})? elsewhere(
+    String sessionId,
+  ) {
+    if (find(sessionId) != null) return null;
+    for (final MapEntry(key: (owner, id), :value) in _kept.entries) {
+      if (id == sessionId && !_connection.isInUse(owner)) {
+        return (connection: owner, transcript: value);
+      }
+    }
+    return null;
+  }
+
+  /// The connection changed, or its client or the account's server did.
+  void connectionChanged() {
+    final now = _of(null);
+    if (!_connection.isInUse(_inUse)) {
+      _kept.removeWhere((key, _) => key.$1 != _inUse);
+    }
+    _inUse = now;
+    _kept.removeWhere((key, _) => _connection.isInUse(key.$1) || key.$1 == now);
+  }
+}

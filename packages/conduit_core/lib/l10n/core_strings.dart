@@ -1278,6 +1278,51 @@ abstract base class CoreStrings {
   ///
   /// Shown after a tap on a page a model made (an artifact) that couldn't be opened, for a reason not known.
   String get artifactNotOpened;
+
+  /// Switch to {name}?
+  ///
+  /// Title of the dialog asking whether to switch to the Hermes connection that owns a chat session.
+  String hermesSwitchConnectionPromptTitle(Object name);
+
+  /// This chat's Hermes session belongs to {name}. Switch to continue it, or keep the current connection to start a new session.
+  ///
+  /// Message of the dialog asking whether to switch to the Hermes connection that owns this chat's session.
+  String hermesSwitchConnectionPromptMessage(Object name);
+
+  /// The new session starts without the chat's earlier messages, which this connection can't be given.
+  ///
+  /// Added to the message of the dialog that offers another Hermes connection, when the current one can't take the earlier messages of the chat into a new session.
+  String get hermesKeepCurrentWithoutHistory;
+
+  /// Continue with {name}?
+  ///
+  /// Title of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use.
+  String hermesConnectionRemovedPromptTitle(Object name);
+
+  /// The Hermes connection of this chat was removed, or now points to another server.
+  ///
+  /// First line of the dialog shown before a chat whose own Hermes connection was removed, or moved to another server, goes on with the connection in use.
+  String get hermesConnectionRemovedPromptMessage;
+
+  /// If you continue, everything said in this chat so far is sent to {name}, which starts a new session with it.
+  ///
+  /// Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.
+  String hermesConnectionRemovedSendsHistory(Object name);
+
+  /// Continue
+  ///
+  /// Button label to continue an action or flow.
+  String get continueAction;
+
+  /// Switch
+  ///
+  /// Confirm button that switches to another Hermes connection.
+  String get hermesSwitchConnectionConfirm;
+
+  /// Keep Current
+  ///
+  /// Button that keeps the current Hermes connection instead of switching.
+  String get hermesKeepCurrentConnection;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -2032,6 +2077,33 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'This page couldn\'t be opened.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Switch to $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'This chat\'s Hermes session belongs to $name. Switch to continue it, or keep the current connection to start a new session.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'The new session starts without the chat\'s earlier messages, which this connection can\'t be given.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Continue with $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'The Hermes connection of this chat was removed, or now points to another server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'If you continue, everything said in this chat so far is sent to $name, which starts a new session with it.';
+
+  @override
+  String get continueAction => 'Continue';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Switch';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Keep Current';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2786,6 +2858,33 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Tuto stránku se nepodařilo otevřít.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Přepnout na $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Relace Hermes tohoto chatu patří k připojení $name. Přepněte, abyste v ní mohli pokračovat, nebo ponechte současné připojení a začněte novou relaci.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nová relace začne bez dřívějších zpráv chatu, protože je tomuto připojení nelze předat.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Pokračovat s připojením $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Připojení Hermes tohoto chatu bylo odebráno nebo teď vede na jiný server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Pokud budete pokračovat, vše, co v tomto chatu dosud zaznělo, se odešle do připojení $name, které s tím začne novou relaci.';
+
+  @override
+  String get continueAction => 'Pokračovat';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Přepnout';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Ponechat současné';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3540,6 +3639,33 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Diese Seite konnte nicht geöffnet werden.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Zu $name wechseln?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Die Hermes-Sitzung dieses Chats gehört zu $name. Wechsle, um sie fortzusetzen, oder behalte die aktuelle Verbindung, um eine neue Sitzung zu beginnen.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Die neue Sitzung beginnt ohne die bisherigen Nachrichten des Chats, weil sie dieser Verbindung nicht übergeben werden können.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Mit $name fortfahren?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Die Hermes-Verbindung dieses Chats wurde entfernt oder führt jetzt zu einem anderen Server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Wenn du fortfährst, wird alles, was in diesem Chat bisher gesagt wurde, an $name gesendet und dort eine neue Sitzung damit begonnen.';
+
+  @override
+  String get continueAction => 'Weiter';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Wechseln';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Aktuelle behalten';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4294,6 +4420,33 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'No se pudo abrir esta página.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '¿Cambiar a $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La sesión de Hermes de este chat pertenece a $name. Cambia para continuarla o conserva la conexión actual para iniciar una sesión nueva.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La sesión nueva empieza sin los mensajes anteriores del chat, porque no se pueden pasar a esta conexión.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '¿Continuar con $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'La conexión de Hermes de este chat se eliminó o ahora apunta a otro servidor.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si continúas, todo lo dicho hasta ahora en este chat se envía a $name, que inicia una sesión nueva con ello.';
+
+  @override
+  String get continueAction => 'Continuar';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Cambiar';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Conservar la actual';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -5048,6 +5201,33 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Impossible d\'ouvrir cette page.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Passer à $name ?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La session Hermes de cette conversation appartient à $name. Changez pour la poursuivre, ou gardez la connexion actuelle pour démarrer une nouvelle session.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La nouvelle session démarre sans les messages précédents de la conversation, car ils ne peuvent pas être transmis à cette connexion.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Continuer avec $name ?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'La connexion Hermes de cette conversation a été supprimée ou mène désormais à un autre serveur.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si vous continuez, tout ce qui a été dit jusqu\'ici dans cette conversation est envoyé à $name, qui démarre une nouvelle session avec.';
+
+  @override
+  String get continueAction => 'Continuer';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Changer';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Garder l\'actuelle';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5802,6 +5982,33 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Impossibile aprire questa pagina.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Passare a $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'La sessione Hermes di questa chat appartiene a $name. Passa a quella connessione per continuarla, oppure mantieni quella attuale per iniziare una nuova sessione.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'La nuova sessione inizia senza i messaggi precedenti della chat, perché non possono essere passati a questa connessione.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Continuare con $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'La connessione Hermes di questa chat è stata rimossa o ora punta a un altro server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Se continui, tutto ciò che è stato detto finora in questa chat viene inviato a $name, che avvia una nuova sessione con questi messaggi.';
+
+  @override
+  String get continueAction => 'Continua';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Passa';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Mantieni quella attuale';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6556,6 +6763,33 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'このページを開けませんでした。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '$name に切り替えますか？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'このチャットの Hermes セッションは $name のものです。切り替えて続けるか、現在の接続のまま新しいセッションを始めてください。';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'この接続にはこれまでのメッセージを渡せないため、新しいセッションはそれらなしで始まります。';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '$name で続けますか？';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'このチャットの Hermes 接続は削除されたか、別のサーバーを指すようになりました。';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '続けると、このチャットのこれまでの内容がすべて $name に送信され、それをもとに新しいセッションが始まります。';
+
+  @override
+  String get continueAction => '続行';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切り替える';
+
+  @override
+  String get hermesKeepCurrentConnection => '現在の接続のまま';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7310,6 +7544,33 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get artifactNotOpened => '이 페이지를 열 수 없습니다.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '$name(으)로 전환할까요?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '이 채팅의 Hermes 세션은 $name에 속해 있습니다. 전환하여 계속하거나, 현재 연결을 유지해 새 세션을 시작하세요.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '이 연결에는 채팅의 이전 메시지를 전달할 수 없으므로 새 세션은 이전 메시지 없이 시작됩니다.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '$name(으)로 계속할까요?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => '이 채팅의 Hermes 연결이 삭제되었거나 이제 다른 서버를 가리킵니다.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '계속하면 이 채팅에서 지금까지 나눈 모든 내용이 $name(으)로 전송되고, 그 내용으로 새 세션이 시작됩니다.';
+
+  @override
+  String get continueAction => '계속';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '전환';
+
+  @override
+  String get hermesKeepCurrentConnection => '현재 연결 유지';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -8064,6 +8325,33 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Deze pagina kon niet worden geopend.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Overschakelen naar $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'De Hermes-sessie van deze chat hoort bij $name. Schakel over om verder te gaan, of houd de huidige verbinding om een nieuwe sessie te starten.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'De nieuwe sessie begint zonder de eerdere berichten van de chat, omdat die niet aan deze verbinding kunnen worden doorgegeven.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Doorgaan met $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'De Hermes-verbinding van deze chat is verwijderd of verwijst nu naar een andere server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Als je doorgaat, wordt alles wat tot nu toe in deze chat is gezegd naar $name gestuurd, die er een nieuwe sessie mee begint.';
+
+  @override
+  String get continueAction => 'Doorgaan';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Overschakelen';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Huidige houden';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8818,6 +9106,33 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Nie udało się otworzyć tej strony.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Przełączyć na „$name”?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Sesja Hermes tego czatu należy do połączenia „$name”. Przełącz się, aby ją kontynuować, albo zostań przy obecnym połączeniu, aby rozpocząć nową sesję.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nowa sesja zacznie się bez wcześniejszych wiadomości czatu, ponieważ nie można ich przekazać temu połączeniu.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Kontynuować z połączeniem „$name”?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „$name”, które rozpocznie z tym nową sesję.';
+
+  @override
+  String get continueAction => 'Kontynuuj';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Przełącz';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Zostań przy obecnym';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9572,6 +9887,33 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Не удалось открыть эту страницу.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Переключиться на $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Сеанс Hermes этого чата принадлежит подключению $name. Переключитесь, чтобы продолжить его, или оставьте текущее подключение, чтобы начать новый сеанс.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Новый сеанс начнётся без предыдущих сообщений чата: их нельзя передать этому подключению.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Продолжить с $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Подключение Hermes этого чата удалено или теперь ведёт на другой сервер.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Если вы продолжите, всё сказанное в этом чате до сих пор будет отправлено подключению $name, которое начнёт с этим новый сеанс.';
+
+  @override
+  String get continueAction => 'Продолжить';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Переключить';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Оставить текущее';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -10326,6 +10668,33 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get artifactNotOpened => 'Túto stránku sa nepodarilo otvoriť.';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => 'Prepnúť na $name?';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => 'Relácia Hermes tohto chatu patrí k pripojeniu $name. Prepnite, ak v nej chcete pokračovať, alebo ponechajte aktuálne pripojenie a začnite novú reláciu.';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => 'Nová relácia sa začne bez predchádzajúcich správ chatu, pretože ich tomuto pripojeniu nemožno odovzdať.';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => 'Pokračovať s pripojením $name?';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => 'Pripojenie Hermes tohto chatu bolo odstránené alebo teraz vedie na iný server.';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Ak budete pokračovať, všetko, čo v tomto chate doteraz odznelo, sa odošle do pripojenia $name, ktoré s tým začne novú reláciu.';
+
+  @override
+  String get continueAction => 'Pokračovať';
+
+  @override
+  String get hermesSwitchConnectionConfirm => 'Prepnúť';
+
+  @override
+  String get hermesKeepCurrentConnection => 'Ponechať aktuálne';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -11080,6 +11449,33 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get artifactNotOpened => '无法打开此页面。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '切换到 $name？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 会话属于 $name。切换即可继续该会话，或保留当前连接以开始新会话。';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '新会话将不包含此聊天之前的消息，因为无法将它们传给此连接。';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '使用 $name 继续？';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 连接已被移除，或现在指向另一台服务器。';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果继续，此聊天到目前为止的所有内容都会发送到 $name，并由其据此开始新会话。';
+
+  @override
+  String get continueAction => '继续';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切换';
+
+  @override
+  String get hermesKeepCurrentConnection => '保留当前连接';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11834,4 +12230,31 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get artifactNotOpened => '無法開啟此頁面。';
+
+  @override
+  String hermesSwitchConnectionPromptTitle(Object name) => '切換到 $name？';
+
+  @override
+  String hermesSwitchConnectionPromptMessage(Object name) => '此聊天的 Hermes 工作階段屬於 $name。切換即可繼續該工作階段，或保留目前連線以開始新的工作階段。';
+
+  @override
+  String get hermesKeepCurrentWithoutHistory => '新的工作階段不會包含此聊天先前的訊息，因為無法將它們傳給此連線。';
+
+  @override
+  String hermesConnectionRemovedPromptTitle(Object name) => '使用 $name 繼續？';
+
+  @override
+  String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 連線已被移除，或現在指向另一部伺服器。';
+
+  @override
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果繼續，此聊天到目前為止的所有內容都會傳送到 $name，並由其據此開始新的工作階段。';
+
+  @override
+  String get continueAction => '繼續';
+
+  @override
+  String get hermesSwitchConnectionConfirm => '切換';
+
+  @override
+  String get hermesKeepCurrentConnection => '保留目前連線';
 }

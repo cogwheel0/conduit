@@ -23,46 +23,21 @@ extension _ServerCopy on PushSync {
         : storedMessagePrints(stored);
   }
 
-  /// Before a save of [chatId], stored as [messages]. Counts those that say
-  /// something else than the server's copy though no write marked them as
-  /// changed here, but for the answers [finishedHere], which a push looks after
-  /// itself.
-  Future<void> _beforeSave(
-    String chatId,
-    List<MessageRow> messages,
-    Map<String, String> prints,
-    Set<String> finishedHere,
-  ) async {
-    final unmarked = messages
-        .where(
-          (row) =>
-              row.serverPrint != null &&
-              row.serverPrint != prints[row.id] &&
-              !row.dirty &&
-              !finishedHere.contains(row.id),
-        )
-        .length;
-    if (unmarked > 0) {
-      DebugLogger.warning(
-        'unmarked-changes',
-        scope: 'sync/push',
-        data: {'count': unmarked},
-      );
-    }
-    await _db.messagesDao.forgetServerCopy(chatId);
-  }
-
-  /// After a save of [chatId], [stored] here with [prints] as it began: the
-  /// server is known to have each message that its answer, [landed], shows as
-  /// it says here, in the same place. One that went out as another copy
-  /// ([sent]) may be stored as that by now, and is read again.
+  /// After a save of [chatId], [stored] here with [prints] as it began: what
+  /// the server is known to have by its answer, [landed]: each message it shows
+  /// as it says here, in the same place. What is known of one it was not sent
+  /// ([leftOut]) stays as it was ([messages]): the copy the one here came from.
+  /// A message that went out as another copy ([sent]) may be stored as that by
+  /// now, and is read again.
   Future<void> _afterSave(
     String chatId,
+    List<MessageRow> messages,
     ChatRows stored,
     Map<String, String> prints,
-    Map<String, MessageRowData>? landed, {
-    Iterable<MessageRowData> sent = const [],
-  }) async {
+    Map<String, MessageRowData>? landed,
+    ChatRows sent,
+    Set<String> leftOut,
+  ) async {
     final now = {
       for (final message in stored.messages)
         message.id: (
@@ -71,7 +46,7 @@ extension _ServerCopy on PushSync {
           payload: message.payload,
         ),
     };
-    for (final message in sent) {
+    for (final message in sent.messages) {
       if (identical(message.payload, now[message.id]?.payload)) continue;
       final row = await _db.messagesDao.getMessage(chatId, message.id);
       final payload = row == null ? null : jsonDecode(row.payload);
@@ -82,12 +57,15 @@ extension _ServerCopy on PushSync {
         payload: payload,
       );
     }
+    final before = {for (final row in messages) row.id: row.serverPrint};
     await _db.messagesDao.noteServerCopy(chatId, {
       for (final MapEntry(key: id, value: (:print, :parentId, :payload))
           in now.entries)
-        if (landed?[id] case final copy?
-            when copy.parentId == parentId && _has(copy, payload))
-          id: ?print,
+        id: ?switch (landed?[id]) {
+          final copy? when copy.parentId == parentId && _has(copy, payload) =>
+            print,
+          _ => leftOut.contains(id) ? before[id] : null,
+        },
     });
   }
 
@@ -103,55 +81,164 @@ extension _ServerCopy on PushSync {
   }
 }
 
-/// Whether each message of [rows], a chat stored as [messages], is known to
-/// say what the server had when this device last knew it.
-///
-/// Not while one is still marked as changed here: a save of it that failed may
-/// yet arrive, and one that says the same again has to be sent over it.
-bool _saysNothingNew(
-  ChatRows rows,
+/// The messages a save of [chat], stored as [messages], names: those marked as
+/// changed here, and the answers [settled] here. What changed on the server
+/// since stays. Null for all: of an update queued before edits were named
+/// ([legacy]), which may be of any, and of a chat kept as a list, which gets
+/// its history from this save.
+Set<String>? _namesOf(
+  ChatRows chat,
   List<MessageRow> messages,
-  Map<String, String> prints,
-) {
-  final had = {for (final row in messages) row.id: row.serverPrint};
-  return rows.messages.isNotEmpty &&
-      !messages.any((row) => row.dirty) &&
-      rows.messages.every(
-        (message) =>
-            had[message.id] != null && had[message.id] == prints[message.id],
-      );
-}
+  Set<String> settled, {
+  required bool legacy,
+}) => legacy || chat.messagesListIds.isNotEmpty
+    ? null
+    : {
+        ...settled,
+        for (final row in messages)
+          if (row.dirty) row.id,
+      };
 
-/// Makes [blob] a save of the chat's own settings. Without a history the
-/// server would not date the chat, and no other device would read it again.
-///
-/// The message shown last goes with a branch chosen here, and with an update
-/// that names no setting: one that follows from the messages, such as an answer
-/// taken back, whose delete may have moved the server to another branch.
-void _nameNoMessage(Map<String, dynamic> blob, ChatUpdateEdits edit) {
+MessageRowData _under(MessageRowData message, String? parentId) =>
+    MessageRowData(
+      id: message.id,
+      chatId: message.chatId,
+      parentId: parentId,
+      role: message.role,
+      content: message.content,
+      model: message.model,
+      createdAt: message.createdAt,
+      orderIndex: message.orderIndex,
+      payload: {...message.payload, 'parentId': parentId},
+    );
+
+/// Whether message [id] of [messages] was made here and is not known to be on
+/// the server.
+bool _isNew(List<MessageRow> messages, String? id) =>
+    messages.any((row) => row.id == id && row.dirty && row.serverPrint == null);
+
+/// Makes [blob] a save of the messages [named] and the chat's own settings. The
+/// server keeps the others. Without a history it would not date the chat, and
+/// no other device would read it again. The message shown last goes only when
+/// it is this device's to say ([shown]).
+void _nameOnly(
+  Map<String, dynamic> blob,
+  Set<String> named, {
+  required bool shown,
+}) {
   final history = blob['history'];
+  final messages = history is Map ? history['messages'] : null;
   blob
     ..remove('messages')
     ..['history'] = {
-      'messages': <String, dynamic>{},
-      if ((edit.branch || edit.flags.isEmpty) &&
-          history is Map &&
-          history.containsKey('currentId'))
+      'messages': {
+        if (messages is Map)
+          for (final MapEntry(:key, :value) in messages.entries)
+            if (named.contains(key)) key: value,
+      },
+      if (shown && history is Map && history.containsKey('currentId'))
         'currentId': history['currentId'],
     };
 }
 
+String _printOf(Map<String, dynamic> message) =>
+    messagePrint(message, switch (message['parentId']) {
+      final String parent => parent,
+      _ => null,
+    });
+
+/// What a save of [rows] without the messages [leftOut] still owes by
+/// [response], its answer, and the rows to send it from.
+///
+/// - A message left out that the server lacks and never had, by what is known of
+///   it ([messages]). One it had was deleted elsewhere, and stays so.
+/// - One, but for the answers [finishedHere], which are weighed apart, that says
+///   something else here ([prints]) than the copy it came from,
+///   while the server still has that copy: only this device changed it, though
+///   no write marked it. With any other copy there, the server's stands.
+/// - One it took under a parent deleted elsewhere: under the nearest message
+///   still there, as a pull places it.
+({ChatRows rows, Set<String> owed}) _owedAfter(
+  Map<String, dynamic> response,
+  ChatRows rows,
+  Set<String> leftOut,
+  List<MessageRow> messages,
+  Map<String, String> prints,
+  Set<String> finishedHere,
+) {
+  final nothing = (rows: rows, owed: const <String>{});
+  final history = (response['chat'] as Map?)?['history'];
+  final there = history is Map ? history['messages'] : null;
+  if (there is! Map || leftOut.isEmpty) return nothing;
+  final had = {
+    for (final row in messages)
+      if (row.serverPrint != null) row.id,
+  };
+  final unmarked = {
+    for (final row in messages)
+      if (row.serverPrint case final from?
+          when from != prints[row.id] &&
+              leftOut.contains(row.id) &&
+              !finishedHere.contains(row.id))
+        if (there[row.id] case final Map copy
+            when from == _printOf(Map<String, dynamic>.from(copy)))
+          row.id,
+  };
+  if (unmarked.isNotEmpty) {
+    DebugLogger.warning(
+      'unmarked-changes',
+      scope: 'sync/push',
+      data: {'count': unmarked.length},
+    );
+  }
+  final owed = {
+    ...unmarked,
+    for (final id in leftOut)
+      if (!there.containsKey(id) && !had.contains(id)) id,
+  };
+  final parents = {for (final m in rows.messages) m.id: m.parentId};
+  String? nearest(String? id) {
+    final seen = <String>{};
+    while (id != null &&
+        !there.containsKey(id) &&
+        !owed.contains(id) &&
+        seen.add(id)) {
+      id = parents[id];
+    }
+    return id;
+  }
+
+  final placed = [
+    for (final message in rows.messages)
+      if (owed.contains(message.id) || !leftOut.contains(message.id))
+        if (nearest(message.parentId) case final parent
+            when parent != message.parentId)
+          _under(message, parent),
+  ];
+  if (owed.isEmpty && placed.isEmpty) return nothing;
+  final moved = {for (final message in placed) message.id: message};
+  return (
+    rows: rows.withMessages([
+      for (final message in rows.messages) moved[message.id] ?? message,
+    ]),
+    owed: {...owed, ...moved.keys},
+  );
+}
+
 /// Whether the chat the server answered with ([response], its messages
 /// [landed]) has the messages of [rows] and no other, and shows the same one
-/// last.
+/// last. To one it was sent, not among [leftOut], it adds what it knows itself.
 bool _isAsHere(
   ChatRows rows,
   Map<String, MessageRowData>? landed,
   Map<String, dynamic> response,
+  Set<String> leftOut,
 ) {
   bool same(MessageRowData copy, MessageRowData message) =>
       copy.parentId == message.parentId &&
-      (PushSync._deepEquality.equals(
+      (!leftOut.contains(message.id) &&
+              _ServerCopy._has(copy, message.payload) ||
+          PushSync._deepEquality.equals(
             asSent(copy.payload),
             asSent(message.payload),
           ) ||
