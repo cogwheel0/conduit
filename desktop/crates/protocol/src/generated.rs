@@ -304,8 +304,9 @@ pub struct AccountList {
     /// Stands for who is in charge of the chats now: the same words, the same
     /// account in the same sign-in, or still none. Whatever a window keeps for
     /// an account goes when they change. A server's name or address, a
-    /// connection and the other accounts don't change them. They mean nothing
-    /// else, and are others after a new start.
+    /// connection and the other accounts don't change them, and neither does
+    /// signing in to the same LibreChat account again: it is one person's. They
+    /// mean nothing else, and are others after a new start.
     #[serde(default)]
     pub in_charge: String,
 }

@@ -196,7 +196,18 @@ final class AccountsService {
     }
   }
 
+  /// What tells that another account, or sign-in, took the chats, read without
+  /// a wait.
+  Object _movesWithOwner() => (
+    _primary(),
+    _container.read(settledActiveAccountIdProvider),
+    _container.read(activeLibreChatAccountProvider)?.id,
+    _container.read(openWebUiSessionKeyProvider),
+    _libreChatSession(),
+  );
+
   Future<AccountList> list() async {
+    final owner = _movesWithOwner();
     final storage = _container.read(optimizedStorageServiceProvider);
     final results = await Future.wait<Object?>(<Future<Object?>>[
       readSettled(_container, openWebUiAccountsProvider.future),
@@ -264,6 +275,9 @@ final class AccountsService {
         ),
       );
     }
+    // What was read is of before a switch, or of both sides of it: named, it
+    // would be another change of who is in charge, and the next list one more.
+    if (_movesWithOwner() != owner) return list();
     final primary = _primary();
     final hasSession = primary == PrimaryAccount.libreChat
         ? libreChat.accounts.any((a) => a.isActive && a.hasSession)

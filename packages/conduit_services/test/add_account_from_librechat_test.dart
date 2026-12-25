@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/auth/auth_state_manager.dart'
+    show authStateManagerProvider;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
@@ -312,11 +314,45 @@ void main() {
             ),
             ('to LibreChat', () => bench.pick(first), 1),
             ('and back', () => bench.pick(added), 1),
+          (
+            'signed in to again',
+            () => bench.auth.loginWithPassword(
+              const PasswordLogin(
+                username: 'ada@example.com',
+                password: 'pw-ada',
+              ),
+            ),
+            1,
+          ),
+          (
+            'its session ended',
+            () => bench.container
+                .read(authStateManagerProvider.notifier)
+                .onTokenInvalidated(),
+            1,
+          ),
           ]) {
         expect(await changes(step), count, reason: what);
       }
     },
   );
+
+  test('accounts asked for before a switch and read after it are the ones '
+      'since, and no change of who is in charge', () async {
+    final bench = await _Bench.start();
+    await bench.settled();
+    final (reached, open) = bench.secrets.holdRead(bench.libreChat.last);
+    final before = bench.accounts.list();
+    await reached;
+    final to = await bench.accounts.switchTo(
+      AccountRef(accountId: bench.libreChat[1]),
+    );
+    open();
+    final late = await before;
+    expect(late.activeLibreChatAccountId, bench.libreChat[1]);
+    expect(late.inCharge, to.accounts.inCharge);
+    expect((await bench.settled()).inCharge, to.accounts.inCharge);
+  });
 
   test('a signed-out Open WebUI account picked instead ends the addition: '
       'Cancel then takes no account away', () async {
@@ -484,6 +520,29 @@ final class _HeldStore extends InMemorySecureKeyValueStore {
       reached.complete();
       await open.future;
     }
+  }
+
+  (String, Completer<void>, Completer<void>)? _heldRead;
+
+  /// Holds the next read of a key with [part] in it, as [hold] does a change.
+  (Future<void>, void Function()) holdRead(String part) {
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    _heldRead = (part, reached, open);
+    return (reached.future, open.complete);
+  }
+
+  @override
+  Future<String?> read({required String key}) async {
+    if (_heldRead case (final part, final reached, final open)
+        when key.contains(part)) {
+      _heldRead = null;
+      final value = await super.read(key: key);
+      reached.complete();
+      await open.future;
+      return value;
+    }
+    return super.read(key: key);
   }
 
   @override
