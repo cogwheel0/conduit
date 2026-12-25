@@ -85,6 +85,12 @@ env:
 # and never evict each other's. The packaging jobs download their crates
 # again, a small part of jobs that mostly compile. The release workflow uses
 # no Cargo cache.
+#
+# `cargo clean -p` deletes by file name, a library's of another crate too: no
+# test in desktop/crates may be called like a library we build with. One named
+# http_client had GPUI built again in every step. The workspace key has the
+# crates' Cargo.toml in it because a changed feature builds a library anew
+# without touching Cargo.lock, and a cache is never saved again under its key.
 jobs:
   # What a pull request needs from the two macOS jobs. Pushes to main run the
   # workspace job, the schedule the bundle, runs started by hand both.
@@ -385,7 +391,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/Cargo.toml', 'desktop/crates/*/Cargo.toml', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
           restore-keys: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-
       # actions/checkout stamps vendor/gpui-pre with the current clock, which
       # would otherwise be newer than the restored target/ and force Cargo to
@@ -450,7 +456,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/Cargo.toml', 'desktop/crates/*/Cargo.toml', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
 
   # macOS is the first desktop platform: the whole workspace, GPUI included.
   macos:
@@ -503,7 +509,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/Cargo.toml', 'desktop/crates/*/Cargo.toml', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
           restore-keys: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-
       # Same vendor mtime normalization as other-os so an exact cache hit
       # reuses gpui-pre and every GPUI crate that depends on it.
@@ -566,7 +572,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             desktop/target
-          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
+          key: desktop-workspace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock', 'desktop/Cargo.toml', 'desktop/crates/*/Cargo.toml', 'desktop/rust-toolchain.toml', 'desktop/vendor/**') }}
 
   # The release path, without the secrets: packaging/macos/bundle.sh as a
   # rehearsal (--rehearsal: the release's strictness about the Sparkle key,

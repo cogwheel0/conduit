@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -17,6 +18,7 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/chat_backend_not_ready_notice.dart'
@@ -48,6 +50,7 @@ class ChatDraftQueueRow extends ConsumerWidget {
     final Widget? row = queue != null && queue.drafts.isNotEmpty
         ? _draftQueueRow(
             context,
+            ref,
             queue,
             ref.watch(queuedDraftAttachmentsProvider),
           )
@@ -81,6 +84,7 @@ class ChatDraftQueueRow extends ConsumerWidget {
 
   Widget _draftQueueRow(
     BuildContext context,
+    WidgetRef ref,
     ChatDraftQueue queue,
     List<QueuedDraftAttachment> held,
   ) {
@@ -94,7 +98,7 @@ class ChatDraftQueueRow extends ConsumerWidget {
       detail: sending
           ? l10n.queuedDraftsSending
           : failed
-          ? _refusalWords(queue, l10n) ?? l10n.queuedDraftsSendFailed
+          ? _refusalWords(ref, queue, held, l10n) ?? l10n.queuedDraftsSendFailed
           : queue.held
           ? l10n.queuedDraftsHeldAfterFailure
           : preview.replaceAll(RegExp(r'\s+'), ' '),
@@ -105,17 +109,36 @@ class ChatDraftQueueRow extends ConsumerWidget {
 }
 
 /// Why [queue]'s last batch was refused, in the send's own words, or in the
-/// app's language where the app has words for the reason.
-String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
-    queue.refusalReason == ChatDraftRefusalReason.contextNotTaken
+/// app's language where the app has words for the reason. Null once a file's
+/// model, which they ask for, is chosen again.
+String? _refusalWords(
+  WidgetRef ref,
+  ChatDraftQueue queue,
+  List<QueuedDraftAttachment> held,
+  AppLocalizations l10n,
+) => queue.refusalReason == ChatDraftRefusalReason.contextNotTaken
     ? l10n.chatContextNotTaken
     : switch (queue.fileRefusal) {
-        final refusal? => fileRefusalText(l10n, refusal),
+        FileRefusal(reason: FileRefusalReason.attachedForAnotherModel)
+            when !held.any(
+              (file) =>
+                  file.queueId == queue.id &&
+                  isForAnotherModelNow(ref.watch, file.upload),
+            ) =>
+          null,
+        final refusal? => _fileRefusalWords(l10n, refusal),
         null => switch (queue.backendRefusal) {
           final reason? => chatBackendNotReadyMessage(l10n, reason),
           null => queue.refusal,
         },
       };
+
+/// As [fileRefusalText], for a file of a queued message, to which nothing can
+/// be attached again.
+String _fileRefusalWords(AppLocalizations l10n, FileRefusal refusal) =>
+    refusal.reason == FileRefusalReason.attachedForAnotherModel
+    ? l10n.queuedFileForAnotherModel(refusal.name ?? l10n.attachmentLabel)
+    : fileRefusalText(l10n, refusal);
 
 /// The "N queued messages" row above the composer, opening its sheet.
 Widget _queueRow(
@@ -554,12 +577,16 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                 ),
               ),
               // The send's own words for what it refused.
-              if (queue.admissionFailed && queue.refusal != null)
-                Text(
-                  _refusalWords(queue, l10n)!,
-                  key: const Key('chat-draft-queue-refusal'),
-                  style: theme.bodySmall?.copyWith(color: theme.textSecondary),
-                ),
+              if (queue.admissionFailed)
+                if (_refusalWords(ref, queue, attachments, l10n)
+                    case final words?)
+                  Text(
+                    words,
+                    key: const Key('chat-draft-queue-refusal'),
+                    style: theme.bodySmall?.copyWith(
+                      color: theme.textSecondary,
+                    ),
+                  ),
               const SizedBox(height: Spacing.xs),
               ConduitButton(
                 key: const Key('chat-draft-queue-retry'),
@@ -731,6 +758,13 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
         file != null &&
         (file.status == FileUploadStatus.pending ||
             file.status == FileUploadStatus.uploading);
+    final forOther = switch (file?.refusal) {
+      final refusal?
+          when refusal.reason == FileRefusalReason.attachedForAnotherModel &&
+              isForAnotherModelNow(ref.watch, file!) =>
+        _fileRefusalWords(AppLocalizations.of(context)!, refusal),
+      _ => null,
+    };
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.xs),
       child: Row(
@@ -749,12 +783,14 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
           const SizedBox(width: Spacing.xs),
           Expanded(
             child: Text(
-              file?.fileName ?? AppLocalizations.of(context)!.fileRemoved,
+              forOther ??
+                  file?.fileName ??
+                  AppLocalizations.of(context)!.fileRemoved,
               style: theme.bodySmall?.copyWith(
                 color: failed ? theme.error : theme.textSecondary,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: forOther == null ? 1 : null,
+              overflow: forOther == null ? TextOverflow.ellipsis : null,
             ),
           ),
           if (held != null &&

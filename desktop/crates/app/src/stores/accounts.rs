@@ -369,6 +369,13 @@ impl AccountsStore {
         self.list.as_ref().map(|_| self.scope_key())
     }
 
+    /// Server `server_id` as every list names it, which tells two at one host
+    /// apart by their port. None while no account on it is known.
+    pub fn server_name(&self, server_id: &str) -> Option<&str> {
+        let on_it = self.accounts().iter().find(|a| a.server_id == server_id)?;
+        Some(&on_it.connection.name)
+    }
+
     pub fn adding(&self) -> bool {
         self.list.as_ref().is_some_and(|l| l.adding_account)
     }
