@@ -295,19 +295,59 @@ void main() {
         .equals('Herons (conflict copy): Two there');
   });
 
-  test('a copy that may be on the server already is not used again', () async {
+  for (final (tried, change) in [
+    // As an earlier version left it, without a mark.
+    ('was tried', 'attempts = 1'),
+    ('was refused', "status = 'failed', attempts = 0"),
+  ]) {
+    test('a copy whose creation $tried is not used again', () async {
+      await start(paged: true);
+      final editor = await overlap(sent: false);
+      await here.db.customStatement(
+        "UPDATE outbox_ops SET $change WHERE kind = 'noteCreate'",
+      );
+      await editor.write('Two here, three');
+      check(await here.notes()).unorderedEquals([
+        'Herons: Two here, three',
+        'Herons (conflict copy): Two here',
+        'Herons (conflict copy): Two there',
+      ]);
+    });
+  }
+
+  test('a recording listed beside a text goes with it into a copy', () async {
     await start(paged: true);
-    final editor = await overlap(sent: false);
-    // As an earlier version left it: tried, and without a mark.
-    await here.db.customStatement(
-      "UPDATE outbox_ops SET attempts = 1 WHERE kind = 'noteCreate'",
+    await overlap(sent: false);
+    final copy = await copyHere();
+    // As an earlier version left its copies, with pages.
+    await (here.db.update(
+      here.db.notes,
+    )..where((note) => note.id.equals(copy.id))).write(
+      NotesCompanion(
+        data: Value(
+          jsonEncode({
+            'content': {'json': null, 'html': '', 'md': 'Two here'},
+            'pages': [
+              {
+                'id': kNoteMainPageId,
+                'content': {'json': null, 'html': '', 'md': 'Two here'},
+              },
+            ],
+          }),
+        ),
+      ),
     );
-    await editor.write('Two here, three');
-    check(await here.notes()).unorderedEquals([
-      'Herons: Two here, three',
-      'Herons (conflict copy): Two here',
-      'Herons (conflict copy): Two there',
-    ]);
+    final note = (await here.db.notesDao.getNote('n1'))!;
+    await here.db.notesDao.keepInConflictCopy(note, {
+      'content': {'json': null, 'html': '', 'md': 'Two here'},
+      'files': [
+        {'id': 'recording'},
+      ],
+    }, beside: const {});
+    check([
+      for (final note in await here.db.select(here.db.notes).get())
+        if (note.isConflictCopy) note.data.contains('recording'),
+    ]).unorderedEquals([false, true]);
   });
 
   test('a copy on the server never takes another text of its note: it can have '
@@ -542,58 +582,43 @@ void main() {
     ]);
   });
 
-  test('a copy is used again only if no file of it gets lost', () {
-    Map<String, dynamic> has(List<String> files) => {
-      'content': {'md': 'Map'},
+  test('a copy is used again only if all of it is in the other text', () {
+    Map<String, dynamic> says(
+      String md, {
+      String html = '',
+      Object? json,
+      List<String> files = const [],
+    }) => {
+      'content': {'json': json, 'html': html, 'md': md},
       'files': [
         for (final id in files) {'id': id},
       ],
     };
+    final text = says(
+      '- [ ] Herons at the weir: a <= b, 👩 and 🔬, 🇺🇳 🇨🇸\n',
+      files: ['def', 'abc'],
+    );
     for (final (part, holds) in [
-      (has(['ab']), false),
-      (has(['abc', 'xyz']), false),
-      (has(['abc']), true),
-      (has(['abc', 'def']), true),
+      (says('Herons at the weir'), true),
+      (says('- [ ] Herons at the we\n'), true),
+      (says('', files: ['abc']), true),
+      (says(''), true),
+      // A word, an order, a mark or a sign that isn't there.
+      (says('Herons at the lake'), false),
+      (says('weir at the Herons'), false),
+      (says('- [x] Herons at the weir'), false),
+      (says('a >= b'), false),
+      (says('👩‍🔬'), false),
+      (says('🇺🇸'), false),
+      // A file that isn't.
+      (says('Herons', files: ['ab']), false),
+      (says('Herons', files: ['abc', 'xyz']), false),
+      // More than Markdown.
+      (says('', html: '<p>Only here</p>'), false),
+      (says('Herons', json: {'type': 'doc'}), false),
     ]) {
-      check(
-        because: '$part',
-        noteTextHolds(has(['def', 'abc']), part),
-      ).equals(holds);
+      check(because: '$part', noteTextHolds(text, part)).equals(holds);
     }
-  });
-
-  test('a copy is used again only if no word or symbol of it gets lost', () {
-    Map<String, dynamic> says(String md) => {
-      'content': {'md': md},
-    };
-    const text = 'Herons at the weir: 12 € → north ✅ 👩‍🔬 ≈ 3 m, 1️⃣ first';
-    for (final part in [
-      'Herons at the weir',
-      '12 € → north',
-      '✅',
-      '👩‍🔬 ≈ 3 m',
-      // Markdown's own marks and punctuation, however they are written.
-      '- [ ] **Herons** at the weir!',
-      '~~Herons~~ + 12 €',
-      // Written on at its end.
-      'Herons at the we',
-    ]) {
-      check(because: part, noteTextHolds(says(text), says(part))).isTrue();
-    }
-    for (final part in [
-      'Herons ✅ at the weir',
-      'Herons at the weir 🎉',
-      '12 \$',
-      '← north',
-      '👩‍🚀',
-      '≈ 3 m ✅',
-      'weir at the Herons',
-      'क़िला',
-    ]) {
-      check(because: part, noteTextHolds(says(text), says(part))).isFalse();
-    }
-    // Vowel signs are part of a word.
-    check(noteTextHolds(says('की और'), says('का और'))).isFalse();
   });
 
   test(

@@ -446,31 +446,26 @@ LIMIT 1
                 ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
               .get();
       for (final copy in copies) {
-        final data = decodeJsonMap(copy.data);
-        if (noteDataIsMultiPage(data)) continue;
-        final said = noteDataForConflictCopy(data);
-        if (!noteTextHolds(text, said) && !noteTextHolds(beside, said)) {
+        final said = decodeJsonMap(copy.data);
+        if (noteDataHasPages(said) ||
+            !noteTextHolds(text, said) && !noteTextHolds(beside, said)) {
           continue;
         }
-        // One that was tried may be there already, the answer lost.
-        final ops = await _outboxDao.activeForChat(copy.id);
-        final unsent = ops.every(
-          (op) =>
-              op.status == OutboxStatus.pending &&
-              op.attempts == 0 &&
-              op.lastError == null &&
-              sentIn(op) == null,
-        );
+        // Its creation is still to be sent, for the first time: one that was
+        // tried may be there already, the answer lost.
+        final unsent = switch (await _outboxDao.activeForChat(copy.id)) {
+          [final op] =>
+            op.kind == OutboxKind.noteCreate.name &&
+                op.status == OutboxStatus.pending &&
+                op.attempts == 0 &&
+                op.lastError == null &&
+                sentIn(op) == null,
+          _ => false,
+        };
         if (!unsent) continue;
         return updateNoteWithOutbox(
           copy.id,
-          data: Value(
-            jsonEncode(
-              noteDataHasPages(data)
-                  ? applyNoteContentEdit(data, {'content': text['content']})
-                  : text,
-            ),
-          ),
+          data: Value(jsonEncode(text)),
           // The copy keeps its place in the list.
           localUpdatedAtNs: copy.updatedAt,
           enqueue: true,

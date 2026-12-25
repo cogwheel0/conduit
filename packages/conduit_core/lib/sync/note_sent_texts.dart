@@ -96,51 +96,32 @@ NoteTextThere noteTextThere(NoteRow note, Object? serverData) {
   return same ? NoteTextThere.same : NoteTextThere.kept;
 }
 
-/// A word with its marks, or one symbol: a currency sign, an arrow, an emoji or
-/// a part of one. Not the ASCII symbols, which are Markdown's own marks and
-/// written in more than one way, nor punctuation, for the same reason.
-final _word = RegExp(
-  r'[\p{L}\p{N}\p{M}]+|\p{Sc}|(?![\x00-\x7F])[\p{So}\p{Sm}\p{Sk}]',
-  unicode: true,
-);
-
-({List<String> words, Set<String> files}) _wordsOf(Map<String, dynamic> data) {
-  final Object? raw = data['content'];
-  final content = raw is Map
-      ? Map<String, dynamic>.from(raw)
-      : const <String, dynamic>{};
-  final Object? files = data['files'];
-  return (
-    words: [
-      if (content['md'] case final String md)
-        for (final match in _word.allMatches(md)) match[0]!,
-    ],
-    files: {
-      ...noteContentFileIds(content),
-      if (files is List)
-        for (final file in files)
-          if (file is Map) '${file['id'] ?? file['url']}',
-    },
-  );
-}
-
-/// Whether note [text] has every file and every word of note [part], the words
-/// in that order, so that nothing is lost with [part]. Its last word may have
-/// been written on. How a line is marked (ticked, struck out, bold), its
-/// punctuation, and what [part] left out are not looked at.
+/// Whether note data [text] says all that [part] does, so that nothing is lost
+/// with [part]: its Markdown stands in there as it is, and every file it lists
+/// is listed. False when [part] is more than Markdown, which nobody compares
+/// here.
 bool noteTextHolds(Map<String, dynamic> text, Map<String, dynamic> part) {
-  final (:words, :files) = _wordsOf(part);
-  final whole = _wordsOf(text);
-  if (!whole.files.containsAll(files)) return false;
-  var at = 0;
-  for (final word in whole.words) {
-    if (at == words.length) break;
-    if (word == words[at] ||
-        at == words.length - 1 && word.startsWith(words[at])) {
-      at++;
-    }
-  }
-  return at == words.length;
+  String? markdown(Map<String, dynamic> data) => switch (data['content']) {
+    {'md': final String md} => md.trim(),
+    _ => null,
+  };
+  Set<String> files(Map<String, dynamic> data) => {
+    if (data['files'] case final List files)
+      for (final file in files)
+        if (file is Map) '${file['id'] ?? file['url']}',
+  };
+  final onlyMarkdown = switch (part['content']) {
+    {'json': final Object? json, 'html': final Object? html} =>
+      json == null && (html == null || html == ''),
+    _ => false,
+  };
+  final whole = markdown(text);
+  final said = markdown(part);
+  return onlyMarkdown &&
+      whole != null &&
+      said != null &&
+      whole.contains(said) &&
+      files(text).containsAll(files(part));
 }
 
 /// [there], the server's note data, with the text edited here in [here] and
