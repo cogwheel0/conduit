@@ -613,6 +613,12 @@ void main() {
       );
       await page.open(machine);
       expect((page.status, page.mayRetry), (status, mayRetry));
+
+      // Opened after all, and lost later: that can help again.
+      machine.refuseMaking = false;
+      await page.open(machine);
+      page.streamStatus('unavailable');
+      expect(page.mayRetry, isTrue);
     }
   });
 
