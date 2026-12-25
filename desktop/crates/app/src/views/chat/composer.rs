@@ -40,6 +40,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, pressed_fill, radio_option_id,
 };
 use conduit_components::views::kit::{IconButton, icon_tile, overlay_shadow};
+use conduit_components::views::overlays::popover_marker;
 use conduit_components::views::primitives::{DiscState, SendDisc};
 use conduit_components::views::shell::ModelPickerButton;
 use conduit_protocol::{
@@ -3791,51 +3792,47 @@ impl ChatComposer {
                     .into_any_element(),
             );
         }
-        Some(
-            div()
-                .id("composer-menu")
-                .role(Role::Menu)
-                .aria_label(SharedString::from(label.clone()))
-                .absolute()
-                .bottom(px(bottom))
-                .left(px(left))
-                .w(px(WIDTH))
-                .max_h(px(340.))
-                .overflow_y_scroll()
-                .p(px(6.))
-                .flex()
-                .flex_col()
-                .rounded(t.overlay_radius())
-                .border_1()
-                .border_color(r.border_strong)
-                .bg(r.overlay)
-                .shadow(overlay_shadow(t))
-                .occlude()
-                .when(!grouped, |d| {
-                    d.child(
-                        div()
-                            .px(px(8.))
-                            .pt(px(4.))
-                            .pb(px(4.))
-                            .text_size(px(m.caption))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(label)),
-                    )
-                })
-                .when(total == 0, |d| {
-                    d.child(
-                        div()
-                            .px(px(8.))
-                            .py(px(6.))
-                            .text_size(px(m.control))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(empty)),
-                    )
-                })
-                .children(rows)
-                .into_any_element(),
-        )
+        let menu = div()
+            .id("composer-menu")
+            .role(Role::Menu)
+            .aria_label(SharedString::from(label.clone()))
+            .w(px(WIDTH))
+            .max_h(px(340.))
+            .overflow_y_scroll()
+            .p(px(6.))
+            .flex()
+            .flex_col()
+            .rounded(t.overlay_radius())
+            .border_1()
+            .border_color(r.border_strong)
+            .bg(r.overlay)
+            .shadow(overlay_shadow(t))
+            .occlude()
+            .when(!grouped, |d| {
+                d.child(
+                    div()
+                        .px(px(8.))
+                        .pt(px(4.))
+                        .pb(px(4.))
+                        .text_size(px(m.caption))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(label)),
+                )
+            })
+            .when(total == 0, |d| {
+                d.child(
+                    div()
+                        .px(px(8.))
+                        .py(px(6.))
+                        .text_size(px(m.control))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(empty)),
+                )
+            })
+            .children(rows);
+        let at = gpui_kit::point(px(left), px(bottom));
+        Some(Self::hung_menu(at, menu, t, cx))
     }
 
     fn form_view(
@@ -4293,6 +4290,7 @@ impl ChatComposer {
                 .border_color(r.border)
                 .bg(r.content)
                 .shadow(overlay_shadow(t))
+                .child(popover_marker(px(12.)))
                 .occlude()
                 .on_action(cx.listener(|this, a: &PickerAction, window, cx| {
                     this.on_picker_action(a, window, cx)
