@@ -272,6 +272,8 @@ console.log(JSON.stringify([
       'no such part': 'hash #nowhere',
       'outside': 'open https://harbour.example/tides _blank',
       'two slashes': 'open https://harbour.example/tides _blank',
+      'mail':
+          'open mailto:harbour@example.test?subject=Tides%20%26%20wind _blank',
       'drawing': 'open https://harbour.example/svg _blank',
       'middle': 'open https://harbour.example/tides _blank',
       // Opens a menu, not the link.
@@ -298,6 +300,21 @@ console.log(JSON.stringify([
       'another made while handled':
           'open https://harbour.example/tides _blank, hash #end, scroll end',
     });
+  });
+
+  test('on Android a window for a mail link says where it leads', () {
+    final did = _tapped(webEmbedBlockedLinksScriptForAndroid);
+    if (did == null) return;
+    String leadsTo(String name) =>
+        webEmbedWindowLink((did[name] as String).split(' ')[1]);
+    check(did['mail'] as String).startsWith('open https://');
+    check(leadsTo('mail'))
+        .equals('mailto:harbour@example.test?subject=Tides%20%26%20wind');
+    check(did['outside']).equals('open https://harbour.example/tides _blank');
+    check(leadsTo('outside')).equals('https://harbour.example/tides');
+    check(did['part']).equals('hash #end, scroll end');
+    check(webEmbedWindowLink('${kWebEmbedBaseUrl}mail#%E0'))
+        .equals('${kWebEmbedBaseUrl}mail#%E0');
   });
 
   test('in a page with the network, a link to a part of it scrolls there, and '
