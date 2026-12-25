@@ -75,7 +75,15 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     String token, {
     required bool Function() canCommit,
   }) async {
-    final saved = await storage.getSavedCredentialsStrict();
+    final Map<String, String>? saved;
+    try {
+      saved = await storage.getSavedCredentialsStrict();
+    } catch (error) {
+      // Not "nothing saved": everything stays, and the next refusal tries
+      // again.
+      _logAuthenticationFailure('saved-sign-in-read-failed', error);
+      return;
+    }
     await _handleSilentLoginFailure(
       const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended),
       publishNetworkErrors: false,

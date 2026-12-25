@@ -793,6 +793,9 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
   /// Read as failing while set.
   String? unreadableKey;
 
+  /// How many reads of [unreadableKey] still pass.
+  int readsLeft = 0;
+
   /// Refused every time, until cleared.
   String? alwaysRefusedDeleteKey;
 
@@ -811,7 +814,7 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   @override
   Future<String?> read({required String key}) async {
-    if (key == unreadableKey) throw StateError('keychain locked');
+    if (key == unreadableKey && --readsLeft < 0) throw StateError('keychain locked');
     final gate = _gate;
     if (gate != null && key == _gatedKey) {
       _gate = null;

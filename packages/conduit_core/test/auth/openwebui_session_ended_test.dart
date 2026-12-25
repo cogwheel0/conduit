@@ -212,12 +212,12 @@ void main() {
 
   for (final (what, answer, expected) in [
     (
-      'the password is wrong by now',
+      'says that the password is wrong by now',
       (400, '{"detail":"The email or password provided is incorrect."}'),
       SignInFailure.invalidCredentials,
     ),
     (
-      'a second step is asked for',
+      'says that a second step is asked for',
       (
         200,
         '{"next_step":"verify","challenge_token":"invented",'
@@ -226,7 +226,7 @@ void main() {
       SignInFailure.twoStepRequired,
     ),
     (
-      'the server takes no passwords any more',
+      'says that the session ended, as the server takes no passwords any more',
       (
         403,
         '{"detail":"The requested action has been restricted as a security '
@@ -235,7 +235,7 @@ void main() {
       SignInFailure.openWebUiSessionEnded,
     ),
   ]) {
-    test('a saved password that signs in no more says why: $what', () {
+    test('a saved password that signs in no more $what', () {
       onFakeTime(() async {
         final process = await signedIn(token: false);
         server
@@ -286,6 +286,25 @@ void main() {
       await syncs(process);
       check(process.current.isAuthenticated).isTrue();
       await Future<void>.delayed(const Duration(seconds: 30));
+      checkEnded(process);
+    });
+  });
+
+  test('a saved sign-in that can\'t be read as the session ends keeps '
+      'everything, and the next refusal ends it', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      server.changeSecret();
+      // What could renew the session is read, but not what is to be cleared.
+      device.secure
+        ..unreadableKey = 'user_credentials_v2'
+        ..readsLeft = 2;
+      await syncs(process);
+      check(process.current.isAuthenticated).isTrue();
+
+      device.secure.unreadableKey = null;
+      await Future<void>.delayed(const Duration(seconds: 30));
+      await syncs(process);
       checkEnded(process);
     });
   });

@@ -33,7 +33,9 @@ final class OpenWebUiSessionCheck {
   }
 
   /// Whether the server refuses the session itself, by a question put after
-  /// this call. It waits for no pause. False without an answer.
+  /// this call. It waits for no pause: what was refused is told by the answer.
+  /// All that ask while a question is out share the next one. False without an
+  /// answer.
   Future<bool> isOver() async {
     await _question;
     return _put();
@@ -53,7 +55,11 @@ final class OpenWebUiSessionCheck {
       _pause = null;
       if (_refusedSince) _put().ignore();
     });
-    return _question = _answer().whenComplete(() => _question = null);
+    return _question = _answer().whenComplete(() {
+      _question = null;
+      // The pause ended before the answer came.
+      if (_refusedSince && _pause == null) _put().ignore();
+    });
   }
 
   Future<bool> _answer() async {
