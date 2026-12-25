@@ -104,8 +104,6 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorText;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported, tailscaleAlwaysRefusalMessage;
-import 'package:conduit_core/services/media_upload.dart'
-    show kDirectChatOtherModelMessage;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -5630,9 +5628,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         chatFolderMachineProvider,
         (_, _) => _followAccountTerminal(scope.container),
       ),
-      // The messages queued behind the answer, and whether one may be.
-      scope.container.listen<List<ChatDraftQueue>>(
-        chatDraftQueueProvider,
+      // The messages queued behind the answer, and whether one may be. The
+      // chat's own queue, which [_queueState] reads, not the list it follows:
+      // told of that list first, it would read the queue as it was before.
+      scope.container.listen<ChatDraftQueue?>(
+        activeChatDraftQueueProvider,
         (_, _) => _publishQueue(session),
       ),
       scope.container.listen<bool>(

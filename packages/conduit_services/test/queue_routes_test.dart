@@ -126,4 +126,30 @@ void main() {
     );
     check(turns.queueGet(first.chatId).drafts).isEmpty();
   });
+
+  test('a queued message whose connection is removed meanwhile stays, and the '
+      'window is told that the model is gone', () async {
+    final running = provider.asked('hold:kiln Cone six is about');
+    final first = await turns.send(
+      SendTurn(model: model, text: 'hold:kiln Cone six is about'),
+    );
+    subscribeWindow(events, turns, 'window', <String>[first.chatId]);
+    await running;
+    turns.queueAdd(QueueAdd(chatId: first.chatId, text: 'And cone ten?'));
+    final direct = DirectService(runtime.container);
+    await direct.remove((await direct.list()).connections.single.id);
+    provider.release('kiln');
+
+    final refused = QueueState.fromJson(
+      (await hears(
+        (e) =>
+            e.event == ConduitEvents.queueChanged &&
+            QueueState.fromJson(e.payload).admissionFailed,
+      )).payload,
+    );
+    check(refused.drafts.single.text).equals('And cone ten?');
+    check(refused.phase).equals(QueuePhase.idle);
+    check(refused.refusalArgs).isNotNull().deepEquals({'model': ''});
+    check(provider.requests).length.equals(1);
+  });
 }

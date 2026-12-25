@@ -408,8 +408,8 @@ extension TurnsQueue on TurnsService {
         ChatDraftQueue(fileRefusal: final refusal?) => OpenChatSend.fileRefused(
           refusal,
         ).args,
-        ChatDraftQueue(refusal: kDirectChatOtherModelMessage) => backendRefusal(
-          ChatBackendNotReady.directChatOtherModel,
+        ChatDraftQueue(backendRefusal: final reason?) => backendRefusal(
+          reason,
           model: '',
         ).args,
         _ => null,

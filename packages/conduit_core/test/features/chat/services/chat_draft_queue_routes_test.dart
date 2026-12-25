@@ -223,12 +223,16 @@ void main() {
 
         check(q.active!.refusal).equals(words);
         check(q.active!.refusalReason).equals(reason);
+        check(q.active!.backendRefusal).equals(
+          refusal is ChatBackendNotReadyException ? refusal.reason : null,
+        );
         check(q.sent).isEmpty();
 
         q.refuseWith = null;
         q.queue.retryAdmission();
         await q.sentOnce;
         check(q.sent).deepEquals(['Compare these']);
+        check(q.active?.backendRefusal).isNull();
       });
     }
 

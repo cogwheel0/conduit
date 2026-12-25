@@ -104,6 +104,7 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .as_ref()
         .and_then(|args| match args.get("reason").map(String::as_str) {
             Some("fileRefused") => file_refusal_text(args, l10n),
+            None if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
             reason => not_ready_text(reason, l10n),
         })
         .or_else(|| queue.refusal.clone())
@@ -303,6 +304,10 @@ mod tests {
         assert_eq!(
             said(&[("reason", "directChatOtherModel")]),
             l10n.chat_stays_on_device_needs_direct_model()
+        );
+        assert_eq!(
+            said(&[("model", "")]),
+            l10n.chat_backend_model_unavailable()
         );
     }
 }
