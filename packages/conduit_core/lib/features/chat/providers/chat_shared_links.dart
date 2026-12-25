@@ -1,13 +1,5 @@
 part of 'chat_providers.dart';
 
-/// The id prefix of a shared chat opened from its link: never one of the
-/// account's chats, never stored, never sent to.
-const String kSharedLinkChatIdPrefix = 'shared:';
-
-/// Whether [chatId] is a shared chat opened from its link.
-bool isSharedLinkChatId(String? chatId) =>
-    chatId != null && chatId.startsWith(kSharedLinkChatIdPrefix);
-
 /// A shared chat's link (`https://server/s/{id}`), as Open WebUI makes it:
 /// the server's address (with the path it is served under, if any) and the
 /// share's id.
@@ -95,6 +87,15 @@ Future<SharedLinkAccount> sharedChatLinkAccount(
   dynamic ref,
   SharedChatLink link,
 ) async {
+  if (ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
+    // Chat is ready before the server is read again after a sign-in, and
+    // until then there is no client: the account would not seem in charge.
+    try {
+      await ref.read(activeServerProvider.future);
+    } catch (_) {
+      // Unread, it leaves no client either.
+    }
+  }
   final entries = await ref.read(
     openWebUiAccountsProvider.future,
   ) as List<OpenWebUiAccountEntry>;
@@ -106,13 +107,67 @@ Future<SharedLinkAccount> sharedChatLinkAccount(
   if (openWebUiInCharge && entries.any((e) => e.isActive && on(e))) {
     return (kind: SharedLinkAccountKind.inCharge, accountId: null);
   }
-  final others = entries.where((e) => !e.isActive && on(e)).toList();
+  // With LibreChat in charge, Open WebUI's last account is another one too.
+  final others = entries
+      .where((e) => !(openWebUiInCharge && e.isActive) && on(e))
+      .toList();
   final other =
       others.where((e) => e.hasSession).firstOrNull ?? others.firstOrNull;
   if (other != null) {
     return (kind: SharedLinkAccountKind.other, accountId: other.id);
   }
   return (kind: SharedLinkAccountKind.none, accountId: null);
+}
+
+/// Why the server did not show a shared chat ([sharedChatRefusal]).
+enum SharedChatRefusal {
+  /// Deleted, or not shared with the account: one answer for both, as it
+  /// says no more to the reader.
+  unavailable,
+
+  /// The account's session has ended, so the server took it for a stranger.
+  signedOut,
+}
+
+/// Why [error] refused a shared chat, or null when it is no refusal (offline,
+/// the server failed).
+///
+/// Open WebUI answers 401 for all of them and tells them apart in words, the
+/// same from 0.11 to 0.14.3 (`routers/chats.py`, `ERROR_MESSAGES`): "Your
+/// session has expired…" to a stranger, "You do not have permission…" and
+/// "We could not find…" to an account. Only the first is acted on; any other
+/// words, or none, read as unavailable. For a share that is gone the server
+/// says "could not find" to a stranger too.
+SharedChatRefusal? sharedChatRefusal(DioException error) =>
+    switch (error.response?.statusCode) {
+      401 when ApiAuthInterceptor.refusesTheToken(error.response) =>
+        SharedChatRefusal.signedOut,
+      401 || 403 || 404 => SharedChatRefusal.unavailable,
+      _ => null,
+    };
+
+/// Conversation metadata: the name of a shared chat's owner, where its
+/// messages carry it (Open WebUI 0.12 and later).
+const String _kSharedLinkOwnerKey = 'openwebui_shared_link_owner';
+
+/// The name of who shared [conversation], opened from its link, or null.
+String? sharedLinkOwnerName(Conversation? conversation) {
+  final name = conversation?.metadata[_kSharedLinkOwnerKey];
+  return name is String && name.isNotEmpty ? name : null;
+}
+
+/// The name on one of the owner's own questions in [raw].
+String? _ownerNameIn(Map<String, dynamic> raw) {
+  final owner = raw['user_id'];
+  if (owner is! String) return null;
+  for (final message in storedMessagesById(raw).values) {
+    final author = message['user'];
+    if (author is Map && author['id'] == owner) {
+      final name = author['name'];
+      if (name is String && name.trim().isNotEmpty) return name.trim();
+    }
+  }
+  return null;
 }
 
 /// A shared chat read through the account in charge
@@ -142,17 +197,14 @@ final class SharedChatRead {
 
 /// Reads [link]'s shared chat through the Open WebUI account in charge,
 /// whose server it must be on ([sharedChatLinkAccount]): nothing is fetched
-/// from any other. Failures are rethrown (a 401: no such share, or one the
-/// account may not read).
+/// from any other. Failures are rethrown ([sharedChatRefusal]).
 Future<SharedChatRead> readSharedChatLink(
   dynamic ref,
   SharedChatLink link,
 ) async {
-  final ApiService? api = ref.read(apiServiceProvider);
   final account = await sharedChatLinkAccount(ref, link);
-  if (api == null ||
-      account.kind != SharedLinkAccountKind.inCharge ||
-      !identical(api, ref.read(apiServiceProvider))) {
+  final ApiService? api = ref.read(apiServiceProvider);
+  if (api == null || account.kind != SharedLinkAccountKind.inCharge) {
     throw StateError('That link is not on the server in use.');
   }
   final raw = await api.getSharedChatRaw(
@@ -164,6 +216,7 @@ Future<SharedChatRead> readSharedChatLink(
     return SharedChatRead.own(id);
   }
   final parsed = parseFullConversationModel(raw);
+  final owner = _ownerNameIn(raw);
   return SharedChatRead.shared(
     storedWords: _sharedStoredWords(raw),
     parsed.copyWith(
@@ -173,6 +226,7 @@ Future<SharedChatRead> readSharedChatLink(
       folderId: null,
       pinned: false,
       archived: false,
+      metadata: {...parsed.metadata, _kSharedLinkOwnerKey: ?owner},
       messages: [
         for (final message in parsed.messages)
           message.copyWith(isStreaming: false),

@@ -1367,6 +1367,14 @@
   "@readOnlySharedChat": {
     "description": "Composer replacement shown when viewing another user's chat from a shared folder."
   },
+  "sharedChatFrom": "{name} udostępnia ten czat. Tylko jego właściciel może wysyłać wiadomości.",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "To Twój czat w postaci, w jakiej go udostępniono. Nie można tu wysyłać wiadomości.",
+  "cloneChat": "Sklonuj czat",
+  "sharedLinkUnavailable": "Nie można otworzyć tego udostępnionego czatu. Mógł zostać usunięty lub nie został Ci udostępniony.",
+  "sharedLinkOtherAccountTitle": "Udostępniony czat na innym koncie",
+  "sharedLinkOtherAccountMessage": "Ten czat jest na {server}, gdzie używasz innego konta. Przełącz się na nie w Ustawienia › Konta, aby otworzyć czat tutaj, albo otwórz go w przeglądarce.",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "sharedBadge": "Udostępniony",
   "@sharedBadge": {
     "description": "Short badge on a folder another user shared with this account."
