@@ -177,4 +177,16 @@ void _lostKeysTests() {
       });
     });
   });
+
+  test('an account whose push was taken for a sign-out that did not happen is '
+      'set up again', () async {
+    final h = await _Harness.start(targets: [_owui]);
+    await h.coordinator.setEnabled(true);
+    await h.coordinator.releaseOpenWebUiAccounts([_owui.accountId]);
+    check(h.server(_owui).subscriptions).isEmpty();
+
+    await h.coordinator.setUpAgain(_owui.scope);
+    check(h.server(_owui).subscriptions).length.equals(1);
+    check(h.status(_owui.scope)).equals(PushStatus.on);
+  });
 }

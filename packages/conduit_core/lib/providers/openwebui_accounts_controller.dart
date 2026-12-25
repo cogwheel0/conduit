@@ -32,7 +32,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         stopOpenWebUiMainResponseProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -224,28 +223,22 @@ final pendingSignInAbandonableProvider = FutureProvider<bool>((ref) async {
   return entries.any((entry) => !entry.isActive && entry.hasSession);
 });
 
-/// Whether the account in charge is being switched or signed out of: on the
-/// way nobody can be in charge, which is nobody's choice. It can take as long
-/// as a server does to answer, and another change can end meanwhile: an account
-/// that is in charge by then is.
+/// Whether a change of who has the chats is under way, each one a step of
+/// `PrimaryAccountSwitcher`'s queue: on the way nobody can be in charge, which
+/// is nobody's choice.
 final accountChangeUnderWayProvider =
     NotifierProvider<AccountChangeUnderWay, bool>(AccountChangeUnderWay.new);
 
 class AccountChangeUnderWay extends Notifier<bool> {
-  /// One can be part of another.
-  int _changes = 0;
-
   @override
   bool build() => false;
 
   Future<T> during<T>(Future<T> Function() change) async {
-    _changes++;
     state = true;
     try {
       return await change();
     } finally {
-      _changes--;
-      if (ref.mounted) state = _changes > 0;
+      if (ref.mounted) state = false;
     }
   }
 }
@@ -341,13 +334,7 @@ class OpenWebUiAccountsController {
   Future<OpenWebUiAccountChangeResult> signOut(
     String accountId, {
     bool force = false,
-  }) => _afterLastChange(
-    () => _ref.read(settledActiveAccountIdProvider) == accountId
-        ? _ref
-              .read(accountChangeUnderWayProvider.notifier)
-              .during(() => _signOut(accountId, force: force))
-        : _signOut(accountId, force: force),
-  );
+  }) => _afterLastChange(() => _signOut(accountId, force: force));
 
   Future<OpenWebUiAccountChangeResult> _signOut(
     String accountId, {
@@ -373,10 +360,6 @@ class OpenWebUiAccountsController {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
-    // While the session still works: the account's push subscription is
-    // removed from its server with its own token. Bounded; never throws.
-    final pushHook = _ref.read(pushSignOutHookProvider);
-    if (pushHook.inUse) await pushHook.beforeOpenWebUiSignOut(accountId);
     // Leaving the last account, the backend that carries on takes over
     // before it goes: routing reads again as soon as auth publishes the
     // sign-out, and Open WebUI in charge with no account opens a sign-in for
@@ -439,12 +422,7 @@ class OpenWebUiAccountsController {
           ? OpenWebUiAccountChangeResult.done
           : OpenWebUiAccountChangeResult.needsSignIn;
     } finally {
-      // Only over the hand-over: a backend chosen meanwhile stands.
-      if (handedOver &&
-          !leftOpenWebUi &&
-          _ref.read(preferredBackendProvider) == carryOn) {
-        await _preferBackend(backendBefore);
-      }
+      if (handedOver && !leftOpenWebUi) await _preferBackend(backendBefore);
     }
   }
 

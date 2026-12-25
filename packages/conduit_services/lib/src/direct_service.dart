@@ -15,6 +15,7 @@ import 'package:conduit_core/features/direct_connections/services/model_logo_cat
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -379,8 +380,10 @@ final class DirectService {
   /// is used, or back to a server.
   Future<DirectConnectionList> setPreferred({required bool preferred}) async {
     await _container
-        .read(preferredBackendProvider.notifier)
-        .set(preferred ? PreferredBackend.direct : PreferredBackend.owui);
+        .read(primaryAccountSwitcherProvider)
+        .chooseBackend(
+          preferred ? PreferredBackend.direct : PreferredBackend.owui,
+        );
     return list();
   }
 
