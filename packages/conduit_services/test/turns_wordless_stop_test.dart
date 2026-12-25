@@ -178,6 +178,33 @@ void main() {
     );
   }
 
+  test('a stop of a task the server lost in a restart finishes no answer, as '
+      'on Open WebUI', () async {
+    const chatId = 'chat-scullery';
+    await askSlow(chatId, unheard: true);
+    owui.chats
+      ..stopServer()
+      ..startServer();
+    final client = HttpClient();
+    addTearDown(client.close);
+    final request = await client.postUrl(
+      Uri.parse('${owui.url}/api/tasks/stop/task-1'),
+    );
+    request.headers.set(
+      'authorization',
+      'Bearer ${owui.sessionFor('ada@example.com')}',
+    );
+    final response = await request.close();
+    await response.drain<void>();
+    expect(response.statusCode, HttpStatus.ok);
+    final history =
+        (owui.chats.stored[chatId]!['chat'] as Map)['history'] as Map;
+    expect(
+      (history['messages'] as Map).values,
+      contains(containsPair('done', false)),
+    );
+  });
+
   test('Stop & Send before the request has gone out sends the message at '
       'once', () async {
     const chatId = 'chat-cellar';

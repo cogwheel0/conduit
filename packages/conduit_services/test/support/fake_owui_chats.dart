@@ -349,6 +349,7 @@ final class FakeOwuiChats {
     for (final MapEntry(key: task, value: chatId)
         in _running.entries.toList()) {
       _running.remove(task);
+      _written.remove(task);
       final open = _holds.remove(task);
       if (open != null && !open.isCompleted) open.complete();
       final messages =
