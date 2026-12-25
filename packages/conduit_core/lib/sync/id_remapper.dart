@@ -488,6 +488,18 @@ class IdRemapper {
       if (serverRow != null) {
         // A pull already inserted the server note: discard the local duplicate,
         // repoint its ops + conflict back-pointers, drop its FTS rows + row.
+        // That it is a conflict copy, only this device knows.
+        if (local.isConflictCopy) {
+          await (_db.update(
+            _db.notes,
+          )..where((t) => t.id.equals(serverId))).write(
+            NotesCompanion(
+              isConflictCopy: const Value(true),
+              conflictOf: Value(local.conflictOf),
+              conflictFill: Value(local.conflictFill),
+            ),
+          );
+        }
         await _rewriteNoteConflictOf(localId, serverId);
         await _rewriteOutboxChatId(localId, serverId);
         await _deleteNoteRow(localId); // trigger #12 purges local FTS rows.
@@ -560,6 +572,7 @@ class IdRemapper {
             rawExtra: Value(from.rawExtra),
             isConflictCopy: Value(from.isConflictCopy),
             conflictOf: Value(from.conflictOf),
+            conflictFill: Value(from.conflictFill),
           ),
         );
   }
@@ -572,13 +585,8 @@ class IdRemapper {
   /// [toId] when the CANONICAL note it copied was itself remapped. (A conflict
   /// copy references its canonical by id; if that canonical was a `local:` note
   /// that just got a server id, keep the pointer valid.)
-  Future<void> _rewriteNoteConflictOf(String fromId, String toId) async {
-    final filled = await _db.syncMetaDao.getFilledConflictCopy(fromId);
-    if (filled != null) {
-      await _db.syncMetaDao.setFilledConflictCopy(toId, filled);
-      await _db.syncMetaDao.deleteFilledConflictCopy(fromId);
-    }
-    await _db.customUpdate(
+  Future<void> _rewriteNoteConflictOf(String fromId, String toId) {
+    return _db.customUpdate(
       'UPDATE notes SET conflict_of = ? WHERE conflict_of = ?',
       variables: [Variable.withString(toId), Variable.withString(fromId)],
       updates: {_db.notes},

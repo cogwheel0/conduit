@@ -511,9 +511,7 @@ void main() {
           );
       final notes = NotesService(container);
       expect(await notes.get('trail-log'), isNotNull);
-      final held = gate.hold(
-        of: RegExp('note_conflict_copy:|WHERE "conflict_of"'),
-      );
+      final held = gate.hold(of: RegExp('conflict_fill|note_conflict_copy:'));
       final asked = notes.get('trail-log');
       final refused = expectLater(
         asked,

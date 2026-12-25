@@ -128,21 +128,6 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
         .go();
   }
 
-  static String _filledConflictCopyKey(String noteId) =>
-      'note_conflict_copy:$noteId';
-
-  /// The conflict copy of note [noteId] that was filled last, by the id it had
-  /// then.
-  Future<String?> getFilledConflictCopy(String noteId) =>
-      getValue(_filledConflictCopyKey(noteId));
-
-  Future<void> setFilledConflictCopy(String noteId, String copyId) =>
-      setValue(_filledConflictCopyKey(noteId), copyId);
-
-  Future<void> deleteFilledConflictCopy(String noteId) => (delete(
-    syncMeta,
-  )..where((t) => t.key.equals(_filledConflictCopyKey(noteId)))).go();
-
   /// `int.tryParse(sync_meta['pull_watermark']) ?? 0` — epoch seconds,
   /// server clock.
   Future<int> getPullWatermark() async {
