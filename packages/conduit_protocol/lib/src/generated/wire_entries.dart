@@ -155,7 +155,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto CalendarVisibility': 0x53cb5cdc23a3,
   'dto CalendarWallTime': 0x69a839b4dc60,
   'dto CallCommand': 0xc947d7b3c0e4,
-  'dto CallReport': 0xd1ca5c701947,
+  'dto CallReport': 0x15224416dc82,
   'dto CallStart': 0xc7f9cf7ac020,
   'dto CallState': 0x5347c96dd772,
   'dto CallStopWork': 0x7ba30e87b971,
