@@ -3093,6 +3093,7 @@
   "htmlFileMissingParts": "このページは外部のファイルを使用しています。ここでは読み込まれないため、一部が表示されないことがあります。",
   "htmlFileTooLong": "このファイルは大きすぎてページとして表示できないため、ソースを表示しています。",
   "htmlFileWebViewTooOld": "このデバイスの WebView は古く、ページを安全に表示できないため、ソースを表示しています。Android System WebView を更新すると解決する場合があります。",
+  "webViewTooOldForPage": "このデバイスの WebView は古く、この内容を安全に表示できません。Android System WebView を更新すると解決する場合があります。",
   "terminalFeatureDisabled": "このターミナルサーバーはインタラクティブシェルを公開していません。",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

@@ -16,17 +16,19 @@ import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.
         directMcpAppBridgeMessageAllowed,
         directMcpAppNetworkRequestAllowed,
         directMcpAppWebViewSettings;
+import 'package:conduit/features/hermes/services/hermes_dashboard_webview_policy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
-import 'package:conduit_core/features/mcp_apps/mcp_app_document.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
+import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_resource_cache.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -242,7 +244,10 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
         ),
       );
       final mayLoad = await TailscaleWebViewGate.embedReady();
+      final held =
+          await HermesDashboardWebViewPolicy.documentStartScriptsSupported();
       if (!mounted || attempt != _attempt) return;
+      if (!held) return setState(() => _failure = l10n.webViewTooOldForPage);
       if (!mayLoad) throw StateError('The web view rule is not in force');
       final resource = loaded.resource;
       final height = _validHeight(loaded.height)
@@ -298,12 +303,6 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
           if (mounted) setState(() => _started = true);
         },
       );
-      _startTimer = Timer(_startTimeout, () {
-        if (!mounted || _started) return;
-        setState(() => _failure = l10n.mcpAppDidNotStart);
-        _host?.teardown();
-        _host = null;
-      });
       setState(() {});
     } on McpAppRpcException catch (error) {
       if (mounted && attempt == _attempt) {
@@ -319,6 +318,18 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
       );
       setState(() => _failure = l10n.mcpAppLoadFailed(l10n.errorMessage));
     }
+  }
+
+  void _startClock() {
+    if (_host == null) return;
+    _startTimer = Timer(_startTimeout, () {
+      if (!mounted || _started) return;
+      setState(
+        () => _failure = AppLocalizations.of(context)!.mcpAppDidNotStart,
+      );
+      _host?.teardown();
+      _host = null;
+    });
   }
 
   Map<String, dynamic> _hostContext() => {
@@ -408,11 +419,6 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
     );
   }
 
-  // The host's tags, then the app's page: conduit_core's
-  // (features/mcp_apps/mcp_app_document.dart), shared with the desktop.
-  String _document(OpenWebUiMcpAppResource resource) =>
-      mcpAppPageDocument(resource);
-
   @override
   Widget build(BuildContext context) {
     ref.listen(mcpAppResourceCacheProvider, (_, _) => _close());
@@ -457,7 +463,11 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
                 Positioned.fill(
                   child: HorizontalGestureExclusion(
                     excludePrioritizedGestures: true,
-                    child: _webView(resource),
+                    child: HeldWebViewTurn(
+                      key: ValueKey(_documentUrl),
+                      onTurn: _startClock,
+                      builder: (_, loading) => _webView(resource, loading),
+                    ),
                   ),
                 ),
                 if (!_started)
@@ -474,7 +484,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
     );
   }
 
-  Widget _webView(OpenWebUiMcpAppResource resource) {
+  Widget _webView(OpenWebUiMcpAppResource resource, VoidCallback loading) {
     final origin = _documentUrl.origin;
     final connect = resource.declaredDomains('connectDomains');
     final allowedRequests = [
@@ -486,23 +496,31 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
     return InAppWebView(
       gestureRecognizers: _gestures,
       initialData: InAppWebViewInitialData(
-        data: _document(resource),
+        data: mcpAppHostPage(
+          resource,
+          title: widget.app.toolName,
+          bridge: nativeBridgeScript(
+            handlerName: _bridgeName,
+            token: _bridgeToken,
+          ),
+          deliverName: _deliverName,
+          dark: _brightness == Brightness.dark,
+        ),
         baseUrl: WebUri(_documentUrl.toString()),
       ),
       initialUserScripts: UnmodifiableListView([
-        UserScript(
-          source: mcpAppBridgeScript(
-            bridgeName: _bridgeName,
-            bridgeToken: _bridgeToken,
-            deliverName: _deliverName,
-          ),
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-          forMainFrameOnly: true,
-          allowedOriginRules: {origin},
-        ),
+        heldNetworkScript(),
       ]),
-      initialSettings: directMcpAppWebViewSettings(origin)
-        ..transparentBackground = true,
+      initialSettings: directMcpAppWebViewSettings(
+        origin,
+        hosts: [...connect, ...resource.declaredDomains('resourceDomains')],
+        frameHosts: resource.declaredDomains('frameDomains'),
+      )
+        ..transparentBackground = true
+        // Hooks for the top page's own requests. The app's are its frame's,
+        // held by its policy and by the web view.
+        ..useShouldInterceptAjaxRequest = false
+        ..useShouldInterceptFetchRequest = false,
       onWebViewCreated: (controller) {
         _controller = controller;
         controller.addJavaScriptHandler(
@@ -525,7 +543,9 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
       // Android loads the page without asking shouldOverrideUrlLoading, so
       // its start is what marks it loaded there.
       onLoadStart: (_, url) {
-        if (url?.uriValue == _documentUrl) _documentLoaded = true;
+        if (url?.uriValue != _documentUrl) return;
+        _documentLoaded = true;
+        loading();
       },
       shouldOverrideUrlLoading: (_, action) async {
         final url = action.request.url?.uriValue;
@@ -533,16 +553,6 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
           if (url == _documentUrl && !_documentLoaded) {
             _documentLoaded = true;
             return NavigationActionPolicy.ALLOW;
-          }
-          // The app opens links through the bridge; a link the user taps in
-          // the page opens in the browser. The page itself stays.
-          final tapped =
-              action.hasGesture == true ||
-              action.navigationType == NavigationType.LINK_ACTIVATED;
-          if (url != null &&
-              tapped &&
-              parseAllowedExternalLink(url.toString()) != null) {
-            unawaited(launchExternalLink(url.toString(), scope: 'mcp-app'));
           }
           return NavigationActionPolicy.CANCEL;
         }
@@ -554,28 +564,6 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
                     directMcpAppNetworkRequestAllowed(url, frames))
             ? NavigationActionPolicy.ALLOW
             : NavigationActionPolicy.CANCEL;
-      },
-      shouldInterceptAjaxRequest: (_, request) async {
-        if (!mcpAppScriptRequestAllowed(
-          mcpAppParsedUrl(request.url),
-          connect,
-          pageScheme: _documentUrl.scheme,
-        )) {
-          request.action = AjaxRequestAction.ABORT;
-        }
-        request.withCredentials = false;
-        return request;
-      },
-      shouldInterceptFetchRequest: (_, request) async {
-        if (!mcpAppScriptRequestAllowed(
-          mcpAppParsedUrl(request.url),
-          connect,
-          pageScheme: _documentUrl.scheme,
-        )) {
-          request.action = FetchRequestAction.ABORT;
-        }
-        request.credentials = FetchRequestCredentialDefault(value: 'omit');
-        return request;
       },
       shouldInterceptRequest: (_, request) async {
         final url = request.url.uriValue;
@@ -614,193 +602,6 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
 @visibleForTesting
 Uri mcpAppDocumentUrl(String token) =>
     Uri.parse('https://mcp-app-$token.invalid/index.html');
-
-/// [url] as a [Uri], or null when it does not parse. The web view would
-/// still clean such an address up and go there, a tab inside its port for
-/// one, but its [WebUri.uriValue] is empty, which would read as a path.
-@visibleForTesting
-Uri? mcpAppParsedUrl(WebUri? url) =>
-    url != null && url.isValidUri ? url.uriValue : null;
-
-/// Whether an app's page may make a fetch or XHR request to [url], which
-/// the web view's hooks report as the page wrote it.
-///
-/// An absolute address must be one the app declared in [connect]; one
-/// starting `//` takes the page's scheme ([pageScheme]) first. A path is
-/// left to the page: the browser resolves it against the page's base
-/// address, and the app's content security policy, which a page must have
-/// to be shown, holds both that base (`base-uri`) and where the request
-/// then goes (`connect-src`), neither of which the hooks can see.
-@visibleForTesting
-bool mcpAppScriptRequestAllowed(
-  Uri? url,
-  List<String> connect, {
-  required String pageScheme,
-}) {
-  if (url == null) return false;
-  if (!url.hasScheme) {
-    if (!url.hasAuthority) return true;
-    url = url.replace(scheme: pageScheme);
-  }
-  return directMcpAppNetworkRequestAllowed(url, connect);
-}
-
-/// The script an MCP App page starts with. The page is its web view's top
-/// document, so the script gives it a stand-in `window.parent`: what the app
-/// posts there reaches Conduit through [bridgeName], with [bridgeToken], and
-/// Conduit's messages arrive as `message` events from that parent, through
-/// [deliverName]. Navigation, popups and device access are refused, as in a
-/// sandboxed frame. A form's submit still reaches the app's own handlers, but
-/// it loads no page.
-@visibleForTesting
-String mcpAppBridgeScript({
-  required String bridgeName,
-  required String bridgeToken,
-  required String deliverName,
-}) =>
-    '''
-(() => {
-  'use strict';
-  const bridgeName = ${jsonEncode(bridgeName)};
-  const bridgeToken = ${jsonEncode(bridgeToken)};
-  const queue = [];
-  const nativePostMessage = window.postMessage.bind(window);
-  // Explicit touch policies reserve vertical gestures for maps and DOM controls.
-  // Ordinary charts/content retain browser vertical panning and scroll the chat.
-  // A policy on <html> or <body> covers the whole page rather than marking a
-  // canvas, and touch-action is not inherited, so the elements in it are read
-  // on their own.
-  let canvases = [];
-  const findCanvases = () => {
-    canvases = Array.from(document.querySelectorAll('body *')).filter(element => {
-      const action = getComputedStyle(element).touchAction;
-      return action !== 'auto' && action !== 'manipulation' &&
-        !action.split(' ').some(value => ['pan-y', 'pan-up', 'pan-down'].includes(value));
-    });
-  };
-  const canvasRects = () => canvases
-    .map(element => {
-      const r = element.getBoundingClientRect();
-      return [r.x, r.y, r.width, r.height];
-    }).filter(rect => rect[2] > 0 && rect[3] > 0)
-    .slice(0, $kMcpAppMaxCanvasRects);
-  let lastRects = '[]';
-  const deliverToHost = (message) => {
-    let payload;
-    let rects;
-    try {
-      if (message.method === 'ui/notifications/size-changed') {
-        // Offscreen pages can briefly lay out at zero width; keep the cached
-        // height until their existing observer measures a real viewport.
-        if (document.documentElement.clientWidth === 0) return;
-        // Reuse the app's layout notifications; no extra resize observer/RPC.
-        findCanvases();
-        rects = canvasRects();
-        message = {...message, params: {...message.params,
-          _conduitCanvasRects: rects,
-        }};
-      }
-      payload = JSON.stringify(message);
-    } catch (_) { return; }
-    if (rects) lastRects = JSON.stringify(rects);
-    const bridge = window.flutter_inappwebview;
-    if (bridge && typeof bridge.callHandler === 'function') {
-      bridge.callHandler(bridgeName, bridgeToken, payload);
-    } else {
-      queue.push(message);
-    }
-  };
-  let rectReportPending = false;
-  let canvasesChanged = false;
-  // At most once a frame, and only when a region moved.
-  const reportRects = (changed) => {
-    canvasesChanged = canvasesChanged || changed;
-    if (rectReportPending) return;
-    rectReportPending = true;
-    requestAnimationFrame(() => {
-      rectReportPending = false;
-      if (canvasesChanged) findCanvases();
-      canvasesChanged = false;
-      const rects = canvasRects();
-      const encoded = JSON.stringify(rects);
-      if (encoded === lastRects) return;
-      lastRects = encoded;
-      deliverToHost({jsonrpc: '2.0', method: 'conduit/canvas-rects',
-        params: {_conduitCanvasRects: rects}});
-    });
-  };
-  new MutationObserver(records => {
-    if (records.some(record => record.type === 'childList'
-      ? [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1)
-      : record.attributeName === 'class' ||
-        (record.oldValue || '').includes('touch-action') ||
-        record.target.style.touchAction)) {
-      reportRects(true);
-    }
-  }).observe(document, {childList: true, subtree: true, attributes: true,
-    attributeOldValue: true, attributeFilter: ['class', 'style']});
-  // A pane scrolling inside the page moves the regions in it without a resize.
-  addEventListener('scroll', () => reportRects(false), {capture: true, passive: true});
-  // A transform, an animation or a style sheet moves regions with no event to
-  // follow, so they are measured again while there are any.
-  setInterval(() => {
-    if (canvases.length && !document.hidden) reportRects(false);
-  }, 250);
-  const isProtocol = (message) =>
-    message && typeof message === 'object' && message.jsonrpc === '2.0';
-  // Apps take a page that is its own parent to have no host. The property
-  // stays replaceable, as a browser's is, so an app may use the name itself.
-  const host = Object.freeze({
-    postMessage: (message) => { if (isProtocol(message)) deliverToHost(message); },
-  });
-  Object.defineProperty(window, 'parent',
-    {value: host, writable: true, enumerable: true, configurable: true});
-  // `window.top` cannot be replaced and is still the page, so MCP Apps
-  // messages posted there go to Conduit too. Anything else, such as a
-  // library's own scheduling, stays the page's.
-  window.postMessage = (message, ...rest) => {
-    if (isProtocol(message)) {
-      deliverToHost(message);
-    } else {
-      nativePostMessage(message, ...rest);
-    }
-  };
-  window.addEventListener('flutterInAppWebViewPlatformReady', () => {
-    while (queue.length) deliverToHost(queue.shift());
-  }, {once: true});
-  Object.defineProperty(window, ${jsonEncode(deliverName)}, {
-    value: (payload) => {
-      let data;
-      try { data = JSON.parse(payload); } catch (_) { return; }
-      const event = new MessageEvent('message', {data, origin: location.origin});
-      // The constructor takes only a real window as the source.
-      Object.defineProperty(event, 'source', {value: host});
-      window.dispatchEvent(event);
-    },
-    writable: false,
-    configurable: false,
-  });
-  window.open = () => null;
-  // Cancelled first, before any of the app's handlers, which cannot undo it.
-  addEventListener('submit', (event) => {
-    event.preventDefault();
-  }, true);
-  const denied = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'));
-  const replace = (object, name, value) => {
-    try { Object.defineProperty(object, name, {value, configurable: false}); } catch (_) {}
-  };
-  if (navigator.serviceWorker) replace(navigator.serviceWorker, 'register', denied);
-  if (navigator.clipboard) {
-    replace(navigator.clipboard, 'read', denied);
-    replace(navigator.clipboard, 'readText', denied);
-  }
-  if (navigator.mediaDevices) replace(navigator.mediaDevices, 'getUserMedia', denied);
-  if (navigator.geolocation) {
-    replace(navigator.geolocation, 'getCurrentPosition', (_, error) => error && error({code: 1}));
-    replace(navigator.geolocation, 'watchPosition', (_, error) => { error && error({code: 1}); return 0; });
-  }
-})();
-''';
 
 // Maps and other interactive canvases need vertical/diagonal drags and pinch.
 // Everywhere else, retain horizontal controls while the chat owns vertical drags.

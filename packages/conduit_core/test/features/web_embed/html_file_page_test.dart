@@ -3,8 +3,27 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
+import 'package:conduit_core/features/web_embed/html_tags.dart';
+import 'package:conduit_core/features/web_embed/page_scripts.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:test/test.dart';
+
+import '../../support/composed_page.dart';
+
+/// Runs [script] in node, and gives what it printed as JSON.
+Object? _node(String script) {
+  final ProcessResult run;
+  try {
+    run = Process.runSync('node', ['-e', script]);
+  } on ProcessException {
+    // CI has node: missing there, the test must not go quiet.
+    if (Platform.environment['CI'] == 'true') rethrow;
+    markTestSkipped('node, which runs the page, is not on the PATH');
+    return null;
+  }
+  check(because: '${run.stderr}', run.exitCode).equals(0);
+  return jsonDecode('${run.stdout}');
+}
 
 void main() {
   test('a file is HTML by its name or its type', () {
@@ -93,6 +112,102 @@ void main() {
     }
   });
 
+  test('a page runs its own script elements and handlers, and no other '
+      'script, its text as written', () {
+    const html =
+        '<!doctype html><head><SCRIPT nonce="own">a()</SCRIPT></head>'
+        '<script>const text = "</scripture><script>";</script>'
+        '<xmp><script>shown()</script></xmp><!-- x --!><script>b()</script>'
+        '<iframe srcdoc="<script>c()</script>"></iframe>';
+    final page = ComposedPage(htmlFilePage(html).document);
+    expect(page.sandbox, {'allow-scripts', 'allow-forms', 'allow-popups'});
+    page.expectOnlyItsScripts();
+    expect(page.frame, html);
+  });
+
+  test("a page's tags are those a browser reads", () {
+    for (final (html, tags) in [
+      ('<script>"</scripture><script>"</script><b>', 'script b'),
+      ('<script>"</scriptx><script>"</script ><b>', 'script b'),
+      ('<style></styles><i></style/><b>', 'style b'),
+      ('<!--><b>', 'b'),
+      ('<!---><b>', 'b'),
+      ('<!----><b>', 'b'),
+      ('<!-- a --!><b>', 'b'),
+      ('<!--!><b> --><i>', 'i'),
+      ('<!-- a -- > <i> --><b>', 'b'),
+      ('<!-- <b>', ''),
+      ('<xmp><i></xmp><b>', 'xmp b'),
+      ('<iframe><i></iframe><b>', 'iframe b'),
+      ('<noembed><i></noembed><b>', 'noembed b'),
+      ('<noframes><i></noframes><b>', 'noframes b'),
+      ('<noscript><i></noscript><b>', 'noscript b'),
+      ('<TEXTAREA><i></textarea><b>', 'textarea b'),
+      ('<b><plaintext></plaintext><i>', 'b'),
+      ('<b title="<i>">', 'b'),
+    ]) {
+      check(
+        because: html,
+        [for (final tag in htmlTags(html)) tag.name].join(' '),
+      ).equals(tags);
+    }
+  });
+
+  test('every script element of a page has the nonce before it runs, in the '
+      'page and in the frames it writes', () {
+    String marked(String protocol) => '''
+globalThis.location = {protocol: '$protocol'};
+const text = [];
+const node = (localName, more) => ({
+  localName, ...more, setAttribute(name, value) { this[name] = value; },
+});
+const holding = (...scripts) => ({querySelectorAll: () => scripts});
+globalThis.Document = class {
+  createElement(localName) { return node(localName); }
+  createElementNS(_, localName) { return node(localName); }
+  write(...of) { text.push(...of); }
+  writeln(...of) { text.push(...of); }
+};
+globalThis.document = new Document();
+const inFragment = node('script'), inTemplate = node('script');
+globalThis.Range = class {
+  createContextualFragment() { return holding(inFragment); }
+};
+globalThis.HTMLTemplateElement = class {
+  get content() { return holding(inTemplate); }
+};
+let read = () => {};
+globalThis.MutationObserver = class {
+  constructor(run) { read = run; }
+  observe() {}
+};
+(0, eval)(${jsonEncode(pageScriptNoncesScript)});
+const seen = [node('script', {nonce: 'own'}), node('p')];
+const inTree = node('script');
+read([{addedNodes: seen}, {addedNodes: [
+  node('div', {shadowRoot: holding(inTree)})]}]);
+new Range().createContextualFragment('');
+new HTMLTemplateElement().content;
+document.write('<scr', 'ipt>a()</script><SCRIPT/src="b.js"><scripture>');
+console.log(JSON.stringify([
+  ...seen, inTree, inFragment, inTemplate, document.createElement('script'),
+  document.createElementNS('', 'script'), document.createElement('p'),
+].map((node) => node.nonce ?? '-').concat(text)));''';
+    final own = _node(marked('about:'));
+    if (own == null) return;
+    check(own as List).deepEquals([
+      'conduit', '-', 'conduit', 'conduit', 'conduit', 'conduit', 'conduit',
+      '-', //
+      '<script nonce=conduit >a()</script>'
+          '<SCRIPT nonce=conduit /src="b.js"><scripture>',
+    ]);
+    // A site shown in a frame.
+    check(_node(marked('https:')) as List).deepEquals([
+      'own', '-', '-', '-', '-', '-', '-', '-', //
+      '<scr', 'ipt>a()</script><SCRIPT/src="b.js"><scripture>',
+    ]);
+  });
+
   test('a file whose words are an address is no page of that site', () {
     const address = 'https://harbour.example/tides';
     final page = htmlFilePage(address).document;
@@ -108,20 +223,11 @@ void main() {
     final fixture = File(
       'test/fixtures/web_embed/blocked_links.js',
     ).readAsStringSync();
-    final ProcessResult run;
-    try {
-      run = Process.runSync('node', [
-        '-e',
-        'const linksScript = ${jsonEncode(webEmbedBlockedLinksScript)};\n$fixture',
-      ]);
-    } on ProcessException {
-      // CI has node: missing there, the test must not go quiet.
-      if (Platform.environment['CI'] == 'true') rethrow;
-      markTestSkipped('node, which runs the page, is not on the PATH');
-      return;
-    }
-    check(because: '${run.stderr}', run.exitCode).equals(0);
-    check(jsonDecode('${run.stdout}') as Map<String, dynamic>).deepEquals({
+    final did = _node(
+      'const linksScript = ${jsonEncode(webEmbedBlockedLinksScript)};\n$fixture',
+    );
+    if (did == null) return;
+    check(did as Map<String, dynamic>).deepEquals({
       'part': 'hash #end, scroll end',
       'anchor by name': 'hash #old, scroll old',
       'encoded': 'hash #caf%C3%A9, scroll café',
@@ -140,8 +246,11 @@ void main() {
       'data': '',
       'blob': '',
       'about': '',
-      // The page's own code, and no link at all.
-      'script': 'left',
+      'script': 'run show("a b") conduit',
+      'script in capitals': 'run go() conduit',
+      'in an open shadow tree': 'hash #end, scroll end',
+      'in a closed one': 'open https://harbour.example/tides _blank',
+      // No link at all.
       'no link': 'left',
       'cancelled': '',
       'kept from the window': 'hash #end, scroll end',

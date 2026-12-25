@@ -7,6 +7,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/embed_rule.dart';
+import '../../../support/web_view_features.dart';
 
 /// The web views on screen: a page runs as long as its own is mounted.
 final class _WebViews extends InAppWebViewPlatform {
@@ -29,7 +31,7 @@ final class _WebViews extends InAppWebViewPlatform {
 
   @override
   PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
-      _Features(scriptsFirst);
+      TestWebViewFeatures(scriptsFirst: scriptsFirst);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
@@ -57,17 +59,6 @@ final class _Window extends PlatformHeadlessInAppWebView {
 
   @override
   Future<void> dispose() async {}
-}
-
-final class _Features extends PlatformWebViewFeature {
-  _Features(this.scriptsFirst)
-    : super.implementation(const PlatformWebViewFeatureCreationParams());
-
-  final bool scriptsFirst;
-
-  @override
-  Future<bool> isFeatureSupported(WebViewFeature feature) async =>
-      scriptsFirst && feature == WebViewFeature.DOCUMENT_START_SCRIPT;
 }
 
 final class _WebView extends PlatformInAppWebViewWidget {
@@ -197,7 +188,10 @@ void main() {
       expect(view.widget.params.initialSettings!.blockNetworkLoads, isTrue);
       expect(
         view.widget.params.initialUserScripts!.map((script) => script.source),
-        containsAll([webEmbedBlockedNetworkScript, webEmbedBlockedLinksScript]),
+        containsAll([
+          contains(webEmbedBlockedNetworkScript),
+          webEmbedBlockedLinksScript,
+        ]),
       );
       final navigate = view.widget.params.shouldOverrideUrlLoading!;
       for (final (url, policy) in [
@@ -233,36 +227,23 @@ void main() {
   });
 
   testWidgets('on an iPhone rules of the web view hold the network, and the '
-      'page waits for them', (tester) async {
+      'page waits for them, as does the next one', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
-      await show(tester, preview('<h1>Tides</h1>'));
+      await show(
+        tester,
+        SingleChildScrollView(
+          child: Column(
+            children: [preview('<h1>Tides</h1>'), preview('<h1>Harbour</h1>')],
+          ),
+        ),
+      );
 
       final view = webViews.shown.single;
       final params = view.widget.params;
       expect(
         params.initialSettings!.contentBlockers!.map((rule) => rule.toMap()),
-        [
-          for (final address in ['^https?://', '^wss?://'])
-            {
-              'trigger': {
-                'url-filter': address,
-                'url-filter-is-case-sensitive': false,
-                // Every kind but `popup`, which a tapped link needs.
-                'resource-type': unorderedEquals([
-                  'document',
-                  'font',
-                  'image',
-                  'media',
-                  'raw',
-                  'script',
-                  'style-sheet',
-                  'svg-document',
-                ]),
-              },
-              'action': {'type': 'block'},
-            },
-        ],
+        webViewHostRules(),
       );
       // With the web view, which reads the rules first; not after it.
       expect(
@@ -271,6 +252,16 @@ void main() {
       );
       expect('${params.initialData!.baseUrl}', kWebEmbedBaseUrl);
       expect(view.page.document, isNull);
+
+      void startLoading(_SurfaceState view) =>
+          view.widget.params.onLoadStart!(
+            InAppWebViewController.fromPlatform(platform: view.page),
+            WebUri(kWebEmbedBaseUrl),
+          );
+      startLoading(view);
+      await tester.pump();
+      expect(webViews.shown, hasLength(2));
+      startLoading(webViews.shown.last);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

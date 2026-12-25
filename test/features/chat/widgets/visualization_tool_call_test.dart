@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
@@ -9,6 +10,8 @@ import 'package:conduit/shared/widgets/assistant_detail_header.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -17,14 +20,25 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/web_view_features.dart';
+
 /// Plays the web view plugin: records each web view the view builds.
 final class _WebViews extends InAppWebViewPlatform {
   final built = <PlatformInAppWebViewWidgetCreationParams>[];
+
+  /// Whether the device's web view runs a script before the page's own.
+  var scriptsFirst = true;
+  Future<void>? answers;
+
+  @override
+  PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
+      TestWebViewFeatures(scriptsFirst: scriptsFirst, answers: answers);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
@@ -244,6 +258,102 @@ void main() {
       await tester.pump();
       expect(find.byType(InAppWebView), findsNothing);
       expect(frameHeight(), 320);
+    });
+
+    testWidgets('is held to no host, and has no WebRTC in any frame; the next '
+        'one waits until its page loads', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        final webViews = _installWebViews();
+        await tester.pumpWidget(
+          _harness(
+            fetched: [],
+            child: ListView(
+              children: [
+                for (final width in [4, 5])
+                  _visualization(
+                    arguments: _arguments('<svg><rect width="$width"/></svg>'),
+                    result: _accepted,
+                    status: 'completed',
+                  ),
+              ],
+            ),
+          ),
+        );
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        final view = webViews.built.last;
+        expect(
+          view.initialSettings!.contentBlockers!.map((rule) => rule.toMap()),
+          webViewHostRules(),
+        );
+        expect(view.initialData, isNotNull);
+        final script = view.initialUserScripts!.single;
+        expect(script.source, contains(webEmbedBlockedNetworkScript));
+        expect(script.forMainFrameOnly, isFalse);
+
+        expect(find.byType(InAppWebView), findsOneWidget);
+        void startLoading() {
+          final frame = _Frame(webViews.built.last);
+          frame.view.onLoadStart!(
+            InAppWebViewController.fromPlatform(platform: frame.page),
+            WebUri('${frame.url}'),
+          );
+        }
+
+        startLoading();
+        await tester.pump();
+        expect(find.byType(InAppWebView), findsNWidgets(2));
+        startLoading();
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('is not made once the chart is gone', (tester) async {
+      final answers = Completer<void>();
+      final webViews = _installWebViews()..answers = answers.future;
+      final fetched = <String>[];
+      await tester.pumpWidget(
+        _harness(
+          fetched: fetched,
+          child: _visualization(
+            arguments: _arguments('<svg><rect width="4"/></svg>'),
+            result: _accepted,
+            status: 'completed',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      answers.complete();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(fetched, isEmpty);
+      expect(webViews.built, isEmpty);
+    });
+
+    testWidgets('is not made where its scripts may run first, and the row says '
+        'why', (tester) async {
+      final webViews = _installWebViews()..scriptsFirst = false;
+      await tester.pumpWidget(
+        _harness(
+          fetched: [],
+          child: _visualization(
+            arguments: _arguments('<svg><rect width="4"/></svg>'),
+            result: _accepted,
+            status: 'completed',
+          ),
+        ),
+      );
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+      expect(webViews.built, isEmpty);
+      expect(find.text('tool row'), findsOneWidget);
+      expect(find.textContaining('web view is too old'), findsOneWidget);
     });
 
     testWidgets('follows content above it that grows or shrinks, with no '
