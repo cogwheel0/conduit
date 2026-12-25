@@ -19,7 +19,41 @@ Future<void> _stopsAtOnce(ChatVoiceModeController controller) async {
   check(clock.now()).equals(from);
 }
 
+extension on _FakeVoiceInputService {
+  /// [text] from this device's recognizer, listening in [language].
+  Future<void> hearOnDevice(String text, String language) async {
+    _transcriptController!.add(
+      VoiceTranscriptEvent(text: text, isFinal: true, language: language),
+    );
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+}
+
 void _fillerSoundTests() {
+  test('a sound in the language of the device\'s recognizer neither interrupts '
+      'the reply nor is sent, also when it ends the listen',
+      () => onFakeTime(() async {
+    final call = await _startBargeInCall();
+    await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+
+    await call.input.hearOnDevice('Oh.', 'en-US');
+    await call.input.hearOnDevice('Ähm.', 'de-DE');
+    call.input
+      ..completedTranscriptSendable = true
+      ..willUseNativeLocalSttOverride = true;
+    await call.input.closeCurrent();
+    await Future<void>.delayed(const Duration(seconds: 3));
+    check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+    check(call.stopGenerationCalls).equals(0);
+    check(call.userMessages).length.equals(1);
+
+    // No sound in German, and a turn as a server's words are.
+    await call.input.hearOnDevice('Eh.', 'de-DE');
+    await _until(() => call.userMessages.length == 2);
+    check(call.userMessages.last).equals('Eh.');
+    await _stopsAtOnce(call.controller);
+  }));
+
   for (final isFinal in [true, false]) {
     test('a call goes on listening through coughs written as '
         '${isFinal ? 'final' : 'unfinished'} sounds, and then allows as many '

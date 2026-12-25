@@ -452,6 +452,32 @@ void main() {
     expect(heard, [('two blue kites', true), ('two blue kites', false)]);
   });
 
+  for (final (chosen, host, language) in const [
+    ('de-AT', PhoneVoiceHost.android, 'de-AT'),
+    ('de-AT', PhoneVoiceHost.ios, 'de-AT'),
+    // Android finds the language itself, and does not say which it heard.
+    (null, PhoneVoiceHost.android, 'en'),
+    (null, PhoneVoiceHost.ios, 'en'),
+  ]) {
+    test('a call is told that ${host.name} listens in $language, with '
+        '${chosen ?? 'no language'} chosen', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new))..host = host;
+      addTearDown(capture.dispose);
+      capture.setLocale(chosen);
+      final heard = <String?>[];
+      (await capture.beginListeningEvents()).listen(
+        (event) => heard.add(event.language),
+      );
+      capture.speech.events.add(
+        const NativeSttEvent(type: 'result', text: 'Oh.', isFinal: true),
+      );
+      await pumpEventQueue();
+      expect(heard, [language]);
+    });
+  }
+
   for (final unavailable in [false, true]) {
     test('a call or a dictation whose recognizer '
         '${unavailable ? 'is missing' : 'is refused as it starts'} is told so, '
