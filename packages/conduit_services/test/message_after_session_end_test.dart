@@ -5,18 +5,40 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
+import 'package:conduit_core/database/app_database.dart'
+    show AppDatabase, MessageRow;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
+import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/chat_locks.dart'
+    show ConversationLocks, chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
+import 'support/fake_hermes_server.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/step_clock.dart';
 import 'support/window.dart';
+
+/// Says when something next waits for a chat's rows.
+final class _Locks extends ConversationLocks {
+  Completer<void>? nextAsked;
+
+  @override
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
+    final done = super.runExclusive(chatId, action);
+    nextAsked?.complete();
+    nextAsked = null;
+    return done;
+  }
+}
 
 /// A session that ends while the app is open, with nothing saved to sign in
 /// again with, asks for the sign-in, and keeps the draft in the box and the
@@ -28,6 +50,7 @@ void main() {
   late DraftsService drafts;
   late TurnsService turns;
   late StepClock clock;
+  late _Locks locks;
   late EventBus events;
   late String account;
 
@@ -37,14 +60,28 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('message-session');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    locks = _Locks();
+    runtime = await startTestCore(
+      temporary,
+      overrides: [chatLocksProvider.overrideWithValue(locks)],
+    );
     addTearDown(runtime.dispose);
-    owui = await FakeOwuiAuthServer.start(
-      users: const {
-        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
-        'bob@example.com': (id: 'user-bob', name: 'Bob', password: 'pw-bob'),
-      },
-    )..models = const ['harbor-model'];
+    owui =
+        await FakeOwuiAuthServer.start(
+            users: const {
+              'ada@example.com': (
+                id: 'user-ada',
+                name: 'Ada',
+                password: 'pw-ada',
+              ),
+              'bob@example.com': (
+                id: 'user-bob',
+                name: 'Bob',
+                password: 'pw-bob',
+              ),
+            },
+          )
+          ..models = const ['harbor-model'];
     addTearDown(owui.close);
     owui.chats.seed(chatId, userId: 'user-ada');
     events = EventBus();
@@ -106,9 +143,8 @@ void main() {
     turns.send(SendTurn(chatId: to, model: 'harbor-model', text: text)),
   );
 
-  /// Ada, signed in with a token, whose session ends before the second
-  /// message.
-  Future<void> messageMeetsTheEnd({String? to = chatId}) async {
+  /// Ada, signed in with a token, with one answer in the chat and a draft.
+  Future<void> chatWithAnAnswer() async {
     await auth.loginWithApiKey(
       ApiKeyLogin(apiKey: owui.sessionFor('ada@example.com')),
     );
@@ -124,6 +160,10 @@ void main() {
     await clock.during(answered.future);
     expect(owui.chats.completions, hasLength(1));
     await drafts.save(const DraftSave(chatId: chatId, text: draft));
+  }
+
+  /// Completes once the app is told that the session ended.
+  Future<void> theEnd() {
     final ended = Completer<void>();
     final watch = runtime.container.listen(authStateManagerProvider, (_, next) {
       if (next.value?.status == AuthStatus.credentialError &&
@@ -132,13 +172,65 @@ void main() {
       }
     });
     addTearDown(watch.close);
+    return ended.future;
+  }
+
+  /// Ada's session ends before the second message.
+  Future<void> messageMeetsTheEnd({String? to = chatId}) async {
+    await chatWithAnAnswer();
+    final ended = theEnd();
     owui.revokeSessions();
     await send('Do herons fly?', to: to);
-    await clock.during(ended.future);
+    await clock.during(ended);
     final told = await auth.status();
     expect(told.phase, AuthPhase.credentialError);
     expect(told.errorCode, ConduitErrorCodes.sessionExpired);
     expect(owui.chats.completions, hasLength(1));
+  }
+
+  /// The session ends as anything else is refused, not the message.
+  Future<void> endSession() async {
+    final ended = theEnd();
+    owui.revokeSessions();
+    runtime.container
+        .read(authStateManagerProvider.notifier)
+        .onAuthIssue(AuthFailureKind.sessionRejected);
+    await ended;
+  }
+
+  /// Sends [turn] into the chat while something else holds its rows, and ends
+  /// the session once the message waits for them. Returns the send's answer,
+  /// and what lets go of the rows.
+  Future<(Future<SendTurnAccepted>, Future<void> Function())> sendHeld(
+    SendTurn turn,
+  ) async {
+    // No sync takes the rows in between.
+    final lists = owui.chats.holdChatLists = Completer<void>();
+    addTearDown(() {
+      if (!lists.isCompleted) lists.complete();
+    });
+    await clock.during(turns.settled(chatId));
+    await pumpEventQueue();
+    final held = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    final holding = runtime.container
+        .read(chatLocksProvider)
+        .runExclusive(chatId, () => held.future);
+    final waits = locks.nextAsked = Completer<void>();
+    final sending = turns.send(turn)..ignore();
+    await clock.during(waits.future);
+    await endSession();
+    return (
+      sending,
+      () async {
+        held.complete();
+        await holding;
+        lists.complete();
+        owui.chats.holdChatLists = null;
+      },
+    );
   }
 
   Future<void> signIn(String who) async {
@@ -180,6 +272,116 @@ void main() {
       owui.chats.stored.values.where((chat) => '$chat'.contains('fly?')),
       hasLength(1),
     );
+  });
+
+  test('a message told as not sent, as it could not be stored in time, is '
+      'never stored', () async {
+    await chatWithAnAnswer();
+    final (sending, letGo) = await sendHeld(
+      const SendTurn(
+        chatId: chatId,
+        model: 'harbor-model',
+        text: 'Do herons fly?',
+      ),
+    );
+    clock.advance(const Duration(seconds: 5));
+    await expectLater(
+      sending,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+
+    await letGo();
+    await signIn('ada');
+    final database = await openedFor('user-ada');
+    await outboxEmpties(database);
+    expect(owui.chats.completions, hasLength(1));
+    expect(
+      await database.select(database.messages).get(),
+      everyElement(
+        isA<MessageRow>().having(
+          (m) => m.content,
+          'content',
+          isNot(contains('fly')),
+        ),
+      ),
+    );
+  });
+
+  test('a message to two models, stored as the session ends, is told as sent '
+      'and goes once', () async {
+    owui.models = const ['harbor-model', 'kiln-model'];
+    await chatWithAnAnswer();
+    // As a window's `models.current` does.
+    await runtime.container.read(defaultModelProvider.future);
+    final (sending, letGo) = await sendHeld(
+      const SendTurn(
+        chatId: chatId,
+        text: 'Do herons fly?',
+        compareModels: ['harbor-model', 'kiln-model'],
+      ),
+    );
+    await letGo();
+    expect((await clock.during(sending)).chatId, chatId);
+
+    await signIn('ada');
+    await outboxEmpties(await openedFor('user-ada'));
+    expect(owui.chats.completions, hasLength(2));
+  });
+
+  test('a new Hermes chat in the app is told as sent once its run starts, not '
+      'once it is answered', () async {
+    await chatWithAnAnswer();
+    final hermesServer = await FakeHermesServer.start();
+    addTearDown(hermesServer.close);
+    final offered = Completer<Model>();
+    final watch = runtime.container.listen(modelsProvider, (_, next) {
+      final agent = next.value
+          ?.where((m) => m.id.startsWith('hermes:agent:'))
+          .firstOrNull;
+      if (agent != null && !offered.isCompleted) offered.complete(agent);
+    });
+    addTearDown(watch.close);
+    final hermes = HermesService(runtime.container);
+    addTearDown(hermes.dispose);
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: hermesServer.baseUrl,
+        apiKey: hermesServer.key,
+      ),
+    );
+    final agent = await offered.future;
+    final app = TurnsService(
+      runtime.container,
+      events,
+      now: clock.now,
+      pause: clock.pause,
+      hermes: hermes,
+      followsAppChat: true,
+    );
+    addTearDown(app.dispose);
+    final page = runtime.container.listen(chatMessagesProvider, (_, _) {});
+    addTearDown(page.close);
+    final made = hermesServer.holdNewSessions = Completer<void>();
+    addTearDown(() {
+      if (!made.isCompleted) made.complete();
+      hermesServer.release('tide');
+    });
+
+    final sending = app.send(
+      SendTurn(model: agent.id, text: 'hold:tide High water?', openChat: true),
+    )..ignore();
+    await clock.during(hermesServer.newSessionAsked.future);
+    await endSession();
+    made.complete();
+    await clock.during(hermesServer.runHeld('tide'));
+
+    expect((await clock.during(sending)).chatId, isNotEmpty);
   });
 
   test('neither goes to somebody else who signs in there', () async {

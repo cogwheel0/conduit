@@ -15,7 +15,22 @@ final class _PendingTurn {
   String? assistantMessageId;
 
   /// The core's send's placeholder, once made.
-  ChatSendPlaceholderHandle? handle;
+  ChatSendPlaceholderHandle? get handle => _handle;
+  ChatSendPlaceholderHandle? _handle;
+  set handle(ChatSendPlaceholderHandle? handle) {
+    _handle = handle;
+    if (withdrawn) handle?.withdraw();
+    handle?.whenTaken.then((_) {
+      if (!stored.isCompleted) stored.complete();
+    });
+  }
+
+  /// Completes once the message will not be lost, whoever goes
+  /// ([ChatSendPlaceholderHandle.whenTaken]).
+  final Completer<void> stored = Completer<void>();
+
+  /// Told as not sent: a placeholder made after that is taken back too.
+  bool withdrawn = false;
 
   /// The answers in the transcript before this turn, as they were; the turn
   /// is the answer that starts streaming, or that changed, since.
@@ -187,10 +202,14 @@ final class _Companion {
 }
 
 extension _FailedSend on TurnsService {
-  /// Ends [session]'s send still on its way: its account went. An Open WebUI
-  /// message stored by the time it settles is told as taken, as it goes by
-  /// itself once the account signs in; a refusal would put its words back in
-  /// the box, to be sent twice.
+  /// How long a send whose account went may take to store its message.
+  static const _storingWait = Duration(seconds: 5);
+
+  /// Ends [session]'s send still on its way: its account went. A message
+  /// stored under an Open WebUI account is told as taken, as it goes by itself
+  /// once the account signs in; a refusal would put its words back in the box,
+  /// to be sent twice. One not stored within [_storingWait] is refused, and
+  /// never stored after that.
   void _expirePending(_ChatSession session) {
     final pending = session.pending;
     if (pending == null || pending.started.isCompleted || pending.expired) {
@@ -198,13 +217,21 @@ extension _FailedSend on TurnsService {
     }
     pending.expired = true;
     Future<void> tell() async {
-      if (pending.queues && pending.handle?.accepted != true) await pending.sending;
+      if (pending.queues && !pending.stored.isCompleted) {
+        final decided = Future.any([pending.stored.future, ?pending.sending]);
+        await Future.any([decided, _pause(_storingWait)]);
+        if (!pending.stored.isCompleted && !pending.sendSettled) {
+          pending.withdrawn = true;
+          // Being written right now: that ends by itself.
+          if (pending.handle?.withdraw() == false) await decided;
+        }
+      }
       if (pending.started.isCompleted) return;
       final handle = pending.handle;
       final chatId = handle?.chatId;
       if (!pending.queues ||
           handle == null ||
-          !handle.accepted ||
+          !handle.taken ||
           chatId == null) {
         pending.started.completeError(
           const RpcError(

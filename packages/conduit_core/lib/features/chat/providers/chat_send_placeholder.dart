@@ -80,141 +80,6 @@ ChatMessage _voiceReplyMessage(ChatMessage placeholder, ChatVoiceReply reply) =>
       },
     );
 
-final class ChatSendPlaceholderHandle {
-  ChatSendPlaceholderHandle._({
-    this.userMessageId,
-    required this.assistantMessageId,
-    required ChatMutationOwnerToken mutationOwner,
-    String? regenerationAttemptId,
-  }) : _ownerConversationId = mutationOwner.ownerConversationId,
-       _usesOpenWebUiContext = mutationOwner.usesOpenWebUiContext,
-       _openWebUiDatabase = mutationOwner.openWebUiDatabase,
-       _openWebUiApi = mutationOwner.openWebUiApi,
-       _openWebUiAuthSessionEpoch = mutationOwner.openWebUiAuthSessionEpoch,
-       _regenerationAttemptId = regenerationAttemptId;
-
-  /// The optimistic user row that owns this send.
-  ///
-  /// Regeneration creates only an assistant placeholder, so this is null for
-  /// regeneration handles. Normal sends always expose it so the presentation
-  /// layer can establish its turn anchor from the exact minted identity rather
-  /// than rediscovering it later from streaming metadata.
-  final String? userMessageId;
-  final String assistantMessageId;
-  String? _ownerConversationId;
-  final bool _usesOpenWebUiContext;
-  final AppDatabase? _openWebUiDatabase;
-  final Object? _openWebUiApi;
-  final Object? _openWebUiAuthSessionEpoch;
-  final String? _regenerationAttemptId;
-
-  /// The chat this send went into; null while a new chat's has made none.
-  String? get chatId => switch (_ownerConversationId) {
-    final owner? => ChatStorageIdentity.parse(owner).rawId,
-    null => null,
-  };
-
-  void _bindConversation(Conversation conversation) {
-    _ownerConversationId = chatMutationOwnerScopeForConversation(conversation);
-  }
-
-  void _bindOwnerScope(String ownerConversationId) {
-    _ownerConversationId = ownerConversationId;
-  }
-
-  /// The turn is the chat's for good: its rows are committed on this device,
-  /// or its server has accepted it. Whatever fails after is the answer's.
-  bool accepted = false;
-
-  /// The caller takes the turn off the page again should it fail before it is
-  /// [accepted]: its failure is not stored then, as another send's is.
-  bool takenBackUnlessAccepted = false;
-
-  bool get _storesFailure => accepted || !takenBackUnlessAccepted;
-
-  /// What failed the send, also one that ends in its answer's error rather
-  /// than throwing it, whichever chat is open by then.
-  Object? failure;
-
-  void _followOpenWebUiRemap(
-    ActiveConversationInPlaceRemap? remap,
-    Conversation? active,
-  ) {
-    if (remap == null ||
-        remap.namespace != ActiveConversationRemapNamespace.openWebUi ||
-        !remap.matchesOpenWebUiContext(
-          database: _openWebUiDatabase,
-          api: _openWebUiApi,
-          authSessionEpoch: _openWebUiAuthSessionEpoch,
-        ) ||
-        active == null ||
-        active.id != remap.toId) {
-      return;
-    }
-    final owner = _ownerConversationId;
-    if (owner == null) return;
-    final identity = ChatStorageIdentity.parse(owner);
-    if (identity.storage != ChatStorageKind.openWebUi ||
-        identity.rawId != remap.fromId) {
-      return;
-    }
-    final rebound = ChatStorageIdentity(
-      rawId: remap.toId,
-      storage: ChatStorageKind.openWebUi,
-    ).scopedId;
-    if (chatMutationOwnerScopeForConversation(active) == rebound) {
-      _ownerConversationId = rebound;
-    }
-  }
-
-  /// Whether the chat this send went into is the one on screen now, in the
-  /// account that sent it. A new chat's local id may have been remapped in
-  /// place to its server id since, which still counts; a different chat that
-  /// merely shows the same text does not.
-  bool ownsActiveChat(dynamic ref) {
-    if (!_accountIsCurrent(ref)) return false;
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    _followOpenWebUiRemap(
-      ref.read(activeConversationInPlaceRemapProvider),
-      active,
-    );
-    return _owns(ref, active);
-  }
-
-  /// Whether the chat open now is the one this send went into, whichever
-  /// account is signed in since: false for a new chat's send that has made
-  /// no chat yet, whatever is open. A send names its chat here before it
-  /// opens it.
-  bool wentIntoOpenChat(dynamic ref) {
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    _followOpenWebUiRemap(
-      ref.read(activeConversationInPlaceRemapProvider),
-      active,
-    );
-    return active != null &&
-        chatMutationOwnerScopeForConversation(active) == _ownerConversationId;
-  }
-
-  /// The account this send went out for is still the one [ref] reads: not
-  /// once its scope is gone, of which nothing else can be read then.
-  bool _accountIsCurrent(dynamic ref) =>
-      !_usesOpenWebUiContext ||
-      identical(_readAppDatabaseOrNull(ref), _openWebUiDatabase) &&
-          identical(_readApiServiceOrNull(ref), _openWebUiApi) &&
-          identical(
-            _readOpenWebUiAuthSessionEpoch(ref),
-            _openWebUiAuthSessionEpoch,
-          );
-
-  bool _owns(dynamic ref, Conversation? conversation) {
-    if (!_accountIsCurrent(ref)) return false;
-    final owner = _ownerConversationId;
-    if (owner == null) return conversation == null;
-    return conversation != null &&
-        chatMutationOwnerScopeForConversation(conversation) == owner;
-  }
-}
-
 /// Recovers only the optimistic assistant created by one send. Conversation
 /// scope is part of the handle so a late failure cannot target a colliding
 /// message id in another backend or database.
@@ -881,6 +746,7 @@ Future<void> durableSend(
 
       await _whileStored(ref, localConversation, () async {
         await chatLocks.runExclusive(localId, () async {
+          sendHandle._beginStoring();
           await db.chatsDao.insertLocalChatWithCreateOp(
             chat: rows.chat,
             messages: rows.messages,
@@ -949,6 +815,7 @@ Future<void> durableSend(
           final storedChatParams =
               await db.chatsDao.getChatParams(chatId) ??
               activeConversation!.chatParams;
+          sendHandle._beginStoring();
           await db.chatsDao.appendMessagesWithUpdateOp(
             chatId: chatId,
             messages: [userRow, asstRow],
