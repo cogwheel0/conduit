@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show appleOnDeviceEnabledProvider, applePccPlatformSupportedProvider;
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
@@ -72,6 +74,12 @@ final class CapabilitiesService {
       appleOnDeviceEnabledProvider,
       (_, _) => _updateSoon(),
     );
+    // Whether the user can choose where new Direct chats go: no flag, but
+    // windows read the Direct connections again on this.
+    _history = _container.listen<bool>(
+      directChatsReachOpenWebUiProvider,
+      (_, _) => _updateSoon(),
+    );
     // What the account's Tether devices offer changed: the server's
     // terminals with them, which windows read again on this.
     _devices = _container.listen<int>(
@@ -94,9 +102,11 @@ final class CapabilitiesService {
   late final ProviderSubscription<bool> _temporaryOnly;
   late final ProviderSubscription<bool> _apple;
   late final ProviderSubscription<bool> _appleOn;
+  late final ProviderSubscription<bool> _history;
   late final ProviderSubscription<int> _devices;
 
   Capabilities _current = Capabilities.none;
+  bool _historyOffered = false;
 
   /// What the active account can use now.
   Capabilities get current => _current;
@@ -133,7 +143,9 @@ final class CapabilitiesService {
           !ownedByLibreChat && _container.read(temporaryChatEnforcedProvider),
       notOffered: _notOffered,
     );
-    if (next == _current) return;
+    final historyOffered = _container.read(directChatsReachOpenWebUiProvider);
+    if (next == _current && historyOffered == _historyOffered) return;
+    _historyOffered = historyOffered;
     _current = next;
     _onChange?.call(next);
     _events?.emit(ConduitEventSpecs.capabilitiesChanged, null);
@@ -163,6 +175,7 @@ final class CapabilitiesService {
     _temporaryOnly.close();
     _apple.close();
     _appleOn.close();
+    _history.close();
     _devices.close();
   }
 
