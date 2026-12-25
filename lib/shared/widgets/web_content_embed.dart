@@ -124,12 +124,14 @@ class WebContentEmbed extends StatefulWidget {
   );
 
   @visibleForTesting
-  static bool debugShouldResolveMissingPopupUrl({
+  static bool debugShouldResolvePopupUrl({
     required bool requestIsCurrent,
     required String? targetUrl,
-  }) => _WebContentFrameState._shouldResolveMissingPopupUrl(
+    required bool android,
+  }) => _WebContentFrameState._shouldResolvePopupUrl(
     requestIsCurrent: requestIsCurrent,
     targetUrl: targetUrl,
+    android: android,
   );
 
   @visibleForTesting
@@ -773,27 +775,25 @@ class _WebContentFrameState extends State<WebContentFrame> {
       return false;
     }
     final targetUrl = createWindowAction.request.url?.toString();
-    if (_shouldHandleCreateWindow(
-      requestIsCurrent: requestId == _loadRequestId,
-      targetUrl: targetUrl,
-    )) {
-      await _openLink(targetUrl!);
-      return false;
-    }
-
     // javaScriptCanOpenWindowsAutomatically is false, so the platform has
     // already approved this popup. Do not re-gate on Android's unreliable
-    // hasGesture metadata when recovering its omitted URL.
-    if (!_shouldResolveMissingPopupUrl(
+    // hasGesture metadata when finding out its URL.
+    if (!_shouldResolvePopupUrl(
       requestIsCurrent: requestId == _loadRequestId,
       targetUrl: targetUrl,
+      android: defaultTargetPlatform == TargetPlatform.android,
     )) {
+      if (_shouldHandleCreateWindow(
+        requestIsCurrent: requestId == _loadRequestId,
+        targetUrl: targetUrl,
+      )) {
+        await _openLink(targetUrl!);
+      }
       return false;
     }
 
-    // Android's WebChromeClient omits request.url for JavaScript window.open
-    // calls. Attach a non-scriptable headless WebView to the pending window so
-    // its first URL can be recovered, cancelled, and validated before launch.
+    // Attach a non-scriptable headless WebView to the pending window so its
+    // first URL can be found out, cancelled, and validated before launch.
     late final HeadlessInAppWebView popupWebView;
     var resolved = false;
 
@@ -816,7 +816,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       resolved = true;
       try {
         if (mounted && requestId == _loadRequestId) {
-          await _openLink(rawUrl);
+          await _openLink(webEmbedWindowLink(rawUrl));
         }
       } finally {
         await disposePopup();
@@ -986,7 +986,9 @@ class _WebContentFrameState extends State<WebContentFrame> {
         if (widget.offline) ...[
           if (!widget.anySite) heldNetworkScript(),
           UserScript(
-            source: webEmbedBlockedLinksScript,
+            source: defaultTargetPlatform == TargetPlatform.android
+                ? webEmbedBlockedLinksScriptForAndroid
+                : webEmbedBlockedLinksScript,
             injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
             forMainFrameOnly: false,
             allowedOriginRules: const {'*'},
@@ -1188,12 +1190,14 @@ class _WebContentFrameState extends State<WebContentFrame> {
     targetUrl: targetUrl,
   );
 
-  static bool _shouldResolveMissingPopupUrl({
+  static bool _shouldResolvePopupUrl({
     required bool requestIsCurrent,
     required String? targetUrl,
-  }) => webEmbedShouldResolveMissingPopupUrl(
+    required bool android,
+  }) => webEmbedShouldResolvePopupUrl(
     requestIsCurrent: requestIsCurrent,
     targetUrl: targetUrl,
+    android: android,
   );
 
   static bool _shouldOpenNavigationExternally({

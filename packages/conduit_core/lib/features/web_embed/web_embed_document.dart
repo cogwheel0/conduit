@@ -232,7 +232,30 @@ const String webEmbedBlockedNetworkScript = '''
 ///
 /// One that leads out of the page asks for a window, which the host opens or
 /// not by its own rules (`web_embed_policy.dart`).
-final String webEmbedBlockedLinksScript =
+final String webEmbedBlockedLinksScript = _blockedLinksScript('url');
+
+/// [webEmbedBlockedLinksScript] for Android, whose web view doesn't say where a
+/// new window wants to go. The host finds out in a small web view, which never
+/// hears of a mail address: it goes inside one of a page
+/// ([webEmbedWindowLink]).
+final String webEmbedBlockedLinksScriptForAndroid = _blockedLinksScript(
+  "/^mailto:/i.test(url) ? '$_mailWindow' + encodeURIComponent(url) : url",
+);
+
+const String _mailWindow = '${kWebEmbedBaseUrl}mail#';
+
+/// Where a window at [address] leads: the mail address that
+/// [webEmbedBlockedLinksScriptForAndroid] put inside, or [address] itself.
+String webEmbedWindowLink(String address) {
+  if (!address.startsWith(_mailWindow)) return address;
+  try {
+    return Uri.decodeComponent(address.substring(_mailWindow.length));
+  } catch (_) {
+    return address;
+  }
+}
+
+String _blockedLinksScript(String address) =>
     '''
 (() => {
   const open = window.open.bind(window);
@@ -240,7 +263,7 @@ final String webEmbedBlockedLinksScript =
   // page can't have.
   const start = document.baseURI;
   const base = () => document.baseURI === start ? undefined : document.baseURI;
-  ($pageLinksFunction)((url) => open(url, '_blank'), base);
+  ($pageLinksFunction)((url) => open($address, '_blank'), base);
 })();
 ''';
 

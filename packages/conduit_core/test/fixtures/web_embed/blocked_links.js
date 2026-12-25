@@ -94,6 +94,7 @@ const cases = {
   'no such part': [{ href: '#nowhere' }],
   outside: [{ href: ' https://harbour.example/tides ' }],
   'two slashes': [{ href: '//harbour.example/tides' }],
+  mail: [{ href: 'mailto:harbour@example.test?subject=Tides%20%26%20wind' }],
   drawing: [{ 'xlink:href': 'https://harbour.example/svg' }],
   middle: [{ href: 'https://harbour.example/tides' }, { type: 'auxclick', button: 1 }],
   'right button': [{ href: 'https://harbour.example/tides' }, { type: 'auxclick', button: 2 }],
