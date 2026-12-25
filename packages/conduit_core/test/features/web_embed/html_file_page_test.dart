@@ -158,16 +158,23 @@ void main() {
     String marked(String protocol) => '''
 globalThis.location = {protocol: '$protocol'};
 const text = [];
+const node = (localName, more) => ({
+  localName, ...more, setAttribute(name, value) { this[name] = value; },
+});
+const holding = (...scripts) => ({querySelectorAll: () => scripts});
 globalThis.Document = class {
-  createElement(localName) { return {localName}; }
-  createElementNS(_, localName) { return {localName}; }
+  createElement(localName) { return node(localName); }
+  createElementNS(_, localName) { return node(localName); }
   write(...of) { text.push(...of); }
   writeln(...of) { text.push(...of); }
 };
 globalThis.document = new Document();
-const scripts = [{localName: 'script'}];
+const inFragment = node('script'), inTemplate = node('script');
 globalThis.Range = class {
-  createContextualFragment() { return {querySelectorAll: () => scripts}; }
+  createContextualFragment() { return holding(inFragment); }
+};
+globalThis.HTMLTemplateElement = class {
+  get content() { return holding(inTemplate); }
 };
 let read = () => {};
 globalThis.MutationObserver = class {
@@ -175,26 +182,28 @@ globalThis.MutationObserver = class {
   observe() {}
 };
 (0, eval)(${jsonEncode(pageScriptNoncesScript)});
-const seen = [{localName: 'script', nonce: 'own'}, {localName: 'p'}];
-const inTree = {localName: 'script'};
+const seen = [node('script', {nonce: 'own'}), node('p')];
+const inTree = node('script');
 read([{addedNodes: seen}, {addedNodes: [
-  {localName: 'div', shadowRoot: {querySelectorAll: () => [inTree]}}]}]);
+  node('div', {shadowRoot: holding(inTree)})]}]);
 new Range().createContextualFragment('');
+new HTMLTemplateElement().content;
 document.write('<scr', 'ipt>a()</script><SCRIPT/src="b.js"><scripture>');
 console.log(JSON.stringify([
-  ...seen, inTree, ...scripts, document.createElement('script'),
+  ...seen, inTree, inFragment, inTemplate, document.createElement('script'),
   document.createElementNS('', 'script'), document.createElement('p'),
 ].map((node) => node.nonce ?? '-').concat(text)));''';
     final own = _node(marked('about:'));
     if (own == null) return;
     check(own as List).deepEquals([
-      'conduit', '-', 'conduit', 'conduit', 'conduit', 'conduit', '-', //
+      'conduit', '-', 'conduit', 'conduit', 'conduit', 'conduit', 'conduit',
+      '-', //
       '<script nonce=conduit >a()</script>'
           '<SCRIPT nonce=conduit /src="b.js"><scripture>',
     ]);
     // A site shown in a frame.
     check(_node(marked('https:')) as List).deepEquals([
-      'own', '-', '-', '-', '-', '-', '-', //
+      'own', '-', '-', '-', '-', '-', '-', '-', //
       '<scr', 'ipt>a()</script><SCRIPT/src="b.js"><scripture>',
     ]);
   });

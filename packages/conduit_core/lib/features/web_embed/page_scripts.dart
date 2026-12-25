@@ -32,7 +32,12 @@ final String pageScriptNoncesScript =
 (() => {
   if (location.protocol !== 'about:') return;
   const mark = (node) => {
-    if (node.localName === 'script') node.nonce = '__NONCE__';
+    // The attribute: a clone has no more than that.
+    if (node.localName === 'script') node.setAttribute('nonce', '__NONCE__');
+  };
+  const markIn = (root) => {
+    root.querySelectorAll('script').forEach(mark);
+    return root;
   };
   const wrap = (owner, name, make) => {
     const own = owner.prototype[name];
@@ -46,9 +51,15 @@ final String pageScriptNoncesScript =
     });
   }
   wrap(Range, 'createContextualFragment', function (make, of) {
-    const made = make.apply(this, of);
-    made.querySelectorAll('script').forEach(mark);
-    return made;
+    return markIn(make.apply(this, of));
+  });
+  // What a template holds is in no page that is watched, and runs as soon as it
+  // is put into one.
+  const template = HTMLTemplateElement.prototype;
+  const content = Object.getOwnPropertyDescriptor(template, 'content');
+  Object.defineProperty(template, 'content', {
+    ...content,
+    get() { return markIn(content.get.call(this)); },
   });
   for (const name of ['write', 'writeln']) {
     wrap(Document, name, function (write, of) {
@@ -62,8 +73,7 @@ final String pageScriptNoncesScript =
       for (const node of addedNodes) {
         mark(node);
         if (!node.shadowRoot) continue;
-        node.shadowRoot.querySelectorAll('script').forEach(mark);
-        watch(node.shadowRoot);
+        watch(markIn(node.shadowRoot));
       }
     }
   });
