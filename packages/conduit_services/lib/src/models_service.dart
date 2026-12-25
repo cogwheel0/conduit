@@ -41,7 +41,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_model_provid
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
-    show libreChatModelSection;
+    show isLibreChatModel, libreChatModelSection;
 import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart'
     show showImageGenerationModel;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
@@ -531,10 +531,13 @@ final class ModelsService {
     // The answer's revision is the pick's it was decided from: the window
     // orders this answer against its others for the chat by it.
     // A saved chat goes on only with its own service's: as the phone's picker.
-    final models = chatPickerModels(
-      resolved.conversation ?? conversation,
-      resolved.listed,
-    );
+    // A Hermes session's is known by its id, and never read here.
+    final models = chatId != null && hermesSessionOf(_now(chatId)!) != null
+        ? resolved.listed.where((model) => !isLibreChatModel(model)).toList()
+        : chatPickerModels(
+            resolved.conversation ?? conversation,
+            resolved.listed,
+          );
     final record = resolved.record;
     final pick = record?.model;
     final selected = resolved.shown;

@@ -894,7 +894,6 @@ void main() {
             .length
             .equals(2);
       }
-      if (!inLibreChat) return;
       // Nor is it offered there, as it is for a new chat.
       final models = ModelsService(container);
       addTearDown(models.dispose);
@@ -903,7 +902,8 @@ void main() {
             in (await models.list(ModelListQuery(chatId: chatId))).models)
           model.id,
       ];
-      check(await offered(id)).deepEquals([libreChat.id]);
+      check(await offered(id))
+          .deepEquals([inLibreChat ? libreChat.id : direct.id]);
       check(await offered(null)).deepEquals([direct.id, libreChat.id]);
     });
   }

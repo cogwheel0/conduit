@@ -422,6 +422,23 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(words.refusal(compared), polish.chatCompareErrorModelUnavailable(models: "retired", count: 1))
   }
 
+  /// The core's shared cases for why a backend takes no turn
+  /// (`packages/conduit_core/test/fixtures/transcript/backend_refusals.json`),
+  /// which the services' own test holds to every reason the core has.
+  func testEveryReasonOfTheCoreIsKnownAndLoggedByItsName() throws {
+    var known: [BackendRefusal] = []
+    for testCase in try TranscriptRulesTests.fixture("backend_refusals") {
+      let name = try XCTUnwrap(testCase["name"] as? String)
+      let args = try XCTUnwrap(testCase["args"] as? [String: String], name)
+      known.append(try XCTUnwrap(BackendRefusal(args: args), name))
+      let line = RefusalLog.line("send", RpcError(code: .unsupported, args: args), answering: false)
+      let logged = args["reason"] == nil ? "none" : name
+      XCTAssertTrue(line.contains(" reason=\(logged) "), "\(name): \(line)")
+    }
+    XCTAssertEqual(Set(known), Set(BackendRefusal.allCases))
+    XCTAssertEqual(known.count, BackendRefusal.allCases.count)
+  }
+
   func testAnAlwaysRefusalIsSaidInItsOwnWords() {
     let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
     let words = TranscriptWords(english)

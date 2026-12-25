@@ -181,11 +181,11 @@ public struct ComposerEditing: Equatable, Sendable {
 /// backend's own text and is never logged.
 public enum RefusalLog {
   /// The `reason` words the services refuse turns and messages with.
-  static let reasons: Set<String> = [
+  static let reasons = Set(BackendRefusal.allCases.filter { $0 != .modelGone }.map(\.rawValue)).union([
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
-    "directChatOtherModel", "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
+    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
     "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
-  ]
+  ])
 
   public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
     var words = ["\(action)-refused"]
