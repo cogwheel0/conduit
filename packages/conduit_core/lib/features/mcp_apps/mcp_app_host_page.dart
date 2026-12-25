@@ -24,9 +24,10 @@ import 'openwebui_mcp_app.dart';
 /// other way by calling the global function [deliverName] with its JSON text.
 ///
 /// The frame has the host's colour scheme, [dark] to begin with and then the one
-/// of each `theme` the host sends. A browser gives a frame whose page has
-/// another scheme a ground of its own: an app that follows the theme stands on
-/// the chat, and one that stays light in the dark can be read.
+/// of each `theme` the host sends. Chromium gives a frame whose page has another
+/// scheme a ground of its own: an app that follows the theme stands on the chat,
+/// and one that stays light in the dark can be read. WebKit gives none: there
+/// both stand on the chat.
 String mcpAppHostPage(
   OpenWebUiMcpAppResource resource, {
   required String title,
