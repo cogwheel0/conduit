@@ -155,9 +155,11 @@ impl ServerFilesPicker {
 }
 
 impl Render for ServerFilesPicker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
+        let hint = l10n.desktop_search_files();
+        crate::views::forms::follow_placeholder(&self.search, hint, window, cx);
         let files = self.files().to_vec();
         let total = files.len();
         let list: Vec<gpui_kit::AnyElement> = files
