@@ -242,4 +242,114 @@ void _accountEndCases() {
           .isNull();
     }
   });
+
+  test(
+    'a start whose account is gone leaves the call that is on alone',
+    () async {
+      final call = _AccountCall(_CallKind.ordinary);
+      await call.start(chat: _chatIn(ChatStorageKind.directLocal));
+      await call.controller.start(
+        startNewConversation: false,
+        admittedModel: _model,
+        accounts: const {ChatOwner.device: 'before'},
+      );
+      await call.checkGoesOn();
+    },
+  );
+
+  Future<ChatVoiceModeStartResult> stale(_AccountCall call) =>
+      call.controller.start(
+        startNewConversation: false,
+        admittedModel: _model,
+        accounts: const {ChatOwner.device: 'before'},
+      );
+
+  test('a start whose account is gone leaves the error shown', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    final ready = call.input.initializeGate = Completer<bool>();
+    final failing = call.begin(chat: _chatIn(ChatStorageKind.directLocal));
+    ready.complete(false);
+    check(await failing).equals(ChatVoiceModeStartResult.failed);
+    check(await stale(call)).equals(ChatVoiceModeStartResult.cancelled);
+    await pumpEventQueue();
+    check(call.phase).equals(ChatVoiceModePhase.error);
+  });
+
+  test('a start whose account is gone leaves one that waits its turn', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(chat: _chatIn(ChatStorageKind.directLocal));
+    await call.controller.stop();
+    final wanted = call.controller.start(
+      startNewConversation: false,
+      admittedModel: _model,
+    );
+    check(await stale(call)).equals(ChatVoiceModeStartResult.cancelled);
+    check(await wanted).equals(ChatVoiceModeStartResult.started);
+    await call.checkGoesOn();
+  });
+
+  test('a start whose account goes while it waits for the sign-in ends at once, '
+      'and the next one begins', () async {
+    final call = _AccountCall(_CallKind.ordinary, certifies: false);
+    call.container.listen(authStateManagerProvider, (_, _) {});
+    await call.container.read(authStateManagerProvider.future);
+    call.publish(
+      const AuthState(status: AuthStatus.loading, token: 'token-heron'),
+    );
+    final chats = call.container.read(activeConversationProvider.notifier)
+      ..set(_chatIn(ChatStorageKind.openWebUi));
+    final results = <ChatVoiceModeStartResult>[];
+    unawaited(
+      call.controller.start(startNewConversation: false).then(results.add),
+    );
+    await pumpEventQueue();
+    check(call.controller.isWaitingForStartReadiness).isTrue();
+    chats.set(_chatIn(ChatStorageKind.directLocal, 'rushes'));
+    unawaited(
+      call.controller
+          .start(startNewConversation: false, admittedModel: _model)
+          .then(results.add),
+    );
+
+    call.container.read(endAccountCallsProvider)(
+      AccountChange.openWebUiSession,
+    );
+    await pumpEventQueue();
+    check(results).deepEquals([
+      ChatVoiceModeStartResult.cancelled,
+      ChatVoiceModeStartResult.started,
+    ]);
+    await call.checkGoesOn();
+  });
+
+  test('a start waiting behind another asks no more after its account once its '
+      'window is closed', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(chat: _chatIn(ChatStorageKind.openWebUi));
+    await call.controller.stop();
+    final window = ProviderContainer(
+      parent: call.container,
+      overrides: [
+        chatVoiceModeControllerProvider.overrideWith(
+          ChatVoiceModeController.new,
+        ),
+      ],
+    );
+    final controller = window.read(chatVoiceModeControllerProvider.notifier);
+    final held = call.input.initializeGate = Completer<bool>();
+    final starts = [
+      for (var i = 0; i < 2; i++)
+        controller.start(startNewConversation: false, admittedModel: _model),
+    ];
+    await pumpEventQueue();
+    window.dispose();
+    call.publish(signedOut);
+    await pumpEventQueue();
+    held.complete(true);
+    // The listener would throw into this test: the start's own `ref` is gone.
+    check(await starts.wait).every(
+      (result) => result.equals(ChatVoiceModeStartResult.cancelled),
+    );
+    check(call.listens).isFalse();
+  });
 }

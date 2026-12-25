@@ -924,6 +924,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     baseOps: <Map<String, dynamic>>[
       <String, dynamic>{'insert': 'Sow peas'},
     ],
+    baseTitle: 'Garden',
     accountId: 'account-1',
   ),
   'noteDetailPaged': const NoteDetail(

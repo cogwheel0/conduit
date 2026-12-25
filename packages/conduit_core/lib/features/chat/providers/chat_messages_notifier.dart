@@ -41,6 +41,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   VoidCallback? _socketTeardown;
   SocketEventSubscription? _passiveConversationSocketSubscription;
   StreamSubscription<List<MessageRow>>? _dbMessagesSubscription;
+  StreamSubscription<Object?>? _dbSettings;
 
   /// Stopped answers whose finished state is not stored yet, with the owner
   /// that stopped them.
@@ -598,6 +599,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             api: api,
           )
         : null;
+    if (openWebUiOwner != null) {
+      _dbSettings = _watchStoredSettings(conversation, db, openWebUiOwner);
+    }
     _dbMessagesSubscription = db.messagesDao
         .watchForChat(conversationId)
         .listen(
@@ -655,6 +659,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void _cancelDbMessagesWatch() {
+    _dbSettings?.cancel();
+    _dbSettings = null;
     _dbMessagesSubscription?.cancel();
     _dbMessagesSubscription = null;
     _dbWatchedConversationKey = null;

@@ -115,6 +115,34 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     }
   }
 
+  /// Keeps the open [chat]'s settings as they are stored: a sync can change
+  /// them alone. A save here stores first and then shows, so whatever this
+  /// tells late is followed by the newer ones.
+  StreamSubscription<Object?> _watchStoredSettings(
+    Conversation chat,
+    AppDatabase db,
+    OpenWebUiCompletionOwner owner,
+  ) => watchStoredChatParams(db, chat.id).listen(
+    (stored) {
+      final active = _ref.read(activeConversationProvider);
+      if (stored == null ||
+          !isSameStoredConversation(active, chat) ||
+          activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
+          const DeepCollectionEquality().equals(active!.chatParams, stored)) {
+        return;
+      }
+      _ref
+          .read(activeConversationProvider.notifier)
+          .set(active.copyWith(chatParams: stored));
+    },
+    onError: (Object error, StackTrace stackTrace) => DebugLogger.error(
+      'settings-watch-failed',
+      scope: 'chat/providers',
+      error: error,
+      stackTrace: stackTrace,
+    ),
+  );
+
   /// Whether the transcript ends in turn state that is still only local, and
   /// that a stored copy would wrongly replace:
   ///

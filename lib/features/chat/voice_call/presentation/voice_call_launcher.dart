@@ -45,7 +45,10 @@ class VoiceCallLauncher {
     // the one's it was asked for under.
     final accounts = chatAccountsNow(_ref.read);
     _refuseOpenLibreChatChat(startNewConversation);
-    final eligibility = await resolveVoiceCallEligibility(_ref);
+    final eligibility = await resolveVoiceCallEligibility(
+      _ref,
+      newChat: startNewConversation,
+    );
     if (!eligibility.canStart) {
       throw VoiceCallStartException.refused(eligibility.refusal!);
     }
@@ -71,6 +74,8 @@ class VoiceCallLauncher {
           admittedModel: eligibility.model!,
           accounts: accounts,
         );
+    // Ended while it started: by the user, or with its account.
+    if (result == ChatVoiceModeStartResult.cancelled) return;
     final snapshot = _ref.read(chatVoiceModeControllerProvider);
     if (!snapshot.launchSucceeded(result)) {
       throw VoiceCallStartException(

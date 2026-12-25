@@ -5,6 +5,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -57,6 +58,8 @@ bool isCurrentNoteEditorSession(
 ///
 /// [pageId] names the page of a paged note (Open WebUI 0.12.5+) the content
 /// belongs to; without it the content goes to the note's only page.
+///
+/// [seen]: see [durableUpdateNote].
 Future<Note?> persistNoteUpdate(
   dynamic ref, {
   required String noteId,
@@ -67,6 +70,7 @@ Future<Note?> persistNoteUpdate(
   required Map<String, dynamic> data,
   Map<String, dynamic> Function(Map<String, dynamic> existing)? dataFrom,
   String? pageId,
+  NoteSeen? seen,
   Object? authEpoch,
   String? accountId,
   ApiAuthSnapshot? authSnapshot,
@@ -98,6 +102,7 @@ Future<Note?> persistNoteUpdate(
       data: data,
       dataFrom: dataFrom,
       pageId: pageId,
+      seen: seen,
       owner: owner,
     );
   } else {
