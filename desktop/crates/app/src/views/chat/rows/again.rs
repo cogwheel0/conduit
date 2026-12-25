@@ -72,6 +72,9 @@ mod tests {
                     "id": id, "role": "assistant", "content": "", "timestampMs": 2,
                     "blocks": if id == failed { vec![error.clone()] } else { vec![] },
                 });
+                if id == failed && id != from {
+                    part["regenerateFrom"] = from.into();
+                }
                 if id == "a3" {
                     part["answerParts"] = serde_json::json!(["a1", "a2", "a3"]);
                 }

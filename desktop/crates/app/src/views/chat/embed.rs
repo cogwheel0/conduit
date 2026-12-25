@@ -322,8 +322,7 @@ impl EmbedView {
             // Its own page and frame; a remote page may go where the web
             // takes it inside its frame, as on the phone.
             .with_navigation_handler(move |url: String| {
-                url.starts_with("about:")
-                    || url.starts_with("data:")
+                preview::own_document(&url)
                     || (remote && (url.starts_with("https://") || url.starts_with("http://")))
             });
         if remote {
