@@ -2426,7 +2426,11 @@ impl ChatStore {
                 && messages[hidden].role == "assistant"
                 && messages[hidden].parent_id.as_deref() == Some(messages[above].id.as_str())
         });
+        let superseded = self.superseded();
         for (i, m) in messages.iter().enumerate().take(cut).skip(hidden) {
+            if superseded.contains(&i) && live_at != Some(i) {
+                continue;
+            }
             let row = if live_at == Some(i) {
                 live_placed = true;
                 Some(Row::Live)
