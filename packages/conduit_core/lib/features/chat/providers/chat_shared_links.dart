@@ -1,13 +1,5 @@
 part of 'chat_providers.dart';
 
-/// The id prefix of a shared chat opened from its link: never one of the
-/// account's chats, never stored, never sent to.
-const String kSharedLinkChatIdPrefix = 'shared:';
-
-/// Whether [chatId] is a shared chat opened from its link.
-bool isSharedLinkChatId(String? chatId) =>
-    chatId != null && chatId.startsWith(kSharedLinkChatIdPrefix);
-
 /// A shared chat's link (`https://server/s/{id}`), as Open WebUI makes it:
 /// the server's address (with the path it is served under, if any) and the
 /// share's id.
