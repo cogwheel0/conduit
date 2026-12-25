@@ -68,6 +68,7 @@ void main() {
     tester,
   ) async {
     PlatformVersion.debugForceFallbacks = false;
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
@@ -75,6 +76,7 @@ void main() {
     );
     addTearDown(() {
       PlatformVersion.debugForceFallbacks = true;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
       PlatformUiCapabilities.debugNativeIOS26Override = null;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform_views,
