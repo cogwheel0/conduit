@@ -4133,6 +4133,9 @@ pub struct CallState {
     /// `calls.stopWork` stops it and no other answer, and the call goes on.
     #[serde(default)]
     pub can_stop_work: bool,
+    /// The request `canStopWork` is about (`CallStopWork.request`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_request: Option<i64>,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4181,6 +4184,7 @@ impl Default for CallState {
             answered_by_voice: Default::default(),
             model_missed_words: Default::default(),
             can_stop_work: Default::default(),
+            work_request: None,
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -4198,6 +4202,14 @@ impl Default for CallState {
 
 fn default_call_state_phase() -> CallPhase {
     CallPhase::Idle
+}
+
+/// Params for `calls.stopWork`: the request as the window shows it
+/// (`CallState.workRequest`). Once it is over, nothing is stopped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallStopWork {
+    pub request: i64,
 }
 
 /// Params for `calls.start`: a call in chat `chatId`, or in a new chat
@@ -24972,13 +24984,13 @@ pub mod methods {
         type Result = super::CallState;
     }
 
-    /// `calls.stopWork`: no params -> CallState.
+    /// `calls.stopWork`: CallStopWork -> CallState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct CallsStopWork;
 
     impl RpcMethod for CallsStopWork {
         const NAME: &'static str = "calls.stopWork";
-        type Params = NoParams;
+        type Params = super::CallStopWork;
         type Result = super::CallState;
     }
 
@@ -29453,7 +29465,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "calls.stopWork",
-        params: None,
+        params: Some("CallStopWork"),
         result: Some("CallState"),
     },
     MethodSpec {
@@ -31889,6 +31901,7 @@ pub mod conformance {
         "CallReport",
         "CallStart",
         "CallState",
+        "CallStopWork",
         "CancelledResult",
         "Capabilities",
         "ChangedFileDto",
@@ -32770,6 +32783,7 @@ pub mod conformance {
             "CallReport" => roundtrip::<super::CallReport>(json),
             "CallStart" => roundtrip::<super::CallStart>(json),
             "CallState" => roundtrip::<super::CallState>(json),
+            "CallStopWork" => roundtrip::<super::CallStopWork>(json),
             "CancelledResult" => roundtrip::<super::CancelledResult>(json),
             "Capabilities" => roundtrip::<super::Capabilities>(json),
             "ChangedFileDto" => roundtrip::<super::ChangedFileDto>(json),
@@ -33656,7 +33670,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
-    0x8c28e1992e78, // dto CallState
+    0x5347c96dd772, // dto CallState
+    0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
     0x56e688bba5f4, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
@@ -34664,7 +34679,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x898eb475f035, // method calls.resume
     0x3dfd0ac85e27, // method calls.skip
     0xb0a9a9f8d502, // method calls.start
-    0xe9acd95acbfb, // method calls.stopWork
+    0xa379b0ffa52f, // method calls.stopWork
     0x0594ce050c7a, // method channels.addMembers
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete

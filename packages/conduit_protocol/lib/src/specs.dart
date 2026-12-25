@@ -1600,8 +1600,9 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.callsSkip,
     result: CallState.fromJson,
   );
-  static const callsStopWork = ConduitMethodSpec<void, CallState>(
+  static const callsStopWork = ConduitMethodSpec<CallStopWork, CallState>(
     ConduitMethods.callsStopWork,
+    params: CallStopWork.fromJson,
     result: CallState.fromJson,
   );
   // apple.*

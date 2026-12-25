@@ -1428,7 +1428,7 @@
     },
     {
       "name": "calls.stopWork",
-      "params": null,
+      "params": "CallStopWork",
       "result": "CallState"
     },
     {

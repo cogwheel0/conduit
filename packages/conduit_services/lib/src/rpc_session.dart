@@ -1852,7 +1852,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.callsResume, (_) => _need(_calls).resume());
     _on(ConduitMethodSpecs.callsMute, (_) => _need(_calls).mute());
     _on(ConduitMethodSpecs.callsSkip, (_) => _need(_calls).skip());
-    _on(ConduitMethodSpecs.callsStopWork, (_) => _need(_calls).stopWork());
+    _on(ConduitMethodSpecs.callsStopWork, (p) => _need(_calls).stopWork(p));
     _on(ConduitMethodSpecs.callsReport, (p) async {
       _need(_services().callsReports).report(p);
       return const OkResult(ok: true);
