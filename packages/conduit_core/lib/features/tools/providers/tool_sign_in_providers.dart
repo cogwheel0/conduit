@@ -203,15 +203,20 @@ class ToolSignIns extends Notifier<String?> {
   /// Signs the user out of [toolId] on the server, and switches it off in
   /// the app's chat. The tools, read again, say whether it worked; when they
   /// can't be read, the server's own word does. Throws when it did not, and
-  /// the tool stays as it was.
+  /// the tool stays as it was, or when another account took over meanwhile.
   Future<void> signOut(String toolId) async {
     final serverId = toolSignInServerId(toolId);
     if (serverId == null) return;
     final (:owner, :auth) = _owner();
-    bool current() =>
-        ref.mounted && openWebUiCacheOwnershipIsCurrent(ref, owner);
+    // Another account's by now, or another session's: nobody here can say
+    // that it worked.
+    void requireOwner() {
+      if (ref.mounted && openWebUiCacheOwnershipIsCurrent(ref, owner)) return;
+      throw const ToolSignInException(ToolSignInFailure.superseded);
+    }
+
     final ended = await owner.api.endToolSignIn(serverId, authSnapshot: auth);
-    if (!current()) return;
+    requireOwner();
     final list = ref.read(toolsListProvider.notifier);
     List<Tool>? tools;
     try {
@@ -223,10 +228,10 @@ class ToolSignIns extends Notifier<String?> {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
-    if (!current()) return;
+    requireOwner();
     if (tools == null && ended) {
       await list.markSignedOut(toolId);
-      if (!current()) return;
+      requireOwner();
     } else if (tools == null ||
         tools.any((tool) => tool.id == toolId && tool.signedIn)) {
       throw const ToolSignInException(ToolSignInFailure.notFinished);

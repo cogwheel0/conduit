@@ -86,8 +86,8 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
   }
 
   /// Ends the user's own sign-in to a tool, on the server, and answers
-  /// whether it says so. A 404 says nothing: the server holds none, could not
-  /// delete it, or, before Open WebUI 0.9.2, has no such route.
+  /// whether it says so. A 404 says nothing: the server holds none, or could
+  /// not delete it. Open WebUI before 0.9.2 has no such route (405).
   Future<bool> endToolSignIn(
     String serverId, {
     required ApiAuthSnapshot authSnapshot,

@@ -7,6 +7,8 @@
 //! Every switch writes core's `AppSettings` through `settings.set`; the
 //! pane shows what the daemon answers ([`AppSettingsStore`]).
 
+mod tool_sign_ins;
+
 use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
@@ -30,6 +32,30 @@ use crate::stores::Stores;
 use crate::stores::app_settings::AppSettingsStore;
 
 use super::controls::{self, checkbox};
+use tool_sign_ins::ToolSignInsSection;
+
+/// What Settings search finds this page by.
+pub fn search_terms(l: &L10n) -> Vec<String> {
+    vec![
+        l.chat_settings(),
+        l.quick_actions_description(),
+        l.message_actions_title(),
+        l.tool_sign_ins_title(),
+        l.prompt_overrides_title(),
+        l.desktop_remote_content(),
+        l.desktop_auto_generation_section(),
+        l.desktop_scrolling_section(),
+        l.desktop_default_parameters(),
+        l.advanced_features(),
+        l.message_actions_automatic(),
+        l.computer_title(),
+        l.show_composer_notes_button(),
+        l.send_on_enter(),
+        l.citation_show_titles(),
+        l.show_model_name_in_composer(),
+        l.temporary_chat_by_default(),
+    ]
+}
 
 /// A model's prompt open for editing under Prompt Overrides.
 pub struct PromptEditor {
@@ -47,6 +73,7 @@ pub struct ChatsPane {
     pub models: Option<ModelList>,
     pub editor: Option<PromptEditor>,
     pub prompt_input: Entity<TextareaState>,
+    tool_sign_ins: Entity<ToolSignInsSection>,
     /// Image Compression's size fields (Open WebUI accounts).
     sizes: super::interface::SizeFields,
 }
@@ -67,8 +94,14 @@ impl ChatsPane {
         // A change made on the web or the phone since the last fetch.
         stores.interface.update(cx, |s, cx| s.refresh(cx));
         let sizes = super::interface::SizeFields::new(stores.interface.clone(), &l10n, window, cx);
+        let tool_sign_ins = {
+            let stores = stores.clone();
+            cx.new(|cx| ToolSignInsSection::new(stores, cx))
+        };
+        cx.observe(&tool_sign_ins, |_, _, cx| cx.notify()).detach();
         let mut this = Self {
             stores,
+            tool_sign_ins,
             pills: None,
             models: None,
             editor: None,
@@ -760,6 +793,9 @@ impl Render for ChatsPane {
             sections.push(pills);
         }
         sections.push(self.actions_group(&s, &l10n, window, cx));
+        if signed_in && !self.tool_sign_ins.read(cx).is_empty() {
+            sections.push(self.tool_sign_ins.clone().into_any_element());
+        }
         sections.push(
             settings_section(
                 SharedString::default(),
