@@ -493,3 +493,39 @@ fn words_outlast_a_rule_that_goes_and_comes_back(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// The rule comes while a pick is on its way, and the message goes out before
+/// the new chat could follow it: it goes by the rule all the same, and a Hermes
+/// agent's stays its own.
+#[gpui_kit::test]
+fn a_message_sent_before_the_pick_is_answered_keeps_the_rule(cx: &mut TestAppContext) {
+    for (model, temporary) in [("k", true), ("hermes:agent:a", false)] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        drafts(&daemon);
+        picks_per_kind(&daemon, "k", "k");
+        daemon.on::<methods::TurnsSend>(|_| {
+            Ok(serde_json::json!({
+                "chatId": "c9", "userMessageId": "m1", "assistantMessageId": "a1"
+            }))
+        });
+        new_chat(&stores, vcx);
+        let pick = daemon.hold::<methods::ModelsSelect>();
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.select_model(model, cx))
+        });
+        vcx.run_until_parked();
+        rule(true, &stores, vcx);
+        assert!(!is_temporary(&pane, vcx), "the pick is not answered yet");
+        pane.update_in(vcx, |p, window, cx| {
+            p.send_text("Which beans first?".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["model"], model);
+        assert_eq!(sent[0]["temporary"], temporary, "{model}");
+        pick.release();
+        vcx.run_until_parked();
+    }
+}

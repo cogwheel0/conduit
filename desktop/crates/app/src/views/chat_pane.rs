@@ -1043,7 +1043,12 @@ impl ChatPane {
     /// agent's, picked or named with `@`: its chats are not that server's.
     fn temporary_fixed(&self, cx: &App) -> bool {
         let next = self.composer_store.read(cx).next_model();
-        self.only_temporary(cx) && !next.is_some_and(|m| m.id.starts_with("hermes:"))
+        self.temporary_fixed_for(next.map(|m| m.id.as_str()), cx)
+    }
+
+    /// [`Self::temporary_fixed`] for a message that goes to `model`.
+    fn temporary_fixed_for(&self, model: Option<&str>, cx: &App) -> bool {
+        self.only_temporary(cx) && !model.is_some_and(|id| id.starts_with("hermes:"))
     }
 
     /// Keeps the new chat shown the kind its model and the account say, once
@@ -2058,7 +2063,9 @@ impl ChatPane {
         let temporary = match self.stores.navigation.read(cx).selection() {
             Selection::New { temporary } => *temporary,
             Selection::Chat(_) | Selection::Area(_) => false,
-        } || self.composer.read(cx).temporary;
+        } || self.composer.read(cx).temporary
+            // The chat can still wait for a pick's answer before it follows.
+            || self.temporary_fixed_for(options.model.as_deref(), cx);
         let turn = options.into_turn(text.clone(), None, temporary);
         let call = self
             .stores
