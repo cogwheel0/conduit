@@ -375,6 +375,15 @@ Future<void> _sendMessageInternal(
     voice,
   );
 
+  final directImageModel = directRoute == null || voice?.reply != null
+      ? null
+      : _imageModelFor(
+          ref,
+          directRoute,
+          userMessage,
+          enableImageGeneration: imageGenerationAtSendStart,
+        );
+
   // Add assistant placeholder immediately to show typing indicator right away
   final placeholder = ChatMessage(
     id: assistantMessageId,
@@ -475,22 +484,12 @@ Future<void> _sendMessageInternal(
     // No durable owner or run reservation exists yet. Roll back the complete
     // optimistic turn (including its parent edge) instead of leaving an empty,
     // apparently completed assistant behind.
-    if (openWebUiParentId != null) {
-      messagesNotifier.updateMessageById(openWebUiParentId, (parent) {
-        final childrenIds = message_tree
-            .chatMessageChildrenIds(parent)
-            .where((id) => id != userMessageId)
-            .toList(growable: false);
-        return parent.copyWith(
-          metadata: <String, dynamic>{
-            ...?parent.metadata,
-            'childrenIds': childrenIds,
-          },
-        );
-      });
-    }
-    messagesNotifier.removeMessageById(assistantMessageId);
-    messagesNotifier.removeMessageById(userMessageId);
+    _takeBackShownTurn(
+      messagesNotifier,
+      parentId: openWebUiParentId,
+      userMessageId: userMessageId,
+      assistantMessageId: assistantMessageId,
+    );
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -876,6 +875,7 @@ Future<void> _sendMessageInternal(
         preflightCancelToken: preflightCancelToken,
         enableWebSearch: webSearchAtSendStart,
         enableImageGeneration: imageGenerationAtSendStart,
+        imageGenerationModel: directImageModel,
         reasoningEffort: reasoningEffortAtSendStart,
         localMcpToolIds: localMcpToolIdsAtSendStart,
         ephemeralFilePartsByAttachmentId:
