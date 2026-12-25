@@ -6,11 +6,11 @@ part of 'chat_providers.dart';
 extension _ChatMessagesAdoption on ChatMessagesNotifier {
   /// What stays of [conversation] as the client, the socket or the session is
   /// replaced. The store brings back a chat the server has; one without a
-  /// server's id is not followed there, and a temporary one is kept nowhere
-  /// else, so its messages stay for as long as the client sends to the same
-  /// account, on whatever address, with the same user signed in. The user
-  /// alone is not enough: a server restored from another's backup has its
-  /// ids. The replaced client's answers have ended.
+  /// server's id is not followed there, and a temporary one, or one opened
+  /// from its link, is kept nowhere else, so its messages stay for as long as
+  /// the client sends to the same account, on whatever address, with the same
+  /// user signed in. The user alone is not enough: a server restored from
+  /// another's backup has its ids. The replaced client's answers have ended.
   List<ChatMessage> _messagesOutsideTheStore(Conversation? conversation) {
     final before = _activeOpenWebUiOwner;
     final now = _readOpenWebUiOwner(_ref, before);
@@ -19,7 +19,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     // The open chat is still the one it was: a change to its settings is
     // none to its messages.
     _openWebUiContextChangedSinceConversation = false;
-    if (!isTemporaryChat(conversation?.id)) return const [];
+    if (!isChatIdOnlyHere(conversation?.id)) return const [];
     return [
       for (final message in _messages)
         message.isStreaming ? message.copyWith(isStreaming: false) : message,

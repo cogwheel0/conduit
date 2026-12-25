@@ -3865,6 +3865,14 @@
   "proxySignInEnded": "Ihre Proxy-Anmeldung ist abgelaufen.",
   "readOnly": "Schreibgeschützt",
   "readOnlySharedChat": "Dieser Chat wurde mit dir geteilt. Nur der Besitzer kann Nachrichten senden.",
+  "sharedChatFrom": "{name} hat diesen Chat geteilt. Nur der Besitzer kann Nachrichten senden.",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "Das ist dein Chat, so wie du ihn geteilt hast. Hier können keine Nachrichten gesendet werden.",
+  "cloneChat": "Chat klonen",
+  "sharedLinkUnavailable": "Dieser geteilte Chat kann nicht geöffnet werden. Er wurde vielleicht gelöscht, oder er ist nicht mit dir geteilt.",
+  "sharedLinkOtherAccountTitle": "Geteilter Chat in einem anderen Konto",
+  "sharedLinkOtherAccountMessage": "Dieser Chat liegt auf {server}, wo du ein anderes Konto nutzt. Wechsle unter Einstellungen › Accounts zu diesem Konto, um den Chat hier zu öffnen, oder öffne ihn im Browser.",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "Tief",
   "reasoningEffortLight": "Gering",
   "reasoningEffortModerate": "Mittel",
@@ -5604,6 +5612,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Dieses Modell kann in diesem Chat nicht antworten. Wähle ein anderes Modell und versuche es dann erneut.",
   "chatStaysOnDeviceNeedsDirectModel": "Dieser Chat bleibt auf deinem Gerät. Wähle ein Modell einer Direktverbindung.",
   "chatBackendHermesTurnedOff": "Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut.",
   "@chatBackendHermesTurnedOff": {

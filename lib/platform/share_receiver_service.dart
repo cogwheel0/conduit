@@ -19,6 +19,7 @@ import '../core/services/media_upload_controller.dart';
 import '../core/services/native_sheet_bridge.dart';
 import '../core/utils/current_localizations.dart';
 import '../features/chat/services/file_attachment_service.dart';
+import '../features/chat/services/shared_link_opener.dart';
 import '../features/navigation/providers/sidebar_providers.dart';
 import '../shared/services/navigation_service.dart';
 import '../shared/widgets/platform_ui/platform_ui.dart';
@@ -211,6 +212,12 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   late Future<void> Function() maybeStartNativeShareImportPolling;
 
   bool composerReady() => shareComposerReady(
+    chatReady: ref.read(chatEntryReadyProvider),
+    hasModel: ref.read(selectedModelProvider) != null,
+  );
+
+  bool canTake(SharedPayload payload) => imports.canTake(
+    payload,
     chatReady: ref.read(chatEntryReadyProvider),
     hasModel: ref.read(selectedModelProvider) != null,
   );
@@ -487,7 +494,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (pending == null) return;
     final admission = nativeProcessingFence.admit(
       pending,
-      ready: () => composerReady() && !imports.waitsForDefault(pending),
+      ready: () => canTake(pending),
     );
     if (admission == ShareAdmission.wait) return;
 
@@ -499,7 +506,15 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           scheduleProcessPending();
           return;
         }
-        result = await _processPayload(ref.container, pending);
+        final link = imports.linkToOpen(pending);
+        if (link != null && await _openSharedChat(link)) {
+          result = SharedPayloadProcessResult.consumed;
+        } else {
+          if (link != null) imports.leaveAsText(pending);
+          // It waits for a model, as any text does.
+          if (!canTake(pending)) return;
+          result = await _processPayload(ref.container, pending);
+        }
         if (result == SharedPayloadProcessResult.retry) {
           scheduleProcessPending(const Duration(milliseconds: 300));
           return;
@@ -793,6 +808,15 @@ String? _normalizeSharedFilePath(String? value) {
   }
 
   return trimmed;
+}
+
+/// Opens [link]'s shared chat, or says why it does not open. False when none
+/// of the user's servers has it: it is then text for a message, as any share,
+/// and no server was asked.
+Future<bool> _openSharedChat(SharedChatLink link) async {
+  final context = NavigationService.context;
+  return context != null &&
+      await openSharedChat(context, link, scope: 'share/receiver');
 }
 
 Future<SharedPayloadProcessResult> _processPayload(

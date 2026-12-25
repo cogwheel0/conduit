@@ -53,6 +53,7 @@ import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/folder.dart'
     show Folder, FolderProjectDefaults;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -62,6 +63,7 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 // Re-exported because it used to live in this library and a dozen callers
 // still reach it through here. An imported symbol is not re-exported, so
 // moving it to the core without this turns every one of those into an error.
+export 'package:conduit_core/models/shared_link_chat.dart';
 export 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
 // The refusal a send of this library throws when its context is not taken.
@@ -201,6 +203,8 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show isImageFileRecord;
 import 'package:conduit_core/features/chat/utils/follow_ups_socket_event.dart';
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 

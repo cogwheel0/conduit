@@ -515,6 +515,7 @@ final class _ProvenanceApi extends ApiService {
       await firstInfoGate.future;
     }
     return {
+      'filename': 'pond.png',
       'meta': {'content_type': contentType ?? 'image/png;source=$label'},
     };
   }
@@ -1151,10 +1152,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   _retainedRetryTests();
 
-  test(
-    'OpenWebUI image resolution accepts case-insensitive MIME types',
-    () async {
-      final api = _ProvenanceApi(label: 'upper', contentType: 'Image/PNG');
+  // No type is what Open WebUI has of an upload that named none.
+  for (final type in ['Image/PNG', '']) {
+    test('an Open WebUI file is a picture by its type "$type" or its '
+        'name', () async {
+      final api = _ProvenanceApi(label: 'upper', contentType: type);
 
       final resolved = await resolveDirectImageFromOpenWebUiForTest(
         api,
@@ -1164,8 +1166,8 @@ void main() {
       expect(resolved, startsWith('data:image/png;base64,'));
       expect(api.infoCalls, 1);
       expect(api.contentCalls, 1);
-    },
-  );
+    });
+  }
 
   test(
     'direct follow-up settles reasoning and preserves linked history on reload',
@@ -1387,9 +1389,9 @@ void main() {
     },
   );
 
-  test(
-    'direct send compacts oversized history before provider dispatch',
-    () async {
+  for (final lostPdf in [false, true]) {
+    test('direct send compacts oversized history before provider dispatch'
+        '${lostPdf ? ', a PDF of it gone from this device' : ''}', () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final profile = DirectConnectionProfile(
@@ -1412,7 +1414,18 @@ void main() {
       final longUserContent = List<String>.filled(6000, 'u').join();
       final longAssistantContent = List<String>.filled(6000, 'a').join();
       final longHistory = <ChatMessage>[
-        chat.messages[0].copyWith(content: longUserContent),
+        chat.messages[0].copyWith(
+          content: longUserContent,
+          files: [
+            if (lostPdf)
+              {
+                'type': 'file',
+                'source': 'direct_openrouter_pdf',
+                'url': '${kDirectOpenRouterPdfAttachmentPrefix}lost',
+                'name': 'tides.pdf',
+              },
+          ],
+        ),
         chat.messages[1].copyWith(content: longAssistantContent),
       ];
       final container = ProviderContainer(
@@ -1480,8 +1493,8 @@ void main() {
         ),
         contains('earlier turn established'),
       );
-    },
-  );
+    });
+  }
 
   // The send reads its files as it took them: a document removed from the
   // tray after Send still goes with the message.

@@ -1575,7 +1575,8 @@ void main() {
   );
 
   test(
-    'refresh ignores native Hermes and direct-local id collisions',
+    'refresh ignores native Hermes and direct-local id collisions, and a '
+    'shared chat',
     () async {
       final workerManager = WorkerManager();
       final api = _GatedConversationRefreshApi(workerManager);
@@ -1588,27 +1589,20 @@ void main() {
       final native = markNativeHermesConversation(
         _refreshConversation(rawId, 'Native Hermes'),
       );
-      container.read(activeConversationProvider.notifier).set(native);
-
-      await refreshActiveOpenWebUiConversation(container);
-
-      check(api.fetches).equals(0);
-      check(identical(container.read(activeConversationProvider), native))
-          .isTrue();
-      check(
-        isNativeHermesConversation(container.read(activeConversationProvider)),
-      ).isTrue();
-
       final direct = _refreshConversation(rawId, 'Temporary direct').copyWith(
         metadata: const <String, dynamic>{'backend': kDirectChatBackend},
       );
-      container.read(activeConversationProvider.notifier).set(direct);
+      final shared = _refreshConversation('shared:share-1', 'Shared');
+      for (final open in [native, direct, shared]) {
+        container.read(activeConversationProvider.notifier).set(open);
 
-      await refreshActiveOpenWebUiConversation(container);
+        await refreshActiveOpenWebUiConversation(
+          container,
+        ).timeout(const Duration(seconds: 1), onTimeout: () {});
 
-      check(api.fetches).equals(0);
-      check(identical(container.read(activeConversationProvider), direct))
-          .isTrue();
+        check(because: open.title, api.fetches).equals(0);
+        check(container.read(activeConversationProvider)).identicalTo(open);
+      }
     },
   );
 

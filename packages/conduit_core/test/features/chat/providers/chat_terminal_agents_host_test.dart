@@ -171,6 +171,10 @@ void main() {
       check(asked).deepEquals(['chat-1', 'chat-1']);
       // A new chat keeps to the account's list.
       check(await terminalAgentScopeFor(c, null)).isNull();
+      // A shared chat takes no message, and the server knows no such chat.
+      final shared = _chat().copyWith(id: 'shared:share-1');
+      check(await terminalAgentScopeFor(c, shared)).isNull();
+      check(asked.length).equals(2);
     });
 
     test(

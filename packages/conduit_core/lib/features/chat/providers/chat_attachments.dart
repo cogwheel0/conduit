@@ -49,11 +49,10 @@ Future<Map<String, dynamic>> _buildMessagePayloadWithAttachments({
       final fileInfo = await api.getFileInfo(attachmentId);
       final fileName = fileInfo['filename'] ?? fileInfo['name'] ?? 'Unknown';
       final fileSize = fileInfo['size'] ?? fileInfo['meta']?['size'];
-      final contentType =
-          fileInfo['meta']?['content_type'] ?? fileInfo['content_type'] ?? '';
+      final contentType = openWebUiFileContentType(fileInfo);
 
       // Check if this is an image file
-      final isImage = contentType.toString().startsWith('image/');
+      final isImage = contentType.startsWith('image/');
 
       if (isImage) {
         // Images must be in content array as image_url for LLM vision
@@ -64,11 +63,7 @@ Future<Map<String, dynamic>> _buildMessagePayloadWithAttachments({
           if (fileContent.startsWith('data:')) {
             dataUrl = fileContent;
           } else {
-            // Determine MIME type from content type or file extension
-            final mimeType = contentType.isNotEmpty
-                ? contentType.toString()
-                : _getMimeTypeFromFileName(fileName) ?? 'image/png';
-            dataUrl = 'data:$mimeType;base64,$fileContent';
+            dataUrl = 'data:$contentType;base64,$fileContent';
           }
           contentArray.add({
             'type': 'image_url',
