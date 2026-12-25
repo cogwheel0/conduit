@@ -48,6 +48,7 @@ void main() {
           uploading: flag(inputs, 'uploading'),
           sendingDraft: flag(inputs, 'sendingDraft'),
           voiceCall: flag(inputs, 'voiceCall'),
+          ownModels: flag(inputs, 'ownModels'),
         );
         check(actions).equals((
           stop: expected['stop'] as bool,

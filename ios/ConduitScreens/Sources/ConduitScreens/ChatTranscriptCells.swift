@@ -114,11 +114,9 @@
         install(label)
       case .notSent(let reason):
         let label = view("notSent", CaptionLabel.init)
-        // Not ready: the standard page says why, and signs in.
-        let aside = reason == .notReady ? context.strings.nativeChatPageStepAside : nil
         label.showError(
-          aside == nil ? words.notSent(reason) : context.strings.nativeChatPageNotSent, aside: aside,
-          actions: actions)
+          reason == .notReady ? context.strings.nativeChatPageNotSent : words.notSent(reason),
+          aside: reason.opensStandardPage ? context.strings.nativeChatPageStepAside : nil, actions: actions)
         install(label)
       case .header(let name):
         top = 10

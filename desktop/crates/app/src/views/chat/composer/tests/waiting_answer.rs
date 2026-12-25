@@ -75,6 +75,8 @@ fn the_cores_shared_busy_cases(cx: &mut TestAppContext) {
                 }
                 c.composer.update(cx, |s, cx| {
                     s.options.steer = facts["hermes"] == "steer";
+                    let own = on(inputs, "ownModels").then(owl);
+                    s.set_mention(own, cx);
                     s.attachments.clear();
                     s.adopt_attachments(files, cx);
                 });
@@ -131,6 +133,54 @@ fn the_cores_shared_busy_cases(cx: &mut TestAppContext) {
             ),
         ],
     );
+}
+
+/// A model picked for this message alone.
+fn owl() -> conduit_protocol::ModelSummary {
+    serde_json::from_value(serde_json::json!({"id": "owl", "name": "Owl"})).unwrap()
+}
+
+/// A message for an `@` model is not queued, which would send it to the
+/// chat's: Enter says why, and it stays with its model until it is sent by
+/// hand once the answer has ended.
+#[gpui_kit::test]
+fn a_message_for_an_at_model_waits_in_the_box(cx: &mut TestAppContext) {
+    use crate::stores::composer::ComposerEvent;
+    let (view, cx, seen) = composer(cx);
+    let said = Rc::new(RefCell::new(vec![]));
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let _said = cx.update(|_, cx| {
+        let said = said.clone();
+        cx.subscribe(&store, move |_, event: &ComposerEvent, _| {
+            if let ComposerEvent::KeptForAnswer { waits } = event {
+                said.borrow_mut().push(*waits);
+            }
+        })
+    });
+    view.update(cx, |c, cx| {
+        (c.streaming, c.queue_offer) = (true, true);
+        c.composer
+            .update(cx, |s, cx| s.set_mention(Some(owl()), cx));
+    });
+    cx.simulate_input("And the south side?");
+    for waits in [false, true] {
+        view.update(cx, |c, _| c.waits = waits);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(said.borrow_mut().pop(), Some(waits));
+        assert!(seen.borrow().is_empty(), "queued without its model");
+    }
+    view.update(cx, |c, _| (c.streaming, c.waits) = (false, false));
+    cx.run_until_parked();
+    assert!(seen.borrow().is_empty(), "sent by itself");
+    view.read_with(cx, |c, cx| {
+        assert_eq!(c.text(cx).trim(), "And the south side?");
+        assert_eq!(c.composer.read(cx).mention, Some(owl()));
+    });
+    cx.simulate_keystrokes("enter");
+    assert!(matches!(
+        seen.borrow().as_slice(),
+        [ChatComposerEvent::Submit { .. }]
+    ));
 }
 
 /// A file still uploading, or one that failed, is something to send: Send

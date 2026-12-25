@@ -140,19 +140,20 @@ void main() {
     check(other.requests.length).equals(heardThere);
   });
 
-  test('an Open WebUI picture\'s id goes to an on-device Direct model as the '
-      'picture', () async {
-    final asked = provider.asked('Look at the uploaded heron');
-    await turns.send(
-      SendTurn(
-        model: model,
-        text: 'Look at the uploaded heron',
-        fileIds: const <String>['owui-heron'],
-      ),
-    );
-    check(jsonEncode(await asked))
-        .contains('data:image/png;base64,${base64Encode(_heron)}');
-  });
+  for (final (id, kind) in [
+    ('owui-heron', 'its type'),
+    ('owui-egret', 'its name alone'),
+  ]) {
+    test('an Open WebUI file\'s id goes to an on-device Direct model as the '
+        'picture it is by $kind', () async {
+      final asked = provider.asked('Look at $id');
+      await turns.send(
+        SendTurn(model: model, text: 'Look at $id', fileIds: <String>[id]),
+      );
+      check(jsonEncode(await asked))
+          .contains('data:image/png;base64,${base64Encode(_heron)}');
+    });
+  }
 
   test(
     'an Open WebUI document\'s id is refused before anything is written',
@@ -204,8 +205,8 @@ final Uint8List _heron = Uint8List.fromList(const <int>[
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, //
 ]);
 
-/// The account's server, holding a picture, `owui-heron`, and a document,
-/// `owui-notes`.
+/// The account's server, holding two pictures, `owui-heron` and, of a type it
+/// doesn't know, `owui-egret`, and a document, `owui-notes`.
 final class _PictureServer extends ApiService {
   _PictureServer()
     : super(
@@ -225,9 +226,11 @@ final class _PictureServer extends ApiService {
   }) async {
     return <String, dynamic>{
       'id': fileId,
+      'filename': fileId == 'owui-egret' ? 'egret.png' : fileId,
       'meta': <String, dynamic>{
         'content_type': switch (fileId) {
           'owui-heron' => 'image/png',
+          'owui-egret' => null,
           'owui-notes' => 'text/plain',
           'owui-broken' => throw StateError('the server did not answer'),
           _ => throw StateError('no file $fileId'),
@@ -243,7 +246,9 @@ final class _PictureServer extends ApiService {
     ApiAuthSnapshot? authSnapshot,
     CancelToken? cancelToken,
   }) async {
-    if (fileId != 'owui-heron') throw StateError('no file $fileId');
+    if (!const ['owui-heron', 'owui-egret'].contains(fileId)) {
+      throw StateError('no file $fileId');
+    }
     return base64Encode(_heron);
   }
 }
