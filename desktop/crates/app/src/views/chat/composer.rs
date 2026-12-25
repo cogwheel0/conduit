@@ -327,8 +327,8 @@ pub struct ChatComposer {
     pub(crate) panel: Option<Panel>,
     /// Dictation into this field (the chat pane gives it one).
     pub dictation: Option<Entity<DictationStore>>,
-    /// The recordings the last message took ([`Self::take_sent_recordings`]).
-    sent_recordings: Option<u64>,
+    /// What the last message took along ([`Self::take_along`]).
+    along: crate::stores::composer::Along,
     /// The text before the dictation under way; its words follow it.
     dictation_base: Option<String>,
     /// The dictation under way ended with its final words (not a failure
@@ -344,11 +344,9 @@ pub struct ChatComposer {
     /// for the composition it was given in: it goes in, in order, after the
     /// draft once the read has ended.
     waiting: Vec<(CompositionTicket, Given)>,
-    /// The field's placeholder, put back after "Listening…".
-    placeholder: String,
-    /// A host chose the placeholder (Quick Ask's "Ask Conduit…"): the
-    /// selected model never names it.
-    custom_placeholder: bool,
+    /// The placeholder a host chose (Quick Ask's "Ask Conduit…"): the
+    /// selected model never names it. None: the app's own words.
+    placeholder: Option<String>,
     /// The placeholder the field shows now (not "Listening…").
     shown_placeholder: String,
     /// The window this composer is in: Esc cancels dictation there only.
@@ -652,14 +650,13 @@ impl ChatComposer {
             edit_last: true,
             panel: None,
             dictation: None,
-            sent_recordings: None,
+            along: Default::default(),
             dictation_base: None,
             dictation_done: false,
             rendering: None,
             transcribing: None,
             waiting: Vec::new(),
-            placeholder: placeholder.to_string(),
-            custom_placeholder: false,
+            placeholder: None,
             shown_placeholder: placeholder.to_string(),
             window_handle: window.window_handle(),
             channel_mode: false,
@@ -686,27 +683,25 @@ impl ChatComposer {
 
     /// The text field's placeholder (Quick Ask says "Ask Conduit…").
     pub fn set_placeholder(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.placeholder = text.to_string();
-        self.custom_placeholder = true;
-        self.shown_placeholder = text.to_string();
-        let text = text.to_string();
-        self.input
-            .update(cx, |s, cx| s.set_placeholder(text, window, cx));
+        self.placeholder = Some(text.to_string());
+        self.sync_placeholder(window, cx);
     }
 
     /// What the empty field says: with Settings › Chats › Show Model Name
     /// in Message Box on, "Ask" and the selected model's name (mobile's
     /// `chatComposerPlaceholder`); else the app's own words.
     fn placeholder_now(&self, cx: &App) -> String {
-        let store = self.composer.read(cx);
-        if self.custom_placeholder || self.channel_mode || !store.prefs.show_model_name {
-            return self.placeholder.clone();
+        if let Some(chosen) = &self.placeholder {
+            return chosen.clone();
         }
+        let store = self.composer.read(cx);
+        let named = store.prefs.show_model_name && !self.channel_mode;
         store
             .selected_model()
+            .filter(|_| named)
             .and_then(|m| crate::stores::composer::placeholder_model_name(&m.name))
             .map(|name| cx.l10n().message_hint_text_for_model(&name))
-            .unwrap_or_else(|| self.placeholder.clone())
+            .unwrap_or_else(|| cx.l10n().message_hint_text())
     }
 
     /// Puts [`Self::placeholder_now`] in the field when it changed (not
@@ -1146,11 +1141,11 @@ impl ChatComposer {
         self.prompt_request += 1;
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.menu = None;
-        self.composer.update(cx, |c, cx| c.clear_draft(cx));
+        self.along.draft = self.composer.update(cx, |c, cx| c.clear_draft(cx));
         // The draft's recordings go with it, as on the phone, once it is
-        // taken ([`Self::take_sent_recordings`]).
+        // taken ([`Self::take_along`]).
         if let Some(store) = self.dictation.clone() {
-            self.sent_recordings = store.update(cx, |s, cx| s.sent(cx));
+            self.along.recordings = store.update(cx, |s, cx| s.sent(cx));
         }
         (text, mentions)
     }
@@ -1240,10 +1235,8 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Not sent: the draft's recordings stay, whoever's draft it is now.
-        if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
-            store.update(cx, |s, cx| s.send_settled(held, false, cx));
-        }
+        // Not sent: what was its draft's stays, whoever's draft it is now.
+        self.message_kept(&used, cx);
         let ticket = self.composer.read(cx).goes_back_to(&used);
         self.give_for(
             ticket,
@@ -1270,23 +1263,31 @@ impl ChatComposer {
             .update(cx, |c, cx| c.refused_at_send(error, cx))
     }
 
-    /// The recordings the last message took from the draft, held until its
-    /// send says how it went (into its [`OneShot`], for [`Self::give_back`]).
-    pub fn take_sent_recordings(&mut self) -> Option<u64> {
-        self.sent_recordings.take()
+    /// What the last message took along from the draft, held until its send
+    /// says how it went (into its [`OneShot`], for [`Self::give_back`]).
+    pub fn take_along(&mut self) -> crate::stores::composer::Along {
+        std::mem::take(&mut self.along)
     }
 
-    /// The message holding recordings `held` was taken: they go.
-    pub fn recordings_taken(&mut self, held: Option<u64>, cx: &mut Context<Self>) {
-        if let (Some(held), Some(store)) = (held, self.dictation.clone()) {
+    /// The message `used` went with was taken: its recordings go.
+    pub fn message_taken(
+        &mut self,
+        used: &crate::stores::composer::OneShot,
+        cx: &mut Context<Self>,
+    ) {
+        if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, true, cx));
         }
     }
 
-    /// The message holding recordings `held` was not sent: they stay with
-    /// their draft.
-    pub fn recordings_kept(&mut self, held: Option<u64>, cx: &mut Context<Self>) {
-        if let (Some(held), Some(store)) = (held, self.dictation.clone()) {
+    /// It was not sent: they stay, and its draft.
+    pub fn message_kept(
+        &mut self,
+        used: &crate::stores::composer::OneShot,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer.update(cx, |c, cx| c.put_draft_back(used, cx));
+        if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
     }
@@ -4559,6 +4560,8 @@ pub fn menu_step(key: &str, highlighted: usize, len: usize) -> usize {
 
 impl Render for ChatComposer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The language may have changed.
+        self.sync_placeholder(window, cx);
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;

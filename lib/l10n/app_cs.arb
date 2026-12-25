@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "Uložením odešlete hodnocení a snímek této konverzace do Open WebUI. Správci serveru si mohou obojí přečíst.",
   "serverIncompatibleTitle": "Server není podporován",
   "serverIncompatibleMessage": "Tento server používá Open WebUI {serverVersion}, což je novější verze, než tato aplikace podporuje (maximálně {maxVersion}).",
-  "serverIncompatibleResolution": "Chcete-li pokračovat, snižte verzi serveru na {maxVersion} nebo nižší, nebo počkejte na aktualizaci aplikace, která podporu doplní.",
-  "serverIncompatibleRecheck": "Zkontrolovat server znovu",
-  "serverIncompatibleSwitchServer": "Vybrat jiný server",
-  "serverIncompatibleStillUnsupported": "Tento server je stále novější, než tato aplikace podporuje.",
   "@appTitle": {
     "description": "Application name displayed in the app and OS UI."
   },
@@ -3056,6 +3052,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shelly",
+  "terminalShellsNote": "Shell běží na serveru, dokud ho neukončíte, i když je jeho stránka zavřená.",
+  "terminalShellsNone": "Pro tuto stránku neběží žádný shell.",
+  "terminalShellsFailed": "Spuštěné shelly se nepodařilo zobrazit.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Spuštěno: {when}",
+  "terminalShellShown": "Právě zobrazený",
+  "terminalEndShell": "Ukončit shell",
+  "terminalEndShellTitle": "Ukončit tento shell?",
+  "terminalEndShellMessage": "Vše, co v něm běží, se zastaví. Tuto akci nelze vrátit zpět.",
+  "terminalEndShellFailed": "Shell se nepodařilo ukončit.",
+  "terminalOpenShellFailed": "Tento shell nelze otevřít. Možná už skončil.",
+  "terminalShellStillRuns": "Shell na serveru stále běží.",
   "terminalUploadAction": "Nahrát",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

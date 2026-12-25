@@ -158,6 +158,25 @@ void main() {
     },
   );
 
+  test('counts a picture sent twice that has no room as two', () async {
+    final messages = [
+      message(
+        'user',
+        files: [
+          for (final id in ['one', 'two']) {'type': 'image', 'url': id},
+        ],
+      ),
+      message('user'),
+    ];
+    final request = await buildDirectChatMessages(
+      messages: messages,
+      resolveImage: (_, _) async => picture(1)['url'] as String,
+      maxDecodedImageBytes: 1,
+    );
+    check(of(request, messages)?.description)
+        .equals(words.attachmentsLeftOut(2));
+  });
+
   test('names what went with a turn cut to fit the context', () async {
     final messages = [
       message('user', files: [picture(1, 'heron.png')]),

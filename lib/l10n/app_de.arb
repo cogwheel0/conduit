@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "Beim Speichern werden deine Bewertung und eine Kopie dieser Unterhaltung an Open WebUI gesendet. Die Serveradministratoren können beides lesen.",
   "serverIncompatibleTitle": "Server nicht unterstützt",
   "serverIncompatibleMessage": "Auf diesem Server läuft Open WebUI {serverVersion}, was neuer ist, als diese App unterstützt (bis {maxVersion}).",
-  "serverIncompatibleResolution": "Um fortzufahren, stufe deinen Server auf {maxVersion} oder älter zurück oder warte auf ein App-Update, das diese Version unterstützt.",
-  "serverIncompatibleRecheck": "Server erneut prüfen",
-  "serverIncompatibleSwitchServer": "Anderen Server wählen",
-  "serverIncompatibleStillUnsupported": "Dieser Server ist weiterhin neuer, als diese App unterstützt.",
   "retry": "Erneut versuchen",
   "back": "Zurück",
   "you": "Du",
@@ -1343,6 +1339,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Eine Shell läuft auf dem Server, bis du sie beendest, auch wenn ihre Seite geschlossen ist.",
+  "terminalShellsNone": "Für diese Seite laufen keine Shells.",
+  "terminalShellsFailed": "Die laufenden Shells konnten nicht aufgelistet werden.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Gestartet: {when}",
+  "terminalShellShown": "Wird angezeigt",
+  "terminalEndShell": "Shell beenden",
+  "terminalEndShellTitle": "Diese Shell beenden?",
+  "terminalEndShellMessage": "Alles, was darin läuft, wird beendet. Das lässt sich nicht rückgängig machen.",
+  "terminalEndShellFailed": "Die Shell konnte nicht beendet werden.",
+  "terminalOpenShellFailed": "Diese Shell kann nicht geöffnet werden. Möglicherweise wurde sie beendet.",
+  "terminalShellStillRuns": "Die Shell läuft auf dem Server weiter.",
   "terminalUploadAction": "Hochladen",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

@@ -6743,6 +6743,8 @@ fn build_rows(
 impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let started = std::time::Instant::now();
+        let hint = cx.l10n().desktop_search();
+        crate::views::forms::follow_placeholder(&self.search, hint, window, cx);
         self.rebuild_if_needed(cx);
         let focused = self.list_has_focus(window);
         if focused && (!self.list_focused || self.place_cursor) {

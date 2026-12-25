@@ -56,6 +56,8 @@ pub struct AreaPane {
     pub workspace: Option<Entity<crate::views::workspace::WorkspacePane>>,
     /// The open channel's pane, while a channel is shown.
     pub channel: Option<Entity<crate::views::channels::ChannelPane>>,
+    /// What is written in the channels not shown.
+    channel_words: crate::views::channels::words::KeptWords,
     /// The Notes section's list and note panes.
     pub notes: Entity<NotesArea>,
     /// The calendar's pane, once it was shown.
@@ -134,6 +136,7 @@ impl AreaPane {
             // Another account (or none): the last one's terminals go now,
             // not when the next terminal opens.
             cx.observe(&stores.accounts, |this: &mut Self, _, cx| {
+                channels::follow_accounts(this, cx);
                 this.follow_account(cx)
             }),
             cx.observe(&stores.hermes_rooms, |_, _, cx| cx.notify()),
@@ -147,6 +150,7 @@ impl AreaPane {
             layout,
             workspace: None,
             channel: None,
+            channel_words: Default::default(),
             notes,
             calendar: None,
             tasks: None,
@@ -836,6 +840,7 @@ mod tests {
                 handle: handle.into(),
                 cwd: "/".into(),
                 supported: false,
+                lists_shells: false,
                 ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
             }));
         }
@@ -883,6 +888,7 @@ mod tests {
                 handle: "0.h1".into(),
                 cwd: "/".into(),
                 supported: true,
+                lists_shells: false,
                 ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
             });
             let scratch = crate::temp_dir_kept_for_test();
@@ -958,6 +964,7 @@ mod tests {
                 handle: "0.h1".into(),
                 cwd: "/".into(),
                 supported: true,
+                lists_shells: false,
                 ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
             });
             let scratch = crate::temp_dir_kept_for_test();
@@ -1033,6 +1040,7 @@ mod tests {
                 handle: "handle-avery".into(),
                 cwd: "/".into(),
                 supported: false,
+                lists_shells: false,
                 ports_open_in: open_in,
             });
             let temp = crate::temp_dir_for_test();
@@ -1070,6 +1078,7 @@ mod tests {
             handle: "handle-avery".into(),
             cwd: "/".into(),
             supported: false,
+            lists_shells: false,
             ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         let temp = crate::temp_dir_for_test();
@@ -1119,6 +1128,7 @@ mod tests {
             handle: "handle-avery".into(),
             cwd: "/".into(),
             supported: false,
+            lists_shells: false,
             ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
         });
         let temp = crate::temp_dir_for_test();

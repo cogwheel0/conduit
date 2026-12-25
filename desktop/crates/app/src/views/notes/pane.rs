@@ -287,24 +287,7 @@ impl NotePane {
         let editor = cx.new(|cx| {
             let mut e = NoteEditor::new(window, cx);
             e.set_audio(audio.clone(), cx);
-            e.set_placeholder(
-                l.desktop_note_body_placeholder().into(),
-                l.desktop_note_body().into(),
-            );
-            e.set_card_labels(CardLabels {
-                play: l.video_play().into(),
-                pause: l.voice_call_pause().into(),
-                position: l.desktop_note_audio_position().into(),
-                audio_failed: l.failed_to_load_audio().into(),
-                audio_loading: l.desktop_loading().into(),
-                quick_look: l.desktop_quick_look().into(),
-                download: l.download().into(),
-                transcribe: l.desktop_transcribe().into(),
-                remove: l.desktop_remove_ellipsis().into(),
-                more: l.more().into(),
-                audio: l.audio_attachment().into(),
-                file: l.attachment_label().into(),
-            });
+            label_editor(&mut e, &l);
             e
         });
         let title = cx.new(|cx| {
@@ -1110,6 +1093,7 @@ async fn upload(
     http: Option<conduit_daemon::http::HttpClient>,
     path: &std::path::Path,
     name: &str,
+    account: Option<String>,
 ) -> Result<NoteFile, String> {
     let http = http.ok_or("the daemon is not running")?;
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -1119,7 +1103,14 @@ async fn upload(
     let request_name = name.to_string();
     conduit_daemon::runtime::shared().spawn(async move {
         let result = http
-            .upload(&request_name, content_type, bytes.into(), None, 1)
+            .upload(
+                &request_name,
+                content_type,
+                bytes.into(),
+                None,
+                1,
+                account.as_deref(),
+            )
             .await
             .map_err(|e| e.to_string());
         let _ = tx.send(result);
@@ -1155,6 +1146,28 @@ fn mime_for(name: &str) -> Option<&'static str> {
         "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         _ => return None,
     })
+}
+
+/// The words the editor shows itself, in the language shown.
+fn label_editor(e: &mut NoteEditor, l: &L10n) {
+    e.set_placeholder(
+        l.desktop_note_body_placeholder().into(),
+        l.desktop_note_body().into(),
+    );
+    e.set_card_labels(CardLabels {
+        play: l.video_play().into(),
+        pause: l.voice_call_pause().into(),
+        position: l.desktop_note_audio_position().into(),
+        audio_failed: l.failed_to_load_audio().into(),
+        audio_loading: l.desktop_loading().into(),
+        quick_look: l.desktop_quick_look().into(),
+        download: l.download().into(),
+        transcribe: l.desktop_transcribe().into(),
+        remove: l.desktop_remove_ellipsis().into(),
+        more: l.more().into(),
+        audio: l.audio_attachment().into(),
+        file: l.attachment_label().into(),
+    });
 }
 
 impl Render for NotePane {
@@ -1226,6 +1239,7 @@ impl Render for NotePane {
             Load::Ready => {
                 let editable = self.editable();
                 let title_size = t.metrics.body + 12.;
+                self.editor.update(cx, |e, _| label_editor(e, &l));
                 let hint = cx.l10n().desktop_note_title_placeholder();
                 if *self.title.read(cx).presentation().placeholder() != hint {
                     self.title

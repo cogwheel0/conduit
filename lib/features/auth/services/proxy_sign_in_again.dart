@@ -25,6 +25,7 @@ import '../../../platform/native_chat_page.dart'
     show nativeChatPageChosenProvider;
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../../shared/widgets/themed_sheets.dart';
 import '../views/proxy_auth_page.dart';
 
 /// Whose answers do not come through the proxy of an Open WebUI account.
@@ -82,6 +83,8 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
     }
     // Once that page is left.
     if (ref.read(proxySignInForRouteEditingProvider)) return;
+    // Under a dialog or a sheet nobody would see it: once that is closed.
+    if (NavigationService.isUnderPopup) return;
     due = false;
     close();
     final l10n = AppLocalizations.of(context)!;
@@ -103,9 +106,16 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
     if (due) showNext();
   }
 
+  // A sheet over the chat alone changes no page.
+  void sheetsChanged() {
+    if (due) showNext();
+  }
+
   NavigationService.pageChanges.addListener(pageChanged);
+  ThemedSheets.activeSheetListenable.addListener(sheetsChanged);
   ref.onDispose(() {
     NavigationService.pageChanges.removeListener(pageChanged);
+    ThemedSheets.activeSheetListenable.removeListener(sheetsChanged);
     close();
   });
   void showAgain() {
@@ -192,20 +202,54 @@ void openProxyRenewal(
   final open = container.read(proxySignInForRouteEditingProvider.notifier)
     ..begin();
   final inUse = sessionStillInUse(container);
+  var answered = false;
+  void answer(ProxyAuthResult? result) {
+    if (answered) return;
+    answered = true;
+    open.end();
+    onFinished(result, inUse);
+  }
+
+  final config = ProxyAuthConfig(serverConfig: server, onFinished: answer);
+  _whenGone(
+    GoRouter.of(context),
+    answered: () => answered,
+    onGone: () => answer(null),
+  );
   // Opened, not awaited: a router refresh leaves a push's future
   // unanswered, and the renewal with it. The page answers here instead.
   unawaited(
-    context.pushNamed<ProxyAuthResult>(
-      RouteNames.proxyAuth,
-      extra: ProxyAuthConfig(
-        serverConfig: server,
-        onFinished: (result) {
-          open.end();
-          onFinished(result, inUse);
-        },
-      ),
-    ),
+    context.pushNamed<ProxyAuthResult>(RouteNames.proxyAuth, extra: config),
   );
+}
+
+/// Tells [onGone] when [router] goes elsewhere than to the proxy's page about
+/// to be opened, or leaves it before it is built: it has no page then to answer
+/// for it. Until [answered], as a page that is built answers itself.
+void _whenGone(
+  GoRouter router, {
+  required bool Function() answered,
+  required VoidCallback onGone,
+}) {
+  final delegate = router.routerDelegate;
+  // By its place: a refresh of the router can lose what it was opened with.
+  bool there() {
+    var found = false;
+    delegate.currentConfiguration.visitRouteMatches((match) {
+      found = match.matchedLocation == Routes.proxyAuth;
+      return !found;
+    });
+    return found;
+  }
+
+  late final VoidCallback look;
+  look = () {
+    if (!answered() && there()) return;
+    delegate.removeListener(look);
+    // Later: the router can tell while widgets build.
+    scheduleMicrotask(onGone);
+  };
+  delegate.addListener(look);
 }
 
 /// Stores the cookies [result] brought in place, so an expired proxy session

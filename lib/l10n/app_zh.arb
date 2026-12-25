@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "保存后，你的评分和此对话的快照将发送到 Open WebUI。服务器管理员可以查看这两项内容。",
   "serverIncompatibleTitle": "不支持该服务器",
   "serverIncompatibleMessage": "此服务器运行的 Open WebUI 版本为 {serverVersion}，高于本应用支持的版本（最高 {maxVersion}）。",
-  "serverIncompatibleResolution": "若要继续，请将服务器降级到 {maxVersion} 或更早版本，或等待新增支持的应用更新。",
-  "serverIncompatibleRecheck": "重新检查服务器",
-  "serverIncompatibleSwitchServer": "使用其他服务器",
-  "serverIncompatibleStillUnsupported": "此服务器的版本仍高于本应用支持的版本。",
   "retry": "重试",
   "back": "返回",
   "you": "你",
@@ -1341,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shell",
+  "terminalShellsNote": "即使页面已关闭，Shell 也会在服务器上持续运行，直到你将其结束。",
+  "terminalShellsNone": "此页面没有正在运行的 Shell。",
+  "terminalShellsFailed": "无法列出正在运行的 Shell。",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "开始时间：{when}",
+  "terminalShellShown": "当前显示",
+  "terminalEndShell": "结束 Shell",
+  "terminalEndShellTitle": "要结束此 Shell 吗？",
+  "terminalEndShellMessage": "其中运行的所有内容都会停止，且无法撤销。",
+  "terminalEndShellFailed": "无法结束此 Shell。",
+  "terminalOpenShellFailed": "无法打开该 Shell。它可能已经结束。",
+  "terminalShellStillRuns": "Shell 仍在服务器上运行。",
   "terminalUploadAction": "上传",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

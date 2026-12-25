@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "Il salvataggio invia la valutazione e una copia di questa conversazione a Open WebUI. Gli amministratori del server possono leggere entrambe.",
   "serverIncompatibleTitle": "Server non supportato",
   "serverIncompatibleMessage": "Questo server esegue Open WebUI {serverVersion}, una versione più recente di quella supportata da questa app (fino alla {maxVersion}).",
-  "serverIncompatibleResolution": "Per continuare, riporta il server alla versione {maxVersion} o precedente, oppure attendi un aggiornamento dell'app che ne aggiunga il supporto.",
-  "serverIncompatibleRecheck": "Ricontrolla il server",
-  "serverIncompatibleSwitchServer": "Usa un server diverso",
-  "serverIncompatibleStillUnsupported": "Questo server è ancora più recente di quanto supportato da questa app.",
   "retry": "Riprova",
   "back": "Indietro",
   "you": "Tu",
@@ -1341,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shell",
+  "terminalShellsNote": "Una shell resta in esecuzione sul server finché non la termini, anche quando la sua pagina è chiusa.",
+  "terminalShellsNone": "Nessuna shell in esecuzione per questa pagina.",
+  "terminalShellsFailed": "Impossibile elencare le shell in esecuzione.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Avviata: {when}",
+  "terminalShellShown": "Mostrata ora",
+  "terminalEndShell": "Termina shell",
+  "terminalEndShellTitle": "Terminare questa shell?",
+  "terminalEndShellMessage": "Tutto ciò che è in esecuzione al suo interno si interrompe. L’operazione non può essere annullata.",
+  "terminalEndShellFailed": "Impossibile terminare la shell.",
+  "terminalOpenShellFailed": "Impossibile aprire questa shell. Potrebbe essere terminata.",
+  "terminalShellStillRuns": "La shell è ancora in esecuzione sul server.",
   "terminalUploadAction": "Carica",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

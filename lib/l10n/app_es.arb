@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "Al guardar, se envían tu valoración y una copia de esta conversación a Open WebUI. Los administradores del servidor pueden leer ambas.",
   "serverIncompatibleTitle": "Servidor no compatible",
   "serverIncompatibleMessage": "Este servidor ejecuta Open WebUI {serverVersion}, que es más reciente de lo que admite esta app (hasta {maxVersion}).",
-  "serverIncompatibleResolution": "Para continuar, baja la versión de tu servidor a {maxVersion} o anterior, o espera a una actualización de la app que añada compatibilidad.",
-  "serverIncompatibleRecheck": "Volver a comprobar",
-  "serverIncompatibleSwitchServer": "Usar otro servidor",
-  "serverIncompatibleStillUnsupported": "Este servidor sigue siendo más reciente de lo que admite esta app.",
   "retry": "Reintentar",
   "back": "Atrás",
   "you": "Tú",
@@ -1341,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Una shell se ejecuta en el servidor hasta que la finalices, aunque su página esté cerrada.",
+  "terminalShellsNone": "No hay ninguna shell en ejecución para esta página.",
+  "terminalShellsFailed": "No se han podido mostrar las shells en ejecución.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Iniciada: {when}",
+  "terminalShellShown": "En pantalla",
+  "terminalEndShell": "Finalizar shell",
+  "terminalEndShellTitle": "¿Finalizar esta shell?",
+  "terminalEndShellMessage": "Se detendrá todo lo que se ejecuta en ella. No se puede deshacer.",
+  "terminalEndShellFailed": "No se ha podido finalizar la shell.",
+  "terminalOpenShellFailed": "No se puede abrir esa shell. Es posible que haya terminado.",
+  "terminalShellStillRuns": "La shell sigue ejecutándose en el servidor.",
   "terminalUploadAction": "Subir",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

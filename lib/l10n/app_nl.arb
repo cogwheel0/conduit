@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "Bij het opslaan worden je beoordeling en een kopie van dit gesprek naar Open WebUI gestuurd. Serverbeheerders kunnen beide lezen.",
   "serverIncompatibleTitle": "Server niet ondersteund",
   "serverIncompatibleMessage": "Deze server draait Open WebUI {serverVersion}, wat nieuwer is dan deze app ondersteunt (tot {maxVersion}).",
-  "serverIncompatibleResolution": "Om door te gaan, zet je je server terug naar {maxVersion} of eerder, of wacht je op een app-update die ondersteuning toevoegt.",
-  "serverIncompatibleRecheck": "Server opnieuw controleren",
-  "serverIncompatibleSwitchServer": "Andere server gebruiken",
-  "serverIncompatibleStillUnsupported": "Deze server is nog steeds nieuwer dan deze app ondersteunt.",
   "retry": "Opnieuw proberen",
   "back": "Terug",
   "you": "Jij",
@@ -1340,6 +1336,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Een shell blijft op de server actief totdat je hem beëindigt, ook als de pagina gesloten is.",
+  "terminalShellsNone": "Er zijn geen actieve shells voor deze pagina.",
+  "terminalShellsFailed": "De actieve shells kunnen niet worden weergegeven.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Gestart: {when}",
+  "terminalShellShown": "Nu getoond",
+  "terminalEndShell": "Shell beëindigen",
+  "terminalEndShellTitle": "Deze shell beëindigen?",
+  "terminalEndShellMessage": "Alles wat erin actief is, stopt. Dit kan niet ongedaan worden gemaakt.",
+  "terminalEndShellFailed": "De shell kan niet worden beëindigd.",
+  "terminalOpenShellFailed": "Die shell kan niet worden geopend. Mogelijk is hij beëindigd.",
+  "terminalShellStillRuns": "De shell is nog actief op de server.",
   "terminalUploadAction": "Uploaden",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

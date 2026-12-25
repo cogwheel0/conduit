@@ -4,10 +4,6 @@
   "answerRatingDisclosure": "En enregistrant, vous envoyez votre évaluation et une copie de cette conversation à Open WebUI. Les administrateurs du serveur peuvent lire les deux.",
   "serverIncompatibleTitle": "Serveur non pris en charge",
   "serverIncompatibleMessage": "Ce serveur exécute Open WebUI {serverVersion}, une version plus récente que celle prise en charge par cette application (jusqu'à {maxVersion}).",
-  "serverIncompatibleResolution": "Pour continuer, rétrogradez votre serveur vers la version {maxVersion} ou une version antérieure, ou attendez une mise à jour de l'application qui ajoute la prise en charge.",
-  "serverIncompatibleRecheck": "Revérifier le serveur",
-  "serverIncompatibleSwitchServer": "Utiliser un autre serveur",
-  "serverIncompatibleStillUnsupported": "Ce serveur est toujours plus récent que ce que cette application prend en charge.",
   "retry": "Réessayer",
   "back": "Retour",
   "you": "Vous",
@@ -1341,6 +1337,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shells",
+  "terminalShellsNote": "Un shell s’exécute sur le serveur jusqu’à ce que vous y mettiez fin, même lorsque sa page est fermée.",
+  "terminalShellsNone": "Aucun shell en cours d’exécution pour cette page.",
+  "terminalShellsFailed": "Impossible de répertorier les shells en cours d’exécution.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Démarré : {when}",
+  "terminalShellShown": "Affiché",
+  "terminalEndShell": "Terminer le shell",
+  "terminalEndShellTitle": "Terminer ce shell ?",
+  "terminalEndShellMessage": "Tout ce qui s’y exécute s’arrête. Cette action est irréversible.",
+  "terminalEndShellFailed": "Impossible de terminer le shell.",
+  "terminalOpenShellFailed": "Impossible d’ouvrir ce shell. Il est peut-être terminé.",
+  "terminalShellStillRuns": "Le shell est toujours en cours d’exécution sur le serveur.",
   "terminalUploadAction": "Téléverser",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

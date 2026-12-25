@@ -18,6 +18,7 @@ import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -119,7 +120,7 @@ final class FolderSettingsService {
           : Future<List<FolderAutomationEntry>?>.value(),
       api.getFolderParticipants(folderId),
       api.getFolderTagCounts(folderId),
-    ).wait;
+    ).wait.orFirstFailure;
     if (!identical(api, _container.read(apiServiceProvider)) ||
         !identical(
           session,
