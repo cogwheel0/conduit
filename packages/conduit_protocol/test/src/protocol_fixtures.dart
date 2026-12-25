@@ -1281,6 +1281,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     serverId: 't1',
     scopeId: 'c1',
     modelId: 'm1',
+    accountId: 'a1',
   ),
   'terminalAttached': const TerminalAttached(
     handle: 'h1',
@@ -3662,6 +3663,20 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     html: "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
     baseUrl: 'https://embed.conduit.local/',
   ),
+  'madeArtifact': const MadeArtifactDto(id: 'artifact-1', title: 'Gift card'),
+  'artifactDocumentQuery': const ArtifactDocumentQuery(
+    artifact: MadeArtifactDto(id: 'artifact-1', title: 'Gift card'),
+    theme: 'dark',
+    locale: 'de',
+  ),
+  'artifactDocument': const ArtifactDocument(
+    html: '<!doctype html><p>Gift card</p>',
+    baseUrl: 'https://embed.conduit.local/',
+    hosts: ['https://chat.example.com'],
+    anySite: true,
+    loadsOtherSites: true,
+    webAddress: 'https://chat.example.com/artifacts/artifact-1',
+  ),
   'queuedCompletion': const QueuedCompletionDto(
     failed: true,
     error: 'reasoning_effort is not supported',
@@ -5007,6 +5022,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'messageBlockChangedFiles': const MessageBlockDto(
     kind: MessageBlockKind.changedFiles,
     changedFiles: <ChangedFileDto>[ChangedFileDto(path: 'pier.md', added: 1)],
+  ),
+  'messageBlockMadeArtifacts': const MessageBlockDto(
+    kind: MessageBlockKind.madeArtifacts,
+    madeArtifacts: <MadeArtifactDto>[
+      MadeArtifactDto(id: 'artifact-1', title: 'Gift card'),
+    ],
   ),
   'hermesError': const HermesErrorDto(
     kind: 'rateLimit',

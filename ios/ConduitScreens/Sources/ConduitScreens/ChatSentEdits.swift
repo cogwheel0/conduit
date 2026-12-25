@@ -7,13 +7,11 @@ import Foundation
 @MainActor
 final class SentEdits {
   private var kept: [String: (original: String, words: String)] = [:]
-  private var watching: AnyObject?
+  private var accounts: AccountChanges?
 
   init(_ client: ScreenHostClient?) {
     // Another account's words are nobody's here.
-    watching = client?.watch { [weak self] event in
-      if case .event(_, .success(.accountsChanged)) = event { self?.kept = [:] }
-    }
+    accounts = AccountChanges(client) { [weak self] in self?.kept = [:] }
   }
 
   func sent(_ messageId: String, original: String, words: String) {

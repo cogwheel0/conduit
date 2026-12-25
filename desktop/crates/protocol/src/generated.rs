@@ -2959,10 +2959,11 @@ pub struct AutomationDraftState {
 ///    `reasoning`, `toolCalls`, `codeInterpreter` and `details`, any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group (`MessageBlockDto.group`);
-/// 5. `error` -- at most one;
-/// 6. `codeExecution` -- one per execution;
-/// 7. `sources` -- at most one;
-/// 8. `followUps` -- at most one, only once the answer is finished.
+/// 5. `madeArtifacts` -- at most one;
+/// 6. `error` -- at most one;
+/// 7. `codeExecution` -- one per execution;
+/// 8. `sources` -- at most one;
+/// 9. `followUps` -- at most one, only once the answer is finished.
 ///
 /// A kind this build does not know (from a newer daemon) is skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -3051,10 +3052,27 @@ pub enum MessageBlockKind {
     /// without one). Hosts word each state themselves.
     #[serde(rename = "compaction")]
     Compaction,
+    /// The artifacts the answer made or changed with Open WebUI's
+    /// `manage_artifact` tool, which its server keeps
+    /// (`MessageBlockDto.madeArtifacts`): one chip each, which opens its page
+    /// with `embeds.artifact`. Not `ChatMessageDto.artifacts`, which are written
+    /// into the answer's text.
+    #[serde(rename = "madeArtifacts")]
+    MadeArtifacts,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
     Unknown,
+}
+
+/// An artifact Open WebUI's server keeps, as an answer names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MadeArtifactDto {
+    pub id: String,
+    /// The model's words: plain text on one line, never markdown. May be
+    /// empty.
+    pub title: String,
 }
 
 /// What an `EmbedDto` shows.
@@ -3256,6 +3274,9 @@ pub struct MessageBlockDto {
     /// `embeds`: what the answer carries, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embeds: Option<Vec<EmbedDto>>,
+    /// `madeArtifacts`: in the order the answer last changed them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_artifacts: Option<Vec<MadeArtifactDto>>,
     /// `changedFiles`: each changed file, in the order the tools changed
     /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9099,6 +9120,65 @@ pub struct EmbedDocument {
     pub html: String,
     /// The address to load `html` at.
     pub base_url: String,
+}
+
+/// Params for `embeds.artifact`: an artifact as an answer's block named it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactDocumentQuery {
+    pub artifact: MadeArtifactDto,
+    /// `light` or `dark`.
+    #[serde(default = "default_artifact_document_query_theme")]
+    pub theme: String,
+    /// A BCP 47 tag, such as `en` or `pt-BR`.
+    #[serde(default = "default_artifact_document_query_locale")]
+    pub locale: String,
+}
+
+fn default_artifact_document_query_theme() -> String {
+    "light".to_owned()
+}
+
+fn default_artifact_document_query_locale() -> String {
+    "en".to_owned()
+}
+
+/// Reply to `embeds.artifact`: the artifact's page, opened for this account
+/// now, and asked for anew at each tap. Shown, and never stored, logged or
+/// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
+/// `gone`, `tooLarge` or `failed`.
+///
+/// It holds the address it was opened at and what the page saved: no description
+/// of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactDocument {
+    /// The page, to load as a string.
+    pub html: String,
+    /// The address to load `html` at.
+    pub base_url: String,
+    /// What the web view may reach, and nothing else, unless `anySite`.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// The page may load from any site, as in Open WebUI's web client: hold the
+    /// web view to no hosts, and leave out the scripts that keep a page from
+    /// the network. Links and windows still go to the user first.
+    #[serde(default)]
+    pub any_site: bool,
+    /// The page asks for files that are not its own, on other sites or elsewhere
+    /// on the server, which it does not get: say that parts of it may be missing.
+    /// Never with `anySite`.
+    #[serde(default)]
+    pub loads_other_sites: bool,
+    /// The artifact in Open WebUI's web client, which asks for a sign-in: what
+    /// Open in Browser and sharing use.
+    pub web_address: String,
+}
+
+impl std::fmt::Debug for ArtifactDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArtifactDocument(<redacted>)")
+    }
 }
 
 /// Wrapper around every notification payload.
@@ -18682,6 +18762,10 @@ pub struct TerminalAttach {
     /// another model than the chat's shows a file. Null for the scope's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// The account it is asked for: refused with `auth.sessionExpired` once
+    /// another is in use. Null for whichever is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// What a terminal's listening port opens in.
@@ -24465,8 +24549,7 @@ pub mod methods {
     }
 
     /// The page an embed is shown as (`EmbedDocument`). Refused
-    /// `rpc.invalidParams` for an MCP App, or for an embed with nothing to
-    /// show.
+    /// `rpc.invalidParams` for an MCP App, or an embed with nothing to show.
     ///
     /// `embeds.document`: EmbedDocumentQuery -> EmbedDocument.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -24476,6 +24559,16 @@ pub mod methods {
         const NAME: &'static str = "embeds.document";
         type Params = super::EmbedDocumentQuery;
         type Result = super::EmbedDocument;
+    }
+
+    /// `embeds.artifact`: ArtifactDocumentQuery -> ArtifactDocument.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsArtifact;
+
+    impl RpcMethod for EmbedsArtifact {
+        const NAME: &'static str = "embeds.artifact";
+        type Params = super::ArtifactDocumentQuery;
+        type Result = super::ArtifactDocument;
     }
 
     /// A diagram's scene (`DiagramSceneDto`), with the engine the phone's
@@ -29013,6 +29106,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("EmbedDocument"),
     },
     MethodSpec {
+        name: "embeds.artifact",
+        params: Some("ArtifactDocumentQuery"),
+        result: Some("ArtifactDocument"),
+    },
+    MethodSpec {
         name: "diagrams.render",
         params: Some("DiagramQuery"),
         result: Some("DiagramSceneDto"),
@@ -31464,6 +31562,8 @@ pub mod conformance {
         "AppleReport",
         "AppleToolDefinition",
         "ArchivedVisibility",
+        "ArtifactDocument",
+        "ArtifactDocumentQuery",
         "ArtifactDto",
         "AttachmentAvailability",
         "AttachmentRouteDto",
@@ -31879,6 +31979,7 @@ pub mod conformance {
         "LibreChatVerify",
         "LocationCommand",
         "LocationReport",
+        "MadeArtifactDto",
         "MarkUnread",
         "McpAppContext",
         "McpAppDto",
@@ -32335,6 +32436,8 @@ pub mod conformance {
             "AppleReport" => roundtrip::<super::AppleReport>(json),
             "AppleToolDefinition" => roundtrip::<super::AppleToolDefinition>(json),
             "ArchivedVisibility" => roundtrip::<super::ArchivedVisibility>(json),
+            "ArtifactDocument" => roundtrip::<super::ArtifactDocument>(json),
+            "ArtifactDocumentQuery" => roundtrip::<super::ArtifactDocumentQuery>(json),
             "ArtifactDto" => roundtrip::<super::ArtifactDto>(json),
             "AttachmentAvailability" => roundtrip::<super::AttachmentAvailability>(json),
             "AttachmentRouteDto" => roundtrip::<super::AttachmentRouteDto>(json),
@@ -32754,6 +32857,7 @@ pub mod conformance {
             "LibreChatVerify" => roundtrip::<super::LibreChatVerify>(json),
             "LocationCommand" => roundtrip::<super::LocationCommand>(json),
             "LocationReport" => roundtrip::<super::LocationReport>(json),
+            "MadeArtifactDto" => roundtrip::<super::MadeArtifactDto>(json),
             "MarkUnread" => roundtrip::<super::MarkUnread>(json),
             "McpAppContext" => roundtrip::<super::McpAppContext>(json),
             "McpAppDto" => roundtrip::<super::McpAppDto>(json),
@@ -33211,6 +33315,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x75907f8dea12, // dto AppleReport
     0x10afdc4d8fcb, // dto AppleToolDefinition
     0x0ddcf3f9a735, // dto ArchivedVisibility
+    0x95f6c3aea87a, // dto ArtifactDocument
+    0x54af3aa79eaa, // dto ArtifactDocumentQuery
     0xbac2f952ad73, // dto ArtifactDto
     0x9b630414ce12, // dto AttachmentAvailability
     0x3d495fb98a69, // dto AttachmentRouteDto
@@ -33626,6 +33732,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x40ecc8f20c5c, // dto LibreChatVerify
     0xef27195931f6, // dto LocationCommand
     0xc80dffb92aae, // dto LocationReport
+    0xc0098bb9f996, // dto MadeArtifactDto
     0x1563b49db164, // dto MarkUnread
     0x82b2b1d2e12b, // dto McpAppContext
     0x88e0fcae1bda, // dto McpAppDto
@@ -33660,7 +33767,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b0eefb814d0, // dto MergeProgress
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
-    0xe5c7ef3e1ffc, // dto MessageBlockDto
+    0x3e6d7abefb12, // dto MessageBlockDto
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
@@ -33843,7 +33950,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6ee8217708ee, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
-    0x57b3ecc4ab22, // dto TerminalAttach
+    0x7a62b805dabb, // dto TerminalAttach
     0x293406cd56ed, // dto TerminalAttached
     0x587ed68ef7be, // dto TerminalChanged
     0x60458438364c, // dto TerminalDisplayFile
@@ -34061,7 +34168,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaf8a6808ed66, // enum McpAppEventKind
     0x6c1b2794e586, // enum McpAuth
     0xe4baa7910119, // enum MentionKind
-    0x342ed0fc30c0, // enum MessageBlockKind
+    0xcec97d8544ac, // enum MessageBlockKind
     0x704df1b9c615, // enum NoteRecordingState
     0x04285c3a1116, // enum NoteSection
     0x378f5a2140d8, // enum NoticeLevel
@@ -34372,6 +34479,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x30c013b9ce25, // method direct.test
     0xd530aa40ea58, // method drafts.get
     0x9dea42681691, // method drafts.save
+    0x392cf0d80c18, // method embeds.artifact
     0xc7f68b3b8907, // method embeds.document
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
@@ -35028,6 +35136,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x54d0b00d6947, // name ConduitMethods.draftsGet
     0xcf0edfe76d38, // name ConduitMethods.draftsPrefix
     0xb253f9e220bf, // name ConduitMethods.draftsSave
+    0x1b505eba9f8b, // name ConduitMethods.embedsArtifact
     0xdcef53795d97, // name ConduitMethods.embedsDocument
     0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
     0x117b5e850531, // name ConduitMethods.eventsSubscribe

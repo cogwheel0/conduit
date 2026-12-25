@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -46,12 +47,13 @@ final class _Auth extends AuthStateManager {
       const AuthState(status: AuthStatus.authenticated, token: 'owui');
 
   @override
-  Future<void> parkActiveAccount() async {
+  Future<bool> parkActiveAccount({String? only}) async {
     parks++;
     await duringPark?.call();
-    await storage.parkActiveServer(
-      fromServerId: await storage.getEffectiveActiveServerId(),
-    );
+    final active = await storage.getEffectiveActiveServerId();
+    if (only != null && active != only) return false;
+    await storage.parkActiveServer(fromServerId: active);
+    return true;
   }
 }
 
@@ -345,6 +347,39 @@ void main() {
       PreferredBackend.libreChat,
     );
     check(PrimarySwitchIntent.read()).isNull();
+  });
+
+  test('leaving an account being added: a step superseded while it is parked '
+      'takes it back up, and another account active by then stays', () async {
+    final other = LibreChatAccount.forUser(
+      server,
+      const LibreChatUser(id: 'lc-other', name: 'Kit'),
+    );
+    await switcher().useLibreChat(libreChatAccount.id);
+    await container
+        .read(libreChatRegistryProvider.notifier)
+        .save(other, activate: false);
+    await storage.switchActiveServer(toServerId: 'owui');
+
+    var current = true;
+    auth.duringPark = () async => current = false;
+    await check(
+      switcher().useLibreChat(
+        other.id,
+        leaving: 'owui',
+        stillCurrent: () => current,
+      ),
+    ).throws<AccountChangeSuperseded>();
+    check(await storage.getEffectiveActiveServerId()).equals('owui');
+    check(container.read(activeLibreChatAccountProvider)?.id)
+        .equals(libreChatAccount.id);
+
+    auth.duringPark = null;
+    check(
+      await switcher().useLibreChat(other.id, leaving: 'gone'),
+    ).equals(PrimarySwitchResult.done);
+    check(await storage.getEffectiveActiveServerId()).equals('owui');
+    check(container.read(activeLibreChatAccountProvider)?.id).equals(other.id);
   });
 
   test('a switch whose backend does not reach disk is finished at the next '

@@ -405,6 +405,23 @@ void main() {
   group(
     'a terminal socket takes its address and credentials from one account',
     () {
+      test('a terminal asked for another account than the one in use is '
+          'refused, and no server hears of it', () async {
+        final (next, away) = await awayAccount();
+        final terminals = TerminalsService(container);
+        addTearDown(terminals.dispose);
+        const home = TerminalAttach(serverId: 'box', accountId: 'home');
+        check((await terminals.attach(home)).handle).isNotEmpty();
+        switchAccount(next);
+        final asked = server.boxAsked;
+        await check(terminals.attach(home)).throws<RpcError>(
+          (it) => it
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
+        );
+        check((server.boxAsked, away.boxAsked)).equals((asked, 0));
+      });
+
       test('a shell asked for as the account changes sends nothing of the next '
           "account's to the last one's server", () async {
         final (next, away) = await awayAccount();
@@ -425,6 +442,54 @@ void main() {
         check(away.socketGates).isEmpty();
         check(await closed).equals(4502);
       });
+
+      for (final what in [
+        'another account',
+        'its sign-out',
+        'the page letting it go',
+      ]) {
+        test('an open shell ends with its handle, at once, on $what', () async {
+          final terminals = TerminalsService(container);
+          addTearDown(terminals.dispose);
+          const box = TerminalAttach(serverId: 'box');
+          final (first, page) = (
+            (await terminals.attach(box)).handle,
+            (await terminals.attach(box)).handle,
+          );
+          // What another handle opened takes its time to end.
+          final slow = Completer<void>();
+          addTearDown(slow.complete);
+          terminals.whileAttached(first, () => slow.future);
+          final (window, closed) = await _windowPair();
+          unawaited(terminals.tunnel(page, window));
+          final typing = StreamChannelController<dynamic>(sync: true);
+          final spoke = typing.foreign.stream.first;
+          final tunnel = terminals.tunnel(page, typing.local);
+          await spoke;
+          typing.foreign.sink.add(utf8.encode('ls'));
+          await server.typed.firstWhere((text) => text == 'ls');
+
+          final more = server.typed.firstWhere((text) => text == 'whoami');
+          switch (what) {
+            case 'another account':
+              switchAccount();
+            case 'its sign-out':
+              signOut();
+            default:
+              unawaited(terminals.detach(page));
+          }
+          typing.foreign.sink.add(utf8.encode('whoami'));
+          check(
+            await Future.any([
+              tunnel.then((_) => 'ended'),
+              more.then((_) => 'typed into'),
+            ]),
+          ).equals('ended');
+          // Taken back, it says so; let go, it only ends.
+          final taken = what != 'the page letting it go';
+          check(await closed == 4404).equals(taken);
+        });
+      }
 
       test('a direct terminal, whose key several people may use, gives a page '
           'its own new shell', () async {
@@ -1148,6 +1213,10 @@ final class _GatedServer {
   /// with whether as one that went on.
   final List<String?> listed = <String?>[];
   final List<(String, bool)> joined = <(String, bool)>[];
+
+  /// What is typed into any of the shells.
+  Stream<String> get typed => _typed.stream;
+  final StreamController<String> _typed = StreamController<String>.broadcast();
   final Completer<void> settingsAsked = Completer<void>();
   Map<String, dynamic> settings = <String, dynamic>{
     'ui': <String, dynamic>{},
@@ -1184,6 +1253,9 @@ final class _GatedServer {
   /// The chat scope each of those calls named (`X-Session-Id`), in order.
   final List<String?> sessionIds = <String?>[];
 
+  /// The requests made to the terminal "box".
+  int boxAsked = 0;
+
   String get url => 'http://127.0.0.1:${_server.port}';
 
   static Future<_GatedServer> start({
@@ -1206,6 +1278,7 @@ final class _GatedServer {
     final path = request.uri.path;
     final response = request.response;
     final socket = WebSocketTransformer.isUpgradeRequest(request);
+    if (path.startsWith('/api/v1/terminals/box/')) boxAsked++;
     if (socket) socketGates.add(request.headers.value('x-gate'));
     if (!_let(request)) {
       if (socket && !refusedSocket.isCompleted) refusedSocket.complete();
@@ -1237,7 +1310,9 @@ final class _GatedServer {
       final ws = await WebSocketTransformer.upgrade(request);
       final id = path.substring(shells.length + 1);
       ws.listen((message) {
-        if (message is! String) return;
+        if (message is! String) {
+          return _typed.add(utf8.decode(message as List<int>));
+        }
         final frame = jsonDecode(message) as Map<String, dynamic>;
         if (frame['type'] != 'auth') return;
         joined.add((id, frame['resume'] == true));

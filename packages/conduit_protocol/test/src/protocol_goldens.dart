@@ -3781,7 +3781,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "serverId": "t1",
   "scopeId": "c1",
-  "modelId": "m1"
+  "modelId": "m1",
+  "accountId": "a1"
 }''',
 
   'terminalAttached': r'''
@@ -9542,6 +9543,34 @@ const Map<String, String> protocolGoldens = <String, String>{
   "baseUrl": "https://embed.conduit.local/"
 }''',
 
+  'madeArtifact': r'''
+{
+  "id": "artifact-1",
+  "title": "Gift card"
+}''',
+
+  'artifactDocumentQuery': r'''
+{
+  "artifact": {
+    "id": "artifact-1",
+    "title": "Gift card"
+  },
+  "theme": "dark",
+  "locale": "de"
+}''',
+
+  'artifactDocument': r'''
+{
+  "html": "<!doctype html><p>Gift card</p>",
+  "baseUrl": "https://embed.conduit.local/",
+  "hosts": [
+    "https://chat.example.com"
+  ],
+  "anySite": true,
+  "loadsOtherSites": true,
+  "webAddress": "https://chat.example.com/artifacts/artifact-1"
+}''',
+
   'queuedCompletion': r'''
 {
   "failed": true,
@@ -12199,6 +12228,17 @@ const Map<String, String> protocolGoldens = <String, String>{
       "added": 1,
       "removed": 0,
       "lines": []
+    }
+  ]
+}''',
+
+  'messageBlockMadeArtifacts': r'''
+{
+  "kind": "madeArtifacts",
+  "madeArtifacts": [
+    {
+      "id": "artifact-1",
+      "title": "Gift card"
     }
   ]
 }''',
