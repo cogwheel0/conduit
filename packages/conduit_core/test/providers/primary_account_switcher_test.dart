@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
+import 'package:conduit_core/features/push/models/push_status.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -27,6 +29,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -38,6 +41,9 @@ final class _Auth extends AuthStateManager {
 
   final OptimizedStorageService storage;
   int parks = 0;
+
+  /// The next park fails once the account is put away.
+  bool failsOnceParked = false;
 
   /// Runs while Open WebUI parks, as another action of the user's may.
   Future<void> Function()? duringPark;
@@ -53,6 +59,10 @@ final class _Auth extends AuthStateManager {
     final active = await storage.getEffectiveActiveServerId();
     if (only != null && active != only) return false;
     await storage.parkActiveServer(fromServerId: active);
+    if (failsOnceParked) {
+      failsOnceParked = false;
+      throw StateError('its database did not close');
+    }
     return true;
   }
 }
@@ -95,11 +105,27 @@ final class _Hermes extends HermesConfigController {
 }
 
 final class _Accounts extends OpenWebUiAccountsController {
-  _Accounts(super.ref, this.storage);
+  _Accounts(this._ref, this.storage) : super(_ref);
 
+  final Ref _ref;
   final OptimizedStorageService storage;
   final List<String> switches = <String>[];
   bool failSwitches = false;
+  final List<String> signOuts = <String>[];
+  bool failSignOut = false;
+
+  @override
+  Future<OpenWebUiAccountChangeResult> signOut(
+    String accountId, {
+    bool force = false,
+  }) async {
+    if (failSignOut) throw StateError('sign-out failed');
+    if (!force && _ref.read(accountChangeReplyGuardProvider)()) {
+      return OpenWebUiAccountChangeResult.blockedByActiveReply;
+    }
+    signOuts.add(accountId);
+    return OpenWebUiAccountChangeResult.done;
+  }
 
   @override
   Future<OpenWebUiAccountChangeResult> switchTo(
@@ -114,6 +140,23 @@ final class _Accounts extends OpenWebUiAccountsController {
   }
 }
 
+final class _Push extends PushCoordinator {
+  final calls = <String>[];
+  void Function()? onRelease;
+
+  @override
+  PushState build() => const PushState();
+
+  @override
+  Future<void> releaseOpenWebUiAccounts(Iterable<String> accountIds) async {
+    calls.add('release ${accountIds.join(',')}');
+    onRelease?.call();
+  }
+
+  @override
+  Future<void> setUpAgain(String scope) async => calls.add('set up $scope');
+}
+
 void main() {
   late Directory tempDir;
   late _Storage storage;
@@ -122,8 +165,10 @@ void main() {
   late ProviderContainer container;
   late _Auth auth;
   late _Accounts accounts;
+  late _Push push;
   var replying = false;
   var callsEnded = 0;
+  var repliesStopped = 0;
 
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   final libreChatAccount = LibreChatAccount.forUser(
@@ -133,7 +178,9 @@ void main() {
 
   setUp(() async {
     replying = false;
+    push = _Push();
     callsEnded = 0;
+    repliesStopped = 0;
     tempDir = await Directory.systemTemp.createTemp('primary-switch-test');
     Hive.init(tempDir.path);
     final boxes = HiveBoxes(
@@ -173,9 +220,12 @@ void main() {
           (ref) => accounts = _Accounts(ref, storage),
         ),
         accountChangeReplyGuardProvider.overrideWithValue(() => replying),
-        accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        accountChangeStopRepliesProvider.overrideWithValue(
+          () => repliesStopped++,
+        ),
         endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
         hermesConfigProvider.overrideWith(_Hermes.new),
+        pushCoordinatorProvider.overrideWith(() => push),
       ],
     );
     await container.read(authStateManagerProvider.future);
@@ -382,15 +432,196 @@ void main() {
     check(container.read(activeLibreChatAccountProvider)?.id).equals(other.id);
   });
 
-  test('a switch whose backend does not reach disk is finished at the next '
-      'start', () async {
-    final prefs = PreferencesStore.instance;
-    var failBackend = true;
-    PreferencesStore.debugOverride(
-      prefs,
-      writeInterceptor: (store, key, value) async =>
-          failBackend && key == PreferenceKeys.preferredBackend ? false : null,
+  /// Every write [fails] says so of does not reach disk.
+  void failWrites(bool Function(String key, Object? value) fails) =>
+      PreferencesStore.debugOverride(
+        PreferencesStore.instance,
+        writeInterceptor: (store, key, value) async =>
+            fails(key, value) ? false : null,
+      );
+
+  for (final backend in [PreferredBackend.owui, PreferredBackend.direct]) {
+    test('a switch whose backend does not reach disk goes back to who had the '
+        'chats, with ${backend.name} preferred', () async {
+      await switcher().chooseBackend(backend);
+      failWrites(
+        (key, value) =>
+            key == PreferenceKeys.preferredBackend &&
+            value == PreferredBackend.libreChat.name,
+      );
+
+      await check(
+        switcher().useLibreChat(libreChatAccount.id),
+      ).throws<StateError>();
+      check(await storage.getEffectiveActiveServerId()).equals('owui');
+      check(await storage.getAuthTokenStrict()).equals('owui-token');
+      check(container.read(preferredBackendProvider)).equals(backend);
+      check(PreferencesStore.getString(PreferenceKeys.preferredBackend))
+          .equals(backend.name);
+      check(PrimarySwitchIntent.read()).isNull();
+    });
+  }
+
+  test('a backend picked while a switch runs has the chats, one picked before '
+      'it does not', () async {
+    late Future<bool> direct;
+    // Not awaited there: it waits for the switch that is parking.
+    auth.duringPark = () async {
+      direct = switcher().chooseBackend(PreferredBackend.direct);
+    };
+    await switcher().useLibreChat(libreChatAccount.id);
+    check(await direct).isTrue();
+    check(container.read(preferredBackendProvider))
+        .equals(PreferredBackend.direct);
+
+    final hermes = switcher().chooseBackend(PreferredBackend.hermes);
+    final back = switcher().useLibreChat(libreChatAccount.id);
+    check(await hermes).isTrue();
+    await back;
+    check(container.read(preferredBackendProvider))
+        .equals(PreferredBackend.libreChat);
+  });
+
+  test('the last Direct connection gone chooses nothing once a switch asked '
+      'for before it took the chats', () async {
+    await switcher().chooseBackend(PreferredBackend.direct);
+    final toLibreChat = switcher().useLibreChat(libreChatAccount.id);
+    final gone = switcher().chooseBackend(
+      PreferredBackend.unset,
+      from: PreferredBackend.direct,
     );
+    await toLibreChat;
+    check(await gone).isFalse();
+    check(container.read(preferredBackendProvider))
+        .equals(PreferredBackend.libreChat);
+  });
+
+  test('a sign-in to Open WebUI has the chats, unless Direct has them or its '
+      'account was left', () async {
+    await switcher().chooseBackend(PreferredBackend.hermes);
+    await switcher().openWebUiSignedIn('owui');
+    check(container.read(preferredBackendProvider))
+        .equals(PreferredBackend.owui);
+
+    await switcher().chooseBackend(PreferredBackend.direct);
+    await switcher().openWebUiSignedIn('owui');
+    check(container.read(preferredBackendProvider))
+        .equals(PreferredBackend.direct);
+
+    await switcher().useLibreChat(libreChatAccount.id);
+    await switcher().openWebUiSignedIn('owui');
+    check(container.read(preferredBackendProvider))
+        .equals(PreferredBackend.libreChat);
+  });
+
+  test('storage that never says which account is active holds up no later '
+      'change', () {
+    fakeAsync((async) {
+      final stuck = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith(
+            (ref) => Completer<ServerConfig?>().future,
+          ),
+        ],
+      );
+      final switcher = stuck.read(primaryAccountSwitcherProvider);
+      final done = <PreferredBackend>[];
+      for (final backend in [PreferredBackend.direct, PreferredBackend.hermes]) {
+        switcher.chooseBackend(backend).then((_) => done.add(backend));
+      }
+      async.elapse(const Duration(seconds: 20));
+      check(done)
+          .deepEquals([PreferredBackend.direct, PreferredBackend.hermes]);
+      check(stuck.read(accountChangeUnderWayProvider)).isFalse();
+      stuck.dispose();
+      async.flushTimers();
+    });
+  });
+
+  for (final (outcome, setUpAgain) in [
+    ('is refused at its turn, a reply having begun', true),
+    ('fails', true),
+    ('is done', false),
+  ]) {
+    test('a sign-out that $outcome '
+        '${setUpAgain ? 'has push set up again' : 'leaves push off'}',
+        () async {
+      await PreferencesStore.put(PreferenceKeys.pushEnabled, true);
+      push.onRelease = () {
+        replying = outcome.startsWith('is refused');
+        accounts.failSignOut = outcome == 'fails';
+      };
+      await switcher()
+          .signOutOfOpenWebUi('owui')
+          .then<void>((_) {}, onError: (Object _) {});
+      await pumpEventQueue();
+      check(push.calls).deepEquals([
+        'release owui',
+        if (setUpAgain) 'set up owui:owui',
+      ]);
+    });
+  }
+
+  test('a switch that is overtaken or fails before it began stops no reply '
+      'and no call', () async {
+    var current = true;
+    failWrites((key, value) {
+      if (key == PreferenceKeys.primarySwitchIntent) current = false;
+      return false;
+    });
+    await check(
+      switcher().useLibreChat(
+        libreChatAccount.id,
+        force: true,
+        stillCurrent: () => current,
+      ),
+    ).throws<AccountChangeSuperseded>();
+    check((repliesStopped, callsEnded)).equals((0, 0));
+
+    failWrites((_, _) => false);
+    await switcher().useLibreChat(libreChatAccount.id);
+    check((repliesStopped, callsEnded)).equals((1, 1));
+
+    var intents = 0;
+    failWrites(
+      (key, _) => key == PreferenceKeys.primarySwitchIntent && intents++ == 0,
+    );
+    await check(
+      switcher().useOpenWebUi('owui', force: true),
+    ).throws<StateError>();
+    check((repliesStopped, callsEnded)).equals((1, 1));
+  });
+
+  test('Cancel that failed after the account was put away goes on when asked '
+      'again', () async {
+    await switcher().useLibreChat(libreChatAccount.id);
+    await storage.switchActiveServer(toServerId: 'owui');
+    Future<PrimarySwitchResult?> cancel() => switcher().cancelAddition(
+      'owui',
+      backTo: libreChatAccount.id,
+      stillAdding: () => true,
+    );
+
+    auth.failsOnceParked = true;
+    accounts.failSignOut = true;
+    await check(cancel()).throws<StateError>();
+    check(accounts.signOuts).isEmpty();
+
+    accounts.failSignOut = false;
+    check(await cancel()).equals(PrimarySwitchResult.done);
+    check(accounts.signOuts).deepEquals(['owui']);
+    check(container.read(primaryAccountProvider)).equals(
+      PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
+    );
+  });
+
+  test('a switch that can neither be made nor undone is finished at the next '
+      'start', () async {
+    var failing = true;
+    failWrites(
+      (key, _) => failing && key == PreferenceKeys.preferredBackend,
+    );
+    accounts.failSwitches = true;
 
     await check(
       switcher().useLibreChat(libreChatAccount.id),
@@ -399,7 +630,7 @@ void main() {
     // backend in charge and take it back.
     check(PrimarySwitchIntent.read()).isNotNull();
 
-    failBackend = false;
+    failing = accounts.failSwitches = false;
     await switcher().recoverAtStart();
     check(
       PreferencesStore.getString(PreferenceKeys.preferredBackend),
@@ -497,10 +728,7 @@ void main() {
     final toOpenWebUi = switcher().useOpenWebUi('owui');
     await storage.reading.future;
 
-    final handingOver = signOutOfLibreChatAndHandOver(
-      container,
-      libreChatAccount.id,
-    );
+    final handingOver = switcher().signOutOfLibreChat(libreChatAccount.id);
     await pumpEventQueue();
     gate.complete();
     await toOpenWebUi;
@@ -529,10 +757,7 @@ void main() {
     final missing = switcher().useOpenWebUi('missing');
     await storage.reading.future;
 
-    final handingOver = signOutOfLibreChatAndHandOver(
-      container,
-      libreChatAccount.id,
-    );
+    final handingOver = switcher().signOutOfLibreChat(libreChatAccount.id);
     await pumpEventQueue();
     // The other LibreChat account goes before the handover's turn.
     await container.read(libreChatRegistryProvider.notifier).remove(other.id);

@@ -134,6 +134,9 @@ final class SignOutDevice {
   /// When set, the next sign-out's storage call throws before it clears.
   var signOutThrows = false;
 
+  /// When set, the next removal of an account throws before it removes any.
+  var removalThrows = false;
+
   /// When set, the next full clear throws once it has cleared.
   var clearAllThrows = false;
 
@@ -618,6 +621,15 @@ final class _Storage extends OptimizedStorageService {
       sessionHeaders: sessionHeaders,
       onRollbackUncertain: onRollbackUncertain,
     );
+  }
+
+  @override
+  Future<bool> removeAccount(String accountId, {String? thenActivate}) async {
+    if (_device.removalThrows) {
+      _device.removalThrows = false;
+      throw StateError('storage gave way');
+    }
+    return super.removeAccount(accountId, thenActivate: thenActivate);
   }
 
   @override

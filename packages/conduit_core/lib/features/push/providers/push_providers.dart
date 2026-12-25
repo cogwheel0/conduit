@@ -348,6 +348,12 @@ final class PushSignOutHook {
   Future<void> beforeOpenWebUiSignOut(String accountId) =>
       _run(() => _coordinator.releaseOpenWebUiAccounts([accountId]));
 
+  /// After [beforeOpenWebUiSignOut], when the account was not signed out of:
+  /// its push is set up again. Not waited for.
+  void openWebUiStays(String accountId) => unawaited(
+    _run(() => _coordinator.setUpAgain(PushTarget.openWebUiScope(accountId))),
+  );
+
   /// Before signing out of everything and clearing the app's data.
   Future<void> beforeFullSignOut() => _run(() => _coordinator.releaseAll());
 

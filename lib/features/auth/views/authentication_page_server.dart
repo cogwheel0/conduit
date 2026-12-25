@@ -25,8 +25,8 @@ extension _SignInServer on _AuthenticationPageState {
         : ref.read(accountAdditionOriginProvider.notifier).stillInProgress();
     _additionInProgress = addition;
     await ref
-        .read(authStateManagerProvider.notifier)
-        .selectUnauthenticatedServerConfig(config, canCommit: addition);
+        .read(primaryAccountSwitcherProvider)
+        .selectUnauthenticatedOpenWebUi(config, canCommit: addition);
 
     final selectedServer = await ref.read(activeServerProvider.future);
     if (!authenticationServerMatchesSelection(selectedServer, config)) {
