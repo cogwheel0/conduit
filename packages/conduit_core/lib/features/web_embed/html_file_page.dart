@@ -47,11 +47,20 @@ bool htmlFileLoadsOtherFiles(String html) => _loads(html, _isOutside);
 
 /// As [htmlFileLoadsOtherFiles], for a page whose own files are at the site
 /// [own] and beside it: whether it loads something of another site.
-bool htmlPageLoadsOtherSites(String html, {required String own}) => _loads(
-  html,
-  (text, at) =>
-      _site.matchAsPrefix(text, at) != null && !text.startsWith('$own/', at),
-);
+bool htmlPageLoadsOtherSites(String html, {required String own}) {
+  // Without its scheme an address means the same: the page has `own`'s.
+  final here = RegExp(
+    '(?:${RegExp.escape(own)}|${RegExp.escape(own.substring(own.indexOf('//')))})'
+    r'(?![\w.:@-])',
+    caseSensitive: false,
+  );
+  return _loads(
+    html,
+    (text, at) =>
+        _site.matchAsPrefix(text, at) != null &&
+        here.matchAsPrefix(text, at) == null,
+  );
+}
 
 /// Whether the address in a text at a place is one that is asked about.
 typedef _AsksFor = bool Function(String text, int at);

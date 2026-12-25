@@ -172,6 +172,10 @@ void main() {
       ('<script src="assets/app.js"></script><img src="/a.png">', false),
       ('<a href="https://tides.example">Tides</a>', false),
       ('<img src="${server.origin}/x.png">', false),
+      ('<img src="//127.0.0.1:${server.http.port}/x.png">', false),
+      ('<img src="${server.origin}0/x.png">', true),
+      ('<img src="https&#58;//cdn.example/x.png">', true),
+      ('<img src="&#x2f;&sol;cdn.example/x.png">', true),
     ]) {
       server.page = html;
       check(because: html, (await server.open()).loadsOtherSites)

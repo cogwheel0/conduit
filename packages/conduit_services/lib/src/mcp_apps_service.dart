@@ -304,6 +304,8 @@ final class McpAppsService {
   /// `embeds.artifact`: the page of an artifact the server keeps, opened for
   /// the account in use.
   Future<ArtifactDocument> openArtifact(ArtifactDocumentQuery request) async {
+    final api = _container.read(apiServiceProvider);
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
     try {
       final page = await _container.read(openArtifactProvider)(
         MadeArtifact(id: request.artifact.id, title: request.artifact.title),
@@ -312,6 +314,13 @@ final class McpAppsService {
       );
       if (!(await embedReady?.call(Uri.parse(page.hosts.single)) ?? true)) {
         throw const ArtifactRefusedException(ArtifactRefusal.offline);
+      }
+      if (!identical(api, _container.read(apiServiceProvider)) ||
+          !identical(
+            session,
+            _container.read(openWebUiAuthSessionEpochProvider),
+          )) {
+        throw const ArtifactRefusedException(ArtifactRefusal.signedOut);
       }
       return ArtifactDocument(
         html: page.document,

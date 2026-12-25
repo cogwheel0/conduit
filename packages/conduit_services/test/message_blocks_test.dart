@@ -389,7 +389,13 @@ void main() {
           ],
         ),
       );
-      expect(dtos.last.kind, isNot(MessageBlockKind.text));
+      expect(
+        dtos.map((block) => block.kind),
+        containsAllInOrder([
+          MessageBlockKind.text,
+          MessageBlockKind.madeArtifacts,
+        ]),
+      );
       expect(
         dtos
             .singleWhere((b) => b.kind == MessageBlockKind.madeArtifacts)

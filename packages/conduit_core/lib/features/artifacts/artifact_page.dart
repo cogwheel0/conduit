@@ -73,6 +73,8 @@ String artifactHostPage(
   required String language,
   required String noChanges,
 }) {
+  // Not the page's own folder: a browser prints a policy in its console, and
+  // the page's address is not to stand there. The server's policy is as wide.
   final files = _policyAddress(folder.resolve('../'));
   final policies = [
     "default-src 'none'; "

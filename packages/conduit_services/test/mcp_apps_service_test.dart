@@ -250,7 +250,10 @@ void main() {
       Future<bool> Function([Uri? page])? ready,
     }) {
       final container = ProviderContainer(
-        overrides: [openArtifactProvider.overrideWithValue(open)],
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          openArtifactProvider.overrideWithValue(open),
+        ],
       );
       addTearDown(container.dispose);
       final service = McpAppsService(container, EventBus(), embedReady: ready);
@@ -305,6 +308,38 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('a page is not given once the account changed while it waited', () async {
+      final ready = Completer<bool>();
+      var epoch = Object();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          openArtifactProvider.overrideWithValue(
+            (artifact, {required dark, required language}) async => page,
+          ),
+          openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
+        ],
+      );
+      addTearDown(container.dispose);
+      final apps = McpAppsService(
+        container,
+        EventBus(),
+        embedReady: ([page]) => ready.future,
+      );
+      addTearDown(apps.dispose);
+      final refused = expectLater(
+        apps.openArtifact(query),
+        throwsA(
+          isA<RpcError>().having((e) => e.args['reason'], 'reason', 'signedOut'),
+        ),
+      );
+      await pumpEventQueue();
+      epoch = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      ready.complete(true);
+      await refused;
     });
 
     test('a refusal says why', () async {
