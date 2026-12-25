@@ -444,8 +444,10 @@ Future<void> _sendMessageInternal(
             // Kept here: the helper's post-commit auth fence may throw
             // instead of returning the owner, whose lease must still go.
             owner = resolvedOwner;
+            sendHandle.accepted = true;
             return true;
           },
+          beforeStoring: sendHandle._beginStoring,
           sourceApi: directSourceApi,
           sourceAuthSnapshot: directSourceAuthSnapshot,
           sourceAuthSessionEpoch: directSourceAuthSessionEpoch,
@@ -679,7 +681,7 @@ Future<void> _sendMessageInternal(
         reasoningEffort: reasoningEffortAtSendStart,
         voiceContext: voice?.spokenContext,
         voiceCall: isVoiceMode || voice != null,
-        onRunStarting: onTurnStarted,
+        onRunStarting: sendHandle._runStarting(onTurnStarted),
       );
     } catch (error) {
       final visible = hermesOwner.isActive(ref)
@@ -755,6 +757,7 @@ Future<void> _sendMessageInternal(
           }
           return rebound;
         },
+        beforeStoring: sendHandle._beginStoring,
         sourceApi: directSourceApi,
         sourceAuthSnapshot: directSourceAuthSnapshot,
         sourceAuthSessionEpoch: directSourceAuthSessionEpoch,
@@ -876,7 +879,7 @@ Future<void> _sendMessageInternal(
             preparedDirectDocuments?.ephemeralFilePartsByAttachmentId ??
             const <String, DirectFilePart>{},
         sendHandle: sendHandle,
-        onRunStarting: onTurnStarted,
+        onRunStarting: sendHandle._runStarting(onTurnStarted),
       );
       if (_isDirectConversationOwnerActive(ref, runOwner) &&
           identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
@@ -1594,6 +1597,7 @@ Future<void> _sendMessageInternal(
         admitted: admittedToolServers,
       );
       final ChatCompletionSession session;
+      sendHandle._beginStoring();
       try {
         session = await api.sendMessageSession(
           messages: requestMessages,

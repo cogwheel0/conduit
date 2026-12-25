@@ -348,8 +348,8 @@ void main() {
           .equals(AuthTypes.openWebUiSession);
     });
 
-    test('still 0.14.1, a refused token is answered as before: the '
-        'connection issue, the password kept, and no sign-in', () async {
+    test('still 0.14.1, refusing the token the saved password gets too: the '
+        'sign-in page after that one sign-in', () async {
       server.version = '0.14.1';
       final process = await signedIn();
       server.refuseTokens = true;
@@ -357,11 +357,13 @@ void main() {
       await check(
         process.container.read(apiServiceProvider)!.getCurrentUser(),
       ).throws<Object>();
-      final after = await until(process, (s) => s.status == AuthStatus.error);
+      final after = await until(
+        process,
+        (s) => s.status == AuthStatus.credentialError,
+      );
 
-      check(after.token).isNotNull();
-      check((await savedSignIn())['password']).equals(password);
-      check(server.requests.where((r) => r.endsWith('/signin'))).length.equals(1);
+      check(after.hasValidToken).isFalse();
+      check(server.requests.where((r) => r.endsWith('/signin'))).length.equals(2);
     });
   });
 

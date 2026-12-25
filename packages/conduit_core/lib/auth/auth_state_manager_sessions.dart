@@ -342,6 +342,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       await _renewBrowserSessionInBackground(
         token,
         rejected: !appSession && browserSessionExpired(token),
+        bySessionCheck: false,
       );
     } catch (error) {
       _logAuthenticationFailure('session-early-renewal-failed', error);
@@ -428,7 +429,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     final already = renewedFrom(_current.token);
     if (already != null) return already;
     if (_current.token != staleToken) return null;
-    await _renewBrowserSessionInBackground(staleToken, rejected: true);
+    // Any request can be refused in these words: only who is signed in tells.
+    await _renewBrowserSessionInBackground(
+      staleToken,
+      rejected: true,
+      bySessionCheck: false,
+    );
     return _ref.mounted ? renewedFrom(_current.token) : null;
   }
 
@@ -1056,44 +1062,6 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   void _endWebSignInsBegunSoFar() =>
       _webSignInsEndedUpTo[this] = _webSignInTurns[this] ?? 0;
 
-  /// The saved password of the account in use when the server refused
-  /// [token], which names no session, because it now runs Open WebUI 0.14.2
-  /// or later, which refuses the tokens of earlier releases. That password
-  /// signs in once more, and the session it opens replaces it. Null
-  /// otherwise, which leaves the refusal as it was.
-  Future<Map<String, String>?> _savedPasswordForUpgrade(
-    OptimizedStorageService storage,
-    String token,
-  ) async {
-    if (openWebUiSessionKey(token) != token) return null;
-    // Unreadable is not "nothing saved": it throws, and nothing changes.
-    final saved = await storage.getSavedCredentialsStrict();
-    try {
-      final username = saved?['username'];
-      final api = _ref.read(apiServiceProvider);
-      if (saved == null ||
-          (saved['authType'] ?? AuthTypes.credentials) !=
-              AuthTypes.credentials ||
-          username == null ||
-          username == 'jwt_user' ||
-          username == 'api_key_user' ||
-          username.startsWith('ldap:') ||
-          api == null ||
-          api.serverConfig.id != saved['serverId']) {
-        return null;
-      }
-      final config = await backendConfigOf(api.serverConfig);
-      final upgraded = ServerVersionCompat.knownAtLeast(
-        config?.version,
-        ServerVersionCompat.nativeSessionsVersion,
-      );
-      return upgraded == true ? saved : null;
-    } catch (error) {
-      _logAuthenticationFailure('upgrade-check-failed', error);
-      return null;
-    }
-  }
-
   /// Keeps an ahead-of-time renewal waiting for [next]'s token when it
   /// names a session: at four fifths of its lifetime (`exp` - `iat`, both
   /// the server's clock, so a device clock set wrong does not move it),
@@ -1133,14 +1101,20 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// the identity provider's refresh token, when its saved sign-in is a
   /// browser sign-in. Publishes nothing until a new session commits.
   ///
-  /// [rejected] means the server refused [token]: a session not from a
-  /// browser sign-in then shows the connection issue, and a failed renewal is
+  /// [rejected] means the server refused [token]: a session with nothing
+  /// saved to sign in again with then ends, and a failed renewal is
   /// handled as a silent sign-in's failure (the issue shows for a transient
   /// one, and the saved sign-in ends for good otherwise). Ahead of expiry, a
   /// failure changes nothing. Returns whether a new session committed.
+  ///
+  /// Without [bySessionCheck] it may be that request's own refusal, or the
+  /// device's clock: a session nothing renews is then asked about, no more.
+  /// With [renewalTried], one that has a renewal of its own had its answer.
   Future<bool> _renewBrowserSessionInBackground(
     String token, {
     required bool rejected,
+    bool bySessionCheck = true,
+    bool renewalTried = false,
   }) async {
     // A sign-in, sign-out or wipe under way keeps the token it replaces or
     // ends until it finishes, and owns what comes next: no trigger renews
@@ -1170,9 +1144,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       final storage = _ref.read(optimizedStorageServiceProvider);
       final Map<String, String>? saved;
       try {
+        final renewable = await _savedBrowserSignIn(storage);
+        if (renewable != null && renewalTried) return false;
         saved =
-            await _savedBrowserSignIn(storage) ??
-            (rejected ? await _savedPasswordForUpgrade(storage, token) : null);
+            renewable ??
+            (rejected && bySessionCheck ? await _savedPassword(storage) : null);
       } catch (error) {
         // Not "nothing saved": everything stays, and the next timer, resume
         // or refusal tries again.
@@ -1184,11 +1160,6 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           _authAttemptRevision != startRevision) {
         return false;
       }
-      if (saved == null) {
-        if (rejected) _publishAuthIssue();
-        return false;
-      }
-
       bool canCommit() {
         if (!_ref.mounted) return false;
         final claimed = claimRevision;
@@ -1196,6 +1167,15 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         return _authAttemptRevision == startRevision &&
             _sessionSafetyEpoch == startSafetyEpoch &&
             _current.token == token;
+      }
+
+      if (saved == null) {
+        if (rejected && bySessionCheck) {
+          await _endRefusedSession(storage, token, canCommit: canCommit);
+        } else if (rejected) {
+          _ref.read(apiServiceProvider)?.sessionCheck.ask();
+        }
+        return false;
       }
 
       bool claimCommit() {
@@ -1249,16 +1229,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       if (committed || !_ref.mounted) return committed;
       final claimed = claimRevision;
       if (claimed != null) _resolveAbortedAuthAttempt(claimed);
-      if (_current.status == AuthStatus.credentialError &&
-          !_current.hasValidToken) {
-        // The saved sign-in ended for good: the refused token goes with it.
-        _updateApiServiceToken(null);
-        try {
-          await storage.deleteAuthTokenIfMatches(token);
-        } catch (error) {
-          _logAuthenticationFailure('refused-token-delete-failed', error);
-        }
-      }
+      await _dropRefusedToken(storage, token);
       return false;
     } finally {
       var refusedMeanwhile = false;
