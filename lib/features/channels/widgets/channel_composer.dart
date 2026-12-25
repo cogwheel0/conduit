@@ -84,6 +84,7 @@ class ChannelComposer extends ConsumerWidget {
           overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
           bottomPadding: 0,
           enabled: accepts != null || lookupFailed,
+          canSend: accepts != false,
         ),
       ),
     );

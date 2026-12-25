@@ -430,6 +430,16 @@ void main() {
       expect(_notice, findsOneWidget);
       expect(find.text('Low tide at six'), findsOneWidget);
 
+      // Nothing is sent there any more, by the button or by the keys.
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await tester.tap(field);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(api.posted, hasLength(1));
+      expect(find.text('Low tide at six'), findsOneWidget);
+
       // With the words gone, only the notice is left.
       await tester.enterText(field, '');
       await tester.pumpAndSettle();

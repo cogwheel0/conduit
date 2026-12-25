@@ -318,6 +318,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                                     ? null
                                     : widget.overflowButtonBuilder,
                                 bottomPadding: 0,
+                                canSend: accepts != false,
                               ),
                             ),
                           ),

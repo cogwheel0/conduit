@@ -469,6 +469,9 @@ class ModernChatInput extends ConsumerStatefulWidget {
   )?
   onCompareSend;
   final bool enabled;
+
+  /// False where the words can be edited but not sent.
+  final bool canSend;
   final double? bottomPadding;
 
   /// Keeps the Android IME and attachment keyboard in one fixed bottom region.
@@ -518,6 +521,7 @@ class ModernChatInput extends ConsumerStatefulWidget {
     this.onSendDraft,
     this.onCompareSend,
     this.enabled = true,
+    this.canSend = true,
     this.bottomPadding,
     this.managesSystemKeyboardInset = false,
     this.placeholder,
@@ -1321,7 +1325,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       unawaited(_stopVoice());
       return;
     }
-    if (!widget.enabled) return;
+    if (!widget.enabled || !widget.canSend) return;
     final text = _controller.text.trim();
     final files = ref.read(attachedFilesProvider);
     // The core's busy rule. A queued draft may hold files still uploading,
@@ -5580,8 +5584,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
 
     // Don't allow sending until all uploads are complete.
-    final enabled =
-        !isGenerating && hasDraft && widget.enabled && allUploadsComplete;
+    final maySend = widget.enabled && widget.canSend;
+    final enabled = !isGenerating && hasDraft && maySend && allUploadsComplete;
 
     // Generating -> STOP variant, for a reply this account may stop. Another
     // person's reply leaves the draft to Queue, and Send waits for it.
