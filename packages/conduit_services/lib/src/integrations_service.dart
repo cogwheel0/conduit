@@ -167,12 +167,13 @@ final class IntegrationsService {
   }
 
   /// Waits until the saved accounts are read, or read again: the server's name
-  /// is told from the others by them. One read that fails is enough. Only as
+  /// is told from the others by them. One read that fails is enough: while it
+  /// is tried again it counts as loading, for as long as that takes. Only as
   /// the page opens: a save that waited could look failed once it was stored.
   Future<void> _accountsRead() async {
     final answered = Completer<void>();
     final accounts = _container.listen(openWebUiAccountsProvider, (_, next) {
-      if ((!next.isLoading || next.hasError) && !answered.isCompleted) {
+      if ((!next.isLoading || next.retrying) && !answered.isCompleted) {
         answered.complete();
       }
     }, fireImmediately: true);

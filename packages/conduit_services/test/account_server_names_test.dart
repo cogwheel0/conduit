@@ -13,7 +13,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart'
-    show ConduitEvents, ServerDraft;
+    show ConduitEvents, PersonalConnections, ServerDraft;
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:test/test.dart';
@@ -25,6 +25,8 @@ const _ada = ServerConfig(
   name: '10.0.0.2',
   url: 'http://10.0.0.2:3000',
 );
+/// [_ada]'s server, given a name.
+final _loom = _ada.copyWith(name: 'Loom');
 const _ben = ServerConfig(
   id: 'ben',
   name: '10.0.0.2',
@@ -135,7 +137,6 @@ void main() {
     ];
     var shown = await names();
     check(shown).deepEquals(['10.0.0.2:3000', '10.0.0.2:8080']);
-    await pumpEventQueue(times: 200);
 
     final moved = Completer<void>();
     final window = heard.stream.listen((_) async {
@@ -148,9 +149,7 @@ void main() {
     await servers.update(
       ServerDraft(id: _ben.id, name: _ben.name, url: 'http://10.0.0.9:8080'),
     );
-    await pumpEventQueue(times: 500);
-
-    check(moved.isCompleted).isTrue();
+    await moved.future;
     check(shown).deepEquals(['10.0.0.2', '10.0.0.9']);
   });
 
@@ -195,47 +194,62 @@ void main() {
     addTearDown(runtime.dispose);
     final integrations = IntegrationsService(runtime.container);
     final opened = integrations.list();
-    await pumpEventQueue();
     // What a save answers with waits for no name.
     check((await integrations.clearNotice()).serverName).equals('10.0.0.2');
     read.complete(accounts(_ada, others: [_ben]));
     check((await opened).serverName).equals('10.0.0.2:3000');
 
-    // Read again, as after the other server was given a name.
-    read = Completer();
-    runtime.container.invalidate(openWebUiAccountsProvider);
-    final again = integrations.list();
-    await pumpEventQueue();
-    read.complete(accounts(_ada, others: [_cleo]));
-    check((await again).serverName).equals('10.0.0.2');
+    /// The page opened while the accounts are read again. The turns between
+    /// are for a list that doesn't wait: it would be answered in them.
+    Future<PersonalConnections> openedAgain(void Function() answer) async {
+      read = Completer()..future.ignore();
+      runtime.container.invalidate(openWebUiAccountsProvider);
+      final again = integrations.list();
+      await pumpEventQueue();
+      answer();
+      return again;
+    }
 
-    // Unreadable now, the last names stand.
-    read = Completer()..future.ignore();
-    runtime.container.invalidate(openWebUiAccountsProvider);
-    final unreadable = integrations.list();
-    read.completeError(StateError('unreadable'));
-    final kept = await unreadable;
-    check(kept.failed).isFalse();
-    check(kept.serverName).equals('10.0.0.2');
-  });
-
-  test('Personal Connections names the server by its host when the accounts '
-      "can't be read", () async {
-    final temporary = Directory.systemTemp.createTempSync('server-names-test');
-    addTearDown(() => temporary.deleteSync(recursive: true));
-    final api = ApiService(serverConfig: _ada, workerManager: WorkerManager());
-    final runtime = await startTestCore(
-      temporary,
-      overrides: [
-        ..._adasConnections(api),
-        openWebUiAccountsProvider.overrideWith(
-          (ref) async => throw StateError('unreadable'),
-        ),
-      ],
+    // As after the server was given a name.
+    final named = await openedAgain(
+      () => read.complete(accounts(_loom, others: [_ben])),
     );
-    addTearDown(runtime.dispose);
-    final list = await IntegrationsService(runtime.container).list();
-    check(list.failed).isFalse();
-    check(list.serverName).equals('10.0.0.2');
+    check(named.serverName).equals('Loom');
+
+    // Unreadable now, the last name stands.
+    final kept = await openedAgain(
+      () => read.completeError(StateError('unreadable')),
+    );
+    check(kept.failed).isFalse();
+    check(kept.serverName).equals('Loom');
+
+    // That error is an old one while they are read once more.
+    final later = await openedAgain(
+      () => read.complete(accounts(_ada, others: [_ben])),
+    );
+    check(later.serverName).equals('10.0.0.2:3000');
   });
+
+  // An exception is tried again for most of a minute, an error isn't.
+  for (final failure in [StateError('unreadable'), Exception('unreadable')]) {
+    test('Personal Connections names the server by its host when the accounts '
+        "can't be read (${failure.runtimeType})", () async {
+      final temporary = Directory.systemTemp.createTempSync('server-names-test');
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      final api = ApiService(serverConfig: _ada, workerManager: WorkerManager());
+      final runtime = await startTestCore(
+        temporary,
+        overrides: [
+          ..._adasConnections(api),
+          openWebUiAccountsProvider.overrideWith(
+            (ref) async => throw failure,
+          ),
+        ],
+      );
+      addTearDown(runtime.dispose);
+      final list = await IntegrationsService(runtime.container).list();
+      check(list.failed).isFalse();
+      check(list.serverName).equals('10.0.0.2');
+    });
+  }
 }
