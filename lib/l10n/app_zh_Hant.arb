@@ -468,6 +468,8 @@
   "voiceCallNoticeReplyIncomplete": "語音回覆被中斷了。",
   "voiceCallNoticeTranscriptNotSaved": "部分通話內容無法儲存到聊天中。",
   "voiceCallAnsweredByVoice": "由語音回答，未詢問 {model}。",
+  "voiceCallModelMissedWords": "{model} 未收到這句話，仍在工作。",
+  "voiceCallStopWork": "停止工作",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {

@@ -474,6 +474,8 @@
   "voiceCallNoticeReplyIncomplete": "Ответ голоса оборвался.",
   "voiceCallNoticeTranscriptNotSaved": "Часть звонка не удалось сохранить в чат.",
   "voiceCallAnsweredByVoice": "Ответил голос. Вопрос не передавался {model}.",
+  "voiceCallModelMissedWords": "Это не передано {model}. Работа продолжается.",
+  "voiceCallStopWork": "Остановить работу",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {

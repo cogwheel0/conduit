@@ -8737,6 +8737,16 @@
       }
     }
   },
+  "voiceCallModelMissedWords": "To nie dotarło do {model}. Praca trwa dalej.",
+  "@voiceCallModelMissedWords": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
+  "voiceCallStopWork": "Zatrzymaj pracę",
   "voiceReplySpokenLabel": "{model} · powiedziane",
   "@voiceReplySpokenLabel": {
     "placeholders": {

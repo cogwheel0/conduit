@@ -2223,6 +2223,20 @@
       }
     }
   },
+  "voiceCallModelMissedWords": "{model} didn't get this and is still working.",
+  "@voiceCallModelMissedWords": {
+    "description": "Quiet line under the caption of a realtime call, when the voice kept what the user just said to itself while the chat's model works on an earlier request, which goes on unchanged.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
+  "voiceCallStopWork": "Stop Work",
+  "@voiceCallStopWork": {
+    "description": "Button in a realtime call that stops the request the chat's model works on. The call goes on. Stop Speaking stops only the voice."
+  },
   "voiceReplySpokenLabel": "{model} · spoken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

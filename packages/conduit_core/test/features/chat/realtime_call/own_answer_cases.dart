@@ -28,6 +28,10 @@ enum CallStep {
   /// The voice is about to say so, and nothing of it is heard yet.
   isAboutToTell,
 
+  /// The chat's model fails, or the user stops its work.
+  fails,
+  stopsWork,
+
   /// The user pauses the call.
   pauses,
 
@@ -35,53 +39,71 @@ enum CallStep {
   holds,
 }
 
-/// Whether the call says, after these events, that its voice answered by
-/// itself. The same for every kind of realtime call.
-const ownAnswerCases = <(List<CallStep>, bool)>[
-  ([.asks], false),
-  ([.asks, .answersNothing], false),
-  ([.asks, .answers], true),
-  ([.asks, .answers, .asks], false),
-  ([.asks, .answers, .asks, .beginsAnswer], false),
-  ([.asks, .answers, .asks, .passesOn], false),
+/// What the call says of the user's latest words.
+enum CallSays {
+  nothing,
+
+  /// The voice answered them by itself.
+  answeredByVoice,
+
+  /// They went to nobody, while the chat's model works on a request.
+  modelMissed,
+}
+
+/// What the call says after these events. The same for every kind of realtime
+/// call.
+const callSaysCases = <(List<CallStep>, CallSays)>[
+  ([.asks], .nothing),
+  ([.asks, .answersNothing], .nothing),
+  ([.asks, .answers], .answeredByVoice),
+  ([.asks, .answers, .asks], .nothing),
+  ([.asks, .answers, .asks, .beginsAnswer], .nothing),
+  ([.asks, .answers, .asks, .passesOn], .nothing),
   // Nobody answered the first; the second counts for itself.
-  ([.asks, .asks, .answers], true),
+  ([.asks, .asks, .answers], .answeredByVoice),
   // Cut off by a pause, and paused only afterwards.
-  ([.asks, .beginsAnswer, .pauses], false),
-  ([.asks, .beginsAnswer, .pauses, .endsAnswer], false),
-  ([.asks, .answers, .pauses], true),
-  ([.asks, .beginsAnswer, .holds], false),
-  ([.asks, .answers, .holds], true),
-  ([.asks, .passesOn, .finishes, .tells], false),
-  // Asked while the chat works, however late the voice's reply ends.
-  ([.asks, .passesOn, .asks, .answers], false),
-  ([.asks, .passesOn, .asks, .answers, .finishes], false),
-  ([.asks, .passesOn, .asks, .answers, .finishes, .tells], false),
-  ([.asks, .passesOn, .asks, .beginsAnswer, .finishes, .endsAnswer], false),
+  ([.asks, .beginsAnswer, .pauses], .nothing),
+  ([.asks, .beginsAnswer, .pauses, .endsAnswer], .nothing),
+  ([.asks, .answers, .pauses], .answeredByVoice),
+  ([.asks, .beginsAnswer, .holds], .nothing),
+  ([.asks, .answers, .holds], .answeredByVoice),
+  ([.asks, .passesOn, .finishes, .tells], .nothing),
+  // Asked while the chat works: it goes on without them, until it is done,
+  // the voice passes them on after all, or the user stops it or speaks.
+  ([.asks, .passesOn, .asks, .answers], .modelMissed),
+  ([.asks, .passesOn, .asks, .answersNothing], .modelMissed),
+  ([.asks, .passesOn, .asks, .beginsAnswer], .nothing),
+  ([.asks, .passesOn, .asks, .answers, .holds], .modelMissed),
+  ([.asks, .passesOn, .asks, .answers, .asks, .beginsAnswer], .nothing),
+  ([.asks, .passesOn, .asks, .answers, .asks, .answers], .modelMissed),
+  ([.asks, .passesOn, .asks, .answers, .passesOn], .nothing),
+  ([.asks, .passesOn, .asks, .answers, .stopsWork], .nothing),
+  ([.asks, .passesOn, .asks, .answers, .fails], .nothing),
+  ([.asks, .passesOn, .stopsWork], .nothing),
+  ([.asks, .passesOn, .stopsWork, .tells, .asks, .answers], .answeredByVoice),
+  (
+    [.asks, .passesOn, .stopsWork, .tells, .asks, .passesOn, .asks, .answers],
+    .modelMissed,
+  ),
+  ([.asks, .passesOn, .asks, .answers, .finishes], .nothing),
+  ([.asks, .passesOn, .asks, .answers, .finishes, .tells], .nothing),
+  ([.asks, .passesOn, .asks, .beginsAnswer, .finishes, .endsAnswer], .nothing),
   (
     [.asks, .passesOn, .asks, .beginsAnswer, .finishes, .endsAnswer, .tells],
-    false,
+    .nothing,
   ),
   // Known only once the result was said.
   (
-    [
-      .asks,
-      .passesOn,
-      .beginsAsking,
-      .finishes,
-      .tells,
-      .endsAsking,
-      .answers,
-    ],
-    false,
+    [.asks, .passesOn, .beginsAsking, .finishes, .tells, .endsAsking, .answers],
+    .nothing,
   ),
   // Begun before the request before it was passed on.
   (
     [.asks, .beginsAsking, .passesOn, .endsAsking, .answers, .finishes],
-    false,
+    .nothing,
   ),
   // Asked while the result waits to be said.
-  ([.asks, .passesOn, .finishes, .asks, .answers], false),
+  ([.asks, .passesOn, .finishes, .asks, .answers], .nothing),
   (
     [
       .asks,
@@ -93,11 +115,11 @@ const ownAnswerCases = <(List<CallStep>, bool)>[
       .asks,
       .answers,
     ],
-    false,
+    .nothing,
   ),
-  ([.asks, .passesOn, .finishes, .asks, .answers, .tells], false),
+  ([.asks, .passesOn, .finishes, .asks, .answers, .tells], .nothing),
   // Asked just before the result is heard, which then never is.
-  ([.asks, .passesOn, .finishes, .isAboutToTell, .asks, .answers], false),
+  ([.asks, .passesOn, .finishes, .isAboutToTell, .asks, .answers], .nothing),
   (
     [
       .asks,
@@ -109,14 +131,17 @@ const ownAnswerCases = <(List<CallStep>, bool)>[
       .asks,
       .answers,
     ],
-    true,
+    .answeredByVoice,
   ),
   // A new task, answered in the words of the last result.
-  ([.asks, .passesOn, .finishes, .tells, .asks, .answers], true),
-  ([.asks, .passesOn, .finishes, .tells, .asks, .answers, .asks], false),
+  ([.asks, .passesOn, .finishes, .tells, .asks, .answers], .answeredByVoice),
+  ([.asks, .passesOn, .finishes, .tells, .asks, .answers, .asks], .nothing),
   // A second request in place of the first.
-  ([.asks, .passesOn, .asks, .passesOn, .finishes, .tells], false),
-  ([.asks, .passesOn, .asks, .passesOn, .finishes, .tells, .asks, .answers], true),
+  ([.asks, .passesOn, .asks, .passesOn, .finishes, .tells], .nothing),
+  (
+    [.asks, .passesOn, .asks, .passesOn, .finishes, .tells, .asks, .answers],
+    .answeredByVoice,
+  ),
 ];
 
 /// Whether the call shows words of its voice after these events: those of the

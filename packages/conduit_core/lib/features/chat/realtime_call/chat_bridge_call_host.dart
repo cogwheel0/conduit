@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -210,15 +211,21 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       ),
     );
     final assistantMessageId = await placed.future;
-    final chatTurn = turn = _ChatTurn(
-      _ref,
-      assistantMessageId,
-      onClosed: _turns.remove,
-    );
-    _turns.add(chatTurn);
+    final chatTurn = turn = _follows(assistantMessageId);
     if (sendFailed) chatTurn.sendFailed();
     return chatTurn;
   }
+
+  /// The turn that answers in message [assistantMessageId].
+  _ChatTurn _follows(String assistantMessageId) {
+    final turn = _ChatTurn(_ref, assistantMessageId, onClosed: _turns.remove);
+    _turns.add(turn);
+    return turn;
+  }
+
+  @visibleForTesting
+  DelegatedTurn follows(String assistantMessageId) =>
+      _follows(assistantMessageId);
 
   @override
   Future<void> mergeSpeech(
@@ -456,18 +463,58 @@ final class _ChatTurn implements DelegatedTurn {
   @override
   Stream<DelegatedTurnState> get changes => _changes.stream;
 
+  /// Whether stopping the chat, which stops its last answer, stops this one.
+  bool _runsLast(List<ChatMessage> messages) =>
+      messages.where((message) => message.isStreaming).lastOrNull?.id ==
+      assistantMessageId;
+
+  /// Stops the answer once no other runs behind it, also after the call has
+  /// let go of the turn.
+  void _stopOnceLast() {
+    late final ProviderSubscription<List<ChatMessage>> watch;
+    // A provider's own listening pauses while nobody watches it, as the call's
+    // may once it is over.
+    watch = _ref.container.listen(chatMessagesProvider, (_, messages) {
+      final answer = messages
+          .where((message) => message.id == assistantMessageId)
+          .firstOrNull;
+      if (answer == null || answer.isStreaming && !_runsLast(messages)) return;
+      watch.close();
+      if (!answer.isStreaming) return;
+      // Not while the chat tells of the change.
+      scheduleMicrotask(() {
+        if (!_ref.mounted || !_runsLast(_ref.read(chatMessagesProvider))) {
+          return;
+        }
+        _ref.read(stopGenerationSettledProvider)().ignore();
+      });
+    });
+  }
+
   @override
-  Future<void> cancel() async {
-    if (_changes.isClosed || !_ref.mounted) return;
+  Future<bool> cancel({bool owed = false}) async {
+    if (_changes.isClosed || !_ref.mounted) return true;
+    final messages = _ref.read(chatMessagesProvider);
+    final ours = _runsLast(messages);
+    final answer = messages
+        .where((message) => message.id == assistantMessageId)
+        .firstOrNull;
+    if (!ours && (answer == null || answer.isStreaming)) {
+      if (owed) _stopOnceLast();
+      return false;
+    }
     _cancelled = true;
-    // The answer is the chat's last; stopping the chat stops it. A request
-    // replacing it waits for that stop to settle, so the stop's late effects
-    // cannot reach the new answer.
-    final stopping = _ref.read(stopGenerationSettledProvider)();
+    // A request replacing it waits for that stop to settle, so the stop's
+    // late effects cannot reach the new answer. An answer that only waits for
+    // the user has nothing to stop.
+    final stopping = ours
+        ? _ref.read(stopGenerationSettledProvider)()
+        : Future.value(true);
     _follow(_ref.read(chatMessagesProvider));
     await stopping
         .timeout(const Duration(seconds: 10), onTimeout: () => false)
         .catchError((Object _) => false);
+    return true;
   }
 }
 
@@ -488,7 +535,7 @@ final class _DeferredTurn implements DelegatedTurn {
   String get answer => '';
 
   @override
-  Future<void> cancel() async {}
+  Future<bool> cancel({bool owed = false}) async => true;
 
   @override
   void close() {}
