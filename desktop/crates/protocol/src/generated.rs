@@ -301,6 +301,13 @@ pub struct AccountList {
     /// Where the LibreChat account in use stands.
     #[serde(default = "default_account_list_libre_chat_session")]
     pub libre_chat_session: LibreChatSessionPhase,
+    /// Stands for who is in charge of the chats now: the same words, the same
+    /// account in the same sign-in, or still none. Whatever a window keeps for
+    /// an account goes when they change. A server's name or address, a
+    /// connection and the other accounts don't change them. They mean nothing
+    /// else, and are others after a new start.
+    #[serde(default)]
+    pub in_charge: String,
 }
 
 impl Default for AccountList {
@@ -313,6 +320,7 @@ impl Default for AccountList {
             primary: default_account_list_primary(),
             active_libre_chat_account_id: None,
             libre_chat_session: default_account_list_libre_chat_session(),
+            in_charge: Default::default(),
         }
     }
 }
@@ -431,12 +439,15 @@ pub struct AccountChangeResult {
 }
 
 /// Payload of `accounts.changed`: the accounts, or which one is active,
-/// changed. Fetch `accounts.list` for the rest.
+/// changed. Fetch `accounts.list` for the rest. It comes for less than another
+/// account in charge: `inCharge` (`AccountList.inCharge`) tells.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountsChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_account_id: Option<String>,
+    #[serde(default)]
+    pub in_charge: String,
 }
 
 /// The column the user list is sorted by.
@@ -33130,7 +33141,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
     0x2d334161a660, // dto AccountChangeResult
-    0x19562cb0b463, // dto AccountList
+    0xc79a703fff57, // dto AccountList
     0xee3fa8323be5, // dto AccountRef
     0x3f417d25611d, // dto AccountSecurityDto
     0x4d2a2b43fa27, // dto AccountSettingsDto
@@ -33139,7 +33150,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa8f35f3e8a1a, // dto AccountSummary
     0x2c5d16557e66, // dto AccountTwoStepCode
     0xcebc1e6d1cb8, // dto AccountUser
-    0x560f465d4445, // dto AccountsChanged
+    0xf26136dc5e2d, // dto AccountsChanged
     0x6c4b24e68c84, // dto AddAccount
     0x2aa387a5ef68, // dto AddMessagePair
     0xec02b9e255c9, // dto AdminAccessItem

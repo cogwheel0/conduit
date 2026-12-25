@@ -13,7 +13,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show persistOpenWebUiBackendPreference;
+    show openWebUiSessionKeyProvider, persistOpenWebUiBackendPreference;
 import 'package:conduit_core/models/openwebui_registry.dart'
     show OpenWebUiRegistry, isCapturedSessionHeader;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -35,6 +35,16 @@ import 'event_bus.dart';
 import 'servers_service.dart';
 import 'settled.dart';
 import 'turns_service.dart';
+
+/// An account in charge of the chats, or none, in one sign-in. [session] is
+/// Open WebUI's ([openWebUiSessionKeyProvider]): LibreChat's accounts are each
+/// one person's.
+typedef _InCharge = ({
+  PrimaryAccount primary,
+  String? id,
+  bool hasSession,
+  String? session,
+});
 
 /// Implements `accounts.*` over the core's [OpenWebUiAccountsController], the
 /// layer mobile's Accounts page calls.
@@ -94,6 +104,11 @@ final class AccountsService {
           _announceSoon();
         },
       ),
+      // Another sign-in to the same account.
+      _container.listen<String?>(
+        openWebUiSessionKeyProvider,
+        (_, _) => _announceSoon(),
+      ),
       // The LibreChat account in charge changing (to another LibreChat
       // account, to Open WebUI, or signed out) ends what it owned: the
       // composer's context, as mobile's startup listener does. The lists,
@@ -141,6 +156,11 @@ final class AccountsService {
   String? _lastAnnounced;
 
   static const Uuid _uuid = Uuid();
+
+  /// Who was in charge when last asked, and what windows know it under
+  /// ([AccountList.inCharge]).
+  _InCharge? _owner;
+  String _inCharge = '';
 
   /// Whether the services share an app's container. Its own listeners then
   /// reset the departing account's state, in the order the app needs,
@@ -245,6 +265,9 @@ final class AccountsService {
       );
     }
     final primary = _primary();
+    final hasSession = primary == PrimaryAccount.libreChat
+        ? libreChat.accounts.any((a) => a.isActive && a.hasSession)
+        : entries.any((entry) => entry.isActive && entry.hasSession);
     return AccountList(
       accounts: accounts,
       // An Open WebUI account parked for a LibreChat one in charge is not
@@ -259,7 +282,37 @@ final class AccountsService {
       primary: primary,
       activeLibreChatAccountId: libreChat.activeId,
       libreChatSession: _libreChatSession(),
+      inCharge: _nameInCharge((
+        primary: primary,
+        id: primary == PrimaryAccount.libreChat ? libreChat.activeId : activeId,
+        hasSession: hasSession,
+        session: primary == PrimaryAccount.libreChat
+            ? null
+            : _container.read(openWebUiSessionKeyProvider),
+      )),
     );
+  }
+
+  String _nameInCharge(_InCharge now) {
+    final before = _owner;
+    // The session is not known while the sign-in is read again, as after
+    // another address: the account's saved one stands meanwhile.
+    final same =
+        before != null &&
+        before.primary == now.primary &&
+        before.id == now.id &&
+        before.hasSession == now.hasSession &&
+        (before.session == null ||
+            now.session == null ||
+            before.session == now.session);
+    if (!same) _inCharge = _uuid.v4();
+    _owner = (
+      primary: now.primary,
+      id: now.id,
+      hasSession: now.hasSession,
+      session: now.session ?? (same ? before.session : null),
+    );
+    return _inCharge;
   }
 
   PrimaryAccount _primary() =>
@@ -907,6 +960,7 @@ final class AccountsService {
   void _announce(AccountList accounts) {
     if (_disposed) return;
     final signature = <String>[
+      accounts.inCharge,
       accounts.activeAccountId ?? '',
       '${accounts.addingAccount}',
       for (final account in accounts.accounts)
@@ -923,7 +977,10 @@ final class AccountsService {
     _lastAnnounced = signature;
     _events.emit(
       ConduitEventSpecs.accountsChanged,
-      AccountsChanged(activeAccountId: accounts.activeAccountId),
+      AccountsChanged(
+        activeAccountId: accounts.activeAccountId,
+        inCharge: accounts.inCharge,
+      ),
     );
   }
 

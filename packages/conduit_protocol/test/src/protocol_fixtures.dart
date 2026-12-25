@@ -334,6 +334,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'accountsChanged': const AccountsChanged(
     activeAccountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    inCharge: 'c3d4',
   ),
   'authSnapshotSignedOut': const AuthSnapshot(phase: AuthPhase.unauthenticated),
   'authSnapshotSignedOutNotice': const AuthSnapshot(

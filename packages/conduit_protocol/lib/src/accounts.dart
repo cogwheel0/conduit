@@ -128,6 +128,13 @@ abstract class AccountList with _$AccountList {
 
     /// Where the LibreChat account in use stands.
     @Default(LibreChatSessionPhase.none) LibreChatSessionPhase libreChatSession,
+
+    /// Stands for who is in charge of the chats now: the same words, the same
+    /// account in the same sign-in, or still none. Whatever a window keeps for
+    /// an account goes when they change. A server's name or address, a
+    /// connection and the other accounts don't change them. They mean nothing
+    /// else, and are others after a new start.
+    @Default('') String inCharge,
   }) = _AccountList;
 
   factory AccountList.fromJson(Map<String, dynamic> json) =>
@@ -242,10 +249,14 @@ abstract class AccountChangeResult with _$AccountChangeResult {
 }
 
 /// Payload of `accounts.changed`: the accounts, or which one is active,
-/// changed. Fetch `accounts.list` for the rest.
+/// changed. Fetch `accounts.list` for the rest. It comes for less than another
+/// account in charge: [inCharge] ([AccountList.inCharge]) tells.
 @freezed
 abstract class AccountsChanged with _$AccountsChanged {
-  const factory AccountsChanged({String? activeAccountId}) = _AccountsChanged;
+  const factory AccountsChanged({
+    String? activeAccountId,
+    @Default('') String inCharge,
+  }) = _AccountsChanged;
 
   factory AccountsChanged.fromJson(Map<String, dynamic> json) =>
       _$AccountsChangedFromJson(json);

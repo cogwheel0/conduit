@@ -17,6 +17,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -26,6 +27,7 @@ import 'support/fake_owui_auth_server.dart';
 /// server with one user.
 final class _Bench {
   _Bench._(
+    this.container,
     this.storage,
     this.accounts,
     this.auth,
@@ -34,6 +36,7 @@ final class _Bench {
     this.secrets,
   );
 
+  final ProviderContainer container;
   final OptimizedStorageService storage;
   final AccountsService accounts;
   final AuthService auth;
@@ -88,6 +91,7 @@ final class _Bench {
     addTearDown(accounts.dispose);
     await accounts.switchTo(AccountRef(accountId: saved.first));
     return _Bench._(
+      runtime.container,
       storage,
       accounts,
       AuthService(runtime.container),
@@ -211,6 +215,21 @@ void main() {
       list.accounts.map((a) => (a.isActive, a.hasSession)),
       [(false, true)],
     );
+  });
+
+  test('one LibreChat account after another is another in charge, and the '
+      'same one read again is not', () async {
+    final bench = await _Bench.start();
+    final first = (await bench.accounts.list()).inCharge;
+    expect(first, isNotEmpty);
+    bench.container.invalidate(libreChatSessionProvider);
+    await pumpEventQueue(times: 200);
+    expect((await bench.accounts.list()).inCharge, first);
+    final second = await bench.accounts.switchTo(
+      AccountRef(accountId: bench.libreChat.last),
+    );
+    expect(second.accounts.activeAccountId, isNull);
+    expect(second.accounts.inCharge, isNot(first));
   });
 
   test('a signed-out Open WebUI account picked instead ends the addition: '
