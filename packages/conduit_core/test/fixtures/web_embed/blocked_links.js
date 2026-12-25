@@ -24,15 +24,22 @@ const part = (id, localName = 'p') => ({
 });
 const parts = { end: part('end'), 'café': part('café') };
 globalThis.document = {
-  documentElement: part('top', 'html'),
+  documentElement: {
+    ...part('top', 'html'),
+    append: (script) => told.push(`run ${script.textContent} ${script.nonce}`),
+  },
+  createElement: (localName) => ({ localName, remove() {} }),
   getElementById: (id) => parts[id] ?? null,
   getElementsByName: (name) => name === 'old' ? [part('field', 'input'), part('old', 'a')] : [],
 };
 globalThis.location = { set hash(value) { told.push(`hash ${value}`); } };
 globalThis.window = listen({ open: (url, target) => told.push(`open ${url} ${target}`) });
+globalThis.Element = class {
+  attachShadow({ mode }) { return listen({ mode }); }
+};
 (0, eval)(linksScript);
 
-const tap = async (attributes, { type = 'click', button = 0, onLink } = {}) => {
+const tap = async (attributes, { type = 'click', button = 0, onLink, within } = {}) => {
   told = [];
   const link = listen({
     localName: 'a',
@@ -41,15 +48,20 @@ const tap = async (attributes, { type = 'click', button = 0, onLink } = {}) => {
     hasAttribute: (name) => name in attributes,
   });
   if (onLink) link.addEventListener('click', onLink);
-  const path = [listen({ localName: 'b' }), link, window];
+  const inner = [listen({ localName: 'b' }), link];
+  const root = within && new Element().attachShadow({ mode: within });
+  const path = [...inner, ...(root ? [root] : []), window];
+  let at;
   const event = {
     type, button, defaultPrevented: false, stopped: false,
-    composedPath: () => path,
+    // A closed tree is told of only to what listens in it.
+    composedPath: () => within === 'closed' && at === window ? [window] : path,
     preventDefault() { this.defaultPrevented = true; },
     stopPropagation() { this.stopped = true; },
     stopImmediatePropagation() { this.stopped = true; },
   };
   const visit = async (node, capture) => {
+    at = node;
     for (const l of [...listeners.get(node)]) {
       if (l.type !== type || l.capture !== capture) continue;
       if (l.once) node.removeEventListener(type, l.run);
@@ -83,7 +95,10 @@ const cases = {
   data: [{ href: 'data:text/html,hi' }],
   blob: [{ href: 'blob:null/1' }],
   about: [{ href: 'about:blank' }],
-  script: [{ href: 'javascript:void 0' }],
+  script: [{ href: 'javascript:show("a%20b")' }],
+  'script in capitals': [{ href: 'JavaScript:go()' }],
+  'in an open shadow tree': [{ href: '#end' }, { within: 'open' }],
+  'in a closed one': [{ href: 'https://harbour.example/tides' }, { within: 'closed' }],
   'no link': [{}],
   cancelled: [{ href: '#end' }, { onLink: (e) => e.preventDefault() }],
   'kept from the window': [{ href: '#end' }, { onLink: (e) => e.stopPropagation() }],

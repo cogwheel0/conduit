@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
@@ -11,6 +10,9 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/held_web_view.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_resource_cache.dart';
@@ -29,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/embed_rule.dart';
+import '../../../support/web_view_features.dart';
 
 const _app = OpenWebUiMcpApp(
   serverId: 'maps',
@@ -68,6 +71,7 @@ final class _ServingApi extends ApiService {
   _ServingApi({
     this.csp = "default-src 'none'",
     this.html = '<p>app</p>',
+    this.ui = const <String, dynamic>{},
     String serverId = 's',
   }) : super(
          serverConfig: ServerConfig(
@@ -80,6 +84,7 @@ final class _ServingApi extends ApiService {
 
   final String? csp;
   String html;
+  final Map<String, dynamic> ui;
   final requests =
       <
         ({String method, Map<String, dynamic> params, CancelToken? cancelToken})
@@ -110,7 +115,7 @@ final class _ServingApi extends ApiService {
       return {
         'html': html,
         'csp': ?csp,
-        'ui': const <String, dynamic>{},
+        'ui': ui,
         'tool': const {'name': 'show_map'},
       };
     }
@@ -121,6 +126,13 @@ final class _ServingApi extends ApiService {
 /// Plays the web view plugin: records each web view the embed builds.
 final class _WebViews extends InAppWebViewPlatform {
   final built = <PlatformInAppWebViewWidgetCreationParams>[];
+
+  /// Whether the device's web view runs a script before the page's own.
+  var scriptsFirst = true;
+
+  @override
+  PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
+      TestWebViewFeatures(scriptsFirst: scriptsFirst);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
@@ -185,21 +197,26 @@ final class _OpenApp {
 
   Uri get documentUrl => view.initialData!.baseUrl!.uriValue;
 
-  Future<NavigationActionPolicy?> navigate(Uri url) async =>
+  void startLoading() =>
+      view.onLoadStart!(controller, WebUri('$documentUrl'));
+
+  Future<NavigationActionPolicy?> navigate(
+    Uri url, {
+    bool inFrame = false,
+  }) async =>
       view.shouldOverrideUrlLoading!(
         controller,
         NavigationAction(
           request: URLRequest(url: WebUri(url.toString())),
-          isForMainFrame: true,
+          isForMainFrame: !inFrame,
           hasGesture: false,
         ),
       );
 
   /// Posts [message] from the page over the MCP Apps bridge.
   Future<Object?> post(Map<String, Object?> message) {
-    final script = view.initialUserScripts!.first.source;
-    final token = RegExp(r'const bridgeToken = "([0-9a-f]+)"')
-        .firstMatch(script)!
+    final token = _bridgeToken
+        .firstMatch(view.initialData!.data)!
         .group(1);
     final data = JavaScriptHandlerFunctionData(
       args: [token, jsonEncode(message)],
@@ -319,6 +336,26 @@ Widget _harness(
   ),
 );
 
+final _bridgeToken = RegExp(r'const token = "([0-9a-f]+)"');
+
+/// The app's own document, in its frame on the page [view] was given.
+String _appPage(PlatformInAppWebViewWidgetCreationParams view) =>
+    RegExp('srcdoc="([^"]*)"')
+        .firstMatch(view.initialData!.data)![1]!
+        .replaceAll('&#39;', "'")
+        .replaceAll('&quot;', '"')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&amp;', '&');
+
+final _blocksWebRtc = isA<UserScript>()
+    .having(
+      (script) => script.source,
+      'source',
+      contains(webEmbedBlockedNetworkScript),
+    )
+    .having((script) => script.forMainFrameOnly, 'main frame only', isFalse);
+
 void main() {
   testWidgets('its web view is made once the Tailscale rule knows the saved '
       'servers', (tester) async {
@@ -348,6 +385,140 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('on an iPhone its page is held to the hosts the app declared, '
+      'and has no WebRTC in any frame', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final app = await _openApp(
+        tester,
+        _ServingApi(
+          ui: const {
+            'csp': {
+              'connectDomains': ['wss://live.tides.example'],
+              'resourceDomains': ['https://cdn.tides.example'],
+              'frameDomains': ['https://map.example'],
+            },
+          },
+        ),
+      );
+      expect(
+        app.view.initialSettings!.contentBlockers!.map((rule) => rule.toMap()),
+        webViewHostRules(
+          hosts: ['wss://live.tides.example', 'https://cdn.tides.example'],
+          frameHosts: ['https://map.example'],
+        ),
+      );
+      // The plugin sets the rules before a page given with the web view.
+      expect(app.view.initialData, isNotNull);
+      expect(app.view.initialUserScripts, contains(_blocksWebRtc));
+      app.startLoading();
+      await tester.pumpWidget(const SizedBox());
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  group('on an iPhone apps opened together', () {
+    late _WebViews webViews;
+
+    Future<void> show(WidgetTester tester, List<String> ids) async {
+      await tester.pumpWidget(
+        _harness(
+          _ServingApi(),
+          child: Column(
+            children: [
+              for (final id in ids)
+                McpAppEmbed(key: ValueKey(id), app: _app, cacheId: id),
+            ],
+          ),
+        ),
+      );
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    /// How many pages were opened so far.
+    int opened() => {
+      for (final view in webViews.built) '${view.initialData!.baseUrl}',
+    }.length;
+
+    Future<void> onIPhone(Future<void> Function() body) async {
+      webViews = _installWebViews();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        await body();
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }
+
+    testWidgets('get their web views one after the other, each when the one '
+        'before loads its page, and their time to start with it', (
+      tester,
+    ) => onIPhone(() async {
+      await show(tester, ['a', 'b']);
+      expect(opened(), 1);
+      expect(find.byType(InAppWebView), findsOneWidget);
+      // The page of the first, and not another it may be sent to.
+      final first = _OpenApp(webViews);
+      first.view.onLoadStart!(first.controller, WebUri('about:blank'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(opened(), 1);
+
+      first.startLoading();
+      await tester.pump();
+      expect(opened(), 2);
+      _OpenApp(webViews).startLoading();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(McpAppEmbed).first),
+      )!;
+      await tester.pump(const Duration(milliseconds: 29500));
+      expect(find.text(l10n.mcpAppDidNotStart), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(l10n.mcpAppDidNotStart), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
+    }));
+
+    testWidgets('wait for one closed before its page loads only so long', (
+      tester,
+    ) => onIPhone(() async {
+      await show(tester, ['a', 'b']);
+      await show(tester, ['b']);
+      expect(opened(), 1);
+      await tester.pump(heldWebViewTurnLimit);
+      await tester.pump();
+      expect(opened(), 2);
+      _OpenApp(webViews).startLoading();
+      await tester.pumpWidget(const SizedBox());
+    }));
+
+    testWidgets('pass over one closed while it waited', (
+      tester,
+    ) => onIPhone(() async {
+      await show(tester, ['a', 'b', 'c']);
+      await show(tester, ['a', 'c']);
+      _OpenApp(webViews).startLoading();
+      await tester.pump();
+      expect(opened(), 2);
+      expect(find.byType(InAppWebView), findsNWidgets(2));
+      _OpenApp(webViews).startLoading();
+      await tester.pumpWidget(const SizedBox());
+    }));
+  });
+
+  testWidgets('it is not shown, and says why, on an Android web view that may '
+      'run its scripts first', (tester) async {
+    final webViews = _installWebViews()..scriptsFirst = false;
+    await tester.pumpWidget(_harness(_ServingApi()));
+    await tester.pump();
+    await tester.pump();
+    expect(webViews.built, isEmpty);
+    expect(find.textContaining('web view is too old'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('the sealed web view keeps other web sessions on Android', () {
     // The plugin's Android incognito deletes every web view's cookies.
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -362,108 +533,6 @@ void main() {
       directMcpAppWebViewSettings('https://a.mcp-app.invalid').incognito,
       isTrue,
     );
-  });
-
-  test("a script request by path is left to the page's security policy", () {
-    const connect = ['https://api.example'];
-    bool allowed(String url) => mcpAppScriptRequestAllowed(
-      Uri.parse(url),
-      connect,
-      pageScheme: 'https',
-    );
-
-    // Resolved by the browser against a base the policy allows, then held
-    // to connect-src there.
-    expect(allowed('/data'), isTrue);
-    expect(allowed('data.json'), isTrue);
-    // Another host by scheme-relative address is still checked here.
-    expect(allowed('//api.example/data'), isTrue);
-    expect(allowed('//evil.example/data'), isFalse);
-    expect(allowed('https://api.example/data'), isTrue);
-    expect(allowed('https://evil.example/data'), isFalse);
-    expect(
-      mcpAppScriptRequestAllowed(null, connect, pageScheme: 'https'),
-      isFalse,
-    );
-  });
-
-  testWidgets('a fetch by path goes on, one to an undeclared host stops', (
-    tester,
-  ) async {
-    final app = await _openApp(tester, _ServingApi());
-    final hook = app.view.shouldInterceptFetchRequest!;
-
-    final byPath = await hook(
-      app.controller,
-      FetchRequest(url: WebUri('/data')),
-    );
-    final elsewhere = await hook(
-      app.controller,
-      FetchRequest(url: WebUri('//evil.example/data')),
-    );
-
-    expect(byPath!.action, isNot(FetchRequestAction.ABORT));
-    expect(elsewhere!.action, FetchRequestAction.ABORT);
-
-    // Unparsable here, though the web view would drop the tab and go on.
-    final unparsable = await hook(
-      app.controller,
-      FetchRequest(url: WebUri('//evil.example:8\t0/foo')),
-    );
-    expect(unparsable!.action, FetchRequestAction.ABORT);
-  });
-
-  test('the bridge takes only MCP Apps messages from the page', () {
-    final script = mcpAppBridgeScript(
-      bridgeName: 'bridge',
-      bridgeToken: 'token',
-      deliverName: 'deliver',
-    );
-    expect(script, contains("message.jsonrpc === '2.0'"));
-    expect(script, contains('nativePostMessage(message, ...rest)'));
-    expect(script, contains('writable: false'));
-  });
-
-  test('an app that starts only inside a host starts, with its own result', () {
-    final script = mcpAppBridgeScript(
-      bridgeName: 'bridge',
-      bridgeToken: 'token',
-      deliverName: 'deliver',
-    );
-    final page = File(
-      'packages/conduit_core/test/fixtures/mcp_apps/parent_widget.js',
-    ).readAsStringSync();
-    final ProcessResult run;
-    try {
-      run = Process.runSync('node', [
-        '-p',
-        'const bridgeScript = ${jsonEncode(script)};'
-            "const deliverName = 'deliver';\n$page",
-      ]);
-    } on ProcessException {
-      // CI has node: missing there, the test must not go quiet.
-      if (Platform.environment['CI'] == 'true') rethrow;
-      markTestSkipped('node, which runs the page, is not on the PATH');
-      return;
-    }
-    expect(
-      '${run.stdout}'.trim(),
-      'crate 7 | ui/initialize, ui/notifications/initialized',
-      reason: '${run.stderr}',
-    );
-  });
-
-  test("a form's submit reaches the app's handlers but loads no page", () {
-    final script = mcpAppBridgeScript(
-      bridgeName: 'bridge',
-      bridgeToken: 'token',
-      deliverName: 'deliver',
-    );
-    // The listener runs first; a cancelled submit stays cancelled.
-    final submit = RegExp(
-      r"addEventListener\('submit', \(event\) => \{([^}]*)\}, true\);",
-    ).firstMatch(script)!.group(1)!;
-    expect(submit.trim(), 'event.preventDefault();');
   });
 
   test("the tool prompt's buttons are in the user's language", () {
@@ -528,8 +597,8 @@ void main() {
     final api = _ServingApi();
     final first = await _openApp(tester, api);
     final firstHost = first.documentUrl.host;
-    final firstToken = RegExp(r'const bridgeToken = "([0-9a-f]+)"')
-        .firstMatch(first.view.initialUserScripts!.first.source)!
+    final firstToken = _bridgeToken
+        .firstMatch(first.view.initialData!.data)!
         .group(1);
 
     await tester.pumpWidget(
@@ -553,8 +622,8 @@ void main() {
       matches(RegExp(r'^mcp-app-[0-9a-f]{36}\.invalid$')),
     );
     expect(
-      second.initialUserScripts!.first.source,
-      isNot(contains('const bridgeToken = "$firstToken"')),
+      second.initialData!.data,
+      isNot(contains('const token = "$firstToken"')),
     );
   });
 
@@ -565,7 +634,7 @@ void main() {
       tester,
       _ServingApi(html: '<!DOCTYPE html>\n<html><body>app</body></html>'),
     );
-    final document = app.view.initialData!.data;
+    final document = _appPage(app.view);
 
     expect(document, startsWith('<!DOCTYPE html><meta'));
     expect('<!DOCTYPE'.allMatches(document), hasLength(1));
@@ -580,7 +649,7 @@ void main() {
         html: '<!-- built by tool -->\n<!DOCTYPE html><html><body>app</body></html>',
       ),
     );
-    final document = app.view.initialData!.data;
+    final document = _appPage(app.view);
 
     expect(
       document,
@@ -596,7 +665,7 @@ void main() {
     final app = await _openApp(tester, _ServingApi());
 
     expect(
-      app.view.initialData!.data,
+      _appPage(app.view),
       startsWith('<meta http-equiv="X-DNS-Prefetch-Control"'),
     );
   });
@@ -671,7 +740,7 @@ void main() {
       'ui/resource',
     ]);
     expect(api.requests.last.cancelToken!.isCancelled, isFalse);
-    expect(webViews.built.single.initialData!.data, contains('<p>app</p>'));
+    expect(_appPage(webViews.built.single), contains('<p>app</p>'));
   });
 
   testWidgets('another version of the reply automatically loads its app', (
@@ -717,7 +786,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(app.view.initialData!.data, contains('repaired app'));
+    expect(_appPage(app.view), contains('repaired app'));
     expect(api.requests.map((request) => request.method), [
       'ui/resource',
       'ui/resource',
@@ -827,7 +896,7 @@ void main() {
     expect(refreshed.requests.map((request) => request.method), [
       'ui/resource',
     ]);
-    expect(webViews.built.single.initialData!.data, contains('<p>app</p>'));
+    expect(_appPage(webViews.built.single), contains('<p>app</p>'));
   });
 
   testWidgets('size notifications expand long apps and shrink dynamically', (
@@ -1051,7 +1120,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(api.requests, hasLength(2));
-    expect(app.view.initialData!.data, contains('updated version'));
+    expect(_appPage(app.view), contains('updated version'));
   });
 
   testWidgets('a revised tool result fetches fresh HTML for the same message', (
@@ -1074,7 +1143,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(api.requests, hasLength(2));
-    expect(app.view.initialData!.data, contains('revised version'));
+    expect(_appPage(app.view), contains('revised version'));
   });
 
   for (final method in [
@@ -1246,6 +1315,44 @@ void main() {
     );
 
     expect(await app.navigate(app.documentUrl), NavigationActionPolicy.CANCEL);
+  });
+
+  testWidgets('a frame goes nowhere but to a site the app declared', (
+    tester,
+  ) async {
+    final app = await _openApp(
+      tester,
+      _ServingApi(
+        ui: const {
+          'csp': {
+            'frameDomains': ['https://map.example'],
+          },
+        },
+      ),
+    );
+    for (final (url, policy) in [
+      ('about:srcdoc', NavigationActionPolicy.ALLOW),
+      ('https://map.example/tides', NavigationActionPolicy.ALLOW),
+      ('https://evil.example/', NavigationActionPolicy.CANCEL),
+    ]) {
+      expect(await app.navigate(Uri.parse(url), inFrame: true), policy);
+    }
+  });
+
+  testWidgets('a tapped link asks before it opens', (tester) async {
+    final app = await _openApp(tester, _ServingApi());
+    for (final url in ['javascript:alert(1)', 'https://tides.example/pier']) {
+      await app.post({
+        'jsonrpc': '2.0',
+        'method': 'conduit/open-link',
+        'params': {'url': url},
+      });
+      await tester.pump();
+    }
+    expect(find.textContaining('javascript'), findsNothing);
+    expect(find.text('https://tides.example/pier'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets("the page cannot open Android's file picker", (tester) async {
