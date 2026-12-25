@@ -78,7 +78,11 @@ void main() {
 
       container.read(prefilledInputTextProvider.notifier).set('Shared');
       await tester.pumpAndSettle();
-      link.composer!.sendStarted(1);
+      // Another chat's send leaves the box as it is.
+      link.composer!.sendStarted(1, 'another');
+      await tester.pumpAndSettle();
+      expect(text(), 'Shared');
+      link.composer!.sendStarted(2, null);
       expect(link.composer!.applyDraft(null, ''), isTrue);
       await tester.pumpAndSettle();
       expect(text(), isEmpty);
@@ -87,6 +91,19 @@ void main() {
         () => store.read('new:', ''),
       );
       expect(kept, contains('My draft'));
+
+      // Refused, the page puts its words back; emptied by hand from there, or
+      // sent once more and taken, the draft is back.
+      link.composer!.sendSettled(2, false);
+      expect(link.composer!.applyDraft(null, 'Shared'), isTrue);
+      await tester.pumpAndSettle();
+      link.composer!.sendStarted(3, null);
+      expect(link.composer!.applyDraft(null, ''), isTrue);
+      await tester.pumpAndSettle();
+      expect(text(), isEmpty);
+      link.composer!.sendSettled(3, true);
+      await tester.pumpAndSettle();
+      expect(text(), 'My draft');
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -461,23 +462,111 @@ void main() {
       expect(input.text, 'My draft');
     });
 
-    test('keeps its recordings while a text is over it, after a restart too',
+    // What lies under a shared text, and what becomes of that.
+    for (final (covers, draft, recorded) in [
+      ('a draft', 'My draft', false),
+      ('a recording', '', true),
+      ('a draft and its recording', 'My draft', true),
+      ('nothing', '', false),
+    ]) {
+      for (final then in [
+        'is sent',
+        'is refused',
+        'is sent from the native page',
+        'is emptied by hand',
+        'gives way to another',
+        'is there after a restart',
+      ]) {
+        test('over $covers takes only its own recording along when it '
+            '$then', () async {
+          var now = DateTime(2026, 3, 14);
+          await withClock(Clock(() => now), () async {
+            Future<void> record(String id) => server.composerRecordingsDao
+                .create(
+                  id: id,
+                  scope: 'new:',
+                  chatId: '',
+                  createdAt: now.millisecondsSinceEpoch,
+                );
+            Future<List<String>> goesAlong() => drafts.recordings.savedIds(
+              'new:',
+              '',
+              after: binding.takesRecordingsAfter(newChat()),
+            );
+            void later() => now = now.add(const Duration(seconds: 1));
+            final all = [if (recorded) 'old', 'new'];
+
+            if (draft.isNotEmpty) await drafts.save('new:', '', snapshot(draft));
+            if (recorded) await record('old');
+            await binding.bind(newChat());
+            later();
+            await binding.applyPrefill(newChat(), 'Shared');
+            later();
+            await record('new');
+            later();
+            expect(await goesAlong(), ['new']);
+            switch (then) {
+              case 'is sent':
+                await send(newChat(), 'Shared');
+                await binding.bind(newChat());
+              case 'is refused':
+                binding.emptyFor(1);
+                await pumpEventQueue();
+                expect(input.text, isEmpty);
+                input.replacePlainText('Shared');
+                await pumpEventQueue();
+                expect(await goesAlong(), ['new']);
+                await empty();
+              case 'is sent from the native page':
+                binding.emptyFor(1);
+                await pumpEventQueue();
+                binding.sendTaken(2);
+                expect(input.text, isEmpty);
+                binding.sendTaken(1);
+              case 'is emptied by hand':
+                await empty();
+              case 'gives way to another':
+                await binding.applyPrefill(newChat(), 'Another');
+                expect(await goesAlong(), ['new']);
+                await empty();
+              case 'is there after a restart':
+                await restart();
+                expect(input.text, 'Shared');
+                expect(await goesAlong(), ['new']);
+                await empty();
+            }
+            // What is there now is sent with every recording left.
+            expect(input.text, draft);
+            expect(await goesAlong(), unorderedEquals(all));
+          });
+        });
+      }
+    }
+
+    test('takes its recording along to the kind of chat it follows to',
         () async {
-      await drafts.save('new:', '', snapshot('My draft'));
-      await binding.bind(newChat());
-      expect(binding.takesRecordingsAfter(newChat()), isNull);
-      final before = DateTime.now();
-      await binding.applyPrefill(newChat(), 'Shared');
-      final came = binding.takesRecordingsAfter(newChat())!;
-      expect(came.isBefore(before), isFalse);
-      await pumpEventQueue();
-      expect(binding.takesRecordingsAfter(newChat()), came);
-      await restart();
-      expect(input.text, 'Shared');
-      expect(binding.takesRecordingsAfter(newChat()), isNotNull);
-      await empty();
-      expect(input.text, 'My draft');
-      expect(binding.takesRecordingsAfter(newChat()), isNull);
+      var now = DateTime(2026, 3, 14);
+      await withClock(Clock(() => now), () async {
+        await binding.bind(newChat());
+        await binding.applyPrefill(newChat(), 'Shared', follows: (_) => true);
+        final came = binding.takesRecordingsAfter(newChat());
+        now = now.add(const Duration(seconds: 5));
+        final other = (
+          owner: (
+            backend: 'direct',
+            account: 'a',
+            principal: 'p',
+            session: null,
+          ),
+          scope: 'new:',
+          chatId: '',
+          store: drafts,
+          temporary: false,
+        );
+        await binding.bind(other);
+        expect(input.text, 'Shared');
+        expect(binding.takesRecordingsAfter(other), came);
+      });
     });
 
     test('is back alone when a send that emptied the box is refused', () async {
@@ -485,7 +574,7 @@ void main() {
       await binding.bind(newChat());
       await binding.applyPrefill(newChat(), 'Shared');
       await pumpEventQueue();
-      binding.emptyForNow();
+      binding.emptyFor(1);
       await pumpEventQueue();
       expect(input.text, isEmpty);
       await binding.flush();
@@ -495,7 +584,7 @@ void main() {
       await pumpEventQueue();
       await restart();
       expect(input.text, 'Shared');
-      binding.emptyForNow();
+      binding.emptyFor(1);
       await pumpEventQueue();
       await binding.bind(at('chat', 'made'));
       await binding.bind(newChat());
@@ -598,7 +687,11 @@ void main() {
       await binding.flush();
       await drafts.flush();
       expect(input.text, 'Shared');
-      expect(await other.read('new:hermes:h:', ''), snapshot('Shared'));
+      final (:shown, :covered) = uncoverDraft(
+        (await other.read('new:hermes:h:', ''))!,
+      );
+      expect(shown, snapshot('Shared'));
+      expect(covered?.draft, isNull);
       expect(await drafts.read('new:', ''), snapshot('My draft'));
     });
 
@@ -626,10 +719,11 @@ void main() {
         await binding.bind(next);
         await binding.flush();
         expect(input.text, 'Shared');
-        expect(
-          uncoverDraft((await next.store!.read(next.scope, ''))!),
-          (shown: snapshot('Shared'), covered: snapshot(draft)),
+        final (:shown, :covered) = uncoverDraft(
+          (await next.store!.read(next.scope, ''))!,
         );
+        expect(shown, snapshot('Shared'));
+        expect(covered?.draft, snapshot(draft));
       }
       await drafts.flush();
       expect(await drafts.read('new:', ''), snapshot('My draft'));
@@ -806,7 +900,8 @@ void main() {
           if (away) await binding.bind(newChat());
           expect(input.text, left);
           await binding.flush();
-          expect(await drafts.read('new:', ''), snapshot(left));
+          final row = await drafts.read('new:', '');
+          expect(uncoverDraft(row!).shown, snapshot(left));
         });
       }
     }
@@ -998,7 +1093,7 @@ void main() {
       await drafts.save('new:', '', snapshot('My draft'));
       await binding.bind(newChat());
       await binding.applyPrefill(newChat(), 'Shared');
-      binding.emptyForNow();
+      binding.emptyFor(1);
       await pumpEventQueue();
       await binding.bind(at('chat', 'other'));
       expect(

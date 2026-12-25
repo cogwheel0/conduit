@@ -331,6 +331,22 @@ extension ComposerRules {
           busyActions, text: composer.text, callOut: wordsOut, offered: hermesQueue?.redirect ?? false))
     }
 
+    /// Sends of the draft, counted for the app to note each one's saved
+    /// recordings: across every page, as the app's composer outlives one.
+    private static var sends = 0
+
+    /// Empties the field for a send of the draft, whose number this is. The
+    /// app is told first: emptied by hand, a draft under what the field had
+    /// comes back.
+    func emptyForSend() -> Int {
+      Self.sends += 1
+      let number = Self.sends
+      handOff?(.sendStarted(number, chatId: draft.chatId))
+      composer.text = ""
+      edited("")
+      return number
+    }
+
     /// Queues the words, or hands them to the Hermes turn. The field clears
     /// at once and the keyboard stays, as the standard page's; refused, the
     /// words come back into the field of the conversation they were typed
@@ -342,9 +358,11 @@ extension ComposerRules {
       let tray = facts.tray.map(\.key)
       let conversation = model.conversation
       let shown = (chatId: model.chatId, conversation: conversation)
-      composer.text = ""
-      edited("")
+      let number = emptyForSend()
+      let report = appHandOff
       Task { [weak self] in
+        // Never as taken: the queue and a steer leave the draft's recordings.
+        defer { report?(.sendSettled(number, accepted: false)) }
         var back: String?
         var notice: String?
         switch tap {

@@ -86,7 +86,7 @@ void main() {
     startDictation: () => did.add('dictate'),
     stopDictation: () => did.add('stop dictating'),
     cancelDictation: () => did.add('cancel dictating'),
-    sendStarted: (send) => did.add('send $send started'),
+    sendStarted: (send, chatId) => did.add('send $send started'),
     sendSettled: (send, accepted) =>
         did.add('send $send ${accepted ? 'taken' : 'refused'}'),
     runAttachAction: (id) => did.add('panel $id'),

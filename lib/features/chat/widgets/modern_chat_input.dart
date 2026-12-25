@@ -1163,25 +1163,21 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
-  /// The native page sends, and empties its field before the answer is known.
-  bool _nativePageSends = false;
-
-  /// Text typed on the native page for [chatId]: taken as typed here, so
-  /// the draft is kept as this input keeps it.
-  bool _applyNativeDraft(String? chatId, String text) {
+  /// Whether the native page may change the draft, as that of [chatId].
+  bool _takesNativeEdit(String? chatId) {
     final chat = _draftChat;
     if (!mounted || chat == null || chat.chatId != chatId) return false;
     // While the chat's saved draft is read, an edit would replace it.
     if (_draftBinding?.isLoading ?? false) return false;
     // Plain text would drop a picked model or skill; the page steps aside
     // for such a draft, and an edit on its way meanwhile is not taken.
-    if (_controller.hasMentions) return false;
-    if (_nativePageSends && text.isEmpty) {
-      _draftBinding?.emptyForNow();
-    } else if (_controller.text != text) {
-      _controller.replacePlainText(text);
-    }
-    _nativePageSends = false;
+    return !_controller.hasMentions;
+  }
+
+  /// Text typed on the native page for [chatId], taken as typed here.
+  bool _applyNativeDraft(String? chatId, String text) {
+    if (!_takesNativeEdit(chatId)) return false;
+    if (_controller.text != text) _controller.replacePlainText(text);
     return true;
   }
 
@@ -1251,18 +1247,20 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     unawaited(_stopVoice());
   }
 
-  /// The native page is about to send the draft: its saved recordings are
-  /// noted, read as the composer's own send reads them.
-  void _nativeSendStarted(int send) {
-    _nativePageSends = true;
+  /// The native page sends the draft of [chatId]: its saved recordings are
+  /// noted, read as the composer's own send reads them, and the input empties
+  /// as the page's field does.
+  void _nativeSendStarted(int send, String? chatId) {
     final origin = ref.read(composerDraftContextProvider);
-    final store = origin.store;
-    if (origin.temporary || store == null) return;
-    _nativeSendRecordings.note(
-      send,
-      _savedRecordingIds(origin),
-      store.recordings.discard,
-    );
+    if (origin.chatId != (chatId ?? '')) return;
+    if (origin.store case final store? when !origin.temporary) {
+      _nativeSendRecordings.note(
+        send,
+        _savedRecordingIds(origin),
+        store.recordings.discard,
+      );
+    }
+    if (_takesNativeEdit(chatId)) _draftBinding?.emptyFor(send);
   }
 
   /// The recordings that go with [draft] as it is sent, to discard once the
@@ -1296,6 +1294,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// The native page's send was taken or refused: taken, the noted
   /// recordings go, as the composer's own send discards them.
   Future<void> _nativeSendSettled(int send, bool accepted) async {
+    if (accepted) _draftBinding?.sendTaken(send);
     final discarded = await _nativeSendRecordings.settle(
       send,
       accepted: accepted,
@@ -6745,7 +6744,8 @@ final class _NativeComposer implements NativeComposerPort {
   Future<void> cancelDictation() => _input._cancelVoice();
 
   @override
-  void sendStarted(int send) => _input._nativeSendStarted(send);
+  void sendStarted(int send, String? chatId) =>
+      _input._nativeSendStarted(send, chatId);
 
   @override
   void sendSettled(int send, bool accepted) =>

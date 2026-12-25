@@ -46,8 +46,9 @@
       /// Stop dictating and keep nothing: no words, no audio sent, the draft
       /// as it was.
       case cancelDictation
-      /// The page is about to send the draft as its send `number`.
-      case sendStarted(Int)
+      /// The page sends the draft of the chat `chatId` (nil: a new chat) as
+      /// its send `number`, and empties its field for that.
+      case sendStarted(Int, chatId: String?)
       /// The page's send `number` was taken, or refused.
       case sendSettled(Int, accepted: Bool)
       /// Run the attach panel's action `id`, as the standard page's panel
@@ -494,9 +495,6 @@
     /// A refused send's text on its way back into the field, kept until
     /// Flutter's composer, which keeps the draft, has taken it.
     var heldText: SendRecovery.HeldText?
-    /// Sends of the draft, counted for the app to note each one's saved
-    /// recordings: across every page, as the app's composer outlives one.
-    private static var sends = 0
     /// The chat's state the capsule shows when nothing is dictated.
     private var status: String?
     /// When the dictation began recording, and the capsule's clock.
@@ -1267,17 +1265,8 @@
     func send(_ words: String, typed: String?, compare: [String] = []) {
       guard let model, let transcript, ComposerRules.sends(dictation: facts.dictation) else { return }
       // A send of the draft: the app notes its saved recordings, and
-      // discards them once the send is taken, as its own send does. Said
-      // before the field empties: emptied by hand, a draft under what it had
-      // comes back.
-      var number: Int?
-      if typed != nil {
-        Self.sends += 1
-        number = Self.sends
-        handOff?(.sendStarted(Self.sends))
-        composer.text = ""
-        edited("")
-      }
+      // discards them once the send is taken, as its own send does.
+      let number = typed == nil ? nil : emptyForSend()
       composer.endEditing()
       transcript.pinSent()
       // The conversation the words were typed in: once another shows, a

@@ -416,7 +416,7 @@ final _noHandOffs = NativeChatPageHandOffs(
   startDictation: () {},
   stopDictation: () {},
   cancelDictation: () {},
-  sendStarted: (_) {},
+  sendStarted: (_, _) {},
   sendSettled: (_, _) {},
   runAttachAction: (_) {},
   attachFiles: (_, _, _, _) {},

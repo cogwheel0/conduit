@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
+
 import '../../../database/app_database.dart';
 
 /// What went wrong with a saved recording: its capture was cut short, or
@@ -130,7 +132,7 @@ class ComposerRecordingStore {
         id: id,
         scope: scope,
         chatId: chatId,
-        createdAt: DateTime.now().millisecondsSinceEpoch,
+        createdAt: clock.now().millisecondsSinceEpoch,
       ),
     );
     return ComposerRecordingWriter(
