@@ -158,6 +158,9 @@ pub struct HermesRoomsStore {
     /// A read of each list is out.
     bots_out: bool,
     rooms_out: bool,
+    /// Somebody asked for the read that is out, or for one it replaced.
+    bots_asked: bool,
+    rooms_asked: bool,
     /// Rooms Mark All as Read is marking: they show as read whatever a list
     /// read meanwhile says, until it answers.
     read_held: std::collections::HashSet<String>,
@@ -649,6 +652,8 @@ impl HermesRoomsStore {
         self.rooms_failed = false;
         self.bots_out = false;
         self.rooms_out = false;
+        self.bots_asked = false;
+        self.rooms_asked = false;
     }
 
     /// Another account (or none): everything goes.
@@ -666,7 +671,7 @@ impl HermesRoomsStore {
     /// room whose last read failed are read once more. What did not fail,
     /// or is still being read, is left alone.
     pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
-        self.read_failed_lists_again(cx);
+        self.read_failed_lists_again(false, cx);
         let room_failed = self
             .room
             .as_ref()
@@ -676,25 +681,40 @@ impl HermesRoomsStore {
         }
     }
 
-    /// The lists alone.
-    pub fn read_failed_lists_again(&mut self, cx: &mut Context<Self>) {
-        if self.bots_failed && !self.bots_out {
-            self.read_bots(cx);
+    /// The lists alone. `asked`: by somebody, who then waits for a read that
+    /// is out too.
+    pub fn read_failed_lists_again(&mut self, asked: bool, cx: &mut Context<Self>) {
+        if self.bots_failed {
+            if !self.bots_out {
+                self.read_bots(cx);
+            }
+            if asked && self.bots_out && !self.bots_asked {
+                self.bots_asked = true;
+                self.changed(cx);
+            }
         }
-        if self.rooms_failed && !self.rooms_out {
-            self.read_rooms(cx);
+        if self.rooms_failed {
+            if !self.rooms_out {
+                self.read_rooms(cx);
+            }
+            if asked && self.rooms_out && !self.rooms_asked {
+                self.rooms_asked = true;
+                self.changed(cx);
+            }
         }
     }
 
     /// Whether the bots could not be read. Having listed none before is no
-    /// answer to that.
+    /// answer to that. Not while somebody waits for the next read; one made
+    /// by itself leaves the message on screen.
     pub fn bots_missing(&self) -> bool {
-        self.bots_failed
+        self.bots_failed && !(self.bots_out && self.bots_asked)
     }
 
-    /// Whether the rooms could not be read.
+    /// Whether the rooms could not be read, as [`Self::bots_missing`].
     pub fn rooms_missing(&self) -> bool {
         self.rooms.as_ref().map_or(self.rooms_failed, |r| r.failed)
+            && !(self.rooms_out && self.rooms_asked)
     }
 
     fn read_bots(&mut self, cx: &mut Context<Self>) {
@@ -706,7 +726,6 @@ impl HermesRoomsStore {
         };
         let generation = self.generation;
         let bots = rpc.call::<methods::HermesBotsList>(&NoParams);
-        self.bots_failed = false;
         self.bots_out = true;
         self.bots_fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -714,6 +733,7 @@ impl HermesRoomsStore {
                 let _ = this.update(cx, |s, cx| {
                     // The read kept is the only one that can answer.
                     s.bots_out = false;
+                    s.bots_asked = false;
                     if s.generation != generation {
                         return;
                     }
@@ -725,6 +745,7 @@ impl HermesRoomsStore {
                                 bots.bots.iter().any(|b| b.name == *name && b.has_avatar)
                             });
                             s.bots = Some(bots);
+                            s.bots_failed = false;
                         }
                         Err(e) => {
                             log::warn!("hermes.bots.list: {e}");
@@ -746,7 +767,6 @@ impl HermesRoomsStore {
         };
         let generation = self.generation;
         let rooms = rpc.call::<methods::HermesRoomsList>(&NoParams);
-        self.rooms_failed = false;
         self.rooms_out = true;
         self.rooms_fetch = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -754,6 +774,7 @@ impl HermesRoomsStore {
                 let _ = this.update(cx, |s, cx| {
                     // The read kept is the only one that can answer.
                     s.rooms_out = false;
+                    s.rooms_asked = false;
                     if s.generation != generation {
                         return;
                     }

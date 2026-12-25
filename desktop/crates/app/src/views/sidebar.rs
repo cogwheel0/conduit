@@ -1493,7 +1493,8 @@ impl SidebarView {
             chats
         } else {
             let lists = self.stores.areas.read(cx);
-            let failed: Vec<Area> = lists.failed.iter().copied().collect();
+            let mut failed: Vec<Area> = lists.failed.iter().copied().collect();
+            failed.retain(|&area| area != Area::Hermes || !lists.hermes_asked());
             let hermes_rooms = self.stores.hermes_rooms.read(cx);
             let admin = self.stores.hermes_admin.read(cx);
             let connection = admin.active().map(|c| c.name.clone());
@@ -1506,6 +1507,7 @@ impl SidebarView {
                 notes: lists.notes.as_deref(),
                 channels: lists.channels.as_deref(),
                 hermes: lists.hermes.as_ref(),
+                hermes_asked: lists.hermes_asked(),
                 hermes_connection: connection.as_deref().map(|name| (name, connections)),
                 failed: &failed,
                 bots: hermes_rooms.bot_list(),
