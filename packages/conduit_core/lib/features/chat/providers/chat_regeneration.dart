@@ -294,7 +294,7 @@ Future<void> _regenerateHermesMessage(
     previousUserContent: previousUserContent,
   );
   // The session of another connection is not this one's to cut.
-  final rewind = openChatIsOnAnotherHermesConnection(ref)
+  final rewind = _leavesHermesConnection(ref, activeAtStart)
       ? null
       : await hermesDesktopRewindTarget(
           service: serviceGeneration,

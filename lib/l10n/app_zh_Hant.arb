@@ -4619,7 +4619,7 @@
   "hermesKeepCurrentWithoutHistory": "新的工作階段不會包含此聊天先前的訊息，因為無法將它們傳給此連線。",
   "hermesConnectionRemovedPromptTitle": "使用 {name} 繼續？",
   "hermesConnectionRemovedPromptMessage": "此聊天的 Hermes 連線已被移除，或現在指向另一部伺服器。",
-  "hermesConnectionRemovedSendsHistory": "如果繼續，此聊天到目前為止的所有內容都會傳送到 {name}，並由其據此開始新的工作階段。",
+  "hermesConnectionRemovedSendsHistory": "如果繼續，先前的訊息會在容量允許的範圍內傳送到 {name}，並由其據此開始新的工作階段。檔案可能不會包含在內。",
   "hermesSwitchConnectionConfirm": "切換",
   "hermesKeepCurrentConnection": "保留目前連線",
   "hermesModelSwitchConfirmTitle": "切換到 {model}？",

@@ -305,6 +305,28 @@ void main() {
       check(result.block).isNotNull();
     });
 
+    for (final draft in [false, true]) {
+      test(
+        draft
+            ? 'a Hermes chat that is only a draft can start one'
+            : 'nor has a session whose connection is not known',
+        () async {
+          final result = await routeIn(
+            markNativeHermesConversation(
+              _chat('local:hermes_20261111_harbour').copyWith(
+                metadata: {
+                  if (!draft) 'hermesSessionId': '20261111_harbour',
+                },
+              ),
+            ),
+          );
+          draft
+              ? check(result.hermes).isNotNull()
+              : check(result.hermes).isNull();
+        },
+      );
+    }
+
     test('nor when the one in use changes while Hermes is asked', () async {
       final result = await routeIn(
         _mixedChatOn(_orchard),

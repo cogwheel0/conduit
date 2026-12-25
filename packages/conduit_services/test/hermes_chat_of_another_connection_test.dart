@@ -300,6 +300,14 @@ void main() {
           } else {
             await bench.admin.deleteConnection(bench.harbourId);
           }
+          List<int> had() => [
+            for (final server in [bench.harbour, bench.orchard]) ...[
+              server.sessions.length,
+              server.runRequests.length,
+              server.responseRequests.length,
+            ],
+          ];
+          final before = had();
           final result = await bench.run(action);
           expect(bench.asked, ['Continue with $name?']);
           if (accept) {
@@ -309,8 +317,7 @@ void main() {
           } else {
             bench.answered.ignore();
             expect(result, isA<RpcError>());
-            expect(bench.orchard.sessions, isEmpty);
-            expect(bench.orchard.runRequests, isEmpty);
+            expect(had(), before);
           }
         });
       }

@@ -6450,7 +6450,7 @@
   "hermesKeepCurrentWithoutHistory": "この接続にはこれまでのメッセージを渡せないため、新しいセッションはそれらなしで始まります。",
   "hermesConnectionRemovedPromptTitle": "{name} で続けますか？",
   "hermesConnectionRemovedPromptMessage": "このチャットの Hermes 接続は削除されたか、別のサーバーを指すようになりました。",
-  "hermesConnectionRemovedSendsHistory": "続けると、このチャットのこれまでの内容がすべて {name} に送信され、それをもとに新しいセッションが始まります。",
+  "hermesConnectionRemovedSendsHistory": "続けると、これまでのメッセージが収まる範囲で {name} に送信され、それをもとに新しいセッションが始まります。ファイルは含まれないことがあります。",
   "hermesSwitchConnectionConfirm": "切り替える",
   "hermesKeepCurrentConnection": "現在の接続のまま",
   "hermesModelSwitchConfirmTitle": "{model} に切り替えますか？",

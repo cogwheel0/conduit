@@ -4619,7 +4619,7 @@
   "hermesKeepCurrentWithoutHistory": "La nuova sessione inizia senza i messaggi precedenti della chat, perché non possono essere passati a questa connessione.",
   "hermesConnectionRemovedPromptTitle": "Continuare con {name}?",
   "hermesConnectionRemovedPromptMessage": "La connessione Hermes di questa chat è stata rimossa o ora punta a un altro server.",
-  "hermesConnectionRemovedSendsHistory": "Se continui, tutto ciò che è stato detto finora in questa chat viene inviato a {name}, che avvia una nuova sessione con questi messaggi.",
+  "hermesConnectionRemovedSendsHistory": "Se continui, i messaggi precedenti, quanti ne entrano, vengono inviati a {name}, che avvia una nuova sessione con questi messaggi. Alcuni file potrebbero mancare.",
   "hermesSwitchConnectionConfirm": "Passa",
   "hermesKeepCurrentConnection": "Mantieni quella attuale",
   "hermesModelSwitchConfirmTitle": "Passare a {model}?",

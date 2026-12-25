@@ -4619,7 +4619,7 @@
   "hermesKeepCurrentWithoutHistory": "Die neue Sitzung beginnt ohne die bisherigen Nachrichten des Chats, weil sie dieser Verbindung nicht übergeben werden können.",
   "hermesConnectionRemovedPromptTitle": "Mit {name} fortfahren?",
   "hermesConnectionRemovedPromptMessage": "Die Hermes-Verbindung dieses Chats wurde entfernt oder führt jetzt zu einem anderen Server.",
-  "hermesConnectionRemovedSendsHistory": "Wenn du fortfährst, wird alles, was in diesem Chat bisher gesagt wurde, an {name} gesendet und dort eine neue Sitzung damit begonnen.",
+  "hermesConnectionRemovedSendsHistory": "Wenn du fortfährst, werden die bisherigen Nachrichten, so viele wie passen, an {name} gesendet und dort eine neue Sitzung damit begonnen. Dateien fehlen dabei eventuell.",
   "hermesSwitchConnectionConfirm": "Wechseln",
   "hermesKeepCurrentConnection": "Aktuelle behalten",
   "hermesModelSwitchConfirmTitle": "Zu {model} wechseln?",

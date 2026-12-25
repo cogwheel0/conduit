@@ -1304,7 +1304,7 @@ abstract base class CoreStrings {
   /// First line of the dialog shown before a chat whose own Hermes connection was removed, or moved to another server, goes on with the connection in use.
   String get hermesConnectionRemovedPromptMessage;
 
-  /// If you continue, everything said in this chat so far is sent to {name}, which starts a new session with it.
+  /// If you continue, the messages so far, as many as fit, are sent to {name}, which starts a new session with them. Files may be left out.
   ///
   /// Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.
   String hermesConnectionRemovedSendsHistory(Object name);
@@ -2094,7 +2094,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'The Hermes connection of this chat was removed, or now points to another server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'If you continue, everything said in this chat so far is sent to $name, which starts a new session with it.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'If you continue, the messages so far, as many as fit, are sent to $name, which starts a new session with them. Files may be left out.';
 
   @override
   String get continueAction => 'Continue';
@@ -2875,7 +2875,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Připojení Hermes tohoto chatu bylo odebráno nebo teď vede na jiný server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Pokud budete pokračovat, vše, co v tomto chatu dosud zaznělo, se odešle do připojení $name, které s tím začne novou relaci.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Pokud budete pokračovat, dosavadní zprávy se v rozsahu, který se vejde, odešlou do připojení $name, které s nimi začne novou relaci. Soubory mohou chybět.';
 
   @override
   String get continueAction => 'Pokračovat';
@@ -3656,7 +3656,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Die Hermes-Verbindung dieses Chats wurde entfernt oder führt jetzt zu einem anderen Server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Wenn du fortfährst, wird alles, was in diesem Chat bisher gesagt wurde, an $name gesendet und dort eine neue Sitzung damit begonnen.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Wenn du fortfährst, werden die bisherigen Nachrichten, so viele wie passen, an $name gesendet und dort eine neue Sitzung damit begonnen. Dateien fehlen dabei eventuell.';
 
   @override
   String get continueAction => 'Weiter';
@@ -4437,7 +4437,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'La conexión de Hermes de este chat se eliminó o ahora apunta a otro servidor.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Si continúas, todo lo dicho hasta ahora en este chat se envía a $name, que inicia una sesión nueva con ello.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si continúas, los mensajes anteriores, tantos como quepan, se envían a $name, que inicia una sesión nueva con ellos. Puede que falten archivos.';
 
   @override
   String get continueAction => 'Continuar';
@@ -5218,7 +5218,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'La connexion Hermes de cette conversation a été supprimée ou mène désormais à un autre serveur.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Si vous continuez, tout ce qui a été dit jusqu\'ici dans cette conversation est envoyé à $name, qui démarre une nouvelle session avec.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si vous continuez, les messages précédents, dans la limite de ce qui tient, sont envoyés à $name, qui démarre une nouvelle session avec ces messages. Des fichiers peuvent manquer.';
 
   @override
   String get continueAction => 'Continuer';
@@ -5999,7 +5999,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'La connessione Hermes di questa chat è stata rimossa o ora punta a un altro server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Se continui, tutto ciò che è stato detto finora in questa chat viene inviato a $name, che avvia una nuova sessione con questi messaggi.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Se continui, i messaggi precedenti, quanti ne entrano, vengono inviati a $name, che avvia una nuova sessione con questi messaggi. Alcuni file potrebbero mancare.';
 
   @override
   String get continueAction => 'Continua';
@@ -6780,7 +6780,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'このチャットの Hermes 接続は削除されたか、別のサーバーを指すようになりました。';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '続けると、このチャットのこれまでの内容がすべて $name に送信され、それをもとに新しいセッションが始まります。';
+  String hermesConnectionRemovedSendsHistory(Object name) => '続けると、これまでのメッセージが収まる範囲で $name に送信され、それをもとに新しいセッションが始まります。ファイルは含まれないことがあります。';
 
   @override
   String get continueAction => '続行';
@@ -7561,7 +7561,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => '이 채팅의 Hermes 연결이 삭제되었거나 이제 다른 서버를 가리킵니다.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '계속하면 이 채팅에서 지금까지 나눈 모든 내용이 $name(으)로 전송되고, 그 내용으로 새 세션이 시작됩니다.';
+  String hermesConnectionRemovedSendsHistory(Object name) => '계속하면 지금까지의 메시지가 들어가는 만큼 $name(으)로 전송되고, 그 메시지로 새 세션이 시작됩니다. 파일은 빠질 수 있습니다.';
 
   @override
   String get continueAction => '계속';
@@ -8342,7 +8342,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'De Hermes-verbinding van deze chat is verwijderd of verwijst nu naar een andere server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Als je doorgaat, wordt alles wat tot nu toe in deze chat is gezegd naar $name gestuurd, die er een nieuwe sessie mee begint.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Als je doorgaat, worden de berichten tot nu toe, zoveel als er passen, naar $name gestuurd, die er een nieuwe sessie mee begint. Bestanden kunnen ontbreken.';
 
   @override
   String get continueAction => 'Doorgaan';
@@ -9123,7 +9123,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „$name”, które rozpocznie z tym nową sesję.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Jeśli będziesz kontynuować, dotychczasowe wiadomości, tyle, ile się zmieści, zostaną wysłane do połączenia „$name”, które rozpocznie z nimi nową sesję. Plików może brakować.';
 
   @override
   String get continueAction => 'Kontynuuj';
@@ -9904,7 +9904,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Подключение Hermes этого чата удалено или теперь ведёт на другой сервер.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Если вы продолжите, всё сказанное в этом чате до сих пор будет отправлено подключению $name, которое начнёт с этим новый сеанс.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Если вы продолжите, предыдущие сообщения, сколько поместится, будут отправлены подключению $name, которое начнёт с ними новый сеанс. Файлы могут не попасть.';
 
   @override
   String get continueAction => 'Продолжить';
@@ -10685,7 +10685,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Pripojenie Hermes tohto chatu bolo odstránené alebo teraz vedie na iný server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Ak budete pokračovať, všetko, čo v tomto chate doteraz odznelo, sa odošle do pripojenia $name, ktoré s tým začne novú reláciu.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Ak budete pokračovať, doterajšie správy sa v rozsahu, ktorý sa zmestí, odošlú do pripojenia $name, ktoré s nimi začne novú reláciu. Súbory môžu chýbať.';
 
   @override
   String get continueAction => 'Pokračovať';
@@ -11466,7 +11466,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 连接已被移除，或现在指向另一台服务器。';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '如果继续，此聊天到目前为止的所有内容都会发送到 $name，并由其据此开始新会话。';
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果继续，之前的消息会在容量允许的范围内发送到 $name，并由其据此开始新会话。文件可能不会包含在内。';
 
   @override
   String get continueAction => '继续';
@@ -12247,7 +12247,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 連線已被移除，或現在指向另一部伺服器。';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '如果繼續，此聊天到目前為止的所有內容都會傳送到 $name，並由其據此開始新的工作階段。';
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果繼續，先前的訊息會在容量允許的範圍內傳送到 $name，並由其據此開始新的工作階段。檔案可能不會包含在內。';
 
   @override
   String get continueAction => '繼續';

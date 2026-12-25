@@ -25,6 +25,14 @@ final class HermesTranscript {
   /// chat stays open. Its next older page starts from the window read again.
   bool pagingMoved = false;
 
+  /// Its connection is another client's now: the next read is Hermes's own.
+  void outdated() {
+    previous = messages ?? previous;
+    messages = null;
+    paging = null;
+    pagingMoved = false;
+  }
+
   /// The chat's header, as its connection's list had it.
   String title = '';
   Map<String, Object> metadata = const <String, Object>{};
@@ -35,7 +43,7 @@ final class HermesTranscript {
 ///
 /// A window goes on showing a chat after the connection changed, which only
 /// the connection before could read again. So its transcripts stay, and those
-/// of the one in use and of any before are dropped.
+/// of any before are dropped.
 final class HermesTranscripts {
   HermesTranscripts(this._connection) : _inUse = _connection.identity ?? '';
 
@@ -84,6 +92,12 @@ final class HermesTranscripts {
       _kept.removeWhere((key, _) => key.$1 != _inUse);
     }
     _inUse = now;
-    _kept.removeWhere((key, _) => _connection.isInUse(key.$1) || key.$1 == now);
+    // Its own are read again, and filed as it is named now: a renewed
+    // credential renames it. Until then they are what a switch leaves behind.
+    for (final MapEntry(key: (owner, id), :value) in [..._kept.entries]) {
+      if (owner != now && !_connection.isInUse(owner)) continue;
+      _kept.remove((owner, id));
+      _kept[(now, id)] = value..outdated();
+    }
   }
 }

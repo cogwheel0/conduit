@@ -2016,7 +2016,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       final seeded = service is HermesSessionHistoryService &&
           history != null &&
           history.history.isNotEmpty &&
-          await service.takesSessionHistory();
+          await _hermesHistoryGoesAlong(service);
       if (seeded) noteLeftOut(history);
       final createdSessionId = seeded
           ? await service.createDesktopSession(
