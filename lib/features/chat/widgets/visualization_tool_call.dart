@@ -492,6 +492,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       if (mounted) setState(() => _webViewTooOld = true);
       return;
     }
+    if (!mounted) return;
     try {
       _purifier ??= await ref
           .read(visualizationLibrariesProvider)

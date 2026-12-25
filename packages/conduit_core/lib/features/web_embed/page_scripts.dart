@@ -1,13 +1,10 @@
 /// The scripts of a page someone else wrote, and what its policy lets run.
 ///
 /// Such a page may run its own scripts: those of its `<script>` elements, which
-/// carry [kPageScriptNonce], and its handlers (`onclick`). Nothing else counts
-/// as a script to it, a `javascript:` address included. The nonce is no secret.
+/// get [kPageScriptNonce] ([pageScriptNoncesScript]), and its handlers
+/// (`onclick`). Nothing else counts as a script to it, a `javascript:` address
+/// included. The nonce is no secret.
 library;
-
-import 'dart:convert';
-
-import 'html_tags.dart';
 
 /// The nonce of a page's script elements.
 const String kPageScriptNonce = 'conduit';
@@ -22,59 +19,73 @@ String pageScriptPolicy({Iterable<String> hosts = const []}) {
       "script-src-attr 'unsafe-inline'";
 }
 
-/// [html] with the nonce on each of its script elements. One of the page's own
-/// is put aside: with two of them a browser takes neither.
-String withPageScriptNonces(String html) {
-  final out = StringBuffer();
-  var from = 0;
-  for (final tag in htmlTags(html)) {
-    if (tag.name != 'script') continue;
-    out
-      ..write(html.substring(from, tag.nameEnd))
-      ..write(' nonce="$kPageScriptNonce"');
-    from = tag.nameEnd;
-    for (final own in tag.nonces) {
-      out
-        ..write(html.substring(from, own))
-        ..write('data-');
-      from = own;
-    }
-  }
-  out.write(html.substring(from));
-  return out.toString();
-}
-
-/// Gives a script element that a script of the page makes the nonce, before
-/// any of them runs. In the page and the frames it writes, not in a site shown
-/// in one.
-final String pageMadeScriptsScript =
-    '''
+/// Gives every script element of a page the nonce before it runs, whoever wrote
+/// it: the page itself, a frame's `srcdoc` in it, or a script of either. For
+/// every frame, before the page's own scripts: without it none of them run. It
+/// leaves a site shown in a frame alone.
+///
+/// The page's text stays as written. An engine runs observers before it runs a
+/// script element it has read, so one can be marked just in time. While a script
+/// runs it doesn't, so what `document.write` is given is marked in its text.
+final String pageScriptNoncesScript =
+    r'''
 (() => {
   if (location.protocol !== 'about:') return;
+  const mark = (node) => {
+    if (node.localName === 'script') node.nonce = '__NONCE__';
+  };
+  const wrap = (owner, name, make) => {
+    const own = owner.prototype[name];
+    owner.prototype[name] = function (...of) { return make.call(this, own, of); };
+  };
   for (const name of ['createElement', 'createElementNS']) {
-    const make = Document.prototype[name];
-    Document.prototype[name] = function (...of) {
+    wrap(Document, name, function (make, of) {
       const made = make.apply(this, of);
-      if (made.localName === 'script') made.nonce = ${jsonEncode(kPageScriptNonce)};
+      mark(made);
       return made;
-    };
+    });
   }
+  wrap(Range, 'createContextualFragment', function (make, of) {
+    const made = make.apply(this, of);
+    made.querySelectorAll('script').forEach(mark);
+    return made;
+  });
+  for (const name of ['write', 'writeln']) {
+    wrap(Document, name, function (write, of) {
+      return write.call(this,
+        of.join('').replace(/<script(?=[\s/>])/gi, '$& nonce=__NONCE__ '));
+    });
+  }
+  const watch = (root) => observer.observe(root, {childList: true, subtree: true});
+  const observer = new MutationObserver((records) => {
+    for (const {addedNodes} of records) {
+      for (const node of addedNodes) {
+        mark(node);
+        if (!node.shadowRoot) continue;
+        node.shadowRoot.querySelectorAll('script').forEach(mark);
+        watch(node.shadowRoot);
+      }
+    }
+  });
+  watch(document);
 })();
-''';
+'''
+        .replaceAll('__NONCE__', kPageScriptNonce);
 
 /// A JavaScript function that decides what a tapped link of the page does. It
-/// takes one that is given the address a link leads out of the page to.
+/// takes one that is given the address a link leads out of the page to, and one
+/// that gives what an address in the page is relative to, if to anything.
 ///
 /// A link to a part of the page scrolls there, and a `javascript:` one runs as
-/// a script of the page. Any other that is no full address (a file beside the
-/// page) or is a download or a `data:` page does nothing.
+/// a script of the page. Any other that makes no full address (a file beside
+/// the page) or is a download or a `data:` page does nothing.
 ///
 /// The page's own handlers come first, and one that cancels the tap has
 /// handled it. So the decision is made last, on the window, or right after a
 /// handler that keeps the tap from getting there.
 final String pageLinksFunction =
     r'''
-(open) => {
+(open, base = () => undefined) => {
     const linkOf = (event) => event.composedPath().find((node) =>
       (node.localName === 'a' || node.localName === 'area') &&
       hrefOf(node) !== null);
@@ -90,10 +101,9 @@ final String pageLinksFunction =
         (name === '' || name.toLowerCase() === 'top'
           ? document.documentElement : null);
     };
+    let link;
     const follow = (event) => {
       if (event.defaultPrevented) return;
-      const link = linkOf(event);
-      if (!link) return;
       const href = hrefOf(link).trim();
       event.preventDefault();
       if (href.startsWith('#')) {
@@ -114,7 +124,7 @@ final String pageLinksFunction =
       if (link.hasAttribute('download')) return;
       let url;
       try {
-        url = new URL(href.startsWith('//') ? `https:${href}` : href);
+        url = new URL(href.startsWith('//') ? `https:${href}` : href, base());
       } catch (_) {
         return;
       }
@@ -123,7 +133,9 @@ final String pageLinksFunction =
     };
     const first = (event) => {
       if (event.type === 'auxclick' && event.button !== 1) return;
-      if (!linkOf(event)) return;
+      const found = linkOf(event);
+      if (!found) return;
+      link = found;
       window.addEventListener(event.type, follow, { once: true });
       for (const name of ['stopPropagation', 'stopImmediatePropagation']) {
         const stop = event[name];
@@ -134,7 +146,17 @@ final String pageLinksFunction =
         };
       }
     };
-    window.addEventListener('click', first, true);
-    window.addEventListener('auxclick', first, true);
+    const listen = (root) => {
+      root.addEventListener('click', first, true);
+      root.addEventListener('auxclick', first, true);
+    };
+    listen(window);
+    // A link in a closed shadow tree is seen only from in there.
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (options) {
+      const root = attach.call(this, options);
+      if (root.mode === 'closed') listen(root);
+      return root;
+    };
 }'''
         .replaceFirst('__NONCE__', kPageScriptNonce);

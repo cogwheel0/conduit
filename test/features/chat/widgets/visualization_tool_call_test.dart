@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
@@ -33,10 +34,11 @@ final class _WebViews extends InAppWebViewPlatform {
 
   /// Whether the device's web view runs a script before the page's own.
   var scriptsFirst = true;
+  Future<void>? answers;
 
   @override
   PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
-      TestWebViewFeatures(scriptsFirst: scriptsFirst);
+      TestWebViewFeatures(scriptsFirst: scriptsFirst, answers: answers);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
@@ -308,6 +310,29 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+
+    testWidgets('is not made once the chart is gone', (tester) async {
+      final answers = Completer<void>();
+      final webViews = _installWebViews()..answers = answers.future;
+      final fetched = <String>[];
+      await tester.pumpWidget(
+        _harness(
+          fetched: fetched,
+          child: _visualization(
+            arguments: _arguments('<svg><rect width="4"/></svg>'),
+            result: _accepted,
+            status: 'completed',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      answers.complete();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(fetched, isEmpty);
+      expect(webViews.built, isEmpty);
     });
 
     testWidgets('is not made where its scripts may run first, and the row says '

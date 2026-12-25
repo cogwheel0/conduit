@@ -73,7 +73,7 @@ String? _hostPattern(String declared) {
   if (match == null) return null;
   final [scheme!, wildcard, host!, port] = match.groups([1, 2, 3, 4]);
   final number = port == null ? null : int.parse(port);
-  final standard = scheme.endsWith('s') ? 443 : 80;
+  final standard = const {'https', 'wss'}.contains(scheme) ? 443 : 80;
   return [
     if (wildcard != null) r'[^/]*\.',
     host.replaceAllMapped(RegExp(r'[.\[\]]'), (special) => '\\${special[0]}'),

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/web_embed/page_scripts.dart'
-    show pageMadeScriptsScript;
+    show pageScriptNoncesScript;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show webEmbedBlockedNetworkScript;
 import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
@@ -99,11 +99,11 @@ class _HeldWebViewTurnState extends State<HeldWebViewTurn> {
 }
 
 /// Takes WebRTC out of every frame ([webEmbedBlockedNetworkScript]), and lets
-/// the page's scripts make others ([pageMadeScriptsScript]). On Android
-/// it is certain to come before the page's own scripts only with a web view
+/// the page's own scripts run ([pageScriptNoncesScript]). On Android it is
+/// certain to come before the page's own scripts only with a web view
 /// that has the document-start feature: a page is not shown without it.
 UserScript heldNetworkScript() => UserScript(
-  source: '$webEmbedBlockedNetworkScript\n$pageMadeScriptsScript',
+  source: '$webEmbedBlockedNetworkScript\n$pageScriptNoncesScript',
   injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
   forMainFrameOnly: false,
   allowedOriginRules: const {'*'},

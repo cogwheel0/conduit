@@ -104,10 +104,11 @@ enum WebEmbedNetwork {
 
   /// Inline markup fetches nothing: its page allows inline scripts and
   /// styles and `data:`/`blob:` media only, no script but its own
-  /// ([pageScriptPolicy]), and its frame inherits that. A
-  /// web page's frame may show only that page's origin. The policy covers
-  /// loads alone: that no host is connected to ahead of one takes the web
-  /// view's own rules (`webViewHostRules`), which Android's has none of.
+  /// ([pageScriptPolicy], which takes the host's [pageScriptNoncesScript]),
+  /// and its frame inherits that. A web page's frame may show only that page's
+  /// origin. The policy covers loads alone: that no host is connected to ahead
+  /// of one takes the web view's own rules (`webViewHostRules`), which
+  /// Android's has none of.
   blocked,
 }
 
@@ -253,11 +254,7 @@ String wrapSandboxedHtmlDocument(
   bool fillAvailableHeight = false,
 }) {
   final sandboxedSource = _injectSandboxBootstrap(source, argsText: argsText);
-  final encodedSource = escapeHtmlAttribute(
-    network == WebEmbedNetwork.blocked
-        ? withPageScriptNonces(sandboxedSource)
-        : sandboxedSource,
-  );
+  final encodedSource = escapeHtmlAttribute(sandboxedSource);
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'srcdoc="$encodedSource"',
     policies: [

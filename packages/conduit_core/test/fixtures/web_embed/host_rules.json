@@ -116,7 +116,9 @@
       "hosts": [
         "https://tides.example:443",
         "http://tides.example:80",
-        "wss://pier.example:8443"
+        "wss://pier.example:8443",
+        "ws://quay.example:80",
+        "ws://quay.example:443"
       ],
       "frameHosts": [],
       "rules": [
@@ -188,6 +190,42 @@
         {
           "trigger": {
             "url-filter": "^wss?://pier\\.example:8443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://quay\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://quay\\.example/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^https?://quay\\.example:443/",
+            "url-filter-is-case-sensitive": false
+          },
+          "action": {
+            "type": "ignore-previous-rules"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://quay\\.example:443/",
             "url-filter-is-case-sensitive": false
           },
           "action": {

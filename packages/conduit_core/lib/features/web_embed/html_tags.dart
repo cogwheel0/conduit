@@ -1,16 +1,9 @@
 /// A page's tags, read from its text as a browser reads them.
 library;
 
-/// An opening tag: where its name ends, the attributes in [_attributesRead],
-/// where any `nonce` attribute begins, and, for an element that holds text and
-/// no markup, that text.
-typedef HtmlTag = ({
-  String name,
-  int nameEnd,
-  Map<String, String> attributes,
-  List<int> nonces,
-  String text,
-});
+/// An opening tag: the attributes in [_attributesRead] and, for an element that
+/// holds text and no markup, that text.
+typedef HtmlTag = ({String name, Map<String, String> attributes, String text});
 
 /// The opening tags of [html], comments and the text of scripts and the like
 /// left out. The time grows with the length alone, whatever the text holds: it
@@ -21,25 +14,25 @@ Iterable<HtmlTag> htmlTags(String html) sync* {
     at = html.indexOf('<', at);
     if (at < 0) return;
     if (html.startsWith('<!--', at)) {
-      at = html.indexOf('-->', at + 2);
-      if (at < 0) return;
+      final comment = _comment.matchAsPrefix(html, at);
+      if (comment == null) return;
+      at = comment.end;
       continue;
     }
     at++;
     if (at >= html.length || !_isLetter(html.codeUnitAt(at))) continue;
-    final (:name, :nameEnd, :attributes, :nonces, :end) = _readTag(html, at);
+    final (:name, :attributes, :end) = _readTag(html, at);
     // Never closed: no tag, and nothing comes after it.
     if (end == null) return;
     at = end;
+    if (name == 'plaintext') return;
     final closing = _textUntil[name];
     if (closing != null) {
       at = closing.allMatches(html, end).firstOrNull?.start ?? html.length;
     }
     yield (
       name: name,
-      nameEnd: nameEnd,
       attributes: attributes,
-      nonces: nonces,
       text: html.substring(end, at),
     );
   }
@@ -47,9 +40,13 @@ Iterable<HtmlTag> htmlTags(String html) sync* {
 
 /// Elements that hold text up to their own closing tag, not markup.
 final _textUntil = {
-  for (final name in ['script', 'style', 'textarea', 'title', 'noscript'])
-    name: RegExp('</$name', caseSensitive: false),
+  for (final name in [
+    'script', 'style', 'textarea', 'title', 'noscript', //
+    'xmp', 'iframe', 'noembed', 'noframes',
+  ])
+    name: RegExp('</$name(?=[\\s/>])', caseSensitive: false),
 };
+final _comment = RegExp(r'<!--(?:-?>|[\s\S]*?--!?>)');
 
 const _attributesRead = {
   'src', 'srcset', 'poster', 'data', 'href', 'xlink:href', //
@@ -59,14 +56,10 @@ const _longestAttributeRead = 10;
 
 /// The tag whose name begins at [at], as a browser reads one: a `>` inside a
 /// quoted value does not close it. `end` is after its `>`, null without one.
-({
-  String name,
-  int nameEnd,
-  Map<String, String> attributes,
-  List<int> nonces,
-  int? end,
-})
-_readTag(String html, int at) {
+({String name, Map<String, String> attributes, int? end}) _readTag(
+  String html,
+  int at,
+) {
   int skip(int from, bool Function(int unit) over) {
     var i = from;
     while (i < html.length && over(html.codeUnitAt(i))) {
@@ -79,7 +72,6 @@ _readTag(String html, int at) {
   final nameEnd = skip(at, inName);
   final name = html.substring(at, nameEnd).toLowerCase();
   final attributes = <String, String>{};
-  final nonces = <int>[];
   var i = nameEnd;
   while (true) {
     i = skip(i, (unit) => _isSpace(unit) || unit == _slash);
@@ -87,9 +79,7 @@ _readTag(String html, int at) {
     if (html.codeUnitAt(i) == _close) {
       return (
         name: name,
-        nameEnd: nameEnd,
         attributes: attributes,
-        nonces: nonces,
         end: i + 1,
       );
     }
@@ -99,7 +89,6 @@ _readTag(String html, int at) {
     final attribute = i - start > _longestAttributeRead
         ? ''
         : html.substring(start, i).toLowerCase();
-    if (attribute == 'nonce') nonces.add(start);
     i = skip(i, _isSpace);
     if (i >= html.length || html.codeUnitAt(i) != _equals) continue;
     i = skip(i + 1, _isSpace);
@@ -122,9 +111,7 @@ _readTag(String html, int at) {
   }
   return (
     name: name,
-    nameEnd: nameEnd,
     attributes: attributes,
-    nonces: nonces,
     end: null,
   );
 }

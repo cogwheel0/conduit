@@ -6,7 +6,8 @@
 /// other frame can be looked into. The app reaches Conduit over a message port
 /// alone, which the first script of its document opens before the app runs and
 /// keeps: neither a site shown in one of the app's frames nor a page that takes
-/// the app's place has it.
+/// the app's place has it. The app's scripts run only with
+/// [pageScriptNoncesScript] in every frame.
 library;
 
 import 'dart:convert';
@@ -104,15 +105,14 @@ String mcpAppFrameDocument(OpenWebUiMcpAppResource resource) {
         if (RegExp(r"^[^\s;,']+$").hasMatch(host)) host,
     ],
   );
-  return withPageScriptNonces(
-    mcpAppPageDocument(
+  return mcpAppPageDocument(
       resource,
       head:
           '<meta http-equiv="Content-Security-Policy" '
           'content="${escapeHtmlAttribute(policy)}">'
           '<style>:where(:root){color-scheme:light dark}</style>'
-          '<script>${mcpAppFrameScript().replaceAll('</', r'<\/')}</script>',
-    ),
+          '<script nonce="$kPageScriptNonce">'
+          '${mcpAppFrameScript().replaceAll('</', r'<\/')}</script>',
   );
 }
 
@@ -228,9 +228,12 @@ String mcpAppFrameScript() =>
   page.postMessage('conduit:app', '*', [theirs]);
   const openLink = (url) =>
     deliverToHost({jsonrpc: '2.0', method: 'conduit/open-link', params: {url}});
-  ($pageLinksFunction)(openLink);
+  // An address without a site means one only under a `<base>` of the app's.
+  const ownBase = document.baseURI;
+  const base = () => document.baseURI === ownBase ? undefined : document.baseURI;
+  ($pageLinksFunction)(openLink, base);
   window.open = (url) => {
-    if (url) openLink(String(url));
+    try { if (url) openLink(new URL(url, base()).href); } catch (_) {}
     return null;
   };
   // Cancelled first, before any of the app's handlers, which cannot undo it.

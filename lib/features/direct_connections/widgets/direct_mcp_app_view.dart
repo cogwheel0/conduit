@@ -102,10 +102,16 @@ final class _DirectMcpAppViewState extends State<DirectMcpAppView> {
   @override
   Widget build(BuildContext context) {
     if (!kDebugMode) return const SizedBox.shrink();
+    return HeldWebViewTurn(
+      key: ValueKey((widget.serverId, widget.generation, _session)),
+      builder: (_, loading) => _webView(loading),
+    );
+  }
+
+  Widget _webView(VoidCallback loading) {
     final session = _session;
     final origin = _documentUrl.origin;
     return InAppWebView(
-      key: ValueKey((widget.serverId, widget.generation, session)),
       initialData: InAppWebViewInitialData(
         data: directMcpAppContainedHtml(widget.html, widget.resourcePolicy),
         baseUrl: WebUri(_documentUrl.toString()),
@@ -156,6 +162,7 @@ final class _DirectMcpAppViewState extends State<DirectMcpAppView> {
       onLoadStart: (_, url) {
         if (url?.uriValue == _documentUrl) {
           _initialNavigationAllowed = false;
+          loading();
         }
       },
       shouldOverrideUrlLoading: (_, action) async {

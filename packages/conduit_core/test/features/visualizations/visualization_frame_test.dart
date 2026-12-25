@@ -67,7 +67,6 @@ void main() {
         "frame-src 'none'",
         "form-action 'none'",
         "base-uri 'none'",
-        "script-src-attr 'none'",
       ]) {
         expect(policy(frame), contains(directive));
       }
@@ -79,9 +78,6 @@ void main() {
       ]) {
         expect(policy(host), contains(directive));
       }
-    });
-
-    test('let only their own script elements run', () {
       ComposedPage(page).expectOnlyItsScripts(handlers: false);
       // Those the runtime makes of the content and the libraries too.
       expect(frame.outerHtml, contains("script.nonce = 'conduit';"));

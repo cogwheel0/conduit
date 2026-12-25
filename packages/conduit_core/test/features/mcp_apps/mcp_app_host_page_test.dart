@@ -61,7 +61,13 @@ void main() {
     page.expectOnlyItsScripts(hosts: ['blob:', 'https://cdn.tides.example']);
     // Its page as written, after the host's tags.
     expect(page.frame, startsWith('<!doctype html>'));
-    expect(page.frame, contains('<script nonce="conduit">start()</script>'));
+    expect(page.frame, endsWith('<html><head><script>start()</script></head>'
+        '<body><script src="https://cdn.tides.example/a.js"></script></body></html>'));
+    // The one of its own comes first, and is marked: nothing else marks it.
+    expect(
+      RegExp('<script[^>]*>').firstMatch(page.frame)![0],
+      '<script nonce="conduit">',
+    );
   });
 
   test('what is no host adds nothing to the policy', () {
@@ -90,6 +96,49 @@ globalThis.MessageChannel = class {
 $page''');
     if (painted == null) return;
     expect(painted, 'crate 7 | ui/initialize, ui/notifications/initialized');
+  });
+
+  test('a link or a window leads where it does under a base of the app\'s, and '
+      'nowhere without one', () {
+    final asked = _node('''
+const asked = [], runs = [];
+let port;
+const define = (name, value) =>
+  Object.defineProperty(globalThis, name, {value, writable: true, configurable: true});
+define('window', globalThis);
+define('parent', {postMessage() {}});
+define('location', {});
+define('navigator', {});
+define('setInterval', () => 0);
+define('addEventListener', (type, run) => { if (type === 'click') runs.push(run); });
+define('removeEventListener', () => {});
+define('MutationObserver', class { observe() {} });
+define('Element', class { attachShadow() {} });
+define('MessageChannel', class {
+  port1 = {postMessage: (text) => asked.push(JSON.parse(text).params.url)};
+});
+define('document', {baseURI: 'https://app.invalid/index.html'});
+(0, eval)(${jsonEncode(mcpAppFrameScript())});
+const tap = (href) => {
+  const link = {localName: 'a', getAttribute: () => href, hasAttribute: () => false};
+  const event = {type: 'click', composedPath: () => [link], preventDefault() {}};
+  const before = runs.length;
+  runs[0](event);
+  runs.splice(before).forEach((run) => run(event));
+};
+const all = () => { tap('/guide'); tap('https://a.example/x'); open('help'); open('https://a.example/y'); };
+all();
+asked.push('|');
+document.baseURI = 'https://docs.example/en/';
+all();
+asked.join(' ')''');
+    if (asked == null) return;
+    expect(
+      asked,
+      'https://a.example/x https://a.example/y | '
+      'https://docs.example/guide https://a.example/x '
+      'https://docs.example/en/help https://a.example/y',
+    );
   });
 
   test("the host page hears the app's own window alone, and answers over the "

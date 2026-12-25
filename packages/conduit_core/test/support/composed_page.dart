@@ -1,4 +1,3 @@
-import 'package:conduit_core/features/web_embed/html_tags.dart';
 import 'package:test/test.dart';
 
 /// A page the core composes around someone else's: a host page with the other
@@ -21,7 +20,8 @@ final class ComposedPage {
 
   /// Checks what keeps the page in its frame to its own scripts: no origin it
   /// shares, no script file but from [hosts], no inline script but by the nonce
-  /// or as a handler, and the nonce on every script element.
+  /// or as a handler. The page's own get the nonce once they are there, the host
+  /// page's have it.
   void expectOnlyItsScripts({
     List<String> hosts = const [],
     bool handlers = true,
@@ -54,12 +54,7 @@ final class ComposedPage {
       all.any((policy) => policy['script-src-attr']?.single == "'none'"),
       !handlers,
     );
-    for (final document in [host, frame]) {
-      for (final tag in htmlTags(document)) {
-        if (tag.name != 'script') continue;
-        expect(document.substring(tag.nameEnd), startsWith(' nonce="conduit"'));
-      }
-    }
+    expect(host, isNot(contains(RegExp('<script(?! nonce="conduit">)'))));
   }
 
   static Map<String, List<String>> _directives(String policy) => {
