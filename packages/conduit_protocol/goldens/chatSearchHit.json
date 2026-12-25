@@ -23,7 +23,8 @@
       "markUnread": true,
       "generateTitle": false,
       "export": false,
-      "tags": true
+      "tags": true,
+      "delete": true
     }
   }
 }

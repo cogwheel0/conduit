@@ -2123,9 +2123,9 @@ class AuthStateManager extends _$AuthStateManager {
 
   /// Signs out of [accountId] and forgets it on this device.
   ///
-  /// The server is asked to end the session first (best effort: a server
-  /// that cannot be reached does not keep the account on this device). Then
-  /// its tokens, saved sign-in and record go, and finally its local data.
+  /// Its tokens, saved sign-in and record go first, then its local data. The
+  /// server is asked to end the session once the account is gone here; that
+  /// answer is not waited for, and changes nothing here.
   /// Every other account, Hermes and Direct are left alone. When it is the
   /// active account, [thenActivate] -- another saved account -- takes over;
   /// without one no Open WebUI account is left active.
@@ -2174,22 +2174,25 @@ class AuthStateManager extends _$AuthStateManager {
       );
 
       final bool signedIn;
-      var revoked = false;
-      if (await isActive()) {
-        revoked = await _endRemovedSession(storage, accountId);
-      }
+      final (:sessions, :takeBack) = await _sessionsToEnd(
+        storage,
+        accountId,
+        active: await isActive(),
+      );
 
-      // A switch can finish while the server is asked. The account is then
-      // no longer the active one, and leaving it must not touch the one that
-      // is: no boundary, no tokenless state for the account now in use.
+      // Leaving an account not in use must not touch the one that is: no
+      // boundary, no tokenless state for it.
       var removedInactive = false;
       if (!await isActive()) {
-        if (!revoked) await _revokeVaultedSession(storage, accountId);
-        // The reverse too: a switch to it can land while its vaulted session
-        // is ended on the server. Storage then declines, and it is removed
-        // below as the active account, behind a boundary, so auth does not
-        // go on holding the token of an account that is gone.
-        removedInactive = await storage.removeInactiveAccount(accountId);
+        // A sign-in can make it active meanwhile. Storage then declines, and
+        // it is removed below as the active account, behind a boundary, so
+        // auth does not go on holding the token of an account that is gone.
+        try {
+          removedInactive = await storage.removeInactiveAccount(accountId);
+        } catch (_) {
+          takeBack();
+          rethrow;
+        }
       }
       if (removedInactive) {
         releaseRenewals();
@@ -2205,6 +2208,7 @@ class AuthStateManager extends _$AuthStateManager {
           );
         } catch (error, stackTrace) {
           releaseRenewals();
+          takeBack();
           _logAuthenticationFailure(
             'account-sign-out-failed',
             error,
@@ -2229,6 +2233,7 @@ class AuthStateManager extends _$AuthStateManager {
               );
       }
 
+      _endRemovedSessions(sessions);
       if (browserSession != null) {
         unawaited(_revokeBrowserSessions([browserSession]));
       }
