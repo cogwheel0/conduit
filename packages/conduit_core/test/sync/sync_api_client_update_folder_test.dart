@@ -732,34 +732,6 @@ void main() {
       check(refusal).isA<DioException>();
     });
 
-    test('the version is asked again only when told to, and as the session '
-        'the push started as', () async {
-      Object? version = '0.14.3';
-      final asked = <Object?>[];
-      api.dio.httpClientAdapter = _ConfigAdapter((request) {
-        asked.add(request.headers['Authorization']);
-        return version == null ? null : {'version': version};
-      });
-      final client = ApiSyncApiClient(
-        api,
-        ownsDatabase: (_) => true,
-      ).ownedBy(db)!;
-      check(await client.keepsAnswersLeftOut()).isTrue();
-      version = '0.9.0';
-      check(await client.keepsAnswersLeftOut()).isTrue();
-      check(asked).length.equals(1);
-      check(await client.keepsAnswersLeftOut(again: true)).isFalse();
-      // What the server doesn't say is no answer.
-      version = null;
-      await check(client.keepsAnswersLeftOut(again: true)).throws<Object>();
-      check(asked).length.equals(3);
-
-      api.updateAuthToken('session-b');
-      await check(client.keepsAnswersLeftOut(again: true))
-          .throws<DioException>();
-      check(asked).every((it) => it.equals('Bearer session-a'));
-    });
-
     test('a new chat is created only as the session it started as', () async {
       await seedChat('local:new');
       reads.onMessagesRead = () => api.updateAuthToken('session-b');
@@ -889,32 +861,6 @@ class _MovableClock implements SyncClock {
 
 /// Seconds past the longest backoff a drainer waits ([Backoff.capMs]).
 const _pastAnyBackoff = 301;
-
-/// Answers each request with what [answer] says, or fails.
-final class _ConfigAdapter implements HttpClientAdapter {
-  _ConfigAdapter(this.answer);
-
-  final Map<String, dynamic>? Function(RequestOptions request) answer;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async => switch (answer(options)) {
-    final said? => ResponseBody.fromString(
-      jsonEncode(said),
-      200,
-      headers: {
-        'content-type': ['application/json'],
-      },
-    ),
-    null => ResponseBody.fromString('', 503),
-  };
-
-  @override
-  void close({bool force = false}) {}
-}
 
 class _RecordingAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];

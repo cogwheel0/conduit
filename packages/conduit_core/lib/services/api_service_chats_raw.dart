@@ -310,10 +310,11 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
-  /// [ServerVersionCompat.keepsAnswersLeftOut] of the server, reading its
-  /// version, as the session of [authSnapshot], when no read has told it.
-  /// [again] reads it whatever was told before, as the server at this address
-  /// may be another by now, and throws when that fails.
+  /// [ServerVersionCompat.keepsAnswersLeftOut] of the server, as its version
+  /// said last. With [again], or when no read has told it, the server is asked
+  /// now, as the session of [authSnapshot]: another one can be at this address
+  /// since. One that does not say its version keeps none. When it can't be
+  /// asked, that is false too, but thrown with [again].
   Future<bool> keepsAnswersLeftOut({
     ApiAuthSnapshot? authSnapshot,
     bool again = false,
@@ -326,12 +327,11 @@ mixin _ChatsRawApi on _ApiServiceBase {
               options: _withAuthSnapshot(Options(), authSnapshot),
             )
             .timeout(const Duration(seconds: 5));
-        final data = response.data is String && response.data != ''
-            ? json.decode(response.data as String)
-            : response.data;
-        if (data is! Map || data['version'] == null) {
-          throw const FormatException('The server did not say its version.');
-        }
+        final data = switch (response.data) {
+          final String text => json.decode(text),
+          final Object? data => data,
+        };
+        if (data is! Map) throw const FormatException('Not a configuration.');
         _setChatRequestMetadataFormatFromVersion(data['version']);
       } catch (_) {
         if (again) rethrow;

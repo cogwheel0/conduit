@@ -293,8 +293,15 @@ class FakeSyncApiClient implements SyncApiClient {
   /// Whether the server is one that keeps what a save leaves out.
   bool keepsLeftOut = true;
 
+  /// What an earlier read of its version said, until it is asked again; null
+  /// when that is still so.
+  bool? rememberedAsKeeping;
+
   @override
-  Future<bool> keepsAnswersLeftOut({bool again = false}) async => keepsLeftOut;
+  Future<bool> keepsAnswersLeftOut({bool again = false}) async {
+    if (again) rememberedAsKeeping = null;
+    return rememberedAsKeeping ?? keepsLeftOut;
+  }
 
   @override
   Future<List<String>> getChatTaskIds(String chatId) async {
