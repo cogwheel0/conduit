@@ -78,11 +78,20 @@ void main() {
       ('http://[fd00::12]:3000/', []),
       ('about:blank', ['https://ai.harbour.lan:8443']),
       ('https://camera.example/', ['https://ai.harbour.lan']),
+      // In a sandboxed page, which may be such a server's.
+      ('https://camera.example/', ['null', 'https://embed.conduit.local']),
+      // The sandboxed page itself, and a page in no sandbox below ours.
+      ('https://pier.example/', ['https://embed.conduit.local']),
+      (
+        'https://camera.example/',
+        ['https://pier.example', 'https://embed.conduit.local'],
+      ),
     ]);
     if (has == null) return;
     check(has).deepEquals([
       ...[true, true, true, true],
       ...[false, false, false, false, false],
+      ...[false, true, true],
     ]);
   });
 

@@ -8074,7 +8074,7 @@
   "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "savedServersUnread": "Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.",
   "webPageServersUnread": "Túto stránku nemožno zobraziť, pretože sa nepodarilo načítať zoznam uložených serverov. Reštartujte Conduit.",
-  "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec. Živé video na jeho webových stránkach nefunguje.",
+  "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec. Niektoré živé videá na jeho webových stránkach nefungujú.",
   "toolSignInNotSetUp": "Prihlásenie k tomuto nástroju nie je na serveri správne nastavené. Obráťte sa na správcu.",
   "toolSignInMessageSentWithout": "{tool} vyžaduje prihlásenie, preto bola vaša správa odoslaná bez tohto nástroja.",
   "toolSignInsTitle": "Prihlásenia k nástrojom",

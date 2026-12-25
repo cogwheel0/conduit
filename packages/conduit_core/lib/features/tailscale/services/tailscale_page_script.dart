@@ -14,10 +14,11 @@ import 'tailscale_router.dart';
 /// on the ordinary network. Empty when no server is set to Always.
 ///
 /// [page] is what the web view opens. Where that is such a server, every frame
-/// is without WebRTC, whosever it is: a sandboxed page's frames can't tell
-/// whose page they are in. Otherwise a frame goes by its address and those
-/// above it, for a page that goes on to such a server later. Until the saved
-/// servers are read, any may be one. [alsoAlways]: servers not saved yet.
+/// is without WebRTC, whosever it is. Otherwise a frame goes by its address and
+/// those above it, for a page that goes on to such a server later. The frames
+/// in a sandboxed page see "null" for it, so there it may be such a server's.
+/// Until the saved servers are read, any may be one. [alsoAlways]: servers not
+/// saved yet.
 String tailscalePageScript(
   TailscaleRouter router, {
   Uri? page,
@@ -37,7 +38,8 @@ String tailscalePageScript(
   };
   const isAlways = (address) => always.includes(hostOf(address)
     .replace(/^\\[|\\]\$/g, '').replace(/\\.+\$/, ''));
-  if (![location.href, ...(location.ancestorOrigins ?? [])].some(isAlways)) {
+  const above = [...(location.ancestorOrigins ?? [])];
+  if (!above.includes('null') && ![location.href, ...above].some(isAlways)) {
     return;
   }
 $webEmbedBlockedNetworkScript})();

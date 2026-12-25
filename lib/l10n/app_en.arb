@@ -14218,9 +14218,9 @@
   "@webPageServersUnread": {
     "description": "In place of a sign-in page in a web view (single sign-on, a sign-in proxy, a tool, LibreChat, the Hermes dashboard): a list of saved servers could not be read, so no web page may load, as one of the servers may be set to always use Tailscale. Restarting is the only way out: Direct only, which savedServersUnread names, does not help a web page. The words of desktopEmbedServersUnread."
   },
-  "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all. Live video in web pages from it doesn't work.",
+  "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all. Some live video in web pages from it doesn't work.",
   "@tailscaleAlwaysNote": {
-    "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale. Live video in web pages (WebRTC) would, so it is turned off there; 'it' is the server."
+    "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale. Live video by WebRTC in web pages would, so it is turned off there, while other live video works; 'it' is the server."
   },
   "toolSignInNotSetUp": "This tool's sign-in isn't set up correctly on the server. Ask an administrator.",
   "@toolSignInNotSetUp": {
