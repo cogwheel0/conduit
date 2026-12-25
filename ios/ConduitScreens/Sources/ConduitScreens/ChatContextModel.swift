@@ -46,7 +46,8 @@ public final class ChatContextModel {
   private let current: () -> (chatId: String?, conversation: Int)
   private let answering: () -> Bool
   private let conversation: Int
-  private var accounts = 0
+  private var accounts: AccountChanges?
+  private var accountGone = false
   private var watching: AnyObject?
   private var loads = 0
 
@@ -59,12 +60,13 @@ public final class ChatContextModel {
     self.current = current
     self.answering = answering
     conversation = current().conversation
+    accounts = AccountChanges(client) { [weak self] in
+      self?.accountGone = true
+      self?.onOwnerGone?()
+    }
     watching = client.watch { [weak self] event in
       guard let self, case .event(_, .success(let event)) = event else { return }
       switch event {
-      case .accountsChanged:
-        self.accounts += 1
-        self.onOwnerGone?()
       // A compaction still running when the sheet asked is done once the
       // chat changes on the server: the report is read again.
       case .chatsChanged(let changed) where self.pending && (changed.chatId == nil || changed.chatId == chatId):
@@ -77,7 +79,7 @@ public final class ChatContextModel {
 
   public var owns: Bool {
     let now = current()
-    return now.chatId == chatId && now.conversation == conversation && accounts == 0
+    return now.chatId == chatId && now.conversation == conversation && !accountGone
   }
 
   /// A compaction runs on the server, started here or before the sheet.

@@ -94,7 +94,10 @@ fn its_new_chat_is_temporary_and_stays_so(cx: &mut TestAppContext) {
     assert!(is_temporary(&pane, vcx));
     assert_eq!(text_of(&pane, vcx), "Which beans first?");
     assert_eq!(attached(&pane, vcx), ["beds.md", "Garden"]);
-    assert_eq!(saves(&daemon).last().map(String::as_str), Some(""));
+    assert_eq!(
+        saves(&daemon).last().map(String::as_str),
+        Some("Which beans first?")
+    );
     assert!(!offers_compare(&pane, vcx));
     pane.update(vcx, |p, cx| p.toggle_temporary(cx));
     vcx.run_until_parked();
@@ -259,50 +262,6 @@ fn a_new_chat_settles_whatever_the_two_kinds_have_picked(cx: &mut TestAppContext
     }
 }
 
-/// Back to a kept new chat, its stored draft is read first: a mention chosen
-/// before goes along with its words, and still counts as one.
-#[gpui_kit::test]
-fn a_mention_goes_along_while_the_stored_draft_is_read(cx: &mut TestAppContext) {
-    for draft in ["", "An older draft"] {
-        let (daemon, stores, pane, vcx) = bench(cx);
-        drafts(&daemon);
-        daemon.on::<methods::DraftsGet>(move |_| Ok(serde_json::json!({"text": draft})));
-        rule(true, &stores, vcx);
-        new_chat(&stores, vcx);
-        let mention = conduit_protocol::ComposerMentionDto {
-            start: 4,
-            end: 10,
-            id: "skill-1".into(),
-            label: "Sowing".into(),
-            id_type: "S".into(),
-            kind: conduit_protocol::MentionKind::Skill,
-        };
-        pane.update_in(vcx, |p, window, cx| {
-            p.composer.update(cx, |c, cx| {
-                c.restore_with("Use $sowing", std::slice::from_ref(&mention), window, cx)
-            })
-        });
-        vcx.run_until_parked();
-        let before = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
-        assert_eq!(before.len(), 1);
-        let typed = text_of(&pane, vcx);
-
-        let read = daemon.hold::<methods::DraftsGet>();
-        rule(false, &stores, vcx);
-        assert!(!is_temporary(&pane, vcx));
-        assert_eq!(text_of(&pane, vcx), typed, "the draft is still read");
-        read.release();
-        vcx.run_until_parked();
-        let text = text_of(&pane, vcx);
-        assert!(text.contains("Use ") && text.contains(draft), "{text}");
-        let after = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
-        let ids = |m: &[conduit_protocol::ComposerMentionDto]| -> Vec<String> {
-            m.iter().map(|m| m.id.clone()).collect()
-        };
-        assert_eq!(ids(&after), ids(&before), "{text}");
-    }
-}
-
 /// The model that should go along is refused: nothing is asked again and
 /// again, and only a Hermes agent's new chat is not temporary.
 #[gpui_kit::test]
@@ -411,85 +370,39 @@ fn typed_in_a_folder(
     vcx.run_until_parked();
 }
 
-/// The words typed stay in the box with their mention, whichever of the
-/// daemon's answers comes first as the chat changes its kind, and each new
-/// chat ends as the kind its model says.
+/// The words typed stay in the box with their mention as the chat changes its
+/// kind, and each new chat ends as the kind its model says.
 #[gpui_kit::test]
-fn words_in_a_folders_new_chat_outlast_every_order_of_answers(cx: &mut TestAppContext) {
+fn words_in_a_folders_new_chat_stay_as_it_changes(cx: &mut TestAppContext) {
     let agent = "hermes:agent:a";
     for own in ["", "k", agent] {
-        for draft_last in [true, false] {
-            for (stored, temporary) in [("k", "k"), ("k", agent), (agent, "k"), (agent, agent)] {
-                let case = format!("own {own:?}, picks {stored} and {temporary}, {draft_last}");
-                let (daemon, stores, pane, vcx) = bench(cx);
-                drafts(&daemon);
-                let asked = picks_per_kind(&daemon, stored, temporary);
-                rule(true, &stores, vcx);
-                typed_in_a_folder(own, &daemon, &stores, &pane, vcx);
-                let settled = |vcx: &mut VisualTestContext| {
-                    let mentions = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
-                    assert_eq!(text_of(&pane, vcx), "Use $sowing", "{case}");
-                    assert_eq!(mentions.len(), 1, "{case}");
-                    let hermes = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).is_hermes());
-                    assert_eq!(is_temporary(&pane, vcx), !hermes, "{case}");
-                    hermes
-                };
-                settled(vcx);
-
-                for model in [agent, "k", agent] {
-                    let read = daemon.hold::<methods::DraftsGet>();
-                    let list = daemon.hold::<methods::ModelsList>();
-                    pane.update(vcx, |p, cx| {
-                        p.composer_store
-                            .update(cx, |c, cx| c.select_model(model, cx))
-                    });
-                    vcx.run_until_parked();
-                    let (first, last) = if draft_last {
-                        (list, read)
-                    } else {
-                        (read, list)
-                    };
-                    first.release();
-                    vcx.run_until_parked();
-                    last.release();
-                    vcx.run_until_parked();
-                    assert_eq!(settled(vcx), model == agent, "{case}: {model}");
-                }
-                let calls = asked.load(Ordering::SeqCst);
-                assert!(calls < 40, "{case}: {calls} requests");
-            }
-        }
-    }
-}
-
-/// The rule goes and comes back before the stored draft is read: the words
-/// typed are there throughout, once, with their mention.
-#[gpui_kit::test]
-fn words_outlast_a_rule_that_goes_and_comes_back(cx: &mut TestAppContext) {
-    for draft in ["", "An older draft"] {
-        for back_before_the_read in [true, false] {
+        for (stored, temporary) in [("k", "k"), ("k", agent), (agent, "k"), (agent, agent)] {
+            let case = format!("own {own:?}, picks {stored} and {temporary}");
             let (daemon, stores, pane, vcx) = bench(cx);
             drafts(&daemon);
-            daemon.on::<methods::DraftsGet>(move |_| Ok(serde_json::json!({"text": draft})));
+            let asked = picks_per_kind(&daemon, stored, temporary);
             rule(true, &stores, vcx);
-            typed_in_a_folder("", &daemon, &stores, &pane, vcx);
-            let read = daemon.hold::<methods::DraftsGet>();
-            rule(false, &stores, vcx);
-            if back_before_the_read {
-                rule(true, &stores, vcx);
-                read.release();
+            typed_in_a_folder(own, &daemon, &stores, &pane, vcx);
+            let settled = |vcx: &mut VisualTestContext| {
+                let mentions = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
+                assert_eq!(text_of(&pane, vcx), "Use $sowing", "{case}");
+                assert_eq!(mentions.len(), 1, "{case}");
+                let hermes = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).is_hermes());
+                assert_eq!(is_temporary(&pane, vcx), !hermes, "{case}");
+                hermes
+            };
+            settled(vcx);
+
+            for model in [agent, "k", agent] {
+                pane.update(vcx, |p, cx| {
+                    p.composer_store
+                        .update(cx, |c, cx| c.select_model(model, cx))
+                });
                 vcx.run_until_parked();
-            } else {
-                read.release();
-                vcx.run_until_parked();
-                rule(true, &stores, vcx);
+                assert_eq!(settled(vcx), model == agent, "{case}: {model}");
             }
-            assert!(is_temporary(&pane, vcx));
-            let text = text_of(&pane, vcx);
-            assert_eq!(text.matches("Use $sowing").count(), 1, "{text}");
-            assert!(text.starts_with(draft), "{text}");
-            let mentions = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
-            assert_eq!(mentions.len(), 1, "{text}");
+            let calls = asked.load(Ordering::SeqCst);
+            assert!(calls < 40, "{case}: {calls} requests");
         }
     }
 }
@@ -528,4 +441,229 @@ fn a_message_sent_before_the_pick_is_answered_keeps_the_rule(cx: &mut TestAppCon
         pick.release();
         vcx.run_until_parked();
     }
+}
+
+/// New Chat's stored draft, as the daemon keeps it.
+fn stored_draft(daemon: &FakeDaemon, text: &str) -> Arc<Mutex<String>> {
+    let kept = Arc::new(Mutex::new(text.to_string()));
+    daemon.on::<methods::DraftsSave>({
+        let kept = kept.clone();
+        move |p| {
+            if p["chatId"].is_null() {
+                *kept.lock().unwrap() = p["text"].as_str().unwrap().to_string();
+            }
+            Ok(serde_json::json!({"text": p["text"]}))
+        }
+    });
+    daemon.on::<methods::DraftsGet>({
+        let kept = kept.clone();
+        move |p| match p["chatId"].is_null() {
+            true => Ok(serde_json::json!({"text": *kept.lock().unwrap()})),
+            false => Ok(serde_json::json!({"text": ""})),
+        }
+    });
+    kept
+}
+
+fn type_in(text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(text);
+    wait_past_saves(vcx);
+}
+
+/// New Chat's stored draft is shown while the rule makes it temporary, and
+/// stays stored as it was: the page says that nothing typed there is kept.
+#[gpui_kit::test]
+fn nothing_typed_while_the_rule_holds_is_stored(cx: &mut TestAppContext) {
+    for opened_under_it in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = stored_draft(&daemon, "An older draft");
+        daemon.on::<methods::TurnsSend>(|_| {
+            Ok(serde_json::json!({
+                "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
+            }))
+        });
+        rule(opened_under_it, &stores, vcx);
+        new_chat(&stores, vcx);
+        rule(true, &stores, vcx);
+        assert!(is_temporary(&pane, vcx));
+        type_in(", and more", &pane, vcx);
+        assert_eq!(text_of(&pane, vcx), "An older draft, and more");
+        assert_eq!(*kept.lock().unwrap(), "An older draft");
+        new_chat(&stores, vcx);
+        assert_eq!(text_of(&pane, vcx), "An older draft");
+
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| {
+                c.offline = false;
+                c.submit(window, cx)
+            })
+        });
+        wait_past_saves(vcx);
+        assert_eq!(daemon.calls::<methods::TurnsSend>()[0]["temporary"], true);
+        assert_eq!(*kept.lock().unwrap(), "", "its words were sent");
+        assert!(saves(&daemon).iter().all(|text| !text.contains("more")));
+    }
+}
+
+/// Once the rule goes, what is in the box is stored, with no key pressed.
+#[gpui_kit::test]
+fn the_box_is_stored_once_the_rule_goes(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    picks_per_kind(&daemon, "k", "k");
+    let kept = stored_draft(&daemon, "An older draft");
+    rule(true, &stores, vcx);
+    new_chat(&stores, vcx);
+    type_in(", and more", &pane, vcx);
+    assert_eq!(*kept.lock().unwrap(), "An older draft");
+    rule(false, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "An older draft, and more");
+    assert_eq!(*kept.lock().unwrap(), "An older draft, and more");
+}
+
+/// The switch leaves the words in the box both ways. Those typed while it is on
+/// are stored once it is off, unless New Chat is asked for instead.
+#[gpui_kit::test]
+fn the_switch_keeps_the_words_in_the_box(cx: &mut TestAppContext) {
+    for opened_temporary in [false, true] {
+        for off in [true, false] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            picks_per_kind(&daemon, "k", "k");
+            let kept = stored_draft(&daemon, "An older draft");
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.new_chat(opened_temporary, cx));
+            vcx.run_until_parked();
+            let mut words = "An older draft".to_string();
+            if opened_temporary {
+                assert_eq!(text_of(&pane, vcx), "");
+                words += "\n\n";
+            } else {
+                pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+                vcx.run_until_parked();
+                assert_eq!(text_of(&pane, vcx), "An older draft");
+            }
+            assert!(is_temporary(&pane, vcx));
+            type_in("and more", &pane, vcx);
+            assert_eq!(*kept.lock().unwrap(), "An older draft");
+            words += "and more";
+            if !off {
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                words = "An older draft".into();
+            } else {
+                pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            }
+            wait_past_saves(vcx);
+            assert!(!is_temporary(&pane, vcx));
+            assert_eq!(text_of(&pane, vcx), words);
+            assert_eq!(*kept.lock().unwrap(), words);
+        }
+    }
+}
+
+/// The rule goes while Notes covers the new chat.
+#[gpui_kit::test]
+fn a_new_chat_follows_the_rule_behind_notes(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    drafts(&daemon);
+    picks_per_kind(&daemon, "k", "k");
+    rule(true, &stores, vcx);
+    new_chat(&stores, vcx);
+    assert!(is_temporary(&pane, vcx));
+    stores.navigation.update(vcx, |n, cx| {
+        n.open_item(crate::stores::navigation::AreaItem::AllNotes, cx)
+    });
+    vcx.run_until_parked();
+    rule(false, &stores, vcx);
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert!(!is_temporary(&pane, vcx));
+}
+
+/// A message to a Hermes agent just picked says nothing of the rule, which does
+/// not hold for it.
+#[gpui_kit::test]
+fn a_message_to_an_agent_just_picked_is_not_temporary(cx: &mut TestAppContext) {
+    for by_hand in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        drafts(&daemon);
+        picks_per_kind(&daemon, "k", "k");
+        daemon.on::<methods::TurnsSend>(|_| {
+            Ok(serde_json::json!({
+                "chatId": "c9", "userMessageId": "m1", "assistantMessageId": "a1"
+            }))
+        });
+        new_chat(&stores, vcx);
+        if by_hand {
+            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            vcx.run_until_parked();
+        }
+        rule(true, &stores, vcx);
+        assert!(is_temporary(&pane, vcx));
+        let pick = daemon.hold::<methods::ModelsSelect>();
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.select_model("hermes:agent:a", cx))
+        });
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            p.send_text("Which beans first?".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent[0]["model"], "hermes:agent:a");
+        assert_eq!(sent[0]["temporary"], by_hand, "the user's own choice");
+        pick.release();
+        vcx.run_until_parked();
+    }
+}
+
+/// The model shown is remembered for the kind the chat becomes, at every
+/// change: New Chat opens with it.
+#[gpui_kit::test]
+fn the_model_shown_is_remembered_at_every_change(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    drafts(&daemon);
+    // "elm" is offered for an ordinary chat alone.
+    let picks = Arc::new(Mutex::new(["elm".to_string(), "k".to_string()]));
+    let list = |picks: &[String; 2], temporary: bool| {
+        let mut models = vec![serde_json::json!({"id": "k", "name": "Kestrel"})];
+        if !temporary {
+            models.push(serde_json::json!({"id": "elm", "name": "Elm"}));
+        }
+        serde_json::json!({"models": models, "selectedId": picks[usize::from(temporary)]})
+    };
+    daemon.on::<methods::ModelsList>({
+        let picks = picks.clone();
+        move |q| Ok(list(&picks.lock().unwrap(), q["temporary"] == true))
+    });
+    daemon.on::<methods::ModelsSelect>(move |p| {
+        let temporary = p["temporary"] == true;
+        let mut picks = picks.lock().unwrap();
+        if temporary && p["id"] == "elm" {
+            return Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::InvalidParams,
+            ));
+        }
+        picks[usize::from(temporary)] = p["id"].as_str().unwrap().to_string();
+        Ok(list(&picks, temporary))
+    });
+    let shown = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            let model = p.composer_store.read(cx).selected_model();
+            model.unwrap().id.clone()
+        })
+    };
+    new_chat(&stores, vcx);
+    assert_eq!(shown(vcx), "elm");
+    rule(true, &stores, vcx);
+    assert_eq!(shown(vcx), "k");
+    rule(false, &stores, vcx);
+    assert_eq!(shown(vcx), "k");
+    new_chat(&stores, vcx);
+    assert_eq!(shown(vcx), "k");
 }

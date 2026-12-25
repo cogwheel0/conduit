@@ -7615,6 +7615,7 @@
   "fileRefusalAttachedForAnotherModel": "{name} は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。",
   "fileRefusalNotSentWithEdit": "編集したメッセージでは {name} をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。",
   "fileRefusalNotRegenerated": "「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。",
+  "artifactNoChanges": "ここでの変更は保存されず、このページはツールを使えません。必要な場合はブラウザで開いてください。",
   "answerErrorUnreachable": "{name} に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "answerErrorTimedOut": "{name} の応答に時間がかかりすぎました。もう一度お試しください。",
   "answerErrorCutOff": "回答が途中で止まりました。もう一度お試しください。",

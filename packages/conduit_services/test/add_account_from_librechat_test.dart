@@ -23,7 +23,14 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
-/// Two signed-in LibreChat accounts, the first in charge, and an Open WebUI
+/// An Open WebUI account whose session has ended.
+const _signedOut = ServerConfig(
+  id: 'cleo',
+  name: 'Loom',
+  url: 'http://127.0.0.1:9',
+);
+
+/// Three signed-in LibreChat accounts, the first in charge, and an Open WebUI
 /// server with one user.
 final class _Bench {
   _Bench._(
@@ -50,7 +57,8 @@ final class _Bench {
     addTearDown(() => temporary.deleteSync(recursive: true));
     final fake = FakeLibreChatServer()
       ..addUser(email: 'avery@example.com', password: 'pw-avery')
-      ..addUser(email: 'blake@example.com', password: 'pw-blake');
+      ..addUser(email: 'blake@example.com', password: 'pw-blake')
+      ..addUser(email: 'casey@example.com', password: 'pw-casey');
     final secrets = _HeldStore();
     final runtime = await startTestCore(
       temporary,
@@ -72,7 +80,7 @@ final class _Bench {
     addTearDown(owui.close);
     final server = LibreChatServer(baseUrl: fake.baseUrl);
     final saved = <String>[];
-    for (final name in ['avery', 'blake']) {
+    for (final name in ['avery', 'blake', 'casey']) {
       final signIn = LibreChatAuthService(server, adapter: fake);
       addTearDown(signIn.close);
       final signedIn = await signIn.signIn(
@@ -99,6 +107,33 @@ final class _Bench {
       saved,
       secrets,
     );
+  }
+
+  /// Picks [accountId]; what came of it.
+  Future<Object> pick(String accountId) => accounts
+      .switchTo(AccountRef(accountId: accountId))
+      .then<Object>((result) => result, onError: (Object e) => e);
+
+  /// The accounts, once nothing more moves them.
+  Future<AccountList> settled() async {
+    await pumpEventQueue(times: 500);
+    final list = await accounts.list();
+    printOnFailure('$list');
+    return list;
+  }
+
+  /// The addition is open, and Cancel puts [accountId] in charge without the
+  /// new account.
+  Future<void> expectCancelGoesBackTo(String accountId) async {
+    final before = await accounts.list();
+    expect(before.addingAccount, isTrue);
+    final cancelled = await accounts.cancelAdd();
+    expect(cancelled.outcome, isNot(AccountChangeOutcome.unchanged));
+    final list = cancelled.accounts;
+    expect(list.primary, PrimaryAccount.libreChat);
+    expect(list.activeLibreChatAccountId, accountId);
+    expect(list.addingAccount, isFalse);
+    expect(list.accounts.map((a) => a.id), ['cleo']);
   }
 
   /// Begins adding an account on [url]; its id.
@@ -235,11 +270,7 @@ void main() {
   test('a signed-out Open WebUI account picked instead ends the addition: '
       'Cancel then takes no account away', () async {
     final bench = await _Bench.start(
-      openWebUi: const ServerConfig(
-        id: 'cleo',
-        name: 'Loom',
-        url: 'http://127.0.0.1:9',
-      ),
+      openWebUi: _signedOut,
     );
     const signedOut = 'cleo';
     final adding = await bench.add(bench.owui.url);
@@ -259,12 +290,106 @@ void main() {
     expect(cancelled.accounts.activeAccountId, signedOut);
   });
 
+  // Each holds the first thing its first step does to the credential store,
+  // and does the rest meanwhile.
+  final orders = <String, Future<void> Function(_Bench, String adding)>{
+    'another account picked and then the one in charge, while the first pick '
+        'leaves the addition: the last one has the chats': (bench, adding) async {
+      final [first, second, third] = bench.libreChat;
+      final (leaving, leave) = bench.secrets.hold();
+      final picks = [bench.pick(second)];
+      await leaving;
+      picks
+        ..add(bench.pick(third))
+        ..add(bench.pick(first));
+      await pumpEventQueue(times: 200);
+      leave();
+      await Future.wait(picks);
+
+      final list = await bench.settled();
+      expect(list.activeLibreChatAccountId, first);
+      expect(list.addingAccount, isFalse);
+    },
+    'the picked account signed out of meanwhile: the pick is refused, and '
+        'Cancel still goes back': (bench, adding) async {
+      final [first, second, _] = bench.libreChat;
+      final (leaving, leave) = bench.secrets.hold();
+      final pick = bench.pick(second);
+      await leaving;
+      final removed = bench.accounts.remove(AccountRef(accountId: second));
+      await pumpEventQueue(times: 200);
+      leave();
+      await removed;
+      expect(
+        await pick,
+        isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.notFound),
+      );
+
+      final list = await bench.settled();
+      expect(list.activeLibreChatAccountId, first);
+      expect(list.activeAccountId, adding);
+      await bench.expectCancelGoesBackTo(first);
+    },
+    'the credential store refuses to let the new account go: the addition is '
+        'still open, and Cancel goes back': (bench, adding) async {
+      bench.secrets.refuses = true;
+      final picked = await bench.pick(bench.libreChat[1]);
+      bench.secrets.refuses = false;
+      expect(picked, isNot(isA<AccountChangeResult>()));
+
+      final list = await bench.settled();
+      expect(list.activeLibreChatAccountId, bench.libreChat.first);
+      expect(list.activeAccountId, adding);
+      await bench.expectCancelGoesBackTo(bench.libreChat.first);
+    },
+    'an Open WebUI account picked after it: that one is in use, not put away '
+        'in the place of the added one': (bench, adding) async {
+      final (answer, signingIn) = await bench.signingIn();
+      final (writing, write) = bench.secrets.hold('auth_token_v2');
+      answer();
+      await writing;
+      final picks = [bench.pick(bench.libreChat[1])];
+      await pumpEventQueue(times: 200);
+      picks.add(bench.pick('cleo'));
+      await pumpEventQueue(times: 200);
+      write();
+      await Future.wait([...picks, signingIn]);
+
+      final list = await bench.settled();
+      expect(list.primary, PrimaryAccount.openWebUi);
+      expect(list.activeAccountId, 'cleo');
+      expect(list.addingAccount, isFalse);
+    },
+    'another account picked while Cancel signs the new one out: the pick has '
+        'the chats': (bench, adding) async {
+      final (leaving, leave) = bench.secrets.hold();
+      final cancelled = bench.accounts.cancelAdd();
+      await leaving;
+      final pick = bench.pick(bench.libreChat[1]);
+      await pumpEventQueue(times: 200);
+      leave();
+      await cancelled;
+      await pick;
+
+      final list = await bench.settled();
+      expect(list.activeLibreChatAccountId, bench.libreChat[1]);
+      expect(list.addingAccount, isFalse);
+      expect(list.accounts.map((a) => a.id), isNot(contains(adding)));
+    },
+  };
+  for (final MapEntry(key: name, value: order) in orders.entries) {
+    test(name, () async {
+      final bench = await _Bench.start(openWebUi: _signedOut);
+      await order(bench, await bench.add(bench.owui.url));
+    });
+  }
+
   test('the LibreChat account in charge picked again, and another one while '
-      'the addition ends: the last one picked has the chats, and neither is '
-      'told otherwise', () async {
+      'the addition ends: both picks are done in turn, and the last one has '
+      'the chats', () async {
     final bench = await _Bench.start();
     await bench.add(bench.owui.url);
-    final [first, second] = bench.libreChat;
+    final [first, second, _] = bench.libreChat;
     final again = bench.accounts
         .switchTo(AccountRef(accountId: first, force: true, askedOver: first))
         .then<Object>((result) => result, onError: (Object e) => e);
@@ -273,30 +398,52 @@ void main() {
 
     expect(other.accounts.activeLibreChatAccountId, second);
     expect((await bench.accounts.list()).activeLibreChatAccountId, second);
-    expect(told, isA<RpcError>());
+    expect(
+      told,
+      isA<AccountChangeResult>().having(
+        (result) => result.outcome,
+        'outcome',
+        AccountChangeOutcome.done,
+      ),
+    );
   });
 }
 
-/// Secure storage that can hold one write.
+/// Secure storage that can hold a change, or refuse them.
 final class _HeldStore extends InMemorySecureKeyValueStore {
-  (String, Completer<void>, Completer<void>)? _hold;
+  (String?, Completer<void>, Completer<void>)? _hold;
 
-  /// Holds the next write of [key]: the first completes as it is reached, the
-  /// second lets it go on.
-  (Future<void>, void Function()) hold(String key) {
+  /// Whether every change fails.
+  bool refuses = false;
+
+  /// Holds the next change (of [key], when given): the first completes as it
+  /// is reached, the second lets it go on.
+  (Future<void>, void Function()) hold([String? key]) {
     final reached = Completer<void>();
     final open = Completer<void>();
     _hold = (key, reached, open);
     return (reached.future, open.complete);
   }
 
-  @override
-  Future<void> write({required String key, required String? value}) async {
-    if (_hold case (final held, final reached, final open) when held == key) {
+  Future<void> _change(String key) async {
+    if (refuses) throw StateError('the credential store refused');
+    if (_hold case (final held, final reached, final open)
+        when held == null || held == key) {
       _hold = null;
       reached.complete();
       await open.future;
     }
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    await _change(key);
     await super.write(key: key, value: value);
+  }
+
+  @override
+  Future<void> delete({required String key}) async {
+    await _change(key);
+    await super.delete(key: key);
   }
 }
