@@ -124,7 +124,10 @@ final class ProtocolByteRoutes {
   /// The tunnel at [path] (`/terminal/{handle}`, `/calls/{handle}`), or
   /// null when [path] is not one. An unknown handle is refused before the
   /// channel opens.
-  ByteTunnel? tunnel(String path) {
+  ///
+  /// A terminal's [query] may name its `shell`, that one or none, or the
+  /// `last` one it had.
+  ByteTunnel? tunnel(String path, [Map<String, String> query = const {}]) {
     if (path.startsWith('/terminal/')) {
       final terminals = _services()?.terminals;
       final handle = path.substring('/terminal/'.length);
@@ -133,7 +136,14 @@ final class ProtocolByteRoutes {
           refusal: ByteResponse(404, body: 'no such terminal'),
         );
       }
-      return ByteTunnel._(join: (channel) => terminals.tunnel(handle, channel));
+      return ByteTunnel._(
+        join: (channel) => terminals.tunnel(
+          handle,
+          channel,
+          chosen: query['shell'],
+          last: query['last'],
+        ),
+      );
     }
     if (path.startsWith('/calls/')) {
       final calls = _services()?.calls;
