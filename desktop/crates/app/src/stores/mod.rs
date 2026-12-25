@@ -323,12 +323,14 @@ impl Stores {
         stores
     }
 
-    fn on_connection(&self, event: &ConnectionEvent, cx: &mut App) {
+    pub(crate) fn on_connection(&self, event: &ConnectionEvent, cx: &mut App) {
         match event {
             ConnectionEvent::Connected { handshake, request } => {
                 self.ui_requests.update(cx, |u, cx| u.reset(cx));
                 self.router.update(cx, |r, _| r.reset());
                 let request = request.clone();
+                let process = self.connection.read(cx).process();
+                self.accounts.update(cx, |a, _| a.on_daemon(process));
                 self.session
                     .update(cx, |s, cx| s.on_connected(handshake, request, cx));
             }
@@ -418,8 +420,11 @@ impl Stores {
 
     fn on_event(&self, event: &Event, cx: &mut App) {
         match event {
-            Event::AccountsChanged(_) => {
-                self.accounts.update(cx, |a, cx| a.refresh(cx));
+            Event::AccountsChanged(changed) => {
+                self.accounts.update(cx, |a, cx| {
+                    a.told_active(changed.active_account_id.as_deref(), cx);
+                    a.refresh(cx);
+                });
                 // A session read still on its way holds the list from before
                 // the change: it starts over, so it never adopts that list.
                 self.session.update(cx, |s, cx| s.refresh(cx));

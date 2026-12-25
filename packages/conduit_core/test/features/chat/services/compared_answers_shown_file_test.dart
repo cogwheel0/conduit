@@ -150,4 +150,21 @@ void main() {
       }
     },
   );
+
+  test('a shown file whose answer names no model has none, not an empty name', () {
+    final container = ProviderContainer(
+      overrides: [terminalServiceProvider.overrideWithValue(null)],
+    );
+    addTearDown(container.dispose);
+    for (final model in ['', ' ', null]) {
+      container
+          .read(terminalDisplayFileProvider.notifier)
+          .handleEvent('terminal:display_file', const {
+            'path': '/work/tides.txt',
+          }, modelId: model);
+      check(container.read(terminalDisplayFileProvider)).isNotNull()
+        ..has((f) => f.path, 'path').equals('/work/tides.txt')
+        ..has((f) => f.modelId, 'model').isNull();
+    }
+  });
 }

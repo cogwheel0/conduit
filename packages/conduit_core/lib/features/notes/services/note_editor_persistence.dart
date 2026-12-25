@@ -28,6 +28,7 @@ final class NoteEditorWrite {
     required this.draft,
     required this.linkBase,
     required this.untitled,
+    this.namesText = true,
   });
 
   final String pageId;
@@ -35,17 +36,33 @@ final class NoteEditorWrite {
   final String linkBase;
   final String untitled;
 
+  /// Whether the text was edited. The editor writes Markdown its own way, so
+  /// one that was not edited can still differ from the stored one, and saving
+  /// it would be an edit nobody made.
+  final bool namesText;
+
+  NoteEditorWrite _titleOnly() => NoteEditorWrite(
+    pageId: pageId,
+    draft: draft,
+    linkBase: linkBase,
+    untitled: untitled,
+    namesText: false,
+  );
+
   String resolvedTitle(String raw) =>
       raw.trim().isEmpty ? untitled : raw.trim();
   String get title => resolvedTitle(draft.title);
-  Map<String, dynamic> get data => noteContentData(draft.markdown);
-  Map<String, dynamic> merge(Map<String, dynamic> existing) => noteContentData(
-    mergeNoteFileLinks(
-      base: linkBase,
-      stored: notePageMarkdown(existing, pageId),
-      mine: draft.markdown,
-    ),
-  );
+  Map<String, dynamic> get data =>
+      namesText ? noteContentData(draft.markdown) : const {};
+  Map<String, dynamic> merge(Map<String, dynamic> existing) => namesText
+      ? noteContentData(
+          mergeNoteFileLinks(
+            base: linkBase,
+            stored: notePageMarkdown(existing, pageId),
+            mine: draft.markdown,
+          ),
+        )
+      : const {};
 
   bool editedSince(NoteDraftSnapshot now) =>
       now.title.trim() != draft.title.trim() || now.markdown != draft.markdown;
@@ -326,7 +343,9 @@ final class NoteEditorPersistence {
 
     final Note? stored;
     try {
-      stored = await persist(write);
+      stored = await persist(
+        write.draft.markdown == savedMarkdown ? write._titleOnly() : write,
+      );
     } on NoteWriteDeniedException {
       final rejected = obsolete();
       if (rejected != null) return rejected;

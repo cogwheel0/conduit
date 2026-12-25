@@ -666,11 +666,14 @@ void main() {
     await editContent('n1', 'main edited here', pageId: kNoteMainPageId);
     // Someone else edits the note before the edit is sent.
     final there = twoPages();
-    ((there['pages'] as List)[1] as Map)['content'] = {
-      'json': null,
-      'html': '',
-      'md': 'two edited there',
-    };
+    for (final (page as Map) in there['pages'] as List) {
+      page['revision'] = 1;
+      page['content'] = {
+        'json': null,
+        'html': '',
+        'md': '${page['id']} edited there',
+      };
+    }
     server.seedNote(
       id: 'n1',
       title: 'Doc',
@@ -689,7 +692,8 @@ void main() {
     check(copy.keys).not((it) => it.contains('pages'));
     check((copy['content'] as Map)['md']).equals('main edited here');
     final canonical = decodeNoteData((await db.notesDao.getNote('n1'))!.data);
-    check(notePageMarkdown(canonical, 'p2')).equals('two edited there');
+    check(notePageMarkdown(canonical, 'main')).equals('main edited there');
+    check(notePageMarkdown(canonical, 'p2')).equals('p2 edited there');
   });
 
   test('recordings an earlier build listed on a paged note are moved into '
@@ -860,9 +864,7 @@ void main() {
       db.notes,
     )..where((t) => t.isConflictCopy.equals(true))).get();
     check(
-      copies.map(
-        (copy) => (decodeNoteData(copy.data)['content'] as Map)['md'],
-      ),
+      copies.map((copy) => (decodeNoteData(copy.data)['content'] as Map)['md']),
     ).unorderedEquals(['whole note, edited', 'two edited here']);
     final canonical = decodeNoteData((await db.notesDao.getNote('n1'))!.data);
     check(notePageMarkdown(canonical, 'main')).equals('one edited there');
