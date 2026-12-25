@@ -5763,6 +5763,7 @@
   "fileRefusalImagesNotTaken": "Ce serveur Hermes ne peut pas lire les images. Retirez-les pour envoyer votre message.",
   "fileRefusalModelReadsNoImages": "Ce modèle ne lit pas les images. Retirez l'image ou choisissez un modèle qui les lit.",
   "fileRefusalImageModelTakesNoImages": "Le modèle de génération d'images ne crée des images qu'à partir de mots. Retirez l'image ou choisissez un autre modèle de génération d'images dans les réglages.",
+  "fileRefusalPictureNeedsWords": "Écrivez ce que l'image doit montrer. Le modèle de génération d'images ne peut pas travailler à partir d'une image jointe seule.",
   "fileRefusalPdfNotTaken": "Ce serveur Hermes ne peut pas lire les PDF. Joignez plutôt un fichier texte ou DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Vous pouvez joindre 1 image.} many{Vous pouvez joindre jusqu’à {count} images.} other{Vous pouvez joindre jusqu’à {count} images.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Vous pouvez joindre 1 fichier.} many{Vous pouvez joindre jusqu’à {count} fichiers.} other{Vous pouvez joindre jusqu’à {count} fichiers.}}",

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -5,12 +6,16 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 /// OpenRouter: its list of image models is [models], null when it can't be
-/// read. Every request is kept.
+/// read, and never comes when [hangs]. Every request is kept.
 final class _OpenRouter implements HttpClientAdapter {
-  _OpenRouter(this.models);
+  _OpenRouter(this.models, {this.hangs = false});
+
+  final bool hangs;
+  var listCancelled = false;
 
   final List<Map<String, dynamic>>? models;
   final requests = <RequestOptions>[];
@@ -26,6 +31,11 @@ final class _OpenRouter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final path = options.uri.path;
+    if (hangs && path.endsWith('/images/models')) {
+      await cancelFuture;
+      listCancelled = true;
+      return ResponseBody.fromString('{}', 200);
+    }
     if (path.endsWith('/images/models') && models == null) {
       return ResponseBody.fromString('{}', 503);
     }
@@ -66,8 +76,9 @@ void main() {
   );
   (OpenAiCompatibleAdapter, _OpenRouter) open([
     List<Map<String, dynamic>>? models = const [],
+    bool hangs = false,
   ]) {
-    final http = _OpenRouter(models);
+    final http = _OpenRouter(models, hangs: hangs);
     return (
       OpenAiCompatibleAdapter(
         dioFactory: (_) => Dio()..httpClientAdapter = http,
@@ -81,7 +92,6 @@ void main() {
     int pictures = 0,
     String text = 'Make it snow',
     DirectFilePart? file,
-    Set<String> attachments = const {},
   }) => DirectChatMessage(
     role: 'user',
     parts: [
@@ -89,7 +99,6 @@ void main() {
       for (var i = 0; i < pictures; i++) const DirectImagePart(picture),
       ?file,
     ],
-    attachments: attachments,
   );
 
   Map<String, dynamic> model(String id, {int? takes}) => {
@@ -144,6 +153,7 @@ void main() {
       DirectChatMessage question,
       String imageModel, {
       List<Map<String, dynamic>>? listed,
+      bool hasDocuments = false,
     }) async {
       final (adapter, http) = open(listed ?? models);
       try {
@@ -152,6 +162,7 @@ void main() {
           profile: profile,
           imageModel: imageModel,
           messages: [question],
+          hasDocuments: hasDocuments,
         );
       } on DirectFileRefusedException catch (error) {
         return error.refusal;
@@ -166,6 +177,9 @@ void main() {
     check(await refused(question(), 'studio/pen')).isNull();
     // One it does not list may take them: OpenRouter says.
     check(await refused(question(pictures: 9), 'studio/new')).isNull();
+    // Not made from an older question's words.
+    check(await refused(question(pictures: 1, text: ' '), 'studio/brush'))
+        .equals(const FileRefusal(FileRefusalReason.pictureNeedsWords));
     check(await refused(question(pictures: 2), 'studio/brush'))
         .equals(const FileRefusal(FileRefusalReason.tooManyImages, limit: 1));
     check(await refused(question(pictures: 1), 'studio/pen'))
@@ -184,10 +198,68 @@ void main() {
       const FileRefusal(FileRefusalReason.fileUnsupported, name: 'plan.pdf'),
     );
     final long = 'x' * (kMaxOpenRouterImagePromptCharacters + 1);
+    check(await refused(question(text: long), 'studio/pen', hasDocuments: true))
+        .equals(const FileRefusal(FileRefusalReason.tooMuchText));
+    // Long words of the user's own are not a file's.
+    check(await refused(question(text: long, pictures: 1), 'studio/brush'))
+        .isNull();
+    // OpenRouter takes no more, whatever a model lists.
     check(
-      await refused(question(text: long, attachments: {'notes'}), 'studio/pen'),
-    ).equals(const FileRefusal(FileRefusalReason.tooMuchText));
+      await refused(
+        question(pictures: 17),
+        'studio/wall',
+        listed: [model('studio/wall', takes: 20)],
+      ),
+    ).equals(const FileRefusal(FileRefusalReason.tooManyImages, limit: 16));
   });
+
+  test('a picture without words is not sent with older words', () async {
+    final (adapter, http) = open();
+    await adapter
+        .startCompletion(
+          profile,
+          DirectCompletionRequest(
+            remoteModelId: 'kettle-model',
+            enableImageGeneration: true,
+            imageGenerationModel: 'studio/brush',
+            messages: [
+              question(text: 'A pond at noon'),
+              DirectChatMessage.text(role: 'assistant', text: 'Here it is.'),
+              question(pictures: 1, text: ''),
+            ],
+          ),
+        )
+        .events
+        .drain<void>();
+    check(http.requests).isEmpty();
+  });
+
+  for (final (what, stops) in [
+    ('after ten seconds', false),
+    ('with a Stop', true),
+  ]) {
+    test('a model list that never comes is given up $what', () {
+      fakeAsync((time) {
+        final (adapter, http) = open(null, true);
+        final stop = Completer<void>();
+        var over = false;
+        ensureOpenRouterImageRouteTakes(
+          adapter: adapter,
+          profile: profile,
+          imageModel: 'studio/pen',
+          messages: [question(pictures: 1)],
+          hasDocuments: false,
+          stopped: stop.future,
+        ).then((_) => over = true);
+        time.elapse(const Duration(seconds: 9));
+        check((over, http.listCancelled)).equals((false, false));
+        stops ? stop.complete() : time.elapse(const Duration(seconds: 1));
+        time.flushMicrotasks();
+        time.elapse(Duration.zero);
+        check((over, http.listCancelled)).equals((true, true));
+      });
+    });
+  }
 
   test('a model list that cannot be read holds nothing back', () async {
     final (adapter, _) = open(null);
@@ -196,6 +268,7 @@ void main() {
       profile: profile,
       imageModel: 'studio/pen',
       messages: [question(pictures: 1)],
+      hasDocuments: false,
     );
   });
 }

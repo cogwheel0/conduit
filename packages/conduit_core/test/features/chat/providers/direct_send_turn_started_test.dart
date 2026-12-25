@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -39,6 +40,7 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -117,16 +119,28 @@ base class _WaitingAdapter implements DirectProviderAdapter {
   }
 }
 
-/// OpenRouter with an image model that takes no pictures.
-final class _WordsAloneAdapter extends _WaitingAdapter
+/// OpenRouter with an image model that takes [takes] pictures.
+final class _ImageModelAdapter extends _WaitingAdapter
     implements OpenRouterImageInputs {
-  _WordsAloneAdapter() : super(key: kOpenAiCompatibleAdapterKey);
+  _ImageModelAdapter(this.takes, {this.onAsked})
+    : super(key: kOpenAiCompatibleAdapterKey);
+
+  final int takes;
+
+  /// Runs while the list is asked for, with what ends that.
+  final Future<void> Function(CancelToken stop)? onAsked;
+  final askedAbout = <String>[];
 
   @override
   Future<int?> openRouterInputImageLimit(
     DirectConnectionProfile profile,
-    String imageModel,
-  ) async => 0;
+    String imageModel, {
+    CancelToken? cancelToken,
+  }) async {
+    askedAbout.add(imageModel);
+    await onAsked?.call(cancelToken!);
+    return takes;
+  }
 }
 
 final class _NoWebSearch extends WebSearchEnabledNotifier {
@@ -918,39 +932,149 @@ void main() {
     },
   );
 
-  test('a picture for a model that makes them from words alone is refused '
-      'before the send', () async {
-    const image = 'data:image/png;base64,AAAA';
-    final adapter = _WordsAloneAdapter();
-    final container = _directContainer(
+  const image = 'data:image/png;base64,AAAA';
+  final photo = FileUploadState(
+    file: File('/synthetic/tray/photo.png'),
+    fileName: 'photo.png',
+    fileSize: 3,
+    progress: 1,
+    status: FileUploadStatus.completed,
+    fileId: image,
+    isImage: true,
+    base64DataUrl: image,
+  );
+  Condition<DirectFileRefusedException> isRefusedFor(
+    FileRefusalReason reason,
+  ) =>
+      (it) => it.has((e) => e.refusal.reason, 'reason').equals(reason);
+
+  test('a picture the image model cannot take is refused before the message '
+      'shows', () async {
+    for (final (takes, words, reason) in [
+      (0, 'Make it snow', FileRefusalReason.imageModelTakesNoImages),
+      (1, '', FileRefusalReason.pictureNeedsWords),
+    ]) {
+      final adapter = _ImageModelAdapter(takes);
+      final container = _directContainer(
+        adapter,
+        drawsOnOpenRouter: true,
+        tray: [photo],
+      );
+      final steps = <String>[];
+      await check(
+        durableSend(
+          container,
+          words,
+          [image],
+          onAssistantPlaceholderCreated: (_) => steps.add('placeholder'),
+          // A queue lets go of its messages with this.
+          onCommitted: () => steps.add('committed'),
+          onTurnStarted: () => steps.add('started'),
+        ),
+      ).throws<DirectFileRefusedException>(isRefusedFor(reason));
+      check(steps).isEmpty();
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(activeConversationProvider)).isNull();
+      check(adapter.runs).equals(0);
+    }
+  });
+
+  test('the image model asked about is the one the pictures go to', () async {
+    late final ProviderContainer container;
+    final adapter = _ImageModelAdapter(
+      1,
+      onAsked: (_) => container
+          .read(appSettingsProvider.notifier)
+          .setOpenRouterImageGenerationModel('studio/other'),
+    );
+    container = _directContainer(
       adapter,
       drawsOnOpenRouter: true,
-      tray: [
-        FileUploadState(
-          file: File('/synthetic/tray/photo.png'),
-          fileName: 'photo.png',
-          fileSize: 3,
-          progress: 1,
-          status: FileUploadStatus.completed,
-          fileId: image,
-          isImage: true,
-          base64DataUrl: image,
-        ),
-      ],
+      tray: [photo],
     );
-    var turnStarted = false;
-    await check(
-      durableSend(container, 'Make it snow', [
-        image,
-      ], onTurnStarted: () => turnStarted = true),
-    ).throws<DirectFileRefusedException>(
-      (it) => it
-          .has((error) => error.refusal.reason, 'reason')
-          .equals(FileRefusalReason.imageModelTakesNoImages),
-    );
-    check(turnStarted).isFalse();
-    check(adapter.runs).equals(0);
+    await container
+        .read(appSettingsProvider.notifier)
+        .setOpenRouterImageGenerationModel('studio/brush');
+    final send = durableSend(container, 'Make it snow', [image]);
+    await adapter.asked.future;
+    check(adapter.askedAbout).deepEquals(['studio/brush']);
+    check(adapter.requests.single.imageGenerationModel).equals('studio/brush');
+    adapter.events.add(const DirectStreamDone());
+    await adapter.finish();
+    await send;
   });
+
+  for (final stops in [false, true]) {
+    test(
+      'the answer stays when ${stops ? 'the Regenerate is stopped while '
+                'the image model is asked about' : 'the image model cannot take '
+                'the picture for a new one'}',
+      () async {
+        final asking = Completer<CancelToken>();
+        final adapter = _ImageModelAdapter(
+          0,
+          onAsked: (stop) async {
+            asking.complete(stop);
+            if (stops) await stop.whenCancel;
+          },
+        );
+        final container = _directContainer(adapter, drawsOnOpenRouter: true);
+        final model = container.read(selectedModelProvider)!;
+        final messages = [
+          ChatMessage(
+            id: 'question',
+            role: 'user',
+            content: 'Make it snow',
+            timestamp: DateTime.utc(2026),
+            attachmentIds: const [image],
+          ),
+          ChatMessage(
+            id: 'answer',
+            role: 'assistant',
+            content: 'Snow, as asked.',
+            timestamp: DateTime.utc(2026),
+            model: model.id,
+          ),
+        ];
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              Conversation(
+                id: 'local:snow',
+                title: 'Snow',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                messages: messages,
+                metadata: const {'backend': 'direct'},
+              ),
+            );
+        container.read(chatMessagesProvider.notifier).setMessages(messages);
+
+        final regenerate = regenerateHistoricalMessageById(container, 'answer');
+        if (stops) {
+          await asking.future;
+          unawaited(
+            container
+                .read(directRunRegistryProvider)
+                .cancelForMessage('answer'),
+          );
+          await regenerate;
+        } else {
+          await check(regenerate).throws<DirectFileRefusedException>(
+            isRefusedFor(FileRefusalReason.imageModelTakesNoImages),
+          );
+        }
+        final shown = container.read(chatMessagesProvider);
+        check(shown.map((m) => m.id)).deepEquals(['question', 'answer']);
+        check(shown.last)
+          ..has((m) => m.content, 'content').equals('Snow, as asked.')
+          ..has((m) => m.error, 'error').isNull()
+          ..has((m) => m.versions, 'versions').isEmpty()
+          ..has((m) => m.metadata?['archivedVariant'], 'archived').isNull();
+        check(adapter.runs).equals(0);
+      },
+    );
+  }
 
   test('a picture asked for on OpenRouter names the earlier one that its '
       'request, words alone, does not carry', () async {

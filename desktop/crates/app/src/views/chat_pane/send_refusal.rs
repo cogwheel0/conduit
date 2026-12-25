@@ -142,6 +142,7 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "imagesNotTaken" => l10n.file_refusal_images_not_taken(),
         "modelReadsNoImages" => l10n.file_refusal_model_reads_no_images(),
         "imageModelTakesNoImages" => l10n.file_refusal_image_model_takes_no_images(),
+        "pictureNeedsWords" => l10n.file_refusal_picture_needs_words(),
         "pdfNotTaken" => l10n.file_refusal_pdf_not_taken(),
         "tooManyImages" => l10n.file_refusal_too_many_images(limit),
         "tooManyFiles" => l10n.file_refusal_too_many_files(limit),

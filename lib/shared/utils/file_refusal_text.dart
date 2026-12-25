@@ -32,6 +32,7 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.modelReadsNoImages => l10n.fileRefusalModelReadsNoImages,
     FileRefusalReason.imageModelTakesNoImages =>
       l10n.fileRefusalImageModelTakesNoImages,
+    FileRefusalReason.pictureNeedsWords => l10n.fileRefusalPictureNeedsWords,
     FileRefusalReason.pdfNotTaken => l10n.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => l10n.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => l10n.fileRefusalTooManyFiles(limit),

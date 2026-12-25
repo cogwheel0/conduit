@@ -236,12 +236,14 @@ final class OpenAiCompatibleAdapter
   @override
   Future<int?> openRouterInputImageLimit(
     DirectConnectionProfile profile,
-    String imageModel,
-  ) async {
+    String imageModel, {
+    CancelToken? cancelToken,
+  }) async {
     final client = _client(profile);
     try {
       final response = await client.dio.get<ResponseBody>(
         'images/models',
+        cancelToken: cancelToken,
         options: Options(responseType: ResponseType.stream),
       );
       return openRouterImageLimitIn(
@@ -534,7 +536,11 @@ final class OpenAiCompatibleAdapter
     required _DirectEmitter emitter,
     required bool useResponsesApi,
   }) async {
-    final rawPrompt = _latestOpenRouterImagePrompt(request.messages);
+    final pictures = openRouterInputReferences(request.messages);
+    // Pictures go with the words of their own question, or not at all.
+    final rawPrompt = pictures.isEmpty
+        ? openRouterLatestWords(request.messages)
+        : openRouterQuestionWords(request.messages);
     if (rawPrompt == null) {
       throw const DirectProviderException(
         'Image generation requires a text prompt.',
@@ -543,7 +549,6 @@ final class OpenAiCompatibleAdapter
 
     // The model asked to refine the words does not see the pictures: with some,
     // the words go as they are.
-    final pictures = openRouterInputReferences(request.messages);
     var imagePrompt = rawPrompt;
     Map<String, dynamic>? combinedUsage;
     if (pictures.isEmpty) {
@@ -1423,26 +1428,9 @@ final class OpenAiCompatibleAdapter
 List<DirectChatMessage> openRouterImageRouteMessages(
   List<DirectChatMessage> messages,
 ) => [
-  if (_latestOpenRouterImagePrompt(messages) case final prompt?)
+  if (openRouterLatestWords(messages) case final prompt?)
     DirectChatMessage.text(role: 'user', text: prompt),
 ];
-
-String? _latestOpenRouterImagePrompt(List<DirectChatMessage> messages) {
-  for (final message in messages.reversed) {
-    if (message.role.trim().toLowerCase() != 'user') continue;
-    final text = message.parts
-        .whereType<DirectTextPart>()
-        .map((part) => part.text.trim())
-        .where((part) => part.isNotEmpty)
-        .join('\n')
-        .trim();
-    if (text.isEmpty) continue;
-    return text.length <= kMaxOpenRouterImagePromptCharacters
-        ? text
-        : text.substring(0, kMaxOpenRouterImagePromptCharacters);
-  }
-  return null;
-}
 
 /// Usage fields that add up over the model calls of a reply.
 const _kSummedUsageKeys = <String>{

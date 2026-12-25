@@ -22,6 +22,7 @@ Future<void> _sendMessageInternal(
 
   /// This message as the caller has shown it: it goes on under the same ids.
   ChatSendPlaceholderHandle? shown,
+  Future<void>? stopped,
 ]) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   // Everything below is captured from the chat on show: it must still be the
@@ -284,6 +285,17 @@ Future<void> _sendMessageInternal(
               directRoute.profile.supportsOpenRouterPdfInputs,
         )
       : null;
+  final directImageModel = directRoute == null || voice?.reply != null
+      ? null
+      : await _checkedSendImageModel(
+          ref,
+          directRoute,
+          enableImageGeneration: imageGenerationAtSendStart,
+          words: message,
+          attachments: attachments,
+          documents: preparedDirectDocuments!,
+          stopped: stopped,
+        );
   if (!chatMutationTokenStillActive(ref, sendMutationOwner)) {
     throw ChatSendNotSent(
       'The conversation changed while preparing the message.',
@@ -475,22 +487,12 @@ Future<void> _sendMessageInternal(
     // No durable owner or run reservation exists yet. Roll back the complete
     // optimistic turn (including its parent edge) instead of leaving an empty,
     // apparently completed assistant behind.
-    if (openWebUiParentId != null) {
-      messagesNotifier.updateMessageById(openWebUiParentId, (parent) {
-        final childrenIds = message_tree
-            .chatMessageChildrenIds(parent)
-            .where((id) => id != userMessageId)
-            .toList(growable: false);
-        return parent.copyWith(
-          metadata: <String, dynamic>{
-            ...?parent.metadata,
-            'childrenIds': childrenIds,
-          },
-        );
-      });
-    }
-    messagesNotifier.removeMessageById(assistantMessageId);
-    messagesNotifier.removeMessageById(userMessageId);
+    _takeBackShownTurn(
+      messagesNotifier,
+      parentId: openWebUiParentId,
+      userMessageId: userMessageId,
+      assistantMessageId: assistantMessageId,
+    );
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -876,6 +878,7 @@ Future<void> _sendMessageInternal(
         preflightCancelToken: preflightCancelToken,
         enableWebSearch: webSearchAtSendStart,
         enableImageGeneration: imageGenerationAtSendStart,
+        imageGenerationModel: directImageModel,
         reasoningEffort: reasoningEffortAtSendStart,
         localMcpToolIds: localMcpToolIdsAtSendStart,
         ephemeralFilePartsByAttachmentId:

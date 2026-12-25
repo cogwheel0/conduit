@@ -14,6 +14,9 @@ enum FileRefusalReason {
   /// The model that makes pictures takes none to make them from.
   imageModelTakesNoImages,
 
+  /// A picture is made from words too, and the message has none.
+  pictureNeedsWords,
+
   /// The Hermes server reads no PDFs.
   pdfNotTaken,
 
@@ -129,6 +132,7 @@ String fileRefusalStoredText(FileRefusal refusal) {
       words.fileRefusalModelReadsNoImages,
     FileRefusalReason.imageModelTakesNoImages =>
       words.fileRefusalImageModelTakesNoImages,
+    FileRefusalReason.pictureNeedsWords => words.fileRefusalPictureNeedsWords,
     FileRefusalReason.pdfNotTaken => words.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => words.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => words.fileRefusalTooManyFiles(limit),

@@ -5763,6 +5763,7 @@
   "fileRefusalImagesNotTaken": "此 Hermes 服务器无法读取图片。请移除图片后再发送消息。",
   "fileRefusalModelReadsNoImages": "此模型无法读取图片。请移除图片，或选择能读取图片的模型。",
   "fileRefusalImageModelTakesNoImages": "此图像生成模型只能根据文字生成图片。请移除图片，或在设置中选择其他图像生成模型。",
+  "fileRefusalPictureNeedsWords": "请写下图片应显示的内容。图像生成模型无法仅凭附加的图片生成图片。",
   "fileRefusalPdfNotTaken": "此 Hermes 服务器无法读取 PDF。请改为附加文本或 DOCX 文件。",
   "fileRefusalTooManyImages": "{count, plural, other{最多可以附加 {count} 张图片。}}",
   "fileRefusalTooManyFiles": "{count, plural, other{最多可以附加 {count} 个文件。}}",

@@ -435,6 +435,54 @@ Future<void> _regenerateDirectMessage(
         : _buildReplayVersions(previousAssistant),
     metadata: metadata,
   );
+  final annotationEnvelope =
+      previousAssistant?.metadata?[kOpenRouterFileAnnotationsMetadataKey];
+  final annotations = annotationEnvelope == null
+      ? null
+      : ChatMessage(
+          id: 'direct-openrouter-regeneration-annotations',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+          metadata: <String, dynamic>{
+            'transport': kDirectTransport,
+            kOpenRouterFileAnnotationsMetadataKey: annotationEnvelope,
+          },
+        );
+  final DirectRunRegistry registry = ref.read(directRunRegistryProvider);
+  final stopIndex = ref.read(_directRunStopIndexProvider);
+  final initialRunKey = _directRunKeyForConversation(ref, active, assistant.id);
+  final reservation = registry.reserve(initialRunKey, route.binding.profileId);
+  stopIndex.track(initialRunKey);
+  final imageModel = _turnImageModel(
+    ref,
+    route,
+    enableImageGeneration: enableImageGeneration,
+  );
+  if (imageModel != null) {
+    // The answer there stays until the image model is known to take it all.
+    var goesOn = false;
+    try {
+      await _requireImageRouteTakes(
+        ref,
+        route: route,
+        imageModel: imageModel,
+        question: existing[userIndex],
+        annotations: annotations,
+        stopped: registry.cancellationSignal(reservation),
+      );
+      goesOn =
+          registry.isLatest(reservation) &&
+          !registry.isCancelled(reservation) &&
+          chatMutationTokenStillActive(ref, directMutationOwner);
+      if (!goesOn) return;
+    } finally {
+      if (!goesOn) {
+        stopIndex.untrack(initialRunKey);
+        registry.releaseReservation(reservation);
+      }
+    }
+  }
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   if (previousAssistant == null) {
@@ -442,11 +490,6 @@ Future<void> _regenerateDirectMessage(
   } else {
     notifier.updateLastMessageWithFunction((_) => assistant);
   }
-  final DirectRunRegistry registry = ref.read(directRunRegistryProvider);
-  final stopIndex = ref.read(_directRunStopIndexProvider);
-  final initialRunKey = _directRunKeyForConversation(ref, active, assistant.id);
-  final reservation = registry.reserve(initialRunKey, route.binding.profileId);
-  stopIndex.track(initialRunKey);
   final preflightCancelToken = CancelToken();
   ChatDatabaseLocation? location;
   DatabaseLifetimeLease? databaseLease;
@@ -554,22 +597,10 @@ Future<void> _regenerateDirectMessage(
       });
       if (!registry.isLatest(reservation)) return;
     }
-    final replayAnnotationEnvelope =
-        previousAssistant?.metadata?[kOpenRouterFileAnnotationsMetadataKey];
     final requestMessages = withDirectConversationSystemPrompt(
       messages: <ChatMessage>[
         ...existing.sublist(0, userIndex + 1),
-        if (replayAnnotationEnvelope != null)
-          ChatMessage(
-            id: 'direct-openrouter-regeneration-annotations',
-            role: 'assistant',
-            content: '',
-            timestamp: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-            metadata: <String, dynamic>{
-              'transport': kDirectTransport,
-              kOpenRouterFileAnnotationsMetadataKey: replayAnnotationEnvelope,
-            },
-          ),
+        ?annotations,
       ],
       systemPrompt: active.systemPrompt,
     );
@@ -595,6 +626,7 @@ Future<void> _regenerateDirectMessage(
       preflightCancelToken: preflightCancelToken,
       enableWebSearch: enableWebSearch,
       enableImageGeneration: enableImageGeneration,
+      imageGenerationModel: imageModel,
       reasoningEffort: reasoningEffort,
       localMcpToolIds: localMcpToolIds,
     );

@@ -328,6 +328,10 @@ Future<void> durableSend(
   /// This message's files as [prepareHermesTurn] read them. A Hermes turn
   /// over another connection is refused; any other send ignores it.
   PreparedHermesTurn? preparedHermesTurn,
+
+  /// Completes when the message is stopped before it shows: what is still
+  /// asked for it then ends.
+  Future<void>? stopped,
 }) => _whileNewChatSettingsTaken(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   // A host that checks what is taken itself gives its own reason.
@@ -380,6 +384,7 @@ Future<void> durableSend(
       preparedHermesTurn,
       enforcedLate ? _askedAsTemporary(asked) : asked,
       shown,
+      stopped,
     );
   }
 

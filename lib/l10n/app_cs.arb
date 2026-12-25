@@ -7900,6 +7900,7 @@
   "fileRefusalImagesNotTaken": "Tento server Hermes neumí číst obrázky. Odeberte je, ať lze zprávu odeslat.",
   "fileRefusalModelReadsNoImages": "Tento model nečte obrázky. Odeberte obrázek, nebo vyberte model, který je čte.",
   "fileRefusalImageModelTakesNoImages": "Model pro generování obrázků tvoří obrázky jen ze slov. Odeberte obrázek, nebo v Nastavení vyberte jiný model pro generování obrázků.",
+  "fileRefusalPictureNeedsWords": "Napište, co má být na obrázku. Model pro generování obrázků nemůže pracovat jen s přiloženým obrázkem.",
   "fileRefusalPdfNotTaken": "Tento server Hermes neumí číst PDF. Přiložte místo toho textový soubor nebo DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Můžete přiložit 1 obrázek.} few{Můžete přiložit nejvýše {count} obrázky.} many{Můžete přiložit nejvýše {count} obrázku.} other{Můžete přiložit nejvýše {count} obrázků.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Můžete přiložit 1 soubor.} few{Můžete přiložit nejvýše {count} soubory.} many{Můžete přiložit nejvýše {count} souboru.} other{Můžete přiložit nejvýše {count} souborů.}}",

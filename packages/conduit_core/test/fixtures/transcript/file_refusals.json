@@ -4,6 +4,7 @@
     {"name": "no images", "reason": "imagesNotTaken", "expected": "This Hermes server can't read images. Remove them to send your message."},
     {"name": "a model that reads no images", "reason": "modelReadsNoImages", "expected": "This model doesn't read pictures. Remove the picture, or choose a model that reads them."},
     {"name": "an image generation model that takes no images", "reason": "imageModelTakesNoImages", "expected": "The image generation model makes pictures from words alone. Remove the picture, or choose another image generation model in Settings."},
+    {"name": "a picture to make one from, with no words", "reason": "pictureNeedsWords", "expected": "Write what the picture should show. The image generation model can't work from an attached picture alone."},
     {"name": "no PDFs", "reason": "pdfNotTaken", "expected": "This Hermes server can't read PDFs. Attach a text or DOCX file instead."},
     {"name": "more images than one", "reason": "tooManyImages", "limit": 1, "expected": "You can attach 1 image."},
     {"name": "more images than several", "reason": "tooManyImages", "limit": 10, "expected": "You can attach up to 10 images."},

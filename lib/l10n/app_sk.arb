@@ -7900,6 +7900,7 @@
   "fileRefusalImagesNotTaken": "Tento server Hermes nedokáže čítať obrázky. Odstráňte ich, aby sa správa dala odoslať.",
   "fileRefusalModelReadsNoImages": "Tento model nečíta obrázky. Odstráňte obrázok alebo vyberte model, ktorý ich číta.",
   "fileRefusalImageModelTakesNoImages": "Model na generovanie obrázkov tvorí obrázky len zo slov. Odstráňte obrázok alebo v Nastaveniach vyberte iný model na generovanie obrázkov.",
+  "fileRefusalPictureNeedsWords": "Napíšte, čo má byť na obrázku. Model na generovanie obrázkov nemôže pracovať len s priloženým obrázkom.",
   "fileRefusalPdfNotTaken": "Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Môžete priložiť 1 obrázok.} few{Môžete priložiť najviac {count} obrázky.} many{Môžete priložiť najviac {count} obrázka.} other{Môžete priložiť najviac {count} obrázkov.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Môžete priložiť 1 súbor.} few{Môžete priložiť najviac {count} súbory.} many{Môžete priložiť najviac {count} súboru.} other{Môžete priložiť najviac {count} súborov.}}",

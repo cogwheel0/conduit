@@ -722,6 +722,7 @@ fileRefusalImagesNotTaken
 fileRefusalModelReadsNoImages
 fileRefusalImageModelTakesNoImages
 fileRefusalPdfNotTaken
+fileRefusalPictureNeedsWords
 fileRefusalTooManyImages
 fileRefusalTooManyFiles
 fileRefusalTooLargeTogether

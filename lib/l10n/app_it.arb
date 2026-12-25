@@ -5763,6 +5763,7 @@
   "fileRefusalImagesNotTaken": "Questo server Hermes non può leggere le immagini. Rimuovile per inviare il messaggio.",
   "fileRefusalModelReadsNoImages": "Questo modello non legge immagini. Rimuovi l'immagine o scegli un modello che le legge.",
   "fileRefusalImageModelTakesNoImages": "Il modello per la generazione di immagini crea immagini solo a partire da parole. Rimuovi l'immagine o scegli un altro modello per la generazione di immagini nelle impostazioni.",
+  "fileRefusalPictureNeedsWords": "Scrivi cosa deve mostrare l'immagine. Il modello per la generazione di immagini non può lavorare solo con un'immagine allegata.",
   "fileRefusalPdfNotTaken": "Questo server Hermes non può leggere i PDF. Allega invece un file di testo o DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Puoi allegare 1 immagine.} many{Puoi allegare fino a {count} immagini.} other{Puoi allegare fino a {count} immagini.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Puoi allegare 1 file.} many{Puoi allegare fino a {count} file.} other{Puoi allegare fino a {count} file.}}",

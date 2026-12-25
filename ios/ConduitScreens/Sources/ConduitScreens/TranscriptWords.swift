@@ -158,6 +158,7 @@ public struct TranscriptWords {
     case "imagesNotTaken": return strings.fileRefusalImagesNotTaken
     case "modelReadsNoImages": return strings.fileRefusalModelReadsNoImages
     case "imageModelTakesNoImages": return strings.fileRefusalImageModelTakesNoImages
+    case "pictureNeedsWords": return strings.fileRefusalPictureNeedsWords
     case "pdfNotTaken": return strings.fileRefusalPdfNotTaken
     case "tooManyImages": return strings.fileRefusalTooManyImages(count: limit)
     case "tooManyFiles": return strings.fileRefusalTooManyFiles(count: limit)
