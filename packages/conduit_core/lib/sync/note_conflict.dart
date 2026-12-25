@@ -13,9 +13,9 @@
 ///   * DATA: a remote bump (`server.updatedAt > base`) with locally-dirty data
 ///     on a canonical note is treated as a CONCURRENT DATA EDIT → conflict copy
 ///     (keep both), unless the text there is known not to be what changed
-///     ([NoteMergeLocal.textKept]). Then, and on a conflict-copy note, which
-///     does not fork again, the local data remains dirty and wins on the next
-///     push.
+///     ([NoteMergeLocal.textKept]). Then the local data remains dirty and wins
+///     on the next push. A conflict copy is a note like any other here: until
+///     the server has it, it has no base, and nothing to conflict with.
 library;
 
 /// What [resolveNoteMerge] decided for the canonical row + whether a conflict
@@ -44,7 +44,6 @@ class NoteMergeLocal {
     required this.dirtyTitle,
     required this.dirtyData,
     required this.dirtyPinned,
-    this.isConflictCopy = false,
     this.textKept = false,
   });
 
@@ -54,7 +53,6 @@ class NoteMergeLocal {
   final bool dirtyTitle;
   final bool dirtyData;
   final bool dirtyPinned;
-  final bool isConflictCopy;
 
   /// The server's bump left the text edited here alone, or was our own save:
   /// the dirty data is no concurrent edit.
@@ -80,8 +78,8 @@ class NoteMergeDecision {
   final bool takeServerTitle;
 
   /// Canonical row should adopt the server data (else keep local data). False
-  /// only when the row has dirty local data that a conflict-copy note must not
-  /// fork again, or that the server's bump doesn't touch.
+  /// only when the row has dirty local data that the server's bump doesn't
+  /// touch.
   final bool takeServerData;
 
   /// A new `local:` conflict-copy note carrying the LOCAL data must be inserted
@@ -183,11 +181,9 @@ NoteMergeDecision resolveNoteMerge({
   // TITLE: dirty-local wins (scalar replace, no conflict copy); else server.
   final takeServerTitle = !local.dirtyTitle;
   // DATA: clean-local -> take server. dirty-local + remote bump normally
-  // spawns a conflict copy. A conflict copy is already the preserved fork, so
-  // do not fork again; keep its local data dirty and let push win.
-  // Nor is there anything to fork where the text there is still the one this
-  // edit was made from.
-  final keepsData = local.dirtyData && (local.isConflictCopy || local.textKept);
+  // spawns a conflict copy. There is nothing to fork where the text there is
+  // still the one this edit was made from: it stays dirty and the push wins.
+  final keepsData = local.dirtyData && local.textKept;
   final spawnConflictCopy = local.dirtyData && !keepsData;
   final takeServerData = !keepsData;
 

@@ -254,6 +254,9 @@ abstract class NoteDetach with _$NoteDetach {
 /// [baseOps] is that page as the editor last loaded or saved it. A file
 /// the stored page gained since (a recording attached meanwhile) is kept,
 /// and a file link the user took out stays out, as the phone merges them.
+/// It and [baseTitle] are what the editor shows, not only what an answer
+/// brought: a text stored there since is kept in a conflict copy, and a new
+/// title stays unless [title] differs from [baseTitle] too.
 ///
 /// Refusals, as errors: `resource.conflict` with `reason: readOnly` when
 /// the account may no longer edit the note (the text stays in the
@@ -280,6 +283,7 @@ abstract class NoteSave with _$NoteSave {
     String? markdown,
     String? pageId,
     List<Map<String, dynamic>>? baseOps,
+    String? baseTitle,
     String? accountId,
   }) = _NoteSave;
 

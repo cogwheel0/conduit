@@ -22,6 +22,13 @@ extension TranscriptModel {
     }
   }
 
+  /// What the app says of a reply being written in this chat.
+  var toldAnswering: Bool? { messageFacts.chatId == chatId ? messageFacts.answering : nil }
+
+  /// No reply is being written, whatever the stored copy says: one cut short,
+  /// by a restart say, can keep its mark for ever.
+  var cutShort: Bool { toldAnswering == false && !live.values.contains { !$0.ended } }
+
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]

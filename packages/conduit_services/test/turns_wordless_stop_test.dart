@@ -463,8 +463,12 @@ void main() {
       };
       await endAndAskOn(chatId);
       expect(meanwhile, isNull);
-      final saved = (chats.lastSave!['history'] as Map)['messages'] as Map;
-      expect((saved[chats.compared[0]] as Map)['content'], 'The');
+      // There and here: the saves since need not name it.
+      final first = chats.compared[0];
+      final chat = chats.stored[chatId]!['chat'] as Map;
+      final messages = (chat['history'] as Map)['messages'] as Map;
+      expect((messages[first] as Map)['content'], 'The');
+      expect((await db.messagesDao.getMessage(chatId, first))!.content, 'The');
     },
   );
 }
