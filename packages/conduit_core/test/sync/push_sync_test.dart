@@ -1631,7 +1631,7 @@ void main() {
     });
 
     test(
-      'pushes the FULL reconstructed blob (shallow-merge keeps it intact)',
+      'sends an edited and a new message, and is up to date once it lands',
       () async {
         // Seed a server chat first, then mutate a local row and push.
         server.seedChat(
@@ -1662,9 +1662,12 @@ void main() {
         final stored = server.getChatById('srv-1')!;
         final history = (stored['chat'] as Map)['history'] as Map;
         final messages = history['messages'] as Map;
-        // Full blob replaced history.messages: both local messages present.
         check(messages.keys.toSet()).deepEquals({'srv-1-m1', 'srv-1-m2'});
-        // Top-level `models` survived (full blob carried it).
+        final edited = await db.messagesDao.getMessage('srv-1', 'srv-1-m1');
+        check((messages['srv-1-m1'] as Map)['content'])
+          ..equals(edited!.content)
+          ..not((it) => it.equals('old content'));
+        // Not sent, as it was not changed here: the server keeps its own.
         check((stored['chat'] as Map)['models'] as List).deepEquals(['llama3']);
 
         // serverUpdatedAt stored, dirty cleared for chat + its messages.
