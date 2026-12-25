@@ -4352,11 +4352,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           _copyMessage(currentMessage.content);
         }
       },
-      // Replaying from the first row of the group regenerates the whole turn;
-      // targeting the last would leave its earlier rows stranded above the
-      // replacement.
-      onRegenerate: () =>
-          _regenerateMessage(groupIds.isEmpty ? messageId : groupIds.first),
+      // The whole turn: from this row itself, its earlier ones would be left
+      // stranded above the replacement.
+      onRegenerate: () => _regenerateMessage(rowMetadata.regenerateFrom),
       onRegenerateColumn: (answerId) =>
           _regenerateMessage(messageId, columnAnswerId: answerId),
       allowsRegenerate: assistantAllowsRegenerate(
@@ -6409,6 +6407,7 @@ class _ChatRowLayoutMetadata {
     required this.showModelHeader,
     required this.showActionBar,
     required this.groupMessageIds,
+    required this.regenerateFrom,
   });
 
   final String messageId;
@@ -6441,6 +6440,10 @@ class _ChatRowLayoutMetadata {
   /// no response of its own (user turns, archived variants, decision cards).
   final List<String> groupMessageIds;
 
+  /// The row Regenerate and Retry of this one name
+  /// ([TranscriptRowLayout.writtenAgainFrom]).
+  final String regenerateFrom;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6455,7 +6458,8 @@ class _ChatRowLayoutMetadata {
           showFollowUps == other.showFollowUps &&
           showModelHeader == other.showModelHeader &&
           showActionBar == other.showActionBar &&
-          listEquals(groupMessageIds, other.groupMessageIds);
+          listEquals(groupMessageIds, other.groupMessageIds) &&
+          regenerateFrom == other.regenerateFrom;
 
   @override
   int get hashCode => Object.hash(
@@ -6470,6 +6474,7 @@ class _ChatRowLayoutMetadata {
     showModelHeader,
     showActionBar,
     Object.hashAll(groupMessageIds),
+    regenerateFrom,
   );
 }
 
@@ -6664,6 +6669,7 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
       // Decision cards are skipped by the grouped-response pass, so the flag
       // is layout input just like `archivedVariant`.
       ..write(message.metadata?['restoredDesktopDecision'] == true ? 1 : 0)
+      ..write(message.serverWritten == null ? 0 : 1)
       ..write('\u0000')
       ..write(message.versions.length);
     for (final version in message.versions) {
@@ -6755,6 +6761,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
         groupMessageIds: List<String>.unmodifiable([
           for (final member in layout.groupIndices) messages[member].id,
         ]),
+        regenerateFrom: messages[layout.writtenAgainFrom ?? index].id,
         replacesArchivedAssistant: layout.replacesArchivedAssistant,
         showFollowUps: layout.showFollowUps,
       ),

@@ -523,6 +523,14 @@ impl ConnectionStore {
         self.online
     }
 
+    /// The process of the daemon that runs, when it is known.
+    pub fn process(&self) -> Option<u32> {
+        match self.daemon {
+            DaemonPhase::Running { pid, .. } => Some(pid),
+            _ => None,
+        }
+    }
+
     pub fn http(&self) -> Option<&HttpClient> {
         self.http.as_ref()
     }

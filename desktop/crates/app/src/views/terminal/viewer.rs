@@ -8,7 +8,7 @@
 //! at the page the model names.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -26,6 +26,7 @@ use super::files;
 use super::names::undisguised_name;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+use crate::stores::accounts::InSession;
 use crate::views::sheet::{self, SheetBody};
 
 /// What a read file is shown as.
@@ -66,24 +67,83 @@ pub fn shown(content: &TerminalFileContent) -> Shown {
     }
 }
 
-/// The file being opened, by window, and whether someone clicked it: the next
-/// one takes its place, and with its task goes all it would have shown or said.
+/// How long a file may still open: while the account session it began in
+/// lasts, and what it was asked for from (its chat) is on screen.
+#[derive(Clone)]
+pub struct Until {
+    pub began: InSession,
+    on_screen: Rc<dyn Fn(&App) -> bool>,
+}
+
+impl Until {
+    pub fn new(stores: &Stores, on_screen: impl Fn(&App) -> bool + 'static, cx: &App) -> Self {
+        Self {
+            began: InSession::now(&stores.accounts, cx),
+            on_screen: Rc::new(on_screen),
+        }
+    }
+
+    pub fn holds(&self, cx: &App) -> bool {
+        self.began.lasts(cx) && (self.on_screen)(cx)
+    }
+}
+
+/// A file's turn to be opened in a window, asked for as it is clicked or
+/// shown. Until it is dropped, none asked for before it opens there.
+pub struct Turn {
+    window: WindowId,
+    asked: Rc<u64>,
+    clicked: bool,
+    until: Until,
+}
+
+impl Turn {
+    pub fn new(window: AnyWindowHandle, clicked: bool, until: Until, cx: &mut App) -> Self {
+        let window = window.window_id();
+        let openings = cx.default_global::<Openings>();
+        openings.count += 1;
+        let asked = Rc::new(openings.count);
+        let latest = Rc::downgrade(&asked);
+        let turns = openings.turns.entry(window).or_default();
+        turns.retain(|turn| turn.strong_count() > 0);
+        turns.push(latest);
+        Self {
+            window,
+            asked,
+            clicked,
+            until,
+        }
+    }
+}
+
+/// The file being opened, by window: the next one takes its place, and with
+/// its task goes all it would have shown or said.
 #[derive(Default)]
-struct Openings(HashMap<WindowId, (bool, Task<()>)>);
+struct Openings {
+    count: u64,
+    /// The turns there are, by window: some still look for their terminal.
+    turns: HashMap<WindowId, Vec<Weak<u64>>>,
+    by_window: HashMap<WindowId, (Turn, Task<()>)>,
+}
 
 impl Global for Openings {}
 
-/// `opening` is the file `window` opens now; one nobody clicked does not take
-/// the place of a clicked one.
-pub fn opens(window: AnyWindowHandle, clicked: bool, opening: Task<()>, cx: &mut App) {
-    let openings = &mut cx.default_global::<Openings>().0;
-    let id = window.window_id();
-    if clicked
-        || openings
-            .get(&id)
-            .is_none_or(|(clicked, t)| !clicked || t.is_ready())
-    {
-        openings.insert(id, (clicked, opening));
+/// `opening` is the file its window opens now, unless one was asked for after
+/// it, which has been or may still, or, for one nobody clicked, a clicked one
+/// still may.
+pub fn opens(turn: Turn, opening: Task<()>, cx: &mut App) {
+    let id = turn.window;
+    let later = |of: &Weak<u64>| of.upgrade().is_some_and(|asked| asked > turn.asked);
+    let clicked = |(of, task): &(Turn, Task<()>)| {
+        of.clicked && !turn.clicked && !task.is_ready() && of.until.holds(cx)
+    };
+    let gives_way = cx.try_global::<Openings>().is_some_and(|o| {
+        o.turns.get(&id).is_some_and(|t| t.iter().any(later))
+            || o.by_window.get(&id).is_some_and(clicked)
+    });
+    if !gives_way {
+        let openings = cx.default_global::<Openings>();
+        openings.by_window.insert(id, (turn, opening));
     }
 }
 
@@ -99,13 +159,13 @@ pub struct Asked {
     pub failed: String,
 }
 
-/// Reads a file through `handle` and shows it. Read too late for `still`, it
+/// Reads a file through `handle` and shows it. Read too late for `until`, it
 /// shows and says nothing; the task dropped, neither.
 pub fn show(
     stores: Stores,
     handle: String,
     Asked { path, page, failed }: Asked,
-    still: impl Fn(&App) -> bool + 'static,
+    until: Until,
     window: &mut Window,
     cx: &mut App,
 ) -> Task<()> {
@@ -117,7 +177,7 @@ pub fn show(
     let window_handle = window.window_handle();
     cx.spawn(async move |cx| {
         let read = call.await;
-        if !cx.update(|cx| still(cx)) {
+        if !cx.update(|cx| until.holds(cx)) {
             return;
         }
         let content = match read {
@@ -143,7 +203,11 @@ pub fn show(
         let name = undisguised_name(&name);
         // Download… takes this very file, wherever the shell has gone since;
         // one that isn't known, none.
-        let path = content.path.clone();
+        let of = Source {
+            handle: handle.clone(),
+            path: content.path.clone(),
+            began: until.began,
+        };
         let bytes = content
             .base64
             .as_deref()
@@ -170,7 +234,7 @@ pub fn show(
                     // preview.
                     let _ = window_handle.update(cx, |_, window, cx| {
                         sheet::open(window, 640., cx, move |window, cx| {
-                            FileSheet::new(stores, handle, path, name, None, window, cx)
+                            FileSheet::new(stores, of, name, None, window, cx)
                         });
                     });
                 }
@@ -198,7 +262,7 @@ pub fn show(
                 };
                 let _ = window_handle.update(cx, |_, window, cx| {
                     sheet::open(window, 640., cx, move |window, cx| {
-                        FileSheet::new(stores, handle, path, name, text, window, cx)
+                        FileSheet::new(stores, of, name, text, window, cx)
                     });
                 });
             }
@@ -206,12 +270,18 @@ pub fn show(
     })
 }
 
-/// A text file (or one with no preview) in a sheet.
-pub struct FileSheet {
-    stores: Stores,
+/// Where a sheet's file is, for its Download….
+struct Source {
     handle: String,
     /// The file that was read, where the terminal said which.
     path: Option<String>,
+    began: InSession,
+}
+
+/// A text file (or one with no preview) in a sheet.
+pub struct FileSheet {
+    stores: Stores,
+    of: Source,
     name: String,
     text: Option<String>,
     copied: bool,
@@ -221,19 +291,19 @@ pub struct FileSheet {
 impl FileSheet {
     fn new(
         stores: Stores,
-        handle: String,
-        path: Option<String>,
+        of: Source,
         name: String,
         text: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
+        cx.observe(&stores.accounts, |_, _, cx| cx.notify())
+            .detach();
         window.focus(&focus, cx);
         Self {
             stores,
-            handle,
-            path,
+            of,
             name,
             text,
             copied: false,
@@ -282,20 +352,22 @@ impl SheetBody for FileSheet {
             "terminal-file-download",
             format!("{}\u{2026}", l.download()),
         )
-        .disabled(self.path.is_none())
+        .disabled(self.of.path.is_none() || !self.of.began.lasts(cx))
         .on_click(Rc::new({
             let view = view.clone();
             move |_, _, cx| {
-                let Some((stores, handle, Some(path))) = view
+                let Some((stores, handle, Some(path), began)) = view
                     .update(cx, |v, cx| {
                         v.done(cx);
-                        (v.stores.clone(), v.handle.clone(), v.path.clone())
+                        let of = &v.of;
+                        let (handle, path) = (of.handle.clone(), of.path.clone());
+                        (v.stores.clone(), handle, path, of.began.clone())
                     })
                     .ok()
                 else {
                     return;
                 };
-                files::download(stores, handle, path, cx);
+                files::download(stores, handle, path, began, cx);
             }
         }));
         let copy = self.text.as_ref().map(|_| {
@@ -384,7 +456,7 @@ impl Render for FileSheet {
                     .truncate()
                     .child(SharedString::from(self.name.clone())),
             )
-            .children(self.path.as_deref().map(|path| {
+            .children(self.of.path.as_deref().map(|path| {
                 div()
                     .text_size(px(m.small))
                     .font_family(mono_font())
@@ -420,16 +492,45 @@ mod tests {
                     page: None,
                     failed: String::new(),
                 };
-                show(stores, "h1".into(), asked, |_| true, window, cx).detach();
+                let until = Until::new(&stores, |_| true, cx);
+                show(stores, "h1".into(), asked, until, window, cx).detach();
             });
             vcx.run_until_parked();
             vcx.update(|_, cx| {
                 let sheet = sheet::current::<FileSheet>(cx).expect("no sheet");
-                assert_eq!(sheet.read(cx).path.as_deref(), read);
+                assert_eq!(sheet.read(cx).of.path.as_deref(), read);
                 assert_eq!(sheet.read(cx).name(), "report_gnp.exe");
                 sheet::dismiss(cx);
             });
             vcx.run_until_parked();
+        }
+    }
+
+    /// A file gives way to one asked for after it in its window while that one
+    /// still looks for its terminal, and only for so long.
+    #[gpui_kit::test]
+    fn a_file_gives_way_from_the_moment_a_later_one_is_asked_for(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        for later_looks in [true, false] {
+            let opened = Rc::new(std::cell::Cell::new(false));
+            let later = vcx.update(|window, cx| {
+                let turn = |cx: &mut App| {
+                    let until = Until::new(&stores, |_| true, cx);
+                    Turn::new(window.window_handle(), false, until, cx)
+                };
+                let (first, later) = (turn(cx), turn(cx));
+                let later = later_looks.then_some(later);
+                let done = opened.clone();
+                let opening = cx.spawn(async move |_| done.set(true));
+                opens(first, opening, cx);
+                later
+            });
+            vcx.run_until_parked();
+            assert_eq!(opened.get(), !later_looks);
+            drop(later);
         }
     }
 

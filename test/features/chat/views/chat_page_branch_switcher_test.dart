@@ -70,12 +70,21 @@ class _Active extends ActiveConversationNotifier {
 }
 
 class _Messages extends ChatMessagesNotifier {
-  _Messages(this.initial);
+  _Messages(this.initial, this.kept);
 
   final List<ChatMessage> initial;
 
+  /// The messages of each transcript the page put in place of the last.
+  final List<List<String>>? kept;
+
   @override
   List<ChatMessage> build() => initial;
+
+  @override
+  void setMessages(List<ChatMessage> messages) {
+    kept?.add([for (final message in messages) message.id]);
+    super.setMessages(messages);
+  }
 }
 
 class _Storage extends Fake implements OptimizedStorageService {
@@ -128,6 +137,7 @@ void main() {
     required List<ChatMessage> messages,
     Map<String, List<String>> siblings = const {},
     bool signedIn = false,
+    List<List<String>>? kept,
   }) async {
     final originalErrorWidgetBuilder = ErrorWidget.builder;
     final originalFlutterErrorOnError = FlutterError.onError;
@@ -155,7 +165,7 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         selectedModelProvider.overrideWith(_SelectedModel.new),
         activeConversationProvider.overrideWith(() => _Active(chat)),
-        chatMessagesProvider.overrideWith(() => _Messages(messages)),
+        chatMessagesProvider.overrideWith(() => _Messages(messages, kept)),
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         isChatStreamingProvider.overrideWith((ref) => false),
         // The app runs one connectivity service everywhere; the fork action
@@ -294,6 +304,42 @@ void main() {
     // later, unedited one is not wrapped at all.
     expect(find.byType(ChatBranchSwitcher), findsOneWidget);
   });
+
+  // The question of the server's own is what the last reply answers.
+  for (final (failed, starts) in [('a3', 'a3'), ('a2', 'a1'), ('a1', 'a1')]) {
+    testWidgets('Regenerate on $failed of an answer with a report in it starts '
+        'at $starts', (tester) async {
+      const document = ['direct-local:tides'];
+      final kept = <List<String>>[];
+      final messages = [
+        // Refused either way: the page asks for nothing.
+        _user('u1').copyWith(attachmentIds: document),
+        _assistant('a1', parent: 'u1'),
+        _assistant('a2', parent: 'a1'),
+        _user('s1', parent: 'a2')
+            .copyWith(serverWritten: 'subagent', attachmentIds: document),
+        _assistant('a3', parent: 's1'),
+      ];
+      await mountPage(tester, signedIn: true, kept: kept, messages: messages);
+      final row = tester
+          .widgetList<AssistantMessageWidget>(
+            find.byType(AssistantMessageWidget),
+          )
+          .firstWhere((row) => row.message.id == failed);
+      kept.clear();
+      row.onRegenerate!();
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      final ids = [for (final message in messages) message.id];
+      expect(kept, [
+        if (starts != 'a3') ids.sublist(0, ids.indexOf(starts) + 1),
+        // Put back after the refusal.
+        ids,
+      ]);
+    });
+  }
 
   // The page dropped the refusal, so Regenerate looked dead. Under another
   // page it is not said: that page is not about the chat.
