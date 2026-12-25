@@ -277,6 +277,7 @@ void main() {
         await store('a1', {
           'metadata': {kCompletionHeldMetadataKey: true},
         });
+        await store('q1', {'content': 'Asked again'});
         late Map<dynamic, dynamic> sent;
         client.onUpdateChat = (id, blob) {
           sent = (blob['history'] as Map)['messages'] as Map;
@@ -312,6 +313,7 @@ void main() {
       // It takes no save of this one, as of another person's answer.
       client.onUpdateChat = (_, blob) =>
           ((blob['history'] as Map)['messages'] as Map).remove('a1');
+      await store('q1', {'content': 'Asked again'});
       await push.pushUpdateChat(_chatId);
       check(await unknown()).deepEquals({'a1'});
     });
