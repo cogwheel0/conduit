@@ -195,6 +195,79 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     }
   }
 
+  /// Stores the answers [ids], just stopped here, finished and as they are
+  /// shown. A comparison's are stored with their turn.
+  ///
+  /// The server saves a stopped answer itself, and a pull brings that. Until
+  /// one does, the stored row still has the answer running, without the text
+  /// that streamed, and the screen would take that with any write to the chat:
+  /// a call's voice writes to it right after it stopped a request.
+  ///
+  /// It is no edit, so the pull replaces it. It is marked as settled here: if
+  /// it becomes one, as what the voice said is added, its push weighs it
+  /// against the server's copy.
+  Future<bool> _storeStoppedEnds(Iterable<String> ids) async {
+    final target = _endedAnswersTarget([
+      for (final message in _messages)
+        if (ids.contains(message.id) &&
+            !message.isStreaming &&
+            message.metadata?[kMessageModelIdxMetadataKey] is! int)
+          message,
+    ]);
+    if (target == null) return true;
+    final _OwedStoppedAnswers(:db, :chatId, :answers) = target;
+    final ends = [for (final answer in answers) (db, chatId, answer.id)];
+    _endsBeingStored.addAll(ends);
+    try {
+      await target.locks.runExclusive(chatId, () async {
+        for (final answer in answers) {
+          final stored = await db.messagesDao.getMessage(chatId, answer.id);
+          if (stored == null) continue;
+          final current = _payloadOf(stored);
+          if (current['done'] == true) continue;
+          final shown = _withOutputAsShown(answer);
+          final output = switch (current['output']) {
+            final List<Object?> items => [
+              for (final item in items)
+                if (item is Map) Map<String, dynamic>.from(item),
+            ],
+            _ => null,
+          };
+          // Never cut short: a pull while it ran can have brought more.
+          final fuller = storedAnswerHoldsMoreThan(
+            stored.content,
+            output,
+            shown.content,
+            shown.output,
+          );
+          await db.messagesDao.upsertLocalEcho(
+            _endedAnswerRow(
+              stored,
+              current,
+              fuller
+                  ? shown.copyWith(content: stored.content, output: output)
+                  : shown,
+              stoppedHere: false,
+            ),
+            keepDirty: true,
+          );
+        }
+      });
+      return true;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'stopped-end-not-stored',
+        scope: 'chat/providers',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'chatId': chatId},
+      );
+      return false;
+    } finally {
+      ends.forEach(_endsBeingStored.remove);
+    }
+  }
+
   /// [messages] with the answers finished here no longer listed as
   /// unfinished; [messages] itself when none was.
   List<ChatMessage> _withoutAnswersFinishedHere(List<ChatMessage> messages) {
@@ -1031,4 +1104,58 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       );
     }
   }
+}
+
+Map<String, dynamic> _payloadOf(MessageRow stored) {
+  final decoded = jsonDecode(stored.payload);
+  return decoded is Map ? Map<String, dynamic>.from(decoded) : {};
+}
+
+/// Whether a stored [payload] is marked as settled on this device.
+bool _isSettledHere(Map<String, dynamic> payload) => switch (payload) {
+  {'metadata': {kSettledHereMetadataKey: true}} => true,
+  _ => false,
+};
+
+/// Row [stored], whose payload is [current], with [answer], ended here, as
+/// finished. [stoppedHere]: by a Stop the server has not accepted, so that a
+/// push of the chat carries the answer as the server holds it ([PushSync]).
+MessageRowData _endedAnswerRow(
+  MessageRow stored,
+  Map<String, dynamic> current,
+  ChatMessage answer, {
+  required bool stoppedHere,
+}) {
+  final settled = localEchoRowForMessage(stored.chatId, answer).payload;
+  final metadata = <String, dynamic>{
+    if (current['metadata'] is Map)
+      ...Map<String, dynamic>.from(current['metadata'] as Map),
+    if (settled['metadata'] is Map)
+      ...Map<String, dynamic>.from(settled['metadata'] as Map),
+  }..remove(kStoppedHereMetadataKey);
+  if (stoppedHere) metadata[kStoppedHereMetadataKey] = true;
+  metadata[kSettledHereMetadataKey] = true;
+  final payload = <String, dynamic>{
+    // Fields this build does not model stay as the server has them.
+    ...current,
+    ...settled,
+    // Where the answer sits in the graph is the stored row's.
+    for (final key in const ['parentId', 'childrenIds', 'timestamp'])
+      if (current.containsKey(key)) key: current[key],
+    'metadata': metadata,
+  };
+  // The text is read from the output when there is one: an older output of
+  // the stored row's would replace the answer's text.
+  if (!settled.containsKey('output')) payload.remove('output');
+  return MessageRowData(
+    id: stored.id,
+    chatId: stored.chatId,
+    parentId: stored.parentId,
+    role: stored.role,
+    content: persistedMessageContent(answer),
+    model: answer.model ?? stored.model,
+    createdAt: stored.createdAt,
+    orderIndex: stored.orderIndex,
+    payload: payload,
+  );
 }

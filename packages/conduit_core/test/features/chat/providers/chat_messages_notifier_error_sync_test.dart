@@ -2233,7 +2233,6 @@ void main() {
           return queued;
         }
 
-        final before = storedAnswer(async, db);
         // The store takes the answer but nothing for its outbox.
         unawaited(
           db.customStatement(
@@ -2249,7 +2248,8 @@ void main() {
         unawaited(container.read(stopGenerationSettledProvider)());
         async.flushMicrotasks();
 
-        check(storedAnswer(async, db)).deepEquals(before);
+        check(storedAnswer(async, db)['metadata'] as Map)
+            .not((it) => it.containsKey(kStoppedHereMetadataKey));
         check(updateQueued()).isFalse();
 
         unawaited(db.customStatement('DROP TRIGGER outbox_refused'));
@@ -2306,8 +2306,8 @@ void main() {
         check(settled).isTrue();
 
         check(storedAnswer(async, db))
-          ..has((it) => it['content'], 'content').equals('')
-          ..has((it) => it['done'], 'done').isNull();
+          ..has((it) => it['content'], 'content').equals('Gales veer')
+          ..has((it) => it['done'], 'done').equals(true);
       });
     });
   });
