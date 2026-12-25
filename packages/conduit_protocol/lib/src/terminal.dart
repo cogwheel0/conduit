@@ -78,6 +78,10 @@ abstract class TerminalAttach with _$TerminalAttach {
     /// The model a terminal made per model is opened for, as when a reply of
     /// another model than the chat's shows a file. Null for the scope's own.
     String? modelId,
+
+    /// The account it is asked for: refused with `auth.sessionExpired` once
+    /// another is in use. Null for whichever is.
+    String? accountId,
   }) = _TerminalAttach;
 
   factory TerminalAttach.fromJson(Map<String, dynamic> json) =>

@@ -44177,21 +44177,27 @@ public struct TerminalAttach: Codable, Equatable, Sendable {
   /// The model a terminal made per model is opened for, as when a reply of
   /// another model than the chat's shows a file. Null for the scope's own.
   public var modelId: String?
+  /// The account it is asked for: refused with `auth.sessionExpired` once
+  /// another is in use. Null for whichever is.
+  public var accountId: String?
 
   public init(
     serverId: String,
     scopeId: String = "",
-    modelId: String? = nil
+    modelId: String? = nil,
+    accountId: String? = nil
   ) {
     self.serverId = serverId
     self.scopeId = scopeId
     self.modelId = modelId
+    self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case scopeId
     case modelId
+    case accountId
   }
 
   public init(from decoder: Decoder) throws {
@@ -44199,6 +44205,7 @@ public struct TerminalAttach: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.scopeId = try container.decodeIfPresent(String.self, forKey: .scopeId) ?? ""
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44206,6 +44213,7 @@ public struct TerminalAttach: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encode(self.scopeId, forKey: .scopeId)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
 
@@ -58845,7 +58853,7 @@ let wireEntries: [UInt64] = [
   0x6ee8217708ee, // dto TailscaleWebViewProxyDto
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
-  0x57b3ecc4ab22, // dto TerminalAttach
+  0x7a62b805dabb, // dto TerminalAttach
   0x293406cd56ed, // dto TerminalAttached
   0x587ed68ef7be, // dto TerminalChanged
   0x60458438364c, // dto TerminalDisplayFile

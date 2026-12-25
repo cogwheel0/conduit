@@ -1280,6 +1280,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     serverId: 't1',
     scopeId: 'c1',
     modelId: 'm1',
+    accountId: 'a1',
   ),
   'terminalAttached': const TerminalAttached(
     handle: 'h1',

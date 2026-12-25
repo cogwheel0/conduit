@@ -403,6 +403,23 @@ void main() {
   group(
     'a terminal socket takes its address and credentials from one account',
     () {
+      test('a terminal asked for another account than the one in use is '
+          'refused, and no server hears of it', () async {
+        final (next, away) = await awayAccount();
+        final terminals = TerminalsService(container);
+        addTearDown(terminals.dispose);
+        const home = TerminalAttach(serverId: 'box', accountId: 'home');
+        check((await terminals.attach(home)).handle).isNotEmpty();
+        switchAccount(next);
+        final asked = server.boxAsked;
+        await check(terminals.attach(home)).throws<RpcError>(
+          (it) => it
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
+        );
+        check((server.boxAsked, away.boxAsked)).equals((asked, 0));
+      });
+
       test('a shell asked for as the account changes sends nothing of the next '
           "account's to the last one's server", () async {
         final (next, away) = await awayAccount();
@@ -1035,6 +1052,9 @@ final class _GatedServer {
   /// The chat scope each of those calls named (`X-Session-Id`), in order.
   final List<String?> sessionIds = <String?>[];
 
+  /// The requests made to the terminal "box".
+  int boxAsked = 0;
+
   String get url => 'http://127.0.0.1:${_server.port}';
 
   static Future<_GatedServer> start({
@@ -1057,6 +1077,7 @@ final class _GatedServer {
     final path = request.uri.path;
     final response = request.response;
     final socket = WebSocketTransformer.isUpgradeRequest(request);
+    if (path.startsWith('/api/v1/terminals/box/')) boxAsked++;
     if (socket) socketGates.add(request.headers.value('x-gate'));
     if (!_let(request)) {
       if (socket && !refusedSocket.isCompleted) refusedSocket.complete();

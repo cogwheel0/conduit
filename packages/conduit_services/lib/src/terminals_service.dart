@@ -251,6 +251,10 @@ final class TerminalsService {
 
   Future<TerminalAttached> attach(TerminalAttach request) async {
     final session = _session();
+    if (request.accountId case final id?
+        when _container.read(apiServiceProvider)?.serverConfig.id != id) {
+      _sessionEnded();
+    }
     final scope = _scope(request.scopeId);
     final server = (await _available(
       request.scopeId,
