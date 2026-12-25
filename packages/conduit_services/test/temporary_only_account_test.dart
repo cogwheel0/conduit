@@ -44,6 +44,7 @@ void main() {
   late EventBus events;
   late TurnsService turns;
   late ChatsService chats;
+  late ComposerService composer;
   late AppDatabase store;
 
   Future<void> start({
@@ -105,6 +106,7 @@ void main() {
     services.attach(app);
     turns = services.turns;
     chats = services.chats;
+    composer = services.composer;
     await app.read(modelsProvider.future);
     await app.read(userPermissionsProvider.future);
   }
@@ -222,6 +224,20 @@ void main() {
             .having((e) => e.args['reason'], 'why', 'temporaryChatNotAllowed'),
       ),
     );
+    // Nor do its files go anywhere, as the window's own switch says.
+    for (final on in [true, false]) {
+      final options = await composer.options(
+        ComposerOptionsQuery(modelId: 'gpt-5', temporary: on),
+      );
+      expect(
+        options.attachmentRoute?.sendRefusal,
+        on ? 'temporaryChatNotAllowed' : null,
+      );
+      expect(
+        options.attachmentRoute?.destination,
+        on ? 'refused' : 'openWebUi',
+      );
+    }
     // Not saved instead.
     expect(owui.chats.stored, isEmpty);
     expect(await onDevice(), isEmpty);

@@ -256,15 +256,22 @@ ChatSendRefusal? chatSendRefusalFor(
 /// Where files attached now go for the next message in [chat]
 /// ([attachmentRouteFor]), read from [ref] as the send reads it. [model] is
 /// the model the message goes to when that is not the selection (an `@`
-/// model, a pick still on its way); null reads the selection.
+/// model, a pick still on its way); null reads the selection. [temporary] is a
+/// window's own switch for a new chat; null reads the app's.
 AttachmentRoute attachmentRouteForChat(
   dynamic ref, {
   required Conversation? chat,
   Model? model,
+  bool? temporary,
   bool channel = false,
   bool? hermesTakesFiles,
 }) {
-  final facts = chatSendRouteFactsFor(ref, chat: chat, model: model);
+  final facts = chatSendRouteFactsFor(
+    ref,
+    chat: chat,
+    model: model,
+    temporary: temporary,
+  );
   final inputs = _chatSendRefusalInputs(ref, chat, facts, model);
   return attachmentRouteFor(
     facts,

@@ -258,7 +258,7 @@ void main() {
     },
   );
 
-  test('Privacy greys Start Temporary Chats for an account that may not have '
+  test('Start Temporary Chats is greyed for an account that may not have '
       'them, unless a model of this device can', () async {
     final direct = DirectModelRegistry().replaceProfileModels(
       DirectConnectionProfile(
@@ -269,24 +269,30 @@ void main() {
       ),
       [DirectRemoteModel(id: 'local-model')],
     );
-    for (final (models, usable) in [
-      (const [Model(id: 'gpt-5', name: 'GPT-5')], false),
-      (direct, true),
+    // Settings › Chats is the page the app opens.
+    for (final (page, models, usable) in [
+      for (final page in ['chats', 'privacy']) ...[
+        (page, const [Model(id: 'gpt-5', name: 'GPT-5')], false),
+        (page, direct, true),
+      ],
     ]) {
       final c = containerWith(
         temporaryAllowed: false,
         settings: AppSettings(temporaryChatByDefault: !usable),
         models: [Future.value(models)],
       );
-      final seen = follow(c, _page('privacy'));
+      final seen = follow(c, _page(page));
       await c.read(modelsProvider.future);
+      await c.read(toolsListProvider.future);
       await c.pump();
-      final row = seen.last!.sections.single.rows.single;
-      expect(row.disabled, !usable);
+      final row = seen.last!.sections
+          .expand((section) => section.rows)
+          .singleWhere((row) => row.id == 'temporary-chat-default');
+      expect(row.disabled, !usable, reason: page);
       expect(row.value, const SettingsValue.flag(false));
       await c
           .read(settingsPagesProvider)
-          .act('privacy', row.id, SettingsValue.flag(usable));
+          .act(page, row.id, SettingsValue.flag(usable));
       // Kept as it was for when the right comes back.
       expect(c.read(appSettingsProvider).temporaryChatByDefault, isTrue);
     }

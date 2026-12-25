@@ -18101,21 +18101,28 @@ public struct ComposerOptionsQuery: Codable, Equatable, Sendable {
   /// The folder a new chat is started in ("New Chat in Folder"); an open
   /// chat's own folder is used instead.
   public var folderId: String?
+  /// The window's own temporary switch for a new chat, which decides with
+  /// the model whether its message is refused, and its files with it
+  /// ([ComposerOptions.attachmentRoute]). Null for the app's own.
+  public var temporary: Bool?
 
   public init(
     chatId: String? = nil,
     modelId: String? = nil,
-    folderId: String? = nil
+    folderId: String? = nil,
+    temporary: Bool? = nil
   ) {
     self.chatId = chatId
     self.modelId = modelId
     self.folderId = folderId
+    self.temporary = temporary
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case modelId
     case folderId
+    case temporary
   }
 
   public init(from decoder: Decoder) throws {
@@ -18123,6 +18130,7 @@ public struct ComposerOptionsQuery: Codable, Equatable, Sendable {
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+    self.temporary = try container.decodeIfPresent(Bool.self, forKey: .temporary)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18130,6 +18138,7 @@ public struct ComposerOptionsQuery: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encodeIfPresent(self.temporary, forKey: .temporary)
   }
 }
 
@@ -58391,7 +58400,7 @@ let wireEntries: [UInt64] = [
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
   0x6177cf9615a6, // dto ComposerOptions
-  0xc58b5e19dd7c, // dto ComposerOptionsQuery
+  0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
   0x826e51b18265, // dto ComputerHandleRef

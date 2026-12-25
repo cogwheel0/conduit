@@ -27,7 +27,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachedFor, AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show attachmentRouteForChat, chatTurnModel;
+    show attachmentRouteForChat, chatSendRefusalFor, chatTurnModel;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
@@ -826,6 +826,12 @@ class MediaUploadCoordinator {
             base64DataUrl: existing.base64DataUrl,
           ),
         );
+        final failed = _ownedAttachment(filePath, inflight);
+        if (failed != null &&
+            error is AttachmentRouteRefusedException &&
+            error.refusal == ChatSendRefusal.temporaryChatNotAllowed) {
+          _restartOnceAllowed(failed, mimeType);
+        }
       }
       // Do not delete an app-owned source when preparation failed before a
       // durable queue/local owner accepted it. The composer already references

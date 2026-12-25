@@ -1941,6 +1941,7 @@ impl ComposerStore {
                     chat_id: chat.clone(),
                     model_id: model_id.clone(),
                     folder_id: folder,
+                    temporary: None,
                 });
         let scope = self.scope;
         let session = self.session;
@@ -2480,6 +2481,7 @@ impl ComposerStore {
                     chat_id: chat,
                     model_id,
                     folder_id: folder,
+                    temporary: None,
                 });
         let (scope, session, round) = (self.scope, self.session, self.gateway_round);
         let asked = key.clone();
@@ -3052,6 +3054,7 @@ impl ComposerStore {
                     chat_id: self.chat_id(),
                     model_id: key.1.clone(),
                     folder_id: None,
+                    temporary: None,
                 });
         let (scope, session) = (self.scope, self.session);
         self._hermes_files = Some(cx.spawn(

@@ -90,7 +90,11 @@ void main() {
   late Completer<void> letEncode;
   late AttachmentUploadQueue queue;
 
-  Future<ProviderContainer> start(Model? model, {Conversation? chat}) async {
+  Future<ProviderContainer> start(
+    Model? model, {
+    Conversation? chat,
+    bool temporaryAllowed = true,
+  }) async {
     database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     directory = await Directory.systemTemp.createTemp('conduit_destination_');
@@ -116,6 +120,7 @@ void main() {
         attachedFilesProvider.overrideWith(AttachedFilesNotifier.new),
         activeConversationProvider.overrideWith(() => _Active(chat)),
         appDatabaseProvider.overrideWithValue(null),
+        temporaryChatAllowedProvider.overrideWithValue(temporaryAllowed),
         reviewerModeProvider.overrideWithValue(false),
         directImageDataUrlEncoderProvider.overrideWithValue((_) async {
           if (!encoding.isCompleted) encoding.complete();
@@ -132,14 +137,21 @@ void main() {
   File file(String name) =>
       File('${directory.path}/$name')..writeAsBytesSync([72, 105, 33]);
 
-  Future<void> attach(ProviderContainer container, String name) {
+  Future<void> attach(
+    ProviderContainer container,
+    String name, {
+    bool pasted = false,
+  }) {
     final picked = file(name);
     container.read(attachedFilesProvider.notifier).addFiles([
       LocalAttachment(file: picked, displayName: name),
     ]);
-    return container
-        .read(mediaUploadControllerProvider)
-        .upload(filePath: picked.path, fileName: name, fileSize: 3);
+    final uploads = container.read(mediaUploadControllerProvider);
+    return (pasted ? uploads.enqueueUpload : uploads.upload)(
+      filePath: picked.path,
+      fileName: name,
+      fileSize: 3,
+    );
   }
 
   Map<String, String?> ids(ProviderContainer container) => {
@@ -219,6 +231,67 @@ void main() {
       );
     });
   }
+
+  group('a file for a new temporary chat the account may not have', () {
+    // The switch was turned on with a model of this device, and one of the
+    // server's chosen then: the send refuses the message.
+    Future<ProviderContainer> refused({bool pasted = false}) async {
+      final container = await start(plain, temporaryAllowed: false);
+      container.read(temporaryChatEnabledProvider.notifier).set(true);
+      await expectLater(
+        attach(container, 'tides.txt', pasted: pasted),
+        throwsA(isA<AttachmentRouteRefusedException>()),
+      );
+      expect(uploaded, isEmpty);
+      expect(
+        container.read(attachedFilesProvider).single.status,
+        FileUploadStatus.failed,
+      );
+      return container;
+    }
+
+    Future<void> completed(ProviderContainer container) {
+      final done = Completer<void>();
+      container.listen(attachedFilesProvider, (_, files) {
+        if (files.single.status == FileUploadStatus.completed &&
+            !done.isCompleted) {
+          done.complete();
+        }
+      }, fireImmediately: true);
+      return done.future;
+    }
+
+    for (final pasted in [false, true]) {
+      test('goes up once the switch is turned off (pasted: $pasted)', () async {
+        final container = await refused(pasted: pasted);
+        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        await completed(container);
+        expect(uploaded, ['tides.txt']);
+        expect(ids(container), {'tides.txt': 'server-tides.txt'});
+      });
+    }
+
+    test('stays on this device for a model of its own', () async {
+      final container = await refused();
+      container.read(selectedModelProvider.notifier).set(onDevice);
+      await completed(container);
+      expect(uploaded, isEmpty);
+      expect(ids(container)['tides.txt'], startsWith('direct-local:'));
+    });
+
+    test('goes nowhere once it is taken off', () async {
+      final container = await refused();
+      await container
+          .read(mediaUploadControllerProvider)
+          .removeAttachment(
+            container.read(attachedFilesProvider).single.file.path,
+          );
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      await pumpEventQueue();
+      expect(uploaded, isEmpty);
+      expect(container.read(attachedFilesProvider), isEmpty);
+    });
+  });
 
   // Without its receipt the share counted as done, and an app that ended
   // before the upload was written lost the file.

@@ -7789,6 +7789,11 @@ pub struct ComposerOptionsQuery {
     /// chat's own folder is used instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
+    /// The window's own temporary switch for a new chat, which decides with
+    /// the model whether its message is refused, and its files with it
+    /// (`ComposerOptions.attachmentRoute`). Null for the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temporary: Option<bool>,
 }
 
 /// A folder's machine, which every chat in the folder runs on.
@@ -33372,7 +33377,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
     0x6177cf9615a6, // dto ComposerOptions
-    0xc58b5e19dd7c, // dto ComposerOptionsQuery
+    0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
     0x826e51b18265, // dto ComputerHandleRef

@@ -125,6 +125,70 @@ extension _UploadExecution on MediaUploadCoordinator {
       ? null
       : _ref.read(directModelRegistryProvider).resolve(model)?.source;
 
+  /// Starts [failed] again once its message could be sent: it was refused, and
+  /// went nowhere, for a new temporary chat the account may not have
+  /// ([ChatSendRefusal.temporaryChatNotAllowed]). The switch is turned off
+  /// then, or another model chosen. Not once it is taken off.
+  void _restartOnceAllowed(FileUploadState failed, String? mimeType) {
+    final container = _ref.container;
+    final watched = <ProviderSubscription<Object?>>[];
+    void look() {
+      if (watched.isEmpty) return;
+      final inTray = _inTray(failed);
+      if (inTray &&
+          chatSendRefusalFor(
+                _ref,
+                chat: _ref.read(activeConversationProvider),
+              ) ==
+              ChatSendRefusal.temporaryChatNotAllowed) {
+        return;
+      }
+      for (final subscription in watched) {
+        subscription.close();
+      }
+      watched.clear();
+      final filePath = failed.file.path;
+      if (!inTray || !canRetryQueuedUpload(failed, _inflight[filePath])) return;
+      final again = FileUploadState(
+        file: failed.file,
+        fileName: failed.fileName,
+        fileSize: failed.fileSize,
+        progress: 0.0,
+        status: FileUploadStatus.pending,
+        isImage: failed.isImage,
+        base64DataUrl: failed.base64DataUrl,
+      );
+      _ref
+          .read(attachedFilesProvider.notifier)
+          .updateFileState(filePath, again, of: failed);
+      // A failure shows on the file.
+      _startUpload(
+        filePath: filePath,
+        fileName: failed.fileName,
+        fileSize: failed.fileSize,
+        mimeType: mimeType,
+        checksum: null,
+        attachment: again,
+      ).inflight.terminalFuture.ignore();
+    }
+
+    // After the change has reached every provider.
+    void lookSoon(Object? _, Object? _) => scheduleMicrotask(() {
+      if (_ref.mounted) look();
+    });
+    watched.addAll([
+      container.listen(temporaryChatEnabledProvider, lookSoon),
+      container.listen(temporaryChatAllowedProvider, lookSoon),
+      container.listen(selectedModelProvider, lookSoon),
+      container.listen(attachedFilesProvider, lookSoon),
+    ]);
+    _ref.onDispose(() {
+      for (final subscription in watched) {
+        subscription.close();
+      }
+    });
+  }
+
   Future<void> _uploadInner({
     required String filePath,
     required String fileName,
@@ -158,9 +222,11 @@ extension _UploadExecution on MediaUploadCoordinator {
       throw const NativeShareDurableOwnershipUnavailable();
     }
     // A chat whose send refuses its message: its files go nowhere. A new chat
-    // is refused only by LibreChat. Hermes's own refusal is said below.
+    // is refused by LibreChat, or as a temporary one its account may not have.
+    // Hermes's own refusal is said below.
     if (chat != null ||
-        selectedModel != null && isLibreChatModel(selectedModel)) {
+        selectedModel != null && isLibreChatModel(selectedModel) ||
+        !mayStartTemporaryChat(_ref.read, selectedModel)) {
       final route = attachmentRouteForChat(
         _ref,
         chat: chat,
