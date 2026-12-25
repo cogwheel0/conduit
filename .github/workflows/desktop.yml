@@ -370,13 +370,16 @@ jobs:
             cargo clean -p gpui-pre
           fi
       - run: cargo fmt --all --check
+      # With the test harness on Linux only: elsewhere the tests below compile
+      # it, and Clippy looks at the app as it ships.
       - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
+        if: runner.os == 'Linux'
       - name: Clippy without the test harness (as a release would build)
-        run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
+        run: cargo clippy --workspace --lib --bins --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
       # in one workspace invocation so Cargo unifies features once (avoiding
       # recompiling GPUI per crate), while skipping the macOS-only UI integration
-      # tests (clippy --all-targets above already type-checks and lints them).
+      # tests.
       - name: Run workspace unit and integration tests
         shell: bash
         run: |
@@ -490,15 +493,20 @@ jobs:
         run: packaging/macos/release_test.sh ${{ needs.changes.outputs.disk-images == 'false' && '--without-disk-images' || '' }}
         background: true
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --features conduit-desktop/harness --locked -- -D warnings
-      # Tests build the app with its test harness (the `harness` feature); the
-      # release bundle builds it without. Lint that configuration too.
+      # The harness itself is linted on Linux and compiled by the tests below.
       - name: Clippy without the test harness (as the release bundle builds)
-        run: cargo clippy -p conduit-desktop --lib --bins --locked -- -D warnings
+        run: cargo clippy --workspace --lib --bins --locked -- -D warnings
+      # Only macOS has these, and the tests below leave them out: nothing else
+      # would compile them.
+      - name: Clippy for the UI tests that need a screen
+        run: >-
+          cargo clippy -p conduit-desktop -p conduit-gallery
+          --test a11y --test chat_a11y --test shell_a11y --test web_media
+          --features conduit-desktop/harness --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
       # in one workspace invocation so Cargo unifies features once (avoiding
       # recompiling GPUI per crate), while skipping the 4 UI-skipped integration
-      # tests (clippy --all-targets above already type-checks and lints them).
+      # tests (Clippy above already type-checks and lints them).
       - name: Run workspace unit and integration tests
         shell: bash
         run: |
