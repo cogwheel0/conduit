@@ -61,7 +61,7 @@ impl HtmlPage {
             text,
             file,
             side: Side::Page,
-            failed: false,
+            failed: !InlineWebView::HELD,
             web: None,
             question: LinkQuestion::default(),
             #[cfg(target_os = "macos")]
@@ -256,8 +256,19 @@ mod tests {
         (page, vcx)
     }
 
+    /// Where no web view can be held, no page is ever offered.
+    #[gpui_kit::test]
+    fn a_page_is_offered_at_once_or_never(cx: &mut gpui_kit::TestAppContext) {
+        let (page, vcx) = page_of(file(false), cx);
+        page.read_with(vcx, |p, _| {
+            assert_eq!(p.offers_page(), InlineWebView::HELD);
+            assert_eq!(p._made.is_some(), InlineWebView::HELD);
+        });
+    }
+
     /// Page first; Source, or the sheet closed, while it is made ends it, and
     /// a long file has its source alone, with nothing said to be missing.
+    #[cfg(target_os = "macos")]
     #[gpui_kit::test]
     fn a_page_is_made_only_while_it_is_shown(cx: &mut gpui_kit::TestAppContext) {
         let (page, vcx) = page_of(file(false), cx);

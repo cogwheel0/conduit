@@ -361,6 +361,7 @@ pub fn js_string(value: &str) -> String {
 /// height is the content's, measured from the body: the document's own
 /// scroll height is never less than the frame, so an embed could grow but
 /// never shrink to a short page.
+/// And an Esc, once the page has had it and left it unused.
 pub const EMBED_FRAME_SCRIPT: &str = "(()=>{\
 const report=()=>{const b=document.body;if(!b)return;\
 const r=b.getBoundingClientRect(),m=parseFloat(getComputedStyle(b).marginBottom)||0;\
@@ -378,8 +379,8 @@ const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return
 const url=a.href;if(!/^https?:/i.test(url))return;\
 if(url.includes('#')&&url.split('#')[0]===location.href.split('#')[0])return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);\
-addEventListener('keydown',(e)=>{if(e.isTrusted&&parent!==window&&e.key==='Escape'&&!e.defaultPrevented)\
-parent.postMessage({type:'conduit-escape'},'*');});})();";
+addEventListener('keydown',(e)=>{if(!e.isTrusted||parent===window||e.key!=='Escape')return;\
+setTimeout(()=>{if(!e.defaultPrevented)parent.postMessage({type:'conduit-escape'},'*');},0);},true);})();";
 
 /// The host page's half: what the embed's frame posts goes on to the app
 /// through its own handler (the top document's only: see `web_guard`), as
