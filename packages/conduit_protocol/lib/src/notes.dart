@@ -95,6 +95,14 @@ abstract class NoteDetail with _$NoteDetail {
     /// Set by `notes.save` when the note had been deleted elsewhere: the
     /// text was kept as this new note, and this is the deleted one's id.
     String? recoveredFrom,
+
+    /// The note this device keeps beside it as its conflict copy: a text that
+    /// gave way when this one was changed in two places, whichever of the two
+    /// it was. With several, the one filled last. Null when there is none, and
+    /// for a copy an app from before this field made: it is a copy in the list
+    /// alone, until another is filled. Its id can change as it reaches the
+    /// server; `notes.get` takes the old one too.
+    String? conflictCopyId,
   }) = _NoteDetail;
 
   factory NoteDetail.fromJson(Map<String, dynamic> json) =>
