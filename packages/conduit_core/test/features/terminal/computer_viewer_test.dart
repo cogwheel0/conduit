@@ -79,6 +79,9 @@ class _Ports extends Fake implements ComputerService {
   /// Refuses to make a tab, as at the machine's tab limit.
   var refuseMaking = false;
 
+  /// What making a tab fails with then.
+  Object refusal = StateError('No more browser tabs');
+
   /// Holds a new tab's answer, once it is made and activated.
   Completer<void>? creating;
 
@@ -111,7 +114,7 @@ class _Ports extends Fake implements ComputerService {
       await finding?.future;
       return (connection: _tab(known), made: false);
     }
-    if (refuseMaking) throw StateError('No more browser tabs');
+    if (refuseMaking) throw refusal;
     final id = 'tab-${++_made}';
     _open.add(id);
     proceed?.call();
@@ -582,6 +585,35 @@ void main() {
     await page.open(machine);
     expect(machine.asked, ['open 5173 known null']);
     expect(page.connection?.browserSession?.id, 'tab-2');
+  });
+
+  test("a port's page that can't open offers another try only where that can "
+      'help', () async {
+    for (final (refusal, status, mayRetry) in [
+      (StateError('No more browser tabs'), 'unavailable', true),
+      (const ComputerBrowserUnavailable(), 'browserUnavailable', true),
+      (
+        const ComputerBrowserUnavailable(installed: false),
+        'browserUnavailable',
+        false,
+      ),
+    ]) {
+      final machine = _Ports()
+        ..refuseMaking = true
+        ..refusal = refusal;
+      final page = ComputerViewer(
+        ComputerSurface.browser,
+        port: ComputerViewerPort(
+          access: ComputerPortAccess(settingOn: () => true),
+          terminal: 'bench',
+          number: 5173,
+          live: () => true,
+          sameAccount: () => true,
+        ),
+      );
+      await page.open(machine);
+      expect((page.status, page.mayRetry), (status, mayRetry));
+    }
   });
 
   test("a port's page that shows the Desktop after New Tab comes back to "

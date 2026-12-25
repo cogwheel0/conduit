@@ -61,6 +61,10 @@ final class ComputerViewer {
   ComputerSurface selected;
   ComputerConnection? connection;
   String status = 'connecting';
+
+  /// Whether another try can help once the view failed: not where the machine
+  /// has no browser to show.
+  bool mayRetry = true;
   bool active = true;
   bool scopeValid = true;
   bool controlling = false;
@@ -286,6 +290,7 @@ final class ComputerViewer {
       status = error is ComputerBrowserUnavailable
           ? 'browserUnavailable'
           : 'unavailable';
+      mayRetry = error is! ComputerBrowserUnavailable || error.installed;
     } finally {
       if (generation == ticket) _activating = false;
     }
