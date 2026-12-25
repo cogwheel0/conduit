@@ -38,6 +38,12 @@ abstract class ModelSummary with _$ModelSummary {
     /// and the server may too.
     String? connection,
 
+    /// It runs from this device, over a Direct connection of its own or as
+    /// Apple's model, and never through the account's server, whose rights
+    /// say nothing about it (`Capabilities.temporaryChatsOff`). False for a
+    /// Direct connection the server keeps, though that has a [connection].
+    @Default(false) bool fromDevice,
+
     /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
     OllamaModelRef? ollama,
 

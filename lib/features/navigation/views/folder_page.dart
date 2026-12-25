@@ -72,6 +72,7 @@ import '../../chat/widgets/chat_comparison_widgets.dart'
     show comparisonAdmissionMessage;
 import '../../chat/widgets/chat_backend_not_ready_notice.dart';
 import '../../chat/widgets/hermes_files_refused_notice.dart';
+import '../../chat/widgets/temporary_chat_refused_notice.dart';
 import '../../chat/widgets/model_selector_sheet.dart';
 import '../../chat/widgets/context_attachment_widget.dart';
 import '../../chat/widgets/file_attachment_widget.dart';
@@ -208,6 +209,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       isHermes: model != null && isHermesModel(model),
       activeConversation: null,
       temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
+      temporaryChatAllowed: mayStartTemporaryChat(ref.watch, model),
       isLibreChat: model != null && isLibreChatModel(model),
       isTemporary: isTemporary,
     );
@@ -843,14 +845,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     } on ChatContextNotTakenException {
       if (await _isBack() && mounted) showChatContextNotTaken(context);
       return null;
-    } on chat.LibreChatTemporaryChatException {
-      if (await _isBack() && mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.libreChatTemporaryChatOff,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
+    } on chat.TemporaryChatRefused catch (error) {
+      if (await _isBack() && mounted) showTemporaryChatRefused(context, error);
       return null;
     } catch (e, stackTrace) {
       final refusal = pendingSend == null ? fileRefusalOf(e) : null;

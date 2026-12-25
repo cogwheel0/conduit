@@ -133,6 +133,7 @@ import '../widgets/chat_backend_not_ready_notice.dart';
 import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
+import '../widgets/temporary_chat_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
 import '../widgets/chat_comparison_widgets.dart';
@@ -2136,16 +2137,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // for the context to be removed or another model chosen.
       if (mounted) showChatContextNotTaken(context);
       return false;
-    } on LibreChatTemporaryChatException {
+    } on TemporaryChatRefused catch (error) {
       // Refused before anything was sent; the draft stays for once temporary
       // chat is off.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.libreChatTemporaryChatOff,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
+      if (mounted) showTemporaryChatRefused(context, error);
       return false;
     } on LibreChatReplyRunningException {
       // Refused before anything was written; the draft stays for once the
@@ -5662,6 +5657,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       held: holdsNewChatActions,
       temporary: isTemporary,
       temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
+      temporaryChatAllowed: mayStartTemporaryChat(ref.watch, selectedModel),
       hermes: isHermes,
       libreChat:
           (selectedModel != null && isLibreChatModel(selectedModel)) ||

@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -39,9 +43,39 @@ final class _ActiveConversation extends ActiveConversationNotifier {
 }
 
 final class _Settings extends AppSettingsNotifier {
+  _Settings([this._byDefault = false]);
+
+  final bool _byDefault;
+
   @override
-  AppSettings build() => const AppSettings();
+  AppSettings build() => AppSettings(temporaryChatByDefault: _byDefault);
 }
+
+final class _Selected extends SelectedModel {
+  @override
+  Model? build() => _gpt;
+
+  void pick(Model? model) => state = model;
+}
+
+const _gpt = Model(id: 'gpt-5', name: 'GPT-5');
+
+Model _direct(DirectModelSource source) =>
+    DirectModelRegistry().replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'shed',
+        name: 'Shed',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'https://shed.example',
+      ),
+      [DirectRemoteModel(id: 'local-model')],
+      source: source,
+      openWebUiUrlIndex: source == DirectModelSource.openWebUi ? 0 : null,
+    ).single;
+
+const _switchedOff = <String, dynamic>{
+  'chat': {'temporary': false, 'temporary_enforced': true},
+};
 
 /// Open WebUI 0.12 refuses to create chats for a non-admin with
 /// `chat.temporary_enforced` on, so a new chat must start temporary rather
@@ -64,12 +98,14 @@ void main() {
     User user = _user,
     FutureOr<Map<String, dynamic>> Function()? permissions,
     Conversation? active,
+    bool byDefault = false,
   }) {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
         currentUserProvider2.overrideWith((ref) => user),
-        appSettingsProvider.overrideWith(_Settings.new),
+        appSettingsProvider.overrideWith(() => _Settings(byDefault)),
+        selectedModelProvider.overrideWith(_Selected.new),
         activeConversationProvider.overrideWith(
           () => _ActiveConversation(active),
         ),
@@ -107,6 +143,69 @@ void main() {
     final unreported = containerWith(permissions: () => const {});
     await settle(unreported);
     check(unreported.read(temporaryChatEnforcedProvider)).isFalse();
+  });
+
+  test('may be started unless the server says no to a non-admin', () async {
+    for (final (role, rights, may) in <(String, Map<String, dynamic>, bool)>[
+      ('user', _switchedOff, false),
+      ('admin', _switchedOff, true),
+      ('user', _enforced, true),
+      ('user', const {'chat': <String, dynamic>{}}, true),
+      ('user', const {}, true),
+    ]) {
+      final c = containerWith(
+        user: _user.copyWith(role: role),
+        permissions: () => rights,
+      );
+      final because = '$role, $rights';
+      // Not known yet.
+      check(because: because, c.read(temporaryChatAllowedProvider)).isTrue();
+      await settle(c);
+      check(because: because, c.read(temporaryChatAllowedProvider)).equals(may);
+      for (final (model, free) in <(Model?, bool)>[
+        (null, false),
+        (_gpt, false),
+        (_direct(DirectModelSource.openWebUi), false),
+        (_direct(DirectModelSource.device), true),
+      ]) {
+        check(
+          because: '$because, ${model?.id}',
+          mayStartTemporaryChat(c.read, model),
+        ).equals(may || free);
+      }
+    }
+  });
+
+  test('without the right, the setting counts only for a model of the device, '
+      'and a switch the user turned on stays', () async {
+    final permissions = Completer<Map<String, dynamic>>();
+    final c = containerWith(
+      permissions: () => permissions.future,
+      byDefault: true,
+    );
+    c.listen(temporaryChatEnabledProvider, (_, _) {});
+    final selected = c.read(selectedModelProvider.notifier) as _Selected;
+    bool on() => c.read(temporaryChatEnabledProvider);
+    check(on()).isTrue();
+
+    permissions.complete(_switchedOff);
+    await settle(c);
+    check(on()).isFalse();
+    selected.pick(_direct(DirectModelSource.device));
+    await c.pump();
+    check(on()).isTrue();
+    selected.pick(_gpt);
+    await c.pump();
+    check(on()).isFalse();
+
+    // Never turned off for them: the message would be saved.
+    c.read(temporaryChatEnabledProvider.notifier).set(true);
+    selected.pick(null);
+    await c.pump();
+    check(on()).isTrue();
+
+    c.read(temporaryChatEnabledProvider.notifier).startNewChat();
+    check(on()).isFalse();
   });
 
   test('a new chat starts temporary once the permissions arrive', () async {

@@ -202,6 +202,36 @@ void main() {
     expect(await onDevice(), [chatId]);
   });
 
+  test('an account that may not have temporary ones starts none, and an open '
+      'one goes on and can be saved', () async {
+    await start(enforced: false);
+    final chatId = await say('Herons?', temporary: true);
+
+    owui.permissions = const {
+      'chat': {'temporary': false},
+    };
+    app.invalidate(userPermissionsProvider);
+    await app.read(userPermissionsProvider.future);
+    await expectLater(
+      turns.send(
+        const SendTurn(text: 'Terns?', model: 'gpt-5', temporary: true),
+      ),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.unsupported)
+            .having((e) => e.args['reason'], 'why', 'temporaryChatNotAllowed'),
+      ),
+    );
+    // Not saved instead.
+    expect(owui.chats.stored, isEmpty);
+    expect(await onDevice(), isEmpty);
+
+    expect(await say('And egrets?', chatId: chatId), chatId);
+    expect((await chats.get(chatId))!.messages, hasLength(4));
+    final saved = await turns.saveTemporary(chatId);
+    expect(owui.chats.stored.keys, [saved.chatId]);
+  });
+
   test("an administrator's chats are stored all the same", () async {
     await start(role: 'admin');
     final chatId = await say('Herons?');

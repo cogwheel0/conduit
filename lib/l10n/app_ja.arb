@@ -6629,6 +6629,8 @@
   "computerTypeText": "コンピューターに入力",
   "computerSend": "送信",
   "computerZoom": "拡大",
+  "temporaryChatsTurnedOff": "サーバーがこのアカウントの一時チャットをオフにしています。",
+  "temporaryChatNotAllowed": "サーバーがこのアカウントの一時チャットをオフにしています。送信するには一時チャットをオフにしてください。",
   "libreChatTemporaryChatOff": "LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "ベータ",

@@ -5818,6 +5818,7 @@ fn extension_for(format: ImageFormat) -> &'static str {
 mod tests {
     fn summary(id: &str, pinned: bool) -> ModelSummary {
         ModelSummary {
+            from_device: false,
             id: id.into(),
             name: id.into(),
             description: None,
@@ -6162,6 +6163,7 @@ mod tests {
 
     fn model(id: &str, name: &str) -> ModelSummary {
         ModelSummary {
+            from_device: false,
             id: id.into(),
             name: name.into(),
             description: None,
@@ -6331,6 +6333,7 @@ mod tests {
             })
         };
         let model = |id: &str, name: &str| conduit_protocol::ModelSummary {
+            from_device: false,
             id: id.into(),
             name: name.into(),
             description: None,

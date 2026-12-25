@@ -169,6 +169,21 @@ class ChatAdmissionNotDurableException implements Exception {
       'to the outbox';
 }
 
+/// A new chat meant to be temporary that isn't sent as one, nor saved instead:
+/// the user turns the switch off, or picks another model.
+abstract interface class TemporaryChatRefused implements Exception {}
+
+/// A new chat meant to be temporary, which the account may not have with its
+/// model ([mayStartTemporaryChat]). Thrown before anything is written or sent.
+final class TemporaryChatNotAllowedException implements TemporaryChatRefused {
+  const TemporaryChatNotAllowedException();
+
+  @override
+  String toString() =>
+      'TemporaryChatNotAllowedException: this account may not have temporary '
+      'chats; turn off temporary chat to send';
+}
+
 /// What decides how a message sent now in [chat] goes out ([chatSendRoute]),
 /// read from [ref] as [durableSend] reads it: a caller that must act at the
 /// moment its send is admitted reads the route the send will take. [model]
@@ -202,7 +217,8 @@ ChatSendRouteFacts chatSendRouteFactsFor(
 /// [chat]: the chat kept on the device by a Direct connection, and a model
 /// minted as a Direct one whose connection is gone (`isSendBlocked`: its
 /// trusted origin, never its id).
-({bool directLocalChat, bool directModelUnbound}) _chatSendRefusalInputs(
+({bool directLocalChat, bool directModelUnbound, bool temporaryAllowed})
+_chatSendRefusalInputs(
   dynamic ref,
   Conversation? chat,
   ChatSendRouteFacts facts,
@@ -215,6 +231,7 @@ ChatSendRouteFacts chatSendRouteFactsFor(
         model != null &&
         hasReservedDirectIdentity(model) &&
         facts.directBinding == null,
+    temporaryAllowed: mayStartTemporaryChat(ref.read, model),
   );
 }
 
@@ -232,6 +249,7 @@ ChatSendRefusal? chatSendRefusalFor(
     newChat: chat == null,
     directLocalChat: inputs.directLocalChat,
     directModelUnbound: inputs.directModelUnbound,
+    temporaryAllowed: inputs.temporaryAllowed,
   );
 }
 
@@ -253,6 +271,7 @@ AttachmentRoute attachmentRouteForChat(
     chatId: chat?.id,
     directLocalChat: inputs.directLocalChat,
     directModelUnbound: inputs.directModelUnbound,
+    temporaryAllowed: inputs.temporaryAllowed,
     channel: channel,
     hermesTakesFiles: hermesTakesFiles,
   );
@@ -459,6 +478,15 @@ Future<void> durableSend(
     throw const ChatBackendNotReadyException(
       ChatBackendNotReady.directChatOtherModel,
     );
+  }
+
+  // Before anything is written, and never saved instead: it was meant to be
+  // temporary.
+  if (activeAtSendStart == null &&
+      asked.temporary &&
+      selectedModel != null &&
+      !mayStartTemporaryChat(ref.read, selectedModel as Model)) {
+    throw const TemporaryChatNotAllowedException();
   }
 
   bool becomesTemporary() =>

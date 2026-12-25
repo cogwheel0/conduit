@@ -4421,6 +4421,13 @@ pub struct Capabilities {
     /// can't be saved, and takes no comparison. A stored one goes on.
     #[serde(default)]
     pub temporary_chats_only: bool,
+    /// The account may not start temporary chats: a new chat with a model of
+    /// its server offers no switch, and `turns.send` refuses one
+    /// (`temporaryChatNotAllowed`). One with a model that runs from this
+    /// device (`ModelSummary.fromDevice`) may be temporary. An open one goes
+    /// on.
+    #[serde(default)]
+    pub temporary_chats_off: bool,
     #[serde(default)]
     pub direct_connections: bool,
     #[serde(default)]
@@ -14180,6 +14187,12 @@ pub struct ModelSummary {
     /// and the server may too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
+    /// It runs from this device, over a Direct connection of its own or as
+    /// Apple's model, and never through the account's server, whose rights
+    /// say nothing about it (`Capabilities.temporaryChatsOff`). False for a
+    /// Direct connection the server keeps, though that has a `connection`.
+    #[serde(default)]
+    pub from_device: bool,
     /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ollama: Option<OllamaModelRef>,
@@ -33261,7 +33274,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd22d71c37945, // dto CallStart
     0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
-    0x6302af5462a0, // dto Capabilities
+    0x56e688bba5f4, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto
@@ -33678,7 +33691,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef
     0xa28700896de5, // dto ModelSection
-    0xc1d2831a45c3, // dto ModelSummary
+    0xfc0bb9255144, // dto ModelSummary
     0x263b85ce2311, // dto MoveChat
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport

@@ -9678,6 +9678,12 @@ public struct Capabilities: Codable, Equatable, Sendable {
   /// keeps no new chat. A new chat is temporary whatever `turns.send` says,
   /// can't be saved, and takes no comparison. A stored one goes on.
   public var temporaryChatsOnly: Bool
+  /// The account may not start temporary chats: a new chat with a model of
+  /// its server offers no switch, and `turns.send` refuses one
+  /// (`temporaryChatNotAllowed`). One with a model that runs from this
+  /// device (`ModelSummary.fromDevice`) may be temporary. An open one goes
+  /// on.
+  public var temporaryChatsOff: Bool
   public var directConnections: Bool
   public var mcp: Bool
   public var serverStt: Bool
@@ -9723,6 +9729,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     imageGeneration: Bool = false,
     webSearch: Bool = false,
     temporaryChatsOnly: Bool = false,
+    temporaryChatsOff: Bool = false,
     directConnections: Bool = false,
     mcp: Bool = false,
     serverStt: Bool = false,
@@ -9762,6 +9769,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.imageGeneration = imageGeneration
     self.webSearch = webSearch
     self.temporaryChatsOnly = temporaryChatsOnly
+    self.temporaryChatsOff = temporaryChatsOff
     self.directConnections = directConnections
     self.mcp = mcp
     self.serverStt = serverStt
@@ -9803,6 +9811,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case imageGeneration
     case webSearch
     case temporaryChatsOnly
+    case temporaryChatsOff
     case directConnections
     case mcp
     case serverStt
@@ -9845,6 +9854,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.webSearch = try container.decodeIfPresent(Bool.self, forKey: .webSearch) ?? false
     self.temporaryChatsOnly = try container.decodeIfPresent(Bool.self, forKey: .temporaryChatsOnly) ?? false
+    self.temporaryChatsOff = try container.decodeIfPresent(Bool.self, forKey: .temporaryChatsOff) ?? false
     self.directConnections = try container.decodeIfPresent(Bool.self, forKey: .directConnections) ?? false
     self.mcp = try container.decodeIfPresent(Bool.self, forKey: .mcp) ?? false
     self.serverStt = try container.decodeIfPresent(Bool.self, forKey: .serverStt) ?? false
@@ -9887,6 +9897,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.webSearch, forKey: .webSearch)
     try container.encode(self.temporaryChatsOnly, forKey: .temporaryChatsOnly)
+    try container.encode(self.temporaryChatsOff, forKey: .temporaryChatsOff)
     try container.encode(self.directConnections, forKey: .directConnections)
     try container.encode(self.mcp, forKey: .mcp)
     try container.encode(self.serverStt, forKey: .serverStt)
@@ -34056,6 +34067,11 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// server's own. Two connections can offer a model of the same name,
   /// and the server may too.
   public var connection: String?
+  /// It runs from this device, over a Direct connection of its own or as
+  /// Apple's model, and never through the account's server, whose rights
+  /// say nothing about it (`Capabilities.temporaryChatsOff`). False for a
+  /// Direct connection the server keeps, though that has a [connection].
+  public var fromDevice: Bool
   /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
   public var ollama: OllamaModelRef?
   /// A direct model's maker (or provider): the id of a logo in the
@@ -34078,6 +34094,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     pinned: Bool = false,
     capabilities: [String] = [],
     connection: String? = nil,
+    fromDevice: Bool = false,
     ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
@@ -34089,6 +34106,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.pinned = pinned
     self.capabilities = capabilities
     self.connection = connection
+    self.fromDevice = fromDevice
     self.ollama = ollama
     self.logo = logo
     self.agent = agent
@@ -34102,6 +34120,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case pinned
     case capabilities
     case connection
+    case fromDevice
     case ollama
     case logo
     case agent
@@ -34116,6 +34135,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     self.capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? []
     self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+    self.fromDevice = try container.decodeIfPresent(Bool.self, forKey: .fromDevice) ?? false
     self.ollama = try container.decodeIfPresent(OllamaModelRef.self, forKey: .ollama)
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
@@ -34130,6 +34150,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encode(self.pinned, forKey: .pinned)
     try container.encode(self.capabilities, forKey: .capabilities)
     try container.encodeIfPresent(self.connection, forKey: .connection)
+    try container.encode(self.fromDevice, forKey: .fromDevice)
     try container.encodeIfPresent(self.ollama, forKey: .ollama)
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
@@ -58272,7 +58293,7 @@ let wireEntries: [UInt64] = [
   0xd22d71c37945, // dto CallStart
   0x811b233ad7e3, // dto CallState
   0x6229e530c27d, // dto CancelledResult
-  0x6302af5462a0, // dto Capabilities
+  0x56e688bba5f4, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
   0xcd595ee19c5b, // dto ChannelAppAction
   0x3392a0668035, // dto ChannelAppActionDto
@@ -58689,7 +58710,7 @@ let wireEntries: [UInt64] = [
   0x3bc68aa0f86f, // dto ModelPromptEdit
   0x8546f174f667, // dto ModelPromptRef
   0xa28700896de5, // dto ModelSection
-  0xc1d2831a45c3, // dto ModelSummary
+  0xfc0bb9255144, // dto ModelSummary
   0x263b85ce2311, // dto MoveChat
   0x413360fa39d0, // dto MoveFolder
   0x216cb8e06f62, // dto NetworkReport

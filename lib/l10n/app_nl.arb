@@ -4797,6 +4797,8 @@
   "computerTypeText": "Typen op computer",
   "computerSend": "Versturen",
   "computerZoom": "Inzoomen",
+  "temporaryChatsTurnedOff": "Je server heeft tijdelijke chats uitgeschakeld voor je account.",
+  "temporaryChatNotAllowed": "Je server heeft tijdelijke chats uitgeschakeld voor je account. Zet tijdelijke chat uit om te verzenden.",
   "libreChatTemporaryChatOff": "LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bèta",

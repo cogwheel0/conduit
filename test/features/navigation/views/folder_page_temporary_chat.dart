@@ -136,4 +136,34 @@ void temporaryChatTests() {
     expect(container.read(temporaryChatEnabledProvider), isTrue);
     await close(tester);
   });
+
+  testWidgets('an account that may not have temporary chats gets no switch, '
+      'and a send with it on says why it is not sent', (tester) async {
+    final container = _createContainer(
+      folders: const [Folder(id: 'work', name: 'Work')],
+      api: _ProjectApi(null, const {}),
+      isAuthenticated: true,
+      extraOverrides: [temporaryChatAllowedProvider.overrideWithValue(false)],
+    );
+    await show(tester, container);
+    expect(toggle, findsNothing);
+    container.read(temporaryChatEnabledProvider.notifier).set(true);
+    await tester.pumpAndSettle();
+    expect(toggle, findsOneWidget);
+
+    final composer = tester.widget<ModernChatInput>(
+      find.byType(ModernChatInput),
+    );
+    await tester.runAsync(
+      () async => composer.onSendMessage('Any herons?') as Future<Object?>,
+    );
+    await tester.pumpAndSettle();
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    expect(find.text(l10n.temporaryChatNotAllowed), findsOneWidget);
+    expect(container.read(activeConversationProvider), isNull);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+    await close(tester);
+  });
 }

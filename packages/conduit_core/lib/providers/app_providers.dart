@@ -187,6 +187,7 @@ part 'app_providers_server_config.dart';
 part 'app_providers_shown_chats.dart';
 part 'app_providers_sign_out.dart';
 part 'app_providers_socket.dart';
+part 'app_providers_temporary_chat.dart';
 part 'app_providers_user_settings.dart';
 part 'app_providers_workspace_content.dart';
 part 'app_providers.g.dart';

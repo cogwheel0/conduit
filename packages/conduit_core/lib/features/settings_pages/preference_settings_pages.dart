@@ -3,12 +3,16 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatDataControlsEntryVisibleProvider,
         directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show DirectModelSource, directBindingOf;
 import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_theme/conduit_theme.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'chat_data_settings_page.dart';
@@ -39,6 +43,14 @@ final settingsThemeProvider = Provider.autoDispose((ref) {
   );
 });
 
+/// Whether Start Temporary Chats does anything: the account may have them, or
+/// a model of this device is there, which needs no right of the account's.
+bool _temporaryDefaultCounts(T Function<T>(ProviderListenable<T>) read) =>
+    read(temporaryChatAllowedProvider) ||
+    (read(modelsProvider).value ?? const <Model>[]).any(
+      (model) => directBindingOf(model)?.source == DirectModelSource.device,
+    );
+
 SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
   if (!isPreferenceSettingsPage(id)) return null;
   final settings = ref.watch(appSettingsProvider);
@@ -47,6 +59,7 @@ SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
       final libre =
           ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
       final enforced = !libre && ref.watch(temporaryChatEnforcedProvider);
+      final allowed = _temporaryDefaultCounts(ref.watch);
       return settingsListPage(
         id: id,
         title: s.settingsPrivacy,
@@ -63,10 +76,12 @@ SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
             settingsToggle(
               'temporary-chat-default',
               s.temporaryChatByDefault,
-              enforced || settings.temporaryChatByDefault,
-              subtitle: s.temporaryChatByDefaultDescription,
+              enforced || allowed && settings.temporaryChatByDefault,
+              subtitle: allowed
+                  ? s.temporaryChatByDefaultDescription
+                  : s.temporaryChatsTurnedOff,
               symbol: SettingsSymbol.clockArrowCirclepath,
-            ).copyWith(disabled: enforced),
+            ).copyWith(disabled: enforced || !allowed),
         ],
       );
     case settingsDataPageId:
@@ -310,7 +325,8 @@ Future<void> actOnPreferenceSettingsPage(
     ):
       if (ref.read(primaryAccountKindProvider) !=
               PrimaryAccountKind.libreChat &&
-          !ref.read(temporaryChatEnforcedProvider)) {
+          !ref.read(temporaryChatEnforcedProvider) &&
+          _temporaryDefaultCounts(ref.read)) {
         await settings.setTemporaryChatByDefault(on);
       }
     case (

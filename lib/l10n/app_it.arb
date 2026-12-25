@@ -4798,6 +4798,8 @@
   "computerTypeText": "Scrivi sul computer",
   "computerSend": "Invia",
   "computerZoom": "Ingrandisci",
+  "temporaryChatsTurnedOff": "Il tuo server ha disattivato le chat temporanee per il tuo account.",
+  "temporaryChatNotAllowed": "Il tuo server ha disattivato le chat temporanee per il tuo account. Disattiva la chat temporanea per inviare.",
   "libreChatTemporaryChatOff": "LibreChat salva ogni chat. Disattiva la chat temporanea per inviare.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

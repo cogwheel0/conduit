@@ -9030,6 +9030,8 @@
   "computerTypeText": "Pisz na komputerze",
   "computerSend": "Wyślij",
   "computerZoom": "Powiększ",
+  "temporaryChatsTurnedOff": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta.",
+  "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

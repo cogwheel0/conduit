@@ -4798,6 +4798,8 @@
   "computerTypeText": "Auf dem Computer tippen",
   "computerSend": "Senden",
   "computerZoom": "Vergrößern",
+  "temporaryChatsTurnedOff": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet.",
+  "temporaryChatNotAllowed": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Schalte den temporären Chat aus, um zu senden.",
   "libreChatTemporaryChatOff": "LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

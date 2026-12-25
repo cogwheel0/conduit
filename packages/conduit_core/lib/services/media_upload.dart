@@ -143,6 +143,8 @@ final class AttachmentRouteRefusedException implements Exception {
       'A LibreChat model can only continue a LibreChat chat.',
     ChatSendRefusal.libreChatTemporaryChat =>
       'LibreChat keeps every chat; turn off temporary chat to send',
+    ChatSendRefusal.temporaryChatNotAllowed =>
+      'This account may not have temporary chats; turn it off to send',
     ChatSendRefusal.directModelUnavailable => kDirectModelUnavailableMessage,
     ChatSendRefusal.directChatOtherModel ||
     ChatSendRefusal.noModel => kDirectChatOtherModelMessage,

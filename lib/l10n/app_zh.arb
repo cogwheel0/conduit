@@ -4798,6 +4798,8 @@
   "computerTypeText": "在电脑上输入",
   "computerSend": "发送",
   "computerZoom": "放大",
+  "temporaryChatsTurnedOff": "您的服务器已为您的账户关闭临时聊天。",
+  "temporaryChatNotAllowed": "您的服务器已为您的账户关闭临时聊天。请关闭临时聊天后再发送。",
   "libreChatTemporaryChatOff": "LibreChat 会保存所有聊天。请关闭临时聊天后再发送。",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "测试版",

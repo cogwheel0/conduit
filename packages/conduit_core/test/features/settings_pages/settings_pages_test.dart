@@ -4,7 +4,10 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart';
 import 'package:conduit_core/features/settings_pages/settings_row_fallback.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
@@ -155,6 +158,7 @@ void main() {
     ToolsList Function()? tools,
     bool openWebUi = true,
     bool enforced = false,
+    bool temporaryAllowed = true,
     bool websocket = true,
     ToolSignIns? toolSignIns,
     bool imageGeneration = true,
@@ -180,6 +184,7 @@ void main() {
           imageGeneration,
         ),
         temporaryChatEnforcedProvider.overrideWithValue(enforced),
+        temporaryChatAllowedProvider.overrideWithValue(temporaryAllowed),
         // As Open WebUI 0.13.4 and later: no connections kept on the server.
         openWebUiDirectConnectionsAvailableProvider.overrideWithValue(false),
         isAuthenticatedProvider2.overrideWith(
@@ -252,6 +257,40 @@ void main() {
       );
     },
   );
+
+  test('Privacy greys Start Temporary Chats for an account that may not have '
+      'them, unless a model of this device can', () async {
+    final direct = DirectModelRegistry().replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'shed',
+        name: 'Shed',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'https://shed.example',
+      ),
+      [DirectRemoteModel(id: 'local-model')],
+    );
+    for (final (models, usable) in [
+      (const [Model(id: 'gpt-5', name: 'GPT-5')], false),
+      (direct, true),
+    ]) {
+      final c = containerWith(
+        temporaryAllowed: false,
+        settings: AppSettings(temporaryChatByDefault: !usable),
+        models: [Future.value(models)],
+      );
+      final seen = follow(c, _page('privacy'));
+      await c.read(modelsProvider.future);
+      await c.pump();
+      final row = seen.last!.sections.single.rows.single;
+      expect(row.disabled, !usable);
+      expect(row.value, const SettingsValue.flag(false));
+      await c
+          .read(settingsPagesProvider)
+          .act('privacy', row.id, SettingsValue.flag(usable));
+      // Kept as it was for when the right comes back.
+      expect(c.read(appSettingsProvider).temporaryChatByDefault, isTrue);
+    }
+  });
 
   test(
     'LibreChat cannot change the Open WebUI chat default or transport',

@@ -4835,6 +4835,8 @@
   "computerTypeText": "Ввести текст на компьютере",
   "computerSend": "Отправить",
   "computerZoom": "Увеличить",
+  "temporaryChatsTurnedOff": "Ваш сервер отключил временные чаты для вашего аккаунта.",
+  "temporaryChatNotAllowed": "Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить сообщение, выключите временный чат.",
   "libreChatTemporaryChatOff": "LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Бета",
