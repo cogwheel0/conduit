@@ -7,6 +7,9 @@
 //! nothing is written over it), with one exception: words from outside that the
 //! user changed are stored in front of it, to outlive the app.
 
+use conduit_protocol::ModelOptionsDto;
+
+use super::settings::Asked;
 use super::*;
 
 /// New Chat's draft while something from outside has the box, and after that
@@ -18,6 +21,8 @@ pub(super) struct Aside {
     model: Option<String>,
     /// Its Chat Settings, and whose they are.
     params: (serde_json::Value, Option<ParamsOwner>),
+    /// What its model offers, from an effort answered while it was aside.
+    options: Option<ModelOptionsDto>,
     /// What is stored for it, with words from outside in front of it or
     /// without.
     saved: String,
@@ -129,6 +134,7 @@ impl ComposerStore {
                     .filter(|_| !empty)
                     .map(|m| m.id.clone()),
                 params: (self.draft_params.clone(), self.params_owner.clone()),
+                options: None,
                 alone: self.draft_saved.clone(),
                 saved: std::mem::take(&mut self.draft_saved),
                 unknown: self.draft_unknown || self.draft.is_none(),
@@ -345,6 +351,9 @@ impl ComposerStore {
         let unread = aside.unknown || aside.text.is_none();
         let mentions = std::mem::take(&mut aside.used.mentions);
         self.put_draft(aside.used, cx);
+        if aside.options.is_some() {
+            self.model_options = aside.options;
+        }
         self.follow_model_options(cx);
         cx.notify();
         match aside.text {
@@ -356,6 +365,47 @@ impl ComposerStore {
             self.read_draft(key, cx);
         }
         true
+    }
+
+    /// The answer to an effort `asked` for the draft that was put aside since,
+    /// when its `settings` were these (whose, and in which draft).
+    pub(super) fn effort_for_aside(
+        &mut self,
+        asked: &Asked,
+        settings: (Option<ParamsOwner>, Option<DraftKey>),
+        answer: Result<ModelOptionsDto, RpcError>,
+        cx: &mut Context<Self>,
+    ) {
+        let round = self.aside.as_ref().map(|aside| aside.used.draft);
+        if round.is_none() || !self.asked_in(asked, round) {
+            return;
+        }
+        let options = match answer {
+            Ok(options) => options,
+            Err(e) => {
+                log::warn!("models.setReasoningEffort: {e}");
+                cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
+                return;
+            }
+        };
+        let (owner, draft) = settings;
+        self.params_rev += 1;
+        let rev = self.params_rev;
+        let Some(aside) = &mut self.aside else { return };
+        // Settings sent or saved since stay.
+        if aside.params.1 == owner
+            && let Some(params) = options.draft.clone()
+        {
+            let round = aside.used.draft;
+            let owner = ParamsOwner {
+                draft,
+                folder: None,
+                round,
+                rev,
+            };
+            aside.params = (params, Some(owner));
+        }
+        aside.options = Some(options);
     }
 
     /// The settings `sent` with a message of the draft put aside went with it.
