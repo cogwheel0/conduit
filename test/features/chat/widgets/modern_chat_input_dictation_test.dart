@@ -8,6 +8,8 @@ import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
@@ -224,6 +226,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pumpAndSettle();
     expect(sends, ['A small garden. Add a blue pot.']);
+  });
+
+  testWidgets('a dictation without words leaves the box empty, and it says so', (
+    tester,
+  ) async {
+    await pump(tester);
+    final boxes = container.read(messageBoxesProvider);
+    var emptied = 0;
+    addTearDown(boxes.whenEmpty(() => emptied++));
+    await startDictation(tester);
+    emptied = 0;
+    voice.end();
+    await tester.pumpAndSettle();
+    expect(emptied, greaterThan(0));
   });
 
   for (final byStop in [true, false]) {

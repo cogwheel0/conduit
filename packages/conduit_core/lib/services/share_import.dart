@@ -653,17 +653,25 @@ final class ShareImport {
             }
             final prepared = attachmentBatch.prepared[index];
             final attachment = prepared.attachment;
-            final acceptance = await mediaUpload.enqueueNativeShareUpload(
-              filePath: attachment.file.path,
-              fileName: attachment.displayName,
-              fileSize: prepared.fileSize,
-              identity: NativeShareUploadIdentity(
-                payloadId: nativePayloadId,
-                itemOrdinal: index,
-                model: model,
-              ),
-              publishAttachment: attachment,
-            );
+            final NativeShareUploadAcceptance acceptance;
+            try {
+              acceptance = await mediaUpload.enqueueNativeShareUpload(
+                filePath: attachment.file.path,
+                fileName: attachment.displayName,
+                fileSize: prepared.fileSize,
+                identity: NativeShareUploadIdentity(
+                  payloadId: nativePayloadId,
+                  itemOrdinal: index,
+                  model: model,
+                ),
+                publishAttachment: attachment,
+              );
+            } on AttachmentRouteRefusedException {
+              // Its message is refused too. It stands in the box and says why,
+              // which another attempt would not change.
+              attachmentBatch.transferStagedPath(attachment.file.path);
+              continue;
+            }
             receiptKeys.add(acceptance.receiptKey);
             if (acceptance.providedPathOwned) {
               // A later item may still fail. Transfer only this accepted copy so

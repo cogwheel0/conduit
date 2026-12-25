@@ -6948,6 +6948,7 @@
   "computerZoom": "Priblížiť",
   "temporaryChatsTurnedOff": "Váš server vypol dočasné chaty pre váš účet.",
   "temporaryChatNotAllowed": "Váš server vypol dočasné chaty pre váš účet. Na odoslanie vypnite dočasný chat.",
+  "temporaryChatFileNotUploaded": "Váš server vypol dočasné chaty pre váš účet, preto sa tento súbor nenahral. S vypnutým dočasným chatom ho odstráňte a pridajte znova.",
   "libreChatTemporaryChatOff": "LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

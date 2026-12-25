@@ -8,12 +8,16 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show prefilledInputTextProvider;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:conduit_core/services/media_upload.dart';
+import 'package:conduit_core/services/share_import.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -97,6 +101,10 @@ void main() {
     );
   }
 
+  void saysWhy(FileUploadState file) => check(file)
+    ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
+    ..has((f) => f.error, 'error').equals(kTemporaryChatNotAllowedMessage);
+
   Future<void> isRefused(Future<void> upload) async {
     await check(upload).throws<AttachmentRouteRefusedException>(
       (it) => it
@@ -111,9 +119,7 @@ void main() {
         '(pasted: $pasted)', () async {
       await open();
       await isRefused(add(pasted: pasted));
-      check(tray().single)
-        ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
-        ..has((f) => f.error, 'error').equals(kTemporaryChatNotAllowedMessage);
+      saysWhy(tray().single);
 
       container.read(temporaryChatEnabledProvider.notifier).set(false);
       await container
@@ -150,7 +156,7 @@ void main() {
   });
 
   // An intent hands its picture over before it is in the box.
-  test('are refused with why before they are in the box', () async {
+  test('stand in the box and say why when they come from an intent', () async {
     await open();
     final file = picked();
     await isRefused(
@@ -163,6 +169,51 @@ void main() {
             publishAttachment: file,
           ),
     );
-    check(tray()).isEmpty();
+    saysWhy(tray().single);
+  });
+
+  test('stand there too when they are shared, and the share is over', () async {
+    await open();
+    container.read(isManualModelSelectionProvider.notifier).set(true);
+    container
+        .read(sharedAttachmentImportStatusProvider.notifier)
+        .set(
+          const SharedAttachmentImportStatus(
+            id: 'share-1',
+            expectedFileCount: 2,
+            isInProgress: false,
+            preparedComposer: true,
+          ),
+        );
+    final sources = [
+      for (final name in ['tides.txt', 'reeds.txt'])
+        (File('${directory.path}/$name')..writeAsStringSync('Hi!')).path,
+    ];
+    final result = await container
+        .read(shareImportProvider)
+        .process(
+          IncomingShare(
+            id: 'share-1',
+            text: 'Which first?',
+            filePaths: sources,
+          ),
+          attachmentsAvailable: () => true,
+          nativeStagingRootResolver: () async => null,
+          incomingFileStager: (path) async =>
+              (file: await File(path).copy('$path.staged'), copied: true),
+          stagedFileRollback: (path) async {
+            await File(path).delete();
+            return ShareStagingFileCleanupResult.removed;
+          },
+          uploads: () => container.read(_coordinator),
+        );
+    check(result).equals(SharedPayloadProcessResult.processed);
+    check(tray().map((f) => f.fileName)).deepEquals(['tides.txt', 'reeds.txt']);
+    for (final file in tray()) {
+      saysWhy(file);
+      check(file.file.existsSync()).isTrue();
+    }
+    check(container.read(prefilledInputTextProvider)).equals('Which first?');
+    check(uploaded).isEmpty();
   });
 }

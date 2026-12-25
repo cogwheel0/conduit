@@ -84,7 +84,7 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     // The model and the rights arrive after a new chat began, or change
     // before its first message. What is in it by then was written for the
     // switch as it shows, which stays: nothing begun as temporary is ever saved
-    // unasked.
+    // unasked. Emptied, it follows them again.
     void follow() {
       if (_bySetting &&
           !_begun &&
@@ -97,7 +97,10 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
 
     ref
       ..listen(temporaryChatAllowedProvider, (_, _) => follow())
-      ..listen(selectedModelProvider, (_, _) => follow());
+      ..listen(selectedModelProvider, (_, _) => follow())
+      ..listen(attachedFilesProvider, (_, _) => follow())
+      ..listen(contextAttachmentsProvider, (_, _) => follow())
+      ..onDispose(ref.read(messageBoxesProvider).whenEmpty(follow));
     return _newChatValue();
   }
 

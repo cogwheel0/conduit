@@ -4811,6 +4811,7 @@
   "computerZoom": "Agrandir",
   "temporaryChatsTurnedOff": "Votre serveur a désactivé les chats temporaires pour votre compte.",
   "temporaryChatNotAllowed": "Votre serveur a désactivé les chats temporaires pour votre compte. Désactivez le chat temporaire pour envoyer.",
+  "temporaryChatFileNotUploaded": "Votre serveur a désactivé les chats temporaires pour votre compte, ce fichier n’a donc pas été envoyé. Une fois le chat temporaire désactivé, retirez-le et ajoutez-le à nouveau.",
   "libreChatTemporaryChatOff": "LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bêta",

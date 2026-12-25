@@ -4811,6 +4811,7 @@
   "computerZoom": "Ingrandisci",
   "temporaryChatsTurnedOff": "Il tuo server ha disattivato le chat temporanee per il tuo account.",
   "temporaryChatNotAllowed": "Il tuo server ha disattivato le chat temporanee per il tuo account. Disattiva la chat temporanea per inviare.",
+  "temporaryChatFileNotUploaded": "Il tuo server ha disattivato le chat temporanee per il tuo account, quindi questo file non è stato caricato. Con la chat temporanea disattivata, rimuovilo e aggiungilo di nuovo.",
   "libreChatTemporaryChatOff": "LibreChat salva ogni chat. Disattiva la chat temporanea per inviare.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

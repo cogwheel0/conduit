@@ -4583,6 +4583,7 @@
   "computerZoom": "확대",
   "temporaryChatsTurnedOff": "서버에서 이 계정의 임시 채팅을 껐습니다.",
   "temporaryChatNotAllowed": "서버에서 이 계정의 임시 채팅을 껐습니다. 보내려면 임시 채팅을 끄세요.",
+  "temporaryChatFileNotUploaded": "서버에서 이 계정의 임시 채팅을 꺼서 이 파일이 업로드되지 않았습니다. 임시 채팅을 끈 상태에서 파일을 제거한 후 다시 추가하세요.",
   "libreChatTemporaryChatOff": "LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "베타",

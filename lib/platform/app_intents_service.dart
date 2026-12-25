@@ -1112,18 +1112,24 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       sizes[attachment.file.path] = await attachment.file.length();
     }
 
-    await Future.wait<void>([
-      for (final attachment in attachments)
-        mediaUpload.enqueueUpload(
-          filePath: attachment.file.path,
-          fileName: attachment.displayName,
-          fileSize: sizes[attachment.file.path],
-          // Publication is owned by the controller: server-backed uploads are
-          // exposed only after their durable row/listener exist, while local
-          // routes roll back a provisional entry if preparation fails.
-          publishAttachment: attachment,
-        ),
-    ]);
+    try {
+      await Future.wait<void>([
+        for (final attachment in attachments)
+          mediaUpload.enqueueUpload(
+            filePath: attachment.file.path,
+            fileName: attachment.displayName,
+            fileSize: sizes[attachment.file.path],
+            // Publication is owned by the controller: server-backed uploads are
+            // exposed only after their durable row/listener exist, while local
+            // routes roll back a provisional entry if preparation fails.
+            publishAttachment: attachment,
+          ),
+      ]);
+    } on AttachmentRouteRefusedException {
+      // It stands in the box and says why; its file goes as it is removed.
+      onOwnershipTransferred?.call();
+      rethrow;
+    }
     // Every source path now has either completed local preparation or a
     // persisted queue row plus terminal cleanup ownership. Siri/Shortcuts can
     // return immediately while network upload continues asynchronously.
