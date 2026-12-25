@@ -9278,6 +9278,11 @@ pub struct ArtifactDocumentQuery {
     /// A BCP 47 tag, such as `en` or `pt-BR`.
     #[serde(default = "default_artifact_document_query_locale")]
     pub locale: String,
+    /// Whether the window passes the page's messages on
+    /// (`embeds.artifactMessage`), so that it can save. Without it the page
+    /// says that changes aren't saved.
+    #[serde(default)]
+    pub saves: bool,
 }
 
 fn default_artifact_document_query_theme() -> String {
@@ -9291,7 +9296,8 @@ fn default_artifact_document_query_locale() -> String {
 /// Reply to `embeds.artifact`: the artifact's page, opened for this account
 /// now, and asked for anew at each tap. Shown, and never stored, logged or
 /// shared. Refused with `args.reason`: `offline`, `signedOut`, `notAllowed`,
-/// `gone`, `tooLarge` or `failed`.
+/// `gone`, `tooLarge` or `failed`, and with `args.webAddress` (`webAddress`)
+/// where it is known.
 ///
 /// It holds the address it was opened at and what the page saved: no description
 /// of it prints them.
@@ -9306,10 +9312,18 @@ pub struct ArtifactDocument {
     #[serde(default)]
     pub hosts: Vec<String>,
     /// The page may load from any site, as in Open WebUI's web client: hold the
-    /// web view to no hosts, and leave out the scripts that keep a page from
-    /// the network. Links and windows still go to the user first.
+    /// web view to no hosts. Links and windows still go to the user first.
     #[serde(default)]
     pub any_site: bool,
+    /// Run this in every frame, before the page's own scripts. It is right for
+    /// `anySite` or not.
+    #[serde(default)]
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that hold the page to `hosts`:
+    /// set them before the page loads, and load none where they can't be set.
+    /// Null with `anySite`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_rules: Option<String>,
     /// The page asks for files that are not its own, on other sites or elsewhere
     /// on the server, which it does not get: say that parts of it may be missing.
     /// Never with `anySite`.
@@ -9318,11 +9332,79 @@ pub struct ArtifactDocument {
     /// The artifact in Open WebUI's web client, which asks for a sign-in: what
     /// Open in Browser and sharing use.
     pub web_address: String,
+    /// Names the open page in `embeds.artifactMessage`.
+    pub page_id: String,
 }
 
 impl std::fmt::Debug for ArtifactDocument {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ArtifactDocument(<redacted>)")
+    }
+}
+
+/// Params for `embeds.artifactMessage`, about the open page `pageId`
+/// (`ArtifactDocument.pageId`): one of `payload`, `allow`, `link` and `closed`.
+/// The page is closed as well when the account changes, and then it gets
+/// `ArtifactPageAnswer.closed`. A message with nothing in it asks just that, as
+/// `accounts.changed` comes for less.
+///
+/// A page belongs to the window that opened it: it closes with that window, and
+/// for another one it is closed.
+///
+/// It holds what the page saves: no description of it prints that.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactPageMessage {
+    pub page_id: String,
+    /// What the page posted to the web view's message handler `conduitHost`,
+    /// from its main frame. Taken only for a page opened with
+    /// `ArtifactDocumentQuery.saves`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<String>,
+    /// The user's answer to `ArtifactPageAnswer.ask`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow: Option<bool>,
+    /// Where a link or a window of the page leads. Ask the user before
+    /// `ArtifactPageAnswer.link` is opened, and show that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// The window took the page away: what it still wanted to save is not sent.
+    #[serde(default)]
+    pub closed: bool,
+}
+
+impl std::fmt::Debug for ArtifactPageMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArtifactPageMessage(<redacted>)")
+    }
+}
+
+/// Reply to `embeds.artifactMessage`.
+///
+/// It holds what the page saves: no description of it prints that.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactPageAnswer {
+    /// Hand each to the page's function `conduitDeliver`, in this order.
+    #[serde(default)]
+    pub deliver: Vec<String>,
+    /// Ask the user whether the page of the artifact with this title, which can
+    /// be empty, may save changes for everybody who can open it, and send
+    /// `ArtifactPageMessage.allow`. Comes once for an open page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    /// The page is no longer open, as its account is gone: take it away.
+    #[serde(default)]
+    pub closed: bool,
+    /// What to open for `ArtifactPageMessage.link`, as the page's own address
+    /// goes nowhere; null for a link the app opens none of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
+impl std::fmt::Debug for ArtifactPageAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArtifactPageAnswer(<redacted>)")
     }
 }
 
@@ -14865,6 +14947,15 @@ pub struct NoteDetail {
     /// server; `notes.get` takes the old one too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conflict_copy_id: Option<String>,
+    /// When `conflictCopyId` was last filled, in the order this device filled
+    /// conflict copies: made, or given a newer text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_copy_fill: Option<i64>,
+    /// The last such fill of any copy, also of one that is gone. A window that
+    /// keeps the one it was told first knows by a higher `conflictCopyFill`
+    /// that a text went into the copy since. Null when the answer doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_fills: Option<i64>,
 }
 
 fn default_note_detail_page_id() -> String {
@@ -19079,6 +19170,18 @@ pub struct TerminalListing {
     pub entries: Vec<TerminalEntry>,
 }
 
+/// An HTML file's text as a page. The page may load nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalHtmlFile {
+    /// Too long to be drawn: its source alone.
+    #[serde(default)]
+    pub too_long: bool,
+    /// It would load something it doesn't hold itself.
+    #[serde(default)]
+    pub misses_parts: bool,
+}
+
 /// Reply to `terminal.read` and `terminal.download`: `text` when the
 /// server read it as text, otherwise the bytes as `base64`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19095,6 +19198,9 @@ pub struct TerminalFileContent {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base64: Option<String>,
+    /// Set for an HTML file read as `text`, which can be drawn as a page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<TerminalHtmlFile>,
 }
 
 fn default_terminal_file_content_content_type() -> String {
@@ -24847,8 +24953,7 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
-    /// The page an embed is shown as (`EmbedDocument`). Refused
-    /// `rpc.invalidParams` for an MCP App, or an embed with nothing to show.
+    /// An embed's page. `rpc.invalidParams` for an MCP App, or for no page.
     ///
     /// `embeds.document`: EmbedDocumentQuery -> EmbedDocument.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -24868,6 +24973,16 @@ pub mod methods {
         const NAME: &'static str = "embeds.artifact";
         type Params = super::ArtifactDocumentQuery;
         type Result = super::ArtifactDocument;
+    }
+
+    /// `embeds.artifactMessage`: ArtifactPageMessage -> ArtifactPageAnswer.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsArtifactMessage;
+
+    impl RpcMethod for EmbedsArtifactMessage {
+        const NAME: &'static str = "embeds.artifactMessage";
+        type Params = super::ArtifactPageMessage;
+        type Result = super::ArtifactPageAnswer;
     }
 
     /// A diagram's scene (`DiagramSceneDto`), with the engine the phone's
@@ -29466,6 +29581,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ArtifactDocument"),
     },
     MethodSpec {
+        name: "embeds.artifactMessage",
+        params: Some("ArtifactPageMessage"),
+        result: Some("ArtifactPageAnswer"),
+    },
+    MethodSpec {
         name: "diagrams.render",
         params: Some("DiagramQuery"),
         result: Some("DiagramSceneDto"),
@@ -31940,6 +32060,8 @@ pub mod conformance {
         "ArtifactDocument",
         "ArtifactDocumentQuery",
         "ArtifactDto",
+        "ArtifactPageAnswer",
+        "ArtifactPageMessage",
         "AttachmentAvailability",
         "AttachmentRouteDto",
         "AuthSnapshot",
@@ -32585,6 +32707,7 @@ pub mod conformance {
         "TerminalFileAction",
         "TerminalFileContent",
         "TerminalHandleRef",
+        "TerminalHtmlFile",
         "TerminalListing",
         "TerminalPath",
         "TerminalPort",
@@ -32822,6 +32945,8 @@ pub mod conformance {
             "ArtifactDocument" => roundtrip::<super::ArtifactDocument>(json),
             "ArtifactDocumentQuery" => roundtrip::<super::ArtifactDocumentQuery>(json),
             "ArtifactDto" => roundtrip::<super::ArtifactDto>(json),
+            "ArtifactPageAnswer" => roundtrip::<super::ArtifactPageAnswer>(json),
+            "ArtifactPageMessage" => roundtrip::<super::ArtifactPageMessage>(json),
             "AttachmentAvailability" => roundtrip::<super::AttachmentAvailability>(json),
             "AttachmentRouteDto" => roundtrip::<super::AttachmentRouteDto>(json),
             "AuthSnapshot" => roundtrip::<super::AuthSnapshot>(json),
@@ -33475,6 +33600,7 @@ pub mod conformance {
             "TerminalFileAction" => roundtrip::<super::TerminalFileAction>(json),
             "TerminalFileContent" => roundtrip::<super::TerminalFileContent>(json),
             "TerminalHandleRef" => roundtrip::<super::TerminalHandleRef>(json),
+            "TerminalHtmlFile" => roundtrip::<super::TerminalHtmlFile>(json),
             "TerminalListing" => roundtrip::<super::TerminalListing>(json),
             "TerminalPath" => roundtrip::<super::TerminalPath>(json),
             "TerminalPort" => roundtrip::<super::TerminalPort>(json),
@@ -33707,9 +33833,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x75907f8dea12, // dto AppleReport
     0x10afdc4d8fcb, // dto AppleToolDefinition
     0x0ddcf3f9a735, // dto ArchivedVisibility
-    0x95f6c3aea87a, // dto ArtifactDocument
-    0x54af3aa79eaa, // dto ArtifactDocumentQuery
+    0xb4f9f3c6199b, // dto ArtifactDocument
+    0x5dc60b6692b1, // dto ArtifactDocumentQuery
     0xbac2f952ad73, // dto ArtifactDto
+    0x289905de1db2, // dto ArtifactPageAnswer
+    0x9800219f642e, // dto ArtifactPageMessage
     0x9b630414ce12, // dto AttachmentAvailability
     0x3d495fb98a69, // dto AttachmentRouteDto
     0xb9c1431ca81a, // dto AuthSnapshot
@@ -34186,7 +34314,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55254dcaab, // dto NoteAttach
     0x20910b831a9e, // dto NoteBody
     0x1ae7c0b62dd4, // dto NoteDetach
-    0x8a462f44da77, // dto NoteDetail
+    0x482cdef270c6, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
     0xee8e2c20dc1e, // dto NoteOpen
@@ -34353,8 +34481,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x60458438364c, // dto TerminalDisplayFile
     0xd948ee6e4f8a, // dto TerminalEntry
     0x1d58786f0f6a, // dto TerminalFileAction
-    0x4504f15c7ba2, // dto TerminalFileContent
+    0x561f90469b0c, // dto TerminalFileContent
     0xcbc56226716d, // dto TerminalHandleRef
+    0xcf5912503f4c, // dto TerminalHtmlFile
     0xf58b64b647f4, // dto TerminalListing
     0x4ec48a1de5de, // dto TerminalPath
     0xe3c46244959d, // dto TerminalPort
@@ -34881,6 +35010,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd530aa40ea58, // method drafts.get
     0x9dea42681691, // method drafts.save
     0x392cf0d80c18, // method embeds.artifact
+    0x6b55f6df3e70, // method embeds.artifactMessage
     0xc7f68b3b8907, // method embeds.document
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
@@ -35544,6 +35674,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xcf0edfe76d38, // name ConduitMethods.draftsPrefix
     0xb253f9e220bf, // name ConduitMethods.draftsSave
     0x1b505eba9f8b, // name ConduitMethods.embedsArtifact
+    0x5ada004680ae, // name ConduitMethods.embedsArtifactMessage
     0xdcef53795d97, // name ConduitMethods.embedsDocument
     0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
     0x117b5e850531, // name ConduitMethods.eventsSubscribe

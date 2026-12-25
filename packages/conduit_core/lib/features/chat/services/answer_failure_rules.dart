@@ -100,6 +100,8 @@ String answerErrorEnglish(
     AnswerErrorCode.serverProblem => en.answerErrorServerProblem(kind),
     AnswerErrorCode.refused => en.answerErrorRefused(kind),
     AnswerErrorCode.modelUnavailable => en.answerErrorModelUnavailable(kind),
+    AnswerErrorCode.imageModelUnavailable =>
+      en.answerErrorImageModelUnavailable(kind),
     AnswerErrorCode.chatTooLong => en.answerErrorChatTooLong,
     AnswerErrorCode.declined => en.answerErrorDeclined(kind),
     AnswerErrorCode.unreadable => en.answerErrorUnreadable(kind),

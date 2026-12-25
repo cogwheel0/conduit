@@ -170,6 +170,21 @@ abstract class TerminalListing with _$TerminalListing {
       _$TerminalListingFromJson(json);
 }
 
+/// An HTML file's text as a page. The page may load nothing.
+@freezed
+abstract class TerminalHtmlFile with _$TerminalHtmlFile {
+  const factory TerminalHtmlFile({
+    /// Too long to be drawn: its source alone.
+    @Default(false) bool tooLong,
+
+    /// It would load something it doesn't hold itself.
+    @Default(false) bool missesParts,
+  }) = _TerminalHtmlFile;
+
+  factory TerminalHtmlFile.fromJson(Map<String, dynamic> json) =>
+      _$TerminalHtmlFileFromJson(json);
+}
+
 /// Reply to `terminal.read` and `terminal.download`: [text] when the
 /// server read it as text, otherwise the bytes as [base64].
 @freezed
@@ -183,6 +198,9 @@ abstract class TerminalFileContent with _$TerminalFileContent {
     String? path,
     String? text,
     String? base64,
+
+    /// Set for an HTML file read as [text], which can be drawn as a page.
+    TerminalHtmlFile? html,
   }) = _TerminalFileContent;
 
   factory TerminalFileContent.fromJson(Map<String, dynamic> json) =>

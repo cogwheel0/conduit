@@ -95,6 +95,7 @@ void main() {
           artifact, {
           required dark,
           required language,
+          bridge,
         }) {
           asked.add(artifact.id);
           return answer();
