@@ -418,9 +418,15 @@ pub fn is_open_webui_auth_page(url: &str, server_url: &str) -> bool {
 }
 
 /// Opens the sign-in window for `server_url` and resolves when it is done,
-/// closed or out of time. `title` is the window's title.
-pub fn run_sso(server_url: &str, title: String, cx: &mut App) -> Task<SsoOutcome> {
-    run_sign_in_window(server_url, None, title, false, cx)
+/// closed or out of time. `title` is the window's title; leaving `attempt`
+/// ends it.
+pub fn run_sso(
+    server_url: &str,
+    title: String,
+    attempt: Attempt,
+    cx: &mut App,
+) -> Task<SsoOutcome> {
+    run_sign_in_window(server_url, None, title, false, attempt, cx)
 }
 
 /// The sign-in window again for a sign-in proxy whose session expired: done
@@ -434,7 +440,7 @@ pub fn run_proxy_sso(
     title: String,
     cx: &mut App,
 ) -> Task<SsoOutcome> {
-    run_sign_in_window(server_url, routing, title, true, cx)
+    run_sign_in_window(server_url, routing, title, true, Attempt::default(), cx)
 }
 
 fn run_sign_in_window(
@@ -442,6 +448,7 @@ fn run_sign_in_window(
     routing: Option<String>,
     title: String,
     proxy: bool,
+    attempt: Attempt,
     cx: &mut App,
 ) -> Task<SsoOutcome> {
     let (Some(origin), Some(start)) = (origin_of(server_url), start_url(server_url)) else {
@@ -449,28 +456,31 @@ fn run_sign_in_window(
     };
     #[cfg(target_os = "macos")]
     {
-        macos::run(
+        let server_url = server_url.to_string();
+        let target = macos::Target {
             origin,
             start,
-            server_url.to_string(),
+            server_url,
             routing,
-            title,
-            proxy,
-            cx,
-        )
+            attempt,
+        };
+        macos::run(target, title, proxy, cx)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (origin, start, routing, title, proxy, cx);
+        let _ = (origin, start, routing, title, proxy, attempt, cx);
         Task::ready(SsoOutcome::Failed("SSO needs macOS for now".into()))
     }
 }
 
+pub mod attempt;
 #[cfg(target_os = "macos")]
 mod first_page;
 pub mod proxy_sign_in;
 pub mod tool_sign_in;
 pub mod web_sign_in;
+
+use attempt::Attempt;
 
 /// The daemon's Tailscale web view rule, for every web view that loads from
 /// the network: the sign-in windows here, and the chat's embeds.
@@ -530,39 +540,26 @@ mod macos {
 
     /// `proxy`: the window renews a sign-in proxy's session
     /// ([`super::run_proxy_sso`]) and is done once the proxy lets it through.
-    pub fn run(
-        origin: String,
-        start: String,
-        server_url: String,
-        routing: Option<String>,
-        title: String,
-        proxy: bool,
-        cx: &mut App,
-    ) -> Task<SsoOutcome> {
-        tailscale_proxy::with_current_rule(
-            start.clone(),
-            routing.clone(),
+    pub fn run(target: Target, title: String, proxy: bool, cx: &mut App) -> Task<SsoOutcome> {
+        target.attempt.clone().open(
+            target.start.clone(),
+            target.routing.clone(),
+            SsoOutcome::Cancelled,
             cx,
-            move |rule, cx| {
-                let target = Target {
-                    origin,
-                    start,
-                    server_url,
-                    routing,
-                };
-                run_with_proxy(target, title, proxy, rule, cx)
-            },
+            move |rule, cx| run_with_proxy(target, title, proxy, rule, cx),
             SsoOutcome::Failed,
         )
     }
 
     /// The server a sign-in window is for: its origin, the page it starts
-    /// on, its address, and the routing of an address not saved yet.
-    struct Target {
-        origin: String,
-        start: String,
-        server_url: String,
-        routing: Option<String>,
+    /// on, its address, and the routing of an address not saved yet; and
+    /// whose sign-in it is.
+    pub struct Target {
+        pub origin: String,
+        pub start: String,
+        pub server_url: String,
+        pub routing: Option<String>,
+        pub attempt: super::Attempt,
     }
 
     fn run_with_proxy(
@@ -577,6 +574,7 @@ mod macos {
             start,
             server_url,
             routing,
+            attempt,
         } = target;
         let (loads_tx, mut loads) = mpsc::unbounded::<String>();
         // Set by any navigation away from the server, redirects included:
@@ -634,6 +632,7 @@ mod macos {
             Ok(opened) => opened,
             Err(e) => return Task::ready(SsoOutcome::Failed(e.to_string())),
         };
+        attempt.opened(handle);
         let view = view.downgrade();
         cx.spawn(async move |cx: &mut AsyncApp| {
             let mut closed = closed.fuse();

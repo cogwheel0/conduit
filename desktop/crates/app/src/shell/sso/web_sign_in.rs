@@ -28,6 +28,7 @@ use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{App, AsyncApp, Task};
 use url::{Host, Url};
 
+use super::attempt::Attempt;
 use super::proxy_sign_in::Refusal;
 use crate::stores::rpc::Rpc;
 
@@ -403,6 +404,7 @@ pub fn run_web_sign_in(
     server_url: String,
     title: String,
     rpc: Rpc,
+    attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
     let end = EndRequest::new(rpc.clone(), started.callback_prefix.clone());
@@ -411,7 +413,7 @@ pub fn run_web_sign_in(
             "not an http(s) approval page".into(),
         ))
     } else {
-        open_window(started, server_url, title, rpc, end.clone(), cx)
+        open_window(started, server_url, title, rpc, end.clone(), attempt, cx)
     };
     cx.spawn(async move |_: &mut AsyncApp| finish(window, &end).await)
 }
@@ -423,9 +425,10 @@ fn open_window(
     title: String,
     rpc: Rpc,
     end: EndRequest,
+    attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    super::macos::web_sign_in_window::run(started, server_url, title, rpc, end, cx)
+    super::macos::web_sign_in_window::run(started, server_url, title, rpc, end, attempt, cx)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -435,6 +438,7 @@ fn open_window(
     _: String,
     _: Rpc,
     _: EndRequest,
+    _: Attempt,
     _: &mut App,
 ) -> Task<WebSignInOutcome> {
     Task::ready(WebSignInOutcome::Failed("needs macOS for now".into()))

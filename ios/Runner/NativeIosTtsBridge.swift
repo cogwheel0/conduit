@@ -454,7 +454,16 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
 
 /// File synthesis is separate from live conversational speech. Generated
 /// buffers are written serially on the main queue.
-private final class NativeIosTtsAudioFile: NSObject, AVSpeechSynthesizerDelegate {
+///
+/// Two things end it. An empty buffer, where the system sends one: iOS 27.3
+/// does not. Or the synthesizer's word that it is done, once no buffer has come
+/// for `quietPeriod` after it: buffers from another thread can be on their way.
+final class NativeIosTtsAudioFile: NSObject, AVSpeechSynthesizerDelegate {
+    static let quietPeriod: TimeInterval = 0.1
+    /// With no sound yet. Longer, so that a first buffer that is late is not
+    /// taken for speech without any.
+    static let silentPeriod: TimeInterval = 1
+
     private let synthesizer = AVSpeechSynthesizer()
     private let utterance: AVSpeechUtterance
     private let url = FileManager.default.temporaryDirectory
@@ -463,6 +472,9 @@ private final class NativeIosTtsAudioFile: NSObject, AVSpeechSynthesizerDelegate
     private var file: AVAudioFile?
     private var seconds: Double = 0
     private var timeout: DispatchWorkItem?
+    private var speechEnded = false
+    /// Ends the file unless another buffer comes first.
+    private var quiet: DispatchWorkItem?
 
     init(utterance: AVSpeechUtterance, completion: @escaping FlutterResult) {
         self.utterance = utterance
@@ -482,15 +494,11 @@ private final class NativeIosTtsAudioFile: NSObject, AVSpeechSynthesizerDelegate
         }
     }
 
-    /// Writes admitted buffers until the empty end marker; empty audio and write errors cancel.
-    private func append(_ buffer: AVAudioPCMBuffer) {
+    /// Writes admitted buffers until the end; write errors cancel. Main queue only.
+    func append(_ buffer: AVAudioPCMBuffer) {
         guard completion != nil else { return }
         if buffer.frameLength == 0 {
-            if seconds > 0 {
-                finish(["path": url.path, "durationMs": seconds * 1000])
-            } else {
-                cancel()
-            }
+            end()
             return
         }
         do {
@@ -505,6 +513,41 @@ private final class NativeIosTtsAudioFile: NSObject, AVSpeechSynthesizerDelegate
             seconds += Double(buffer.frameLength) / buffer.format.sampleRate
         } catch {
             cancel()
+            return
+        }
+        if speechEnded { endOnceQuiet() }
+    }
+
+    /// The synthesizer is done. Main queue only, after the buffers it sent before.
+    func noteSpeechEnded() {
+        speechEnded = true
+        endOnceQuiet()
+    }
+
+    private func endOnceQuiet() {
+        guard completion != nil else { return }
+        quiet?.cancel()
+        let soFar = seconds
+        let quiet = DispatchWorkItem { [weak self] in
+            // Behind the buffers that queued up while the main thread was busy.
+            DispatchQueue.main.async {
+                guard let self, self.seconds == soFar else { return }
+                self.end()
+            }
+        }
+        self.quiet = quiet
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + (seconds > 0 ? Self.quietPeriod : Self.silentPeriod),
+            execute: quiet
+        )
+    }
+
+    /// All of it is written. Speech without any sound is a failure.
+    private func end() {
+        if seconds > 0 {
+            finish(["path": url.path, "durationMs": seconds * 1000])
+        } else {
+            cancel()
         }
     }
 
@@ -517,11 +560,16 @@ private final class NativeIosTtsAudioFile: NSObject, AVSpeechSynthesizerDelegate
         cancel()
     }
 
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in self?.noteSpeechEnded() }
+    }
+
     /// Closes the file and delivers one result, retaining audio only on success.
     private func finish(_ value: Any) {
         guard let completion else { return }
         self.completion = nil
         timeout?.cancel()
+        quiet?.cancel()
         file = nil
         if value is FlutterError { try? FileManager.default.removeItem(at: url) }
         completion(value)

@@ -14,6 +14,7 @@ use gpui_kit::{
 use gpui_webview::WebView;
 
 use super::{SsoWindow, close, cookies_sent_to, tailscale_proxy};
+use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::proxy_sign_in::{Account, ProxyWindow, Reports, sign_in};
 use crate::shell::sso::web_sign_in::{Nav, WebSignInOutcome, nav, proxy_nav};
 use crate::shell::sso::{origin_of, start_url};
@@ -28,6 +29,7 @@ struct Open {
     view: WeakEntity<SsoWindow>,
     server_url: String,
     prefix: Prefix,
+    attempt: Attempt,
     cx: AsyncApp,
 }
 
@@ -61,22 +63,33 @@ impl ProxyWindow for Open {
         webview.raw().load_url(url.as_str()).is_ok()
     }
 
+    fn answered(&self) {
+        self.attempt.answered();
+    }
+
     fn close(&self) {
         close(self.handle, &mut self.cx.clone());
     }
 }
 
-pub fn run(account: Account, title: String, rpc: Rpc, cx: &mut App) -> Task<WebSignInOutcome> {
+pub fn run(
+    account: Account,
+    title: String,
+    rpc: Rpc,
+    attempt: Attempt,
+    cx: &mut App,
+) -> Task<WebSignInOutcome> {
     let Some(start) = start_url(&account.refusal.address) else {
         return Task::ready(WebSignInOutcome::Failed(
             "not an http(s) server address".into(),
         ));
     };
-    tailscale_proxy::with_current_rule(
+    attempt.clone().open(
         start.clone(),
         None,
+        WebSignInOutcome::Cancelled,
         cx,
-        move |rule, cx| run_with_rule(account, start, title, rpc, rule, cx),
+        move |rule, cx| run_with_rule(account, start, title, rpc, attempt, rule, cx),
         WebSignInOutcome::Failed,
     )
 }
@@ -86,6 +99,7 @@ fn run_with_rule(
     start: String,
     title: String,
     rpc: Rpc,
+    attempt: Attempt,
     rule: Option<conduit_protocol::TailscaleWebViewProxyDto>,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
@@ -164,6 +178,7 @@ fn run_with_rule(
         Ok(opened) => opened,
         Err(e) => return Task::ready(WebSignInOutcome::Failed(e.to_string())),
     };
+    attempt.opened(handle);
     let view = view.downgrade();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let window = Open {
@@ -171,6 +186,7 @@ fn run_with_rule(
             view,
             server_url: account.refusal.address.clone(),
             prefix,
+            attempt,
             cx: cx.clone(),
         };
         let clock = cx.background_executor().clone();

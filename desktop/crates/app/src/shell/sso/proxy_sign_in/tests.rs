@@ -18,6 +18,8 @@ struct Window {
     /// Whether reading them fails.
     unreadable: Cell<bool>,
     loaded: RefCell<Vec<(String, String)>>,
+    /// Whether it was told that the page called back.
+    answered: Cell<bool>,
     closes: Cell<usize>,
     /// What happens to it while its cookies are read, once.
     meanwhile: RefCell<Option<Box<dyn FnOnce()>>>,
@@ -39,6 +41,10 @@ impl ProxyWindow for Rc<Window> {
             .borrow_mut()
             .push((url.into(), callback_prefix.into()));
         true
+    }
+
+    fn answered(&self) {
+        self.answered.set(true);
     }
 
     fn close(&self) {
@@ -273,11 +279,13 @@ fn one_window_passes_the_proxy_and_signs_in() {
     run.page(GATE);
     run.page(&[("_gate", "renewed")]);
     assert_eq!(run.begins().len(), 2);
+    assert!(!run.window.answered.get());
     run.callbacks
         .unbounded_send("http://127.0.0.1:50123/?code=c&state=s".into())
         .unwrap();
     run.settle();
     assert_eq!(run.ended(), "signed in");
+    assert!(run.window.answered.get());
     assert_eq!((run.window.closes.get(), run.cancels()), (1, 0));
     assert_eq!(
         run.completed()[0]["proxyCookies"],

@@ -19,10 +19,17 @@ Future<String?> showSettingsOptionPicker(
   BuildContext context, {
   required NativeSheetItemConfig item,
   required String? selectedId,
+  Widget? notice,
+  Widget Function(NativeSheetOptionConfig option)? optionAction,
 }) {
   return showAdaptiveSelectionSheet<String>(
     context: context,
-    builder: (_) => SettingsOptionSheet(item: item, selectedId: selectedId),
+    builder: (_) => SettingsOptionSheet(
+      item: item,
+      selectedId: selectedId,
+      notice: notice,
+      optionAction: optionAction,
+    ),
   );
 }
 
@@ -33,10 +40,18 @@ class SettingsOptionSheet extends StatefulWidget {
     super.key,
     required this.item,
     required this.selectedId,
+    this.notice,
+    this.optionAction,
   });
 
   final NativeSheetItemConfig item;
   final String? selectedId;
+
+  /// Shown under the title for as long as the sheet is open.
+  final Widget? notice;
+
+  /// A control at the end of an option's row, which does not choose it.
+  final Widget Function(NativeSheetOptionConfig option)? optionAction;
 
   @override
   State<SettingsOptionSheet> createState() => _SettingsOptionSheetState();
@@ -131,6 +146,7 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
                       ),
                     ),
                   ),
+                  ?widget.notice,
                   if (_searchable) ...[
                     const SizedBox(height: Spacing.sm),
                     AdaptiveTextField(
@@ -215,7 +231,7 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
             size: IconSize.medium,
           )
         : null;
-    final row = AdaptiveSelectionTile(
+    final tile = AdaptiveSelectionTile(
       key: ValueKey<String>('settings-option-${option.id}'),
       title: option.label,
       subtitle: option.subtitle,
@@ -225,6 +241,16 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
           ? () => Navigator.of(context).pop(option.id)
           : () {},
     );
+    // Beside the row, not in it: each has its own tap and its own name.
+    final action = widget.optionAction?.call(option);
+    final row = action == null
+        ? tile
+        : Row(
+            children: [
+              Expanded(child: tile),
+              action,
+            ],
+          );
     if (option.enabled) return row;
     // Read out, as unavailable, with why in its subtitle; it does nothing.
     return Opacity(

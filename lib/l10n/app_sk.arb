@@ -1787,10 +1787,12 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "Toto je ukážka vybraného hlasu.",
+  "ttsPreviewText": "Conduit môže čítať odpovede nahlas týmto hlasom.",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
+  "ttsPlaySample": "Prehrať ukážku hlasu {voice}",
+  "ttsSampleFailed": "Tento hlas sa teraz nedá prehrať.",
   "ttsNoVoicesAvailable": "Nie sú dostupné žiadne hlasy",
   "@ttsNoVoicesAvailable": {
     "description": "Error message when no TTS voices can be found."
@@ -3085,6 +3087,11 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Stránka",
+  "htmlFileSource": "Zdrojový kód",
+  "htmlFileMissingParts": "Táto stránka používa súbory, ktoré nie sú jej súčasťou. Tu sa nenačítavajú, takže niektoré časti môžu chýbať.",
+  "htmlFileTooLong": "Tento súbor je príliš veľký na zobrazenie ako stránka, preto vidíte jeho zdrojový kód.",
+  "htmlFileWebViewTooOld": "Webové zobrazenie v tomto zariadení je príliš staré na to, aby stránku bezpečne zobrazilo, preto vidíte jej zdrojový kód. Môže pomôcť aktualizácia Android System WebView.",
   "terminalFeatureDisabled": "Tento terminálový server nesprístupňuje interaktívny shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

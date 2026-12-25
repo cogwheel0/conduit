@@ -14,6 +14,17 @@ final _renewalTimers = Expando<({String token, Timer timer})>(
   'openwebui-session-renewal-timer',
 );
 
+/// Whether [signIn]'s cookies are for [account] as it is saved now: the same
+/// account, reached where and as whom it was turned away. Its headers can
+/// have changed since, by a session another window renewed.
+bool _isForAccount(OpenWebUiProxySignIn signIn, ServerConfig account) {
+  final turnedAway = signIn.refusal.server;
+  return turnedAway != null &&
+      turnedAway.id == account.id &&
+      OpenWebUiEndpoint.fromConfig(turnedAway)
+          .sameSessionOwner(OpenWebUiEndpoint.fromConfig(account));
+}
+
 /// One clean-up of an unfinished sign-out, begun under the auth attempt
 /// [revision].
 final class _FinishingSignOut {
@@ -672,7 +683,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       request.server = config;
       // Set even when the proxy took the cookies the account had: it may renew
       // them before the callback.
-      if (atProxy != null && atProxy.refusal.server == config) {
+      if (atProxy != null && _isForAccount(atProxy, config)) {
         request.through = withFreshProxyCookies(config, atProxy.cookies);
       }
       final through = request.through ?? config;

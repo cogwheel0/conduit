@@ -825,6 +825,29 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     }
   }
 
+  /// Says what the play buttons of the open option list [itemId] show: the one
+  /// that plays, whether they can be used, and why the last one did not play.
+  Future<void> updateOptionSamples(
+    String itemId, {
+    required String? playingId,
+    required bool enabled,
+    required String stopLabel,
+    required String? notice,
+  }) async {
+    if (!_isIOS) return;
+    try {
+      await _api.updateOptionSamples(
+        itemId,
+        playingId,
+        enabled,
+        stopLabel,
+        notice,
+      );
+    } catch (error, stackTrace) {
+      _logNativeSheetBridgeError('updateOptionSamples', error, stackTrace);
+    }
+  }
+
   Future<bool> closeDetail(String detailId) async {
     if (!_isIOS) return false;
     try {
@@ -1727,6 +1750,7 @@ class NativeSheetOptionConfig {
     this.filterGroup,
     this.swatches,
     this.darkSwatches,
+    this.sampleLabel,
   });
 
   final String id;
@@ -1745,6 +1769,10 @@ class NativeSheetOptionConfig {
   final bool showBranch;
   final bool hasMoreSiblings;
 
+  /// Names the play button at the row's end in the native list; null for a row
+  /// without one ([NativeSheetBridge.updateOptionSamples]).
+  final String? sampleLabel;
+
   /// Label in the picker filter menu. Empty keeps an option in every group.
   final String? filterGroup;
 
@@ -1762,6 +1790,7 @@ class NativeSheetOptionConfig {
       'hasMoreSiblings': hasMoreSiblings,
       if (swatches != null) 'swatches': swatches,
       if (darkSwatches != null) 'darkSwatches': darkSwatches,
+      if (sampleLabel != null) 'sampleLabel': sampleLabel,
     };
   }
 }
@@ -2131,6 +2160,7 @@ extension on NativeSheetOptionConfig {
       filterGroup: filterGroup,
       swatchesArgb: swatches,
       darkSwatchesArgb: darkSwatches,
+      sampleLabel: sampleLabel,
     );
   }
 }

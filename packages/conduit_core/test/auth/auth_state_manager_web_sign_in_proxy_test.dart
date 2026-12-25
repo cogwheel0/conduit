@@ -145,11 +145,15 @@ void main() {
 
       final at = await turnedAway(process);
 
-      await failsWith(
+      await check(
         process.auth.beginOpenWebUiWebSignIn(
           atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'wrong'}),
         ),
-        OpenWebUiWebSignInFailure.proxySignInRequired,
+      ).throws<OpenWebUiWebSignInException>(
+        (e) => e
+          ..has((e) => e.failure, 'failure')
+              .equals(OpenWebUiWebSignInFailure.proxySignInRequired)
+          ..has((e) => e.request?.through, 'cookies kept').isNull(),
       );
       check(await cookies()).deepEquals(untouched);
 
@@ -234,20 +238,6 @@ void main() {
     device.secure.unwritableKey = null;
     check(process.current.isAuthenticated).isTrue();
     check(await cookies()).deepEquals(untouched);
-  });
-
-  test('a sign-in turned away again keeps nothing of what its window had',
-      () async {
-    final process = await started();
-    proxy.live = 'second';
-    final at = await turnedAway(process);
-    await check(
-      process.auth.beginOpenWebUiWebSignIn(
-        atProxy: OpenWebUiProxySignIn(at, {'proxy_session': 'wrong'}),
-      ),
-    ).throws<OpenWebUiWebSignInException>(
-      (e) => e.has((e) => e.request?.through, 'cookies kept').isNull(),
-    );
   });
 
   test('cookies that come with the callback of a sign-in no proxy turned away '
@@ -1207,6 +1197,36 @@ void main() {
     check(server.webSignInCookies.whereType<String>()).isEmpty();
     check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
     check(await cookies()).deepEquals({'a': null, 'b': untouched['b']});
+  });
+
+  test('a session header written since the refusal leaves the window\'s '
+      'cookies in use, at the begin and with the callback', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await device.storage.saveServerConfigs([
+      account.copyWith(
+        customHeaders: {
+          ...account.customHeaders,
+          'Cookie': 'proxy_session=other-window',
+        },
+      ),
+      other,
+    ]);
+    process.container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+    await process.container.read(activeServerProvider.future);
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: OpenWebUiProxySignIn(at, fresh));
+    proxy.live = 'third';
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'third'},
+      ),
+    ).isTrue();
+    check((await cookies())['a']).equals('proxy_session=third');
   });
 
   test('cookies from another address than the account is reached at now are '

@@ -31,6 +31,7 @@ use futures::stream::FusedStream;
 use gpui_kit::{App, Task};
 use url::Url;
 
+use super::attempt::Attempt;
 use super::web_sign_in::{EndRequest, WEB_SIGN_IN_TIMEOUT, WebSignInOutcome, finish, follow};
 use super::{SSO_TIMEOUT, origin_of};
 use crate::stores::rpc::Rpc;
@@ -49,6 +50,8 @@ pub trait ProxyWindow {
     /// Loads `url`, and from now on hands navigations to `callback_prefix`
     /// to the sign-in instead of loading them. False when it could not.
     fn approve(&self, url: &str, callback_prefix: &str) -> bool;
+    /// The page called back, and the daemon finishes the sign-in.
+    fn answered(&self);
     fn close(&self);
 }
 
@@ -119,15 +122,21 @@ fn is_page_of(page: &str, address: &str) -> bool {
 }
 
 /// Opens the window for `account`'s server and resolves once it signed in,
-/// was refused, closed or ran out of time.
-pub fn run(account: Account, title: String, rpc: Rpc, cx: &mut App) -> Task<WebSignInOutcome> {
+/// was refused, closed or ran out of time. Leaving `attempt` closes it.
+pub fn run(
+    account: Account,
+    title: String,
+    rpc: Rpc,
+    attempt: Attempt,
+    cx: &mut App,
+) -> Task<WebSignInOutcome> {
     #[cfg(target_os = "macos")]
     {
-        super::macos::proxy_sign_in_window::run(account, title, rpc, cx)
+        super::macos::proxy_sign_in_window::run(account, title, rpc, attempt, cx)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (account, title, rpc, cx);
+        let _ = (account, title, rpc, attempt, cx);
         Task::ready(WebSignInOutcome::Failed("needs macOS for now".into()))
     }
 }
@@ -212,7 +221,10 @@ pub async fn sign_in<T: Future<Output = WebSignInOutcome>>(
             }),
             Err(e) => Err(WebSignInOutcome::Failed(e)),
         });
-        let complete = |callback| rpc.call::<methods::AuthCompleteWebSignIn>(&callback);
+        let complete = |callback| {
+            window.answered();
+            rpc.call::<methods::AuthCompleteWebSignIn>(&callback)
+        };
         follow(
             callbacks,
             closed.clone(),

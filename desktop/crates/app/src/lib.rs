@@ -1213,8 +1213,9 @@ pub(crate) fn close_window(w: AnyWindowHandle, cx: &mut App) {
         close_admin(|_| {}, cx);
         return;
     }
-    // Settings runs its should-close cleanup too (remove_window runs none).
+    // These run their should-close cleanup too (remove_window runs none).
     views::settings::window_chrome::closing_window(w, cx);
+    windows::closing_setup(w, cx);
     let _ = w.update(cx, |_, window, _| window.remove_window());
 }
 

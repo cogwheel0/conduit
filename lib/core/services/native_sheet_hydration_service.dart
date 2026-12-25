@@ -12,6 +12,7 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show nativeScreensOfferedProvider;
 
 import '../../features/chat/providers/text_to_speech_provider.dart';
+import 'native_voice_samples.dart';
 import '../../features/chat/services/voice_input_service.dart'
     show
         localVoiceRecognitionAvailableProvider,
@@ -218,6 +219,7 @@ NativeVoiceEngineAvailability readNativeVoiceEngineAvailability(
     serverRecognition: read(serverVoiceRecognitionAvailableProvider),
     deviceSpeech: tts.deviceEngineAvailable || !tts.isInitialized,
     serverSpeech: read(serverSpeechProviderProvider)?.canSynthesize == true,
+    voiceSamples: read(voiceSamplesAllowedProvider),
   );
 }
 
@@ -368,7 +370,9 @@ class NativeSheetHydrationService {
       } else if (event is NativeSheetDetailLeft) {
         stopFollowing(event.detailId);
       }
+      _voiceSamples.handle(event);
     });
+    _ref.onDispose(_voiceSamples.close);
     _ref.onDispose(sheetEvents.cancel);
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
     _ref.onDispose(_stopFollowingAutoSend);
@@ -384,6 +388,7 @@ class NativeSheetHydrationService {
   }
 
   final Ref _ref;
+  late final _voiceSamples = NativeVoiceSamples(_ref.container);
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
   bool _appearanceDetailPresented = false;
 
@@ -392,6 +397,9 @@ class NativeSheetHydrationService {
 
   /// The Auto-Send switch that counts, followed while Voice is on screen.
   ProviderSubscription<AutoSendSwitch>? _autoSend;
+
+  /// Whether Preview Voice can be used, followed for as long.
+  ProviderSubscription<bool>? _previewAllowed;
   var _voiceOnScreen = false;
   MemoryOwner? _memoryOwner;
   _NativeProfileRoot? _profileRoot;
