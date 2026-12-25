@@ -8,6 +8,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
@@ -16,6 +17,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/embed_rule.dart';
 
 /// The web views on screen: a page runs as long as its own is mounted.
 final class _WebViews extends InAppWebViewPlatform {
@@ -221,6 +224,31 @@ void main() {
       'kept from the window': 'hash #end, scroll end',
       'kept, then cancelled': '',
     });
+  });
+
+  testWidgets('a page is drawn whatever becomes of the Tailscale rule, which an '
+      'embed waits for', (tester) async {
+    final read = holdEmbedsAsAtStart(fails: true);
+    await show(tester, preview('<h1>Tides</h1>'));
+    expect(webViews.shown.single.page.document, contains('Tides'));
+
+    read();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(webViews.shown, hasLength(1));
+    expect(webViews.opened, 1);
+
+    await show(
+      tester,
+      const WebContentFrame(
+        source: '<h1>Tides</h1>',
+        deferUntilExpanded: false,
+        debugTreatAsSupported: true,
+      ),
+    );
+    expect(webViews.shown, isEmpty);
+    expect(find.text('Unable to load embedded content.'), findsOneWidget);
   });
 
   testWidgets('the page ends when its source or another file is shown, and '

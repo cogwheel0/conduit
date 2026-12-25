@@ -550,7 +550,10 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
     if (!reuseCurrentRequestId) _loadRequestId += 1;
     final requestId = _loadRequestId;
-    final mayLoad = await TailscaleWebViewGate.embedReady(_resolvedRemoteUri);
+    // An offline page asks for no host, so it needs no rule for any.
+    final mayLoad =
+        widget.offline ||
+        await TailscaleWebViewGate.embedReady(_resolvedRemoteUri);
     if (!mounted || requestId != _loadRequestId) return;
     if (!mayLoad) {
       _loadScheduled = false;
