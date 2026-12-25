@@ -4,13 +4,105 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+/// A host whose text question stands until it is answered or taken away.
+final class _Host extends NullUiRequestPort {
+  String? chat;
+  bool shows = false;
+
+  @override
+  Future<String?> promptForText({
+    required String title,
+    String message = '',
+    String? placeholder,
+    String? initialValue,
+    UiTextInputType inputType = UiTextInputType.text,
+    List<UiSelectOption> options = const [],
+    String? confirmLabel,
+    String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
+  }) async {
+    chat = chatId;
+    shows = true;
+    await until;
+    shows = false;
+    // Typed as it went.
+    return 'North';
+  }
+}
+
 void main() {
   tearDown(() => debugOpenWebUiPromptTimeoutOverride = null);
+
+  for (final (name, end, replies) in [
+    ('the server stops waiting', 'server', <Object?>[]),
+    ('its connection goes', 'connection', <Object?>[]),
+    ('the person leaves its chat', 'chat-1', <Object?>[null]),
+    ('the page closes', 'page', <Object?>[null]),
+    ('its chat is let go', 'container', <Object?>[null]),
+    ('another chat is left, not', 'chat-2', null),
+  ]) {
+    test('a text question names its chat and goes when $name', () async {
+      final socket = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'server-1',
+          name: 'Harbour',
+          url: 'https://owui.example',
+        ),
+        authToken: 'token-1',
+        allowWebsocketUpgrade: false,
+      );
+      addTearDown(socket.dispose);
+      final host = _Host();
+      final container = ProviderContainer(
+        overrides: [uiRequestPortProvider.overrideWithValue(host)],
+      );
+      addTearDown(container.dispose);
+      final responses = <Object?>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier)
+        ..takeFromStream(
+          owned: true,
+          conversationId: 'chat-1',
+          type: 'input',
+          data: {'title': 'Which berth?', 'interaction_id': 'i-1'},
+          acknowledge: responses.add,
+          socket: socket,
+        );
+      check(host.chat).equals('chat-1');
+      check(host.shows).isTrue();
+
+      switch (end) {
+        case 'server':
+          socket.debugHandleChatEvent({
+            'chat_id': 'chat-1',
+            'message_id': 'answer-1',
+            'data': {
+              'type': 'request:interaction:done',
+              'data': {'interaction_id': 'i-1'},
+            },
+          });
+        case 'connection':
+          socket.dispose();
+        case 'page':
+          notifier.pageClosed();
+        case 'container':
+          container.dispose();
+        default:
+          notifier.leftConversation(end);
+      }
+      await pumpEventQueue();
+
+      check(host.shows).equals(replies == null);
+      check(responses).deepEquals(replies ?? []);
+    });
+  }
 
   test('live ask-user acknowledges one exact answer', () {
     final container = ProviderContainer();

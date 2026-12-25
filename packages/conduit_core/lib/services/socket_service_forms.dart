@@ -59,8 +59,10 @@ extension _SocketForms on SocketService {
     return !(data is Map && data['type'] == 'chat:messages');
   }
 
-  /// Answers `cancel` to an MCP form for this session that no handler has
-  /// taken, and marks it taken so that it is answered once. Whether it was.
+  /// Offers [SocketService.unownedFormHandler] a form or question for this
+  /// session that no handler has taken, and answers `cancel` to an MCP form it
+  /// does not take; a question is then left to the server's time limit. Marked
+  /// taken, so that it is answered once. Whether it was.
   bool _cancelUnownedForm(
     Map<String, dynamic> event,
     void Function(dynamic)? ack,
@@ -68,15 +70,23 @@ extension _SocketForms on SocketService {
     final data = event['data'];
     if (ack == null ||
         data is! Map ||
-        data['type'] != 'request:elicitation' ||
+        !const {
+          'request:elicitation',
+          'request:user_input',
+          'confirmation',
+          'input',
+        }.contains(data['type']) ||
         SocketService.interactionTaken(event)) {
       return false;
     }
     final session = _extractSessionId(event);
     if (session != null && session != sessionId) return false;
+    // A form for a chat a form waits in, sent again after a reconnect, or one
+    // or a question for an answer the open chat has no stream for.
+    final taken = unownedFormHandler?.call(event, ack) ?? false;
+    if (!taken && data['type'] != 'request:elicitation') return false;
     SocketService.markInteractionTaken(event);
-    // A form for a chat a form waits in, sent again after a reconnect.
-    if (unownedFormHandler?.call(event, ack) ?? false) return true;
+    if (taken) return true;
     ack(const <String, dynamic>{'action': 'cancel'});
     return true;
   }

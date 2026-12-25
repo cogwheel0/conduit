@@ -42,5 +42,6 @@
   "addingAccount": true,
   "libreChatAccounts": [],
   "primary": "openWebUi",
-  "libreChatSession": "none"
+  "libreChatSession": "none",
+  "inCharge": ""
 }

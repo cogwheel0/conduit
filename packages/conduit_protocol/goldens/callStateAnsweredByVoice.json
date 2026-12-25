@@ -8,6 +8,8 @@
   "transcript": "Is the harbour note there",
   "reply": "Yes, it is.",
   "answeredByVoice": true,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": true,

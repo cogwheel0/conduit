@@ -4,6 +4,8 @@
   "transcript": "",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,

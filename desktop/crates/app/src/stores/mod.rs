@@ -566,6 +566,7 @@ pub(crate) mod event_tests {
             stores.on_event(
                 &Event::AccountsChanged(AccountsChanged {
                     active_account_id: Some("b".into()),
+                    ..Default::default()
                 }),
                 cx,
             )
