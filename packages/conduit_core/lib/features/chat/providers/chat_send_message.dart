@@ -22,7 +22,6 @@ Future<void> _sendMessageInternal(
 
   /// This message as the caller has shown it: it goes on under the same ids.
   ChatSendPlaceholderHandle? shown,
-  Future<void>? stopped,
 ]) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   // Everything below is captured from the chat on show: it must still be the
@@ -285,17 +284,6 @@ Future<void> _sendMessageInternal(
               directRoute.profile.supportsOpenRouterPdfInputs,
         )
       : null;
-  final directImageModel = directRoute == null || voice?.reply != null
-      ? null
-      : await _checkedSendImageModel(
-          ref,
-          directRoute,
-          enableImageGeneration: imageGenerationAtSendStart,
-          words: message,
-          attachments: attachments,
-          documents: preparedDirectDocuments!,
-          stopped: stopped,
-        );
   if (!chatMutationTokenStillActive(ref, sendMutationOwner)) {
     throw ChatSendNotSent(
       'The conversation changed while preparing the message.',
@@ -386,6 +374,15 @@ Future<void> _sendMessageInternal(
     ),
     voice,
   );
+
+  final directImageModel = directRoute == null || voice?.reply != null
+      ? null
+      : _imageModelFor(
+          ref,
+          directRoute,
+          userMessage,
+          enableImageGeneration: imageGenerationAtSendStart,
+        );
 
   // Add assistant placeholder immediately to show typing indicator right away
   final placeholder = ChatMessage(

@@ -234,21 +234,17 @@ final class OpenAiCompatibleAdapter
   }
 
   @override
-  Future<int?> openRouterInputImageLimit(
+  Future<Map<String, int>> openRouterImageLimits(
     DirectConnectionProfile profile,
-    String imageModel, {
-    CancelToken? cancelToken,
-  }) async {
+  ) async {
     final client = _client(profile);
     try {
       final response = await client.dio.get<ResponseBody>(
         'images/models',
-        cancelToken: cancelToken,
         options: Options(responseType: ResponseType.stream),
       );
-      return openRouterImageLimitIn(
+      return openRouterImageLimitsIn(
         await decodeDirectJsonValue(response.data!),
-        imageModel,
       );
     } finally {
       client.release();

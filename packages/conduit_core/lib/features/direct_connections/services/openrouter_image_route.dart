@@ -1,13 +1,6 @@
-import 'dart:async';
-
-import 'package:dio/dio.dart' show CancelToken;
-
 import '../../../services/file_refusal.dart';
-import '../../../utils/debug_logger.dart';
 import '../models/direct_completion.dart';
 import '../models/direct_connection_profile.dart';
-import 'direct_chat_input.dart';
-import 'direct_provider_adapter.dart';
 
 const int kMaxOpenRouterImagePromptCharacters = 32 * 1024;
 
@@ -17,9 +10,6 @@ const int kMaxOpenRouterImageApiResponseBytes = 32 * 1024 * 1024;
 const int _kMaxBase64Characters = ((20 * 1024 * 1024 + 2) ~/ 3) * 4;
 const int _kMaxResults = 10;
 
-/// How long the model list is waited for before a message goes without it.
-const _listWait = Duration(seconds: 10);
-
 /// The model that makes pictures on OpenRouter: the one [chosen] in Settings,
 /// or its default.
 String openRouterImageModel(String? chosen) => switch (chosen?.trim()) {
@@ -27,33 +17,32 @@ String openRouterImageModel(String? chosen) => switch (chosen?.trim()) {
   final model => model,
 };
 
-/// An adapter that knows how many pictures an OpenRouter model makes one from.
+/// An adapter that can read OpenRouter's list of image models.
 abstract interface class OpenRouterImageInputs {
-  /// Null when OpenRouter's list does not say.
-  Future<int?> openRouterInputImageLimit(
+  /// [openRouterImageLimitsIn] of the list.
+  Future<Map<String, int>> openRouterImageLimits(
     DirectConnectionProfile profile,
-    String imageModel, {
-    CancelToken? cancelToken,
-  });
+  );
 }
 
-/// The most pictures [imageModel] takes by [catalog], OpenRouter's list of
-/// image models (`GET /images/models`): none when it lists no
-/// `input_references` for it, null when it does not list the model.
-int? openRouterImageLimitIn(Object? catalog, String imageModel) {
+/// How many pictures each model of [catalog], OpenRouter's list of image
+/// models (`GET /images/models`), makes one from: none when it lists no
+/// `input_references` for it. One whose limit it does not say is left out.
+Map<String, int> openRouterImageLimitsIn(Object? catalog) {
   final models = catalog is Map ? catalog['data'] : null;
-  if (models is! List) return null;
-  for (final model in models) {
-    if (model is! Map || model['id'] != imageModel) continue;
-    final parameters = model['supported_parameters'];
-    if (parameters is! Map) return null;
-    return switch (parameters['input_references']) {
-      null => 0,
-      {'max': final num most} => most.toInt(),
-      _ => null,
-    };
-  }
-  return null;
+  return {
+    if (models is List)
+      for (final model in models)
+        if (model case {
+          'id': final String id,
+          'supported_parameters': final Map<Object?, Object?> parameters,
+        })
+          id: ?switch (parameters['input_references']) {
+            null => 0,
+            {'max': final num most} => most.toInt(),
+            _ => null,
+          },
+  };
 }
 
 DirectChatMessage? _question(List<DirectChatMessage> messages) => messages
@@ -97,82 +86,41 @@ List<Map<String, dynamic>> openRouterInputReferences(
       },
 ];
 
-/// Refuses the question [messages] end with when OpenRouter's image route would
-/// go without some of its files: before anything of it is sent, or paid for.
-/// With the model's limit not known, its pictures go, and OpenRouter answers.
-/// The list is no longer asked for once [stopped] completes. [hasDocuments]:
-/// the question's text holds that of its documents.
-Future<void> ensureOpenRouterImageRouteTakes({
-  required DirectProviderAdapter adapter,
-  required DirectConnectionProfile profile,
-  required String imageModel,
-  required List<DirectChatMessage> messages,
-  required bool hasDocuments,
-  Future<void>? stopped,
-}) async {
-  final question = _question(messages);
-  if (question == null) return;
-  for (final part in question.parts) {
-    if (part is! DirectFilePart) continue;
-    throw DirectFileRefusedException(
-      FileRefusal(
-        FileRefusalReason.fileUnsupported,
-        name: directShownFileName(part.filename),
-      ),
+/// Why a question can't go to OpenRouter's image route as it is; null when it
+/// can. [words] are the user's own, [pictures] how many are attached, [pdf] the
+/// name of a PDF among the files, [documentCharacters] the text of the other
+/// documents, which goes behind the words. With the model's [limit] not known,
+/// its pictures go, and OpenRouter answers.
+FileRefusal? openRouterImageRouteRefusal({
+  required String words,
+  required int pictures,
+  required String? pdf,
+  required int documentCharacters,
+  required int? limit,
+}) {
+  if (pdf != null) {
+    return FileRefusal(
+      FileRefusalReason.fileUnsupported,
+      name: pdf.isEmpty ? null : pdf,
     );
   }
-  // Its documents go as text, behind its words.
-  final characters = question.parts.whereType<DirectTextPart>().fold(
-    0,
-    (sum, part) => sum + part.text.length,
-  );
-  if (hasDocuments && characters > kMaxOpenRouterImagePromptCharacters) {
-    throw const DirectFileRefusedException(
-      FileRefusal(FileRefusalReason.tooMuchText),
-    );
+  if (documentCharacters > 0 &&
+      words.length + documentCharacters > kMaxOpenRouterImagePromptCharacters) {
+    return const FileRefusal(FileRefusalReason.tooMuchText);
   }
-  final pictures = openRouterInputReferences(messages).length;
-  if (pictures == 0) return;
-  if (openRouterQuestionWords(messages) == null) {
-    throw const DirectFileRefusedException(
-      FileRefusal(FileRefusalReason.pictureNeedsWords),
-    );
+  if (pictures == 0) return null;
+  if (words.trim().isEmpty) {
+    return const FileRefusal(FileRefusalReason.pictureNeedsWords);
   }
-  if (pictures > kMaxOpenRouterInputReferences) {
-    throw const DirectFileRefusedException(
-      FileRefusal(
-        FileRefusalReason.tooManyImages,
-        limit: kMaxOpenRouterInputReferences,
-      ),
-    );
+  if (limit == 0) {
+    return const FileRefusal(FileRefusalReason.imageModelTakesNoImages);
   }
-  int? limit;
-  final asking = CancelToken();
-  unawaited(stopped?.then((_) => asking.cancel()));
-  try {
-    limit = adapter is OpenRouterImageInputs
-        ? await (adapter as OpenRouterImageInputs)
-              .openRouterInputImageLimit(
-                profile,
-                imageModel,
-                cancelToken: asking,
-              )
-              .timeout(_listWait)
-        : null;
-  } catch (error) {
-    asking.cancel();
-    DebugLogger.warning(
-      'image-models-failed',
-      scope: 'direct-connections/openrouter/image',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-  }
-  if (limit == null || asking.isCancelled || pictures <= limit) return;
-  throw DirectFileRefusedException(
-    limit == 0
-        ? const FileRefusal(FileRefusalReason.imageModelTakesNoImages)
-        : FileRefusal(FileRefusalReason.tooManyImages, limit: limit),
-  );
+  final most = limit == null || limit > kMaxOpenRouterInputReferences
+      ? kMaxOpenRouterInputReferences
+      : limit;
+  return pictures > most
+      ? FileRefusal(FileRefusalReason.tooManyImages, limit: most)
+      : null;
 }
 
 /// The pictures in the Image API's [value].

@@ -40,7 +40,6 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
-import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -119,27 +118,20 @@ base class _WaitingAdapter implements DirectProviderAdapter {
   }
 }
 
-/// OpenRouter with an image model that takes [takes] pictures.
+/// OpenRouter whose default image model takes [takes] pictures.
 final class _ImageModelAdapter extends _WaitingAdapter
     implements OpenRouterImageInputs {
-  _ImageModelAdapter(this.takes, {this.onAsked})
-    : super(key: kOpenAiCompatibleAdapterKey);
+  _ImageModelAdapter(this.takes) : super(key: kOpenAiCompatibleAdapterKey);
 
   final int takes;
-
-  /// Runs while the list is asked for, with what ends that.
-  final Future<void> Function(CancelToken stop)? onAsked;
-  final askedAbout = <String>[];
+  var listed = 0;
 
   @override
-  Future<int?> openRouterInputImageLimit(
+  Future<Map<String, int>> openRouterImageLimits(
     DirectConnectionProfile profile,
-    String imageModel, {
-    CancelToken? cancelToken,
-  }) async {
-    askedAbout.add(imageModel);
-    await onAsked?.call(cancelToken!);
-    return takes;
+  ) async {
+    listed++;
+    return {openRouterImageModel(null): takes};
   }
 }
 
@@ -948,6 +940,14 @@ void main() {
   ) =>
       (it) => it.has((e) => e.refusal.reason, 'reason').equals(reason);
 
+  /// The composer is open, with Image Generation on.
+  Future<void> composing(ProviderContainer container) async {
+    final open = container.listen(openRouterImageListNeededProvider, (_, _) {});
+    addTearDown(open.close);
+    await container.read(directConnectionProfilesProvider.future);
+    await pumpEventQueue();
+  }
+
   test('a picture the image model cannot take is refused before the message '
       'shows', () async {
     for (final (takes, words, reason) in [
@@ -960,6 +960,7 @@ void main() {
         drawsOnOpenRouter: true,
         tray: [photo],
       );
+      await composing(container);
       final steps = <String>[];
       await check(
         durableSend(
@@ -975,106 +976,88 @@ void main() {
       check(steps).isEmpty();
       check(container.read(chatMessagesProvider)).isEmpty();
       check(container.read(activeConversationProvider)).isNull();
-      check(adapter.runs).equals(0);
+      check((adapter.runs, adapter.listed)).equals((0, 1));
     }
   });
 
-  test('the image model asked about is the one the pictures go to', () async {
-    late final ProviderContainer container;
-    final adapter = _ImageModelAdapter(
-      1,
-      onAsked: (_) => container
-          .read(appSettingsProvider.notifier)
-          .setOpenRouterImageGenerationModel('studio/other'),
-    );
-    container = _directContainer(
+  test('a picture goes while it is not known what the image model '
+      'takes', () async {
+    final adapter = _ImageModelAdapter(0);
+    final container = _directContainer(
       adapter,
       drawsOnOpenRouter: true,
       tray: [photo],
     );
-    await container
-        .read(appSettingsProvider.notifier)
-        .setOpenRouterImageGenerationModel('studio/brush');
     final send = durableSend(container, 'Make it snow', [image]);
     await adapter.asked.future;
-    check(adapter.askedAbout).deepEquals(['studio/brush']);
-    check(adapter.requests.single.imageGenerationModel).equals('studio/brush');
+    check(adapter.requests.single.imageGenerationModel)
+        .equals(openRouterImageModel(null));
+    // Known the next time.
+    check(adapter.listed).equals(1);
     adapter.events.add(const DirectStreamDone());
     await adapter.finish();
     await send;
   });
 
-  for (final stops in [false, true]) {
-    test(
-      'the answer stays when ${stops ? 'the Regenerate is stopped while '
-                'the image model is asked about' : 'the image model cannot take '
-                'the picture for a new one'}',
-      () async {
-        final asking = Completer<CancelToken>();
-        final adapter = _ImageModelAdapter(
-          0,
-          onAsked: (stop) async {
-            asking.complete(stop);
-            if (stops) await stop.whenCancel;
-          },
-        );
-        final container = _directContainer(adapter, drawsOnOpenRouter: true);
-        final model = container.read(selectedModelProvider)!;
-        final messages = [
-          ChatMessage(
-            id: 'question',
-            role: 'user',
-            content: 'Make it snow',
-            timestamp: DateTime.utc(2026),
-            attachmentIds: const [image],
-          ),
-          ChatMessage(
-            id: 'answer',
-            role: 'assistant',
-            content: 'Snow, as asked.',
-            timestamp: DateTime.utc(2026),
-            model: model.id,
-          ),
-        ];
-        container
-            .read(activeConversationProvider.notifier)
-            .set(
-              Conversation(
-                id: 'local:snow',
-                title: 'Snow',
-                createdAt: DateTime.utc(2026),
-                updatedAt: DateTime.utc(2026),
-                messages: messages,
-                metadata: const {'backend': 'direct'},
-              ),
-            );
-        container.read(chatMessagesProvider.notifier).setMessages(messages);
+  test('the list of image models is asked for only with Image Generation '
+      'on', () async {
+    final adapter = _ImageModelAdapter(1);
+    final container = _directContainer(adapter, drawsOnOpenRouter: true);
+    container.read(imageGenerationEnabledProvider.notifier).set(false);
+    await composing(container);
+    check(adapter.listed).equals(0);
+    container.read(imageGenerationEnabledProvider.notifier).set(true);
+    await pumpEventQueue();
+    check(adapter.listed).equals(1);
+  });
 
-        final regenerate = regenerateHistoricalMessageById(container, 'answer');
-        if (stops) {
-          await asking.future;
-          unawaited(
-            container
-                .read(directRunRegistryProvider)
-                .cancelForMessage('answer'),
-          );
-          await regenerate;
-        } else {
-          await check(regenerate).throws<DirectFileRefusedException>(
-            isRefusedFor(FileRefusalReason.imageModelTakesNoImages),
-          );
-        }
-        final shown = container.read(chatMessagesProvider);
-        check(shown.map((m) => m.id)).deepEquals(['question', 'answer']);
-        check(shown.last)
-          ..has((m) => m.content, 'content').equals('Snow, as asked.')
-          ..has((m) => m.error, 'error').isNull()
-          ..has((m) => m.versions, 'versions').isEmpty()
-          ..has((m) => m.metadata?['archivedVariant'], 'archived').isNull();
-        check(adapter.runs).equals(0);
-      },
-    );
-  }
+  test('a refused Regenerate leaves the answer', () async {
+    final adapter = _ImageModelAdapter(0);
+    final container = _directContainer(adapter, drawsOnOpenRouter: true);
+    await composing(container);
+    final messages = [
+      ChatMessage(
+        id: 'question',
+        role: 'user',
+        content: 'Make it snow',
+        timestamp: DateTime.utc(2026),
+        attachmentIds: const [image],
+      ),
+      ChatMessage(
+        id: 'answer',
+        role: 'assistant',
+        content: 'Snow, as asked.',
+        timestamp: DateTime.utc(2026),
+        model: container.read(selectedModelProvider)!.id,
+      ),
+    ];
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'local:snow',
+            title: 'Snow',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            messages: messages,
+            metadata: const {'backend': 'direct'},
+          ),
+        );
+    container.read(chatMessagesProvider.notifier).setMessages(messages);
+
+    await check(regenerateHistoricalMessageById(container, 'answer'))
+        .throws<DirectFileRefusedException>(
+          isRefusedFor(FileRefusalReason.imageModelTakesNoImages),
+        );
+    final shown = container.read(chatMessagesProvider);
+    check(shown.map((m) => m.id)).deepEquals(['question', 'answer']);
+    check(shown.last)
+      ..has((m) => m.content, 'content').equals('Snow, as asked.')
+      ..has((m) => m.error, 'error').isNull()
+      ..has((m) => m.versions, 'versions').isEmpty()
+      ..has((m) => m.metadata?['archivedVariant'], 'archived').isNull();
+    check(adapter.runs).equals(0);
+  });
 
   test('a picture asked for on OpenRouter names the earlier one that its '
       'request, words alone, does not carry', () async {

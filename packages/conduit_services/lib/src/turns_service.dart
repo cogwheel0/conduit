@@ -1593,7 +1593,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
               onAssistantPlaceholderCreated: onPlaceholder,
               pendingFolderIdOverride: _folderOf(request),
               askedBy: appAsked,
-              stopped: session.pending?.drop.future,
             );
           }
           trayHandedOver = true;

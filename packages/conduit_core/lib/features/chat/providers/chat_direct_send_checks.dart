@@ -1,95 +1,70 @@
 part of 'chat_providers.dart';
 
-/// The model that makes this turn's pictures, read once: what it can take is
-/// asked of the model they then go to. Null for a turn that makes none there.
-String? _turnImageModel(
-  dynamic ref,
-  _ResolvedDirectRoute route, {
-  required bool enableImageGeneration,
-}) => enableImageGeneration && route.profile.supportsOpenRouterImageGeneration
-    ? openRouterImageModel(
-        (ref.read(
-          appSettingsProvider,
-        ) as AppSettings).openRouterImageGenerationModel,
-      )
-    : null;
+/// Room for what goes around a document's text in a prompt
+/// ([DirectPreparedDocument.renderForPrompt]).
+const _kDocumentFrameCharacters = 1024;
 
-/// Refuses [question] where [imageModel] could not take all of it
-/// ([ensureOpenRouterImageRouteTakes]), before anything shows or is stored.
-/// [annotations] is the answer before it, with its PDFs as they were read.
-Future<void> _requireImageRouteTakes(
-  dynamic ref, {
-  required _ResolvedDirectRoute route,
-  required String imageModel,
-  required ChatMessage question,
-  ChatMessage? annotations,
-  Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
-  Future<void>? stopped,
-}) async {
-  final hasDocuments = (question.files ?? const <Map<String, dynamic>>[]).any(
-    (file) => file['source'] == 'direct_local',
-  );
-  await ensureOpenRouterImageRouteTakes(
-    adapter: ref
-        .read(directProviderAdapterRegistryProvider)
-        .require(route.binding.adapterKey),
-    profile: route.profile,
-    imageModel: imageModel,
-    messages: await buildDirectChatMessages(
-      messages: [question, ?annotations],
-      // Only counted here: the send fetches them.
-      resolveImage: (id, _) async =>
-          'data:image/png;base64,${base64Encode(utf8.encode(id))}',
-      directDocumentVerificationKey: hasDocuments || annotations != null
-          ? await ref.read(directDeviceTrustKeyProvider.future)
-          : null,
-      openRouterProfile: route.profile,
-      ephemeralFilePartsByAttachmentId: ephemeralFilePartsByAttachmentId,
-      maxImages: effectiveDirectMaxImagesPerRequest(
-        adapterKey: route.binding.adapterKey,
-        configured: ref.read(directMaxImagesPerRequestProvider),
-      ),
-    ),
-    hasDocuments: hasDocuments,
-    stopped: stopped,
-  );
+/// Asks for OpenRouter's image models while Image Generation is on for one of
+/// its models, so that a picture can be checked at Send without a wait. A host
+/// that shows the app's own composer keeps this watched.
+final openRouterImageListNeededProvider = Provider<void>((ref) {
+  if (!ref.watch(imageGenerationEnabledProvider)) return;
+  askOpenRouterImageList(ref.watch, ref.watch(selectedModelProvider));
+});
+
+/// Asks for the image models of [model]'s connection, when that is OpenRouter.
+void askOpenRouterImageList(FeatureAvailabilityReader read, Model? model) {
+  final binding = model == null
+      ? null
+      : read(directModelRegistryProvider).resolve(model);
+  if (binding == null || binding.source != DirectModelSource.device) return;
+  final profile = read(effectiveDirectConnectionProfilesProvider).value
+      ?.where((profile) => profile.id == binding.profileId)
+      .firstOrNull;
+  if (profile != null) read(openRouterImageListsProvider).ask(profile);
 }
 
-/// [_turnImageModel] for a message about to be sent with [attachments],
-/// refused where that model could not take them.
-Future<String?> _checkedSendImageModel(
+/// The model that makes this turn's pictures, read once, so that what is
+/// checked is what they go to; null for a turn that makes none on OpenRouter.
+/// Refuses [question] where that model could not take all of it.
+String? _imageModelFor(
   dynamic ref,
-  _ResolvedDirectRoute route, {
+  _ResolvedDirectRoute route,
+  ChatMessage question, {
   required bool enableImageGeneration,
-  required String words,
-  required List<String>? attachments,
-  required _PreparedDirectDocuments documents,
-  required Future<void>? stopped,
-}) async {
-  final imageModel = _turnImageModel(
-    ref,
-    route,
-    enableImageGeneration: enableImageGeneration,
-  );
-  if (imageModel == null || attachments == null || attachments.isEmpty) {
-    return imageModel;
+}) {
+  final profile = route.profile;
+  if (!enableImageGeneration || !profile.supportsOpenRouterImageGeneration) {
+    return null;
   }
-  await _requireImageRouteTakes(
-    ref,
-    route: route,
-    imageModel: imageModel,
-    question: ChatMessage(
-      id: '',
-      role: 'user',
-      content: words,
-      timestamp: DateTime.now(),
-      attachmentIds: attachments,
-      files: documents.files,
-    ),
-    ephemeralFilePartsByAttachmentId:
-        documents.ephemeralFilePartsByAttachmentId,
-    stopped: stopped,
+  final imageModel = openRouterImageModel(
+    (ref.read(
+      appSettingsProvider,
+    ) as AppSettings).openRouterImageGenerationModel,
   );
+  final files = question.files ?? const <Map<String, dynamic>>[];
+  Iterable<Map<String, dynamic>> from(String source) =>
+      files.where((file) => file['source'] == source);
+  final documents = from('direct_local');
+  final pdfs = from('direct_openrouter_pdf');
+  final pictures =
+      directAttachmentsOf(question).length - documents.length - pdfs.length;
+  final lists = ref.read(openRouterImageListsProvider) as OpenRouterImageLists;
+  final refusal = openRouterImageRouteRefusal(
+    words: question.content,
+    pictures: pictures,
+    pdf: pdfs.isEmpty ? null : directShownFileName(pdfs.first['name']) ?? '',
+    documentCharacters: documents.fold(
+      0,
+      (sum, file) =>
+          sum +
+          _kDocumentFrameCharacters +
+          '${file[kDirectDocumentTextKey] ?? ''}'.length,
+    ),
+    limit: lists.limitOf(profile, imageModel),
+  );
+  if (refusal != null) throw DirectFileRefusedException(refusal);
+  if (pictures > 0) lists.ask(profile);
   return imageModel;
 }
 

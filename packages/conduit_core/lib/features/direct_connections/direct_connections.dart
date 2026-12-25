@@ -3,6 +3,7 @@ export 'package:conduit_core/features/direct_connections/models/direct_connectio
 export 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 export 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 export 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+export 'package:conduit_core/features/direct_connections/providers/openrouter_image_lists.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_connection_profile_store.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 export 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
