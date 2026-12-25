@@ -42,7 +42,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
-use crate::shell::sso::attempt::Attempt;
+use crate::shell::sso::attempt::{Attempt, InCharge};
 use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
@@ -93,10 +93,10 @@ pub struct LibreChatSignInView {
     /// Bumped each time the form starts over: an answer to an earlier
     /// start (a probe, a sign-in) is dropped, never applied to this one.
     round: u64,
-    /// The account in charge when last seen, and the single sign-on's window,
-    /// which another one leaves behind.
-    scope: Option<String>,
-    attempt: Attempt,
+    /// The account in charge, and the single sign-on's window, which another
+    /// one leaves behind.
+    in_charge: InCharge,
+    pub attempt: Attempt,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -129,18 +129,15 @@ impl LibreChatSignInView {
             cx.subscribe_in(&password, window, on_input),
             cx.subscribe_in(&code, window, on_input),
             cx.observe(&stores.tailscale, |_, _, cx| cx.notify()),
-            // Its window goes with the form, and with the account in charge as
-            // it was opened. A list not read yet says nothing of either.
+            // Its window goes with the form, and with the account in charge.
             cx.on_release(|this: &mut Self, cx| this.attempt.form_gone(cx)),
             cx.observe(&stores.accounts, |this, accounts, cx| {
-                if let Some(now) = accounts.read(cx).known_scope()
-                    && std::mem::replace(&mut this.scope, now.clone()) != now
-                {
+                if this.in_charge.changed(accounts.read(cx)) {
                     this.attempt.form_gone(cx);
                 }
             }),
         ];
-        let scope = stores.accounts.read(cx).scope_key();
+        let in_charge = InCharge::new(stores.accounts.read(cx));
         Self {
             stores,
             step: Step::Server,
@@ -157,7 +154,7 @@ impl LibreChatSignInView {
             sheet: false,
             ended: None,
             round: 0,
-            scope,
+            in_charge,
             attempt: Attempt::default(),
             _subscriptions: subscriptions,
         }
