@@ -1236,6 +1236,23 @@ void main() {
     });
   }
 
+  testWidgets('a machine with no browser says so, and offers no try that '
+      "can't help", (tester) async {
+    for (final installed in [false, true]) {
+      final service = _Service();
+      when(() => service.open(any(), proceed: any(named: 'proceed')))
+          .thenThrow(ComputerBrowserUnavailable(installed: installed));
+      await tester.pumpWidget(_harness(service));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This terminal needs Chrome or Chromium for a live browser.'),
+        findsOneWidget,
+      );
+      expect(find.text('Retry'), installed ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   for (final size in [const Size(320, 568), const Size(568, 320)]) {
     testWidgets('connection failure stays usable at large text in $size', (
       tester,
