@@ -43,7 +43,8 @@ final class _Api extends ApiService {
     CancelToken? cancelToken,
   }) async => {
     'filename': '$fileId.png',
-    'meta': {'content_type': 'image/png'},
+    // Open WebUI knows no type of an upload that named none.
+    'meta': {'content_type': fileId == 'pennant' ? null : 'image/png'},
   };
 
   @override
@@ -109,12 +110,12 @@ void main() {
 
     await sendMessageWithContainer(container, 'Which colours has this flag?', [
       'flag',
+      'pennant',
       'data:image/png;base64,iVBORw0KGgo=',
     ]).catchError((Object _) {});
 
     // The server answers from the message it has saved.
-    check(api.saved).isNotNull().single
-      ..has((file) => file['type'], 'type').equals('image')
-      ..has((file) => file['url'], 'url').equals('flag');
+    check([for (final file in api.saved!) (file['type'], file['url'])])
+        .deepEquals([('image', 'flag'), ('image', 'pennant')]);
   });
 }
