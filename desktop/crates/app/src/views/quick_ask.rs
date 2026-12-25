@@ -505,7 +505,7 @@ impl QuickAskView {
                     event.as_ref(),
                     Event::ModelsChanged | Event::AccountsChanged(_)
                 ) {
-                    self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+                    self.composer_store.update(cx, |c, cx| c.models_changed(cx));
                 }
                 if let Some(chat) = &self.chat {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));

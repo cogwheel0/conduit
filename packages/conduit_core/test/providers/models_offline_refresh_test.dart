@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -14,6 +18,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatApiServiceProvider;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -21,6 +26,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
@@ -45,6 +51,12 @@ final class _Storage implements OptimizedStorageService {
 
   @override
   Future<void> saveLocalModels(List<Model> models) async {}
+
+  @override
+  Future<Model?> getLocalDefaultModel() async => null;
+
+  @override
+  Future<void> saveLocalDefaultModel(Model? model) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -86,6 +98,33 @@ final class _Api extends ApiService {
       reason: 'No route to host',
     );
   }
+}
+
+/// An account without a default of its own, on a server (0.13.5) whose group
+/// default the account may not use, and whose own it may.
+final class _Settings implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    options.path.endsWith('/api/config')
+        ? '{"default_models":"not-theirs","fallback_default_models":"cached-model"}'
+        : '{}',
+    200,
+    headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final class _OpenChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => null;
 }
 
 final class _Preferred extends PreferredBackendController {
@@ -161,6 +200,8 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
           libreChatModelCatalogProvider.overrideWith((_) => libreChat()),
         ],
         directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        activeConversationProvider.overrideWith(_OpenChat.new),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
       ],
     );
   }, (error, _) => escaped.add(error));
@@ -445,6 +486,67 @@ void main() {
         check(direct.reads).equals(reads + 1);
         held.complete();
         await Future.wait([before, reading]);
+      });
+    });
+
+    test('asks for the models once, also where the default model and a chat\'s '
+        'hidden one are looked up again', () {
+      onFakeTime(() async {
+        const hidden = Model(
+          id: 'hidden',
+          name: 'Hidden',
+          metadata: {'hidden': true},
+        );
+        final (container, api, _) = await _setup(hermes: false);
+        api
+          ..response = const [_cached, hidden]
+          ..dio.httpClientAdapter = _Settings();
+        container
+          ..read(hermesSecretsLoadingProvider.notifier).set(false)
+          ..listen(defaultModelProvider, (_, _) {});
+        await Future<void>.delayed(const Duration(seconds: 5));
+        check(container.read(defaultModelProvider).value).equals(_cached);
+        check(because: 'at the start', api.calls).equals(1);
+
+        Future<void> look() async {
+          await Future<void>.delayed(const Duration(minutes: 2));
+          await container.read(modelsProvider.notifier).readAgain();
+          await Future<void>.delayed(const Duration(seconds: 5));
+        }
+
+        final before = container.read(modelsProvider).value;
+        await look();
+        check(because: 'nothing new', api.calls).equals(2);
+        check(container.read(modelsProvider).value).identicalTo(before);
+
+        api.response = const [fresh, hidden, _cached];
+        await look();
+        check(because: 'another model', api.calls).equals(3);
+        check(shown(container)).deepEquals(['new', 'cached-model']);
+        check(container.read(defaultModelProvider).value).equals(_cached);
+
+        // In a chat saved with a model the picker leaves out.
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              withChatStorageProvenance(
+                Conversation(
+                  id: 'chat',
+                  title: 'Chat',
+                  model: hidden.id,
+                  createdAt: DateTime.utc(2026),
+                  updatedAt: DateTime.utc(2026),
+                ),
+                ChatStorageKind.openWebUi,
+              ),
+            );
+        api.response = const [_cached, hidden];
+        await look();
+        check(
+          because: 'a hidden model',
+          container.read(selectedModelProvider),
+        ).equals(hidden);
+        check(because: 'a hidden model', api.calls).equals(4);
       });
     });
 

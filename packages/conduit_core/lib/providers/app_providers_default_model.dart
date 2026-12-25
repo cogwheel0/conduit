@@ -516,23 +516,29 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
 
     try {
       Future<Model?> resolveServerDefault() async {
-        final serverDefault = await api.getDefaultModel();
+        // The first list of a session is read behind it: one answer serves all.
+        final availableModels = await ref.read(modelsProvider.future);
+        if (!ref.mounted) return null;
+        final justRead = await ref
+            .read(modelsProvider.notifier)
+            .serverModelsJustRead();
+        if (!ref.mounted) return null;
+        final models = [
+          for (final model in justRead ?? await api.getModels())
+            if (!model.isHidden) model,
+        ];
+        if (!ref.mounted) return null;
+        if (reviewerRedirectAfterAwait() != null) return null;
+        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        final serverDefault = await api.getDefaultModel(listed: models);
         if (!ref.mounted) return null;
         if (reviewerRedirectAfterAwait() != null) return null;
         if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
         if (serverDefault == null || serverDefault.isEmpty) return null;
-        final availableModels = await ref.read(modelsProvider.future);
-        if (!ref.mounted) return null;
-        if (reviewerRedirectAfterAwait() != null) return null;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
         final directResolved = ref
             .read(directModelRegistryProvider)
             .resolveOpenWebUiWireModel(availableModels, serverDefault);
         if (directResolved != null) return directResolved;
-        final models = await api.getModels();
-        if (!ref.mounted) return null;
-        if (reviewerRedirectAfterAwait() != null) return null;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
         return resolveSafeRemoteDefaultModel(models, serverDefault);
       }
 
@@ -965,6 +971,73 @@ Model? replacementForUnavailableLocalModel({
           .where((model) => ModelService.of(model) == service)
           .firstOrNull ??
       (service.isOpenWebUi ? null : automatic);
+}
+
+@visibleForTesting
+List<Model> appendHermesModelIfUsable(
+  List<Model> models, {
+  required bool hermesUsable,
+  bool allowSyntheticHermesModel = true,
+  List<Model> hermesModels = const [],
+  String? hermesConnectionName,
+}) {
+  final directModels = models.where(isLocallyMintedDirectModel);
+  final libreChatModels = models.where(isLibreChatModel);
+  final safeModels = sanitizeRemoteLibreChatModels(
+    sanitizeRemoteHermesModels(sanitizeRemoteDirectModels(models)),
+  );
+  return hermesUsable
+      ? <Model>[
+          ...safeModels,
+          ...directModels,
+          ...libreChatModels,
+          if (allowSyntheticHermesModel)
+            hermesSyntheticModel(name: hermesConnectionName),
+          ...hermesModels,
+        ]
+      : <Model>[...safeModels, ...directModels, ...libreChatModels];
+}
+
+bool _sameModelCacheOwnership(
+  OpenWebUiCacheOwnershipSnapshot? previous,
+  OpenWebUiCacheOwnershipSnapshot next,
+) =>
+    previous != null &&
+    identical(previous.api, next.api) &&
+    previous.serverId == next.serverId &&
+    previous.activeServerId == next.activeServerId &&
+    identical(previous.authSessionEpoch, next.authSessionEpoch) &&
+    sameOpenWebUiSession(previous.authToken, next.authToken) &&
+    previous.authenticated == next.authenticated &&
+    previous.databaseAccessPhase == next.databaseAccessPhase &&
+    previous.certifiedDatabaseServerId == next.certifiedDatabaseServerId &&
+    previous.rawActiveServerId == next.rawActiveServerId;
+
+String _modelBackendForDiagnostics(Model? model) {
+  if (model == null) return 'none';
+  if (isLocallyMintedDirectModel(model)) return 'direct';
+  if (isHermesModel(model)) return 'hermes';
+  if (isLibreChatModel(model)) return 'librechat';
+  return 'openwebui';
+}
+
+/// Whether [a] and [b] list the same models. A Direct connection's and
+/// LibreChat's are known by the very instance, which says where they go: one
+/// made anew is another.
+bool _sameModels(List<Model> a, List<Model> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (identical(a[i], b[i])) continue;
+    if (a[i] != b[i] ||
+        isHermesModel(a[i]) != isHermesModel(b[i]) ||
+        [a[i], b[i]].any(
+          (model) =>
+              isLocallyMintedDirectModel(model) || isLibreChatModel(model),
+        )) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Reviewer mode's list.

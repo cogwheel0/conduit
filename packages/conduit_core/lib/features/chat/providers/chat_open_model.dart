@@ -261,8 +261,15 @@ ChatModel? offeredNow(
     read,
     id,
     () async {
-      final all = await api.getModels(includeHidden: true);
-      return all.where((m) => m.id == id).firstOrNull;
+      Model? among(List<Model> all) => all.where((m) => m.id == id).firstOrNull;
+      final justRead = await read(modelsProvider.notifier)
+          .serverModelsJustRead();
+      if (justRead != null) {
+        final model = among(justRead);
+        // One shown there but not listed: the list is newer than that answer.
+        if (model == null || model.isHidden) return model;
+      }
+      return among(await api.getModels(includeHidden: true));
     },
     listed: listed,
     shown: shown,

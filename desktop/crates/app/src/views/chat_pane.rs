@@ -1813,7 +1813,7 @@ impl ChatPane {
             ConnectionEvent::Daemon(event) => {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
-                        self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+                        self.composer_store.update(cx, |c, cx| c.models_changed(cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
                     Event::HandoffRequested(request) => self.ask_handoff(request.clone(), cx),

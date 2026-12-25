@@ -1442,14 +1442,14 @@ impl ComposerStore {
     /// with models since it opened ([`Self::keep_picker_list`]).
     pub fn picker_list(&self) -> Option<&ModelList> {
         match &self.picker_list {
-            Some(kept) if self.keeps(kept) => Some(&kept.list),
+            Some(kept) if self.still_opens(kept) => Some(&kept.list),
             _ => self.models.as_ref(),
         }
     }
 
     /// Whether `kept` is still what the picker shows: it has a row, and is
     /// the chat's and the account's the composer is on.
-    fn keeps(&self, kept: &PickerList) -> bool {
+    fn still_opens(&self, kept: &PickerList) -> bool {
         kept.scope == self.scope
             && kept.query == self.models_for
             && !(kept.list.models.is_empty() && kept.list.agents.is_empty())
@@ -1460,7 +1460,11 @@ impl ComposerStore {
     /// opens again. Only the pins, the person's own, follow.
     fn keep_picker_list(&mut self) {
         let Some(live) = &self.models else { return };
-        if !self.picker_list.as_ref().is_some_and(|k| self.keeps(k)) {
+        if !self
+            .picker_list
+            .as_ref()
+            .is_some_and(|k| self.still_opens(k))
+        {
             self.picker_list = Some(PickerList {
                 list: live.clone(),
                 scope: self.scope,
@@ -1488,6 +1492,14 @@ impl ComposerStore {
         self.refresh_models(cx);
         self.refresh_model_options(cx);
         self.refresh_approval_mode(cx);
+    }
+
+    /// `models.changed`: the list, and what the selected model offers, which
+    /// can change under the same id (a Hermes model that got a Fast tier).
+    pub fn models_changed(&mut self, cx: &mut Context<Self>) {
+        self.refresh_models(cx);
+        self.refresh_model_options(cx);
+        self.refresh_model_controls(cx);
     }
 
     /// The open chat (None for a new or temporary chat): a reasoning pick
@@ -7697,7 +7709,8 @@ mod tests {
             );
         });
         // Until the new session lists the chat, its pick may be gone.
-        fresh.store(true, Ordering::SeqCst);
+        let offers = fresh;
+        offers.store(true, Ordering::SeqCst);
         let listing = daemon.hold::<methods::ModelsList>();
         store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
@@ -7728,6 +7741,19 @@ mod tests {
                 .map(|c| c.controls.iter().map(|c| c.key.as_str()).collect())
                 .unwrap_or_default();
             assert_eq!(keys, vec!["effort"], "the last session's controls stayed");
+        });
+        // The list changed: what the model offers is asked for again, though
+        // it is the same model.
+        offers.store(false, Ordering::SeqCst);
+        store.update(cx, |s, cx| s.models_changed(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                s.answered_model_options().and_then(|o| o.fast_tier),
+                Some(false)
+            );
+            let controls = s.answered_controls().unwrap();
+            assert_eq!(controls.controls[0].key, "tier");
         });
     }
 

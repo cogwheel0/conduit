@@ -1,54 +1,6 @@
 part of 'app_providers.dart';
 
 // Model providers
-@visibleForTesting
-List<Model> appendHermesModelIfUsable(
-  List<Model> models, {
-  required bool hermesUsable,
-  bool allowSyntheticHermesModel = true,
-  List<Model> hermesModels = const [],
-  String? hermesConnectionName,
-}) {
-  final directModels = models.where(isLocallyMintedDirectModel);
-  final libreChatModels = models.where(isLibreChatModel);
-  final safeModels = sanitizeRemoteLibreChatModels(
-    sanitizeRemoteHermesModels(sanitizeRemoteDirectModels(models)),
-  );
-  return hermesUsable
-      ? <Model>[
-          ...safeModels,
-          ...directModels,
-          ...libreChatModels,
-          if (allowSyntheticHermesModel)
-            hermesSyntheticModel(name: hermesConnectionName),
-          ...hermesModels,
-        ]
-      : <Model>[...safeModels, ...directModels, ...libreChatModels];
-}
-
-bool _sameModelCacheOwnership(
-  OpenWebUiCacheOwnershipSnapshot? previous,
-  OpenWebUiCacheOwnershipSnapshot next,
-) =>
-    previous != null &&
-    identical(previous.api, next.api) &&
-    previous.serverId == next.serverId &&
-    previous.activeServerId == next.activeServerId &&
-    identical(previous.authSessionEpoch, next.authSessionEpoch) &&
-    sameOpenWebUiSession(previous.authToken, next.authToken) &&
-    previous.authenticated == next.authenticated &&
-    previous.databaseAccessPhase == next.databaseAccessPhase &&
-    previous.certifiedDatabaseServerId == next.certifiedDatabaseServerId &&
-    previous.rawActiveServerId == next.rawActiveServerId;
-
-String _modelBackendForDiagnostics(Model? model) {
-  if (model == null) return 'none';
-  if (isLocallyMintedDirectModel(model)) return 'direct';
-  if (isHermesModel(model)) return 'hermes';
-  if (isLibreChatModel(model)) return 'librechat';
-  return 'openwebui';
-}
-
 /// Why the list is read, which says what a failure or an empty answer does.
 enum _ListRead {
   /// Something changed: the answer is taken as it is.
@@ -84,7 +36,13 @@ class Models extends _$Models {
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
-  ({OpenWebUiCacheOwnershipSnapshot owner, bool saidNone})? _answered;
+  ({
+    OpenWebUiCacheOwnershipSnapshot owner,
+    bool saidNone,
+    List<Model> models,
+    DateTime at,
+  })?
+  _answered;
 
   /// When the list was last asked for, and in which session.
   ({DateTime at, Object session})? _askedFor;
@@ -109,6 +67,37 @@ class Models extends _$Models {
   bool get openWebUiHasAnswered {
     final owner = _answered?.owner;
     return owner != null && openWebUiCacheOwnershipIsCurrent(ref, owner);
+  }
+
+  /// The server's list, hidden models too, where it was read less than a
+  /// minute ago or is being read now: nobody needs to ask for it again. Null
+  /// where it was not.
+  Future<List<Model>?> serverModelsJustRead() async {
+    if (_loads.started > _loads.ended && _loadSession == _listSession) {
+      await _loads.settled();
+    }
+    final last = _answered;
+    return last != null &&
+            openWebUiCacheOwnershipIsCurrent(ref, last.owner) &&
+            clock.now().difference(last.at) < _listFreshFor
+        ? last.models
+        : null;
+  }
+
+  /// What the server had said ([openWebUiHasAnswered], [openWebUiHasNone])
+  /// when the list was last shown: the default hangs on that too.
+  (bool, bool)? _shownWith;
+
+  /// Shows [models]. An equal list with nothing else said about it is no news,
+  /// and what hangs on it does not start over ([_sameModels]).
+  void _publish(List<Model> models) {
+    final said = (openWebUiHasAnswered, openWebUiHasNone);
+    if (state case AsyncData(:final value, isLoading: false)
+        when said == _shownWith && _sameModels(value, models)) {
+      return;
+    }
+    _shownWith = said;
+    state = AsyncData<List<Model>>(models);
   }
 
   @override
@@ -681,7 +670,7 @@ class Models extends _$Models {
           directDiscovery.isLoading && !directDiscovery.hasValue,
     );
     _hermesDesktopMerges++;
-    state = AsyncData<List<Model>>(merged);
+    _publish(merged);
     // The chosen gateway model takes the options the gateway lists now.
     final selected = ref.read(selectedModelProvider);
     if (selected == null || !isHermesModel(selected)) return;
@@ -932,6 +921,7 @@ class Models extends _$Models {
     );
     if (withLocal.hasError) {
       if (why == _ListRead.again && state.hasValue) return;
+      _shownWith = null;
       final owner = _retryOwnership;
       if (owner != null &&
           _sameModelCacheOwnership(_warmRefreshOwnership, owner) &&
@@ -957,7 +947,7 @@ class Models extends _$Models {
             : AsyncData<List<Model>>(localModels);
       }
     } else {
-      state = withLocal;
+      _publish(withLocal.requireValue);
     }
 
     if (_followOpenChat()) return;
@@ -1064,7 +1054,12 @@ class Models extends _$Models {
       }
       _heldEmpty?.timer.cancel();
       _heldEmpty = null;
-      _answered = (owner: ownership, saidNone: models.isEmpty);
+      _answered = (
+        owner: ownership,
+        saidNone: models.isEmpty,
+        models: models,
+        at: clock.now(),
+      );
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
@@ -1072,7 +1067,12 @@ class Models extends _$Models {
         return null;
       }
       if (_answered case final last?) {
-        _answered = (owner: last.owner, saidNone: false);
+        _answered = (
+          owner: last.owner,
+          saidNone: false,
+          models: last.models,
+          at: last.at,
+        );
       }
       final status = e is DioException ? e.response?.statusCode : null;
       if ((status == null || status >= 500) &&

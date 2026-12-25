@@ -73,7 +73,7 @@ final class _DefaultModelApi extends ApiService {
   var calls = 0;
 
   @override
-  Future<String?> getDefaultModel() {
+  Future<String?> getDefaultModel({List<Model>? listed}) {
     calls++;
     if (!asked.isCompleted) asked.complete();
     return calls == 1 ? firstAnswer : Future.value(_serverDefault.id);
