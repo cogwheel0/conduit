@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' show min;
 
+import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
@@ -12,6 +13,7 @@ import '../mappers/note_mapper.dart';
 import '../tables/notes.dart';
 import 'outbox_dao.dart';
 import 'outbox_sent_creates.dart';
+import 'outbox_timed_deferral.dart';
 
 part 'notes_dao.g.dart';
 
@@ -382,6 +384,10 @@ LIMIT 1
         noteDataForConflictCopy(local),
         beside: noteDataForConflictCopy(decodeJsonMap(serverRow.data.value)),
       );
+      await _outboxDao.letNewCopiesRest(
+        existing.id,
+        nowEpochSeconds: clock.now().millisecondsSinceEpoch ~/ 1000,
+      );
     }
 
     // Canonical row: title/data each follow the field-LWW decision.
@@ -458,7 +464,7 @@ LIMIT 1
             op.kind == OutboxKind.noteCreate.name &&
                 op.status == OutboxStatus.pending &&
                 op.attempts == 0 &&
-                op.lastError == null &&
+                (op.lastError == null || op.lastError == kTimedDeferral) &&
                 sentIn(op) == null,
           _ => false,
         };

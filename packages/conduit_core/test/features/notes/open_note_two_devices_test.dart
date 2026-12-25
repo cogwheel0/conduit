@@ -595,7 +595,8 @@ void main() {
       ],
     };
     final text = says(
-      '- [ ] Herons at the weir: a <= b, 👩 and 🔬, 🇺🇳 🇨🇸\n',
+      '- [ ] Herons at the weir: a <= b, 👩 and 🔬, 🇺🇳 🇨🇸\n\n'
+      '[map](/api/v1/files/map/content)\n',
       files: ['def', 'abc'],
     );
     for (final (part, holds) in [
@@ -610,9 +611,12 @@ void main() {
       (says('a >= b'), false),
       (says('👩‍🔬'), false),
       (says('🇺🇸'), false),
-      // A file that isn't.
+      // Code there, and prose here.
+      (says('    Herons at the weir'), false),
+      // A file that isn't, or is listed here and attached there.
       (says('Herons', files: ['ab']), false),
       (says('Herons', files: ['abc', 'xyz']), false),
+      (says('Herons', files: ['map']), true),
       // More than Markdown.
       (says('', html: '<p>Only here</p>'), false),
       (says('Herons', json: {'type': 'doc'}), false),
