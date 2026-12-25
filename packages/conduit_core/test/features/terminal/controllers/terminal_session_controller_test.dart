@@ -6,6 +6,7 @@ import 'package:conduit_core/features/terminal/controllers/terminal_controller_g
 import 'package:conduit_core/features/terminal/controllers/terminal_session_controller.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -122,16 +123,16 @@ void main() {
       ..add(utf8.encode('old \x1b[6n'));
     await pumpEventQueue();
     check(gateway.channel.sent).isEmpty();
-    // It starts with nothing on the screen.
-    check((screen.clears, screen.written.toString()))
-        .equals((1, 'old \x1b[6n'));
+    check(screen.written.toString())
+        .equals('${TerminalShell.resetScreen}old \x1b[6n');
 
     gateway.channel.incoming
       ..add('{"type":"output","start":9,"end":17,"truncated":false}')
       ..add(utf8.encode('new \x1b[6n'));
     await pumpEventQueue();
     check(gateway.channel.sent).deepEquals([utf8.encode('\x1b[1;1R')]);
-    check(screen.clears).equals(1);
+    check(screen.written.toString())
+        .equals('${TerminalShell.resetScreen}old \x1b[6nnew \x1b[6n');
   });
 
   test('a closed socket disconnects and writes the banner', () async {
