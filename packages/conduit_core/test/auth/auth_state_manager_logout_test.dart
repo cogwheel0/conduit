@@ -732,6 +732,22 @@ void main() {
     await device.checkKept('b', tokenB);
   });
 
+  test('parked only as B, A stays in use and signed in', () async {
+    await device.twoAccounts();
+    final process = await device.start();
+
+    check(await process.auth.parkActiveAccount(only: 'b')).isFalse();
+    check(await process.auth.commitPrevalidatedProxySession(
+      serverConfig: serverA,
+      token: tokenNew,
+      user: users[tokenNew]!,
+    )).isTrue();
+
+    check(await process.auth.parkActiveAccount(only: 'a')).isTrue();
+    check(await device.secure.read(key: 'auth_token_server_v1:a'))
+        .equals(tokenNew);
+  });
+
   test('a switch already under way when the sign-out begins, then A signs in '
       'again and Open WebUI is parked: A\'s new sign-in stays', () async {
     await device.twoAccounts();
