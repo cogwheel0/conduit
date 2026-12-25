@@ -43,13 +43,19 @@ extension WaitingMessages on PushSync {
   }
 
   /// Saves that question, under what it follows. Of the rest only what is above
-  /// it and the server never had goes too, such as an answer taken back before
-  /// it was asked for: Open WebUI refuses a question whose parent it lacks
+  /// it and the server lacks goes too, such as an answer taken back before it
+  /// was asked for: Open WebUI refuses a question whose parent it lacks
   /// (`insert_chat_turn`). Any answer it has is left alone, whatever is here.
-  /// A server that would lose what is not sent gets the whole chat.
+  /// A server that would lose what is not sent gets the whole chat, and so does
+  /// one that holds no history of it. Throws [chatIsGone] when the chat is.
   Future<void> pushWaitingQuestion(String chatId, String answerId) async {
     final client = _ownedClient(chatId);
-    if (!await client.keepsAnswersLeftOut()) return pushUpdateChat(chatId);
+    final raw = await client.getChatRaw(chatId);
+    if (raw == null) throw chatIsGone;
+    final there = PushSync._serverMessages(chatId, raw['chat']);
+    if (there.isEmpty || !await client.keepsAnswersLeftOut()) {
+      return pushUpdateChat(chatId);
+    }
     await _chatLocks.runExclusive(chatId, () async {
       final chat = await _db.chatsDao.getChat(chatId);
       final question = await _questionOf(chatId, answerId);
@@ -58,7 +64,9 @@ extension WaitingMessages on PushSync {
       final byId = {for (final message in messages) message.id: message};
       final sent = {question.id};
       var above = byId[question.parentId];
-      while (above != null && above.serverPrint == null && sent.add(above.id)) {
+      while (above != null &&
+          !there.containsKey(above.id) &&
+          sent.add(above.id)) {
         above = byId[above.parentId];
       }
       final rows = chatRowsFromDb(chat, messages)
@@ -74,7 +82,7 @@ extension WaitingMessages on PushSync {
           'currentId': question.id,
         },
       });
-      if (answer == null) return;
+      if (answer == null) throw chatIsGone;
       _db.chatsDao.notePushLanded(chatId);
       // Its answers go as they are written, and the server's copy wins then.
       await _clearDirty(

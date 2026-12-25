@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/server_prints.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kStoppedHereMetadataKey;
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -12,6 +17,7 @@ import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -49,7 +55,8 @@ class _Chats extends FakeOpenWebUiServer {
   Map<String, dynamic>? updateChat(String id, Map<String, dynamic> blob) {
     Map<String, dynamic> messages(Map<String, dynamic> chat) =>
         (chat['history'] as Map)['messages'] as Map<String, dynamic>;
-    final before = getChatById(id)!;
+    final before = getChatById(id);
+    if (before == null) return null;
     final taken = super.updateChat(id, blob);
     if (!replaces || blob['history'] == null) return taken;
     final sent = messages(blob);
@@ -86,6 +93,9 @@ class _Server implements RequestCompletionRunner {
   /// The answers whose question it holds under a reply another device runs.
   final held = <String>{};
 
+  /// Every answer it was asked for.
+  final asked = <String>[];
+
   /// The words of each question asked, and of all before it.
   final heard = <List<String>>[];
 
@@ -106,6 +116,7 @@ class _Server implements RequestCompletionRunner {
     required Map<String, dynamic> payload,
   }) async {
     final answerId = payload['assistantMessageId'] as String;
+    asked.add(answerId);
     if (unsendable.contains(answerId)) {
       throw const SyncTerminalException(statusCode: 400, message: 'no model');
     }
@@ -132,21 +143,21 @@ class _Server implements RequestCompletionRunner {
       );
       return collect();
     }
-    final asked =
+    final stored =
         has[question.id] as Map<String, dynamic>? ??
         _message(question.id, question.parentId, question.content);
-    final parent = asked['parentId'];
+    final parent = stored['parentId'];
     if (parent != null && !has.containsKey(parent)) {
       throw const SyncTerminalException(
         statusCode: 409,
         message: 'Parent message no longer exists.',
       );
     }
-    has[question.id] = asked;
+    has[question.id] = stored;
     heard.add(
       [
         for (
-          Map<String, dynamic>? at = asked;
+          Map<String, dynamic>? at = stored;
           at != null;
           at = has[at['parentId']] as Map<String, dynamic>?
         )
@@ -169,6 +180,7 @@ void main() {
   late FakeSyncApiClient client;
   late _Server answers;
   late PullSync pull;
+  late PushSync push;
   late OutboxDrainer outbox;
   late _Clock clock;
 
@@ -184,25 +196,21 @@ void main() {
     addTearDown(remapper.dispose);
     pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
     answers.collect = () => pull.pullChat(_chatId);
+    push = PushSync(
+      client: client,
+      db: db,
+      chatLocks: locks,
+      folderLocks: FolderLocks(),
+      clock: clock,
+      remapper: remapper,
+    );
     outbox = OutboxDrainer(
       db: db,
       clock: clock,
       backoff: Backoff(jitter: () => 0),
       isOnline: () => true,
       completion: answers,
-      adapters: [
-        ChatAdapter(
-          pull: pull,
-          push: PushSync(
-            client: client,
-            db: db,
-            chatLocks: locks,
-            folderLocks: FolderLocks(),
-            clock: clock,
-            remapper: remapper,
-          ),
-        ),
-      ],
+      adapters: [ChatAdapter(pull: pull, push: push)],
     );
     server.seedChat(
       id: _chatId,
@@ -405,6 +413,57 @@ void main() {
     await outbox.drain();
     check(parentsOnServer()).deepEquals({'q1': null, 'a1': 'q1', 'q2': 'a1'});
   }
+
+  test('are not asked for when the chat goes as they are saved', () async {
+    await send(2);
+    await send(3);
+    client.onUpdateChat = (id, blob) {
+      final named = ((blob['history'] as Map)['messages'] as Map).keys;
+      if (named.contains('q3')) server.deleteChat(id);
+    };
+    await outbox.drain();
+
+    check(answers.asked).deepEquals(['a2']);
+    check((await db.messagesDao.getMessage(_chatId, 'q3'))!.dirty).isTrue();
+    check(await db.select(db.outboxOps).get())
+        .any((op) => op.has((it) => it.lastError, 'error').isNotNull());
+  });
+
+  test('leave a stopped answer above them as the server finished it, whatever '
+      'this device knows of it', () async {
+    await send(2);
+    await send(3);
+    await savedAlone();
+    // The server wrote on to the end; here the Stop took what was shown.
+    answers.store({
+      ...answers.messages(),
+      'a2': _message('a2', 'q2', 'Reply to the end'),
+    }, 'a2');
+    final here = (await db.messagesDao.getMessage(_chatId, 'a2'))!;
+    await (db.update(db.messages)..where((t) => t.id.equals('a2'))).write(
+      MessagesCompanion(
+        content: const Value('Reply'),
+        payload: Value(
+          jsonEncode({
+            ...jsonDecode(here.payload) as Map<String, dynamic>,
+            'content': 'Reply',
+            'done': true,
+            kStoppedHereMetadataKey: true,
+          }),
+        ),
+      ),
+    );
+    await db.messagesDao.forgetServerCopy(_chatId);
+
+    await push.pushWaitingQuestion(_chatId, 'a3');
+
+    check(answers.messages()['q3'] as Map)
+        .has((it) => it['parentId'], 'parent')
+        .equals('a2');
+    check(answers.messages()['a2'] as Map)
+        .has((it) => it['content'], 'content')
+        .equals('Reply to the end');
+  });
 
   test('stay on this device while the answer they follow is to come, '
       'whatever a pull brings', () async {

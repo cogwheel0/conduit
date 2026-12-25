@@ -167,13 +167,13 @@ void main() {
         final written = chats.holdStream = Completer<void>();
         chats.taskStarted = Completer<void>();
         await clock.during(chats.taskStarted.future);
-        await pumpEventQueue();
-        final page = turns.openMessages(chatId)!;
-        expect(page.last.isStreaming, isTrue);
-        final before = page.singleWhere(
-          (m) => m.id == second.assistantMessageId,
-        );
-        expect((before.content, before.isStreaming), (chats.answer, false));
+        await until(() {
+          final before = turns
+              .openMessages(chatId)!
+              .singleWhere((m) => m.id == second.assistantMessageId);
+          return before.content == chats.answer && !before.isStreaming;
+        });
+        expect(turns.openMessages(chatId)!.last.isStreaming, isTrue);
         written.complete();
       }
       await asksLeft(0);

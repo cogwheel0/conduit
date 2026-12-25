@@ -85,8 +85,8 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
 
   /// Hangs what follows the messages [from], which go, on [to]: a question that
   /// waited for an answer that comes under another id. A pull would else take
-  /// it for the first of the chat.
-  Future<void> moveReplies(
+  /// it for the first of the chat. The caller lists them under [to].
+  Future<List<String>> moveReplies(
     String chatId, {
     required Set<String> from,
     required String to,
@@ -105,6 +105,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
         ),
       );
     }
+    return [for (final reply in replies) reply.id];
   }
 
   /// The stored answers under question [questionId] of [chatId].

@@ -129,7 +129,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     }
   }
 
-  /// The answers before the last that the page still shows as to come and that
+  /// The answers before the last that the page still shows as running and that
   /// [rows] has finished: of messages that waited one behind the other, each but
   /// the last is written with no stream here. They are taken even while a later
   /// answer is written, and nothing else is.
@@ -138,7 +138,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
       for (final message in _messages.reversed.skip(1))
         if (message.role == 'assistant' &&
             message.isStreaming &&
-            message.content.isEmpty &&
+            message.id != _activeStreamingTransportMessageId &&
             !_slotTransports.containsKey(message.id))
           message.id,
     };

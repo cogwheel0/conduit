@@ -36,6 +36,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/refused_answers.dart';
 import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/sync/server_print.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart' show chatIsGone;
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 part 'push_sync_prints.dart';

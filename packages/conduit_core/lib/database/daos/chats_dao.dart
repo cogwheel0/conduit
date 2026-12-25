@@ -3406,12 +3406,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
                   .getSingleOrNull())
               ?.read(messages.id);
       final answeredMeanwhile = answerMeanwhile != null;
+      final moved = await attachedDatabase.messagesDao
+          .moveReplies(chatId, from: formerAnswers, to: questionId);
       final payload = _decodeJsonObject(question.payload);
       final children = payload['childrenIds'];
       if (children is List) {
         payload['childrenIds'] = [
-          for (final child in children)
-            if (!formerAnswers.contains(child)) child,
+          ...children.where((child) => !formerAnswers.contains(child)),
+          ...moved,
         ];
       }
       final meta = <String, dynamic>{
@@ -3426,8 +3428,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       await (update(messages)
             ..where((t) => t.chatId.equals(chatId) & t.id.equals(questionId)))
           .write(MessagesCompanion(payload: Value(jsonEncode(payload))));
-      final dao = attachedDatabase.messagesDao;
-      await dao.moveReplies(chatId, from: formerAnswers, to: questionId);
       // A removed tip moves to the server's answer, else to the question.
       final chat = await getChat(chatId);
       if (chat != null && formerAnswers.contains(chat.currentMessageId)) {
