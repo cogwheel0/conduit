@@ -43,15 +43,19 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// An answer of several messages is run again whole, from its first one,
-    /// whichever of them failed and however the error offers it.
+    /// whichever of them failed and however the error offers it. A report the
+    /// server wrote in between stays: only the reply to it is run again.
     #[gpui_kit::test]
     fn retry_in_any_part_runs_the_whole_answer_again(cx: &mut TestAppContext) {
         cx.update(crate::views::test_globals);
-        for (failed, action, model) in [
-            ("a3", None, None),
-            ("a2", None, None),
-            ("a3", Some("retry"), None),
-            ("a3", Some("switchModel"), Some("other")),
+        for (failed, action, model, report_under, from) in [
+            ("a3", None, None, None, "a1"),
+            ("a2", None, None, None, "a1"),
+            ("a3", Some("retry"), None, None, "a1"),
+            ("a3", Some("switchModel"), Some("other"), None, "a1"),
+            ("a3", None, None, Some("a2"), "a3"),
+            ("a3", None, None, Some("a1"), "a2"),
+            ("a2", None, None, Some("a2"), "a1"),
         ] {
             let daemon = FakeDaemon::new();
             let error = serde_json::json!({
@@ -74,10 +78,18 @@ mod tests {
                 part
             };
             daemon.on::<methods::ChatsGet>({
-                let messages = serde_json::json!([
-                    {"id": "u1", "role": "user", "content": "Plot the tide.", "timestampMs": 1},
-                    part("a1"), part("a2"), part("a3"),
-                ]);
+                let mut messages = vec![serde_json::json!(
+                    {"id": "u1", "role": "user", "content": "Plot the tide.", "timestampMs": 1}
+                )];
+                for id in ["a1", "a2", "a3"] {
+                    messages.push(part(id));
+                    if report_under == Some(id) {
+                        messages.push(serde_json::json!({
+                            "id": "s1", "role": "user", "content": "", "timestampMs": 2,
+                            "serverWritten": "subagent",
+                        }));
+                    }
+                }
                 move |_| {
                     Ok(serde_json::json!({"chat": {
                         "summary": {"id": "c1", "title": "Tide", "updatedAtMs": 1,
@@ -92,9 +104,10 @@ mod tests {
             let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
             let vcx = cx.add_empty_window();
             vcx.run_until_parked();
-            let at = if failed == "a2" { 2 } else { 3 };
-            let item = store.read_with(vcx, |s, _| s.item(Row::Stored(at)).unwrap());
-            assert_eq!(item.key, failed);
+            let item = store.read_with(vcx, |s, _| {
+                let at = s.messages().iter().position(|m| m.id == failed);
+                s.item(Row::Stored(at.unwrap())).unwrap()
+            });
             let flags = RowFlags {
                 can_branch: true,
                 ..Default::default()
@@ -119,7 +132,10 @@ mod tests {
             vcx.run_until_parked();
             let asked = daemon.calls::<methods::TurnsRegenerate>();
             assert_eq!(asked.len(), 1);
-            assert_eq!(asked[0]["messageId"], "a1", "{failed} {action:?}");
+            assert_eq!(
+                asked[0]["messageId"], from,
+                "{failed} {action:?} {report_under:?}"
+            );
             assert_eq!(asked[0]["model"].as_str(), model);
         }
     }

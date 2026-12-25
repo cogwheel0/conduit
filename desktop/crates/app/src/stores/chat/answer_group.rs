@@ -241,15 +241,44 @@ impl ChatStore {
         Some(first.unwrap_or(id))
     }
 
-    /// Runs the answer `part` belongs to again whole, from its first message,
-    /// so that none of the earlier ones is left above the new one.
-    pub fn regenerate_whole(&mut self, part: &str, model: Option<String>, cx: &mut Context<Self>) {
-        let answer = self
-            .messages()
+    /// The stored messages after the one a regenerate replaces, to the end of
+    /// their answer: the new one takes the place of them all.
+    pub(super) fn superseded(&self) -> std::ops::Range<usize> {
+        let messages = self.messages();
+        let at = |id: &str| messages.iter().position(|m| m.id == id);
+        self.live
+            .as_ref()
+            .and_then(|live| live.replaces.as_deref())
+            .and_then(|old| {
+                let parts = self.parts_with(old)?;
+                Some(at(old)? + 1..at(parts.last()?)? + 1)
+            })
+            .unwrap_or_default()
+    }
+
+    /// The parts of the answer of several messages `part` belongs to.
+    fn parts_with(&self, part: &str) -> Option<&[String]> {
+        self.messages()
             .iter()
-            .filter_map(|m| m.answer_parts.as_ref())
-            .find(|parts| parts.iter().any(|p| p == part));
-        let first = answer.and_then(|parts| parts.first()).cloned();
+            .filter_map(|m| m.answer_parts.as_deref())
+            .find(|parts| parts.iter().any(|p| p == part))
+    }
+
+    /// Runs the answer `part` belongs to again whole, from its first message,
+    /// so that none of the earlier ones is left above the new one. A message
+    /// the server wrote in between is kept: what follows it answers that one.
+    pub fn regenerate_whole(&mut self, part: &str, model: Option<String>, cx: &mut Context<Self>) {
+        let messages = self.messages();
+        let first = self.parts_with(part).and_then(|parts| {
+            let at = messages.iter().position(|m| m.id == part)?;
+            messages[..=at]
+                .iter()
+                .rev()
+                .take_while(|m| m.server_written.is_none())
+                .filter(|m| parts.contains(&m.id))
+                .last()
+                .map(|m| m.id.clone())
+        });
         self.regenerate(first.as_deref().unwrap_or(part), model, cx);
     }
 
