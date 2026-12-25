@@ -12,7 +12,6 @@ use gpui_kit::{App, AsyncApp, Context, Entity, Global, Subscription, Task, WeakE
 use super::{ComposerEvent, ComposerStore};
 use crate::l10n::L10n;
 use crate::shell::sso::tool_sign_in::PageEnd;
-use crate::stores::connection::DaemonPhase;
 
 pub(super) type Page =
     fn(ToolSignInStarted, String, oneshot::Receiver<()>, &mut App) -> Task<PageEnd>;
@@ -74,10 +73,7 @@ enum Outcome {
 /// The process of the daemon that runs, when it is known.
 fn daemon_process(cx: &App) -> Option<u32> {
     let connection = &cx.try_global::<crate::AppState>()?.connection;
-    match connection.read(cx).daemon {
-        DaemonPhase::Running { pid, .. } => Some(pid),
-        _ => None,
-    }
+    connection.read(cx).process()
 }
 
 /// Whether another account, or another session of it, took over: nothing is
@@ -290,6 +286,7 @@ mod tests {
     use super::super::DraftKey;
     use super::super::tests::store;
     use super::*;
+    use crate::stores::connection::DaemonPhase;
     use crate::stores::rpc::fake::FakeDaemon;
 
     const FERRY: &str = "server:mcp:ferry";

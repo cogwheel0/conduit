@@ -61,7 +61,7 @@ fn a_file_shown_in_a_chat_attaches_in_that_chat(cx: &mut TestAppContext) {
     let (stores, vcx) = window(&daemon, cx);
     for path in ["/home/demo/tides.txt", "/home/demo/pier.txt"] {
         let request = serde_json::from_value(json!({
-            "chatId": "chat-lighthouse", "path": path,
+            "chatId": "chat-lighthouse", "path": path, "modelId": "nova",
         }))
         .unwrap();
         let stores = stores.clone();
@@ -74,7 +74,7 @@ fn a_file_shown_in_a_chat_attaches_in_that_chat(cx: &mut TestAppContext) {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         sent(&calls[0]),
-        json!({"serverId": "box", "scopeId": "chat-lighthouse"})
+        json!({"serverId": "box", "scopeId": "chat-lighthouse", "modelId": "nova"})
     );
     let reads = daemon.calls::<methods::TerminalRead>();
     assert_eq!(reads.len(), 2);

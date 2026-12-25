@@ -134,45 +134,86 @@ void main() {
     );
   });
 
-  test('a listed file has the name that is shown, and its exact path', () async {
-    final terminals = TerminalsService(container);
-    addTearDown(terminals.dispose);
-    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+  test(
+    'a listed file has the name that is shown, and its exact path',
+    () async {
+      final terminals = TerminalsService(container);
+      addTearDown(terminals.dispose);
+      final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
 
-    final listed = await terminals.list(
-      TerminalPath(handle: box.handle, path: '/srv'),
-    );
+      final listed = await terminals.list(
+        TerminalPath(handle: box.handle, path: '/srv'),
+      );
 
-    expect(listed.entries.single.name, 'report_gnp.exe');
-    expect(listed.entries.single.path, '/srv/report\u202Egnp.exe');
-  });
+      expect(listed.entries.single.name, 'report_gnp.exe');
+      expect(listed.entries.single.path, '/srv/report\u202Egnp.exe');
+    },
+  );
 
-  test('a file read for the last account is not given to the next', () async {
-    final terminals = TerminalsService(container);
-    addTearDown(terminals.dispose);
-    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
-    final hold = server.readHold = Completer<void>();
-
-    final read = terminals.read(
-      TerminalPath(handle: box.handle, path: '/srv/tides.txt'),
-    );
-    await server.readAsked.future;
-    switchAccount();
-    hold.complete();
-
-    // One asked for after the change is told the same.
-    final late = terminals.read(
-      TerminalPath(handle: box.handle, path: '/srv/tides.txt'),
-    );
-    await [
-      for (final asked in [read, late])
-        check(asked).throws<RpcError>(
-          (e) => e
-              .has((e) => e.code, 'code')
-              .equals(ConduitErrorCodes.sessionExpired),
+  for (final (what, ask) in [
+    ('read', (TerminalsService t, TerminalPath path) => t.read(path)),
+    ('downloaded', (TerminalsService t, TerminalPath path) => t.download(path)),
+    ('listed', (TerminalsService t, TerminalPath path) => t.list(path)),
+    (
+      'uploaded',
+      (TerminalsService t, TerminalPath path) => t.upload(
+        handle: path.handle,
+        directory: '/srv/',
+        name: 'tides.txt',
+        bytes: const <int>[1],
+      ),
+    ),
+    for (final op in TerminalFileOp.values)
+      (
+        'changed (${op.name})',
+        (TerminalsService t, TerminalPath path) => t.fileAction(
+          TerminalFileAction(
+            handle: path.handle,
+            op: op,
+            path: path.path,
+            destination: '/srv/neap.txt',
+          ),
         ),
-    ].wait;
-  });
+      ),
+  ]) {
+    test('of a file $what in one account session no later one is told, the '
+        'same account again among them', () async {
+      final terminals = TerminalsService(container);
+      addTearDown(terminals.dispose);
+      final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+      final path = TerminalPath(handle: box.handle, path: '/srv/tides.txt');
+      final hold = server.readHold = Completer<void>();
+
+      Future<void> refused(TerminalPath path, String code) => check(
+        ask(terminals, path),
+      ).throws<RpcError>((e) => e.has((e) => e.code, 'code').equals(code));
+      const ended = ConduitErrorCodes.sessionExpired;
+      final under = refused(path, ended);
+      await server.readAsked.future;
+      switchAccount();
+      // One asked for after the change is told the same, and after the next,
+      // which has a terminal of its own.
+      final after = refused(path, ended);
+      final own = await terminals.attach(const TerminalAttach(serverId: 'box'));
+      switchAccount();
+      final later = refused(path, ended);
+      hold.complete();
+      await [
+        under,
+        after,
+        later,
+        refused(TerminalPath(handle: own.handle, path: '/srv/a.txt'), ended),
+      ].wait;
+
+      // Detached in its own session, it is only unknown.
+      final now = await terminals.attach(const TerminalAttach(serverId: 'box'));
+      await terminals.detach(now.handle);
+      await refused(
+        TerminalPath(handle: now.handle, path: '/srv/a.txt'),
+        ConduitErrorCodes.notFound,
+      );
+    });
+  }
 
   group('live terminal watches', () {
     /// A window's bus, and what the watches tell it.
@@ -1047,7 +1088,12 @@ final class _GatedServer {
       ws.listen((_) {});
       return;
     }
-    if (path == '/api/v1/terminals/box/files/list') {
+    const files = '/api/v1/terminals/box/files/';
+    if (path.startsWith(files) && path != '${files}cwd') {
+      if (!readAsked.isCompleted) readAsked.complete();
+      await readHold?.future;
+    }
+    if (path == '${files}list') {
       response.headers.contentType = ContentType.json;
       response.write(
         jsonEncode(<String, dynamic>{
@@ -1113,10 +1159,20 @@ final class _GatedServer {
         body = <String, dynamic>{
           'features': <String, dynamic>{'terminal': false, 'events': true},
         };
-      case ('GET', '/api/v1/terminals/box/files/read'):
-        if (!readAsked.isCompleted) readAsked.complete();
-        await readHold?.future;
+      case (
+        'GET',
+        '/api/v1/terminals/box/files/read' ||
+            '/api/v1/terminals/box/files/view',
+      ):
         body = <String, dynamic>{'content': 'High water'};
+      case (
+        'POST' || 'DELETE',
+        '/api/v1/terminals/box/files/mkdir' ||
+            '/api/v1/terminals/box/files/move' ||
+            '/api/v1/terminals/box/files/delete' ||
+            '/api/v1/terminals/box/files/upload',
+      ):
+        body = <String, dynamic>{};
       case ('GET', '/api/v1/terminals/box/desktop'):
         if (!desktopAsked.isCompleted) desktopAsked.complete();
         await desktopHold?.future;
