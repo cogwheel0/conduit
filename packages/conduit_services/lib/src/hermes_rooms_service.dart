@@ -466,17 +466,21 @@ final class HermesRoomsService implements HermesBotChats {
   /// wait, refused, and asks the new one nothing.
   ///
   /// One runs at a time (two windows may each ask): one that waited for
-  /// another marks after that one kept or took back its own.
+  /// another marks after that one kept or took back its own, and only as far
+  /// as the rooms were when it was asked for.
   Future<void> markAllSeen({String? began}) async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
+    final upTo = {
+      for (final room in _rooms.values) room.id: ?room.latestSeq,
+    };
     final previous = _marking;
     final done = Completer<void>();
     _marking = done.future;
     try {
       await previous;
       connection.stillCurrent(key);
-      await _markAllSeen(key);
+      await _markAllSeen(key, upTo);
     } finally {
       done.complete();
     }
@@ -484,16 +488,15 @@ final class HermesRoomsService implements HermesBotChats {
 
   Future<void> _marking = Future<void>.value();
 
-  Future<void> _markAllSeen(String key) async {
+  Future<void> _markAllSeen(String key, Map<String, int> upTo) async {
     // What this marks, and what each was before: a failed write takes back
     // only these, and none read again meanwhile.
     final before = <String, int?>{};
     _readSince.clear();
-    for (final room in _rooms.values) {
-      final latest = room.latestSeq;
-      if (latest == null || (_seen[room.id] ?? -1) >= latest) continue;
-      before[room.id] = _seen[room.id];
-      _seen[room.id] = latest;
+    for (final MapEntry(key: id, value: latest) in upTo.entries) {
+      if ((_seen[id] ?? -1) >= latest) continue;
+      before[id] = _seen[id];
+      _seen[id] = latest;
     }
     final waiting = _seenWrite?.isActive ?? false;
     _seenWrite?.cancel();

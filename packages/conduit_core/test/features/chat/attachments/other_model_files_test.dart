@@ -79,7 +79,7 @@ final class _NoNetwork implements HttpClientAdapter {
     // Without the account's settings no answer is asked for.
     if (options.path.endsWith('/user/settings')) {
       return ResponseBody.fromString(
-        '{}',
+        '{"ui":{}}',
         200,
         headers: {
           Headers.contentTypeHeader: ['application/json'],

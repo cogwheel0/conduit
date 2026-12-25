@@ -1149,7 +1149,9 @@ final class _GatedServer {
   final List<String?> listed = <String?>[];
   final List<(String, bool)> joined = <(String, bool)>[];
   final Completer<void> settingsAsked = Completer<void>();
-  Map<String, dynamic> settings = <String, dynamic>{};
+  Map<String, dynamic> settings = <String, dynamic>{
+    'ui': <String, dynamic>{},
+  };
   Completer<void>? sessionHold;
   final Completer<void> readAsked = Completer<void>();
   Completer<void>? readHold;

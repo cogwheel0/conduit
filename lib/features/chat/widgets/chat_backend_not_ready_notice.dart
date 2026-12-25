@@ -28,6 +28,10 @@ String chatBackendNotReadyMessage(
   ChatBackendNotReady.hermesNotConfigured => l10n.chatBackendHermesNotSetUp,
   ChatBackendNotReady.hermesTurnedOff => l10n.chatBackendHermesTurnedOff,
   ChatBackendNotReady.modelUnavailable => l10n.chatBackendModelUnavailable,
+  ChatBackendNotReady.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
+  ChatBackendNotReady.tailscaleNotInBuild => l10n.tailscaleAlwaysNotInBuild,
+  ChatBackendNotReady.tailscaleNoRoute => l10n.tailscaleAlwaysNoRoute,
+  ChatBackendNotReady.savedServersUnread => l10n.savedServersUnread,
   ChatBackendNotReady.directChatOtherModel =>
     l10n.chatStaysOnDeviceNeedsDirectModel,
   ChatBackendNotReady.modelCannotAnswer => l10n.chatModelCannotAnswer,
