@@ -573,7 +573,7 @@ void main() {
 
     // The user's Send sends it.
     final urchins = provider.asked('and the urchins');
-    turns.queueRetry(chatId);
+    turns.queueRetry(QueueRetry(id: chatId));
     await urchins;
   });
 

@@ -1,5 +1,5 @@
 //! `queue.get`: the one answer to whether a reply runs in the chat, and
-//! whether it may be stopped.
+//! whether it may be stopped. And `queue.retry`.
 
 use super::*;
 
@@ -20,6 +20,14 @@ fn turn_of(turn: &LiveTurn) -> Turn {
 }
 
 impl ChatStore {
+    pub fn queue_retry(&mut self, cx: &mut Context<Self>) -> Task<bool> {
+        let retry = conduit_protocol::QueueRetry {
+            id: self.chat_id.clone(),
+            earlier_messages: None,
+        };
+        self.queue_call::<methods::QueueRetry>(retry, cx)
+    }
+
     /// A comparison's other answers are over, their ends heard or missed: the
     /// first keeps its overlay only while one is written. True for a missed one.
     pub(super) fn companions_over(&mut self) -> bool {
