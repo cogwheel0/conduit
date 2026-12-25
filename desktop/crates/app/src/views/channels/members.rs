@@ -158,9 +158,6 @@ impl MembersSheet {
         self.mode = Mode::Adding;
         self.chosen.clear();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        let hint = cx.l10n().desktop_channel_add_search_hint();
-        self.search
-            .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
         self.search.update(cx, |s, cx| s.focus(window, cx));
         self.find(String::new(), cx);
         cx.notify();
@@ -171,9 +168,6 @@ impl MembersSheet {
         self.chosen.clear();
         self.found.clear();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        let hint = cx.l10n().channel_members_search_hint();
-        self.search
-            .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
         self.load(String::new(), false, cx);
         cx.notify();
     }
@@ -613,12 +607,13 @@ impl Render for MembersSheet {
         let r = t.roles;
         let m = t.metrics;
         if std::mem::take(&mut self.clear_search) {
-            let hint = l.channel_members_search_hint();
-            self.search.update(cx, |s, cx| {
-                s.set_value("", window, cx);
-                s.set_placeholder(hint, window, cx);
-            });
+            self.search.update(cx, |s, cx| s.set_value("", window, cx));
         }
+        let hint = match self.mode {
+            Mode::Members => l.channel_members_search_hint(),
+            Mode::Adding => l.desktop_channel_add_search_hint(),
+        };
+        crate::views::forms::follow_placeholder(&self.search, hint, window, cx);
         let title = match self.mode {
             Mode::Members => match self.page.as_ref().and_then(|p| p.total) {
                 Some(n) => l.channel_members_title(n),

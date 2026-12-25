@@ -146,7 +146,8 @@
           line.show(
             title: words.title(block), symbol: Self.symbol(block),
             opens: TranscriptItems.opens(block), open: isOpen, pending: block.pending == true,
-            failed: block.kind == .compaction && block.isError == true, strings: context.strings
+            failed: block.kind == .compaction && block.isError == true,
+            whole: Self.saysLeftOut(block), strings: context.strings
           ) { actions.toggle(item.id) }
           install(line)
         }
@@ -378,8 +379,15 @@
       ])
     }
 
+    /// The line that says which earlier attachments an answer's request left
+    /// out (the core's `kAttachmentsLeftOutAction`): a note, not a step.
+    static func saysLeftOut(_ block: MessageBlockDto) -> Bool {
+      block.kind == .status && block.statuses?.last?.action == "attachments_left_out"
+    }
+
     static func symbol(_ block: MessageBlockDto) -> String {
       switch block.kind {
+      case .status where saysLeftOut(block): "text.alignleft"
       case .reasoning: "brain"
       case .toolCalls: "wrench.and.screwdriver"
       case .codeInterpreter, .codeExecution: "chevron.left.forwardslash.chevron.right"
@@ -716,6 +724,8 @@
     private let symbol = UIImageView()
     private let text = PageItemCell.label(DisclosureLine.textStyle, DisclosureLine.ink)
     private let chevron = UIImageView()
+    /// Never cut to one line.
+    private var whole = false
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -756,7 +766,7 @@
 
     private func wrapForTextSize() {
       let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-      let lines = large ? 0 : 1
+      let lines = large || whole ? 0 : 1
       guard text.numberOfLines != lines else { return }
       text.numberOfLines = lines
       invalidateIntrinsicContentSize()
@@ -764,9 +774,10 @@
 
     func show(
       title: String, symbol name: String, opens: Bool, open: Bool, pending: Bool, failed: Bool = false,
-      strings: ConduitStrings, tap: @escaping () -> Void
+      whole: Bool = false, strings: ConduitStrings, tap: @escaping () -> Void
     ) {
       self.tap = tap
+      self.whole = whole
       symbol.image = UIImage(systemName: name)
       symbol.tintColor = failed ? .systemRed : DisclosureLine.ink
       text.text = title

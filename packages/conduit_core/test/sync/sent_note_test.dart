@@ -636,6 +636,25 @@ void main() {
       check(client.createNoteCalls).equals(1);
     });
 
+    test('has a new id for the app only once that is stored', () async {
+      final told = <String>[];
+      remapper.remapEvents.listen((event) => told.add(event.toId));
+      await replyLost();
+      // What comes after its new id fails, and takes that back.
+      await db.customStatement(
+        'CREATE TRIGGER stuck BEFORE UPDATE ON notes '
+        "BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+      );
+      await pull().catchError((Object _) {});
+      check((await db.select(db.notes).get()).single.id).equals(localId);
+      check(told).isEmpty();
+      await db.customStatement('DROP TRIGGER stuck');
+      await settle();
+      final id = (await db.select(db.notes).get()).single.id;
+      check(id).equals(server.getNotes().single['id'] as String);
+      check(told).deepEquals([id]);
+    });
+
     test('is not joined for another account that has signed in while it was '
         'looked for', () async {
       await replyLost();

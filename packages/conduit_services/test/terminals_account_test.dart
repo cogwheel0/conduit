@@ -26,12 +26,13 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'support/computer_graces.dart';
+import 'support/gated_terminal_server.dart';
 
 /// The server's own terminal ("box") behind a sign-in proxy, and the
 /// Computer view of a chat's terminal, across an account change. The server
 /// answers from loopback; every name in it is invented.
 void main() {
-  late _GatedServer server;
+  late GatedTerminalServer server;
   late ApiService api;
   ApiService? signedIn;
   late PrimaryAccountKind primary;
@@ -39,7 +40,7 @@ void main() {
   late ProviderContainer container;
 
   setUp(() async {
-    server = await _GatedServer.start();
+    server = await GatedTerminalServer.start();
     addTearDown(server.close);
     api = ApiService(
       serverConfig: ServerConfig(
@@ -92,8 +93,11 @@ void main() {
   }
 
   /// The next account: another server behind its own sign-in proxy.
-  Future<(ApiService, _GatedServer)> awayAccount() async {
-    final away = await _GatedServer.start(gate: 'away-gate', cookie: 'away');
+  Future<(ApiService, GatedTerminalServer)> awayAccount() async {
+    final away = await GatedTerminalServer.start(
+      gate: 'away-gate',
+      cookie: 'away',
+    );
     addTearDown(away.close);
     final next = ApiService(
       serverConfig: ServerConfig(
@@ -216,6 +220,57 @@ void main() {
       );
     });
   }
+
+  test('a list of shells no connection was had for says so', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    await server.close();
+    await check(terminals.shells(box.handle)).throws<RpcError>(
+      (e) => e
+          .has((e) => e.code, 'code')
+          .equals(ConduitErrorCodes.connectionFailed),
+    );
+  });
+
+  test("the terminal's folder is set to one after the other", () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    final set = <Object?>[];
+    final folders = StreamIterator(server.folders.map((f) => set.add(f)));
+    final hold = server.folderHold = Completer<void>();
+    Future<void> go(String path) =>
+        terminals.list(TerminalPath(handle: box.handle, path: path));
+    await go('/srv');
+    await folders.moveNext();
+    await go('/srv/tides');
+    // Read again, for a request that comes after what the last one sent.
+    await go('/srv/tides');
+    check(set).deepEquals([
+      {'path': '/srv/'},
+    ]);
+    hold.complete();
+    await folders.moveNext();
+    check(set.last).isA<Map<String, dynamic>>().deepEquals({
+      'path': '/srv/tides/',
+    });
+  });
+
+  test("the terminal's folder is set by going to another, not by reading the "
+      'one shown again', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+    final set = server.folders.take(2).toList();
+    for (final path in ['/srv', '/srv/', '/srv/tides']) {
+      await terminals.list(TerminalPath(handle: box.handle, path: path));
+    }
+    check(await set).deepEquals([
+      {'path': '/srv/'},
+      {'path': '/srv/tides/'},
+    ]);
+  });
 
   group('live terminal watches', () {
     /// A window's bus, and what the watches tell it.
@@ -505,7 +560,10 @@ void main() {
             return;
           }
           final shells = request.uri.path == '/api/terminals';
-          if (shells) asked.add(request.method);
+          if (request.uri.path.startsWith('/api/terminals') ||
+              request.uri.path == '/sessions') {
+            asked.add(request.method);
+          }
           request.response.headers.contentType = ContentType.json;
           request.response.write(
             jsonEncode(switch (request.uri.path) {
@@ -535,12 +593,100 @@ void main() {
         final attached = await terminals.attach(TerminalAttach(serverId: url));
         for (var visit = 1; visit <= 2; visit++) {
           final window = StreamChannelController<dynamic>();
-          final told = window.local.stream.first;
+          final told = window.local.stream.firstWhere((m) => m is List<int>);
           unawaited(terminals.tunnel(attached.handle, window.foreign));
           check(utf8.decode(await told as List<int>)).equals('now');
           await window.local.sink.close();
         }
         check(asked).deepEquals(['POST', 'join mine', 'POST', 'join mine']);
+
+        // Nor is any listed or ended.
+        asked.clear();
+        check(attached.listsShells).isFalse();
+        check((await terminals.shells(attached.handle)).shells).isEmpty();
+        for (final id in ["somebody's", 'mine']) {
+          await terminals.endShell(
+            TerminalShellRef(handle: attached.handle, shellId: id),
+          );
+        }
+        check(asked).isEmpty();
+      });
+
+      test('the shells of a page are listed, opened and ended, and no '
+          'others', () async {
+        server.live = ['s-1', 's-2'];
+        final terminals = TerminalsService(container);
+        addTearDown(terminals.dispose);
+        final box = await terminals.attach(
+          const TerminalAttach(serverId: 'box'),
+        );
+        TerminalShellRef ref(String id) =>
+            TerminalShellRef(handle: box.handle, shellId: id);
+        Future<List<(String, String?, bool)>> listed() async => [
+          for (final s in (await terminals.shells(box.handle)).shells)
+            (s.id, s.program, s.shown),
+        ];
+        check(await listed())
+            .deepEquals([('s-2', 'vim', false), ('s-1', null, false)]);
+
+        // One that is gone, or refuses, is not replaced by another.
+        for (final (chosen, refuses) in [('s-0', null), ('s-1', 's-1')]) {
+          server.refuses = refuses;
+          final window = StreamChannelController<dynamic>();
+          final heard = window.local.stream.toList();
+          await terminals.tunnel(box.handle, window.foreign, chosen: chosen);
+          check(because: chosen, await heard).isEmpty();
+        }
+        check(server.joined).deepEquals([('s-1', true)]);
+        check(server.sessionAsked.isCompleted).isFalse();
+        server
+          ..refuses = null
+          ..joined.clear();
+
+        final window = StreamChannelController<dynamic>();
+        final told = Completer<void>();
+        final closed = Completer<void>();
+        final named = <Object?>[];
+        window.local.stream.listen(
+          (message) {
+            if (message is String) named.add(jsonDecode(message));
+            if (message is List<int> && utf8.decode(message) == 'now') {
+              told.complete();
+            }
+          },
+          onDone: closed.complete,
+        );
+        unawaited(
+          terminals.tunnel(box.handle, window.foreign, chosen: 's-1'),
+        );
+        await told.future;
+        check(named.first).isA<Map<String, dynamic>>().deepEquals({
+          'type': 'shell',
+          'id': 's-1',
+          'keeps': true,
+        });
+        check(server.joined).deepEquals([('s-1', true)]);
+        check(await listed())
+            .deepEquals([('s-2', 'vim', false), ('s-1', null, true)]);
+        await window.local.sink.close();
+        await closed.future;
+        check((await listed()).any((s) => s.$3)).isFalse();
+
+        await terminals.endShell(ref('s-1'));
+        await terminals.endShell(ref("another chat's"));
+        check(server.ended).deepEquals(['s-1']);
+
+        server.events = false;
+        final older = await terminals.attach(
+          const TerminalAttach(serverId: 'box'),
+        );
+        final asked = server.listed.length;
+        check((await terminals.shells(older.handle)).shells).isEmpty();
+        await terminals.endShell(
+          TerminalShellRef(handle: older.handle, shellId: 's-2'),
+        );
+        check(server.listed).length.equals(asked);
+        check(server.ended).deepEquals(['s-1']);
       });
 
       for (final (what, events, live, refuses, lists, joins, marked) in [
@@ -559,7 +705,7 @@ void main() {
           <String>[],
           null,
           1,
-          [('session-1', false)],
+          [('session-1', true)],
           false,
         ),
         (
@@ -568,7 +714,7 @@ void main() {
           ['s-1'],
           's-1',
           1,
-          [('s-1', true), ('session-1', false)],
+          [('s-1', true), ('session-1', true)],
           false,
         ),
         // It might list everyone's.
@@ -609,6 +755,14 @@ void main() {
           check(server.listed).deepEquals([
             for (var i = 0; i < lists; i++) 'local:sidebar-terminal',
           ]);
+          // Which it is, and whether the server keeps it.
+          check(jsonDecode(heard.removeAt(0)))
+              .isA<Map<String, dynamic>>()
+              .deepEquals({
+                'type': 'shell',
+                'id': joins.last.$1,
+                'keeps': joins.last.$2,
+              });
           check(heard).deepEquals([
             if (marked) ...[
               '{"type":"replay","on":true}',
@@ -1183,269 +1337,6 @@ String _sessionToken(String session, int exp) {
 final class _Box extends SelectedTerminalId {
   @override
   String? build() => 'box';
-}
-
-/// Open WebUI behind a sign-in proxy: every request, sockets included, must
-/// carry the proxy's header and cookie, or the proxy answers 401.
-final class _GatedServer {
-  _GatedServer._(this._server, this.gate, this._cookie);
-
-  /// The header the proxy asks for.
-  String gate;
-  final String _cookie;
-
-  /// The proxy header every socket handshake came with (or null).
-  final List<String?> socketGates = <String?>[];
-
-  /// The paths of the requests that would change the terminal (POST, PATCH,
-  /// DELETE), except a shell's session.
-  final List<String> writes = <String>[];
-  final Completer<void> sessionAsked = Completer<void>();
-
-  /// Whether the terminal has the `/events` socket (0.15.0 and later).
-  bool events = true;
-
-  /// The account's live shells, oldest first, and one that is in use.
-  List<String> live = <String>[];
-  String? refuses;
-
-  /// The sessions a list of shells was asked for, and the shells joined,
-  /// with whether as one that went on.
-  final List<String?> listed = <String?>[];
-  final List<(String, bool)> joined = <(String, bool)>[];
-
-  /// What is typed into any of the shells.
-  Stream<String> get typed => _typed.stream;
-  final StreamController<String> _typed = StreamController<String>.broadcast();
-  final Completer<void> settingsAsked = Completer<void>();
-  Map<String, dynamic> settings = <String, dynamic>{
-    'ui': <String, dynamic>{},
-  };
-  Completer<void>? sessionHold;
-  final Completer<void> readAsked = Completer<void>();
-  Completer<void>? readHold;
-  Completer<void>? settingsHold;
-  final Completer<void> perModelConfigAsked = Completer<void>();
-  Completer<void>? perModelConfigHold;
-
-  /// Done once [count] events sockets have subscribed.
-  Future<void> subscribed(int count) =>
-      (_subscribed[count] ??= Completer<void>()).future;
-  final Map<int, Completer<void>> _subscribed = <int, Completer<void>>{};
-  int _subscriptions = 0;
-
-  /// An events socket that ended, kept for a test that asks later.
-  final StreamController<void> eventsClosed = StreamController<void>();
-
-  final HttpServer _server;
-  final Completer<void> refusedSocket = Completer<void>();
-  final Completer<void> desktopAsked = Completer<void>();
-  final List<Object?> shortcuts = <Object?>[];
-  Completer<void>? desktopHold;
-
-  /// Terminals listed after the server's own ("box").
-  final List<Map<String, dynamic>> moreTerminals = <Map<String, dynamic>>[];
-
-  /// The model each call to the per-model terminal named
-  /// (`X-Machine-Model-Id`, as Open WebUI 0.14.1 reads it), in order.
-  final List<String?> modelIds = <String?>[];
-
-  /// The chat scope each of those calls named (`X-Session-Id`), in order.
-  final List<String?> sessionIds = <String?>[];
-
-  /// The requests made to the terminal "box".
-  int boxAsked = 0;
-
-  String get url => 'http://127.0.0.1:${_server.port}';
-
-  static Future<_GatedServer> start({
-    String gate = 'open',
-    String cookie = 'pass',
-  }) async {
-    final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final server = _GatedServer._(http, gate, cookie);
-    http.listen((request) => unawaited(server._handle(request)));
-    return server;
-  }
-
-  Future<void> close() => _server.close(force: true);
-
-  bool _let(HttpRequest request) =>
-      request.headers.value('x-gate') == gate &&
-      request.cookies.any((c) => c.name == 'gate' && c.value == _cookie);
-
-  Future<void> _handle(HttpRequest request) async {
-    final path = request.uri.path;
-    final response = request.response;
-    final socket = WebSocketTransformer.isUpgradeRequest(request);
-    if (path.startsWith('/api/v1/terminals/box/')) boxAsked++;
-    if (socket) socketGates.add(request.headers.value('x-gate'));
-    if (!_let(request)) {
-      if (socket && !refusedSocket.isCompleted) refusedSocket.complete();
-      response.statusCode = HttpStatus.unauthorized;
-      await response.close();
-      return;
-    }
-    if (socket && path == '/api/v1/terminals/box/events') {
-      final ws = await WebSocketTransformer.upgrade(request);
-      ws.listen((message) {
-        final frame = jsonDecode(message as String) as Map<String, dynamic>;
-        if (frame['type'] != 'subscribe') return;
-        (_subscribed[++_subscriptions] ??= Completer<void>()).complete();
-        if (frame['ports'] == true) {
-          ws.add(
-            jsonEncode(<String, dynamic>{
-              'type': 'ports:change',
-              'ports': <Map<String, dynamic>>[
-                <String, dynamic>{'port': 8080, 'pid': 7, 'process': 'web'},
-              ],
-            }),
-          );
-        }
-      }, onDone: () => eventsClosed.add(null));
-      return;
-    }
-    const shells = '/api/v1/terminals/box/api/terminals';
-    if (socket && path.startsWith('$shells/')) {
-      final ws = await WebSocketTransformer.upgrade(request);
-      final id = path.substring(shells.length + 1);
-      ws.listen((message) {
-        if (message is! String) {
-          return _typed.add(utf8.decode(message as List<int>));
-        }
-        final frame = jsonDecode(message) as Map<String, dynamic>;
-        if (frame['type'] != 'auth') return;
-        joined.add((id, frame['resume'] == true));
-        if (id == refuses) return unawaited(ws.close(4009, 'in use'));
-        void say(int start, int end, String text) {
-          if (frame['resume'] == true) {
-            ws.add(jsonEncode({'type': 'output', 'start': start, 'end': end}));
-          }
-          ws.add(utf8.encode(text));
-        }
-
-        say(0, 4, 'said');
-        say(4, 7, 'now');
-      });
-      return;
-    }
-    if (request.method == 'GET' && path == shells) {
-      listed.add(request.headers.value('x-session-id'));
-      response.headers.contentType = ContentType.json;
-      response.write(
-        jsonEncode(<Map<String, Object>>[
-          for (final (n, id) in live.indexed)
-            {'id': id, 'created_at': '2026-12-25T09:0$n:00Z', 'pid': n},
-        ]),
-      );
-      await response.close();
-      return;
-    }
-    const files = '/api/v1/terminals/box/files/';
-    if (path.startsWith(files) && path != '${files}cwd') {
-      if (!readAsked.isCompleted) readAsked.complete();
-      await readHold?.future;
-    }
-    if (path == '${files}list') {
-      response.headers.contentType = ContentType.json;
-      response.write(
-        jsonEncode(<String, dynamic>{
-          'entries': <Map<String, dynamic>>[
-            <String, dynamic>{'name': 'report\u202Egnp.exe', 'type': 'file'},
-          ],
-        }),
-      );
-      await response.close();
-      return;
-    }
-    const perModel = '/api/v1/terminals/per-model/';
-    if (path.startsWith(perModel)) {
-      modelIds.add(request.headers.value('x-machine-model-id'));
-      sessionIds.add(request.headers.value('x-session-id'));
-      if (path.endsWith('/api/config')) {
-        if (!perModelConfigAsked.isCompleted) perModelConfigAsked.complete();
-        await perModelConfigHold?.future;
-      }
-      response.headers.contentType = ContentType.json;
-      response.write(
-        jsonEncode(switch (path.substring(perModel.length)) {
-          'api/config' => <String, dynamic>{
-            'features': <String, dynamic>{'terminal': true},
-          },
-          'files/cwd' => <String, dynamic>{'cwd': '/home/bench'},
-          _ => <String, dynamic>{},
-        }),
-      );
-      await response.close();
-      return;
-    }
-    if (request.method != 'GET' &&
-        path != '/api/v1/terminals/box/api/terminals') {
-      writes.add(path);
-    }
-    Object? body;
-    switch ((request.method, path)) {
-      case ('GET', '/api/v1/users/user/settings'):
-        if (!settingsAsked.isCompleted) settingsAsked.complete();
-        await settingsHold?.future;
-        body = settings;
-      case ('POST', '/api/v1/terminals/box/api/terminals'):
-        if (!sessionAsked.isCompleted) sessionAsked.complete();
-        await sessionHold?.future;
-        body = <String, dynamic>{'id': 'session-1'};
-      case ('POST', '/api/v1/users/user/settings/update'):
-        body = <String, dynamic>{};
-      case ('GET', '/api/v1/terminals/'):
-        body = <Map<String, dynamic>>[
-          <String, dynamic>{'id': 'box', 'name': 'Workbench'},
-          // Open WebUI 0.13.4's template that gives each saved chat its own
-          // machine.
-          <String, dynamic>{
-            'id': 'per-chat',
-            'name': 'Chat bench',
-            'template_id': 'bench',
-            'scope': 'chat',
-          },
-          ...moreTerminals,
-        ];
-      case ('GET', '/api/v1/terminals/box/api/config'):
-        body = <String, dynamic>{
-          'features': <String, dynamic>{
-            'terminal': false,
-            if (events) 'events': true,
-          },
-        };
-      case (
-        'GET',
-        '/api/v1/terminals/box/files/read' ||
-            '/api/v1/terminals/box/files/view',
-      ):
-        body = <String, dynamic>{'content': 'High water'};
-      case (
-        'POST' || 'DELETE',
-        '/api/v1/terminals/box/files/mkdir' ||
-            '/api/v1/terminals/box/files/move' ||
-            '/api/v1/terminals/box/files/delete' ||
-            '/api/v1/terminals/box/files/upload',
-      ):
-        body = <String, dynamic>{};
-      case ('GET', '/api/v1/terminals/box/desktop'):
-        if (!desktopAsked.isCompleted) desktopAsked.complete();
-        await desktopHold?.future;
-        body = <String, dynamic>{'transport': 'frames'};
-      case ('POST', '/api/v1/terminals/box/desktop/action'):
-        writes.remove(path);
-        shortcuts.add(jsonDecode(await utf8.decoder.bind(request).join()));
-        body = <String, dynamic>{};
-      default:
-        response.statusCode = HttpStatus.notFound;
-        await response.close();
-        return;
-    }
-    response.headers.contentType = ContentType.json;
-    response.write(jsonEncode(body));
-    await response.close();
-  }
 }
 
 /// A window's socket to the daemon: the daemon's end, and the close code

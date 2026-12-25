@@ -1905,6 +1905,14 @@ class RpcSession {
       ConduitMethodSpecs.terminalWatch,
       (p) async => _requireTerminals().watch(p),
     );
+    _on(
+      ConduitMethodSpecs.terminalShells,
+      (p) => _requireTerminals().shells(p.handle),
+    );
+    _on(ConduitMethodSpecs.terminalEndShell, (p) async {
+      await _requireTerminals().endShell(p);
+      return ok;
+    });
     _on(ConduitMethodSpecs.terminalDetach, (p) async {
       await _requireTerminals().detach(p.handle);
       return ok;

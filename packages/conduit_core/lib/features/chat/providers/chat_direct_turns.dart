@@ -438,15 +438,11 @@ Future<String?> _resolveDirectImageFromOpenWebUi(
 /// picture (`image/`).
 String openWebUiFileContentType(Object? info) {
   if (info is! Map) return '';
-  final meta = info['meta'] ?? info['metadata'];
-  Object? type;
-  for (final of in [if (meta is Map) meta, info]) {
-    type ??= of['content_type'] ?? of['mimeType'] ?? of['mime_type'];
-  }
-  final declared = '${type ?? ''}'.trim().toLowerCase();
+  final declared = declaredFileType(info);
   if (declared.startsWith('image/') || !isImageFileRecord(info.cast())) {
     return declared;
   }
+  final meta = info['meta'] ?? info['metadata'];
   final name =
       info['filename'] ?? info['name'] ?? (meta is Map ? meta['name'] : null);
   return _getMimeTypeFromFileName('$name') ?? declared;
@@ -1032,7 +1028,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
     }
   }
   final leftOutStatus = attachmentsLeftOutStatus(
-    directAttachmentsLeftOut(directMessages, messages: requestMessages),
+    directAttachmentsLeftOut(
+      enableImageGeneration && route.profile.supportsOpenRouterImageGeneration
+          ? openRouterImageRouteMessages(directMessages)
+          : directMessages,
+      messages: requestMessages,
+    ),
     messages: requestMessages,
     words: ref.read(coreStringsProvider),
   );

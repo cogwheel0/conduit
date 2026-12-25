@@ -20,6 +20,7 @@ import 'package:conduit_core/features/workspace/providers/workspace_session.dart
 import 'package:conduit_core/features/workspace/services/workspace_model_avatar_source.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -28,6 +29,7 @@ import 'package:riverpod/riverpod.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 import 'valves_service.dart';
+import 'workspace_valves.dart';
 
 /// Implements `workspace.*` over the core's workspace providers.
 ///
@@ -818,7 +820,7 @@ final class WorkspaceService {
         final (prompt, entries) = await (
           _api().getWorkspacePrompt(promptId),
           prompts.history(promptId),
-        ).wait;
+        ).wait.orFirstFailure;
         final production = prompt?.versionId;
         return WorkspacePromptHistory(
           promptId: promptId,
@@ -879,9 +881,7 @@ final class WorkspaceService {
     () async {
       final tools = _container.read(workspaceToolsProvider.notifier);
       final id = query.toolId;
-      final (spec, values) = query.user
-          ? await (tools.userToolValvesSpec(id), tools.userToolValves(id)).wait
-          : await (tools.toolValvesSpec(id), tools.toolValves(id)).wait;
+      final (spec, values) = await tools.valvesOf(id, user: query.user);
       return WorkspaceValves(
         toolId: id,
         user: query.user,
@@ -905,12 +905,10 @@ final class WorkspaceService {
         if (valves.edits.isNotEmpty) {
           // The form's rows as text: typed by the schema over what the
           // server holds now, as the phone's valve form saves them.
-          final (spec, current) = valves.user
-              ? await (
-                  tools.userToolValvesSpec(id),
-                  tools.userToolValves(id),
-                ).wait
-              : await (tools.toolValvesSpec(id), tools.toolValves(id)).wait;
+          final (spec, current) = await tools.valvesOf(
+            id,
+            user: valves.user,
+          );
           if (spec == null) throw _invalid('this tool has no valves');
           values = Map<String, dynamic>.of(current);
           for (final edit in valves.edits) {
