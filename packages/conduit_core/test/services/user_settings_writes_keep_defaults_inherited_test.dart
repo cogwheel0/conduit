@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/integrations/personal_connection_edits.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
@@ -7,6 +9,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 // The server's Interface defaults (Open WebUI 0.13), which a GET merges
@@ -50,6 +53,33 @@ ApiService _api(FakeUserSettingsServer server) {
   );
   api.dio.httpClientAdapter = server;
   return api;
+}
+
+/// Answers every read in [server]'s place with [page].
+class _Proxy implements HttpClientAdapter {
+  _Proxy(this.server);
+
+  final FakeUserSettingsServer server;
+  String page = '';
+  String contentType = 'text/plain';
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => options.method == 'GET'
+      ? ResponseBody.fromString(
+          page,
+          200,
+          headers: {
+            Headers.contentTypeHeader: [contentType],
+          },
+        )
+      : server.fetch(options, requestStream, cancelFuture);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 Map<String, dynamic> _storedUi(FakeUserSettingsServer server) =>
@@ -98,6 +128,40 @@ void main() {
 
     check(_storedUi(server)).deepEquals({'theme': 'dark', 'memory': false});
     check(saved).isNull();
+  });
+
+  test('a write is not made of what a proxy answers in the server\'s place',
+      () async {
+    final server = _server();
+    final proxy = _Proxy(server);
+    final api = _api(server)..dio.httpClientAdapter = proxy;
+
+    for (final page in ['<html>Sign in</html>', '']) {
+      proxy.page = page;
+      await check(api.updateUserMemoryEnabled(false)).throws<DioException>();
+    }
+    check(_storedUi(server)).deepEquals({'theme': 'dark'});
+    check(server.log.where((request) => request.method == 'POST')).isEmpty();
+  });
+
+  test('an empty answer is no settings, and a new account\'s null reads as '
+      'none, with the defaults or without', () async {
+    final server = _server();
+    final proxy = _Proxy(server);
+    final api = _api(server)..dio.httpClientAdapter = proxy;
+
+    for (final read in [api.getUserSettings, api.getRawUserSettings]) {
+      for (final type in ['application/json', 'text/plain']) {
+        proxy
+          ..page = ''
+          ..contentType = type;
+        await check(read()).throws<DioException>();
+      }
+      proxy
+        ..page = 'null'
+        ..contentType = 'application/json';
+      check(await read()).isEmpty();
+    }
   });
 
   test('a memory write stores the switch and none of the defaults', () async {

@@ -68,24 +68,42 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }) async {
     _traceApi('Fetching user settings');
     final read = onUserSettingsRead?.call(authSnapshot);
-    final response = await _dio.get(
-      '/api/v1/users/user/settings',
-      options: _withAuthSnapshot(Options(), authSnapshot),
+    final settings = _settingsIn(
+      await _dio.get(
+        '/api/v1/users/user/settings',
+        options: _withAuthSnapshot(
+          Options(responseDecoder: _notingItsBody),
+          authSnapshot,
+        ),
+      ),
     );
+    read?.call(settings);
+    return settings;
+  }
+
+  static const _hadBody = 'userSettingsHadBody';
+
+  /// Decodes as Dio does, which gives null for an empty body as for `null`.
+  static String _notingItsBody(
+    List<int> bytes,
+    RequestOptions options,
+    ResponseBody body,
+  ) {
+    options.extra[_hadBody] = bytes.isNotEmpty;
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  /// The account's settings in [response], which must be the server's own
+  /// document: a proxy may give its error with a 200 ([ApiErrorInterceptor]),
+  /// or an empty answer.
+  static Map<String, dynamic> _settingsIn(Response<dynamic> response) {
     final data = response.data;
-    // Only the server's own document: a proxy may give its error with a 200
-    // ([ApiErrorInterceptor]), or an empty 204.
-    final answered =
-        response.statusCode == 200 && response.extra['apiError'] == null;
-    if (answered && data is Map<String, dynamic>) {
-      read?.call(data);
-      return data;
-    }
-    // Open WebUI answers null for an account that has saved nothing yet.
-    if (answered &&
-        (data == null || (data is String && data.trim().isEmpty))) {
-      read?.call(const <String, dynamic>{});
-      return <String, dynamic>{};
+    if (response.statusCode == 200 && response.extra['apiError'] == null) {
+      if (data is Map<String, dynamic>) return data;
+      // Open WebUI answers null for an account that has saved nothing yet.
+      if (data == null && response.requestOptions.extra[_hadBody] == true) {
+        return <String, dynamic>{};
+      }
     }
     // Anything else, such as a proxy's page, is not the account's settings,
     // and read as none it would pass for the account's choices.
@@ -100,18 +118,22 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// that Open WebUI 0.13 merges into `ui` otherwise (`raw=true`, as its web
   /// client reads them before a save; an older server, which merges
   /// nothing, ignores it). What a save starts from, so those defaults are
-  /// never written back as the account's choices.
+  /// never written back as the account's choices, and one that is not the
+  /// server's own never takes the place of what is stored.
   Future<Map<String, dynamic>> getRawUserSettings({
     ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi('Fetching raw user settings');
-    final response = await _dio.get(
-      '/api/v1/users/user/settings',
-      queryParameters: const <String, dynamic>{'raw': 'true'},
-      options: _withAuthSnapshot(Options(), authSnapshot),
+    return _settingsIn(
+      await _dio.get(
+        '/api/v1/users/user/settings',
+        queryParameters: const <String, dynamic>{'raw': 'true'},
+        options: _withAuthSnapshot(
+          Options(responseDecoder: _notingItsBody),
+          authSnapshot,
+        ),
+      ),
     );
-    final data = response.data;
-    return data is Map<String, dynamic> ? data : <String, dynamic>{};
   }
 
   /// Saves [settings], made by editing [edited] (the settings as
