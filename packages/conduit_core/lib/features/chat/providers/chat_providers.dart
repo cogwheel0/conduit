@@ -225,6 +225,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
@@ -339,6 +340,7 @@ part 'chat_continue_response.dart';
 part 'chat_conversation_mutations.dart';
 part 'chat_data_controls_controller.dart';
 part 'chat_direct_routing.dart';
+part 'chat_direct_send_checks.dart';
 part 'chat_direct_turns.dart';
 part 'chat_direct_completion.dart';
 part 'chat_earlier_messages.dart';

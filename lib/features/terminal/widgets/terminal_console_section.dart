@@ -35,6 +35,7 @@ class TerminalConsoleSection extends StatefulWidget {
     required this.onDisconnect,
     required this.onOpenFullscreen,
     required this.onOpenPort,
+    this.onShowShells,
     this.portsNoBrowser = false,
     super.key,
   });
@@ -52,6 +53,9 @@ class TerminalConsoleSection extends StatefulWidget {
   final VoidCallback? onConnect;
   final VoidCallback onDisconnect;
   final VoidCallback onOpenFullscreen;
+
+  /// Null where the server doesn't list the page's own shells.
+  final VoidCallback? onShowShells;
 
   /// Null when the ports are listed but not opened in the app.
   final ValueChanged<TerminalListeningPort>? onOpenPort;
@@ -114,53 +118,77 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
               Spacing.md,
               Spacing.md,
             ),
-            child: Row(
-              children: [
-                Text(
-                  l10n.terminal,
-                  style: AppTypography.labelStyle.copyWith(
-                    color: theme.textSecondary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: Spacing.sm),
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TerminalConnectionBadge(state: connectionState),
-                  ),
-                ),
-                if (selectedServer != null) ...[
-                  const SizedBox(width: Spacing.xs),
-                  if (connectionState.isConnected ||
-                      connectionState.isConnecting)
-                    TerminalIconActionButton(
-                      tooltip: l10n.terminalDisconnectAction,
-                      iosIcon: Icons.link_off_rounded,
-                      materialIcon: Icons.link_off_rounded,
-                      compact: true,
-                      onPressed: widget.onDisconnect,
-                    )
-                  else
-                    TerminalIconActionButton(
-                      tooltip: l10n.terminalConnectAction,
-                      iosIcon: CupertinoIcons.link,
-                      materialIcon: Icons.link_rounded,
-                      compact: true,
-                      onPressed: widget.onConnect,
+            // At large text the badge and the buttons take a second line, and
+            // a third where even they don't fit beside each other.
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: Spacing.sm,
+                runSpacing: Spacing.xs,
+                children: [
+                  Text(
+                    l10n.terminal,
+                    style: AppTypography.labelStyle.copyWith(
+                      color: theme.textSecondary,
+                      fontWeight: FontWeight.w700,
                     ),
-                  const SizedBox(width: Spacing.xs),
-                  TerminalIconActionButton(
-                    tooltip: l10n.terminalExpandAction,
-                    iosIcon: CupertinoIcons.fullscreen,
-                    materialIcon: Icons.fullscreen_rounded,
-                    compact: true,
-                    onPressed: widget.terminalSupported
-                        ? widget.onOpenFullscreen
-                        : null,
+                  ),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: Spacing.xs,
+                    runSpacing: Spacing.xs,
+                    children: [
+                      TerminalConnectionBadge(state: connectionState),
+                      if (selectedServer != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (connectionState.isConnected ||
+                                connectionState.isConnecting)
+                              TerminalIconActionButton(
+                                tooltip: l10n.terminalDisconnectAction,
+                                iosIcon: Icons.link_off_rounded,
+                                materialIcon: Icons.link_off_rounded,
+                                compact: true,
+                                onPressed: widget.onDisconnect,
+                              )
+                            else
+                              TerminalIconActionButton(
+                                tooltip: l10n.terminalConnectAction,
+                                iosIcon: CupertinoIcons.link,
+                                materialIcon: Icons.link_rounded,
+                                compact: true,
+                                onPressed: widget.onConnect,
+                              ),
+                            if (widget.onShowShells != null) ...[
+                              const SizedBox(width: Spacing.xs),
+                              TerminalIconActionButton(
+                                tooltip: l10n.terminalShells,
+                                iosIcon: CupertinoIcons.square_stack,
+                                materialIcon: Icons.layers_outlined,
+                                compact: true,
+                                onPressed: widget.onShowShells,
+                              ),
+                            ],
+                            const SizedBox(width: Spacing.xs),
+                            TerminalIconActionButton(
+                              tooltip: l10n.terminalExpandAction,
+                              iosIcon: CupertinoIcons.fullscreen,
+                              materialIcon: Icons.fullscreen_rounded,
+                              compact: true,
+                              onPressed: widget.terminalSupported
+                                  ? widget.onOpenFullscreen
+                                  : null,
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
                 ],
-              ],
+              ),
             ),
           ),
           Expanded(
@@ -252,7 +280,9 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
                 color: theme.iconSecondary,
               ),
               const SizedBox(width: Spacing.xs),
-              Text(l10n.terminalPortsToggle, style: labelStyle),
+              Flexible(
+                child: Text(l10n.terminalPortsToggle, style: labelStyle),
+              ),
               if (widget.ports.isNotEmpty) ...[
                 const SizedBox(width: Spacing.xs),
                 Text(
@@ -386,4 +416,19 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
       ),
     );
   }
+}
+
+/// Ends a running shell, in the list of them.
+class TerminalEndShellButton extends StatelessWidget {
+  const TerminalEndShellButton({required this.onPressed, super.key});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => TerminalIconActionButton(
+    tooltip: AppLocalizations.of(context)!.terminalEndShell,
+    iosIcon: CupertinoIcons.stop_circle,
+    materialIcon: Icons.stop_circle_outlined,
+    onPressed: onPressed,
+  );
 }

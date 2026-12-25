@@ -61,11 +61,12 @@ if [ "$stale" = 1 ]; then
   if [ -n "$go_bin" ] && [ -x "$go_bin" ]; then
     echo "Building ConduitTailscale.xcframework with $go_bin..."
     # Built aside and moved in whole, so a failed build leaves the last
-    # good library, and a failure fails the build that ran this.
+    # good library, and a failure fails the build that ran this. Cut off
+    # between the two moves, it puts the last good one back.
     staging="$(mktemp -d "$out_dir/.staging.XXXXXX")"
-    trap 'rm -rf "$staging"' EXIT
+    trap '[ -d "$xcfw" ] || [ ! -d "$staging/last" ] || mv "$staging/last" "$xcfw"; rm -rf "$staging"' EXIT
     GO="$go_bin" bash "$here/build.sh" ios "$staging"
-    rm -rf "$xcfw"
+    if [ -d "$xcfw" ]; then mv "$xcfw" "$staging/last"; fi
     mv "$staging/ConduitTailscale.xcframework" "$xcfw"
   elif [ -d "$xcfw" ]; then
     # One it lacks would fail the link.

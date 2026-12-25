@@ -215,6 +215,14 @@ Future<void> regenerateHistoricalMessageById(
       isLibreChatReplyRunning(ref, openChat)) {
     throw const LibreChatReplyRunningException();
   }
+  if (offerHermesConnectionForChat(ref) case final offered?) {
+    final owner = captureChatMutationOwner(ref, openChat);
+    await offered;
+    if (!chatMutationTokenStillActive(ref, owner) ||
+        ref.read(isChatAnswerOwedProvider) == true) {
+      return;
+    }
+  }
   // A comparison's answer runs on its own column's model, whatever the chat's.
   final asked = resolveAssistantRegenerationTarget(
     ref.read(chatMessagesProvider) as List<ChatMessage>,

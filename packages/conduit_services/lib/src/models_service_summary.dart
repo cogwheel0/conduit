@@ -90,6 +90,7 @@ ModelSummary Function(core.Model) _summarizer(
       connection: isLocallyMintedDirectModel(model)
           ? (model.metadata?['directProfileName'] as String?)
           : null,
+      fromDevice: directBindingOf(model)?.source == DirectModelSource.device,
       ollama: binding == null
           ? null
           : OllamaModelRef(
