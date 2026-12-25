@@ -3435,6 +3435,7 @@
   "htmlFileSource": "Kod źródłowy",
   "htmlFileMissingParts": "Ta strona używa plików, których sama nie zawiera. Nie są tu wczytywane, więc może brakować niektórych części.",
   "htmlFileTooLong": "Ten plik jest zbyt duży, aby pokazać go jako stronę, dlatego widzisz jego kod źródłowy.",
+  "htmlFileWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę, dlatego widzisz jej kod źródłowy. Może pomóc aktualizacja Android System WebView.",
   "terminalFeatureDisabled": "Ten serwer terminala nie udostępnia interaktywnej powłoki.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

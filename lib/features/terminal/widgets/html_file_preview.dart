@@ -8,6 +8,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/web_content_embed.dart';
+import '../../hermes/services/hermes_dashboard_webview_policy.dart';
 
 /// An HTML file drawn as a page, with its [source] a tap away.
 ///
@@ -36,6 +37,7 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
   HtmlFilePage? _page;
   bool _showsSource = false;
   bool _failed = false;
+  bool _webViewTooOld = false;
 
   bool get _tooLong => widget.html.length > kHtmlFilePageMaxLength;
 
@@ -58,6 +60,13 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
     if (_tooLong) return;
     final html = widget.html;
     try {
+      // What keeps the page in runs before its own scripts, or the page does
+      // not run at all.
+      if (!await HermesDashboardWebViewPolicy.documentStartScriptsSupported()) {
+        if (mounted) setState(() => _webViewTooOld = true);
+        return;
+      }
+      if (!mounted || !identical(html, widget.html)) return;
       final page = await ref
           .read(workerManagerProvider)
           .schedule(htmlFilePage, html, debugLabel: 'html_file_page');
@@ -82,6 +91,7 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final page = _page;
+    final sourceOnly = _tooLong || _webViewTooOld || _failed;
     Widget note(String words) => Padding(
       padding: const EdgeInsets.only(bottom: Spacing.sm),
       child: Text(
@@ -99,6 +109,8 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
         children: [
           if (_tooLong)
             note(l10n.htmlFileTooLong)
+          else if (_webViewTooOld)
+            note(l10n.htmlFileWebViewTooOld)
           else if (!_failed) ...[
             AdaptiveSegmentedControl(
               labels: [l10n.htmlFilePage, l10n.htmlFileSource],
@@ -110,7 +122,7 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
             if (!_showsSource && (page?.loadsOtherFiles ?? false))
               note(l10n.htmlFileMissingParts),
           ],
-          if (_tooLong || _failed || _showsSource)
+          if (sourceOnly || _showsSource)
             widget.source
           else
             SizedBox(

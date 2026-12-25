@@ -3089,6 +3089,7 @@
   "htmlFileSource": "Zdrojový kód",
   "htmlFileMissingParts": "Táto stránka používa súbory, ktoré nie sú jej súčasťou. Tu sa nenačítavajú, takže niektoré časti môžu chýbať.",
   "htmlFileTooLong": "Tento súbor je príliš veľký na zobrazenie ako stránka, preto vidíte jeho zdrojový kód.",
+  "htmlFileWebViewTooOld": "Webové zobrazenie v tomto zariadení je príliš staré na to, aby stránku bezpečne zobrazilo, preto vidíte jej zdrojový kód. Môže pomôcť aktualizácia Android System WebView.",
   "terminalFeatureDisabled": "Tento terminálový server nesprístupňuje interaktívny shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

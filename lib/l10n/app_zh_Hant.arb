@@ -1374,6 +1374,7 @@
   "htmlFileSource": "原始碼",
   "htmlFileMissingParts": "此頁面使用了外部檔案。這些檔案不會在此處載入，因此部分內容可能缺漏。",
   "htmlFileTooLong": "此檔案過大，無法顯示為頁面，因此顯示其原始碼。",
+  "htmlFileWebViewTooOld": "此裝置的網頁檢視版本過舊，無法安全顯示該頁面，因此顯示其原始碼。更新 Android System WebView 可能會有幫助。",
   "terminalFeatureDisabled": "此終端機伺服器未提供互動式 shell。",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

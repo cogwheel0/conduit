@@ -147,7 +147,7 @@ void main() {
       tester.widget<WebContentFrame>(find.byType(WebContentFrame)).source,
       contains('Low water'),
     );
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('a path cannot pass for another one where it is shown', (
     tester,

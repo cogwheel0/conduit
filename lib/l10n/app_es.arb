@@ -1374,6 +1374,7 @@
   "htmlFileSource": "Código",
   "htmlFileMissingParts": "Esta página usa archivos que no contiene. Aquí no se cargan, así que pueden faltar partes.",
   "htmlFileTooLong": "Este archivo es demasiado grande para mostrarse como página, así que ves su código fuente.",
+  "htmlFileWebViewTooOld": "La vista web de este dispositivo es demasiado antigua para mostrar la página de forma segura, así que ves su código fuente. Actualizar Android System WebView puede ayudar.",
   "terminalFeatureDisabled": "Este servidor de terminal no expone una shell interactiva.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

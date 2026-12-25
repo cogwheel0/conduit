@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:conduit/features/terminal/widgets/html_file_preview.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -13,6 +11,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,10 +24,50 @@ final class _WebViews extends InAppWebViewPlatform {
   final shown = <_SurfaceState>[];
   var opened = 0;
 
+  /// Whether the device's web view runs a script before the page's own.
+  var scriptsFirst = true;
+
+  @override
+  PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
+      _Features(scriptsFirst);
+
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
   ) => _WebView(params, this);
+
+  /// The web views that only find out where a window was to go.
+  final windows = <_Window>[];
+
+  @override
+  PlatformHeadlessInAppWebView createPlatformHeadlessInAppWebView(
+    PlatformHeadlessInAppWebViewCreationParams params,
+  ) {
+    final window = _Window(params);
+    windows.add(window);
+    return window;
+  }
+}
+
+final class _Window extends PlatformHeadlessInAppWebView {
+  _Window(super.params) : super.implementation();
+
+  @override
+  Future<void> run() async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
+final class _Features extends PlatformWebViewFeature {
+  _Features(this.scriptsFirst)
+    : super.implementation(const PlatformWebViewFeatureCreationParams());
+
+  final bool scriptsFirst;
+
+  @override
+  Future<bool> isFeatureSupported(WebViewFeature feature) async =>
+      scriptsFirst && feature == WebViewFeature.DOCUMENT_START_SCRIPT;
 }
 
 final class _WebView extends PlatformInAppWebViewWidget {
@@ -177,53 +216,74 @@ void main() {
           policy,
         );
       }
+
+      // A window Android names no address for.
+      await view.widget.params.onCreateWindow!(
+        InAppWebViewController.fromPlatform(platform: view.page),
+        CreateWindowAction(
+          windowId: 1,
+          request: URLRequest(),
+          isForMainFrame: true,
+        ),
+      );
+      final window = webViews.windows.removeLast();
+      expect(window.params.initialSettings!.blockNetworkLoads, isTrue);
+      await tester.pump(const Duration(seconds: 5));
     }
   });
 
-  test('a tapped link scrolls in the page, asks for a window or does nothing, '
-      'and never leaves the page', () {
-    final fixture = File(
-      'packages/conduit_core/test/fixtures/web_embed/blocked_links.js',
-    ).readAsStringSync();
-    final ProcessResult run;
+  testWidgets('on an iPhone rules of the web view hold the network, and the '
+      'page waits for them', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
-      run = Process.runSync('node', [
-        '-e',
-        'const linksScript = ${jsonEncode(webEmbedBlockedLinksScript)};\n$fixture',
-      ]);
-    } on ProcessException {
-      // CI has node: missing there, the test must not go quiet.
-      if (Platform.environment['CI'] == 'true') rethrow;
-      markTestSkipped('node, which runs the page, is not on the PATH');
-      return;
+      await show(tester, preview('<h1>Tides</h1>'));
+
+      final view = webViews.shown.single;
+      final params = view.widget.params;
+      expect(
+        params.initialSettings!.contentBlockers!.map((rule) => rule.toMap()),
+        [
+          for (final address in ['^https?://', '^wss?://'])
+            {
+              'trigger': {
+                'url-filter': address,
+                'url-filter-is-case-sensitive': false,
+                // Every kind but `popup`, which a tapped link needs.
+                'resource-type': unorderedEquals([
+                  'document',
+                  'font',
+                  'image',
+                  'media',
+                  'raw',
+                  'script',
+                  'style-sheet',
+                  'svg-document',
+                ]),
+              },
+              'action': {'type': 'block'},
+            },
+        ],
+      );
+      // With the web view, which reads the rules first; not after it.
+      expect(
+        params.initialData!.data,
+        htmlFilePage('<h1>Tides</h1>').document,
+      );
+      expect('${params.initialData!.baseUrl}', kWebEmbedBaseUrl);
+      expect(view.page.document, isNull);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
     }
-    expect(run.exitCode, 0, reason: '${run.stderr}');
-    expect(jsonDecode('${run.stdout}'), {
-      'part': 'hash #end, scroll end',
-      'anchor by name': 'hash #old, scroll old',
-      'encoded': 'hash #caf%C3%A9, scroll café',
-      'badly encoded': 'hash #%E0%A4%A',
-      'top': 'hash #, scroll top',
-      'no such part': 'hash #nowhere',
-      'outside': 'open https://harbour.example/tides _blank',
-      'two slashes': 'open https://harbour.example/tides _blank',
-      'drawing': 'open https://harbour.example/svg _blank',
-      'middle': 'open https://harbour.example/tides _blank',
-      // Opens a menu, not the link.
-      'right button': 'left',
-      'beside': '',
-      'empty': '',
-      'download': '',
-      'data': '',
-      'blob': '',
-      'about': '',
-      // The page's own code, and no link at all.
-      'script': 'left',
-      'no link': 'left',
-      'cancelled': '',
-      'kept from the window': 'hash #end, scroll end',
-      'kept, then cancelled': '',
-    });
+  });
+
+  testWidgets('where scripts may run after the page\'s own, it is not drawn, '
+      'and its source says why', (tester) async {
+    webViews.scriptsFirst = false;
+    await show(tester, preview('<h1>Tides</h1>'));
+    expect(webViews.opened, 0);
+    expect(find.text('The source'), findsOneWidget);
+    expect(note('too old to show the page safely'), findsOneWidget);
+    expect(find.text('Page'), findsNothing);
   });
 
   testWidgets('a page is drawn whatever becomes of the Tailscale rule, which an '

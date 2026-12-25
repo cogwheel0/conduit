@@ -3758,6 +3758,10 @@
   "@htmlFileTooLong": {
     "description": "Shown above the source of an HTML file that is too large to be drawn as a page."
   },
+  "htmlFileWebViewTooOld": "This device's web view is too old to show the page safely, so you see its source. Updating Android System WebView may help.",
+  "@htmlFileWebViewTooOld": {
+    "description": "Shown above the source of an HTML file on an Android device whose web view cannot keep the page from the network. Android System WebView is the system component's name."
+  },
   "terminalFeatureDisabled": "This terminal server does not expose an interactive shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
