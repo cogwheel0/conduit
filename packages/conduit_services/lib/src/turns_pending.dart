@@ -15,7 +15,32 @@ final class _PendingTurn {
   String? assistantMessageId;
 
   /// The core's send's placeholder, once made.
-  ChatSendPlaceholderHandle? handle;
+  ChatSendPlaceholderHandle? get handle => _handle;
+  ChatSendPlaceholderHandle? _handle;
+  set handle(ChatSendPlaceholderHandle? handle) {
+    _handle = handle;
+    if (handle != null) follow(handle);
+  }
+
+  /// What says whether the turn went out: [handle], or that of a turn whose
+  /// failure the core settles itself (an edit, a regeneration, a
+  /// continuation).
+  ChatSendPlaceholderHandle? followed;
+
+  void follow(ChatSendPlaceholderHandle handle) {
+    followed = handle;
+    if (withdrawn) handle.withdraw();
+    handle.whenTaken.then((_) {
+      if (!stored.isCompleted) stored.complete();
+    });
+  }
+
+  /// Completes once the message will not be lost, whoever goes
+  /// ([ChatSendPlaceholderHandle.whenTaken]).
+  final Completer<void> stored = Completer<void>();
+
+  /// It took too long: a placeholder made after that is taken back too.
+  bool withdrawn = false;
 
   /// The answers in the transcript before this turn, as they were; the turn
   /// is the answer that starts streaming, or that changed, since.
@@ -30,6 +55,12 @@ final class _PendingTurn {
   /// ([TurnsService._dropSend]): a send still waiting to go does not.
   bool get dropped => drop.isCompleted;
   final Completer<void> drop = Completer<void>();
+
+  /// Its account went before it started ([TurnsService._expirePending]).
+  bool expired = false;
+
+  /// Sent while Open WebUI had the chats, whose outbox keeps what is stored.
+  bool queues = false;
 
   /// Continue Response: a Stop while it prepares drops it, as one whose
   /// answer comes through the address is, so its request never goes out.
@@ -181,6 +212,65 @@ final class _Companion {
 }
 
 extension _FailedSend on TurnsService {
+  /// How long a send whose account went may take to store its message.
+  static const _storingWait = Duration(seconds: 5);
+
+  /// Ends [session]'s send still on its way: its account went. A message
+  /// stored under an Open WebUI account is told as taken, as it goes by itself
+  /// once the account signs in; a refusal would put its words back in the box,
+  /// to be sent twice. One not stored within [_storingWait] is taken back, and
+  /// only then refused: what can't be taken back is told by its own end.
+  void _expirePending(_ChatSession session) {
+    final pending = session.pending;
+    if (pending == null || pending.started.isCompleted || pending.expired) {
+      return;
+    }
+    pending.expired = true;
+    Future<void> tell() async {
+      // It can come while the send begins, before there is one to wait for.
+      if (pending.sending == null) await Future<void>.value();
+      if (pending.queues && !pending.stored.isCompleted) {
+        final decided = Future.any([pending.stored.future, ?pending.sending]);
+        await Future.any([decided, _pause(_storingWait)]);
+        if (!pending.stored.isCompleted && !pending.sendSettled) {
+          pending.withdrawn = true;
+          if (pending.followed?.withdraw() != true) await decided;
+        }
+      }
+      if (pending.started.isCompleted) return;
+      final handle = pending.followed;
+      final chatId = handle?.chatId;
+      if (!pending.queues ||
+          handle == null ||
+          !handle.taken ||
+          chatId == null) {
+        pending.started.completeError(
+          const RpcError(
+            code: ConduitErrorCodes.sessionExpired,
+            debugMessage: 'the account changed before the answer started',
+          ),
+        );
+        return;
+      }
+      final turn = _Turn(
+        streamId: _nextStreamId++,
+        chatId: chatId,
+        messageId: handle.assistantMessageId,
+        model: pending.model,
+        userMessageId: handle.userMessageId ?? pending.userMessageId,
+        clientOwned: false,
+      );
+      for (final id in pending.columns) {
+        if (id == turn.messageId) continue;
+        turn.companions[id] = _Companion(streamId: _nextStreamId++);
+      }
+      pending.started.complete(turn);
+      _endExpired(session, turn);
+    }
+
+    unawaited(tell());
+  }
+
   /// The refusal [error] is already, or stands for by its reason.
   RpcError? _toldRefusal(Object error) => switch (error) {
     RpcError() => error,
