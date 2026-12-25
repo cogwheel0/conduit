@@ -44,7 +44,7 @@ class _Device {
         apiServiceProvider.overrideWithValue(null),
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWithValue(
-          const User(id: _me, username: 'me', email: 'me@a.test', role: 'user'),
+          const User(id: _me, username: 'me', email: 'me@example.test', role: 'user'),
         ),
         syncEngineProvider.overrideWith(_NoDrain.new),
       ],
