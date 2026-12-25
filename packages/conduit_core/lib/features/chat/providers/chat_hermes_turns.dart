@@ -2498,7 +2498,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         );
       },
       // Kept on its model, the chat gets its message back to send there,
-      // and its picker back to that model.
+      // and its picker back to that model, as one picked for it.
       onModelSwitchDeclined: (declined) {
         final kept = hermesModelKeptOverSwitch(
           ref.read(modelsProvider).value ?? const <Model>[],
@@ -2528,7 +2528,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
               text: input,
               onlyIntoEmpty: true,
             );
-        if (kept != null) ref.read(selectedModelProvider.notifier).set(kept);
+        if (kept != null) chooseModelByHand(ref, kept);
       },
       updateMessage: updateProjectedMessage,
       finishStreaming: finishOwned,

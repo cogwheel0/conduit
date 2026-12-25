@@ -6,7 +6,11 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endAccountCallsProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show AccountChange;
 import 'package:conduit_core/providers/app_providers.dart'
     show modelsProvider, openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/services/settings_service.dart';
@@ -166,6 +170,46 @@ void main() {
     await accounts.switchTo(AccountRef(accountId: bob));
     await window.until(() => window.last?.phase == CallPhase.ended);
     expect(window.stopped, contains(heard));
+  });
+
+  for (final spoken in [false, true]) {
+    test(
+      'signing out leaves a temporary call with a Direct model on, though '
+      'the account keeps such chats${spoken ? ', after words too' : ''}',
+      () async {
+        await signIn('ada@example.com', 'pw-ada');
+        await direct.setHistory(localOnly: false);
+        await calls.start(CallStart(model: directModel, temporary: true));
+        await window.until(() => window.last?.phase == CallPhase.listening);
+        if (spoken) {
+          final first = window.listens.length;
+          window.say(window.listens.last.listen, 'How is the tide?');
+          await window.until(() => window.listens.length > first);
+        }
+        await accounts.signOut(const AccountSignOut());
+        await pumpEventQueue();
+        expect(calls.get().phase, CallPhase.listening);
+        await calls.end();
+      },
+    );
+  }
+
+  test('a call whose account is left between the press and its start does not '
+      'listen', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final model = (await runtime.container.read(modelsProvider.future))
+        .firstWhere((model) => model.name == 'harbor-model');
+    await calls.start(
+      const CallStart(),
+      modelNow: () async {
+        runtime.container.read(endAccountCallsProvider)(
+          AccountChange.chatsAccount,
+        );
+        return model.id;
+      },
+    );
+    await window.until(() => window.last?.phase == CallPhase.ended);
+    expect(window.listens, isEmpty);
   });
 
   test('a switch made during an answer ends the call before the answer has '

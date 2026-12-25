@@ -64,7 +64,8 @@ class NativeSheetAvatarBytesHydrator {
       <_AvatarCacheKey, Object>{};
   final Map<_AvatarCacheKey, CancelToken> _avatarCancelTokens =
       <_AvatarCacheKey, CancelToken>{};
-  final Map<_AvatarCacheKey, int> _avatarByteSizes = <_AvatarCacheKey, int>{};
+  final Map<_AvatarCacheKey, Uint8List> _fetchedAvatars =
+      <_AvatarCacheKey, Uint8List>{};
   int _cachedByteCount = 0;
 
   static const int _maxConcurrentRequests = 4;
@@ -88,6 +89,25 @@ class NativeSheetAvatarBytesHydrator {
     return maxWait == null
         ? load
         : load.timeout(maxWait, onTimeout: () => null);
+  }
+
+  /// [options] with the pictures fetched before, for a sheet to open with: one
+  /// handed over later has to find the sheet there, and shows its row twice.
+  List<NativeSheetModelOption> withFetchedAvatars({
+    required ApiService? api,
+    required List<NativeSheetModelOption> options,
+  }) {
+    if (api == null || !api.serverConfig.needsCustomTlsClient) return options;
+    return List<NativeSheetModelOption>.unmodifiable(
+      options.map((option) {
+        if (option.avatarBytes != null ||
+            !_shouldHydrateNativeAvatarUrl(api, option.avatarUrl)) {
+          return option;
+        }
+        final bytes = _fetchedAvatars[_cacheKey(api, option.avatarUrl!)];
+        return bytes == null ? option : _withBytes(option, bytes);
+      }),
+    );
   }
 
   /// Removes same-server URLs that native URLSession cannot load with Dart's
@@ -196,28 +216,36 @@ class NativeSheetAvatarBytesHydrator {
       return option;
     }
 
-    return NativeSheetModelOption(
-      id: option.id,
-      name: option.name,
-      subtitle: option.subtitle,
-      sfSymbol: option.sfSymbol,
-      avatarUrl: option.avatarUrl,
-      avatarBytes: bytes,
-      avatarHeaders: option.avatarHeaders,
-      tags: option.tags,
-    );
+    return _withBytes(option, bytes);
   }
 
+  NativeSheetModelOption _withBytes(
+    NativeSheetModelOption option,
+    Uint8List bytes,
+  ) => NativeSheetModelOption(
+    id: option.id,
+    name: option.name,
+    subtitle: option.subtitle,
+    sfSymbol: option.sfSymbol,
+    avatarUrl: option.avatarUrl,
+    avatarBytes: bytes,
+    avatarHeaders: option.avatarHeaders,
+    tags: option.tags,
+  );
+
+  /// An ApiService represents a concrete authenticated server session. A
+  /// logout/login using the same persisted server ID does not reuse avatar
+  /// bytes fetched with the previous account's credentials.
+  _AvatarCacheKey _cacheKey(ApiService api, String avatarUrl) =>
+      _AvatarCacheKey(
+        sessionToken: _avatarSessionToken(api),
+        authenticationEpoch: api.authenticationEpoch,
+        serverId: api.serverConfig.id,
+        avatarUrl: avatarUrl,
+      );
+
   Future<Uint8List?> _loadAvatarBytes(ApiService api, String avatarUrl) {
-    // An ApiService represents a concrete authenticated server session. Do
-    // not let a logout/login using the same persisted server ID reuse avatar
-    // bytes fetched with the previous account's credentials.
-    final cacheKey = _AvatarCacheKey(
-      sessionToken: _avatarSessionToken(api),
-      authenticationEpoch: api.authenticationEpoch,
-      serverId: api.serverConfig.id,
-      avatarUrl: avatarUrl,
-    );
+    final cacheKey = _cacheKey(api, avatarUrl);
     final cached = _avatarBytesByUrl[cacheKey];
     if (cached != null) {
       final requestToken = _avatarRequestTokens[cacheKey];
@@ -267,8 +295,8 @@ class NativeSheetAvatarBytesHydrator {
       if (!identical(_avatarRequestTokens[cacheKey], requestToken)) {
         return bytes;
       }
-      _cachedByteCount -= _avatarByteSizes[cacheKey] ?? 0;
-      _avatarByteSizes[cacheKey] = bytes.length;
+      _cachedByteCount -= _fetchedAvatars[cacheKey]?.length ?? 0;
+      _fetchedAvatars[cacheKey] = bytes;
       _cachedByteCount += bytes.length;
       _trimCache(preserving: cacheKey);
       return bytes;
@@ -360,7 +388,7 @@ class NativeSheetAvatarBytesHydrator {
     _avatarBytesByUrl.remove(cacheKey);
     _avatarRequestTokens.remove(cacheKey);
     _avatarCancelTokens.remove(cacheKey);
-    _cachedByteCount -= _avatarByteSizes.remove(cacheKey) ?? 0;
+    _cachedByteCount -= _fetchedAvatars.remove(cacheKey)?.length ?? 0;
     if (_cachedByteCount < 0) _cachedByteCount = 0;
   }
 }

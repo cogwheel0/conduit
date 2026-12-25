@@ -14,6 +14,7 @@ import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/utils/binary_text.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
@@ -624,6 +625,52 @@ class TerminalService {
       sessionId: sessionId,
       sessionScopeId: sessionScopeId,
     );
+  }
+
+  /// The newest shell the server says is live for this account and
+  /// [sessionScopeId]; null when there is none, or it doesn't say.
+  ///
+  /// Only for a server that [TerminalServerInfo.listsOwnShells].
+  Future<TerminalSessionInfo?> newestLiveShell(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async {
+    try {
+      final response = server.isSystem
+          ? await _requestSystem(
+              server,
+              '${server.systemRoot}/${server.systemServerId}/api/terminals',
+              sessionScopeId: sessionScopeId,
+            )
+          : await _requestDirect(
+              server,
+              '/api/terminals',
+              sessionScopeId: sessionScopeId,
+            );
+      final listed = response.data;
+      if (listed is! List) return null;
+      String? newest;
+      var made = '';
+      for (final shell in listed.whereType<Map<dynamic, dynamic>>()) {
+        final id = _stringValue(shell['id']);
+        final at = _stringValue(shell['created_at']);
+        if (id.isEmpty || at.compareTo(made) < 0) continue;
+        (newest, made) = (id, at);
+      }
+      if (newest == null) return null;
+      return TerminalSessionInfo(
+        serverSelectionId: server.selectionId,
+        sessionId: newest,
+        sessionScopeId: sessionScopeId,
+      );
+    } on Object catch (error) {
+      DebugLogger.info(
+        'live shells could not be listed',
+        scope: 'terminal/shell',
+        data: <String, Object?>{'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
   }
 
   Uri buildWebSocketUri(TerminalServerInfo server, String sessionId) {

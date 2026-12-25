@@ -355,7 +355,7 @@ final class NotesService {
       );
     }
     final id = await db.notesDao.resolveNoteRemapTarget(noteId);
-    await _container.read(noteLocksProvider).runExclusive(id, () async {
+    Future<void> write() => db.transaction(() async {
       final row = await db.notesDao.getNote(id);
       account.require('note attachments were changed');
       if (row == null || row.deleted) {
@@ -373,6 +373,7 @@ final class NotesService {
         enqueue: true,
       );
     });
+    await _container.read(noteLocksProvider).runExclusive(id, write);
     // Pushed now; a failure leaves the operation queued for the next try.
     unawaited(
       _container
@@ -495,6 +496,13 @@ final class NotesService {
                 ),
               ),
         pageId: pageId,
+        seen: base == null
+            ? null
+            : NoteSeen(
+                title: request.baseTitle ?? existing.title,
+                text: base,
+                shown: _rewritten,
+              ),
       );
     } on NoteWriteDeniedException {
       throw RpcError(
