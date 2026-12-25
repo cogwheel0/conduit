@@ -160,6 +160,7 @@ extension OpenChatSend on TurnsService {
       hasMessages: app.read(hasChatMessagesProvider),
       temporary: openChatIsTemporary(app.read),
       temporaryChatEnforced: app.read(temporaryChatEnforcedProvider),
+      temporaryChatAllowed: mayStartTemporaryChat(app.read, model),
       hermes:
           (model != null && isHermesModel(model)) ||
           isNativeHermesConversation(chat),

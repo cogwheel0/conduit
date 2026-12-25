@@ -44,6 +44,7 @@ void main() {
   late EventBus events;
   late TurnsService turns;
   late ChatsService chats;
+  late ComposerService composer;
   late AppDatabase store;
 
   Future<void> start({
@@ -105,6 +106,7 @@ void main() {
     services.attach(app);
     turns = services.turns;
     chats = services.chats;
+    composer = services.composer;
     await app.read(modelsProvider.future);
     await app.read(userPermissionsProvider.future);
   }
@@ -200,6 +202,50 @@ void main() {
     expect((await chats.get(chatId))!.temporary, isFalse);
     expect(owui.chats.stored.keys, [chatId]);
     expect(await onDevice(), [chatId]);
+  });
+
+  test('an account that may not have temporary ones starts none, and an open '
+      'one goes on and can be saved', () async {
+    await start(enforced: false);
+    final chatId = await say('Herons?', temporary: true);
+
+    owui.permissions = const {
+      'chat': {'temporary': false},
+    };
+    app.invalidate(userPermissionsProvider);
+    await app.read(userPermissionsProvider.future);
+    await expectLater(
+      turns.send(
+        const SendTurn(text: 'Terns?', model: 'gpt-5', temporary: true),
+      ),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.unsupported)
+            .having((e) => e.args['reason'], 'why', 'temporaryChatNotAllowed'),
+      ),
+    );
+    // Nor do its files go anywhere, as the window's own switch says.
+    for (final on in [true, false]) {
+      final options = await composer.options(
+        ComposerOptionsQuery(modelId: 'gpt-5', temporary: on),
+      );
+      expect(
+        options.attachmentRoute?.sendRefusal,
+        on ? 'temporaryChatNotAllowed' : null,
+      );
+      expect(
+        options.attachmentRoute?.destination,
+        on ? 'refused' : 'openWebUi',
+      );
+    }
+    // Not saved instead.
+    expect(owui.chats.stored, isEmpty);
+    expect(await onDevice(), isEmpty);
+
+    expect(await say('And egrets?', chatId: chatId), chatId);
+    expect((await chats.get(chatId))!.messages, hasLength(4));
+    final saved = await turns.saveTemporary(chatId);
+    expect(owui.chats.stored.keys, [saved.chatId]);
   });
 
   test("an administrator's chats are stored all the same", () async {

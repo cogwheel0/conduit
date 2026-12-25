@@ -406,6 +406,14 @@ Future<void> _regenerateDirectMessage(
   }
   if (userIndex < 0) return;
 
+  // Before the answer there is replaced: refused, it stays.
+  final imageModel = _imageModelFor(
+    ref,
+    route,
+    existing[userIndex],
+    enableImageGeneration: enableImageGeneration,
+  );
+
   final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
       ? existing.last
       : null;
@@ -595,6 +603,7 @@ Future<void> _regenerateDirectMessage(
       preflightCancelToken: preflightCancelToken,
       enableWebSearch: enableWebSearch,
       enableImageGeneration: enableImageGeneration,
+      imageGenerationModel: imageModel,
       reasoningEffort: reasoningEffort,
       localMcpToolIds: localMcpToolIds,
     );

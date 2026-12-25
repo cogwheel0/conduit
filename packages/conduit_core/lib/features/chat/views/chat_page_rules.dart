@@ -9,14 +9,17 @@ bool shouldShowTemporaryChatAction({
   required bool isHermes,
   required Conversation? activeConversation,
   bool temporaryChatEnforced = false,
+  bool temporaryChatAllowed = true,
   bool isLibreChat = false,
   bool isTemporary = false,
 }) {
   if (isHermes) return false;
   // Temporary chats are Open WebUI's; a LibreChat chat is always saved. A
   // new chat still set to temporary offers the switch only to turn it off,
-  // since LibreChat will not send it as it is.
+  // since LibreChat will not send it as it is. So does one its account may
+  // not have.
   if (isLibreChat) return isTemporary && activeConversation == null;
+  if (!temporaryChatAllowed && activeConversation == null) return isTemporary;
   // The server keeps the chat temporary, and would refuse to save it.
   return !temporaryChatEnforced &&
       (activeConversation == null || isTemporaryChat(activeConversation.id));
@@ -66,15 +69,17 @@ typedef ChatBarActions = ({
 /// new chat), [hasMessages] it shows any, [held] the bar keeps a new chat's
 /// actions through its first send until that chat is settled, [temporary]
 /// the switch is on, [temporaryChatEnforced] the server keeps every chat
-/// temporary, [hermes] a Hermes model or chat, [libreChat] a LibreChat model
-/// or chat, [reservedDirect] a Direct model whose identity is reserved, and
-/// [computerAvailable] the chosen terminal offers a desktop or browser.
+/// temporary, [temporaryChatAllowed] a new chat with this model may be one
+/// (`mayStartTemporaryChat`), [hermes] a Hermes model or chat, [libreChat] a
+/// LibreChat model or chat, [reservedDirect] a Direct model whose identity is
+/// reserved, and [computerAvailable] the chosen terminal offers a desktop or browser.
 ChatBarActions chatBarActions({
   required Conversation? chat,
   required bool hasMessages,
   bool held = false,
   required bool temporary,
   required bool temporaryChatEnforced,
+  required bool temporaryChatAllowed,
   required bool hermes,
   required bool libreChat,
   required bool reservedDirect,
@@ -92,6 +97,7 @@ ChatBarActions chatBarActions({
     isHermes: hermes,
     activeConversation: shown,
     temporaryChatEnforced: temporaryChatEnforced,
+    temporaryChatAllowed: temporaryChatAllowed,
     isLibreChat: libreChat,
     isTemporary: temporary,
   );
