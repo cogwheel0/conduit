@@ -310,7 +310,7 @@ impl ChannelTimeline {
     }
 
     /// The edit field for message `id`, made on first draw with its text.
-    fn edit_field(
+    pub(super) fn edit_field(
         &mut self,
         id: &str,
         text: &str,
@@ -332,6 +332,10 @@ impl ChannelTimeline {
             &field,
             window,
             move |this, state, e: &InputEvent, window, cx| {
+                if let InputEvent::Change = e {
+                    let text = state.read(cx).value().to_string();
+                    this.store.update(cx, |s, _| s.edits(&message_id, text));
+                }
                 if let InputEvent::PressEnter {
                     shift: false,
                     secondary: false,
@@ -349,12 +353,6 @@ impl ChannelTimeline {
         field.update(cx, |s, cx| s.focus(window, cx));
         self.edit = Some((id.to_string(), field.clone(), subscription));
         field
-    }
-
-    /// The words in the edit field of message `id`, while it is drawn here.
-    pub fn edited(&self, id: &str, cx: &App) -> Option<String> {
-        let (_, field, _) = self.edit.as_ref().filter(|(at, ..)| at == id)?;
-        Some(field.read(cx).value().to_string())
     }
 
     fn save_edit(&mut self, id: &str, text: String, cx: &mut Context<Self>) {

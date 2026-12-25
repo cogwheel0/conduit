@@ -95,6 +95,7 @@ async fn upload_streams_the_body_with_auth_name_and_progress() {
                 p.lock().unwrap().push((sent, total))
             })),
             2,
+            Some("librechat:tide pool"),
         )
         .await
         .unwrap();
@@ -119,6 +120,11 @@ async fn upload_streams_the_body_with_auth_name_and_progress() {
         Some("application/pdf")
     );
     assert_eq!(req.header("content-length").as_deref(), Some("200000"));
+    // Whose server it is for.
+    assert_eq!(
+        req.header("x-conduit-account").as_deref(),
+        Some("librechat%3Atide%20pool")
+    );
     // Which try this is, for the daemon's retry advice.
     assert_eq!(req.header("x-conduit-attempt").as_deref(), Some("2"));
     assert_eq!(req.body, body.to_vec());
@@ -139,7 +145,7 @@ async fn upload_surfaces_the_daemons_error_code() {
     .await;
     let client = HttpClient::new(port, "t");
     let e = client
-        .upload("a.txt", None, Bytes::from_static(b"hi"), None, 1)
+        .upload("a.txt", None, Bytes::from_static(b"hi"), None, 1, None)
         .await
         .unwrap_err();
     assert_eq!(e.code.as_str(), "rpc.daemonUnavailable");

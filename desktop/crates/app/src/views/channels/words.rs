@@ -16,6 +16,7 @@ use gpui_kit::{App, Context, Entity, WeakEntity, Window};
 use conduit_protocol::AccountSummary;
 
 use crate::stores::Stores;
+use crate::stores::accounts::UploadAccounts;
 use crate::stores::channel::ChannelStore;
 use crate::stores::composer::{ComposerPrefs, ComposerStore, OneShot, UploadError, Uploader};
 use crate::views::chat::composer::ChatComposer;
@@ -39,6 +40,9 @@ pub struct ChannelWords {
     pub edit: Option<(String, Option<String>)>,
     /// The message the next post answers, likewise.
     pub replying_to: Option<String>,
+    /// How often a reply was chosen or taken back
+    /// ([`ChannelStore::reply_choices`]).
+    pub reply_choices: u64,
     /// The channel as it is shown over these, while it is.
     pub shown: Option<WeakEntity<ChannelStore>>,
     /// Posts still out: refused, their words come back here.
@@ -46,6 +50,9 @@ pub struct ChannelWords {
     /// Another account is in use: no file goes out from here meanwhile, as it
     /// would go to that one's server.
     away: Arc<AtomicBool>,
+    /// They went with their account or their person ([`Self::stays`]): nothing
+    /// goes out from here any more, and nothing comes back.
+    gone: bool,
 }
 
 impl ChannelWords {
@@ -59,7 +66,12 @@ impl ChannelWords {
         let away = Arc::new(AtomicBool::new(false));
         let make_store = |cx: &mut Context<Self>| {
             let uploader = uploader_unless(away.clone(), daemon_uploader());
-            cx.new(|_| ComposerStore::new(rpc.clone(), Some(uploader)).for_channel(channel_id))
+            let accounts = UploadAccounts::now(stores.accounts.read(cx));
+            cx.new(|_| {
+                let mut s = ComposerStore::new(rpc.clone(), Some(uploader)).for_channel(channel_id);
+                s.accounts = accounts;
+                s
+            })
         };
         let composer_store = make_store(cx);
         let thread_store = make_store(cx);
@@ -89,9 +101,11 @@ impl ChannelWords {
             thread_drafts: HashMap::new(),
             edit: None,
             replying_to: None,
+            reply_choices: 0,
             shown: None,
             posting: 0,
             away,
+            gone: false,
         }
     }
 
@@ -107,7 +121,7 @@ impl ChannelWords {
     }
 
     fn follow(&self, active: Option<&str>) {
-        let away = self.account.as_deref() != active;
+        let away = self.gone || self.account.as_deref() != active;
         self.away.store(away, Ordering::Relaxed);
     }
 
@@ -117,6 +131,14 @@ impl ChannelWords {
     /// them; a sign-out names nobody. One not known yet is learned while the
     /// sign-in lasts.
     pub fn stays(&mut self, listed: &[AccountSummary]) -> bool {
+        if !self.gone && !self.are_theirs(listed) {
+            self.gone = true;
+            self.away.store(true, Ordering::Relaxed);
+        }
+        !self.gone
+    }
+
+    fn are_theirs(&mut self, listed: &[AccountSummary]) -> bool {
         let Some(id) = &self.account else {
             return true;
         };
@@ -185,18 +207,19 @@ impl ChannelWords {
     }
 
     /// The refused post answered message `id`: the next one does again, unless
-    /// another was chosen since.
-    pub fn answer_again(&mut self, id: String, cx: &mut Context<Self>) {
+    /// a reply was chosen or taken back after `choices`.
+    pub fn answer_again(&mut self, id: String, choices: u64, cx: &mut Context<Self>) {
         match self.shown.as_ref().and_then(|s| s.upgrade()) {
-            Some(shown) => shown.update(cx, |s, cx| {
-                if s.replying_to.is_none() {
-                    s.reply_to(Some(id), cx);
-                }
-            }),
-            None => {
-                self.replying_to.get_or_insert(id);
-            }
+            Some(shown) => shown.update(cx, |s, cx| s.answer_again(id, choices, cx)),
+            None if self.reply_choices == choices => self.replying_to = Some(id),
+            None => {}
         }
+    }
+
+    /// Whether a file added now would stay here.
+    #[cfg(test)]
+    pub fn sends_no_file(&self) -> bool {
+        self.away.load(Ordering::Relaxed)
     }
 
     pub fn posts(&mut self) {
@@ -217,6 +240,9 @@ impl ChannelWords {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.gone {
+            return;
+        }
         let Some(parent) = parent else {
             self.composer
                 .update(cx, |c, cx| c.give_back(&text, used, window, cx));
@@ -345,6 +371,7 @@ mod tests {
             progress: Arc::new(|_, _| {}),
             attempt: 1,
             channel_id: Some("c1".into()),
+            account: None,
             to: UploadTo::OpenWebUi,
             hold: None,
             direct: None,

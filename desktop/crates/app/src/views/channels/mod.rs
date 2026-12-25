@@ -187,6 +187,7 @@ impl ChannelPane {
             w.refresh(&stores, cx);
             w.shown = Some(store.downgrade());
         });
+        let reply_choices = words.read(cx).reply_choices;
         let (composer_store, thread_store, composer, thread_composer, edit, replying_to) = {
             let w = words.read(cx);
             (
@@ -200,6 +201,7 @@ impl ChannelPane {
         };
         store.update(cx, |s, cx| {
             s.reply_to(replying_to, cx);
+            s.reply_choices = reply_choices;
             if let Some((id, text)) = edit {
                 s.start_editing(Some(id), cx);
                 s.edit_draft = text;
@@ -285,17 +287,14 @@ impl ChannelPane {
     /// listening, and the channel is no longer in front.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let edit = store.editing.clone().map(|id| {
-            let shown = [Some(&self.timeline), self.thread.as_ref()];
-            let typed = shown
-                .into_iter()
-                .flatten()
-                .find_map(|t| t.read(cx).edited(&id, cx));
-            (id, typed.or_else(|| store.edit_draft.clone()))
-        });
-        let replying_to = store.replying_to.clone();
+        let edit = store
+            .editing
+            .clone()
+            .map(|id| (id, store.edit_draft.clone()));
+        let (replying_to, choices) = (store.replying_to.clone(), store.reply_choices);
         self.words.update(cx, |w, _| {
-            (w.edit, w.replying_to, w.shown) = (edit, replying_to, None)
+            (w.edit, w.replying_to, w.shown) = (edit, replying_to, None);
+            w.reply_choices = choices;
         });
         self.store.update(cx, |s, cx| s.close(cx));
         self.leave_front(cx);
@@ -522,6 +521,7 @@ impl ChannelPane {
         // A thread's post answers its thread.
         let answers = self.store.read(cx).replying_to.clone();
         let answers = answers.filter(|_| !thread);
+        let choices = self.store.read(cx).reply_choices;
         let posted = self.store.update(cx, |s, cx| {
             s.post(text.clone(), mentions, files, parent.clone(), cx)
         });
@@ -531,6 +531,7 @@ impl ChannelPane {
         let toasts = self.stores.toasts.clone();
         cx.spawn_in(window, async move |this, cx| {
             let failed = posted.await == Ok(false);
+            drop(store);
             let _ = cx.update(|window, cx| {
                 words.update(cx, |w, cx| {
                     w.posted();
@@ -541,11 +542,8 @@ impl ChannelPane {
                 if !failed || this.upgrade().is_some() {
                     return;
                 }
-                // Given back to the pane it was sent from ([`ChannelStore::post`]).
-                if let Some(id) = answers
-                    && store.read(cx).replying_to.as_ref() == Some(&id)
-                {
-                    words.update(cx, |w, cx| w.answer_again(id, cx));
+                if let Some(id) = answers {
+                    words.update(cx, |w, cx| w.answer_again(id, choices, cx));
                 }
                 let why = cx.l10n().desktop_channel_send_failed();
                 toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));

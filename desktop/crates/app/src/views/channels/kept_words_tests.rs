@@ -283,11 +283,14 @@ fn a_refused_reply_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
         Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
     });
     let (area, vcx) = area(&stores, vcx);
+    // Chosen in the channel opened again; an empty one is taken back at once.
     for (chosen, left_again, then) in [
-        (None, false, "m3"),
-        (Some("m5"), false, "m5"),
-        (None, true, "m3"),
-        (Some("m5"), true, "m5"),
+        (None, false, Some("m3")),
+        (Some("m5"), false, Some("m5")),
+        (Some(""), false, None),
+        (None, true, Some("m3")),
+        (Some("m5"), true, Some("m5")),
+        (Some(""), true, None),
     ] {
         let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
         write(&pane, "Kelp on the slipway", vcx);
@@ -302,7 +305,12 @@ fn a_refused_reply_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
         show(&stores, &area, Some("c2"), vcx);
         let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
         if let Some(id) = chosen {
-            pane.update_in(vcx, |p, window, cx| p.reply_to(id.into(), window, cx));
+            pane.update_in(vcx, |p, window, cx| {
+                p.reply_to("m5".into(), window, cx);
+                if id.is_empty() {
+                    p.store.update(cx, |s, cx| s.reply_to(None, cx));
+                }
+            });
         }
         drop(pane);
         if left_again {
@@ -312,7 +320,7 @@ fn a_refused_reply_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
         vcx.run_until_parked();
         let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
         assert_eq!(written(&pane, vcx), "Kelp on the slipway");
-        assert_eq!(answers(&pane, vcx).as_deref(), Some(then), "{chosen:?}");
+        assert_eq!(answers(&pane, vcx).as_deref(), then, "{chosen:?}");
         write(&pane, "", vcx);
         pane.update(vcx, |p, cx| {
             p.store.update(cx, |s, cx| s.reply_to(None, cx))
@@ -320,6 +328,68 @@ fn a_refused_reply_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
         drop(pane);
         show(&stores, &area, Some("c2"), vcx);
     }
+}
+
+/// A thread's first message has a field in the channel and one in the thread:
+/// the words typed last stay.
+#[gpui_kit::test]
+fn an_edit_begun_in_two_places_keeps_the_words_typed_last(cx: &mut TestAppContext) {
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update_in(vcx, |p, window, cx| p.open_thread("m1".into(), window, cx));
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| {
+        p.store
+            .update(cx, |s, cx| s.start_editing(Some("m1".into()), cx))
+    });
+    let sides = pane.read_with(vcx, |p, _| [p.timeline.clone(), p.thread.clone().unwrap()]);
+    let fields =
+        sides.map(|t| t.update_in(vcx, |t, window, cx| t.edit_field("m1", "Kelp", window, cx)));
+    vcx.run_until_parked();
+    fields[1].update_in(vcx, |s, window, cx| s.insert(" and moss", window, cx));
+    vcx.run_until_parked();
+    drop(pane);
+    show(&stores, &area, Some("c2"), vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    let kept = pane.read_with(vcx, |p, cx| p.store.read(cx).edit_draft.clone());
+    assert!(kept.is_some_and(|text| text.contains(" and moss")));
+}
+
+/// Somebody else signed in to the account while a post was out: refused, its
+/// words come back to nobody, and no file goes out from there.
+#[gpui_kit::test]
+fn words_that_went_with_their_person_stay_gone(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.on::<methods::ChannelsPost>(|_| {
+        Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+    });
+    let (area, vcx) = area(&stores, vcx);
+    let signs_in = |name: &str, vcx: &mut VisualTestContext| {
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(list(vec![account("a", name, true, true)]), cx)
+        });
+        vcx.run_until_parked();
+    };
+    signs_in("Avery", vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    write(&pane, "Kelp on the slipway", vcx);
+    let held = daemon.hold_one::<methods::ChannelsPost>(0);
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| c.submit(window, cx))
+    });
+    vcx.run_until_parked();
+    let words = pane.read_with(vcx, |p, _| p.words.clone());
+    drop(pane);
+    show(&stores, &area, Some("c2"), vcx);
+    signs_in("Blake", vcx);
+    held.release();
+    vcx.run_until_parked();
+    let composer = words.read_with(vcx, |w, _| w.composer.clone());
+    assert_eq!(composer.read_with(vcx, |c, cx| c.text(cx)), "");
+    assert!(words.read_with(vcx, |w, _| w.sends_no_file()));
 }
 
 /// A refused thread post gives back no reply of the channel's own box, taken
