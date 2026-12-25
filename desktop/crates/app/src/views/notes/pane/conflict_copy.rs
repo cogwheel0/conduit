@@ -10,6 +10,9 @@ pub(super) struct ConflictCopy {
     opened: bool,
     /// The one named last.
     pub(super) id: Option<String>,
+    /// The one named before it, until it is known whether `id` is a new copy;
+    /// then `id` too.
+    before: Option<String>,
     /// It came while the note was open, and wasn't opened or dismissed yet.
     shown: bool,
     /// Counts the copies named: an answer about an earlier one is old.
@@ -25,25 +28,28 @@ impl NotePane {
     /// older one is named. The one named before tells: it goes by the new id, or
     /// is gone.
     pub(super) fn copy_named(&mut self, id: Option<String>, cx: &mut Context<Self>) {
-        if !self.copy.opened {
-            self.copy.opened = true;
-            self.copy.id = id;
+        let copy = &mut self.copy;
+        copy.id = id.clone();
+        copy.asked += 1;
+        if !copy.opened {
+            copy.opened = true;
+            copy.before = id;
             return;
         }
-        if self.copy.id == id {
+        if copy.before == id {
             return;
         }
-        self.copy.asked += 1;
-        let (Some(before), Some(named)) = (self.copy.id.clone(), id.clone()) else {
-            self.copy.shown = id.is_some();
-            self.copy.id = id;
+        let (Some(before), Some(named)) = (copy.before.clone(), id.clone()) else {
+            copy.shown = id.is_some();
+            copy.before = id;
             cx.notify();
             return;
         };
-        let asked = self.copy.asked;
+        let asked = copy.asked;
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: before,
             page_id: None,
+            peek: true,
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -58,7 +64,7 @@ impl NotePane {
                             Some(_) => this.copy.shown = true,
                             None => this.copy.shown = false,
                         }
-                        this.copy.id = Some(named);
+                        this.copy.before = Some(named);
                         cx.notify();
                     }
                     // Asked again with the next answer that names it.
@@ -67,6 +73,13 @@ impl NotePane {
             });
         })
         .detach();
+    }
+
+    /// The note was left: the line went with it, also one still to come.
+    pub(super) fn copy_left(&mut self) {
+        self.copy.asked += 1;
+        self.copy.before = self.copy.id.clone();
+        self.copy.shown = false;
     }
 
     pub(super) fn copy_shown(&self) -> bool {

@@ -750,6 +750,8 @@ fn show_draft_saves_the_note_shown_first(cx: &mut gpui_kit::TestAppContext) {
     let pane = bench::pane(&area, vcx);
     let late = daemon.hold::<methods::NotesSave>();
     pane.update(vcx, |p, cx| {
+        p.copy_named(Some("c5".into()), cx);
+        assert!(p.copy_shown());
         p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx));
         p.save_now(cx);
     });
@@ -773,10 +775,11 @@ fn show_draft_saves_the_note_shown_first(cx: &mut gpui_kit::TestAppContext) {
             .any(|s| s["id"] == "n2" && s.to_string().contains("Basalt")),
         "the note shown lost its unsaved text to Show Draft"
     );
-    assert_eq!(
-        bench::pane(&area, vcx).read_with(vcx, |p, _| p.note_id().to_string()),
-        "n1"
-    );
+    let back = bench::pane(&area, vcx);
+    back.read_with(vcx, |p, _| {
+        assert_eq!(p.note_id(), "n1");
+        assert!(!p.copy_shown(), "the line of before it was left");
+    });
 }
 
 /// Two refreshes answered in reverse order: the older answer, coming

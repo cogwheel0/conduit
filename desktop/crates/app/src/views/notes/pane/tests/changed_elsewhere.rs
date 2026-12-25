@@ -1,5 +1,6 @@
 //! A note changed elsewhere while it is open here.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use conduit_protocol::NoteResult;
@@ -19,7 +20,12 @@ impl Stored {
     fn of(daemon: &FakeDaemon) -> Self {
         let note = Arc::new(Mutex::new(bench::detail("n1", "main", "Ridge at dawn")));
         let read = note.clone();
+        let away = AtomicBool::new(true);
         daemon.on::<methods::NotesGet>(move |p| {
+            // Out of reach when it is asked after first.
+            if p["id"] == "away" && away.swap(false, Ordering::Relaxed) {
+                return Err(conduit_daemon::protocol::error("network", "away"));
+            }
             let note = match p["id"].as_str().unwrap() {
                 "n1" => Some(read.lock().unwrap().clone()),
                 // Made here, and on the server since.
@@ -283,4 +289,65 @@ fn the_line_follows_its_copy(cx: &mut TestAppContext) {
         assert_eq!(says_copy(&pane, vcx), told, "{id:?}");
         assert_eq!(pane.read_with(vcx, |p, _| p.copy.id.clone()).as_deref(), id);
     }
+}
+
+/// Asking after the copy named before is no opening of it, and Open Copy opens
+/// the newest meanwhile. Without an answer it is asked again.
+#[gpui_kit::test]
+fn the_newest_copy_opens_before_the_older_is_known(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    let id = |vcx: &mut VisualTestContext| pane.read_with(vcx, |p, _| p.copy.id.clone());
+    stored.has_copy(Some("away"));
+    stored.changed(text_ops(WEB), &pane, vcx);
+    pane.update(vcx, |p, cx| p.dismiss_copy(cx));
+
+    let answer = daemon.hold_one::<methods::NotesGet>(1);
+    stored.has_copy(Some("c6"));
+    stored.changed(text_ops(WEB), &pane, vcx);
+    let asked = daemon.calls::<methods::NotesGet>();
+    let [.., of_note, of_copy] = asked.as_slice() else {
+        panic!("not asked after: {asked:?}")
+    };
+    assert_eq!(
+        (&of_note["id"], &of_note["peek"]),
+        (&"n1".into(), &false.into())
+    );
+    assert_eq!(
+        (&of_copy["id"], &of_copy["peek"]),
+        (&"away".into(), &true.into())
+    );
+    assert_eq!(id(vcx).as_deref(), Some("c6"));
+    answer.release();
+    vcx.run_until_parked();
+    assert_eq!(id(vcx).as_deref(), Some("c6"));
+    assert!(!says_copy(&pane, vcx), "told without an answer");
+
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(says_copy(&pane, vcx), "never told");
+}
+
+/// Leaving the note takes the line away, also when its pane is kept for a save
+/// still out and shown again.
+#[gpui_kit::test]
+fn a_note_shown_again_has_no_old_line(cx: &mut TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    stored.has_copy(Some("c5"));
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(says_copy(&pane, vcx));
+    let save = daemon.hold::<methods::NotesSave>();
+    write(&pane, "Cairn ", vcx);
+    for item in [AreaItem::AllNotes, AreaItem::Note("n1".into())] {
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        vcx.run_until_parked();
+    }
+    assert_eq!(bench::pane(&area, vcx), pane, "a pane of its own");
+    assert!(!says_copy(&pane, vcx));
+    drop(save);
+    vcx.run_until_parked();
+    assert!(!says_copy(&pane, vcx));
 }

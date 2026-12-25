@@ -165,6 +165,7 @@ async fn stored_markdown(id: &str, cx: &mut AsyncApp) -> String {
         &NoteOpen {
             id: id.to_string(),
             page_id: None,
+            peek: false,
         },
         cx,
     )

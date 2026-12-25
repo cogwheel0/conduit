@@ -949,7 +949,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     recoveredFrom: 'n0',
     conflictCopyId: 'n3',
   ),
-  'noteOpen': const NoteOpen(id: 'n2', pageId: 'p2'),
+  'noteOpen': const NoteOpen(id: 'n2', pageId: 'p2', peek: true),
   'notePage': const NotePageDto(id: 'p2', title: 'Beds'),
   'noteRecordingDto': const NoteRecordingDto(
     id: 'r1',

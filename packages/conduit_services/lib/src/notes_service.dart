@@ -148,7 +148,11 @@ final class NotesService {
     return <String>{for (final row in rows) row.id};
   }
 
-  Future<NoteDetail?> get(String requested, {String? pageId}) async {
+  Future<NoteDetail?> get(
+    String requested, {
+    String? pageId,
+    bool peek = false,
+  }) async {
     var id = requested;
     // This computer's copy first, when it knows something the server does
     // not yet: a deletion or an edit still waiting in the outbox. Online,
@@ -172,7 +176,7 @@ final class NotesService {
       if (row != null && row.deleted) return null;
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
-        sendOpenedCopy(_container, row);
+        if (!peek) sendOpenedCopy(_container, row);
         return _withCopy(
           account,
           db,
@@ -358,6 +362,7 @@ final class NotesService {
     change, {
     String? pageId,
   }) async {
+    _requireOpenedHere(noteId);
     final account = AccountScope.capture(_container);
     await _waitForStorage(account);
     await readSettled(_container, notesListProvider.future);
@@ -413,6 +418,7 @@ final class NotesService {
         Note.fromJson(noteRowToServer(row!)),
         await _access(),
         pageId: pageId,
+        scope: account.preferenceAccount,
       ),
     );
   }

@@ -292,6 +292,7 @@ impl NotePane {
     /// leaving.
     pub fn shown_again(&mut self, cx: &mut Context<Self>) {
         self.leaving = false;
+        self.copy_left();
         cx.notify();
     }
 

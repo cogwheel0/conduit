@@ -14773,6 +14773,10 @@ pub struct NoteOpen {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    /// Only asks after the note, to show it to nobody. A conflict copy that is
+    /// opened is sent to the server at once, and all notes that rest with it.
+    #[serde(default)]
+    pub peek: bool,
 }
 
 /// The state of a recording made in a note, while it waits to be attached.
@@ -34029,7 +34033,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8a462f44da77, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
-    0xee8e2c20dc1e, // dto NoteOpen
+    0x614a9a367d39, // dto NoteOpen
     0x63507e5d4803, // dto NotePageDto
     0x8289b9fcb4a9, // dto NotePin
     0x3b4558ffda3a, // dto NoteQuery

@@ -132,7 +132,14 @@ abstract class NotePageDto with _$NotePageDto {
 /// main page).
 @freezed
 abstract class NoteOpen with _$NoteOpen {
-  const factory NoteOpen({required String id, String? pageId}) = _NoteOpen;
+  const factory NoteOpen({
+    required String id,
+    String? pageId,
+
+    /// Only asks after the note, to show it to nobody. A conflict copy that is
+    /// opened is sent to the server at once, and all notes that rest with it.
+    @Default(false) bool peek,
+  }) = _NoteOpen;
 
   factory NoteOpen.fromJson(Map<String, dynamic> json) =>
       _$NoteOpenFromJson(json);

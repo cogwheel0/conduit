@@ -2048,7 +2048,11 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.notesGet,
       (open) async => NoteResult(
-        note: await _requireNotes().get(open.id, pageId: open.pageId),
+        note: await _requireNotes().get(
+          open.id,
+          pageId: open.pageId,
+          peek: open.peek,
+        ),
       ),
     );
     _on(ConduitMethodSpecs.notesSave, (r) => _requireNotes().save(r));

@@ -35447,30 +35447,38 @@ public struct NotePageDto: Codable, Equatable, Sendable {
 public struct NoteOpen: Codable, Equatable, Sendable {
   public var id: String
   public var pageId: String?
+  /// Only asks after the note, to show it to nobody. A conflict copy that is
+  /// opened is sent to the server at once, and all notes that rest with it.
+  public var peek: Bool
 
   public init(
     id: String,
-    pageId: String? = nil
+    pageId: String? = nil,
+    peek: Bool = false
   ) {
     self.id = id
     self.pageId = pageId
+    self.peek = peek
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case pageId
+    case peek
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.peek = try container.decodeIfPresent(Bool.self, forKey: .peek) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encode(self.peek, forKey: .peek)
   }
 }
 
@@ -59260,7 +59268,7 @@ let wireEntries: [UInt64] = [
   0x8a462f44da77, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
-  0xee8e2c20dc1e, // dto NoteOpen
+  0x614a9a367d39, // dto NoteOpen
   0x63507e5d4803, // dto NotePageDto
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery
