@@ -25,6 +25,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -197,7 +198,64 @@ Future<void> _askToDelete(WidgetTester tester, String id) async {
   await tester.pumpAndSettle();
 }
 
+/// Links the system can open Conduit with, whoever made them.
+const _links = [
+  'conduit-debug://new?text=hello',
+  'conduit://new${Routes.chat}?text=hello',
+  'conduit://x${Routes.accounts}',
+  'conduit://oauth/callback?code=x',
+  'conduit:new',
+  'https://chat.example.com/c/1',
+  '/no/such/page',
+];
+
 void main() {
+  testWidgets('a link opened while the app runs leaves its pages as they '
+      'are', (tester) async {
+    await _pump(tester, [_profile('a')]);
+    _openPage(_pageId('a'));
+    await tester.pumpAndSettle();
+    final open = _open(tester);
+    check(open).length.equals(2);
+
+    const codec = JSONMethodCodec();
+    for (final link in _links) {
+      Object? taken;
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.navigation.name,
+        codec.encodeMethodCall(
+          MethodCall('pushRouteInformation', {'location': link}),
+        ),
+        (reply) => taken = codec.decodeEnvelope(reply!),
+      );
+      await tester.pumpAndSettle();
+      check(because: link, _open(tester)).deepEquals(open);
+      // A link not taken is given back to the system, which has this app
+      // open it again.
+      check(because: link, taken).equals(true);
+    }
+
+    NavigationService.router.pop();
+    await tester.pumpAndSettle();
+    check(_open(tester)).deepEquals([directConnectionsPageId]);
+  });
+
+  testWidgets('a link that starts the app starts it as usual', (tester) async {
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    for (final link in _links) {
+      tester.platformDispatcher.defaultRouteNameTestValue = link;
+      final container = ProviderContainer();
+      final router = container.read(goRouterProvider);
+      check(
+        because: link,
+        router.routeInformationProvider.value.uri.toString(),
+      ).equals(Routes.splash);
+      NavigationService.detachRouter();
+      router.dispose();
+      container.dispose();
+    }
+  });
+
   testWidgets('a Direct connection saved closes its page for good', (
     tester,
   ) async {
