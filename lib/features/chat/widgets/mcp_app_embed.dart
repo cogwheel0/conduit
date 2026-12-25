@@ -494,6 +494,7 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
             token: _bridgeToken,
           ),
           deliverName: _deliverName,
+          dark: _brightness == Brightness.dark,
         ),
         baseUrl: WebUri(_documentUrl.toString()),
       ),

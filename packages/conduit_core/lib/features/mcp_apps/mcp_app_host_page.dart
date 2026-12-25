@@ -22,18 +22,34 @@ import 'openwebui_mcp_app.dart';
 /// [bridge] is a JavaScript expression for a function that hands the host one
 /// message as JSON text (the web view's native bridge). The host sends one the
 /// other way by calling the global function [deliverName] with its JSON text.
+///
+/// The frame has the host's colour scheme, [dark] to begin with and then the one
+/// of each `theme` the host sends. A browser gives a frame whose page has
+/// another scheme a ground of its own: an app that follows the theme stands on
+/// the chat, and one that stays light in the dark can be read.
 String mcpAppHostPage(
   OpenWebUiMcpAppResource resource, {
   required String title,
   required String bridge,
   required String deliverName,
+  required bool dark,
 }) {
   final relay =
       '''
 (() => {
   'use strict';
   const toHost = $bridge;
-  const app = () => document.getElementById('mcp-app').contentWindow;
+  const frame = () => document.getElementById('mcp-app');
+  const app = () => frame().contentWindow;
+  const follow = (payload) => {
+    let message;
+    try { message = JSON.parse(payload); } catch (_) { return; }
+    const context = message.method === 'ui/notifications/host-context-changed'
+      ? message.params : message.result?.hostContext;
+    if (['light', 'dark'].includes(context?.theme)) {
+      frame().style.colorScheme = context.theme;
+    }
+  };
   let port = null;
   window.addEventListener('message', (event) => {
     if (event.source !== app()) return;
@@ -51,7 +67,9 @@ String mcpAppHostPage(
   });
   Object.defineProperty(window, ${jsonEncode(deliverName)}, {
     value: (payload) => {
-      if (port && typeof payload === 'string') port.postMessage({host: payload});
+      if (!port || typeof payload !== 'string') return;
+      follow(payload);
+      port.postMessage({host: payload});
     },
     writable: false,
     configurable: false,
@@ -67,6 +85,7 @@ String mcpAppHostPage(
       '${relay.replaceAll('</', r'<\/')}</script>'
       '<iframe id="mcp-app" sandbox="allow-scripts allow-forms" '
       'allow="clipboard-write *; fullscreen *" referrerpolicy="no-referrer" '
+      'style="color-scheme:${dark ? 'dark' : 'light'}" '
       'title="${escapeHtmlAttribute(title)}" '
       'srcdoc="${escapeHtmlAttribute(mcpAppFrameDocument(resource))}"></iframe>'
       '</body></html>';
@@ -90,6 +109,7 @@ String mcpAppFrameDocument(OpenWebUiMcpAppResource resource) {
       head:
           '<meta http-equiv="Content-Security-Policy" '
           'content="${escapeHtmlAttribute(policy)}">'
+          '<style>:where(:root){color-scheme:light dark}</style>'
           '<script>${mcpAppFrameScript().replaceAll('</', r'<\/')}</script>',
     ),
   );
@@ -105,6 +125,9 @@ String mcpAppFrameScript() =>
 (() => {
   'use strict';
   const page = window.parent;
+  // Until the app has heard the theme and could follow it, its page has the
+  // frame's scheme: it would flash on a ground of its own.
+  let starting = document.currentScript?.previousElementSibling;
   const {port1: port, port2: theirs} = new MessageChannel();
   // Explicit touch policies reserve vertical gestures for maps and DOM controls.
   // Ordinary charts/content retain browser vertical panning and scroll the chat.
@@ -191,6 +214,9 @@ String mcpAppFrameScript() =>
     {value: host, writable: true, enumerable: true, configurable: true});
   port.onmessage = ({data}) => {
     if (data.top) return deliverToHost(data.top);
+    const style = starting;
+    starting = null;
+    if (style) setTimeout(() => style.remove(), 300);
     let message;
     try { message = JSON.parse(data.host); } catch (_) { return; }
     const event = new MessageEvent('message', {data: message, origin: location.origin});
