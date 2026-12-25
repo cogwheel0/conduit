@@ -111,14 +111,8 @@ void main() {
 
   test('what a joined shell said before is shown, and what it asked then is '
       'not answered', () async {
-    when(() => service.newestLiveShell(server, sessionScopeId: 'scope'))
-        .thenAnswer(
-          (_) async => const TerminalSessionInfo(
-            serverSelectionId: 'http://127.0.0.1:8000',
-            sessionId: 'abc',
-            sessionScopeId: 'scope',
-          ),
-        );
+    when(() => service.liveShells(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => const [TerminalLiveShell(id: 'abc')]);
     // An emulator answers while it reads.
     screen.answers = {'\x1b[6n': '\x1b[1;1R'};
     await connect(mayJoin: true);
