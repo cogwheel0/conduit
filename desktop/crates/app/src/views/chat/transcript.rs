@@ -2123,7 +2123,14 @@ impl Render for Transcript {
             .flex_1()
             .min_h_0()
             .w_full()
-            .child(
+            .child(super::inline_web::clear_of(
+                // Without a header the inset is only the first row's margin.
+                if self.top_inset > TOP_INSET {
+                    self.top_inset
+                } else {
+                    0.
+                },
+                self.composer_room.clone(),
                 list(
                     self.list.clone(),
                     cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
@@ -2131,7 +2138,7 @@ impl Render for Transcript {
                 .size_full()
                 .pt(px(self.top_inset))
                 .pb(px(self.bottom_inset())),
-            )
+            ))
             // Earlier messages slide under the toolbar through a fade (a
             // floating header draws its own, taller one).
             .when(self.painted_fades, |d| {
