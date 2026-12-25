@@ -112,9 +112,7 @@ final class TerminalsService {
     _accountWatch = _container.listen<Object?>(
       openWebUiAuthSessionEpochProvider,
       (previous, next) {
-        _endedWithSession
-          ..clear()
-          ..addAll(_handles.keys);
+        _sessionNumber += 1;
         unawaited(_closeHandles());
       },
     );
@@ -129,9 +127,9 @@ final class TerminalsService {
   ProviderSubscription<TerminalService?>? _serviceWatch;
   final Map<String, _Handle> _handles = <String, _Handle>{};
 
-  /// The handles the last ended session took along: what a window may still
-  /// ask for before it hears of the change.
-  final Set<String> _endedWithSession = <String>{};
+  /// Which of this service's account sessions is in use: a handle starts
+  /// with its own, so that one of an ended session is known as such.
+  int _sessionNumber = 0;
   final Random _random = Random.secure();
 
   TerminalService _service() =>
@@ -166,7 +164,8 @@ final class TerminalsService {
     return [
       for (final server in await withTerminalModel(
         await _chatServers(),
-        modelId == null ? _modelFor : (_) async => modelId,
+        // An empty name is no model's.
+        (modelId ?? '').trim().isEmpty ? _modelFor : (_) async => modelId!,
         scope,
       ))
         if (server.isAvailableForChatScope(scope)) server,
@@ -280,7 +279,7 @@ final class TerminalsService {
         debugMessage: 'the terminals stopped',
       );
     }
-    final handle = _newKey();
+    final handle = '$_sessionNumber.${_newKey()}';
     _handles[handle] = _Handle(session, server, scope, features);
     final opening = terminalPortOpening(
       isDirect: server.isDirect,
@@ -371,23 +370,33 @@ final class TerminalsService {
     );
   }
 
-  Future<TerminalFileContent> read(TerminalPath request) async {
-    if (_endedWithSession.contains(request.handle)) _sessionEnded();
-    final h = _handle(request.handle);
+  /// What [ask] gets through [handle], which belongs to the account session
+  /// it was attached in: no later one is given it, nor told that it failed.
+  Future<T> _inItsSession<T>(
+    String handle,
+    Future<T> Function(_Handle handle) ask,
+  ) async {
     final session = _session();
-    final TerminalFileReadResult result;
+    final number = int.tryParse(handle.split('.').first);
+    if (number != null && number != _sessionNumber) _sessionEnded();
+    final h = _handle(handle);
+    _requireSession(h.account);
     try {
-      result = await _guard(
-        () => _service().readFile(
-          h.server,
-          request.path,
-          sessionScopeId: h.scopeId,
-        ),
-      );
+      return await _guard(() => ask(h));
     } finally {
-      // Read or failed: the next account is told neither.
       _requireSession(session);
     }
+  }
+
+  Future<TerminalFileContent> read(TerminalPath request) async {
+    final result = await _inItsSession(
+      request.handle,
+      (h) => _service().readFile(
+        h.server,
+        request.path,
+        sessionScopeId: h.scopeId,
+      ),
+    );
     final bytes = result.bytes;
     return TerminalFileContent(
       name: result.fileName,
@@ -399,9 +408,9 @@ final class TerminalsService {
   }
 
   Future<TerminalFileContent> download(TerminalPath request) async {
-    final h = _handle(request.handle);
-    final file = await _guard(
-      () => _service().downloadFile(
+    final file = await _inItsSession(
+      request.handle,
+      (h) => _service().downloadFile(
         h.server,
         request.path,
         sessionScopeId: h.scopeId,

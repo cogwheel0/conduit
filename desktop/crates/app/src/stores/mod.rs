@@ -412,8 +412,11 @@ impl Stores {
 
     fn on_event(&self, event: &Event, cx: &mut App) {
         match event {
-            Event::AccountsChanged(_) => {
-                self.accounts.update(cx, |a, cx| a.refresh(cx));
+            Event::AccountsChanged(changed) => {
+                self.accounts.update(cx, |a, cx| {
+                    a.told_active(changed.active_account_id.as_deref(), cx);
+                    a.refresh(cx);
+                });
                 // A session read still on its way holds the list from before
                 // the change: it starts over, so it never adopts that list.
                 self.session.update(cx, |s, cx| s.refresh(cx));

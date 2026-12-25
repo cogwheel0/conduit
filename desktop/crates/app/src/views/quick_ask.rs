@@ -544,7 +544,7 @@ impl QuickAskView {
         });
     }
 
-    fn open_chat(
+    pub(super) fn open_chat(
         &mut self,
         id: String,
         window: &mut Window,

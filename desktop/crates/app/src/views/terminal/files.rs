@@ -28,7 +28,9 @@ use gpui_kit::{
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::accounts::InSession;
 use crate::views::terminal::names::{spelled_out_name, undisguised_name};
+use crate::views::terminal::viewer::{Turn, Until};
 
 /// A file row's menu command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,6 +288,8 @@ impl FilesView {
             return;
         };
         let failed = cx.l10n().terminal_failed_to_load_files();
+        let until = Until::new(&self.stores, |_| true, cx);
+        let turn = Turn::new(true, until.clone(), cx);
         let opening = super::viewer::show(
             self.stores.clone(),
             handle,
@@ -294,11 +298,11 @@ impl FilesView {
                 page: None,
                 failed,
             },
-            |_| true,
+            until,
             window,
             cx,
         );
-        super::viewer::opens(window.window_handle(), true, opening, cx);
+        super::viewer::opens(window.window_handle(), turn, opening, cx);
     }
 
     /// Download…: the file's bytes, where the save panel says.
@@ -306,7 +310,8 @@ impl FilesView {
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        download(self.stores.clone(), handle, path.to_string(), cx);
+        let began = InSession::now(&self.stores.accounts, cx);
+        download(self.stores.clone(), handle, path.to_string(), began, cx);
     }
 
     /// Upload…: files from the system's picker into this folder.
@@ -716,8 +721,13 @@ pub struct DownloadTo(pub Option<PathBuf>);
 impl gpui_kit::Global for DownloadTo {}
 
 /// Downloads `path` through `handle` and saves it where the save panel
-/// says (Downloads at first).
-pub fn download(stores: Stores, handle: String, path: String, cx: &mut App) {
+/// says (Downloads at first). Once the session it `began` in is over, it asks,
+/// writes and says nothing: a save panel open by then stays, and what it
+/// answers is not saved.
+pub fn download(stores: Stores, handle: String, path: String, began: InSession, cx: &mut App) {
+    if !began.lasts(cx) {
+        return;
+    }
     let rpc = stores.connection.read(cx).rpc();
     let call = rpc.call::<methods::TerminalDownload>(&TerminalPath {
         handle,
@@ -733,8 +743,13 @@ pub fn download(stores: Stores, handle: String, path: String, cx: &mut App) {
                 });
             })
         };
-        let file = match call.await {
+        let answer = call.await;
+        if !cx.update(|cx| began.lasts(cx)) {
+            return;
+        }
+        let file = match answer {
             Ok(file) => file,
+            Err(e) if e.code.as_str() == super::viewer::SESSION_ENDED => return,
             Err(e) => {
                 log::warn!("terminal.download: {e}");
                 failed(cx);
@@ -763,6 +778,9 @@ pub fn download(stores: Stores, handle: String, path: String, cx: &mut App) {
                 let Ok(Ok(Some(target))) = asked.await else {
                     return;
                 };
+                if !cx.update(|cx| began.lasts(cx)) {
+                    return;
+                }
                 target
             }
         };
@@ -1217,5 +1235,82 @@ mod tests {
         assert_eq!(human_size(1_500), "1.5 KB");
         assert_eq!(human_size(48_213), "48 KB");
         assert_eq!(human_size(3_200_000), "3.2 MB");
+    }
+
+    /// A download ends with the account session it began in: nothing is asked
+    /// and nothing said after a switch, and what a save panel open by then
+    /// answers isn't written.
+    #[gpui_kit::test]
+    fn a_download_ends_with_the_session_it_began_in(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::accounts::tests::{other, two};
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::TerminalDownload>(|_| {
+            Ok(serde_json::json!({
+                "name": "tides.txt", "contentType": "text/plain", "text": "High water"
+            }))
+        });
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        let temp = crate::temp_dir_for_test();
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Switch {
+            Never,
+            BeforeTheAnswer,
+            BeforeARefusal,
+            WithThePanelOpen,
+        }
+        for switch in [
+            Switch::Never,
+            Switch::BeforeTheAnswer,
+            Switch::BeforeARefusal,
+            Switch::WithThePanelOpen,
+        ] {
+            // To the other account and back: the same id again.
+            let away = |vcx: &mut gpui_kit::VisualTestContext| {
+                for list in [other(), two()] {
+                    stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
+                }
+            };
+            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            let slow = daemon.hold_one::<methods::TerminalDownload>(0);
+            if switch == Switch::BeforeARefusal {
+                let error = conduit_daemon::protocol::error("server.error", "away");
+                daemon.once::<methods::TerminalDownload>(Err(error));
+            }
+            vcx.update(|_, cx| {
+                let began = InSession::now(&stores.accounts, cx);
+                download(
+                    stores.clone(),
+                    "0.h1".into(),
+                    "/srv/tides.txt".into(),
+                    began,
+                    cx,
+                );
+            });
+            vcx.run_until_parked();
+            if matches!(switch, Switch::BeforeTheAnswer | Switch::BeforeARefusal) {
+                away(vcx);
+            }
+            slow.release();
+            vcx.run_until_parked();
+            let asks = matches!(switch, Switch::Never | Switch::WithThePanelOpen);
+            assert_eq!(vcx.did_prompt_for_new_path(), asks, "{switch:?}");
+            let target = temp.path().join(format!("{switch:?}.txt"));
+            if asks {
+                if switch == Switch::WithThePanelOpen {
+                    away(vcx);
+                }
+                let chosen = target.clone();
+                vcx.simulate_new_path_selection(move |_| Some(chosen));
+                vcx.run_until_parked();
+            }
+            assert_eq!(target.exists(), switch == Switch::Never, "{switch:?}");
+            let said = vcx.update(|_, cx| {
+                let failed = cx.l10n().terminal_download_failed();
+                let toasts = &stores.toasts.read(cx).toasts;
+                toasts.iter().any(|t| failed == t.message)
+            });
+            assert!(!said, "{switch:?}");
+        }
     }
 }

@@ -26,6 +26,7 @@ use super::files;
 use super::names::undisguised_name;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+use crate::stores::accounts::InSession;
 use crate::views::sheet::{self, SheetBody};
 
 /// What a read file is shown as.
@@ -66,24 +67,68 @@ pub fn shown(content: &TerminalFileContent) -> Shown {
     }
 }
 
-/// The file being opened, by window, and whether someone clicked it: the next
-/// one takes its place, and with its task goes all it would have shown or said.
+/// How long a file may still open: while the account session it began in
+/// lasts, and what it was asked for from (its chat) is on screen.
+#[derive(Clone)]
+pub struct Until {
+    pub began: InSession,
+    on_screen: Rc<dyn Fn(&App) -> bool>,
+}
+
+impl Until {
+    pub fn new(stores: &Stores, on_screen: impl Fn(&App) -> bool + 'static, cx: &App) -> Self {
+        Self {
+            began: InSession::now(&stores.accounts, cx),
+            on_screen: Rc::new(on_screen),
+        }
+    }
+
+    pub fn holds(&self, cx: &App) -> bool {
+        self.began.lasts(cx) && (self.on_screen)(cx)
+    }
+}
+
+/// A file's turn to be opened, asked for as it is clicked or shown.
+pub struct Turn {
+    asked: u64,
+    clicked: bool,
+    until: Until,
+}
+
+impl Turn {
+    pub fn new(clicked: bool, until: Until, cx: &mut App) -> Self {
+        let openings = cx.default_global::<Openings>();
+        openings.asked += 1;
+        Self {
+            asked: openings.asked,
+            clicked,
+            until,
+        }
+    }
+}
+
+/// The file being opened, by window: the next one takes its place, and with
+/// its task goes all it would have shown or said.
 #[derive(Default)]
-struct Openings(HashMap<WindowId, (bool, Task<()>)>);
+struct Openings {
+    asked: u64,
+    by_window: HashMap<WindowId, (Turn, Task<()>)>,
+}
 
 impl Global for Openings {}
 
-/// `opening` is the file `window` opens now; one nobody clicked does not take
-/// the place of a clicked one.
-pub fn opens(window: AnyWindowHandle, clicked: bool, opening: Task<()>, cx: &mut App) {
-    let openings = &mut cx.default_global::<Openings>().0;
+/// `opening` is the file `window` opens now, unless one asked for after it has
+/// been, or, for one nobody clicked, a clicked one still may.
+pub fn opens(window: AnyWindowHandle, turn: Turn, opening: Task<()>, cx: &mut App) {
     let id = window.window_id();
-    if clicked
-        || openings
-            .get(&id)
-            .is_none_or(|(clicked, t)| !clicked || t.is_ready())
-    {
-        openings.insert(id, (clicked, opening));
+    let waits = |(of, task): &(Turn, Task<()>)| {
+        of.asked > turn.asked
+            || (of.clicked && !turn.clicked && !task.is_ready() && of.until.holds(cx))
+    };
+    let openings = cx.try_global::<Openings>();
+    if !openings.is_some_and(|o| o.by_window.get(&id).is_some_and(waits)) {
+        let openings = cx.default_global::<Openings>();
+        openings.by_window.insert(id, (turn, opening));
     }
 }
 
@@ -99,13 +144,13 @@ pub struct Asked {
     pub failed: String,
 }
 
-/// Reads a file through `handle` and shows it. Read too late for `still`, it
+/// Reads a file through `handle` and shows it. Read too late for `until`, it
 /// shows and says nothing; the task dropped, neither.
 pub fn show(
     stores: Stores,
     handle: String,
     Asked { path, page, failed }: Asked,
-    still: impl Fn(&App) -> bool + 'static,
+    until: Until,
     window: &mut Window,
     cx: &mut App,
 ) -> Task<()> {
@@ -117,7 +162,7 @@ pub fn show(
     let window_handle = window.window_handle();
     cx.spawn(async move |cx| {
         let read = call.await;
-        if !cx.update(|cx| still(cx)) {
+        if !cx.update(|cx| until.holds(cx)) {
             return;
         }
         let content = match read {
@@ -143,7 +188,11 @@ pub fn show(
         let name = undisguised_name(&name);
         // Download… takes this very file, wherever the shell has gone since;
         // one that isn't known, none.
-        let path = content.path.clone();
+        let of = Source {
+            handle: handle.clone(),
+            path: content.path.clone(),
+            began: until.began,
+        };
         let bytes = content
             .base64
             .as_deref()
@@ -170,7 +219,7 @@ pub fn show(
                     // preview.
                     let _ = window_handle.update(cx, |_, window, cx| {
                         sheet::open(window, 640., cx, move |window, cx| {
-                            FileSheet::new(stores, handle, path, name, None, window, cx)
+                            FileSheet::new(stores, of, name, None, window, cx)
                         });
                     });
                 }
@@ -198,7 +247,7 @@ pub fn show(
                 };
                 let _ = window_handle.update(cx, |_, window, cx| {
                     sheet::open(window, 640., cx, move |window, cx| {
-                        FileSheet::new(stores, handle, path, name, text, window, cx)
+                        FileSheet::new(stores, of, name, text, window, cx)
                     });
                 });
             }
@@ -206,12 +255,18 @@ pub fn show(
     })
 }
 
-/// A text file (or one with no preview) in a sheet.
-pub struct FileSheet {
-    stores: Stores,
+/// Where a sheet's file is, for its Download….
+struct Source {
     handle: String,
     /// The file that was read, where the terminal said which.
     path: Option<String>,
+    began: InSession,
+}
+
+/// A text file (or one with no preview) in a sheet.
+pub struct FileSheet {
+    stores: Stores,
+    of: Source,
     name: String,
     text: Option<String>,
     copied: bool,
@@ -221,19 +276,19 @@ pub struct FileSheet {
 impl FileSheet {
     fn new(
         stores: Stores,
-        handle: String,
-        path: Option<String>,
+        of: Source,
         name: String,
         text: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
+        cx.observe(&stores.accounts, |_, _, cx| cx.notify())
+            .detach();
         window.focus(&focus, cx);
         Self {
             stores,
-            handle,
-            path,
+            of,
             name,
             text,
             copied: false,
@@ -282,20 +337,22 @@ impl SheetBody for FileSheet {
             "terminal-file-download",
             format!("{}\u{2026}", l.download()),
         )
-        .disabled(self.path.is_none())
+        .disabled(self.of.path.is_none() || !self.of.began.lasts(cx))
         .on_click(Rc::new({
             let view = view.clone();
             move |_, _, cx| {
-                let Some((stores, handle, Some(path))) = view
+                let Some((stores, handle, Some(path), began)) = view
                     .update(cx, |v, cx| {
                         v.done(cx);
-                        (v.stores.clone(), v.handle.clone(), v.path.clone())
+                        let of = &v.of;
+                        let (handle, path) = (of.handle.clone(), of.path.clone());
+                        (v.stores.clone(), handle, path, of.began.clone())
                     })
                     .ok()
                 else {
                     return;
                 };
-                files::download(stores, handle, path, cx);
+                files::download(stores, handle, path, began, cx);
             }
         }));
         let copy = self.text.as_ref().map(|_| {
@@ -384,7 +441,7 @@ impl Render for FileSheet {
                     .truncate()
                     .child(SharedString::from(self.name.clone())),
             )
-            .children(self.path.as_deref().map(|path| {
+            .children(self.of.path.as_deref().map(|path| {
                 div()
                     .text_size(px(m.small))
                     .font_family(mono_font())
@@ -420,12 +477,13 @@ mod tests {
                     page: None,
                     failed: String::new(),
                 };
-                show(stores, "h1".into(), asked, |_| true, window, cx).detach();
+                let until = Until::new(&stores, |_| true, cx);
+                show(stores, "h1".into(), asked, until, window, cx).detach();
             });
             vcx.run_until_parked();
             vcx.update(|_, cx| {
                 let sheet = sheet::current::<FileSheet>(cx).expect("no sheet");
-                assert_eq!(sheet.read(cx).path.as_deref(), read);
+                assert_eq!(sheet.read(cx).of.path.as_deref(), read);
                 assert_eq!(sheet.read(cx).name(), "report_gnp.exe");
                 sheet::dismiss(cx);
             });

@@ -754,7 +754,8 @@ ChatFileDto _terminalFileDto(
     serverId: file.serverId,
     path: file.path,
     page: file.page,
-    modelId: model,
+    // An answer that names none: its chat's own is used.
+    modelId: (model ?? '').trim().isEmpty ? null : model,
   ),
 );
 

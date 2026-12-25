@@ -20,7 +20,7 @@ use conduit_protocol::{
     AccountSummary, AddAccount, ErrorCode, LibreChatAccountSummary, LibreChatSessionPhase,
     NoParams, PrimaryAccount, ServerDraft, methods,
 };
-use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
 use super::rpc::Rpc;
 
@@ -251,7 +251,34 @@ pub struct AccountsStore {
     held_for: Option<u64>,
     held: Option<AccountNotice>,
     generation: u64,
+    /// Which account session this is, by count, and whose: the active Open
+    /// WebUI account, whether it is signed in, and the account in charge.
+    session: u64,
+    session_of: SessionOf,
     _fetch: Option<Task<()>>,
+}
+
+type SessionOf = (Option<String>, bool, Option<String>);
+
+/// The account session something began in. It ends with it, and does not come
+/// back with the same account.
+#[derive(Clone)]
+pub struct InSession {
+    accounts: Entity<AccountsStore>,
+    session: u64,
+}
+
+impl InSession {
+    pub fn now(accounts: &Entity<AccountsStore>, cx: &App) -> Self {
+        Self {
+            session: accounts.read(cx).session,
+            accounts: accounts.clone(),
+        }
+    }
+
+    pub fn lasts(&self, cx: &App) -> bool {
+        self.accounts.read(cx).session == self.session
+    }
 }
 
 impl EventEmitter<AccountsEvent> for AccountsStore {}
@@ -269,7 +296,32 @@ impl AccountsStore {
             held_for: None,
             held: None,
             generation: 0,
+            session: 0,
+            session_of: SessionOf::default(),
             _fetch: None,
+        }
+    }
+
+    fn session_is(&mut self, of: SessionOf) {
+        if self.session_of != of {
+            self.session_of = of;
+            self.session += 1;
+        }
+    }
+
+    /// The daemon's word that `active` is the active account now. Its list is
+    /// still to be read, and may name the account from before again by then.
+    pub fn told_active(&mut self, active: Option<&str>, cx: &mut Context<Self>) {
+        let (was, signed_in, in_charge) = self.session_of.clone();
+        if was.as_deref() != active {
+            let active: Option<String> = active.map(Into::into);
+            let in_charge = if in_charge == was {
+                active.clone()
+            } else {
+                in_charge
+            };
+            self.session_is((active, signed_in, in_charge));
+            cx.notify();
         }
     }
 
@@ -348,6 +400,7 @@ impl AccountsStore {
     /// Forgets the list: a new daemon session may hold another state.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.session += 1;
         self.list = None;
         self.busy = None;
         self.blocked = None;
@@ -402,6 +455,9 @@ impl AccountsStore {
     fn set_list(&mut self, list: AccountList, cx: &mut Context<Self>) {
         if self.list.as_ref() != Some(&list) {
             self.list = Some(list);
+            let active = self.list.as_ref().and_then(|l| l.active_account_id.clone());
+            let signed_in = self.active().is_some_and(|a| a.has_session);
+            self.session_is((active, signed_in, self.scope_key()));
             cx.notify();
         }
     }
@@ -1037,5 +1093,99 @@ pub(crate) mod tests {
         held.release();
         cx.run_until_parked();
         store.read_with(cx, |a, _| assert_eq!(a.list.as_ref(), Some(&switched)));
+    }
+
+    /// What began in one session ends with it, also when the same account
+    /// comes back, and with nothing else that changes in the list.
+    #[gpui_kit::test]
+    fn a_session_ends_once_and_for_all(cx: &mut gpui_kit::TestAppContext) {
+        type Change = fn(&mut AccountsStore, &mut Context<AccountsStore>);
+        let cases: [(&str, Change, bool); 6] = [
+            (
+                "another name",
+                |s, cx| {
+                    let renamed = list(vec![
+                        account("a", "Avery Quill", true, true),
+                        account("b", "Blake", false, false),
+                    ]);
+                    s.set_list(renamed, cx);
+                },
+                true,
+            ),
+            (
+                "another account and back, by the lists",
+                |s, cx| {
+                    s.set_list(other(), cx);
+                    s.set_list(two(), cx);
+                },
+                false,
+            ),
+            (
+                "another account and back before a list was read",
+                |s, cx| {
+                    s.told_active(Some("b"), cx);
+                    s.told_active(Some("a"), cx);
+                    s.set_list(two(), cx);
+                },
+                false,
+            ),
+            (
+                "signed out and in again",
+                |s, cx| {
+                    let out = list(vec![account("a", "Avery", true, false)]);
+                    s.set_list(out, cx);
+                    s.set_list(two(), cx);
+                },
+                false,
+            ),
+            (
+                "LibreChat takes the chats",
+                |s, cx| {
+                    let mut l = two();
+                    l.primary = PrimaryAccount::LibreChat;
+                    l.active_libre_chat_account_id = Some("lc".into());
+                    s.set_list(l, cx);
+                },
+                false,
+            ),
+            (
+                "a new daemon",
+                |s, cx| {
+                    s.reset(cx);
+                    s.set_list(two(), cx);
+                },
+                false,
+            ),
+        ];
+        for (what, change, lasts) in cases {
+            let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+            let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
+            accounts.update(cx, |s, cx| s.set_list(two(), cx));
+            let began = cx.update(|cx| InSession::now(&accounts, cx));
+            accounts.update(cx, change);
+            assert_eq!(cx.update(|cx| began.lasts(cx)), lasts, "{what}");
+            // What begins now is of the session now.
+            let next = cx.update(|cx| InSession::now(&accounts, cx));
+            assert!(cx.update(|cx| next.lasts(cx)), "{what}");
+        }
+
+        // The list that follows the daemon's word is no further change.
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
+        accounts.update(cx, |s, cx| {
+            s.set_list(two(), cx);
+            s.told_active(Some("b"), cx);
+        });
+        let began = cx.update(|cx| InSession::now(&accounts, cx));
+        accounts.update(cx, |s, cx| s.set_list(other(), cx));
+        assert!(cx.update(|cx| began.lasts(cx)));
+    }
+
+    /// [`two`], with the other account active.
+    pub fn other() -> AccountList {
+        list(vec![
+            account("a", "Avery", false, true),
+            account("b", "Blake", true, true),
+        ])
     }
 }
