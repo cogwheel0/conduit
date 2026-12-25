@@ -65,6 +65,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_owners.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -160,6 +161,7 @@ final class _HermesConnectionTarget {
 /// Inactive connections are created and edited through the same serialized
 /// mutation lane without touching the runtime.
 class HermesConfigController extends Notifier<HermesConfig> {
+  final sessionOwners = HermesSessionOwners();
   String? _runtimeDocumentTrustPrincipalId;
 
   /// Saved connections. Mirrors the durable document, or the in-memory
@@ -1048,6 +1050,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         previousProfile == null || endpointChanged || identityChanged
         ? const Uuid().v4()
         : previousProfile.documentTrustPrincipalId;
+    if (previousProfile != null) sessionOwners.beforeEdit(previousProfile);
     final chosenName = HermesConnectionProfile.sanitizeName(name);
     final String nextName;
     final HermesConnectionNameSource nextNameSource;

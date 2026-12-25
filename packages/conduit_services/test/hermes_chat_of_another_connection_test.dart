@@ -34,6 +34,7 @@ final class _Bench {
   late Future<void> answered;
 
   late final String harbourId;
+  late final String orchardId;
   late final String model;
   late final String chatId;
   late final String questionId;
@@ -100,7 +101,7 @@ final class _Bench {
           ),
         )).savedId!;
     bench.harbourId = await save('Harbour', harbour);
-    final orchardId = await save('Orchard', orchard);
+    bench.orchardId = await save('Orchard', orchard);
     await admin.activate(bench.harbourId);
 
     final models = ModelsService(container);
@@ -139,9 +140,21 @@ final class _Bench {
       await hermes.transcript(bench.harbourSession, reload: true);
       await pumpEventQueue();
     }
-    await admin.activate(orchardId);
+    await admin.activate(bench.orchardId);
     bench.answered = finished.stream.first;
     return bench;
+  }
+
+  /// Harbour is saved with another key, as when the user renews it.
+  Future<void> renewHarbour({String? baseUrl}) {
+    harbour.key = 'renewed-key';
+    return admin.saveConnection(
+      HermesConnectionEdit(
+        id: harbourId,
+        baseUrl: baseUrl ?? harbour.baseUrl,
+        apiKey: harbour.key,
+      ),
+    );
   }
 
   Future<Object?> run(Future<Object?> Function(_Bench) action) =>
@@ -227,6 +240,66 @@ void main() {
       accept ? bench.expectOnHarbour() : bench.expectOnOrchard();
     });
   }
+
+  for (final MapEntry(key: name, value: action) in actions.entries) {
+    test('$name stays in the chat once its connection\'s key is '
+        'renewed', () async {
+      final bench = await _Bench.start();
+      await bench.admin.activate(bench.harbourId);
+      await bench.renewHarbour();
+      expect(await bench.run(action), isA<SendTurnAccepted>());
+      await bench.answered;
+      expect(bench.asked, isEmpty);
+      bench.expectOnHarbour(again: name != 'a typed message');
+    });
+  }
+
+  test('opened again after its connection\'s key is renewed, it is read from '
+      'Hermes', () async {
+    final bench = await _Bench.start(scopeGone: true);
+    await bench.admin.activate(bench.harbourId);
+    await bench.renewHarbour();
+    bench.answered.ignore();
+    final stored = bench.harbour.messages[bench.harbourSession]!;
+    stored.add({...stored.last, 'id': 'late', 'content': 'From pier two.'});
+    final held = await bench.turns.holdForCall(
+      chatId: bench.chatId,
+      model: bench.model,
+    );
+    addTearDown(held.release);
+    expect(
+      held.scope.container.read(chatMessagesProvider).map((m) => m.content),
+      contains(contains('From pier two.')),
+    );
+  });
+
+  test('its connection\'s key renewed while another is in use: it is still '
+      'offered', () async {
+    final bench = await _Bench.start();
+    await bench.renewHarbour();
+    expect(
+      await bench.run(actions['a typed message']!),
+      isA<SendTurnAccepted>(),
+    );
+    await bench.answered;
+    expect(bench.asked, ['Switch to Harbour?']);
+    bench.expectOnHarbour();
+  });
+
+  test('its connection moved to another server: a new session', () async {
+    final bench = await _Bench.start();
+    await bench.admin.deleteConnection(bench.orchardId);
+    await bench.admin.activate(bench.harbourId);
+    bench.orchard.key = 'renewed-key';
+    await bench.renewHarbour(baseUrl: bench.orchard.baseUrl);
+    expect(
+      await bench.run(actions['a typed message']!),
+      isA<SendTurnAccepted>(),
+    );
+    await bench.answered;
+    expect(bench.asked, isEmpty);
+    bench.expectOnOrchard();
+  });
 
   test('its connection deleted: a new session, without an offer', () async {
     final bench = await _Bench.start();

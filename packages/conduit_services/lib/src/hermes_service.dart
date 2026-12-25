@@ -1328,7 +1328,7 @@ final class HermesService {
     final messages = _left.chats[sessionId];
     if (from == null ||
         messages == null ||
-        from == connection.identity ||
+        connection.isInUse(from) ||
         _transcripts.containsKey(sessionId)) {
       return null;
     }

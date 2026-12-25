@@ -2039,9 +2039,15 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // reloadable from the sessions browser. For a Hermes segment embedded in an
   // OpenWebUI chat, reuse only a session recorded by that segment—not global
   // session state that may belong to another conversation.
-  var sessionId =
-      capturedSessionRequiresConnectionIdentity ||
-          capturedSessionConnectionIdentity != null
+  final ownedSessionId =
+      capturedSessionConnectionIdentity == null ||
+          capturedSessionConnectionIdentity ==
+              documentTrustConnectionIdentity ||
+          _nativeHermesOwner(ref, capturedSessionConnectionIdentity)?.id ==
+              (ref.read(hermesConfigProvider) as HermesConfig).connectionId
+      ? capturedSessionId
+      : null;
+  var sessionId = capturedSessionRequiresConnectionIdentity
       ? reusableHermesSessionId(
           candidateSessionId: capturedSessionId,
           candidateConnectionIdentity: capturedSessionConnectionIdentity,
@@ -2049,7 +2055,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           sensitiveValues: _hermesIdentifierSensitiveValues(service),
         )
       : validateHermesOpaqueIdentifier(
-          capturedSessionId,
+          ownedSessionId,
           sensitiveValues: _hermesIdentifierSensitiveValues(service),
         );
   var responsePreviousResponseId = responseInput == null

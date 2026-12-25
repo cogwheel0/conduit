@@ -685,6 +685,13 @@ Future<void>? prepareChatTurnBackend(
   return ready?.then((_) => ask());
 }
 
+/// The saved connection a Hermes session's own chat with [identity] is on.
+HermesConnectionProfile? _nativeHermesOwner(dynamic ref, String identity) {
+  final controller =
+      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
+  return controller.sessionOwners.ownerOf(identity, controller.connections);
+}
+
 /// The saved connection a Hermes session's own [chat] is on, when that is not
 /// the one in use; null too once it is no longer saved. Its own metadata says
 /// so: only this app marks a chat native.
@@ -694,9 +701,7 @@ HermesConnectionProfile? _nativeHermesOwnerElsewhere(
 ) {
   final identity = chat.metadata[kHermesConnectionIdentityMetadataKey];
   if (identity is! String) return null;
-  final owner =
-      (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
-          .connectionForIdentity(identity);
+  final owner = _nativeHermesOwner(ref, identity);
   final active = (ref.read(hermesConfigProvider) as HermesConfig).connectionId;
   return owner?.id == active ? null : owner;
 }
@@ -751,10 +756,7 @@ bool openChatIsOnAnotherHermesConnection(dynamic ref) {
     if (isNativeHermesConversation(chat)) {
       final identity = chat!.metadata[kHermesConnectionIdentityMetadataKey];
       if (identity is! String) return false;
-      return ref
-              .read(hermesConfigProvider.notifier)
-              .connectionForIdentity(identity)
-              ?.id !=
+      return _nativeHermesOwner(ref, identity)?.id !=
           ref.read(hermesConfigProvider).connectionId;
     }
     return _hermesConnectionOwningMixedChatSession(ref) != null;

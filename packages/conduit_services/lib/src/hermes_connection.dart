@@ -72,6 +72,16 @@ final class HermesConnectionKey {
     return null;
   }
 
+  /// Whether [identity], as a chat carries it, is the connection in use's, or
+  /// was before its credentials changed.
+  bool isInUse(String identity) {
+    if (identity == this.identity) return true;
+    final config = _container.read(hermesConfigProvider.notifier);
+    final owner = config.sessionOwners.ownerOf(identity, config.connections);
+    return owner != null &&
+        owner.id == _container.read(hermesConfigProvider).connectionId;
+  }
+
   /// Refuses work kept for another gateway than the one in use; names
   /// neither, as a gateway's identity holds its address.
   static RpcError otherGateway() => const RpcError(
