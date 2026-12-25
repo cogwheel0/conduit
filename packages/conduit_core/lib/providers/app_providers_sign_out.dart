@@ -93,10 +93,13 @@ final class SignOutCoordinator {
         SignOutRequestResult.conflictingRequestIgnored,
       );
     }
+    final over = Completer<void>();
+    _ref.read(endVoiceCallsProvider)(over: over.future);
     late final Future<SignOutRequestResult> operation;
     operation = _signOut(keepServerDetails: keepServerDetails)
         .then((_) => SignOutRequestResult.completed)
         .whenComplete(() {
+          over.complete();
           if (identical(_activeSignOut, operation)) {
             _activeSignOut = null;
             _activeKeepServerDetails = null;
@@ -108,7 +111,6 @@ final class SignOutCoordinator {
   }
 
   Future<void> _signOut({required bool keepServerDetails}) async {
-    _ref.read(endVoiceCallsProvider)();
     final directProfiles = _ref.read(directConnectionProfilesProvider.notifier);
     final directMcpServers = _ref.read(directMcpServersProvider.notifier);
     final hermesConfig = _ref.read(hermesConfigProvider.notifier);

@@ -288,6 +288,13 @@ Future<Conversation> loadConversation(Ref ref, String conversationId) {
 Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawConversationId = identity.rawId;
+  // A shared chat's id is this app's: it was read whole when its link was
+  // opened, and is nowhere else.
+  if (isSharedLinkChatId(rawConversationId)) {
+    final open = ref.read(activeConversationProvider);
+    if (open?.id == rawConversationId) return open!;
+    throw StateError('A shared chat is opened from its link');
+  }
   // A Hermes session's chat is its gateway's: only this device is read for
   // it, and no server of any backend is asked, which would hand that server
   // the session's id.

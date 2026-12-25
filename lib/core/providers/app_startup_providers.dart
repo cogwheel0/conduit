@@ -1503,7 +1503,7 @@ Future<void> _refreshActiveConversationOnResume(Ref ref) async {
 
     final active = ref.read(activeConversationProvider);
     if (active == null ||
-        isTemporaryChat(active.id) ||
+        isChatIdOnlyHere(active.id) ||
         isDirectLocalConversation(active) ||
         isNativeHermesConversation(active) ||
         ref.read(shouldProtectLocalStreamingStateProvider)) {

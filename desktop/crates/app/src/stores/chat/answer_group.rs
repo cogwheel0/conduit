@@ -218,9 +218,8 @@ impl ChatStore {
         }
     }
 
-    /// The message Chat › Regenerate names: the newest answer's first part,
-    /// so an answer of several messages is answered again whole. That is the
-    /// live one until its stored copy is fetched, not the one before it. None
+    /// The message Chat › Regenerate names for the newest answer
+    /// ([`Self::written_again_from`]). That is the live one until its stored copy is fetched, not the one before it. None
     /// while the chat can't, or for one that is not run again.
     pub fn last_answer_to_regenerate(&self) -> Option<String> {
         if !self.can_branch() {
@@ -237,8 +236,7 @@ impl ChatStore {
         if !self.runs_again(row) {
             return None;
         }
-        let first = self.answer_group(row).parts().first().cloned();
-        Some(first.unwrap_or(id))
+        Some(self.written_again_from(&id))
     }
 
     /// The stored messages after the one a regenerate replaces, to the end of
@@ -264,22 +262,28 @@ impl ChatStore {
             .find(|parts| parts.iter().any(|p| p == part))
     }
 
-    /// Runs the answer `part` belongs to again whole, from its first message,
-    /// so that none of the earlier ones is left above the new one. A message
-    /// the server wrote in between is kept: what follows it answers that one.
+    /// The message a Regenerate or Retry of answer `id` names, as the daemon
+    /// says: the first of its answer after the last one the server wrote.
+    fn written_again_from(&self, id: &str) -> String {
+        self.messages()
+            .iter()
+            .find(|m| m.id == id)
+            .and_then(|m| m.regenerate_from.clone())
+            .unwrap_or_else(|| id.to_string())
+    }
+
+    /// Runs the answer `part` belongs to again whole, from where the daemon
+    /// says ([`Self::written_again_from`]), so that none of the earlier ones
+    /// is left above the new one.
     pub fn regenerate_whole(&mut self, part: &str, model: Option<String>, cx: &mut Context<Self>) {
-        let messages = self.messages();
-        let first = self.parts_with(part).and_then(|parts| {
-            let at = messages.iter().position(|m| m.id == part)?;
-            messages[..=at]
-                .iter()
-                .rev()
-                .take_while(|m| m.server_written.is_none())
-                .filter(|m| parts.contains(&m.id))
-                .last()
-                .map(|m| m.id.clone())
-        });
-        self.regenerate(first.as_deref().unwrap_or(part), model, cx);
+        let from = self.written_again_from(part);
+        self.regenerate(&from, model, cx);
+    }
+
+    /// [`Self::regenerate_whole`], with the reasoning effort back to automatic.
+    pub fn regenerate_whole_without_effort(&mut self, part: &str, cx: &mut Context<Self>) {
+        let from = self.written_again_from(part);
+        self.regenerate_with(&from, None, true, cx);
     }
 
     /// Answer `parts`' words as stored, part by part (`messages.answerText`,
