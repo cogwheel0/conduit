@@ -96,6 +96,34 @@ NoteTextThere noteTextThere(NoteRow note, Object? serverData) {
   return same ? NoteTextThere.same : NoteTextThere.kept;
 }
 
+/// Whether note data [text] says all that [part] does, so that nothing is lost
+/// with [part]: its Markdown stands in there as it is, and every file it lists
+/// is listed. False when [part] is more than Markdown, which nobody compares
+/// here.
+bool noteTextHolds(Map<String, dynamic> text, Map<String, dynamic> part) {
+  String? markdown(Map<String, dynamic> data) => switch (data['content']) {
+    {'md': final String md} => md.trim(),
+    _ => null,
+  };
+  Set<String> files(Map<String, dynamic> data) => {
+    if (data['files'] case final List files)
+      for (final file in files)
+        if (file is Map) '${file['id'] ?? file['url']}',
+  };
+  final onlyMarkdown = switch (part['content']) {
+    {'json': final Object? json, 'html': final Object? html} =>
+      json == null && (html == null || html == ''),
+    _ => false,
+  };
+  final whole = markdown(text);
+  final said = markdown(part);
+  return onlyMarkdown &&
+      whole != null &&
+      said != null &&
+      whole.contains(said) &&
+      files(text).containsAll(files(part));
+}
+
 /// [there], the server's note data, with the text edited here in [here] and
 /// the files still beside its pages.
 Map<String, dynamic> noteDataWithEditsOf(
