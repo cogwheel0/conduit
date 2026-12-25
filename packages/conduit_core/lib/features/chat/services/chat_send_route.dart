@@ -101,12 +101,12 @@ enum ChatSendRefusal {
   /// No model is chosen (`isSendBlocked`).
   noModel,
 
-  /// A LibreChat chat with a model that is not LibreChat's: "A LibreChat
-  /// chat continues only with a LibreChat model." (`_sendMessageInternal`).
+  /// A LibreChat chat with a model that is not LibreChat's
+  /// (`_sendMessageInternal`).
   libreChatChatOtherModel,
 
-  /// A LibreChat model in a chat that is not LibreChat's: "A LibreChat model
-  /// can only continue a LibreChat chat." (`_sendLibreChatMessage`).
+  /// A LibreChat model in a chat that is not LibreChat's
+  /// (`_sendLibreChatMessage`).
   libreChatModelOtherChat,
 
   /// A LibreChat model starting a new chat with the temporary-chat switch

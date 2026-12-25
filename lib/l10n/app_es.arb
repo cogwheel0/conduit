@@ -3865,6 +3865,14 @@
   "proxySignInEnded": "Tu inicio de sesión en el proxy ha finalizado.",
   "readOnly": "Solo lectura",
   "readOnlySharedChat": "Este chat se compartió contigo. Solo su propietario puede enviar mensajes.",
+  "sharedChatFrom": "{name} compartió este chat. Solo su propietario puede enviar mensajes.",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "Este es tu chat tal como lo compartiste. Aquí no se pueden enviar mensajes.",
+  "cloneChat": "Clonar chat",
+  "sharedLinkUnavailable": "No se puede abrir este chat compartido. Puede que se haya eliminado o que no se haya compartido contigo.",
+  "sharedLinkOtherAccountTitle": "Chat compartido en otra cuenta",
+  "sharedLinkOtherAccountMessage": "Este chat está en {server}, donde usas otra cuenta. Cambia a ella en Ajustes › Cuentas para abrir el chat aquí, o ábrelo en tu navegador.",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "Profundo",
   "reasoningEffortLight": "Ligero",
   "reasoningEffortModerate": "Moderado",
@@ -5604,6 +5612,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Este modelo no puede responder en este chat. Elige otro modelo y vuelve a intentarlo.",
   "chatStaysOnDeviceNeedsDirectModel": "Este chat permanece en tu dispositivo. Elige un modelo de una conexión directa.",
   "chatBackendHermesTurnedOff": "El Agente Hermes está desactivado. Actívalo en Ajustes → Agente Hermes y vuelve a intentarlo.",
   "@chatBackendHermesTurnedOff": {

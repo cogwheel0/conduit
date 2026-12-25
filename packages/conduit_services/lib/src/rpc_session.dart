@@ -1184,7 +1184,7 @@ class RpcSession {
 
     // queue.*: messages queued behind a running answer.
     _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueRead(r.id));
-    _on(ConduitMethodSpecs.queueAdd, (r) => _requireTurns().queueAdd(r));
+    _on(ConduitMethodSpecs.queueAdd, (r) => _requireTurns().queueAddToShown(r));
     _on(ConduitMethodSpecs.queueEdit, (r) => _requireTurns().queueEdit(r));
     _on(ConduitMethodSpecs.queueRemove, (r) => _requireTurns().queueRemove(r));
     _on(
@@ -1576,9 +1576,9 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.hermesJobsStop,
-      (p) => _need(
-        _hermesAdmin,
-      ).stopJob(p.id, run: p.run, connection: p.connection),
+      (p) =>
+          _need(_hermesAdmin)
+              .stopJob(p.id, run: p.run, connection: p.connection),
     );
     _on(
       ConduitMethodSpecs.hermesJobsDelivery,

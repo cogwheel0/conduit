@@ -758,6 +758,9 @@ pub enum ComposerEvent {
     /// A comparison was chosen beside a file held on this computer
     /// ([`ComposerStore::compares_held_files`]): nothing was sent.
     HeldFilesNotCompared,
+    /// The message may not be queued ([`ComposerStore::queueable`]) and stays
+    /// in the box until the answer ends, or (`waits`) has been sent.
+    KeptForAnswer { waits: bool },
     /// `#` context (`names`: knowledge bases, then notes, files and pages)
     /// stays out of the next message, whose model takes none
     /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
@@ -4190,15 +4193,34 @@ impl ComposerStore {
         !self.send_blocked() && !self.uploading() && self.compares_held_files()
     }
 
-    /// Whether the message may be queued behind a running answer: not with
-    /// a file held on this computer for an `@` model, whose files go with
-    /// that model's own request, never the queued one.
+    /// Whether the message has models of its own, picked for it alone: an
+    /// `@` model other than the chat's, or a comparison (the core's
+    /// `composerBusyActions`, `ownModels`).
+    fn has_own_models(&self) -> bool {
+        let shown = self.selected_model().map(|m| &m.id);
+        self.mention.as_ref().is_some_and(|m| Some(&m.id) != shown)
+            || !self.compare_models().is_empty()
+    }
+
+    /// Whether the message may be queued behind a running answer, or handed
+    /// to it: not one with models of its own, which would go to the chat's;
+    /// nor with a file held on this computer for an `@` model, whose files go
+    /// with that model's own request, never the queued one.
     pub fn queueable(&self) -> bool {
-        !(self.mention.is_some()
-            && self
-                .attachments
-                .iter()
-                .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+        !self.has_own_models()
+            && !(self.mention.is_some()
+                && self
+                    .attachments
+                    .iter()
+                    .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+    }
+
+    /// Says why a message that may not be queued stays in the box, behind an
+    /// answer that runs, or that `waits` to be sent.
+    pub fn say_not_queueable(&self, waits: bool, cx: &mut Context<Self>) {
+        if !self.queueable() {
+            cx.emit(ComposerEvent::KeptForAnswer { waits });
+        }
     }
 
     /// Something to send besides text.
@@ -4721,9 +4743,60 @@ impl ComposerStore {
         if self.channel.is_none() {
             self.refresh_models(cx);
         }
-        let Some(key) = key else {
+        if let Some(key) = key {
+            self.read_draft(&key, cx);
+        }
+    }
+
+    /// The folder of the new chat shown.
+    pub(crate) fn new_chat_folder(&self) -> Option<&str> {
+        self.new_chat_folder.as_deref()
+    }
+
+    /// Whether the chat shown keeps no draft: a temporary one.
+    pub(crate) fn keeps_no_draft(&self) -> bool {
+        self.draft.is_none()
+    }
+
+    /// The new chat shown becomes a `temporary` one, or one that keeps a
+    /// draft. It is the same chat: what it holds stays where it is, and the
+    /// stored draft goes before the words ([`ComposerEvent::DraftLoaded`]).
+    pub(crate) fn change_new_chat_kind(&mut self, temporary: bool, cx: &mut Context<Self>) {
+        if self.keeps_no_draft() == temporary {
             return;
-        };
+        }
+        // The two kinds each keep a pick with the daemon. The model shown goes
+        // along whatever the other's is, and a pick made here is kept there
+        // too, for the next new chat (no temporary one takes a coding agent).
+        if let Some(model) = self.selected_model().cloned() {
+            if self.draft_model.is_none() && !(temporary && model.agent.is_some()) {
+                drop(self.rpc.call::<methods::ModelsSelect>(&SelectModel {
+                    id: model.id.clone(),
+                    chat_id: None,
+                    temporary,
+                }));
+            }
+            self.draft_model = Some(model.id);
+        }
+        if temporary {
+            // The words are the temporary chat's: no stored draft keeps them.
+            self.clear_draft(cx);
+            self.draft = None;
+            self.refresh_models(cx);
+        } else {
+            let key = DraftKey {
+                chat_id: None,
+                folder_id: self.new_chat_folder.clone(),
+            };
+            self.draft = Some(key.clone());
+            self.refresh_models(cx);
+            self.read_draft(&key, cx);
+        }
+        self.draft_unknown = false;
+        cx.notify();
+    }
+
+    fn read_draft(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),

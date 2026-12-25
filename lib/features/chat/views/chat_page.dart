@@ -130,6 +130,7 @@ import '../../navigation/widgets/chats_drawer.dart'
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
@@ -143,6 +144,7 @@ import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
 import '../widgets/file_attachment_widget.dart';
+import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
 import '../services/clipboard_attachment_service.dart';
@@ -478,6 +480,7 @@ Future<void> refreshActiveOpenWebUiConversation(dynamic ref) async {
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (api == null ||
       active == null ||
+      isSharedLinkChatId(active.id) ||
       !conversationUsesOpenWebUiStorage(active)) {
     return;
   }
@@ -4352,11 +4355,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           _copyMessage(currentMessage.content);
         }
       },
-      // Replaying from the first row of the group regenerates the whole turn;
-      // targeting the last would leave its earlier rows stranded above the
-      // replacement.
-      onRegenerate: () =>
-          _regenerateMessage(groupIds.isEmpty ? messageId : groupIds.first),
+      // The whole turn: from this row itself, its earlier ones would be left
+      // stranded above the replacement.
+      onRegenerate: () => _regenerateMessage(rowMetadata.regenerateFrom),
       onRegenerateColumn: (answerId) =>
           _regenerateMessage(messageId, columnAnswerId: answerId),
       allowsRegenerate: assistantAllowsRegenerate(
@@ -4967,15 +4968,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       currentUserProvider2.select((user) => user?.id),
                     ),
                   )) {
-                    return _buildReadOnlyNotice(context);
+                    return ComposerNoticeArea(
+                      child: _buildReadOnlyNotice(context),
+                    );
                   }
                   final readOnlyHermesSource = watchHermesReadOnlySessionSource(
                     composerRef,
                     activeConversation,
                   );
                   if (readOnlyHermesSource != null) {
-                    return HermesReadOnlySessionNotice(
-                      source: readOnlyHermesSource,
+                    return ComposerNoticeArea(
+                      child: HermesReadOnlySessionNotice(
+                        source: readOnlyHermesSource,
+                      ),
                     );
                   }
                   final selectedModelName = composerRef.watch(
@@ -5047,6 +5052,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// folder; the server rejects every write, so no input is offered.
   Widget _buildReadOnlyNotice(BuildContext context) {
     final theme = context.conduitTheme;
+    final chat = ref.read(activeConversationProvider);
+    final sharedLink = isSharedLinkChatId(chat?.id);
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       key: const ValueKey<String>('chat-read-only-notice'),
       margin: const EdgeInsets.symmetric(horizontal: Spacing.md),
@@ -5070,14 +5078,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ),
           const SizedBox(width: Spacing.sm),
           Expanded(
-            child: Text(
-              readOnlyChatNotice(
-                AppLocalizations.of(context)!,
-                ref.read(activeConversationProvider),
-              ),
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textSecondary,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  sharedLink
+                      ? openSharedLinkNoticeText(ref, l10n)
+                      : readOnlyChatNotice(l10n, chat),
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: theme.textSecondary,
+                  ),
+                ),
+                if (sharedLink)
+                  CloneSharedChatButton(
+                    key: ValueKey(chat!.id),
+                    chatId: chat.id,
+                  ),
+              ],
             ),
           ),
         ],
@@ -5290,7 +5308,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     if (_nativePage case final nativePage?) {
-      final chosen = ref.watch(nativeChatPageChosenProvider);
+      // The native page reads a chat by its id, which a shared one lacks.
+      final chosen =
+          ref.watch(nativeChatPageChosenProvider) &&
+          !isSharedLinkChatId(activeConversation?.id);
       nativePage.update(
         chosen: chosen,
         facts: chosen
@@ -5612,6 +5633,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required HermesBotChatPresentation? hermesBot,
   }) {
     final activeConversation = ref.watch(activeConversationProvider);
+    // A shared chat is asked nothing: its title stands in the picker's place.
+    final sharedLink = isSharedLinkChatId(activeConversation?.id);
+    if (sharedLink) modelLabel = activeConversation!.title;
     final isTemporary = openChatIsTemporary(ref.watch);
     final hasMessages = ref.watch(hasChatMessagesProvider);
     final hasSettledConversation = chatConversationSettled(
@@ -5644,7 +5668,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           isLibreChatConversation(actionsConversation),
       reservedDirect:
           selectedModel != null && hasReservedDirectIdentity(selectedModel),
-      computerAvailable: ref.watch(computerAvailableProvider),
+      computerAvailable: !sharedLink && ref.watch(computerAvailableProvider),
     );
     // The switch stays inert until its chat exists, however long that takes,
     // even after the bar's hold.
@@ -5734,11 +5758,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
     // Hide the picker only for a true single-agent Hermes-only install. Mixed
     // setups must retain a way to switch back to an OpenWebUI model.
-    final showModelDropdown = shouldShowChatModelDropdown(
-      selectedModel: selectedModel,
-      isHermesOnly: ref.watch(hermesOnlyModeProvider),
-      isHermesBot: hermesBot != null,
-    );
+    final showModelDropdown =
+        !sharedLink &&
+        shouldShowChatModelDropdown(
+          selectedModel: selectedModel,
+          isHermesOnly: ref.watch(hermesOnlyModeProvider),
+          isHermesBot: hermesBot != null,
+        );
     if (showModelDropdown && maxModelWidth < TouchTarget.minimum) {
       overflowModel = (
         label: modelLabel,
@@ -5824,6 +5850,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// The chat's title over the model; none where it is the bar's one line.
+  String? _barTitleAboveModel() {
+    final chat = ref.watch(activeConversationProvider);
+    return isSharedLinkChatId(chat?.id) ? null : chatHeaderTitle(chat?.title);
+  }
+
   Widget _buildChatToolbarTitle({
     required BuildContext context,
     required bool isLoadingConversation,
@@ -5837,7 +5869,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (plain && hermesBot == null) {
       return Builder(
         builder: (titleContext) => _StripChatTitle(
-          title: chatHeaderTitle(ref.watch(activeConversationProvider)?.title),
+          title: _barTitleAboveModel(),
           modelLabel: modelLabel,
           maxWidth: maxModelWidth,
           showChevron: showModelDropdown,
@@ -5864,7 +5896,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         maxWidth: maxModelWidth,
         isLoading: isLoadingConversation || _isOpeningModelSelector,
         showChevron: showModelDropdown,
-        title: chatHeaderTitle(ref.watch(activeConversationProvider)?.title),
+        title: _barTitleAboveModel(),
         showsTitle: _headerShowsTitle,
         onPressed: () => _openModelSelector(context, menuAnchor: pillContext),
       ),
@@ -6409,6 +6441,7 @@ class _ChatRowLayoutMetadata {
     required this.showModelHeader,
     required this.showActionBar,
     required this.groupMessageIds,
+    required this.regenerateFrom,
   });
 
   final String messageId;
@@ -6441,6 +6474,10 @@ class _ChatRowLayoutMetadata {
   /// no response of its own (user turns, archived variants, decision cards).
   final List<String> groupMessageIds;
 
+  /// The row Regenerate and Retry of this one name
+  /// ([TranscriptRowLayout.writtenAgainFrom]).
+  final String regenerateFrom;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6455,7 +6492,8 @@ class _ChatRowLayoutMetadata {
           showFollowUps == other.showFollowUps &&
           showModelHeader == other.showModelHeader &&
           showActionBar == other.showActionBar &&
-          listEquals(groupMessageIds, other.groupMessageIds);
+          listEquals(groupMessageIds, other.groupMessageIds) &&
+          regenerateFrom == other.regenerateFrom;
 
   @override
   int get hashCode => Object.hash(
@@ -6470,6 +6508,7 @@ class _ChatRowLayoutMetadata {
     showModelHeader,
     showActionBar,
     Object.hashAll(groupMessageIds),
+    regenerateFrom,
   );
 }
 
@@ -6664,6 +6703,7 @@ _ChatListStableLayoutSignature _buildChatListStableLayoutSignature(
       // Decision cards are skipped by the grouped-response pass, so the flag
       // is layout input just like `archivedVariant`.
       ..write(message.metadata?['restoredDesktopDecision'] == true ? 1 : 0)
+      ..write(message.serverWritten == null ? 0 : 1)
       ..write('\u0000')
       ..write(message.versions.length);
     for (final version in message.versions) {
@@ -6755,6 +6795,7 @@ _ChatListStableLayoutMetadata _buildChatListStableLayoutMetadata({
         groupMessageIds: List<String>.unmodifiable([
           for (final member in layout.groupIndices) messages[member].id,
         ]),
+        regenerateFrom: messages[layout.writtenAgainFrom ?? index].id,
         replacesArchivedAssistant: layout.replacesArchivedAssistant,
         showFollowUps: layout.showFollowUps,
       ),

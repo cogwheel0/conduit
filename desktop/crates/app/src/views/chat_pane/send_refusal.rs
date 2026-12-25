@@ -74,6 +74,7 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
         "hermesNotConfigured" => l10n.chat_backend_hermes_not_set_up(),
         "hermesTurnedOff" => l10n.chat_backend_hermes_turned_off(),
         "directChatOtherModel" => l10n.chat_stays_on_device_needs_direct_model(),
+        "modelCannotAnswer" => l10n.chat_model_cannot_answer(),
         "modelsUnread" => l10n.error_message(),
         _ => return None,
     })
@@ -222,6 +223,31 @@ mod tests {
                 "{action:?}"
             );
         }
+    }
+
+    /// The core's shared cases: the window has words for every reason.
+    #[test]
+    fn the_core_shared_backend_refusal_cases() {
+        use crate::shared_cases::{cases, verdict};
+        const FILE: &str = "transcript/backend_refusals.json";
+        let l10n = L10n::new("en");
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let args: BTreeMap<String, String> =
+                    serde_json::from_value(case.take(&["args"])["args"].clone()).unwrap();
+                let reason = args.get("reason").map(String::as_str);
+                let said = if reason.is_some() {
+                    not_ready_text(reason, &l10n)
+                } else {
+                    let said = send_failure_text(&args, None, &l10n);
+                    (said == l10n.chat_backend_model_unavailable()).then_some(said)
+                };
+                let said = said.map(|_| ()).ok_or_else(|| "has no words".to_string());
+                (case.name.clone(), said)
+            })
+            .collect();
+        verdict(FILE, results, &[]);
     }
 
     /// An answer that stopped retrying for the same reason says it in its

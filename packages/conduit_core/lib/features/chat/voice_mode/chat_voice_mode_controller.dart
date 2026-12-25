@@ -893,6 +893,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
     final host = ChatBridgeCallHost(
       ref,
+      account: _account,
       onNotice: (notice) {
         if (!_isCurrent(token) || _disposed) return;
         state = state.copyWith(
@@ -1034,10 +1035,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   /// The account the call belongs to went ([VoiceCallAccount]), or all of
   /// them.
-  void _accountGone() {
-    _realtimeHost?.leaveAccount();
-    unawaited(stop());
-  }
+  void _accountGone() => unawaited(stop());
 
   Future<void> stop() {
     _hangUp();
@@ -1944,7 +1942,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       await _backgroundCoordinator?.keepAlive();
       if (!_isCurrent(token)) return;
       final selectedToolIds = ref.read(selectedToolIdsProvider);
-      _account?.speaks();
+      if (!(_account?.speaks() ?? true)) return;
       await ref.read(chatVoiceSendProvider)(
         ref,
         transcript,

@@ -1061,19 +1061,17 @@
       }
     }
 
-    /// Regenerate on a response's bar: the whole response from its first
-    /// row, as Flutter's does.
+    /// Regenerate and Retry on a response's bar, as Flutter's do.
     private func regenerate(_ rowId: String, withoutReasoningEffort: Bool = false) {
-      guard let row = rows[rowId] else { return }
+      guard rows[rowId] != nil else { return }
       if temporaryChat() {
         handOff?(.stepAside)
         return
       }
-      let first = row.group.first ?? rowId
       let conversation = model.conversation
       Task { [weak self] in
         do {
-          try await self?.model.regenerate(first, withoutReasoningEffort: withoutReasoningEffort)
+          try await self?.model.regenerate(rowId, withoutReasoningEffort: withoutReasoningEffort)
         } catch {
           // The answer stays as it was; the refusal says why, in the words
           // a refused send uses, while the same chat still shows.
@@ -1089,8 +1087,8 @@
       guard reason != .chatClosed, reason != .stopped, presentedViewController == nil else { return }
       let alert = UIAlertController(
         title: nil, message: TranscriptWords(strings).refusal(reason), preferredStyle: .alert)
-      if reason == .notReady || reason == .composerHolds {
-        alert.message = strings.nativeChatPageNotSent
+      if reason == .notReady || reason == .composerHolds { alert.message = strings.nativeChatPageNotSent }
+      if reason.opensStandardPage || reason == .composerHolds {
         alert.addAction(
           UIAlertAction(title: strings.nativeChatPageStepAside, style: .default) { [weak self] _ in
             self?.handOff?(.stepAside)

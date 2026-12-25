@@ -116,8 +116,12 @@ Future<ProviderContainer> _pumpChatPage(
   WidgetTester tester, {
   EdgeInsets? safePadding,
   bool android = false,
+  Size size = const Size(402, 874),
+  double textScale = 1,
 }) async {
-  tester.view.physicalSize = const Size(402, 874);
+  tester.view.physicalSize = size;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final platform = android ? TargetPlatform.android : TargetPlatform.iOS;
@@ -140,6 +144,7 @@ Future<ProviderContainer> _pumpChatPage(
         ),
       ),
       activeConversationProvider.overrideWith(_Active.new),
+      openWebUiChatImportAllowedProvider.overrideWith((_) async => true),
       openWebUiChatSettingsMenuEntryProvider.overrideWith(
         (ref) => OpenWebUiChatSettingsMenuEntry.none,
       ),
@@ -518,4 +523,56 @@ void main() {
     expect(placeholder(), isNull);
     await _tearDown(tester);
   });
+
+  for (final (where, size, textScale) in [
+    ('a phone', const Size(402, 874), 1.0),
+    ('a small phone at 2x text', const Size(320, 568), 2.0),
+    ('a tablet', const Size(1180, 820), 1.0),
+  ]) {
+    for (final android in [true, false]) {
+      testWidgets('a shared chat on $where (android: $android) has its title, '
+          'who shared it and Clone Chat, and no message box', (tester) async {
+        final container = await _pumpChatPage(
+          tester,
+          android: android,
+          size: size,
+          textScale: textScale,
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              _conversation.copyWith(
+                id: 'shared:herbs',
+                userId: 'avery',
+                metadata: const {'openwebui_shared_link_owner': 'Avery'},
+              ),
+            );
+        (container.read(chatMessagesProvider.notifier) as _Messages).show(
+          _firstTurn,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ModernChatInput), findsNothing);
+        expect(
+          find.text(
+            'Avery shared this chat. Only its owner can send messages.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('shared-chat-clone')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.text('Fixture model'), findsNothing);
+        final bar = tester.widget<ConduitAdaptiveAppBarModelSelector>(
+          find.byType(ConduitAdaptiveAppBarModelSelector),
+        );
+        expect(bar.label, 'Windowsill herbs');
+        expect(bar.showChevron, isFalse);
+        await _tearDown(tester);
+      });
+    }
+  }
 }

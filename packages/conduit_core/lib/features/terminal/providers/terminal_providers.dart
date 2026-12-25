@@ -594,7 +594,8 @@ final class TerminalFileRequest {
   final String path;
   final int? page;
 
-  /// The model its answer was asked of, whose machine it is on.
+  /// The model its answer was asked of, whose machine it is on. Null when
+  /// it is not known, never an empty name.
   final String? modelId;
 }
 
@@ -610,7 +611,7 @@ class TerminalDisplayFileNotifier extends Notifier<TerminalFileRequest?> {
     state = TerminalFileRequest(
       path,
       page: page != null && page > 0 ? page : null,
-      modelId: modelId,
+      modelId: (modelId ?? '').trim().isEmpty ? null : modelId,
     );
   }
 

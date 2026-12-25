@@ -39,8 +39,8 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::Button;
 use conduit_protocol::{
-    EmbedDto, EmbedKind, McpAppEvent, McpAppEventKind, McpAppMessage, McpAppOpen, McpAppRef,
-    methods,
+    EmbedDto, EmbedKind, McpAppContext, McpAppEvent, McpAppEventKind, McpAppMessage, McpAppOpen,
+    McpAppRef, methods,
 };
 use futures::StreamExt as _;
 use gpui_kit::prelude::*;
@@ -69,6 +69,11 @@ enum State {
     Loading,
     Open,
     Failed(String),
+}
+
+/// A theme as an app's host names it.
+fn theme_name(dark: bool) -> &'static str {
+    if dark { "dark" } else { "light" }
 }
 
 /// What an embed's page may reach.
@@ -156,6 +161,9 @@ pub struct EmbedView {
     app_id: Option<String>,
     /// The app finished its handshake.
     started: bool,
+    /// The app was last told of a dark theme (first as it opens).
+    dark: bool,
+    _theme: Subscription,
     _page: Option<gpui_kit::Task<()>>,
     /// Waits for word that the page's content rules can't be set.
     _held: Option<gpui_kit::Task<()>>,
@@ -196,6 +204,8 @@ impl EmbedView {
             guard: None,
             app_id: None,
             started: false,
+            dark: false,
+            _theme: cx.observe_global::<ConduitTheme>(|this, cx| this.tell_theme(cx)),
             _page: None,
             _held: None,
             _rule: None,
@@ -318,8 +328,7 @@ impl EmbedView {
             // Its own page and frame; a remote page may go where the web
             // takes it inside its frame, as on the phone.
             .with_navigation_handler(move |url: String| {
-                url.starts_with("about:")
-                    || url.starts_with("data:")
+                preview::own_document(&url)
                     || (remote && (url.starts_with("https://") || url.starts_with("http://")))
             });
         if remote {
@@ -562,18 +571,14 @@ impl EmbedView {
         let (Some(app), Some(store)) = (self.embed.app.clone(), self.store.upgrade()) else {
             return;
         };
-        let t = cx.conduit();
+        self.dark = cx.conduit().dark;
         let call = store
             .read(cx)
             .rpc()
             .call::<methods::McpAppsOpen>(&McpAppOpen {
                 chat_id: store.read(cx).chat_id().to_string(),
                 app,
-                theme: if t.dark {
-                    "dark".into()
-                } else {
-                    "light".into()
-                },
+                theme: theme_name(self.dark).into(),
                 locale: cx.l10n().locale().to_string(),
                 width: 0.,
             });
@@ -609,6 +614,8 @@ impl EmbedView {
         cx: &mut Context<Self>,
     ) {
         self.app_id = Some(session.app_id.clone());
+        // It may have changed while the page was on its way.
+        self.tell_theme(cx);
         let frames = session.frame_domains.clone();
         let builder = self
             .builder(cx)
@@ -623,6 +630,22 @@ impl EmbedView {
             frames: session.frame_domains,
         };
         self.show(builder, session.document, reach, window, cx);
+    }
+
+    /// Tells the running app of the window's theme, when it is another than
+    /// the app was told last.
+    fn tell_theme(&mut self, cx: &mut Context<Self>) {
+        let dark = cx.conduit().dark;
+        let (Some(app_id), Some(rpc)) = (&self.app_id, &self.rpc) else {
+            return;
+        };
+        if std::mem::replace(&mut self.dark, dark) != dark {
+            drop(rpc.call::<methods::McpAppsContext>(&McpAppContext {
+                app_id: app_id.clone(),
+                theme: Some(theme_name(dark).into()),
+                width: None,
+            }));
+        }
     }
 
     fn app_event(&mut self, event: &McpAppEvent, cx: &mut Context<Self>) {
@@ -1009,6 +1032,82 @@ mod tests {
             assert_eq!(v.failure(), Some(l10n.desktop_embed_load_failed().as_str()));
         });
         assert_eq!(daemon.calls::<methods::McpAppsClose>().len(), 1);
+    }
+
+    /// The window turns dark or light: a running app is told once per change,
+    /// one still on its way as soon as it runs, and a closed one never.
+    #[gpui_kit::test]
+    fn an_app_is_told_of_each_change_of_the_theme(cx: &mut gpui_kit::TestAppContext) {
+        use std::rc::Rc;
+
+        use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        let turn = |dark: bool, cx: &mut gpui_kit::App| {
+            let accent = gpui_kit::black();
+            install(
+                ConduitTheme::new("conduit", dark, DesignPrefs::default(), accent),
+                cx,
+            )
+        };
+        cx.update(|cx| turn(false, cx));
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::McpAppsOpen>(|_| {
+            Ok(serde_json::json!({"appId": "app-1", "document": "<p>Synthetic app</p>"}))
+        });
+        daemon.on::<methods::McpAppsClose>(|_| Ok(serde_json::json!({"ok": true})));
+        daemon.on::<methods::McpAppsContext>(|_| Ok(serde_json::json!({"ok": true})));
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let embed: EmbedDto = serde_json::from_value(serde_json::json!({
+            "kind": "mcpApp",
+            "app": {"serverId": "s1", "toolName": "board", "binding": "ui://board"},
+        }))
+        .unwrap();
+        let weak = store.downgrade();
+        let (view, vcx) =
+            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
+        let told = || -> Vec<String> {
+            let calls = daemon.calls::<methods::McpAppsContext>();
+            assert!(calls.iter().all(|c| c["appId"] == "app-1"));
+            let theme = |c: &serde_json::Value| c["theme"].as_str().unwrap().to_string();
+            calls.iter().map(theme).collect()
+        };
+        // Not running: nothing to tell.
+        vcx.update(|_, cx| turn(true, cx));
+        vcx.update(|_, cx| turn(false, cx));
+        vcx.run_until_parked();
+        assert!(told().is_empty());
+
+        // It turns dark while the page is on its way.
+        let opening = daemon.hold::<methods::McpAppsOpen>();
+        view.update_in(vcx, |v, window, cx| v.open(window, cx));
+        vcx.update(|_, cx| turn(true, cx));
+        vcx.run_until_parked();
+        assert!(told().is_empty());
+        opening.release();
+        vcx.run_until_parked();
+        assert_eq!(told(), ["dark"]);
+        assert_eq!(daemon.calls::<methods::McpAppsOpen>()[0]["theme"], "light");
+
+        // Running (a test window has no web view, so the view above ended).
+        view.update(vcx, |v, _| v.app_id = Some("app-1".into()));
+        vcx.update(|_, cx| turn(true, cx));
+        vcx.run_until_parked();
+        assert_eq!(told(), ["dark"], "the same theme again is no change");
+        vcx.update(|_, cx| turn(false, cx));
+        vcx.run_until_parked();
+        assert_eq!(told(), ["dark", "light"]);
+
+        view.update(vcx, |v, cx| v.close(cx));
+        vcx.update(|_, cx| turn(true, cx));
+        vcx.run_until_parked();
+        assert_eq!(told(), ["dark", "light"], "closed");
     }
 
     #[gpui_kit::test]

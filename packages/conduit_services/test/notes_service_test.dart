@@ -704,55 +704,75 @@ void main() {
     expect(firstDone, isTrue, reason: 'the second close did not wait');
     await first;
   });
-  test('offline saves wait for storage and keep markdown', () async {
-    // Save as Note: an answer's words as the server stores them. As Quill
-    // ops, each line end would have been a paragraph of its own.
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
-    addTearDown(PreferencesStore.debugReset);
-    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
-    final api = _OfflineApi();
-    addTearDown(api.dispose);
-    final storage = _Certifying();
-    final container = ProviderContainer(
-      overrides: [
-        openWebUiAccountStorageIsolationProvider.overrideWith(() => storage),
-        appDatabaseProvider.overrideWith(
-          (ref) => storage.ready.isCompleted ? db : null,
-        ),
-        notesListProvider.overrideWith(_NoNotes.new),
-        apiServiceProvider.overrideWith((ref) => api),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        currentUserProvider2.overrideWithValue(_ren),
-        isOnlineProvider.overrideWith((ref) => false),
-        ..._signedIn,
-        workspaceCapabilitiesProvider.overrideWith(
-          (ref) async => throw StateError('offline'),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(openWebUiAccountStorageIsolationProvider);
-    final notes = NotesService(container);
-    addTearDown(notes.close);
-    const words =
-        'A packet of basil seed costs about \$5 [1].\n\n'
-        'Keep the receipt in case it fails to grow.';
+  test(
+    'offline saves wait for storage and keep markdown, a rename too',
+    () async {
+      // Save as Note: an answer's words as the server stores them. As Quill
+      // ops, each line end would have been a paragraph of its own.
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+      final api = _OfflineApi();
+      addTearDown(api.dispose);
+      final storage = _Certifying();
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiAccountStorageIsolationProvider.overrideWith(() => storage),
+          appDatabaseProvider.overrideWith(
+            (ref) => storage.ready.isCompleted ? db : null,
+          ),
+          notesListProvider.overrideWith(_NoNotes.new),
+          apiServiceProvider.overrideWith((ref) => api),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          currentUserProvider2.overrideWithValue(_ren),
+          isOnlineProvider.overrideWith((ref) => false),
+          ..._signedIn,
+          workspaceCapabilitiesProvider.overrideWith(
+            (ref) async => throw StateError('offline'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(openWebUiAccountStorageIsolationProvider);
+      final notes = NotesService(container);
+      addTearDown(notes.close);
+      const words =
+          'A packet of basil seed costs about \$5 [1].\n\n'
+          'Keep the receipt in case it fails to grow.\n\n---\n\n- [ ] Sow it';
 
-    final saving = notes.save(
-      const NoteSave(title: '2026-12-01', markdown: words),
-    );
-    await Future.any<void>([storage.waiting.future, saving.then((_) {})]);
-    storage.ready.complete();
-    container.invalidate(appDatabaseProvider);
-    await saving;
+      final saving = notes.save(
+        const NoteSave(title: '2026-12-01', markdown: words),
+      );
+      await Future.any<void>([storage.waiting.future, saving.then((_) {})]);
+      storage.ready.complete();
+      container.invalidate(appDatabaseProvider);
+      await saving;
 
-    final row = await db.select(db.notes).getSingle();
-    final content = (noteRowToServer(row)['data'] as Map)['content'] as Map;
-    expect(content['md'], words);
-  });
+      final row = await db.select(db.notes).getSingle();
+      final content = (noteRowToServer(row)['data'] as Map)['content'] as Map;
+      expect(content['md'], words);
+
+      final shown = (await notes.get(row.id))!;
+      await notes.save(
+        NoteSave(
+          id: row.id,
+          title: 'Seeds',
+          // As the editor gives them back: a rule is text to it.
+          ops: [
+            for (final op in shown.ops)
+              if (op['insert'] case {'divider': _}) {'insert': '---\n'} else op,
+          ],
+          baseOps: shown.ops,
+        ),
+      );
+      final renamed = await db.select(db.notes).getSingle();
+      expect(renamed.title, 'Seeds');
+      expect(renamed.data, row.data);
+    },
+  );
 
   test('a recording kept while another account took charge is not this '
       'request\'s to list', () async {
