@@ -171,6 +171,7 @@ import 'queued_completions_service.dart';
 import 'server_rules.dart';
 import 'settled.dart';
 import 'shared_link_chats.dart';
+import 'stored_chat.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
 
@@ -231,6 +232,7 @@ ChatMenuAbilities chatMenuAbilitiesOf(
       generateTitle: offered.generateTitle,
       export: offered.export,
       tags: offered.tags,
+      delete: offered.delete,
     );
   } on Object {
     return const ChatMenuAbilities();
@@ -477,6 +479,7 @@ final class ChatsService {
     }
 
     follow(openWebUiChatActionAllowedProvider('export'));
+    follow(openWebUiChatPermissionsProvider);
     follow(libreChatCapabilitiesProvider);
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
@@ -923,10 +926,7 @@ final class ChatsService {
     final appTemporary = turns?.appChatTemporary(id) ?? false;
     Conversation? full = open;
     try {
-      full ??= await readSettled(
-        _container,
-        loadConversationProvider(id).future,
-      );
+      full ??= await readStoredChat(_container, id);
     } on Object catch (error, stackTrace) {
       // A transcript that will not load is worth showing the envelope for
       // rather than pretending the conversation does not exist.
@@ -1025,6 +1025,10 @@ final class ChatsService {
         merge: offered.merge,
         branch: offered.branch,
         deleteMessages: offered.deleteMessages,
+        editMessages: offered.editMessages,
+        regenerate: offered.regenerate,
+        readAloud: offered.readAloud,
+        rate: offered.rate,
         markUnread: offered.markUnread,
         generateTitle: offered.generateTitle,
         share: offered.share,
@@ -1889,10 +1893,7 @@ final class ChatsService {
   Future<Conversation> _load(String chatId) async {
     if (_moved(chatId) case final moved?) chatId = await moved;
     try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      return await readStoredChat(_container, chatId);
     } on Object catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.notFound,

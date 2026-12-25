@@ -8,6 +8,8 @@
       "canRegenerate": true,
       "enabled": ["copy", "regenerate", "share", "delete"], "disabled": ["tts"]
     },
+    {"name": "The account may not regenerate or read aloud", "noRegenerate": true, "noReadAloud": true, "canRegenerate": false, "enabled": ["copy", "share", "delete"], "disabled": []},
+    {"name": "The same, an answer that failed", "noRegenerate": true, "noReadAloud": true, "rejected": true, "canRegenerate": false, "enabled": ["copy", "share", "delete"], "disabled": []},
     {
       "name": "LibreChat has no message deletion",
       "noDelete": true, "canRegenerate": true,

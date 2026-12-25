@@ -134,6 +134,7 @@ import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
 import '../widgets/temporary_chat_refused_notice.dart';
+import '../services/once_stored.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
 import '../widgets/chat_comparison_widgets.dart';
@@ -1215,49 +1216,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<ChatSendPlaceholderHandle?> _handleDraftSend(
     String text,
     MediaAttachmentOwnershipSnapshot files,
-    void Function(ChatSendPlaceholderHandle) onPrepared,
-  ) {
-    final committed = Completer<ChatSendPlaceholderHandle?>();
-    unawaited(
-      _sendMessage(
-        text,
-        sentFiles: files,
-        onSendPrepared: _sendFlight.launching(onPrepared),
-        onDraftCommitted: (handle) {
-          if (!committed.isCompleted) committed.complete(handle);
-        },
-      ).then(
-        (_) {
-          if (!committed.isCompleted) committed.complete(null);
-        },
-        onError: (Object error, StackTrace stack) {
-          if (!committed.isCompleted) committed.completeError(error, stack);
-        },
-      ),
-    );
-    return committed.future;
-  }
+    void Function(ChatSendPlaceholderHandle) onPrepared, {
+    List<Model>? compareModels,
+  }) => onceStored(
+    (onStored) => _sendMessage(
+      text,
+      sentFiles: files,
+      compareModels: compareModels,
+      onSendPrepared: _sendFlight.launching(onPrepared),
+      onDraftCommitted: onStored,
+    ),
+  );
 
   /// Sends the composer's message to the chosen models as one comparison turn.
-  /// The result names the committed turn, so the composer can tell whether it
-  /// still shows that chat. It is null when the turn was refused or not
-  /// written, so the composer keeps the draft.
   Future<ChatSendPlaceholderHandle?> _handleCompareSend(
     String text,
     List<Model> models,
     MediaAttachmentOwnershipSnapshot files,
     void Function(ChatSendPlaceholderHandle) onPrepared,
-  ) async {
-    ChatSendPlaceholderHandle? committed;
-    final result = await _sendMessage(
-      text,
-      sentFiles: files,
-      compareModels: models,
-      onSendPrepared: _sendFlight.launching(onPrepared),
-      onComparisonCommitted: (handle) => committed = handle,
-    );
-    return result.dispatched ? committed : null;
-  }
+  ) => _handleDraftSend(text, files, onPrepared, compareModels: models);
 
   Future<void> _refreshDesktopHermesTranscript(
     String storedId, {
@@ -1830,7 +1807,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     MediaAttachmentOwnershipSnapshot? sentFiles,
     List<ChatContextAttachment>? contextAttachments,
     List<Model>? compareModels,
-    void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
@@ -1841,7 +1817,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         sentFiles: sentFiles,
         contextAttachments: contextAttachments,
         compareModels: compareModels,
-        onComparisonCommitted: onComparisonCommitted,
         onSendPrepared: onSendPrepared,
         onDraftCommitted: onDraftCommitted,
       );
@@ -1855,7 +1830,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required MediaAttachmentOwnershipSnapshot? sentFiles,
     List<ChatContextAttachment>? contextAttachments,
     List<Model>? compareModels,
-    void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
@@ -1881,7 +1855,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         contextAttachments: contextAttachments,
         sendOwner: sendOwner,
         compareModels: compareModels,
-        onComparisonCommitted: onComparisonCommitted,
         onSendPrepared: onSendPrepared,
         onDraftCommitted: onDraftCommitted,
       );
@@ -1899,7 +1872,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required List<ChatContextAttachment>? contextAttachments,
     required Object sendOwner,
     List<Model>? compareModels,
-    void Function(ChatSendPlaceholderHandle committed)? onComparisonCommitted,
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
@@ -1993,18 +1965,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (compareModels != null) {
         // One admission for every model: the answers are siblings of the same
         // user message, so the first one anchors the turn's position.
+        late final ChatSendPlaceholderHandle compared;
         final handles = await durableCompareSend(
           ref,
           text,
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           models: compareModels,
-          onAssistantPlaceholderCreated: onSendPrepared,
+          onAssistantPlaceholderCreated: (handle) {
+            compared = handle;
+            onSendPrepared?.call(handle);
+          },
           toolIds: toolIds.isNotEmpty ? toolIds : null,
           attachmentStates: sentFiles?.attachments,
+          // The words leave the composer once the turn is stored, as another
+          // message's do, not once it has gone to the server.
+          onCommitted: () {
+            retireSentFilesOnce();
+            onDraftCommitted?.call(compared);
+          },
         );
         pendingSends = handles;
         _noteFirstSend(owner, handles.first);
-        onComparisonCommitted?.call(handles.first);
+        onDraftCommitted?.call(handles.first);
         _releaseMessageSendAdmission(sendOwner);
         _activatePinToTopAnchor(
           handles.first,

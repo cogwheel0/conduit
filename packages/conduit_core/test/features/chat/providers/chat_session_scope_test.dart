@@ -191,6 +191,15 @@ void main() {
     expect(a.isStreaming, isFalse);
     expect(b.isStreaming, isTrue);
     expect(b.messages.last.isStreaming, isTrue);
+
+    // A call's Stop Work names the answer.
+    a.container
+        .read(chatMessagesProvider.notifier)
+        .addMessage(_streaming('answer-c'));
+    expect(await b.container.read(stopOneAnswerProvider)('answer-c'), isNull);
+    expect(await a.container.read(stopOneAnswerProvider)('answer-c'), isTrue);
+    expect(a.isStreaming, isFalse);
+    expect(b.isStreaming, isTrue);
   });
 
   test('a queue follows its own chat\'s answer, and sends through the host', () {

@@ -73,6 +73,7 @@ public struct FooterFacts: Equatable, Sendable {
   public var hasText = true
   public var textLooksLikeError = false
   public var hasMessageId = true
+  public var readAloudPermitted = true
   public var ttsInitialized = true
   public var ttsAvailable = true
   public var ttsActiveHere = false
@@ -92,8 +93,8 @@ public struct FooterFacts: Equatable, Sendable {
     chatStreaming: Bool = false, readOnly: Bool = false, voiceReply: Bool = false,
     allowsRegenerate: Bool = true, regenerateAvailable: Bool = true, copyAvailable: Bool = true,
     deleteAvailable: Bool = true, hasError: Bool = false, hasText: Bool = true,
-    textLooksLikeError: Bool = false, hasMessageId: Bool = true, ttsInitialized: Bool = true,
-    ttsAvailable: Bool = true, ttsActiveHere: Bool = false, ttsPlaying: Bool = false,
+    textLooksLikeError: Bool = false, hasMessageId: Bool = true, readAloudPermitted: Bool = true,
+    ttsInitialized: Bool = true, ttsAvailable: Bool = true, ttsActiveHere: Bool = false, ttsPlaying: Bool = false,
     preparingTts: Bool = false, mergeRunningHere: Bool = false, canMerge: Bool = false,
     hasUsageReport: Bool = false, canFork: Bool = false, hermesBranch: Bool = false,
     hermesUndo: Bool = false, previewingVersion: Bool = false, hasShareableText: Bool = true
@@ -111,6 +112,7 @@ public struct FooterFacts: Equatable, Sendable {
     self.hasText = hasText
     self.textLooksLikeError = textLooksLikeError
     self.hasMessageId = hasMessageId
+    self.readAloudPermitted = readAloudPermitted
     self.ttsInitialized = ttsInitialized
     self.ttsAvailable = ttsAvailable
     self.ttsActiveHere = ttsActiveHere
@@ -137,7 +139,8 @@ public enum FooterActions {
     let blockedByStreaming = facts.uiStreaming && !facts.ttsActiveHere
     let ttsUsable = !facts.ttsInitialized || facts.ttsAvailable
     let showsStop = facts.ttsActiveHere && facts.ttsPlaying
-    let showsTts = (showsStop || facts.preparingTts || facts.hasText) && facts.hasMessageId
+    let showsTts =
+      (showsStop || facts.preparingTts || (facts.hasText && facts.readAloudPermitted)) && facts.hasMessageId
     let canStartTts = showsTts && !blockedByStreaming && ttsUsable && !facts.preparingTts
     let canRegenerate =
       facts.allowsRegenerate && facts.regenerateAvailable && !facts.chatStreaming

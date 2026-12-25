@@ -18,6 +18,7 @@ import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.d
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_availability.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
+import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart' show stopAnswerWait;
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
@@ -3200,7 +3201,7 @@ void main() {
     });
 
     ProviderContainer realtimeContainer({
-      bool sends = false,
+      ChatVoiceSend? send,
       bool offersRealtime = true,
       VoiceCallKitPort? callKit,
       Future<void>? routeFound,
@@ -3221,13 +3222,7 @@ void main() {
             _FakeChatVoiceAudioSessionCoordinator(),
           ),
           realtimePcmAudioFactoryProvider.overrideWithValue(() => audio),
-          // What is handed to the chat stays under way.
-          if (sends)
-            chatVoiceSendProvider.overrideWithValue((
-              ref, text, {
-              toolIds, contextAttachments, isVoiceMode = false,
-              voice, onAssistantPlaceholderCreated, agreed,
-            }) => Completer<void>().future),
+          if (send != null) chatVoiceSendProvider.overrideWithValue(send),
           realtimeCallRouteResolverProvider.overrideWithValue((
             _, {
             newChat = false,
@@ -3353,24 +3348,28 @@ void main() {
     );
     }
 
-    test('a realtime call says what its model missed, and stops its work on '
-        'request', () async {
-      final container = realtimeContainer(sends: true);
-      final controller = container.read(
-        chatVoiceModeControllerProvider.notifier,
+    test('a realtime call names the work its model does, says what it missed, '
+        'and stops it on request', () => fakeAsync((time) {
+      // What is handed to the chat stays on its way there.
+      final container = realtimeContainer(
+        send: (
+          ref, text, {
+          toolIds, contextAttachments, isVoiceMode = false,
+          voice, onAssistantPlaceholderCreated, agreed,
+        }) => Completer<void>().future,
       );
-      await controller.start(
-        startNewConversation: false,
-        admittedModel: _model,
+      final controller = container.read(chatVoiceModeControllerProvider.notifier);
+      unawaited(
+        controller.start(startNewConversation: false, admittedModel: _model),
       );
+      time.flushMicrotasks();
       ChatVoiceModeSnapshot shown() =>
           container.read(chatVoiceModeControllerProvider);
-      Future<void> says(String item, {required bool passesOn}) async {
-        for (final event in [
+      void says(String item, {bool passesOn = false}) {
+        [
           {
             'type': 'conversation.item.input_audio_transcription.completed',
-            'item_id': item,
-            'transcript': item,
+            'item_id': item, 'transcript': item,
           },
           {
             'type': 'response.created',
@@ -3378,37 +3377,35 @@ void main() {
           },
           if (passesOn)
             {
-              'type': 'response.output_item.done',
-              'response_id': 'r-$item',
+              'type': 'response.output_item.done', 'response_id': 'r-$item',
               'item': {
                 'type': 'function_call', 'status': 'completed',
                 'name': 'generate_chat_completion',
                 'call_id': 'call-$item', 'arguments': '{"request":"x"}',
               },
             },
-          {
-            'type': 'response.done',
-            'response': {'id': 'r-$item', 'status': 'completed'},
-          },
-        ]) {
-          bridge.inbox.add(event);
-        }
-        await pumpEventQueue();
+          {'type': 'response.done', 'response': {'id': 'r-$item', 'status': 'completed'}},
+        ].forEach(bridge.inbox.add);
+        time.elapse(const Duration(milliseconds: 1));
       }
 
-      await says('Clean up my notes', passesOn: true);
+      says('Clean up my notes', passesOn: true);
       check(shown().canStopWork).isTrue();
       check(shown().modelMissedWords).isFalse();
-      await says('No, stop', passesOn: false);
+      says('No, stop');
       check(shown().modelMissedWords).isTrue();
-
-      await controller.stopWork();
-      await pumpEventQueue();
+      final request = shown().workRequest!;
+      for (final (asked, stopped) in [(request + 1, false), (request, true)]) {
+        unawaited(controller.stopWork(asked));
+        time.elapse(stopAnswerWait);
+        check(shown().canStopWork).equals(!stopped);
+        check(shown().workRequest).equals(stopped ? null : request);
+        check(shown().modelMissedWords).equals(!stopped);
+      }
       check(shown().isActive).isTrue();
-      check(shown().canStopWork).isFalse();
-      check(shown().modelMissedWords).isFalse();
-      await controller.stop();
-    });
+      unawaited(controller.stop());
+      time.elapse(const Duration(seconds: 1));
+    }));
 
     test(
       'a realtime call follows its own chat and ends when another opens',
