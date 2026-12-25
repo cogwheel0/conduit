@@ -510,6 +510,31 @@ void main() {
       check(harness.browser.liveUpdates).isTrue();
     });
 
+    test('its live shells are asked for only where they are the account\'s own',
+        () async {
+      // Without the flag the terminal may be one that lists everyone's.
+      for (final events in [true, false]) {
+        final service = _MockTerminalService();
+        final harness = syncedHarness(
+          service,
+          direct,
+          features: TerminalServerFeatures(events: events),
+        );
+        when(() => service.newestLiveShell(direct, sessionScopeId: 'scope'))
+            .thenAnswer((_) async => null);
+        when(() => service.createSession(direct, sessionScopeId: 'scope'))
+            .thenThrow(StateError('no shell in this test'));
+
+        await harness.context.sync(force: true);
+        await harness.context.connect();
+
+        Future<TerminalSessionInfo?> asks() =>
+            service.newestLiveShell(direct, sessionScopeId: 'scope');
+        events ? verify(asks).called(greaterThan(0)) : verifyNever(asks);
+        harness.dispose();
+      }
+    });
+
     test('a terminal without events is refreshed on demand only', () async {
       final service = _MockTerminalService();
       final harness = syncedHarness(

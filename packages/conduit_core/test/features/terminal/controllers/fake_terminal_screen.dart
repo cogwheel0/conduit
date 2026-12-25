@@ -4,6 +4,9 @@ import 'package:conduit_core/features/terminal/controllers/terminal_screen.dart'
 final class FakeTerminalScreen implements TerminalScreen {
   final StringBuffer written = StringBuffer();
   int clears = 0;
+
+  /// What it sends back while it reads a question.
+  Map<String, String> answers = const {};
   void Function(String data)? output;
   void Function(int columns, int rows)? resized;
 
@@ -14,7 +17,12 @@ final class FakeTerminalScreen implements TerminalScreen {
   int rows = 24;
 
   @override
-  void write(String data) => written.write(data);
+  void write(String data) {
+    written.write(data);
+    for (final MapEntry(key: question, value: answer) in answers.entries) {
+      if (data.contains(question)) output?.call(answer);
+    }
+  }
 
   @override
   void clear() {

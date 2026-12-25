@@ -10,6 +10,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
+import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart' hide addTearDown, test;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -423,6 +425,86 @@ void main() {
         check(away.socketGates).isEmpty();
         check(await closed).equals(4502);
       });
+
+      for (final (what, events, live, refuses, lists, joins, marked) in [
+        (
+          'its newest live shell',
+          true,
+          ['s-1', 's-2'],
+          null,
+          1,
+          [('s-2', true)],
+          true,
+        ),
+        (
+          'a new shell with none live',
+          true,
+          <String>[],
+          null,
+          1,
+          [('session-1', false)],
+          false,
+        ),
+        (
+          'a new shell once the live one refuses',
+          true,
+          ['s-1'],
+          's-1',
+          1,
+          [('s-1', true), ('session-1', false)],
+          false,
+        ),
+        // It might list everyone's.
+        (
+          'a new shell on an older terminal',
+          false,
+          ['s-1'],
+          null,
+          0,
+          [('session-1', false)],
+          false,
+        ),
+      ]) {
+        test('a page gets $what', () async {
+          server
+            ..events = events
+            ..live = live
+            ..refuses = refuses;
+          final terminals = TerminalsService(container);
+          addTearDown(terminals.dispose);
+          final attached = await terminals.attach(
+            const TerminalAttach(serverId: 'box'),
+          );
+          final window = StreamChannelController<dynamic>();
+          final heard = <String>[];
+          final told = Completer<void>();
+          window.local.stream.listen((message) {
+            final text = message is String
+                ? message
+                : utf8.decode(message as List<int>);
+            heard.add(text);
+            if (text == 'now') told.complete();
+          });
+          unawaited(terminals.tunnel(attached.handle, window.foreign));
+          await told.future;
+
+          check(server.joined).deepEquals(joins);
+          check(server.listed).deepEquals([
+            for (var i = 0; i < lists; i++) 'local:sidebar-terminal',
+          ]);
+          check(heard).deepEquals([
+            if (marked) ...[
+              '{"type":"replay","on":true}',
+              TerminalShell.resetScreen,
+              'said',
+              '{"type":"replay","on":false}',
+            ] else
+              'said',
+            'now',
+          ]);
+          await window.local.sink.close();
+        });
+      }
     },
   );
 
@@ -1002,6 +1084,18 @@ final class _GatedServer {
   /// DELETE), except a shell's session.
   final List<String> writes = <String>[];
   final Completer<void> sessionAsked = Completer<void>();
+
+  /// Whether the terminal has the `/events` socket (0.15.0 and later).
+  bool events = true;
+
+  /// The account's live shells, oldest first, and one that is in use.
+  List<String> live = <String>[];
+  String? refuses;
+
+  /// The sessions a list of shells was asked for, and the shells joined,
+  /// with whether as one that went on.
+  final List<String?> listed = <String?>[];
+  final List<(String, bool)> joined = <(String, bool)>[];
   final Completer<void> settingsAsked = Completer<void>();
   Completer<void>? sessionHold;
   final Completer<void> readAsked = Completer<void>();
@@ -1083,9 +1177,38 @@ final class _GatedServer {
       }, onDone: () => eventsClosed.add(null));
       return;
     }
-    if (socket && path.startsWith('/api/v1/terminals/box/api/terminals/')) {
+    const shells = '/api/v1/terminals/box/api/terminals';
+    if (socket && path.startsWith('$shells/')) {
       final ws = await WebSocketTransformer.upgrade(request);
-      ws.listen((_) {});
+      final id = path.substring(shells.length + 1);
+      ws.listen((message) {
+        if (message is! String) return;
+        final frame = jsonDecode(message) as Map<String, dynamic>;
+        if (frame['type'] != 'auth') return;
+        joined.add((id, frame['resume'] == true));
+        if (id == refuses) return unawaited(ws.close(4009, 'in use'));
+        void say(int start, int end, String text) {
+          if (frame['resume'] == true) {
+            ws.add(jsonEncode({'type': 'output', 'start': start, 'end': end}));
+          }
+          ws.add(utf8.encode(text));
+        }
+
+        say(0, 4, 'said');
+        say(4, 7, 'now');
+      });
+      return;
+    }
+    if (request.method == 'GET' && path == shells) {
+      listed.add(request.headers.value('x-session-id'));
+      response.headers.contentType = ContentType.json;
+      response.write(
+        jsonEncode(<Map<String, Object>>[
+          for (final (n, id) in live.indexed)
+            {'id': id, 'created_at': '2026-12-25T09:0$n:00Z', 'pid': n},
+        ]),
+      );
+      await response.close();
       return;
     }
     const files = '/api/v1/terminals/box/files/';
@@ -1157,7 +1280,10 @@ final class _GatedServer {
         ];
       case ('GET', '/api/v1/terminals/box/api/config'):
         body = <String, dynamic>{
-          'features': <String, dynamic>{'terminal': false, 'events': true},
+          'features': <String, dynamic>{
+            'terminal': false,
+            if (events) 'events': true,
+          },
         };
       case (
         'GET',

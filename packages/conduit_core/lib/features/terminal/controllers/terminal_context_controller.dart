@@ -32,6 +32,9 @@ final class TerminalContextController with TerminalChangeNotifier {
 
   bool _didAutoSelectFallback = false;
   bool _terminalSupported = true;
+
+  /// Whether the server lists the account's own live shells.
+  bool _mayJoinShell = false;
   bool _disposed = false;
   String? _syncKey;
   int _syncGeneration = 0;
@@ -83,6 +86,7 @@ final class TerminalContextController with TerminalChangeNotifier {
         '$sessionScopeId';
     if (!force && _syncKey == nextSyncKey) return;
     _syncKey = nextSyncKey;
+    _mayJoinShell = false;
     final syncGeneration = ++_syncGeneration;
 
     _browserController.stopLiveUpdates();
@@ -102,6 +106,7 @@ final class TerminalContextController with TerminalChangeNotifier {
         return;
       }
       _setTerminalSupported(features.terminal);
+      _mayJoinShell = features.events;
       _browserController.setFeatures(selectedServer, sessionScopeId, features);
 
       final cwd = await service.getCwd(
@@ -166,6 +171,7 @@ final class TerminalContextController with TerminalChangeNotifier {
     sessionScopeId: sessionScopeId,
     disconnectedLabel: _disconnectedLabel(),
     onFailure: () => _onFailure(TerminalContextFailure.connect),
+    mayJoin: _mayJoinShell,
   );
 
   bool _isCurrentSync(

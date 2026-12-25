@@ -7,6 +7,10 @@
 //! a terminal emulator can parse it without holding up the UI thread; the
 //! end of the socket reaches `on_closed` once, with the close code when
 //! there was one.
+//!
+//! A shell that went on without the window is joined again: what it said
+//! before comes first, between the daemon's `{"type":"replay","on":true}` and
+//! the same with false, and `on_output` hears that it is a replay.
 
 use std::time::Duration;
 
@@ -91,7 +95,7 @@ pub fn spawn(
     handle: &str,
     initial: Vec<TerminalInput>,
     on_open: impl FnOnce() + Send + 'static,
-    mut on_output: impl FnMut(&[u8]) + Send + 'static,
+    mut on_output: impl FnMut(&[u8], bool) + Send + 'static,
     on_closed: impl FnOnce(TerminalEnd) + Send + 'static,
 ) -> TerminalLink {
     let (tx, mut rx) = mpsc::unbounded_channel::<Command>();
@@ -120,6 +124,7 @@ pub fn spawn(
         }
         let mut ping = interval(PING_EVERY);
         ping.tick().await;
+        let mut replay = false;
         let end = loop {
             tokio::select! {
                 command = rx.recv() => match command {
@@ -140,11 +145,13 @@ pub fn spawn(
                     }
                 }
                 message = ws.next() => match message {
-                    Some(Ok(Message::Binary(bytes))) => on_output(&bytes),
+                    Some(Ok(Message::Binary(bytes))) => on_output(&bytes, replay),
                     Some(Ok(Message::Text(text))) => {
                         // A server's own JSON (a pong) is not output.
                         if !text.trim_start().starts_with('{') {
-                            on_output(text.as_bytes());
+                            on_output(text.as_bytes(), replay);
+                        } else if let Some(on) = replay_mark(&text) {
+                            replay = on;
                         }
                     }
                     Some(Ok(Message::Close(frame))) => {
@@ -158,6 +165,12 @@ pub fn spawn(
         on_closed(end);
     });
     TerminalLink { input: tx }
+}
+
+/// Whether the daemon says with `text` that a replay begins or ends.
+fn replay_mark(text: &str) -> Option<bool> {
+    let mark: serde_json::Value = serde_json::from_str(text).ok()?;
+    (mark["type"] == "replay").then(|| mark["on"].as_bool())?
 }
 
 fn connect_request(
@@ -197,6 +210,14 @@ mod tests {
             value,
             serde_json::json!({"type": "resize", "cols": 100, "rows": 30})
         );
+    }
+
+    #[test]
+    fn a_replay_is_marked_by_the_daemon() {
+        assert_eq!(replay_mark(r#"{"type":"replay","on":true}"#), Some(true));
+        assert_eq!(replay_mark(r#"{"type":"replay","on":false}"#), Some(false));
+        assert_eq!(replay_mark(r#"{"type":"pong"}"#), None);
+        assert_eq!(replay_mark("{ not json"), None);
     }
 
     #[test]

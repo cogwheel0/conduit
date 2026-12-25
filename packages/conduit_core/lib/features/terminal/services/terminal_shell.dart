@@ -1,0 +1,228 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../models/terminal_models.dart';
+import 'terminal_service.dart';
+
+/// What a shell put out, as it came (bytes or text). With [replay], a shell
+/// that was joined said it before: what it asks or copies was meant for then.
+typedef TerminalShellOutput = ({Object data, bool replay});
+
+/// A page's shell on a terminal server: the one the page had, which goes on
+/// without it on Open Terminal 0.16.2 and later, or a new one.
+final class TerminalShell {
+  TerminalShell._({
+    required TerminalService service,
+    required TerminalServerInfo server,
+    required String sessionScopeId,
+    required WebSocketChannel Function(Uri uri) openChannel,
+    required String? Function() token,
+    required void Function() requireCurrent,
+  }) : _service = service,
+       _server = server,
+       _sessionScopeId = sessionScopeId,
+       _openChannel = openChannel,
+       _token = token,
+       _requireCurrent = requireCurrent;
+
+  /// Joins the newest live shell the server lists for this account and
+  /// [sessionScopeId] when it [mayJoin], else, or once that one refuses,
+  /// makes one. [requireCurrent] throws once the account session it is for
+  /// is over: nothing is asked after that.
+  static Future<TerminalShell> open({
+    required TerminalService service,
+    required TerminalServerInfo server,
+    required String sessionScopeId,
+    required bool mayJoin,
+    required WebSocketChannel Function(Uri uri) openChannel,
+    required String? Function() token,
+    required void Function() requireCurrent,
+  }) async {
+    final shell = TerminalShell._(
+      service: service,
+      server: server,
+      sessionScopeId: sessionScopeId,
+      openChannel: openChannel,
+      token: token,
+      requireCurrent: requireCurrent,
+    );
+    if (mayJoin) {
+      requireCurrent();
+      final live = await service.newestLiveShell(
+        server,
+        sessionScopeId: sessionScopeId,
+      );
+      requireCurrent();
+      if (live != null) {
+        try {
+          await shell._connect(live, join: true);
+          return shell;
+        } on Object catch (error) {
+          _joinFailed(error);
+        }
+      }
+    }
+    await shell._make();
+    return shell;
+  }
+
+  /// Puts the emulator back to its start, for the replay that follows: the
+  /// main screen, no modes, nothing on it or above it.
+  static const String resetScreen =
+      '\x1b[?1049l\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l'
+      '\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[r\x1b[0m\x1b[H\x1b[2J\x1b[3J';
+
+  /// The server sends a replay in pieces of this size, the last one shorter.
+  static const int _replayPiece = 64 * 1024;
+
+  final TerminalService _service;
+  final TerminalServerInfo _server;
+  final String _sessionScopeId;
+  final WebSocketChannel Function(Uri uri) _openChannel;
+  final String? Function() _token;
+  final void Function() _requireCurrent;
+
+  final StreamController<TerminalShellOutput> _output =
+      StreamController<TerminalShellOutput>();
+  WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _subscription;
+  String? _resize;
+  bool _joined = false;
+  bool _heard = false;
+  bool _replaying = false;
+  bool _lastPiece = false;
+  bool _closed = false;
+
+  /// The shell this is, on the server.
+  late TerminalSessionInfo session;
+
+  /// Ends when the shell does, or its socket.
+  Stream<TerminalShellOutput> get output => _output.stream;
+
+  /// Sends keystrokes (bytes), or a `resize` or `ping` (JSON text).
+  void send(Object message) {
+    if (message is String && message.contains('"resize"')) _resize = message;
+    _channel?.sink.add(message);
+  }
+
+  /// Lets the shell go: it goes on where the server keeps it.
+  Future<void> close() async {
+    _closed = true;
+    final channel = _channel;
+    _channel = null;
+    unawaited(_subscription?.cancel() ?? Future<void>.value());
+    if (!_output.isClosed) unawaited(_output.close());
+    await channel?.sink.close();
+  }
+
+  Future<void> _make() async {
+    _requireCurrent();
+    final made = await _service.createSession(
+      _server,
+      sessionScopeId: _sessionScopeId,
+    );
+    await _connect(made, join: false);
+  }
+
+  Future<void> _connect(TerminalSessionInfo to, {required bool join}) async {
+    _requireCurrent();
+    final channel = _openChannel(
+      _service.buildWebSocketUri(_server, to.sessionId),
+    );
+    try {
+      await channel.ready;
+      _requireCurrent();
+      final token = _token();
+      if (token == null || token.isEmpty) {
+        throw StateError('no credential for this terminal');
+      }
+      if (_closed) throw StateError('the shell was let go');
+      channel.sink.add(
+        jsonEncode(<String, dynamic>{
+          ...buildTerminalWebSocketAuthPayload(
+            _server,
+            token: token,
+            sessionScopeId: _sessionScopeId,
+          ),
+          // Says where in the output each piece is, and so where the replay
+          // ends.
+          if (join) 'resume': true,
+        }),
+      );
+    } on Object {
+      // A socket that never opened may never finish closing.
+      unawaited(
+        channel.sink.close().then<void>((_) {}, onError: (Object _) {}),
+      );
+      rethrow;
+    }
+    session = to;
+    _joined = _replaying = join;
+    _heard = _lastPiece = false;
+    _channel = channel;
+    if (_resize case final resize?) channel.sink.add(resize);
+    _subscription = channel.stream.listen(
+      _onMessage,
+      onDone: _onDone,
+      onError: (Object _) => _onDone(),
+      cancelOnError: true,
+    );
+  }
+
+  void _onMessage(dynamic message) {
+    if (message is! Object) return;
+    if (_joined && !_heard) {
+      _heard = true;
+      _output.add((data: utf8.encode(resetScreen), replay: true));
+    }
+    if (_joined && message is String) {
+      if (_piece(message) case final length?) {
+        _lastPiece = length < _replayPiece;
+        return;
+      }
+    }
+    _output.add((data: message, replay: _replaying));
+    if (_lastPiece) _replaying = false;
+  }
+
+  void _onDone() {
+    _channel = null;
+    if (_closed) return;
+    // Refused: another window has it, or it ended since it was listed.
+    if (_joined && !_heard) {
+      _joinFailed('closed');
+      _joined = false;
+      unawaited(_make().catchError((Object _) => close()));
+      return;
+    }
+    unawaited(_output.close());
+  }
+
+  /// How long the piece of output is that [message] announces; null when it
+  /// announces none.
+  static int? _piece(String message) {
+    if (!message.startsWith('{')) return null;
+    try {
+      final note = jsonDecode(message);
+      if (note case {
+        'type': 'output',
+        'start': final int start,
+        'end': final int end,
+      }) {
+        return end - start;
+      }
+    } on FormatException {
+      // Not one, then.
+    }
+    return null;
+  }
+
+  static void _joinFailed(Object error) => DebugLogger.info(
+    'a live shell could not be joined',
+    scope: 'terminal/shell',
+    data: <String, Object?>{'errorType': error.runtimeType.toString()},
+  );
+}
