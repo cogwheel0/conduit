@@ -2,12 +2,14 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import '../features/artifacts/made_artifact.dart';
 import '../features/visualizations/visualization_call.dart'
     show kRenderVisualizationToolId;
 import '../features/visualizations/visualization_dispatch.dart';
 import '../utils/structured_json.dart';
 import '../utils/undisguised_name.dart';
 import '../utils/unicode_prefix.dart';
+import '../utils/utf16_sanitizer.dart';
 
 /// Typed representation of Open WebUI structured `output` items.
 ///
@@ -361,10 +363,55 @@ final class ShownTerminalFile {
   int get hashCode => Object.hash(serverId, path, contentType, page);
 }
 
+/// The artifacts an answer made or changed with Open WebUI's `manage_artifact`
+/// tool (0.14), each once, at its last change, and none that it deleted after:
+/// the web client's chips (`structuredOutput.ts`). A tool of another server can
+/// have the same name, and makes none.
+List<MadeArtifact> madeArtifacts(List<dynamic>? output) {
+  final artifacts = <String, MadeArtifact>{};
+  for (final (call, result) in _toolResults(output, 'manage_artifact')) {
+    if (call['tool_id'] != 'builtin:manage_artifact' ||
+        result['status'] != 'success') {
+      continue;
+    }
+    final id = result['id'];
+    if (id is! String || !isArtifactId(id)) continue;
+    final arguments = call['arguments'];
+    final asked = arguments is String ? _jsonValue(arguments) : arguments;
+    final method = asked is Map ? asked['method'] : null;
+    if (!const {'create', 'update', 'delete'}.contains(method)) continue;
+    artifacts.remove(id);
+    if (method == 'delete') continue;
+    final title = result['title'];
+    artifacts[id] = MadeArtifact(id: id, title: _artifactTitle(title));
+  }
+  return artifacts.values.toList();
+}
+
+String _artifactTitle(Object? title) {
+  if (title is! String) return '';
+  final line = undisguisedName(
+    sanitizeUtf16(title).replaceAll(RegExp(r'\s+'), ' ').trim(),
+  );
+  return line.length <= 200
+      ? line
+      : '${sanitizeUtf16(line.substring(0, 200)).trimRight()}…';
+}
+
 /// Each `display_file` call in [output] that showed a file which exists, with
 /// its decoded result.
 Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _displayFileResults(
   List<dynamic>? output,
+) => _toolResults(output, 'display_file').where((found) {
+  final (_, result) = found;
+  return result['type'] == 'file' && result['exists'] != false;
+});
+
+/// Each call of the tool [name] in [output] with its result, where that is a
+/// JSON object.
+Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _toolResults(
+  List<dynamic>? output,
+  String name,
 ) sync* {
   if (output == null || output.isEmpty) return;
   final results = <String, Map<dynamic, dynamic>>{};
@@ -377,7 +424,7 @@ Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _displayFileResults(
   for (final call in output) {
     if (call is! Map ||
         call['type'] != 'function_call' ||
-        call['name'] != 'display_file') {
+        call['name'] != name) {
       continue;
     }
     final item = results[call['call_id']?.toString() ?? call['id']?.toString()];
@@ -385,11 +432,7 @@ Iterable<(Map<dynamic, dynamic>, Map<dynamic, dynamic>)> _displayFileResults(
     final result = _jsonValue(
       _toolResultText(item['output'] ?? item['content']),
     );
-    if (result is Map &&
-        result['type'] == 'file' &&
-        result['exists'] != false) {
-      yield (call, result);
-    }
+    if (result is Map) yield (call, result);
   }
 }
 

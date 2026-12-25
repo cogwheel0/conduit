@@ -71,7 +71,18 @@ final class _Handle {
   /// ([TerminalsService.whileAttached]): a Computer view's relay.
   final List<Future<void> Function()> releases = <Future<void> Function()>[];
 
+  /// Ends each shell open through this handle. With [taken], the window is
+  /// told that it has the terminal no longer.
+  final Set<void Function({required bool taken})> shells = {};
+
+  void endShells({bool taken = false}) {
+    for (final end in shells.toList()) {
+      end(taken: taken);
+    }
+  }
+
   Future<void> close() async {
+    endShells();
     for (final release in releases) {
       try {
         await release();
@@ -252,6 +263,10 @@ final class TerminalsService {
 
   Future<TerminalAttached> attach(TerminalAttach request) async {
     final session = _session();
+    if (request.accountId case final id?
+        when _container.read(apiServiceProvider)?.serverConfig.id != id) {
+      _sessionEnded();
+    }
     final scope = _scope(request.scopeId);
     final server = (await _available(
       request.scopeId,
@@ -664,14 +679,25 @@ final class TerminalsService {
       await _closeWith(window, 4502, 'could not reach the terminal');
       return;
     }
+    // The handle was let go meanwhile.
+    if (!identical(_handles[handle], h)) {
+      unawaited(shell.close());
+      await _closeWith(window, 4404, 'no such terminal');
+      return;
+    }
     final done = Completer<void>();
-    void finish() {
+    void finish({bool taken = false}) {
       if (done.isCompleted) return;
       done.complete();
       unawaited(shell.close());
-      unawaited(window.sink.close());
+      unawaited(
+        taken
+            ? _closeWith(window, 4404, 'no such terminal')
+            : window.sink.close(),
+      );
     }
 
+    h.shells.add(finish);
     final fromWindow = window.stream.listen(
       (message) {
         // Keystrokes are bytes; `resize` and `ping` are JSON text. Both
@@ -700,6 +726,7 @@ final class TerminalsService {
       cancelOnError: true,
     );
     await done.future;
+    h.shells.remove(finish);
     await fromWindow.cancel();
     await fromShell.cancel();
   }
@@ -811,6 +838,11 @@ final class TerminalsService {
   Future<void> _closeHandles() async {
     final handles = _handles.values.toList();
     _handles.clear();
+    // First, and all of them: nothing more is typed into the last account's
+    // shells while the rest ends.
+    for (final h in handles) {
+      h.endShells(taken: true);
+    }
     for (final h in handles) {
       await h.close();
     }

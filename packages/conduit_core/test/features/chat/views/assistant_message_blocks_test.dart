@@ -124,6 +124,7 @@ void main() {
         AssistantEmbedsBlock() => 'embeds',
         AssistantStatusBlock() => 'status',
         AssistantMarkdownBlock(:final block) => block.kind.name,
+        AssistantArtifactsBlock() => 'artifacts',
         AssistantErrorBlock() => 'error',
         AssistantCodeExecutionBlock() => 'codeExecution',
         AssistantChangedFilesBlock() => 'changedFiles',

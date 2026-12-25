@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 
 import '../../../models/chat_message.dart';
 import '../../../utils/source_reference_helper.dart';
+import '../../artifacts/made_artifact.dart';
 import '../../hermes/models/hermes_error_surface.dart';
 import '../../hermes/models/hermes_inline_diff.dart';
 import '../../hermes/services/hermes_run_transport.dart'
@@ -23,6 +24,7 @@ import '../../../services/structured_output.dart'
         ShownTerminalFile,
         displayedChatFiles,
         displayedTerminalFiles,
+        madeArtifacts,
         outputCompactions,
         parseOpenWebUIStructuredOutput;
 import '../../../services/structured_output_renderer.dart'
@@ -51,13 +53,14 @@ import 'chat_turn_render_state.dart';
 ///    alerts, reasoning, tool calls, code-interpreter runs and other
 ///    sections, as `segmentAssistantMessage` splits the content, normalised
 ///    for a plain markdown renderer;
-/// 5. [AssistantErrorBlock]: the error banner (a Hermes failure's card);
-/// 6. [AssistantCodeExecutionBlock]s, one per code execution;
-/// 7. [AssistantChangedFilesBlock]: the files a Hermes reply changed;
-/// 8. [AssistantSourcesBlock]: what `[n]` cites (the answer's own sources,
+/// 5. [AssistantArtifactsBlock]: the artifacts the answer made or changed;
+/// 6. [AssistantErrorBlock]: the error banner (a Hermes failure's card);
+/// 7. [AssistantCodeExecutionBlock]s, one per code execution;
+/// 8. [AssistantChangedFilesBlock]: the files a Hermes reply changed;
+/// 9. [AssistantSourcesBlock]: what `[n]` cites (the answer's own sources,
 ///    then those of earlier turns it cites), which the action row shows as a
 ///    sources pill once the answer is finished;
-/// 9. [AssistantFollowUpsBlock]: suggested follow-ups, once finished.
+/// 10. [AssistantFollowUpsBlock]: suggested follow-ups, once finished.
 ///
 /// Not carried: a multi-model turn's merged response, a queued send's
 /// banner (hosts read the queue themselves), and the legacy `attachmentIds`
@@ -88,6 +91,15 @@ final class AssistantFilesBlock extends AssistantBlock {
   /// The model of the answer these are in: a terminal made per model is
   /// this one's, whatever is shown beside or after the answer.
   final String? model;
+}
+
+/// The artifacts an answer made or changed ([madeArtifacts]): each its title,
+/// with nothing asked of the server before a tap.
+final class AssistantArtifactsBlock extends AssistantBlock {
+  AssistantArtifactsBlock(List<MadeArtifact> artifacts)
+    : artifacts = List<MadeArtifact>.unmodifiable(artifacts);
+
+  final List<MadeArtifact> artifacts;
 }
 
 /// What an [AssistantEmbed] shows.
@@ -617,6 +629,9 @@ List<AssistantBlock> _assemble({
     }
   }
   final pieces = _keepOnlyRecordedVisualizations(blocks, output);
+
+  final artifacts = madeArtifacts(output);
+  if (artifacts.isNotEmpty) blocks.add(AssistantArtifactsBlock(artifacts));
 
   if (error != null) {
     blocks.add(
