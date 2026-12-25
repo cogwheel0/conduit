@@ -179,7 +179,9 @@ ChatModel? offeredNow(
       if (agent != null &&
           identical(read(chatPicksSessionProvider), opening) &&
           read(activeConversationProvider)?.id == chat?.id &&
-          _pickIn(read, chat) == null) {
+          _pickIn(read, chat) == null &&
+          !read(terminalChoiceProvider)
+              .isByHand(read(selectedTerminalIdProvider))) {
         read(selectedTerminalIdProvider.notifier).set(agentTerminal);
       }
       return agent;
@@ -329,11 +331,16 @@ ChatModel? _answer(
   if (known?.answer case final Model model) return UsesModel(model);
   return FindingModel(() {
     if (known?.answer case final Future<void> running) return running;
-    final asking = () async {
+    late final Future<void> asking;
+    // Asked again since, about a newer list, or the agent's terminal left: that
+    // one's answer counts.
+    bool isLatest() => identical(answers[question]?.answer, asking);
+    asking = () async {
       try {
-        answers[question] = (listed: listed, answer: await ask());
+        final answer = await ask();
+        if (isLatest()) answers[question] = (listed: listed, answer: answer);
       } catch (_) {
-        answers.remove(question);
+        if (isLatest()) answers.remove(question);
         rethrow;
       }
     }();

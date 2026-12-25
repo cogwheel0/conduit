@@ -45,7 +45,10 @@ class VoiceCallLauncher {
     // the one's it was asked for under.
     final accounts = chatAccountsNow(_ref.read);
     _refuseOpenLibreChatChat(startNewConversation);
-    final eligibility = await resolveVoiceCallEligibility(_ref);
+    final eligibility = await resolveVoiceCallEligibility(
+      _ref,
+      newChat: startNewConversation,
+    );
     if (!eligibility.canStart) {
       throw VoiceCallStartException.refused(eligibility.refusal!);
     }

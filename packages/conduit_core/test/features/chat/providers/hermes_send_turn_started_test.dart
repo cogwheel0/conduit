@@ -588,6 +588,12 @@ void main() {
     // Never into a draft begun since.
     check(givenBack?.onlyIntoEmpty).equals(true);
     check(container.read(selectedModelProvider)).identicalTo(_otherModel);
+    // Chosen for this chat, as a pick is: no list read later changes it back.
+    check(
+      container
+          .read(isManualModelSelectionProvider.notifier)
+          .pickIn(container.read(activeConversationProvider)),
+    ).identicalTo(_otherModel);
     // The note names the model the chat stayed on, and marks its prompt as
     // never sent.
     final note = container.read(chatMessagesProvider).last;

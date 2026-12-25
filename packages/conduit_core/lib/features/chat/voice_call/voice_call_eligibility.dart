@@ -176,8 +176,12 @@ VoiceCallEligibility voiceCallEligibilityFor(
 /// Resolves transient startup state before returning the current admission
 /// decision. Native entry points can arrive before secure storage, auth, or
 /// default-model selection has finished hydrating.
+///
+/// A call in a [newChat] takes the default where the open chat's own model is
+/// gone, which leaves none selected.
 Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   Ref ref, {
+  bool newChat = false,
   Duration readinessTimeout = const Duration(seconds: 3),
   Future<void>? cancellationSignal,
   bool Function()? cancellationRequested,
@@ -271,7 +275,12 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     cancellation.throwIfRequested();
     await _resolvePermissionsIfNeeded(ref, deadline, cancellation);
     cancellation.throwIfRequested();
-    final eligibility = ref.read(voiceCallEligibilityProvider);
+    final standIn = newChat && ref.read(selectedModelProvider) == null
+        ? ref.read(defaultModelProvider).value
+        : null;
+    final eligibility = standIn == null
+        ? ref.read(voiceCallEligibilityProvider)
+        : voiceCallEligibilityFor(ref.read, standIn);
     if (eligibility.canStart ||
         ref.read(authNavigationStateProvider) != AuthNavigationState.loading ||
         voiceCallCanResolveWithoutOpenWebUiAuth(ref)) {
