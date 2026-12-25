@@ -20,7 +20,6 @@ import '../../../shared/services/raster_media_policy.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
-import '../../../shared/widgets/conduit_components.dart' show ConduitIconButton;
 import '../../../shared/widgets/conduit_loading.dart';
 import '../../../shared/widgets/horizontal_gesture_ownership.dart';
 import '../../../shared/widgets/horizontal_overflow_fade.dart';
@@ -174,17 +173,6 @@ class _FileAttachmentCard extends ConsumerWidget {
                 ),
               ),
             ),
-            if (isRefusedAsTemporary(fileState))
-              ConduitIconButton(
-                tooltip: AppLocalizations.of(context)!.retry,
-                isCompact: true,
-                icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-                // A failure shows on the file.
-                onPressed: () => ref
-                    .read(mediaUploadControllerProvider)
-                    .retryRefusedAttachment(fileState)
-                    .ignore(),
-              ),
           ],
         ],
       ),

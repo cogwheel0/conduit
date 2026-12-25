@@ -6,8 +6,6 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
-import 'package:conduit_core/services/media_upload.dart'
-    show kTemporaryChatNotAllowedMessage;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,51 +73,5 @@ void main() {
     );
     await tester.pump();
     expect(tester.getBottomLeft(text).dy, lessThan(before));
-  });
-
-  testWidgets('only a file refused with its temporary chat offers Retry, and '
-      'says why', (tester) async {
-    for (final (error, offered) in [
-      (kTemporaryChatNotAllowedMessage, true),
-      ('No route to the server.', false),
-    ]) {
-      await tester.pumpWidget(
-        ProviderScope(
-          key: ValueKey(error),
-          overrides: [
-            attachedFilesProvider.overrideWith(
-              () => _Attached(
-                FileUploadState(
-                  file: File('/tides.txt'),
-                  fileName: 'tides.txt',
-                  fileSize: 1,
-                  progress: 0,
-                  status: FileUploadStatus.failed,
-                  error: error,
-                ),
-              ),
-            ),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.light(TweakcnThemes.t3Chat),
-            localizationsDelegates: conduitLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: const Scaffold(body: FileAttachmentWidget()),
-          ),
-        ),
-      );
-      await tester.pump();
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(FileAttachmentWidget)),
-      )!;
-      expect(
-        find.text(l10n.temporaryChatNotAllowed),
-        offered ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.byTooltip(l10n.retry),
-        offered ? findsOneWidget : findsNothing,
-      );
-    }
   });
 }

@@ -363,6 +363,19 @@ void main() {
       });
     }
 
+    test('follows the account again once what was in it is out', () async {
+      box.text = 'H';
+      await denied();
+      check(on()).isTrue();
+      box.text = '';
+      pick(_direct(DirectModelSource.device));
+      await c.pump();
+      check(on()).isTrue();
+      pick(_gpt);
+      await c.pump();
+      check(on()).isFalse();
+    });
+
     test("follows the account whatever another chat's box holds", () async {
       _Box(c, chatId: 'chat-1').text = 'And egrets?';
       await pumpEventQueue();

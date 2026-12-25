@@ -83,11 +83,12 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     });
     // The model and the rights arrive after a new chat began, or change
     // before its first message. What is in it by then was written for the
-    // switch as it shows: that is the user's own from here on, so that nothing
-    // begun as temporary is ever saved unasked.
+    // switch as it shows, which stays: nothing begun as temporary is ever saved
+    // unasked.
     void follow() {
-      if (_begun) _bySetting = false;
-      if (_bySetting && ref.read(activeConversationProvider) == null) {
+      if (_bySetting &&
+          !_begun &&
+          ref.read(activeConversationProvider) == null) {
         state =
             ref.read(temporaryChatEnforcedProvider) ||
             mayStartTemporaryChat(ref.read, ref.read(selectedModelProvider));

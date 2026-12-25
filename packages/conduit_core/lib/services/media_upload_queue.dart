@@ -125,13 +125,6 @@ extension _UploadExecution on MediaUploadCoordinator {
       ? null
       : _ref.read(directModelRegistryProvider).resolve(model)?.source;
 
-  /// Whether the open box's message would start a temporary chat with [model]
-  /// that the account may not have. Without a model it is the account's still.
-  bool _refusedAsTemporary(Model? model) =>
-      !mayStartTemporaryChat(_ref.read, model) &&
-      _ref.read(activeConversationProvider) == null &&
-      _ref.read(temporaryChatEnabledProvider);
-
   Future<void> _uploadInner({
     required String filePath,
     required String fileName,
@@ -167,7 +160,11 @@ extension _UploadExecution on MediaUploadCoordinator {
     // A chat whose send refuses its message: its files go nowhere. A new chat
     // is refused by LibreChat, or as a temporary one its account may not have,
     // whether or not its model is chosen. Hermes's own refusal is said below.
-    if (chat == null && _refusedAsTemporary(selectedModel)) {
+    // Asked once, as the file is attached: what was attached before a right
+    // went is on its way or there already.
+    if (chat == null &&
+        !mayStartTemporaryChat(_ref.read, selectedModel) &&
+        _ref.read(temporaryChatEnabledProvider)) {
       throw const AttachmentRouteRefusedException(
         ChatSendRefusal.temporaryChatNotAllowed,
       );
@@ -408,17 +405,6 @@ extension _UploadExecution on MediaUploadCoordinator {
           'upload-source-checksum-refreshed',
           scope: 'media/upload',
           data: {'fileName': uploadFileName},
-        );
-      }
-
-      // Asked again after all that waited: a right taken away meanwhile
-      // refuses the message, and its file must not be ahead of that.
-      if (chat == null &&
-          _refusedAsTemporary(
-            nativeShareIdentity?.model ?? _ref.read(selectedModelProvider),
-          )) {
-        throw const AttachmentRouteRefusedException(
-          ChatSendRefusal.temporaryChatNotAllowed,
         );
       }
 

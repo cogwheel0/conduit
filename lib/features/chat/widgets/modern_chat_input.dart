@@ -859,7 +859,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _draftBinding = ComposerDraftBinding(
       _controller,
       boxes: ref.read(messageBoxesProvider),
-      listening: () => _isRecording || _isTranscribing,
+      listening: () => _startingVoice || _isRecording || _isTranscribing,
       // The native chat page waits for the chat the composer holds, which
       // a bind between two empty drafts would not tell as a text change.
       onBound: _tellNativePageDraft,

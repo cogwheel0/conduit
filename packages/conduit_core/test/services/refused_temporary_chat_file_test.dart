@@ -1,10 +1,10 @@
 /// The files of a new temporary chat the account may not have: its message is
-/// refused, so they go nowhere until the user tries them again.
+/// refused, so they go nowhere.
 library;
 
-import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -25,15 +25,6 @@ final class _Selected extends SelectedModel {
   Model? build() => _servers;
 
   void pick(Model? model) => state = model;
-}
-
-final _mayHaveThem = NotifierProvider<_Right, bool>(_Right.new);
-
-final class _Right extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void set(bool may) => state = may;
 }
 
 final _coordinator = Provider(
@@ -77,9 +68,7 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         directModelRegistryProvider.overrideWithValue(registry),
         selectedModelProvider.overrideWith(_Selected.new),
-        temporaryChatAllowedProvider.overrideWith(
-          (ref) => ref.watch(_mayHaveThem),
-        ),
+        temporaryChatAllowedProvider.overrideWithValue(false),
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
     );
@@ -97,69 +86,47 @@ void main() {
   List<FileUploadState> tray() => container.read(attachedFilesProvider);
   void pick(Model? model) =>
       (container.read(selectedModelProvider.notifier) as _Selected).pick(model);
-  void switchOff() =>
-      container.read(temporaryChatEnabledProvider.notifier).set(false);
-
-  final refused = throwsA(
-    isA<AttachmentRouteRefusedException>().having(
-      (e) => e.refusal,
-      'why',
-      ChatSendRefusal.temporaryChatNotAllowed,
-    ),
-  );
-
-  Future<void> attach({bool pasted = false}) async {
+  Future<void> add({bool pasted = false}) {
     final file = picked();
     container.read(attachedFilesProvider.notifier).addFiles([file]);
     final uploads = container.read(_coordinator);
-    await expectLater(
-      (pasted ? uploads.enqueueUpload : uploads.upload)(
-        filePath: file.file.path,
-        fileName: file.displayName,
-        fileSize: 3,
-      ),
-      refused,
+    return (pasted ? uploads.enqueueUpload : uploads.upload)(
+      filePath: file.file.path,
+      fileName: file.displayName,
+      fileSize: 3,
     );
-    expect(uploaded, isEmpty);
-    expect(tray().single.status, FileUploadStatus.failed);
   }
 
-  Future<void> retry() =>
-      container.read(_coordinator).retryRefusedAttachment(tray().single);
+  Future<void> isRefused(Future<void> upload) async {
+    await check(upload).throws<AttachmentRouteRefusedException>(
+      (it) => it
+          .has((e) => e.refusal, 'refusal')
+          .equals(ChatSendRefusal.temporaryChatNotAllowed),
+    );
+    check(uploaded).isEmpty();
+  }
 
   for (final pasted in [false, true]) {
-    test(
-      'go up when tried again with the switch off (pasted: $pasted)',
-      () async {
-        await open();
-        await attach(pasted: pasted);
-        expect(isRefusedAsTemporary(tray().single), isTrue);
-        await expectLater(retry(), refused);
-        switchOff();
-        await retry();
-        expect(uploaded, ['tides.txt']);
-        expect(tray().single.fileId, 'server-tides.txt');
-      },
-    );
-  }
+    test('go nowhere, and up when added again with the switch off '
+        '(pasted: $pasted)', () async {
+      await open();
+      await isRefused(add(pasted: pasted));
+      check(tray().single)
+        ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
+        ..has((f) => f.error, 'error').equals(kTemporaryChatNotAllowedMessage);
 
-  // The switch goes back to the setting's default for the next draft, and the
-  // file is in the tray still: that is no word on it.
-  test('never go up by themselves, not in the next new chat either', () async {
-    await open();
-    await attach();
-    container.read(temporaryChatEnabledProvider.notifier).startNewChat();
-    expect(container.read(temporaryChatEnabledProvider), isFalse);
-    pick(null);
-    pick(_servers);
-    await pumpEventQueue();
-    expect(uploaded, isEmpty);
-    expect(tray().single.status, FileUploadStatus.failed);
-  });
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      await container
+          .read(_coordinator)
+          .removeAttachment(tray().single.file.path);
+      await add();
+      check(uploaded).deepEquals(['tides.txt']);
+      check(tray().single.fileId).equals('server-tides.txt');
+    });
+  }
 
   test('stay on this device for a model of its own', () async {
     await open();
-    await attach();
     pick(
       registry.replaceProfileModels(
         DirectConnectionProfile(
@@ -171,42 +138,22 @@ void main() {
         [DirectRemoteModel(id: 'reed')],
       ).single,
     );
-    await retry();
-    expect(uploaded, isEmpty);
-    expect(tray().single.fileId, startsWith('direct-local:'));
+    await add();
+    check(uploaded).isEmpty();
+    check(tray().single.fileId).isNotNull().startsWith('direct-local:');
   });
 
   test('go nowhere while no model is chosen', () async {
     await open();
     pick(null);
-    await attach();
-    await expectLater(retry(), refused);
-    expect(uploaded, isEmpty);
-  });
-
-  test('are refused when the right goes before the queue has them', () async {
-    await open();
-    container.read(_mayHaveThem.notifier).set(true);
-    final file = picked();
-    container.read(attachedFilesProvider.notifier).addFiles([file]);
-    final upload = container
-        .read(_coordinator)
-        .upload(
-          filePath: file.file.path,
-          fileName: file.displayName,
-          fileSize: 3,
-        );
-    container.read(_mayHaveThem.notifier).set(false);
-    await expectLater(upload, refused);
-    expect(uploaded, isEmpty);
-    expect(isRefusedAsTemporary(tray().single), isTrue);
+    await isRefused(add());
   });
 
   // An intent hands its picture over before it is in the box.
   test('are refused with why before they are in the box', () async {
     await open();
     final file = picked();
-    await expectLater(
+    await isRefused(
       container
           .read(_coordinator)
           .enqueueUpload(
@@ -215,9 +162,7 @@ void main() {
             fileSize: 3,
             publishAttachment: file,
           ),
-      refused,
     );
-    expect(tray(), isEmpty);
-    expect(uploaded, isEmpty);
+    check(tray()).isEmpty();
   });
 }
