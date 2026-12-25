@@ -469,8 +469,24 @@ class IdRemapper {
     required String serverId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
+  }) async => announce(
+    await moveNote(
+      localId: localId,
+      serverId: serverId,
+      serverCreatedAt: serverCreatedAt,
+      serverUpdatedAt: serverUpdatedAt,
+    ),
+  );
+
+  /// [remapNote] as a part of a caller's transaction, which can still take it
+  /// back: what it returns is to be [announce]d once that has committed.
+  Future<RemapEvent?> moveNote({
+    required String localId,
+    required String serverId,
+    required int serverCreatedAt,
+    required int serverUpdatedAt,
   }) async {
-    if (localId == serverId) return;
+    if (localId == serverId) return null;
     var didRewriteLocal = false;
     await _db.transaction(() async {
       final local = await _getNote(localId);
@@ -514,15 +530,18 @@ class IdRemapper {
       await _db.syncMetaDao.setNoteRemapTarget(localId, serverId);
     });
 
-    if (!didRewriteLocal) return;
+    if (!didRewriteLocal) return null;
     DebugLogger.log(
       'remap-note',
       scope: 'sync/remap',
       data: {'from': localId, 'to': serverId},
     );
-    _events.add(
-      RemapEvent(fromId: localId, toId: serverId, entityKind: 'note'),
-    );
+    return RemapEvent(fromId: localId, toId: serverId, entityKind: 'note');
+  }
+
+  /// Tells [remapEvents] of [moved], if anything was.
+  void announce(RemapEvent? moved) {
+    if (moved != null) _events.add(moved);
   }
 
   // ---- note helpers ----
