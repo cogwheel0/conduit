@@ -11,6 +11,20 @@ import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test("a page of a server set to Always gets a script for every frame", () {
+    addTearDown(() => TailscaleRouter.instance.setServerOverrides(const []));
+    final page = Uri.parse('https://ai.internal.lan/');
+    TailscaleRouter.instance.setServerOverrides(const []);
+    expect(tailscalePageScripts(page), isEmpty);
+    TailscaleRouter.instance.setServerOverrides(const [
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ]);
+    final script = tailscalePageScripts(page).single;
+    expect(script.injectionTime, UserScriptInjectionTime.AT_DOCUMENT_START);
+    expect(script.forMainFrameOnly, isFalse);
+    expect(script.allowedOriginRules, {'*'});
+  });
+
   // #1864: Android's web view sends localhost and link-local addresses
   // direct by its own implicit rules. Held back and refusing, no host is
   // known to go direct, those included: the rule removes them, and leaves

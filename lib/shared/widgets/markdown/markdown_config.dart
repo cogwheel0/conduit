@@ -20,6 +20,7 @@ import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../chat_action_button.dart' show NativeSymbolGlyph;
+import '../held_web_view.dart' show heldNetworkScript;
 import '../web_content_embed.dart';
 import '../webview_content_height.dart';
 import '../horizontal_gesture_ownership.dart';
@@ -2572,6 +2573,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
           Positioned.fill(
             child: InAppWebView(
               gestureRecognizers: _gestureRecognizers,
+              initialUserScripts: UnmodifiableListView([heldNetworkScript()]),
               initialSettings: InAppWebViewSettings(
                 javaScriptEnabled: true,
                 transparentBackground: true,

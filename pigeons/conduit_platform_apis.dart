@@ -921,6 +921,7 @@ class PlatformWebSignInRequest {
     required this.sessionId,
     required this.title,
     required this.url,
+    required this.pageScript,
     required this.checkScript,
     required this.checkUrl,
     required this.cancelLabel,
@@ -932,14 +933,13 @@ class PlatformWebSignInRequest {
   String sessionId;
   String title;
 
-  /// The page it opens on.
+  /// The page it opens on, where [pageScript] runs first in every frame.
   String url;
+  String pageScript;
 
-  /// Body of an async JavaScript function (argument `url`) answering
-  /// whether the user is signed in; run on a page Dart agrees to.
+  /// Body of an async JavaScript function (argument `url`: [checkUrl]): is
+  /// the user signed in? Run on a page Dart agrees to.
   String checkScript;
-
-  /// The `url` argument of [checkScript].
   String checkUrl;
   String cancelLabel;
   String reloadLabel;

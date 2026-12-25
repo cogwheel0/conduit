@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io' show Platform;
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -470,6 +471,9 @@ class _OpenWebUiWebSignInPageState
             javaScriptCanOpenWindowsAutomatically: false,
             supportMultipleWindows: false,
             userAgent: signInWebViewUserAgent(),
+          ),
+          initialUserScripts: UnmodifiableListView(
+            tailscalePageScripts(started.approvalUrl),
           ),
           onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
           // Each callback answers for this web view's own request only.

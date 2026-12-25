@@ -21396,30 +21396,38 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   public var html: String
   /// The address to load [html] at.
   public var baseUrl: String
+  /// Runs in every frame before the page's own scripts
+  /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
+  public var pageScript: String
 
   public init(
     html: String,
-    baseUrl: String
+    baseUrl: String,
+    pageScript: String = ""
   ) {
     self.html = html
     self.baseUrl = baseUrl
+    self.pageScript = pageScript
   }
 
   private enum CodingKeys: String, CodingKey {
     case html
     case baseUrl
+    case pageScript
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.html = try container.decode(String.self, forKey: .html)
     self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
+    self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.html, forKey: .html)
     try container.encode(self.baseUrl, forKey: .baseUrl)
+    try container.encode(self.pageScript, forKey: .pageScript)
   }
 }
 
@@ -34580,6 +34588,34 @@ public struct ModelSection: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
+/// answer waits for no list: `models.changed` tells what the reading brought.
+public struct RefreshModels: Codable, Equatable, Sendable {
+  /// The person asked for it (Sync Now): read now, not only once the list is
+  /// a minute old, as for a picker that opens.
+  public var asked: Bool
+
+  public init(
+    asked: Bool = false
+  ) {
+    self.asked = asked
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case asked
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.asked = try container.decodeIfPresent(Bool.self, forKey: .asked) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.asked, forKey: .asked)
+  }
+}
+
 /// Params for `models.setPinned`.
 public struct SetModelPinned: Codable, Equatable, Sendable {
   public var id: String
@@ -38919,10 +38955,9 @@ public enum ServerReachability: Codable, Hashable, Sendable {
 
 /// The live state of the active server, as opposed to its stored config.
 ///
-/// One call serves two screens that otherwise duplicate each other: the
-/// version gate needs [version] and [isVersionSupported], the connection-issue
-/// page needs [reachability] and [errorCode], and both need to know whether
-/// there is an active server at all.
+/// One call serves the notice about a newer server ([versionNotice]) and the
+/// connection-issue page ([reachability] and [errorCode]); both need to know
+/// whether there is an active server at all.
 public struct ServerStatus: Codable, Equatable, Sendable {
   public var activeServerId: String?
   public var capabilities: Capabilities
@@ -38934,6 +38969,11 @@ public struct ServerStatus: Codable, Equatable, Sendable {
   /// because blocking a user over a version string nobody can read is worse
   /// than letting them through.
   public var isVersionSupported: Bool
+  /// Whether to say that this server is newer than [maxSupportedVersion]:
+  /// it is, and the notice was not put away for this server and version
+  /// (`servers.dismissVersionNotice`). A notice only: the server is used all
+  /// the same.
+  public var versionNotice: Bool
   /// The newest server version this build is known to work with, so the
   /// warning can name it rather than saying "too new".
   public var maxSupportedVersion: String
@@ -38954,6 +38994,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     reachability: ServerReachability = .unknown("unknown"),
     version: String? = nil,
     isVersionSupported: Bool = true,
+    versionNotice: Bool = false,
     maxSupportedVersion: String,
     takesPastedToken: Bool = true,
     errorCode: String? = nil,
@@ -38964,6 +39005,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.reachability = reachability
     self.version = version
     self.isVersionSupported = isVersionSupported
+    self.versionNotice = versionNotice
     self.maxSupportedVersion = maxSupportedVersion
     self.takesPastedToken = takesPastedToken
     self.errorCode = errorCode
@@ -38976,6 +39018,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     case reachability
     case version
     case isVersionSupported
+    case versionNotice
     case maxSupportedVersion
     case takesPastedToken
     case errorCode
@@ -38989,6 +39032,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.reachability = try container.decodeIfPresent(ServerReachability.self, forKey: .reachability) ?? .unknown("unknown")
     self.version = try container.decodeIfPresent(String.self, forKey: .version)
     self.isVersionSupported = try container.decodeIfPresent(Bool.self, forKey: .isVersionSupported) ?? true
+    self.versionNotice = try container.decodeIfPresent(Bool.self, forKey: .versionNotice) ?? false
     self.maxSupportedVersion = try container.decode(String.self, forKey: .maxSupportedVersion)
     self.takesPastedToken = try container.decodeIfPresent(Bool.self, forKey: .takesPastedToken) ?? true
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
@@ -39002,10 +39046,43 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     try container.encode(self.reachability, forKey: .reachability)
     try container.encodeIfPresent(self.version, forKey: .version)
     try container.encode(self.isVersionSupported, forKey: .isVersionSupported)
+    try container.encode(self.versionNotice, forKey: .versionNotice)
     try container.encode(self.maxSupportedVersion, forKey: .maxSupportedVersion)
     try container.encode(self.takesPastedToken, forKey: .takesPastedToken)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.errorArgs, forKey: .errorArgs)
+  }
+}
+
+/// Params for `servers.dismissVersionNotice`: [ServerStatus.activeServerId]
+/// and [ServerStatus.version] of the status whose notice was put away.
+public struct ServerVersionRef: Codable, Equatable, Sendable {
+  public var serverId: String
+  public var version: String?
+
+  public init(
+    serverId: String,
+    version: String? = nil
+  ) {
+    self.serverId = serverId
+    self.version = version
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case serverId
+    case version
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.serverId = try container.decode(String.self, forKey: .serverId)
+    self.version = try container.decodeIfPresent(String.self, forKey: .version)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.serverId, forKey: .serverId)
+    try container.encodeIfPresent(self.version, forKey: .version)
   }
 }
 
@@ -44142,6 +44219,10 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
   public var password: String
   public var matchDomains: [String]
   public var excludedDomains: [String]
+  /// Runs in every frame before the page's own scripts: it keeps a page of
+  /// a server set to Always off WebRTC, which the proxy doesn't carry.
+  /// Empty when no server is.
+  public var pageScript: String
 
   public init(
     enabled: Bool = false,
@@ -44150,7 +44231,8 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     username: String = "",
     password: String = "",
     matchDomains: [String] = [],
-    excludedDomains: [String] = []
+    excludedDomains: [String] = [],
+    pageScript: String = ""
   ) {
     self.enabled = enabled
     self.host = host
@@ -44159,6 +44241,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.password = password
     self.matchDomains = matchDomains
     self.excludedDomains = excludedDomains
+    self.pageScript = pageScript
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -44169,6 +44252,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     case password
     case matchDomains
     case excludedDomains
+    case pageScript
   }
 
   public init(from decoder: Decoder) throws {
@@ -44180,6 +44264,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     self.password = try container.decodeIfPresent(String.self, forKey: .password) ?? ""
     self.matchDomains = try container.decodeIfPresent([String].self, forKey: .matchDomains) ?? []
     self.excludedDomains = try container.decodeIfPresent([String].self, forKey: .excludedDomains) ?? []
+    self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44191,6 +44276,7 @@ public struct TailscaleWebViewProxyDto: Codable, Equatable, Sendable, CustomStri
     try container.encode(self.password, forKey: .password)
     try container.encode(self.matchDomains, forKey: .matchDomains)
     try container.encode(self.excludedDomains, forKey: .excludedDomains)
+    try container.encode(self.pageScript, forKey: .pageScript)
   }
 }
 
@@ -44849,30 +44935,38 @@ public struct TerminalPreview: Codable, Equatable, Sendable {
   /// Scripts a web view showing the preview runs at the start of each
   /// page (the core's `terminalPreviewNavigationScript`).
   public var scripts: [String]
+  /// The terminal the page comes from, which [url] doesn't say: what a web
+  /// view showing the preview asks `tailscale.webviewProxy` with.
+  public var server: String
 
   public init(
     url: String,
-    scripts: [String] = []
+    scripts: [String] = [],
+    server: String = ""
   ) {
     self.url = url
     self.scripts = scripts
+    self.server = server
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
     case scripts
+    case server
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
     self.scripts = try container.decodeIfPresent([String].self, forKey: .scripts) ?? []
+    self.server = try container.decodeIfPresent(String.self, forKey: .server) ?? ""
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.scripts, forKey: .scripts)
+    try container.encode(self.server, forKey: .server)
   }
 }
 
@@ -50562,16 +50656,22 @@ public enum Methods {
   }
 
   /// Live state of the active server: capabilities, version, reachability.
-  ///
-  /// Distinct from `accounts.list`, which reports stored configuration. This
-  /// one is about what the server is doing right now, and is what the version
-  /// gate and the connection-issue page both read.
+  /// `accounts.list` reports what is stored; this asks the server.
   ///
   /// `servers.status`: no params -> ServerStatus.
   public enum ServersStatus: ConduitMethod {
     public static let name = "servers.status"
     public typealias Params = EmptyParams
     public typealias Result = ConduitProtocol.ServerStatus
+  }
+
+  /// Puts `ServerStatus.versionNotice` away for one server and version.
+  ///
+  /// `servers.dismissVersionNotice`: ServerVersionRef -> OkResult.
+  public enum ServersDismissVersionNotice: ConduitMethod {
+    public static let name = "servers.dismissVersionNotice"
+    public typealias Params = ConduitProtocol.ServerVersionRef
+    public typealias Result = ConduitProtocol.OkResult
   }
 
   /// The current session, without a token.
@@ -51907,6 +52007,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ModelList
   }
 
+  /// Reads the lists behind `models.list` again ([RefreshModels]).
+  ///
+  /// `models.refresh`: RefreshModels -> no result.
+  public enum ModelsRefresh: ConduitMethod {
+    public static let name = "models.refresh"
+    public typealias Params = ConduitProtocol.RefreshModels
+    public typealias Result = EmptyResult
+  }
+
   /// Chooses the model new turns use. Persisted with the account, so the
   /// choice survives a restart and agrees with the mobile app.
   ///
@@ -51917,8 +52026,7 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ModelList
   }
 
-  /// Pins a model to the top of the picker, or unpins it, in the account's
-  /// settings (as mobile's picker does).
+  /// Pins a model in the account's settings, or unpins it, as mobile does.
   ///
   /// `models.setPinned`: SetModelPinned -> ModelList.
   public enum ModelsSetPinned: ConduitMethod {
@@ -51966,8 +52074,7 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ModelControlList
   }
 
-  /// Picks an option of a model's control, or clears the pick, in the
-  /// account's Open WebUI settings.
+  /// Picks or clears an option of a model's control, for the account.
   ///
   /// `models.setControl`: SetModelControl -> ModelControlList.
   public enum ModelsSetControl: ConduitMethod {
@@ -55322,6 +55429,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "servers.addresses.remove", params: "ServerAddressRemoveRequest", result: "ServerAddressEditResult"),
   MethodSpec(name: "servers.addresses.reorder", params: "ServerAddressReorderRequest", result: "ServerAddressEditResult"),
   MethodSpec(name: "servers.status", params: nil, result: "ServerStatus"),
+  MethodSpec(name: "servers.dismissVersionNotice", params: "ServerVersionRef", result: "OkResult"),
   MethodSpec(name: "auth.status", params: nil, result: "AuthSnapshot"),
   MethodSpec(name: "auth.loginWithPassword", params: "PasswordLogin", result: "AuthSnapshot"),
   MethodSpec(name: "auth.loginWithLdap", params: "PasswordLogin", result: "AuthSnapshot"),
@@ -55462,6 +55570,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "messages.editAnswer", params: "EditAnswer", result: "ChatResult"),
   MethodSpec(name: "messages.addPair", params: "AddMessagePair", result: "MessagePairAdded"),
   MethodSpec(name: "models.list", params: "ModelListQuery", result: "ModelList"),
+  MethodSpec(name: "models.refresh", params: "RefreshModels", result: nil),
   MethodSpec(name: "models.select", params: "SelectModel", result: "ModelList"),
   MethodSpec(name: "models.setPinned", params: "SetModelPinned", result: "ModelList"),
   MethodSpec(name: "models.options", params: "ModelOptionsQuery", result: "ModelOptionsDto"),
@@ -57223,6 +57332,7 @@ public enum Conformance {
     "RecordingStarted",
     "RecordingTarget",
     "RecordingTranscribe",
+    "RefreshModels",
     "RegenerateTurn",
     "ReleaseNoteBullet",
     "ReleaseNoteDto",
@@ -57259,6 +57369,7 @@ public enum Conformance {
     "ServerRef",
     "ServerStatus",
     "ServerSummary",
+    "ServerVersionRef",
     "ServerWrittenRowDto",
     "ServersChanged",
     "SetChatFlag",
@@ -58083,6 +58194,7 @@ public enum Conformance {
     case "RecordingStarted": return try json.roundTrip(RecordingStarted.self)
     case "RecordingTarget": return try json.roundTrip(RecordingTarget.self)
     case "RecordingTranscribe": return try json.roundTrip(RecordingTranscribe.self)
+    case "RefreshModels": return try json.roundTrip(RefreshModels.self)
     case "RegenerateTurn": return try json.roundTrip(RegenerateTurn.self)
     case "ReleaseNoteBullet": return try json.roundTrip(ReleaseNoteBullet.self)
     case "ReleaseNoteDto": return try json.roundTrip(ReleaseNoteDto.self)
@@ -58119,6 +58231,7 @@ public enum Conformance {
     case "ServerRef": return try json.roundTrip(ServerRef.self)
     case "ServerStatus": return try json.roundTrip(ServerStatus.self)
     case "ServerSummary": return try json.roundTrip(ServerSummary.self)
+    case "ServerVersionRef": return try json.roundTrip(ServerVersionRef.self)
     case "ServerWrittenRowDto": return try json.roundTrip(ServerWrittenRowDto.self)
     case "ServersChanged": return try json.roundTrip(ServersChanged.self)
     case "SetChatFlag": return try json.roundTrip(SetChatFlag.self)
@@ -58314,6 +58427,7 @@ let wireEntries: [UInt64] = [
   0x61047fdbc0c6, // constant kMinUiFontSize
   0x2985ed73dc40, // constant negotiatedSubprotocol
   0xf3c6cae3e470, // constant redactedOutsideDart
+  0xf87a215298e1, // constant reservedMethodPrefixes
   0x68f8dc2cad75, // dto AboutInfo
   0xe5cf6c16a7e9, // dto AcceptedResult
   0x11e0c5c77d99, // dto AccessEdit
@@ -58608,7 +58722,7 @@ let wireEntries: [UInt64] = [
   0x1952e91eafd0, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
-  0x62f4d947aace, // dto EmbedDocument
+  0xd7f9d2c2fc75, // dto EmbedDocument
   0x4654565a69cc, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
@@ -58954,6 +59068,7 @@ let wireEntries: [UInt64] = [
   0x77a0d4a9c73c, // dto RecordingStarted
   0x0440612bc335, // dto RecordingTarget
   0x576750058bb8, // dto RecordingTranscribe
+  0x15b55aa3d42c, // dto RefreshModels
   0xb50467801fdd, // dto RegenerateTurn
   0xfdef94f13920, // dto ReleaseNoteBullet
   0x9dee014747c9, // dto ReleaseNoteDto
@@ -58988,8 +59103,9 @@ let wireEntries: [UInt64] = [
   0xa73633c7fcf6, // dto ServerFile
   0x3523c80c2e85, // dto ServerFileList
   0x4dd05af60b7d, // dto ServerRef
-  0xdc9b38a40bcf, // dto ServerStatus
+  0xc658b646802c, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
+  0x52d8c5a35582, // dto ServerVersionRef
   0x9055f5085510, // dto ServerWrittenRowDto
   0x13b7186f2aad, // dto ServersChanged
   0xabcb9579a28d, // dto SetChatFlag
@@ -59038,7 +59154,7 @@ let wireEntries: [UInt64] = [
   0x1bf8655acbea, // dto TailscalePeerDto
   0xa6a28a568ab1, // dto TailscaleSnapshotDto
   0x1ca43c120a97, // dto TailscaleStatusDto
-  0x6ee8217708ee, // dto TailscaleWebViewProxyDto
+  0x75f666920a9d, // dto TailscaleWebViewProxyDto
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
   0x7a62b805dabb, // dto TerminalAttach
@@ -59054,7 +59170,7 @@ let wireEntries: [UInt64] = [
   0xe3c46244959d, // dto TerminalPort
   0x6f341bc545c1, // dto TerminalPortRef
   0xbfe789f68674, // dto TerminalPorts
-  0xd61f5d3c6bbb, // dto TerminalPreview
+  0x29b4f54234c3, // dto TerminalPreview
   0xa39aef50716f, // dto TerminalScope
   0xc06b0dcbce08, // dto TerminalSelect
   0x7cd119d5d2d5, // dto TerminalServerDto
@@ -59726,6 +59842,7 @@ let wireEntries: [UInt64] = [
   0xb77420f50ccc, // method models.controls
   0xa30f7a362393, // method models.list
   0x851f1f63e23d, // method models.options
+  0xba23614d4f2e, // method models.refresh
   0x137ddd50a15a, // method models.select
   0xc5fff4048d1b, // method models.setControl
   0xbb9ac7b6039d, // method models.setFastTier
@@ -59790,6 +59907,7 @@ let wireEntries: [UInt64] = [
   0xac3bf658bd32, // method servers.addresses.remove
   0x94bf731cf962, // method servers.addresses.reorder
   0x779aada036e4, // method servers.addresses.save
+  0xd8c0dcd7d2c8, // method servers.dismissVersionNotice
   0xf368fa557358, // method servers.status
   0x25a4cf5ffff0, // method servers.update
   0x29b65fe3cf6c, // method settings.about
@@ -60399,6 +60517,7 @@ let wireEntries: [UInt64] = [
   0xf7256890e606, // name ConduitMethods.modelsList
   0x52fb2b3f83a0, // name ConduitMethods.modelsOptions
   0x77d39a07fda4, // name ConduitMethods.modelsPrefix
+  0x0ce1bdb4d366, // name ConduitMethods.modelsRefresh
   0x00a902ce7650, // name ConduitMethods.modelsSelect
   0x214130925faa, // name ConduitMethods.modelsSetControl
   0xfc7a887848e8, // name ConduitMethods.modelsSetFastTier
@@ -60469,6 +60588,7 @@ let wireEntries: [UInt64] = [
   0xed593c321ff8, // name ConduitMethods.serversAddressesRemove
   0x7032e6af0bc8, // name ConduitMethods.serversAddressesReorder
   0x6c463157a5e6, // name ConduitMethods.serversAddressesSave
+  0xb1cf5939989c, // name ConduitMethods.serversDismissVersionNotice
   0x2a78c5321a1c, // name ConduitMethods.serversPrefix
   0x752dae552af1, // name ConduitMethods.serversStatus
   0x561e046f7da2, // name ConduitMethods.serversUpdate

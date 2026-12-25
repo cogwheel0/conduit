@@ -42,6 +42,7 @@
   "reachability": "reachable",
   "version": "0.99.0",
   "isVersionSupported": false,
+  "versionNotice": true,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorArgs": {}

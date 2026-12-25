@@ -199,12 +199,14 @@ final class EmbedPolicyTests: XCTestCase {
     XCTAssertEqual(load.shown, .page)
   }
 
-  /// Retry starts the page again, or asks the core again when it refused.
+  /// Retry asks the core again, whether it refused or gave a page before.
   func testRetryStartsAgain() {
     var page = started()
     page.wrapperFinished()
-    XCTAssertTrue(page.retry())
+    page.retry()
     XCTAssertEqual(page.shown, .loading)
+    XCTAssertFalse(page.hasDocument, "a server can be set to Always meanwhile")
+    XCTAssertTrue(page.documentArrived())
     page.wrapperFinished()
     XCTAssertEqual(page.shown, .failed(.notAnswered), "what the last start heard is forgotten")
 
@@ -212,8 +214,7 @@ final class EmbedPolicyTests: XCTestCase {
     _ = refused.pathChanged(online: true)
     refused.documentRefused()
     XCTAssertEqual(refused.shown, .failed(.refused))
-    XCTAssertFalse(refused.retry())
-    XCTAssertFalse(refused.hasDocument, "the core is asked again")
+    refused.retry()
     XCTAssertTrue(refused.documentArrived())
   }
 

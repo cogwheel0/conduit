@@ -947,6 +947,14 @@ mod undo_tests {
                     "reachability": "reachable",
                     "maxSupportedVersion": "0.13.4",
                 }),
+                "newer" => json!({
+                    "activeServerId": "n",
+                    "reachability": "reachable",
+                    "version": "99.0.0",
+                    "isVersionSupported": false,
+                    "maxSupportedVersion": "0.13.4",
+                    "versionNotice": true,
+                }),
                 _ => json!({
                     "activeServerId": "n",
                     "reachability": "unreachable",
@@ -998,6 +1006,15 @@ mod undo_tests {
     fn a_second_server_that_passes_its_check_asks_for_its_sign_in(cx: &mut TestAppContext) {
         let l10n = L10n::new("en");
         let (shown, error) = add_second("reachable", cx);
+        assert_eq!(error, None);
+        assert_eq!(shown, vec![l10n.desktop_account_added_needs_sign_in()]);
+    }
+
+    /// One newer than this app knows is connected to all the same (#2532).
+    #[gpui_kit::test]
+    fn a_server_newer_than_this_app_knows_goes_on_to_its_sign_in(cx: &mut TestAppContext) {
+        let l10n = L10n::new("en");
+        let (shown, error) = add_second("newer", cx);
         assert_eq!(error, None);
         assert_eq!(shown, vec![l10n.desktop_account_added_needs_sign_in()]);
     }

@@ -5,6 +5,7 @@ import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/server_prints.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
@@ -28,6 +29,7 @@ import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
+import 'package:conduit_core/sync/server_print.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -59,6 +61,25 @@ typedef ChatRowsParseOffload = Future<ChatRows> Function(
 /// [ChatRowsParseOffload]. Keeping this pure also makes it directly testable.
 ChatRows parseChatRowsWorker(Map<String, dynamic> response) =>
     _chatRowsFromResponse(response);
+
+/// The server's copy of a chat as a pull takes it: its rows, and what each of
+/// its messages says there ([messagePrint]), by id.
+typedef PulledChat = ({ChatRows rows, Map<String, String> prints});
+
+typedef PulledChatParseOffload =
+    Future<PulledChat> Function(Map<String, dynamic> response);
+
+/// [PulledChatParseOffload] for a worker: both take long for a long chat.
+PulledChat parsePulledChatWorker(Map<String, dynamic> response) {
+  final rows = _chatRowsFromResponse(response);
+  return (
+    rows: rows,
+    prints: {
+      for (final message in rows.messages)
+        message.id: messagePrint(message.payload, message.parentId),
+    },
+  );
+}
 
 /// [response], a chat as the server returns it whose rows are [rows], without
 /// the messages [ids], as a pull stores it ([ChatRows.withoutMessages]).
@@ -408,7 +429,7 @@ class PullSync {
     required ConversationLocks locks,
     IdRemapper? remapper,
     ConversationParseOffload? parseOffload,
-    ChatRowsParseOffload? rowsParseOffload,
+    PulledChatParseOffload? rowsParseOffload,
     SyncItemProgressCallback? onProgress,
     void Function()? onAnswered,
     PullFetchMemo? fetchMemo,
@@ -431,7 +452,7 @@ class PullSync {
   final ConversationLocks _locks;
   final IdRemapper? _remapper;
   final ConversationParseOffload? _parseOffload;
-  final ChatRowsParseOffload? _rowsParseOffload;
+  final PulledChatParseOffload? _rowsParseOffload;
   final SyncItemProgressCallback? _onProgress;
 
   /// Told when a stored copy ended a request in the outbox, which others may
@@ -991,7 +1012,7 @@ class PullSync {
     Map<String, dynamic> resp,
   ) async {
     final ids = await _db.chatsDao.messagesDeletedHere(id);
-    final rows = await _rowsOf(resp);
+    final (:rows, prints: _) = await _rowsOf(resp);
     for (var parses = 0; ; parses++) {
       final without = chatResponseWithoutMessages(resp, rows, ids);
       final parseOffload = parses < _parsesWhileDeletesLand
@@ -1008,7 +1029,7 @@ class PullSync {
     }
   }
 
-  Future<ChatRows> _rowsOf(Map<String, dynamic> resp) async {
+  Future<PulledChat> _rowsOf(Map<String, dynamic> resp) async {
     final rowsParser = _rowsParseOffload;
     return rowsParser != null &&
             (_chatMessageCount(resp) > kLocalConversationWorkerThreshold ||
@@ -1017,7 +1038,7 @@ class PullSync {
                   kLocalConversationWorkerPayloadThreshold,
                 ))
         ? await rowsParser(resp)
-        : _chatRowsFromResponse(resp);
+        : parsePulledChatWorker(resp);
   }
 
   /// Reads chat [id] and merges the copy under its lock, reading it again
@@ -1157,7 +1178,7 @@ class PullSync {
           _db.chatsDao.pendingServerTasks(id) ?? previous['_conduit_tasks'];
       if (retainedTasks != null) meta['_conduit_tasks'] = retainedTasks;
     }
-    final rows = await _rowsOf(resp);
+    final (:rows, :prints) = await _rowsOf(resp);
     final readAt = _readsAt[resp];
     final shareId = resp['share_id'] is String
         ? resp['share_id'] as String
@@ -1199,6 +1220,7 @@ class PullSync {
             (titlesAtFetch != null &&
                 _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
       );
+      if (write.stored) await _db.messagesDao.noteServerCopy(id, prints);
       // The answer and the end of its request show together.
       final settled =
           write.stored &&
