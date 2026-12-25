@@ -3,6 +3,7 @@
   "role": "user",
   "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
   "timestampMs": 1758412800000,
+  "openWebUiLinks": false,
   "streaming": false,
   "versions": [],
   "sources": [],

@@ -83,6 +83,11 @@ extension _ChatsServiceMessage on ChatsService {
             errorCode: version.error == null
                 ? null
                 : ConduitErrorCodes.serverError,
+            openWebUiLinks: answerLinksAreOpenWebUi(
+              conversation,
+              message,
+              versionIndex: index,
+            ),
           ),
       ],
       sources: chatSourceDtos([...message.sources, ...carriedHere]),
@@ -127,6 +132,8 @@ extension _ChatsServiceMessage on ChatsService {
       siblingIds: siblingIdsOf(message, parent),
       queued: assistant ? queued : null,
       held: message.isHeldByServer,
+      openWebUiLinks:
+          assistant && answerLinksAreOpenWebUi(conversation, message),
     );
   }
 

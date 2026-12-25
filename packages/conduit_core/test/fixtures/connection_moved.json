@@ -1,0 +1,27 @@
+{
+  "about": "Whether an address typed for a saved Hermes or Direct connection names another server, which gets none of its saved secrets. Read by network_address_test.dart and by the Mac app's forms::another_server.",
+  "cases": [
+    {"name": "the same address", "saved": "https://agent.example/v1", "typed": "https://agent.example/v1", "moved": false},
+    {"name": "another path", "saved": "https://agent.example/v1", "typed": "https://agent.example/v2", "moved": false},
+    {"name": "the scheme's own port, written out", "saved": "https://agent.example", "typed": "https://agent.example:443", "moved": false},
+    {"name": "another case", "saved": "https://agent.example", "typed": "https://Agent.Example", "moved": false},
+    {"name": "another scheme", "saved": "https://agent.example", "typed": "http://agent.example", "moved": true},
+    {"name": "another port", "saved": "https://agent.example:8443", "typed": "https://agent.example:9443", "moved": true},
+    {"name": "another host", "saved": "https://agent.example", "typed": "https://other.example", "moved": true},
+    {"name": "a final dot", "saved": "https://agent.example", "typed": "https://agent.example.", "moved": true},
+    {"name": "another path at an international name", "saved": "https://b\u00fccher.example", "typed": "https://b\u00fccher.example/v1", "moved": false},
+    {"name": "an international name in the form lookups need", "saved": "https://b\u00fccher.example", "typed": "https://xn--bcher-kva.example", "moved": false},
+    {"name": "an international name typed for its lookup form", "saved": "https://xn--bcher-kva.example/v1", "typed": "https://B\u00dcCHER.example", "moved": false},
+    {"name": "an international name typed escaped, for its lookup form", "saved": "https://xn--bcher-kva.example/v1", "typed": "https://b%C3%BCcher.example/v2", "moved": false},
+    {"name": "a name in letters the app does not convert, in its lookup form", "saved": "https://\u10db\u10d0\u10d2.example", "typed": "https://xn--lodez.example", "moved": true},
+    {"name": "another path at a name in letters the app does not convert", "saved": "https://\u10db\u10d0\u10d2.example", "typed": "https://\u10db\u10d0\u10d2.example/v1", "moved": false},
+    {"name": "a sharp s is not two", "saved": "https://stra\u00dfe.example", "typed": "https://strasse.example", "moved": true},
+    {"name": "full-width letters", "saved": "https://nas.example", "typed": "https://\uff4e\uff41\uff53.example", "moved": true},
+    {"name": "an accent typed on its own", "saved": "https://xn--bcher-kva.example", "typed": "https://bu\u0308cher.example", "moved": true},
+    {"name": "a soft hyphen", "saved": "https://xn--bcher-kva.example", "typed": "https://b\u00fc\u00adcher.example", "moved": true},
+    {"name": "another path at full-width letters", "saved": "https://\uff4e\uff41\uff53.example", "typed": "https://\uff4e\uff41\uff53.example/v1", "moved": false},
+    {"name": "an IPv4 address written short", "saved": "https://127.0.0.1:8443", "typed": "https://127.1:8443", "moved": true},
+    {"name": "another path at an IPv4 address written short", "saved": "https://127.1:8443", "typed": "https://127.1:8443/v1", "moved": false},
+    {"name": "another path at an IPv6 address", "saved": "http://[fd00::1]:8642", "typed": "http://[fd00::1]:8642/v1", "moved": false}
+  ]
+}

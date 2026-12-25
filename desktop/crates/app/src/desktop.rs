@@ -671,7 +671,7 @@ fn prune_shares(cx: &mut App) {
 /// Opens `item` in its area's pane, or says the account has no such area
 /// (once its capabilities are known: before then the pane opens, as a chat
 /// link opens a chat the list has not loaded yet).
-fn open_item(item: AreaItem, cx: &mut App) {
+pub fn open_item(item: AreaItem, cx: &mut App) {
     show_main(cx);
     let Some(state) = cx.try_global::<AppState>() else {
         return;

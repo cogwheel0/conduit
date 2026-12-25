@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use conduit_protocol::{ToolSignInStarted, WebSignInCallback, WebSignInStarted, methods};
-use futures::FutureExt as _;
 use futures::channel::{mpsc, oneshot};
+use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, Entity, Task, WindowBounds, px, size};
 use gpui_webview::WebView;
@@ -75,8 +75,12 @@ fn follow_page(
         );
         let complete = |callback_url| {
             attempt.answered();
-            rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
+            rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback {
+                callback_url,
+                proxy_cookies: None,
+            })
         };
+        let callbacks = callbacks.map(Ok);
         follow(callbacks, closed.map(|_| ()), ended, complete, &end, || {
             close(handle, cx)
         })

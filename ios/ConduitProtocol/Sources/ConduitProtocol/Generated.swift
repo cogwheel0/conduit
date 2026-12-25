@@ -5364,32 +5364,42 @@ public struct WebSignInStarted: Codable, Equatable, Sendable {
 }
 
 /// Params for `auth.completeWebSignIn`: the navigation the sign-in window
-/// caught, exactly as it was. Its code and state are secret: no description
-/// of it prints them.
+/// caught, exactly as it was. Its code, state and cookies are secret: no
+/// description of it prints them.
 public struct WebSignInCallback: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public var description: String { "WebSignInCallback(<redacted>)" }
   public var debugDescription: String { description }
 
   public var callbackUrl: String
+  /// The cookies the window would send to the account's address as the
+  /// callback came, by name, when it began at a sign-in proxy
+  /// ([WebSignInStart.proxyCookies]), which may have renewed them since.
+  /// Not taken for any other sign-in.
+  public var proxyCookies: [String: String]?
 
   public init(
-    callbackUrl: String
+    callbackUrl: String,
+    proxyCookies: [String: String]? = nil
   ) {
     self.callbackUrl = callbackUrl
+    self.proxyCookies = proxyCookies
   }
 
   private enum CodingKeys: String, CodingKey {
     case callbackUrl
+    case proxyCookies
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.callbackUrl = try container.decode(String.self, forKey: .callbackUrl)
+    self.proxyCookies = try container.decodeIfPresent([String: String].self, forKey: .proxyCookies)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.callbackUrl, forKey: .callbackUrl)
+    try container.encodeIfPresent(self.proxyCookies, forKey: .proxyCookies)
   }
 }
 
@@ -10442,17 +10452,22 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
   public var parentId: String?
   public var messages: [ChannelMessageDto]
   public var hasOlder: Bool
+  /// A thread's newest page: the message it hangs off, which can be older
+  /// than the channel's page. Null when it could not be read.
+  public var parent: ChannelMessageDto?
 
   public init(
     channelId: String,
     parentId: String? = nil,
     messages: [ChannelMessageDto] = [],
-    hasOlder: Bool = false
+    hasOlder: Bool = false,
+    parent: ChannelMessageDto? = nil
   ) {
     self.channelId = channelId
     self.parentId = parentId
     self.messages = messages
     self.hasOlder = hasOlder
+    self.parent = parent
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -10460,6 +10475,7 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
     case parentId
     case messages
     case hasOlder
+    case parent
   }
 
   public init(from decoder: Decoder) throws {
@@ -10468,6 +10484,7 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
     self.parentId = try container.decodeIfPresent(String.self, forKey: .parentId)
     self.messages = try container.decodeIfPresent([ChannelMessageDto].self, forKey: .messages) ?? []
     self.hasOlder = try container.decodeIfPresent(Bool.self, forKey: .hasOlder) ?? false
+    self.parent = try container.decodeIfPresent(ChannelMessageDto.self, forKey: .parent)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -10476,6 +10493,7 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.parentId, forKey: .parentId)
     try container.encode(self.messages, forKey: .messages)
     try container.encode(self.hasOlder, forKey: .hasOlder)
+    try container.encodeIfPresent(self.parent, forKey: .parent)
   }
 }
 
@@ -13898,6 +13916,12 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   public var modelName: String?
   /// Current assistant rows only. Absent means no footer actions.
   public var answer: AnswerPresentationDto?
+  /// The links in this answer are its Open WebUI server's (the core's
+  /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
+  /// `channels.resolveLink`. In any other answer a link is a web link. A
+  /// version, and an answer being written, say it for themselves
+  /// ([ChatMessageVersionDto.openWebUiLinks], [TurnBlocks.openWebUiLinks]).
+  public var openWebUiLinks: Bool
   /// Enabled question actions in menu order (edit, copy, delete). Ignore
   /// unknown ids. Absent or empty means no actions.
   public var questionActions: [String]?
@@ -13995,6 +14019,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     model: String? = nil,
     modelName: String? = nil,
     answer: AnswerPresentationDto? = nil,
+    openWebUiLinks: Bool = false,
     questionActions: [String]? = nil,
     streaming: Bool = false,
     errorCode: String? = nil,
@@ -14027,6 +14052,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.model = model
     self.modelName = modelName
     self.answer = answer
+    self.openWebUiLinks = openWebUiLinks
     self.questionActions = questionActions
     self.streaming = streaming
     self.errorCode = errorCode
@@ -14061,6 +14087,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case model
     case modelName
     case answer
+    case openWebUiLinks
     case questionActions
     case streaming
     case errorCode
@@ -14096,6 +14123,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
     self.answer = try container.decodeIfPresent(AnswerPresentationDto.self, forKey: .answer)
+    self.openWebUiLinks = try container.decodeIfPresent(Bool.self, forKey: .openWebUiLinks) ?? false
     self.questionActions = try container.decodeIfPresent([String].self, forKey: .questionActions)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
@@ -14131,6 +14159,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
     try container.encodeIfPresent(self.answer, forKey: .answer)
+    try container.encode(self.openWebUiLinks, forKey: .openWebUiLinks)
     try container.encodeIfPresent(self.questionActions, forKey: .questionActions)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
@@ -14466,6 +14495,8 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var streaming: Bool
   /// Set when this answer failed.
   public var errorCode: String?
+  /// Its links, as [ChatMessageDto.openWebUiLinks].
+  public var openWebUiLinks: Bool
 
   public init(
     id: String,
@@ -14480,7 +14511,8 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     slot: Int? = nil,
     merged: String? = nil,
     streaming: Bool = false,
-    errorCode: String? = nil
+    errorCode: String? = nil,
+    openWebUiLinks: Bool = false
   ) {
     self.id = id
     self.content = content
@@ -14495,6 +14527,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.merged = merged
     self.streaming = streaming
     self.errorCode = errorCode
+    self.openWebUiLinks = openWebUiLinks
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14511,6 +14544,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     case merged
     case streaming
     case errorCode
+    case openWebUiLinks
   }
 
   public init(from decoder: Decoder) throws {
@@ -14528,6 +14562,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.merged = try container.decodeIfPresent(String.self, forKey: .merged)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
+    self.openWebUiLinks = try container.decodeIfPresent(Bool.self, forKey: .openWebUiLinks) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14545,6 +14580,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.merged, forKey: .merged)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
+    try container.encode(self.openWebUiLinks, forKey: .openWebUiLinks)
   }
 }
 
@@ -45600,6 +45636,9 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
   /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
   /// null when the turn has not touched it.
   public var tasks: [ChatTaskDto]?
+  /// Its links, as [ChatMessageDto.openWebUiLinks]; null when the answer
+  /// can't be read any more: what was said before stands.
+  public var openWebUiLinks: Bool?
   /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend],
   /// on every frame, with [blocks] empty. [artifacts] and [tasks] stay
   /// whole.
@@ -45611,6 +45650,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     blocks: [MessageBlockDto] = [],
     artifacts: [ArtifactDto] = [],
     tasks: [ChatTaskDto]? = nil,
+    openWebUiLinks: Bool? = nil,
     change: BlocksChange? = nil
   ) {
     self.chatId = chatId
@@ -45618,6 +45658,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     self.blocks = blocks
     self.artifacts = artifacts
     self.tasks = tasks
+    self.openWebUiLinks = openWebUiLinks
     self.change = change
   }
 
@@ -45627,6 +45668,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     case blocks
     case artifacts
     case tasks
+    case openWebUiLinks
     case change
   }
 
@@ -45637,6 +45679,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
     self.artifacts = try container.decodeIfPresent([ArtifactDto].self, forKey: .artifacts) ?? []
     self.tasks = try container.decodeIfPresent([ChatTaskDto].self, forKey: .tasks)
+    self.openWebUiLinks = try container.decodeIfPresent(Bool.self, forKey: .openWebUiLinks)
     self.change = try container.decodeIfPresent(BlocksChange.self, forKey: .change)
   }
 
@@ -45647,6 +45690,7 @@ public struct TurnBlocks: Codable, Equatable, Sendable {
     try container.encode(self.blocks, forKey: .blocks)
     try container.encode(self.artifacts, forKey: .artifacts)
     try container.encodeIfPresent(self.tasks, forKey: .tasks)
+    try container.encodeIfPresent(self.openWebUiLinks, forKey: .openWebUiLinks)
     try container.encodeIfPresent(self.change, forKey: .change)
   }
 }
@@ -58214,7 +58258,7 @@ let wireEntries: [UInt64] = [
   0x6888bc1a25b4, // dto ChannelMessageDto
   0x6ec1b9e03883, // dto ChannelMessageEdit
   0xd84f636ce5ee, // dto ChannelMessageRef
-  0x7912396faa86, // dto ChannelMessages
+  0xe231b69473c8, // dto ChannelMessages
   0x7ba84b742c65, // dto ChannelMessagesChanged
   0x05a82657761b, // dto ChannelMessagesQuery
   0x20e0853491ec, // dto ChannelMute
@@ -58244,8 +58288,8 @@ let wireEntries: [UInt64] = [
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xd288bd07e677, // dto ChatMenuAbilities
-  0x3e926ef0fcbb, // dto ChatMessageDto
-  0xdab556b4882c, // dto ChatMessageVersionDto
+  0xe5d17f66f040, // dto ChatMessageDto
+  0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x2b48781db083, // dto ChatPromptAnswer
   0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -58795,7 +58839,7 @@ let wireEntries: [UInt64] = [
   0x120b0c1d078f, // dto ToolSignInStart
   0x9dd41ef34a3d, // dto ToolSignInStarted
   0x61487160ed1b, // dto ToolSummary
-  0x68bcdf1b1951, // dto TurnBlocks
+  0xe4c5a977cecd, // dto TurnBlocks
   0x88c41af1414d, // dto TurnCompleted
   0xc27d3b12cefc, // dto TurnDelta
   0x844025287f40, // dto TurnFailed
@@ -58841,7 +58885,7 @@ let wireEntries: [UInt64] = [
   0x2a51137767d1, // dto WebSearchRegionDto
   0x491a84c4a4ca, // dto WebSearchSettings
   0x0de53fb8c378, // dto WebSearchSettingsPatch
-  0x844d51801f4c, // dto WebSignInCallback
+  0xfc8695bf8dc6, // dto WebSignInCallback
   0xb48e0f164720, // dto WebSignInCancel
   0x228c52d7c4f7, // dto WebSignInStart
   0xbb9ca6bb5269, // dto WebSignInStarted

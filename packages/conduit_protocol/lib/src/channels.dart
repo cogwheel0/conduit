@@ -165,6 +165,10 @@ abstract class ChannelMessages with _$ChannelMessages {
     String? parentId,
     @Default(<ChannelMessageDto>[]) List<ChannelMessageDto> messages,
     @Default(false) bool hasOlder,
+
+    /// A thread's newest page: the message it hangs off, which can be older
+    /// than the channel's page. Null when it could not be read.
+    ChannelMessageDto? parent,
   }) = _ChannelMessages;
 
   factory ChannelMessages.fromJson(Map<String, dynamic> json) =>

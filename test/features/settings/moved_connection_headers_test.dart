@@ -188,6 +188,7 @@ final class _Profiles extends DirectConnectionProfilesController {
     DirectConnectionProfile profile, {
     DirectConnectionProfile? expectedPrevious,
     bool secretsConfirmedForNewOrigin = false,
+    bool certificateConfirmedForNewOrigin = false,
   }) async => kept = DirectConnectionProfile.secureUpdate(
     previous: profiles.single,
     next: profile,

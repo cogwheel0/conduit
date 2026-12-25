@@ -29,6 +29,7 @@ use gpui_kit::{App, AsyncApp, Task};
 use url::{Host, Url};
 
 use super::attempt::Attempt;
+use super::proxy_sign_in::Refusal;
 use crate::stores::rpc::Rpc;
 
 /// As long as the server keeps a sign-in request: the window closes then.
@@ -59,6 +60,16 @@ pub fn nav(url: &str, callback_prefix: &str, server_urls: &[&str]) -> Nav {
             && matches!(host, Host::Ipv4(_))
             && Some(host.clone()) == callback.host()
     })
+}
+
+/// Whether the sign-in proxy in front of the server at `server_url` may take
+/// its window to `url`: any web page, as [`nav`] has it. Another address on
+/// this Mac only if the server is on it too, with its sign-in beside it.
+pub fn proxy_nav(url: &str, server_url: &str) -> bool {
+    let here = Url::parse(server_url.trim())
+        .is_ok_and(|server| server.host().is_some_and(|host| is_loopback(&host)));
+    let own = [server_url, if here { url } else { server_url }];
+    web_nav(url, &own, |_, _| false) == Nav::Allow
 }
 
 /// The rules every sign-in page shares, around its own `is_callback`, which
@@ -178,23 +189,28 @@ pub enum SsoPath {
     /// The server has no sign-in for apps there (before 0.14.2): the window
     /// that reads its session as before.
     ReadsSession,
+    /// A sign-in proxy in front of the server asks for its own sign-in: the
+    /// window that passes it ([`super::proxy_sign_in`]).
+    AtProxy(Refusal),
     /// No window: the begin was refused, for the reason it gives.
     Refused(RpcError),
 }
 
 /// [`SsoPath`] from `auth.beginWebSignIn`'s answer. Only the daemon's
 /// "unsupported" (a server that said a version before 0.14.2, or that has no
-/// such route) keeps the earlier window: any other refusal is told as is.
+/// such route) keeps the earlier window, and only its "proxySignInRequired"
+/// opens the proxy's: any other refusal is told as is.
 pub fn sso_path(begun: Result<WebSignInStarted, RpcError>) -> SsoPath {
-    match begun {
-        Ok(started) => SsoPath::ServerPage(started),
-        Err(e)
-            if e.code == ErrorCode::SignInFailed
-                && e.args.get("reason").map(String::as_str) == Some("unsupported") =>
-        {
-            SsoPath::ReadsSession
-        }
-        Err(e) => SsoPath::Refused(e),
+    let e = match begun {
+        Ok(started) => return SsoPath::ServerPage(started),
+        Err(e) => e,
+    };
+    if let Some(refusal) = Refusal::of(&e) {
+        return SsoPath::AtProxy(refusal);
+    }
+    match e.args.get("reason").map(String::as_str) {
+        Some("unsupported") if e.code == ErrorCode::SignInFailed => SsoPath::ReadsSession,
+        _ => SsoPath::Refused(e),
     }
 }
 
@@ -251,6 +267,11 @@ impl EndRequest {
         self.asked.store(true, Ordering::SeqCst);
     }
 
+    /// Whether the callback went to the daemon.
+    pub fn was_asking(&self) -> bool {
+        self.asked.load(Ordering::SeqCst)
+    }
+
     /// Asks the daemon to end the request, the first time only. A daemon
     /// out of reach keeps it until its own 600 seconds run out.
     pub async fn send(&self) {
@@ -275,17 +296,18 @@ fn kept(outcome: &WebSignInOutcome) -> bool {
         if answer.as_ref().as_ref().is_ok_and(|s| s.is_authenticated))
 }
 
-/// An open window's task: waits for the page's `callbacks`, the window
+/// An open window's task: waits for the page's `callbacks` (or why one could
+/// not be taken, which ends the sign-in before the daemon is asked), the window
 /// `closed`, or it is `cut_short` (out of time, or refused), then hands the
 /// callback to `complete`. A window closed or cut short while the code is
 /// being exchanged ends the request before the late answer is awaited, so it
 /// signs in only what the daemon kept already; one cut short closes first.
 /// Every exit closes it.
-pub async fn follow<F>(
-    mut callbacks: impl FusedStream<Item = String> + Unpin,
+pub async fn follow<C, F>(
+    mut callbacks: impl FusedStream<Item = Result<C, WebSignInOutcome>> + Unpin,
     closed: impl Future<Output = ()>,
     cut_short: impl Future<Output = WebSignInOutcome>,
-    complete: impl FnOnce(String) -> F,
+    complete: impl FnOnce(C) -> F,
     end: &EndRequest,
     mut close_window: impl FnMut(),
 ) -> WebSignInOutcome
@@ -295,20 +317,36 @@ where
     let closed = closed.fuse();
     let cut_short = cut_short.fuse();
     futures::pin_mut!(closed, cut_short);
-    let callback_url = futures::select_biased! {
+    let callback = futures::select_biased! {
         _ = closed => return WebSignInOutcome::Cancelled,
         outcome = cut_short => {
             close_window();
             return outcome;
         }
-        url = callbacks.next() => match url {
-            Some(url) => url,
+        callback = callbacks.next() => match callback {
+            Some(callback) => callback,
             None => return WebSignInOutcome::Cancelled,
         },
     };
+    // Taking it may have read the window, which can close it meanwhile.
+    futures::select_biased! {
+        _ = closed => return WebSignInOutcome::Cancelled,
+        outcome = cut_short => {
+            close_window();
+            return outcome;
+        }
+        default => {}
+    }
+    let callback = match callback {
+        Ok(callback) => callback,
+        Err(outcome) => {
+            close_window();
+            return outcome;
+        }
+    };
     log::info!("web sign-in: the server's page answered; asking the daemon");
     end.asking();
-    let call = complete(callback_url).fuse();
+    let call = complete(callback).fuse();
     futures::pin_mut!(call);
     let ended = futures::select_biased! {
         answer = call => Ok(answer),
@@ -348,7 +386,7 @@ pub async fn finish(
         return outcome;
     }
     end.send().await;
-    if end.asked.load(Ordering::SeqCst)
+    if end.was_asking()
         && let Ok(now) = end.rpc.call::<methods::AuthStatus>(&NoParams).await
         && now.is_authenticated
     {
@@ -453,7 +491,34 @@ mod tests {
     }
 
     #[test]
-    fn only_a_server_without_the_sign_in_keeps_the_earlier_window() {
+    fn a_proxy_takes_its_window_to_web_pages_and_not_to_this_mac() {
+        let away = "https://chat.example/base";
+        let here = "http://localhost:3000";
+        for (url, from_away, from_here) in [
+            ("https://sso.example/login", true, true),
+            // At home, where many a proxy has its sign-in.
+            ("http://192.168.1.4:9091/", true, true),
+            ("about:blank", true, true),
+            ("about:srcdoc", true, true),
+            ("http://localhost:9091/", false, true),
+            ("http://127.0.0.1:631/", false, true),
+            ("http://[::1]:8080/", false, true),
+            ("file:///etc/hosts", false, false),
+            ("javascript:alert(1)", false, false),
+            ("app-scheme://x", false, false),
+        ] {
+            assert_eq!(proxy_nav(url, away), from_away, "{url}");
+            assert_eq!(proxy_nav(url, here), from_here, "{url}");
+        }
+    }
+
+    #[test]
+    fn each_refusal_opens_its_own_window_or_none() {
+        let mut at_proxy = refused(ErrorCode::SignInFailed, Some("proxySignInRequired"));
+        at_proxy.args.extend([
+            ("refusal".to_string(), "refusal-1".to_string()),
+            ("address".to_string(), "https://chat.example".to_string()),
+        ]);
         let started = WebSignInStarted {
             approval_url: "https://chat.example/auth/sessions/abc".into(),
             callback_prefix: "http://127.0.0.1:50123".into(),
@@ -462,6 +527,13 @@ mod tests {
         assert_eq!(
             sso_path(Err(refused(ErrorCode::SignInFailed, Some("unsupported")))),
             SsoPath::ReadsSession
+        );
+        assert_eq!(
+            sso_path(Err(at_proxy.clone())),
+            SsoPath::AtProxy(Refusal {
+                name: "refusal-1".into(),
+                address: "https://chat.example".into(),
+            })
         );
         // Refusals of the sign-in itself, and a server not reached: no
         // window that could not sign in either.
@@ -516,7 +588,7 @@ mod tests {
             pool.spawner()
                 .spawn_local(async move {
                     let window = follow(
-                        callbacks,
+                        callbacks.map(Ok),
                         closed.map(|_| ()),
                         timed_out.map(|_| WebSignInOutcome::TimedOut),
                         |_| answered.map(|a| a.unwrap_or_else(|_| Err(RpcError::internal("gone")))),

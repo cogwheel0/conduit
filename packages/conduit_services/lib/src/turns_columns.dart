@@ -46,6 +46,41 @@ extension _TurnColumns on TurnsService {
         !(last['type'] == 'message' && last['status'] == 'completed');
   }
 
+  /// The blocks [turn]'s answer was last read as.
+  TurnBlocks _lastBlocks(_ChatSession session, _Turn turn) => TurnBlocks(
+    chatId: turn.chatId,
+    messageId: turn.messageId,
+    openWebUiLinks: _openWebUiLinks(session, turn),
+    blocks: turn.lastBlocks,
+    artifacts: turn.lastArtifacts,
+    tasks: _tasksOf(session),
+  );
+
+  /// The same for its companion [id].
+  TurnBlocks _lastCompanionBlocks(
+    _ChatSession session,
+    _Turn turn,
+    String id,
+  ) {
+    final companion = turn.companions[id]!;
+    return TurnBlocks(
+      chatId: turn.chatId,
+      messageId: id,
+      openWebUiLinks: _openWebUiLinks(session, turn, id),
+      blocks: companion.lastBlocks,
+      artifacts: companion.lastArtifacts,
+    );
+  }
+
+  /// Whose the links in one of [turn]'s answers are ([answerLinksAreOpenWebUi]);
+  /// null once that answer can't be read.
+  bool? _openWebUiLinks(_ChatSession session, _Turn turn, [String? id]) {
+    final answer = TurnsService._answerOf(session, turn, id);
+    return answer == null
+        ? null
+        : answerLinksAreOpenWebUi(session.scope.conversation, answer);
+  }
+
   /// [turn]'s start, for the windows there now or one that comes later, with
   /// the answers that are over: a window did not wait for those.
   TurnStarted _startOf(_ChatSession session, _Turn turn) => TurnStarted(

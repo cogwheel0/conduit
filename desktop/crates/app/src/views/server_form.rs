@@ -104,7 +104,7 @@ impl AdvancedFields {
         // The fields are labelled; no placeholders restating the labels.
         let name = forms::input("", false, window, cx);
         let value = forms::input("", true, window, cx);
-        self.headers.push(HeaderRow { name, value });
+        self.headers.push(HeaderRow::new(name, value));
         self.header_error = None;
         self.header_error_row = None;
     }

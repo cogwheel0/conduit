@@ -14,6 +14,17 @@ final _renewalTimers = Expando<({String token, Timer timer})>(
   'openwebui-session-renewal-timer',
 );
 
+/// Whether [signIn]'s cookies are for [account] as it is saved now: the same
+/// account, reached where and as whom it was turned away. Its headers can
+/// have changed since, by a session another window renewed.
+bool _isForAccount(OpenWebUiProxySignIn signIn, ServerConfig account) {
+  final turnedAway = signIn.refusal.server;
+  return turnedAway != null &&
+      turnedAway.id == account.id &&
+      OpenWebUiEndpoint.fromConfig(turnedAway)
+          .sameSessionOwner(OpenWebUiEndpoint.fromConfig(account));
+}
+
 /// One clean-up of an unfinished sign-out, begun under the auth attempt
 /// [revision].
 final class _FinishingSignOut {
@@ -670,10 +681,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _completingWebSignIns[this]?.ended = true;
       _webSignIns[this] = request;
       request.server = config;
-      final through = atProxy != null && atProxy.refusal.server == config
-          ? withFreshProxyCookies(config, atProxy.cookies)
-          : config;
-      if (through != config) request.through = through;
+      // Set even when the proxy took the cookies the account had: it may renew
+      // them before the callback.
+      if (atProxy != null && _isForAccount(atProxy, config)) {
+        request.through = withFreshProxyCookies(config, atProxy.cookies);
+      }
+      final through = request.through ?? config;
       // The server's version first: what it says now, else what the app
       // kept for it. One from before 0.14.2 has no web sign-in to ask for.
       await _noteKeptServerVersion(config);
@@ -764,9 +777,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// web view caught: the code it carries is exchanged for a session this
   /// app renews, which signs the account in. Once only: the request ends
   /// here whatever the outcome, but a callback to another address (an
-  /// older window's) leaves it waiting. Throws
-  /// [OpenWebUiWebSignInException].
-  Future<bool> completeOpenWebUiWebSignIn(String callbackUrl) async {
+  /// older window's) leaves it waiting. One that began at a sign-in proxy goes
+  /// on through [proxyCookies], what its window has by then, when given.
+  /// Throws [OpenWebUiWebSignInException].
+  Future<bool> completeOpenWebUiWebSignIn(
+    String callbackUrl, {
+    Map<String, String>? proxyCookies,
+  }) async {
     final request = _webSignIns[this];
     final sessionId = request?.sessionId;
     final begunOn = request?.server;
@@ -784,6 +801,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       throw const OpenWebUiWebSignInException(
         OpenWebUiWebSignInFailure.unexpectedAnswer,
       );
+    }
+    // What its window has now: the proxy may have renewed what it began with.
+    if (proxyCookies != null && request.through != null) {
+      request.through = withFreshProxyCookies(begunOn, proxyCookies);
     }
     _webSignIns[this] = null;
     _completingWebSignIns[this] = request;

@@ -420,6 +420,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'webSignInCallback': const WebSignInCallback(
     callbackUrl:
         'http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state',
+    proxyCookies: <String, String>{'oauth2_proxy': 'opaque-session-value'},
   ),
   'webSignInCancel': const WebSignInCancel(
     callbackPrefix: 'http://127.0.0.1:52817',
@@ -589,6 +590,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ArtifactDto(kind: ArtifactKindDto.svg, content: '<svg></svg>'),
     ],
     tasks: <ChatTaskDto>[ChatTaskDto(id: '1', content: 'Read the DAO')],
+    openWebUiLinks: true,
   ),
   'artifactDto': const ArtifactDto(
     kind: ArtifactKindDto.html,
@@ -2739,6 +2741,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     timestampMs: 1758412800000,
     model: 'llama3.2:1b',
     modelName: 'Llama 3.2 1B',
+    openWebUiLinks: true,
     blocks: <MessageBlockDto>[
       MessageBlockDto(
         kind: MessageBlockKind.text,
@@ -4222,6 +4225,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     slot: 0,
     merged: 'Two coats, a day apart.',
     retryWithoutEffort: true,
+    openWebUiLinks: true,
     usage: ChatUsageDto(
       totalTokens: 15,
       contextLength: 8192,

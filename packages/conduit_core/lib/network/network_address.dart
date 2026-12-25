@@ -29,6 +29,19 @@ String networkHost(String host) {
   return key.contains('%') ? host : '$key${_finalDots.stringMatch(name)}';
 }
 
+/// Whether the origins [a] and [b] (`scheme://host:port`) are one server's.
+/// An international name counts the same as typed and in the form lookups
+/// need. To compare only: a stored origin, or what is found by one, keeps the
+/// form it was saved in.
+bool sameNetworkOrigin(String? a, String? b) => _lookupOrigin(a) == _lookupOrigin(b);
+
+String? _lookupOrigin(String? origin) {
+  if (origin == null || !origin.contains('%')) return origin;
+  final uri = Uri.tryParse(origin);
+  if (uri == null) return origin;
+  return '${uri.scheme}://${networkHost(uri.host)}:${uri.port}';
+}
+
 final RegExp _beyondAscii = RegExp(r'[^\x00-\x7f]');
 final RegExp _finalDots = RegExp(r'\.*$');
 
