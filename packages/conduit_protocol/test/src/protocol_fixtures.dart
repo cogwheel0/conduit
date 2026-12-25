@@ -3671,6 +3671,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     html: '<!doctype html><p>Gift card</p>',
     baseUrl: 'https://embed.conduit.local/',
     hosts: ['https://chat.example.com'],
+    anySite: true,
     loadsOtherSites: true,
     webAddress: 'https://chat.example.com/artifacts/artifact-1',
   ),

@@ -104,7 +104,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto AppleReport': 0x75907f8dea12,
   'dto AppleToolDefinition': 0x10afdc4d8fcb,
   'dto ArchivedVisibility': 0x0ddcf3f9a735,
-  'dto ArtifactDocument': 0xb982fe5e1f09,
+  'dto ArtifactDocument': 0x95f6c3aea87a,
   'dto ArtifactDocumentQuery': 0x54af3aa79eaa,
   'dto ArtifactDto': 0xbac2f952ad73,
   'dto AttachmentAvailability': 0x9b630414ce12,

@@ -326,6 +326,7 @@ final class McpAppsService {
         html: page.document,
         baseUrl: page.baseUrl,
         hosts: page.hosts,
+        anySite: page.anySite,
         loadsOtherSites: page.loadsOtherSites,
         webAddress: '${page.webAddress}',
       );

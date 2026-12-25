@@ -265,6 +265,7 @@ void main() {
       document: '<p>Tides</p>',
       baseUrl: 'https://embed.example/',
       hosts: const ['https://chat.example.com'],
+      anySite: true,
       loadsOtherSites: true,
       webAddress: Uri.parse('https://chat.example.com/artifacts/a1'),
     );
@@ -294,6 +295,7 @@ void main() {
           html: '<p>Tides</p>',
           baseUrl: 'https://embed.example/',
           hosts: ['https://chat.example.com'],
+          anySite: true,
           loadsOtherSites: true,
           webAddress: 'https://chat.example.com/artifacts/a1',
         ),

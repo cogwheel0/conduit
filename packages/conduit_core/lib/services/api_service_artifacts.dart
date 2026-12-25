@@ -14,37 +14,42 @@ mixin _ArtifactsApi on _ApiServiceBase {
     final data = response.data;
     final path = data is Map ? data['path'] : null;
     // Read as text of our own server's address, so nothing but its own form.
-    if (path is! String || !_artifactFolder.hasMatch(path)) {
+    if (data is! Map || path is! String || !_artifactFolder.hasMatch(path)) {
       throw const ArtifactRefusedException(ArtifactRefusal.failed);
     }
-    final state = (data as Map)['state'];
+    final state = data['state'];
     return ArtifactView(
       path: path,
+      closed: data['closed'] != false,
       state: state is Map
           ? {for (final entry in state.entries) '${entry.key}': entry.value}
           : const {},
     );
   });
 
-  /// The HTML of the page [view] opened.
-  Future<String> getArtifactPage(ArtifactView view) =>
-      _refusingArtifact(() async {
-        final cancel = CancelToken();
-        final response = await _dio.get<ResponseBody>(
-          view.path,
-          options: Options(responseType: ResponseType.stream),
-          cancelToken: cancel,
-        );
-        final bytes = BytesBuilder(copy: false);
-        await for (final chunk in response.data!.stream) {
-          bytes.add(chunk);
-          if (bytes.length > kArtifactPageMaxLength) {
-            cancel.cancel();
-            throw const ArtifactRefusedException(ArtifactRefusal.tooLarge);
-          }
-        }
-        return utf8.decode(bytes.takeBytes(), allowMalformed: true);
-      });
+  /// The HTML of the page [view] opened, and the policies the server gives it.
+  Future<({String html, List<String> policies})> getArtifactPage(
+    ArtifactView view,
+  ) => _refusingArtifact(() async {
+    final cancel = CancelToken();
+    final response = await _dio.get<ResponseBody>(
+      view.path,
+      options: Options(responseType: ResponseType.stream),
+      cancelToken: cancel,
+    );
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.data!.stream) {
+      bytes.add(chunk);
+      if (bytes.length > kArtifactPageMaxLength) {
+        cancel.cancel();
+        throw const ArtifactRefusedException(ArtifactRefusal.tooLarge);
+      }
+    }
+    return (
+      html: utf8.decode(bytes.takeBytes(), allowMalformed: true),
+      policies: response.headers['content-security-policy'] ?? const [],
+    );
+  });
 
   Future<T> _refusingArtifact<T>(Future<T> Function() ask) async {
     try {

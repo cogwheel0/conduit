@@ -21471,10 +21471,14 @@ public struct ArtifactDocument: Codable, Equatable, Sendable {
   public var html: String
   /// The address to load [html] at.
   public var baseUrl: String
-  /// What the web view may reach, and nothing else.
+  /// What the web view may reach, and nothing else, unless [anySite].
   public var hosts: [String]
+  /// The page may load from any site, as in Open WebUI's web client: hold the
+  /// web view to no hosts, and leave out the scripts that keep a page from
+  /// the network. Links and windows still go to the user first.
+  public var anySite: Bool
   /// The page asks for files of other sites, which it does not get: say that
-  /// parts of it may be missing.
+  /// parts of it may be missing. Never with [anySite].
   public var loadsOtherSites: Bool
   /// The artifact in Open WebUI's web client, which asks for a sign-in: what
   /// Open in Browser and sharing use.
@@ -21484,12 +21488,14 @@ public struct ArtifactDocument: Codable, Equatable, Sendable {
     html: String,
     baseUrl: String,
     hosts: [String] = [],
+    anySite: Bool = false,
     loadsOtherSites: Bool = false,
     webAddress: String
   ) {
     self.html = html
     self.baseUrl = baseUrl
     self.hosts = hosts
+    self.anySite = anySite
     self.loadsOtherSites = loadsOtherSites
     self.webAddress = webAddress
   }
@@ -21498,6 +21504,7 @@ public struct ArtifactDocument: Codable, Equatable, Sendable {
     case html
     case baseUrl
     case hosts
+    case anySite
     case loadsOtherSites
     case webAddress
   }
@@ -21507,6 +21514,7 @@ public struct ArtifactDocument: Codable, Equatable, Sendable {
     self.html = try container.decode(String.self, forKey: .html)
     self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
     self.hosts = try container.decodeIfPresent([String].self, forKey: .hosts) ?? []
+    self.anySite = try container.decodeIfPresent(Bool.self, forKey: .anySite) ?? false
     self.loadsOtherSites = try container.decodeIfPresent(Bool.self, forKey: .loadsOtherSites) ?? false
     self.webAddress = try container.decode(String.self, forKey: .webAddress)
   }
@@ -21516,6 +21524,7 @@ public struct ArtifactDocument: Codable, Equatable, Sendable {
     try container.encode(self.html, forKey: .html)
     try container.encode(self.baseUrl, forKey: .baseUrl)
     try container.encode(self.hosts, forKey: .hosts)
+    try container.encode(self.anySite, forKey: .anySite)
     try container.encode(self.loadsOtherSites, forKey: .loadsOtherSites)
     try container.encode(self.webAddress, forKey: .webAddress)
   }
@@ -58373,7 +58382,7 @@ let wireEntries: [UInt64] = [
   0x75907f8dea12, // dto AppleReport
   0x10afdc4d8fcb, // dto AppleToolDefinition
   0x0ddcf3f9a735, // dto ArchivedVisibility
-  0xb982fe5e1f09, // dto ArtifactDocument
+  0x95f6c3aea87a, // dto ArtifactDocument
   0x54af3aa79eaa, // dto ArtifactDocumentQuery
   0xbac2f952ad73, // dto ArtifactDto
   0x9b630414ce12, // dto AttachmentAvailability

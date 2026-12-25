@@ -64,11 +64,16 @@ abstract class ArtifactDocument with _$ArtifactDocument {
     /// The address to load [html] at.
     required String baseUrl,
 
-    /// What the web view may reach, and nothing else.
+    /// What the web view may reach, and nothing else, unless [anySite].
     @Default(<String>[]) List<String> hosts,
 
+    /// The page may load from any site, as in Open WebUI's web client: hold the
+    /// web view to no hosts, and leave out the scripts that keep a page from
+    /// the network. Links and windows still go to the user first.
+    @Default(false) bool anySite,
+
     /// The page asks for files of other sites, which it does not get: say that
-    /// parts of it may be missing.
+    /// parts of it may be missing. Never with [anySite].
     @Default(false) bool loadsOtherSites,
 
     /// The artifact in Open WebUI's web client, which asks for a sign-in: what

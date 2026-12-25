@@ -9154,11 +9154,16 @@ pub struct ArtifactDocument {
     pub html: String,
     /// The address to load `html` at.
     pub base_url: String,
-    /// What the web view may reach, and nothing else.
+    /// What the web view may reach, and nothing else, unless `anySite`.
     #[serde(default)]
     pub hosts: Vec<String>,
+    /// The page may load from any site, as in Open WebUI's web client: hold the
+    /// web view to no hosts, and leave out the scripts that keep a page from
+    /// the network. Links and windows still go to the user first.
+    #[serde(default)]
+    pub any_site: bool,
     /// The page asks for files of other sites, which it does not get: say that
-    /// parts of it may be missing.
+    /// parts of it may be missing. Never with `anySite`.
     #[serde(default)]
     pub loads_other_sites: bool,
     /// The artifact in Open WebUI's web client, which asks for a sign-in: what
@@ -33291,7 +33296,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x75907f8dea12, // dto AppleReport
     0x10afdc4d8fcb, // dto AppleToolDefinition
     0x0ddcf3f9a735, // dto ArchivedVisibility
-    0xb982fe5e1f09, // dto ArtifactDocument
+    0x95f6c3aea87a, // dto ArtifactDocument
     0x54af3aa79eaa, // dto ArtifactDocumentQuery
     0xbac2f952ad73, // dto ArtifactDto
     0x9b630414ce12, // dto AttachmentAvailability

@@ -41,6 +41,8 @@ final class _Server {
     'tools': <Object>[],
     'state': {'name': '</script>Ada'},
   };
+  bool? closed = false;
+  List<String> policies = [];
   int viewStatus = 200;
   int pageStatus = 200;
   void Function()? beforePage;
@@ -60,12 +62,21 @@ final class _Server {
         response
           ..statusCode = server.viewStatus
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode(server.view));
+          ..write(
+            jsonEncode(switch (server.view) {
+              final Map<String, Object?> view => {
+                ...view,
+                'closed': server.closed,
+              },
+              final other => other,
+            }),
+          );
       } else {
         server.beforePage?.call();
         response
           ..statusCode = server.pageStatus
           ..headers.contentType = ContentType.html
+          ..headers.set('Content-Security-Policy', server.policies)
           ..write(server.page);
       }
       await response.close();
@@ -106,6 +117,25 @@ final class _Server {
   );
 }
 
+/// The policies of the page [html], in order.
+List<String> _policies(String html) => [
+  for (final tag in RegExp(
+    '<meta http-equiv="Content-Security-Policy" content="([^"]*)">',
+  ).allMatches(html))
+    _text(tag[1]!),
+];
+
+/// The page in the frame of [html].
+String _frame(String html) =>
+    _text(RegExp('srcdoc="([^"]*)"').firstMatch(html)![1]!);
+
+String _text(String attribute) => attribute
+    .replaceAll('&#39;', "'")
+    .replaceAll('&quot;', '"')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+
 final class _Log implements LogSink {
   _Log(this.said);
 
@@ -125,8 +155,8 @@ final class _Log implements LogSink {
 }
 
 void main() {
-  test('a page opens at its current version, and may reach its own server '
-      'alone', () async {
+  test('a page opens at its current version, and loads from where the server '
+      'lets it', () async {
     final server = await _Server.start();
     final page = await server.open();
     check(server.asked).deepEquals([
@@ -144,44 +174,77 @@ void main() {
       ..contains('title="Gift &quot;card&quot;"')
       // The saved words end no script of ours.
       ..not((it) => it.contains('</script>Ada'));
-    final policy = RegExp(r'content="(default-src[^"]*)"')
-        .firstMatch(page.document)![1]!;
+    check(page.anySite).isTrue();
+    check(_policies(page.document)).deepEquals(["form-action 'none'"]);
+    check(_policies(_frame(page.document))).isEmpty();
+
+    // What the server's admin asks for, in the page's own words.
+    server.policies = [
+      "sandbox allow-scripts; img-src 'self' https://tides.example, "
+          "frame-ancestors 'self'; font-src 'none'",
+    ];
+    check(_policies(_frame((await server.open()).document))).deepEquals([
+      'img-src ${server.origin} https://tides.example',
+      "font-src 'none'",
+    ]);
+  });
+
+  test('a page that may call tools reaches its own files alone', () async {
+    final server = await _Server.start()
+      ..closed = true;
+    final page = await server.open();
+    check(page.anySite).isFalse();
+    check(page.hosts).deepEquals([server.origin]);
+    final [policy, scripts] = _policies(page.document);
     check(policy)
-      ..contains("${server.origin}/api/v1/artifacts/view/")
+      ..startsWith("default-src 'none'")
+      ..contains('${server.origin}/api/v1/artifacts/view/')
       ..not((it) => it.contains(_secret))
       ..not((it) => it.contains('https:'));
+    check(scripts).startsWith('script-src');
+
+    // One that does not say is held too.
+    server.closed = null;
+    check((await server.open()).anySite).isFalse();
   });
 
   test('a server under a path of its own keeps it', () async {
     final server = await _Server.start(under: '/ui/');
     final page = await server.open();
-    check(server.asked.map((asked) => asked.first)).deepEquals([
-      '/ui/api/v1/artifacts/$_id/view',
-      '/ui$_path',
-    ]);
+    check(server.asked.map((asked) => asked.first))
+        .deepEquals(['/ui/api/v1/artifacts/$_id/view', '/ui$_path']);
     check(page.webAddress)
         .equals(Uri.parse('${server.origin}/ui/artifacts/$_id'));
   });
 
-  test('a page that asks for files of other sites is told of', () async {
-    final server = await _Server.start();
-    for (final (html, others) in [
-      ('<script src="https://cdn.example/chart.js"></script>', true),
-      ('<link rel="stylesheet" href="//cdn.example/a.css">', true),
-      ('<script>fetch("https://tides.example/now")</script>', true),
-      ('<script src="assets/app.js"></script><img src="/a.png">', false),
-      ('<a href="https://tides.example">Tides</a>', false),
-      ('<img src="${server.origin}/x.png">', false),
-      ('<img src="//127.0.0.1:${server.http.port}/x.png">', false),
-      ('<img src="${server.origin}0/x.png">', true),
-      ('<img src="https&#58;//cdn.example/x.png">', true),
-      ('<img src="&#x2f;&sol;cdn.example/x.png">', true),
-    ]) {
-      server.page = html;
-      check(because: html, (await server.open()).loadsOtherSites)
-          .equals(others);
-    }
-  });
+  test(
+    'a page held to its own files that asks for others is told of',
+    () async {
+      final server = await _Server.start()
+        ..closed = true;
+      for (final (html, others) in [
+        ('<script src="https://cdn.example/chart.js"></script>', true),
+        ('<link rel="stylesheet" href="//cdn.example/a.css">', true),
+        ('<script>fetch("https://tides.example/now")</script>', true),
+        ('<script src="assets/app.js"></script><img src="/a.png">', false),
+        ('<a href="https://tides.example">Tides</a>', false),
+        ('<img src="${server.origin}/x.png">', false),
+        ('<img src="//127.0.0.1:${server.http.port}/x.png">', false),
+        ('<img src="${server.origin}0/x.png">', true),
+        ('<img src="https&#58;//cdn.example/x.png">', true),
+        ('<img src="&#x2f;&sol;cdn.example/x.png">', true),
+      ]) {
+        server.page = html;
+        check(
+          because: html,
+          (await server.open()).loadsOtherSites,
+        ).equals(others);
+      }
+      server.closed = false;
+      server.page = '<img src="//cdn.example/a.png">';
+      check((await server.open()).loadsOtherSites).isFalse();
+    },
+  );
 
   test('each refusal says why, and nothing of the address', () async {
     final server = await _Server.start();

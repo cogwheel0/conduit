@@ -9564,6 +9564,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hosts": [
     "https://chat.example.com"
   ],
+  "anySite": true,
   "loadsOtherSites": true,
   "webAddress": "https://chat.example.com/artifacts/artifact-1"
 }''',

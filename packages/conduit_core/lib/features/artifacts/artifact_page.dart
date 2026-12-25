@@ -3,13 +3,19 @@
 /// shows one (`ArtifactFrame.svelte`).
 ///
 /// A trust boundary: a model wrote the page. Its frame is sandboxed without
-/// `allow-same-origin`, and it loads from the artifact's own folder on the
-/// server and nowhere else. The page is in the frame as text, not by its
-/// address: a page keeps to the policy of the one around it only then, and the
-/// server gives a page without tools none of its own. The host runs the scripts
-/// a [WebEmbedNetwork.blocked] page needs in every frame
-/// (`web_embed_document.dart`), and holds the web view to
-/// [ArtifactPage.hosts].
+/// `allow-same-origin`, and what it may load is what Open WebUI lets it
+/// (`utils/artifacts.py`): anything from any site, unless it may call tools. A
+/// page with tools could hand on what they gave it, so it loads from the
+/// artifact's own folder and nowhere else ([ArtifactPage.anySite]).
+///
+/// The page is in the frame as text, not by its address, so that it keeps to the
+/// policy of the page around it: forms are sent nowhere. The host runs
+/// `webEmbedBlockedLinksScript` in every frame, and for a page held to its own
+/// files also the others a [WebEmbedNetwork.blocked] page needs
+/// (`web_embed_document.dart`), with the web view held to [ArtifactPage.hosts].
+///
+/// What the page has, its own files included, it can hand on to another site,
+/// as it can in the web client.
 library;
 
 import 'dart:convert';
@@ -32,6 +38,7 @@ final class ArtifactPage {
     required this.document,
     required this.baseUrl,
     required this.hosts,
+    this.anySite = false,
     required this.loadsOtherSites,
     required this.webAddress,
   });
@@ -43,11 +50,15 @@ final class ArtifactPage {
   /// The address to load [document] at.
   final String baseUrl;
 
-  /// What the page may reach, for the web view's own rules.
+  /// What the page may reach, for the web view's own rules: all it needs, or
+  /// with [anySite] only where its own files are.
   final List<String> hosts;
 
-  /// The page asks for files of other sites, which it does not get here, so
-  /// parts of it may be missing.
+  /// The page may load from any site.
+  final bool anySite;
+
+  /// The page asks for files of other sites and does not get them, on the web
+  /// neither, so parts of it may be missing. Never with [anySite].
   final bool loadsOtherSites;
 
   /// The artifact in Open WebUI's web client, which asks for a sign-in: the one
@@ -59,7 +70,9 @@ final class ArtifactPage {
 }
 
 /// The host page for the server's page [html], named [title], whose files are
-/// under [folder].
+/// under [folder], and which the server holds to [policies]. One that is
+/// [closed] is held to its own files here: the server's words for that name an
+/// address a proxy may have changed.
 ///
 /// It answers the script the server puts into every page (`artifact_page.js`):
 /// the page gets [state], what it saved, and the look. It cannot save or use
@@ -68,6 +81,8 @@ String artifactHostPage(
   String html, {
   required String title,
   required Uri folder,
+  required bool closed,
+  required List<String> policies,
   required Map<String, dynamic> state,
   required bool dark,
   required String language,
@@ -76,21 +91,25 @@ String artifactHostPage(
   // Not the page's own folder: a browser prints a policy in its console, and
   // the page's address is not to stand there. The server's policy is as wide.
   final files = _policyAddress(folder.resolve('../'));
-  final policies = [
-    "default-src 'none'; "
-        "script-src 'unsafe-inline' 'unsafe-eval' blob: $files; "
-        "style-src 'unsafe-inline' $files; "
-        'img-src data: blob: $files; media-src data: blob: $files; '
-        'font-src data: $files; connect-src data: blob: $files; '
-        'worker-src blob:; frame-src about:; child-src about: blob:; '
-        "base-uri $files; form-action 'none'",
-    pageScriptPolicy(hosts: ["'unsafe-eval'", 'blob:', files]),
-  ];
+  final around = closed
+      ? [
+          "default-src 'none'; "
+              "script-src 'unsafe-inline' 'unsafe-eval' blob: $files; "
+              "style-src 'unsafe-inline' $files; "
+              'img-src data: blob: $files; media-src data: blob: $files; '
+              'font-src data: $files; connect-src data: blob: $files; '
+              'worker-src blob:; frame-src about:; child-src about: blob:; '
+              "base-uri $files; form-action 'none'",
+          pageScriptPolicy(hosts: ["'unsafe-eval'", 'blob:', files]),
+        ]
+      : ["form-action 'none'"];
   final start = leadingDoctype.firstMatch(html)?.end ?? 0;
   final page = html.replaceRange(
     start,
     start,
-    '<base href="${escapeHtmlAttribute('$folder')}">',
+    '<base href="${escapeHtmlAttribute('$folder')}">$_noReferrer'
+    '${_policyTags(closed ? const [] : [for (final header in policies)
+            for (final policy in header.split(',')) _asText(policy, folder)])}',
   );
   final relay =
       '''
@@ -124,7 +143,7 @@ String artifactHostPage(
   return '<!doctype html><html lang="${escapeHtmlAttribute(language)}">'
       '<head><meta charset="utf-8">'
       '<meta name="viewport" content="width=device-width, initial-scale=1">'
-      '${[for (final policy in policies) '<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttribute(policy)}">'].join()}'
+      '$_noReferrer${_policyTags(around)}'
       '<style>html,body{margin:0;height:100%;background:$ground}'
       'body{display:flex;flex-direction:column}'
       '#artifact{flex:1;min-height:0;width:100%;border:0;'
@@ -140,6 +159,27 @@ String artifactHostPage(
       '</body></html>';
 }
 
+/// Other sites are not told where the page is.
+const _noReferrer = '<meta name="referrer" content="no-referrer">';
+
+String _policyTags(List<String> policies) => [
+  for (final policy in policies)
+    if (policy.isNotEmpty)
+      '<meta http-equiv="Content-Security-Policy" '
+          'content="${escapeHtmlAttribute(policy)}">',
+].join();
+
+/// A policy the server gave the page as a header, for the page as text: that
+/// has no address of its own to be `'self'`, and its frame has the sandbox.
+String _asText(String policy, Uri folder) => [
+  for (final directive in policy.split(';'))
+    if (!RegExp(
+      r'^\s*(?:sandbox|frame-ancestors|report-uri|report-to)\b',
+      caseSensitive: false,
+    ).hasMatch(directive))
+      directive.trim().replaceAll("'self'", folder.origin),
+].where((directive) => directive.isNotEmpty).join('; ');
+
 /// The page [html] for a web view, with what the user is told of it.
 ArtifactPage artifactPage(
   String html, {
@@ -147,6 +187,8 @@ ArtifactPage artifactPage(
   required String title,
   required Uri server,
   required String path,
+  required bool closed,
+  required List<String> policies,
   required Map<String, dynamic> state,
   required bool dark,
   required String language,
@@ -158,6 +200,8 @@ ArtifactPage artifactPage(
       html,
       title: title,
       folder: folder,
+      closed: closed,
+      policies: policies,
       state: state,
       dark: dark,
       language: language,
@@ -165,7 +209,9 @@ ArtifactPage artifactPage(
     ),
     baseUrl: webEmbedBaseUrl('$folder'),
     hosts: [folder.origin],
-    loadsOtherSites: htmlPageLoadsOtherSites(html, own: folder.origin),
+    anySite: !closed,
+    loadsOtherSites:
+        closed && htmlPageLoadsOtherSites(html, own: folder.origin),
     webAddress: _under(server, '/artifacts/$id'),
   );
 }
@@ -179,7 +225,5 @@ Uri _under(Uri server, String path) => Uri(
 );
 
 /// [address] as one word of a policy.
-String _policyAddress(Uri address) => '$address'.replaceAll(
-  RegExp(r"[\s;,']"),
-  '',
-);
+String _policyAddress(Uri address) =>
+    '$address'.replaceAll(RegExp(r"[\s;,']"), '');

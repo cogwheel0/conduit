@@ -62,9 +62,16 @@ final class ArtifactRefusedException implements Exception {
 /// session: it is kept for the page it opens, and goes nowhere else.
 @immutable
 final class ArtifactView {
-  const ArtifactView({required this.path, required this.state});
+  const ArtifactView({
+    required this.path,
+    required this.closed,
+    required this.state,
+  });
 
   final String path;
+
+  /// The page may call tools, so it reaches nothing but its own files.
+  final bool closed;
 
   /// What the page saved, by key.
   final Map<String, dynamic> state;

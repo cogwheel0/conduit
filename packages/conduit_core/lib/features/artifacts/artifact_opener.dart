@@ -9,12 +9,11 @@ import 'made_artifact.dart';
 /// Opens [artifact] for the account in use: its current version, whichever
 /// answer it was tapped in. Asked for anew at each tap, and kept only as long
 /// as it is shown. Throws [ArtifactRefusedException] alone.
-typedef OpenArtifact =
-    Future<ArtifactPage> Function(
-      MadeArtifact artifact, {
-      required bool dark,
-      required String language,
-    });
+typedef OpenArtifact = Future<ArtifactPage> Function(
+  MadeArtifact artifact, {
+  required bool dark,
+  required String language,
+});
 
 final openArtifactProvider = Provider<OpenArtifact>(
   (ref) => (artifact, {required dark, required language}) async {
@@ -29,17 +28,16 @@ final openArtifactProvider = Provider<OpenArtifact>(
         throw const ArtifactRefusedException(ArtifactRefusal.gone);
       }
       final view = await api.viewArtifact(artifact.id);
-      page = await ref
-          .read(workerManagerProvider)
-          .schedule(_artifactPage, (
-            html: await api.getArtifactPage(view),
-            artifact: artifact,
-            server: api.serverConfig.url,
-            view: view,
-            dark: dark,
-            language: language,
-            noChanges: ref.read(coreStringsProvider).artifactNoChanges,
-          ), debugLabel: 'artifact_page');
+      final served = await api.getArtifactPage(view);
+      page = await ref.read(workerManagerProvider).schedule(_artifactPage, (
+        served: served,
+        artifact: artifact,
+        server: api.serverConfig.url,
+        view: view,
+        dark: dark,
+        language: language,
+        noChanges: ref.read(coreStringsProvider).artifactNoChanges,
+      ), debugLabel: 'artifact_page');
     } on ArtifactRefusedException {
       rethrow;
     } catch (_) {
@@ -57,7 +55,7 @@ final openArtifactProvider = Provider<OpenArtifact>(
 
 ArtifactPage _artifactPage(
   ({
-    String html,
+    ({String html, List<String> policies}) served,
     MadeArtifact artifact,
     String server,
     ArtifactView view,
@@ -67,11 +65,13 @@ ArtifactPage _artifactPage(
   })
   of,
 ) => artifactPage(
-  of.html,
+  of.served.html,
   id: of.artifact.id,
   title: of.artifact.title,
   server: Uri.parse(of.server),
   path: of.view.path,
+  closed: of.view.closed,
+  policies: of.served.policies,
   state: of.view.state,
   dark: of.dark,
   language: of.language,
