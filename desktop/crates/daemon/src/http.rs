@@ -63,6 +63,14 @@ pub type Progress = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
 const CHUNK: usize = 64 * 1024;
 
+/// The header that says whose server a file is for.
+fn named(account: Option<&str>) -> Vec<(&'static str, String)> {
+    account
+        .map(|id| ("x-conduit-account", encode_component(id)))
+        .into_iter()
+        .collect()
+}
+
 impl HttpClient {
     pub fn new(port: u16, token: impl Into<String>) -> Self {
         Self::with_base(format!("http://127.0.0.1:{port}"), token)
@@ -126,7 +134,8 @@ impl HttpClient {
     /// `(total, total)`.
     /// `POST /upload`. `attempt` (1 for the first) lets the daemon answer a
     /// failure with the core's advice on trying again (the error's `retry`
-    /// and `retryAfterMs` args).
+    /// and `retryAfterMs` args). `account`: whose server it is for
+    /// (`x-conduit-account`); refused once another one is in use.
     pub async fn upload(
         &self,
         name: &str,
@@ -134,13 +143,15 @@ impl HttpClient {
         body: Bytes,
         progress: Option<Progress>,
         attempt: u32,
+        account: Option<&str>,
     ) -> Result<Value, RpcError> {
-        self.upload_to(name, content_type, body, progress, attempt, None)
+        self.upload_to(name, content_type, body, progress, attempt, None, account)
             .await
     }
 
     /// [`Self::upload`], filed under `channel` (`x-conduit-channel`) when
     /// given: a channel's attachment, which its members may read.
+    #[allow(clippy::too_many_arguments)]
     pub async fn upload_to(
         &self,
         name: &str,
@@ -149,6 +160,7 @@ impl HttpClient {
         progress: Option<Progress>,
         attempt: u32,
         channel: Option<&str>,
+        account: Option<&str>,
     ) -> Result<Value, RpcError> {
         self.post_file(
             routes::UPLOAD,
@@ -159,7 +171,7 @@ impl HttpClient {
             attempt,
             channel,
             None,
-            &[],
+            &named(account),
         )
         .await
     }
@@ -240,6 +252,7 @@ impl HttpClient {
     /// LibreChat model, sent at once to the LibreChat server of the account
     /// in use, as [`conduit_protocol::routes::LIBRECHAT_FILES`] names.
     /// `attempt`: which try this is, for the retry rules `/upload` has.
+    #[allow(clippy::too_many_arguments)]
     pub async fn librechat_file(
         &self,
         name: &str,
@@ -248,7 +261,10 @@ impl HttpClient {
         progress: Option<Progress>,
         model: &str,
         attempt: u32,
+        account: Option<&str>,
     ) -> Result<Value, RpcError> {
+        let mut headers = named(account);
+        headers.push(("x-conduit-model", encode_component(model)));
         self.post_file(
             routes::LIBRECHAT_FILES,
             name,
@@ -258,7 +274,7 @@ impl HttpClient {
             attempt,
             None,
             None,
-            &[("x-conduit-model", encode_component(model))],
+            &headers,
         )
         .await
     }

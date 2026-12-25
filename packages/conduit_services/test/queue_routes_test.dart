@@ -165,7 +165,7 @@ void main() {
   });
 
   for (final (how, go) in <(String, void Function(QueueState))>[
-    ('Try Again', (queue) => turns.queueRetry(queue.chatId)),
+    ('Try Again', (queue) => turns.queueRetry(QueueRetry(id: queue.chatId))),
     (
       'an edit',
       (queue) => turns.queueEdit(
@@ -271,14 +271,14 @@ void main() {
     ]) {
       turns.modelNow = (_) async => throw error;
       heard.clear();
-      turns.queueRetry(first.chatId);
+      turns.queueRetry(QueueRetry(id: first.chatId));
       check((await refusedFor(args)).drafts.single.text).equals('And cone ten?');
       check(provider.requests).length.equals(1);
     }
 
     turns.modelNow = (_) async => model;
     final asked = provider.asked('And cone ten?');
-    turns.queueRetry(first.chatId);
+    turns.queueRetry(QueueRetry(id: first.chatId));
     check((await asked)['model']).equals('scripted-model');
   });
 
