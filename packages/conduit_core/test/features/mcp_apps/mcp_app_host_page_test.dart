@@ -210,4 +210,157 @@ seen.join(' ')''');
     if (schemes == null) return;
     expect(schemes, 'dark dark dark light light light');
   });
+
+  test(
+    'an app that keeps to the other scheme stands on a ground of that, until '
+    'the theme changes',
+    () {
+      final grounds = _node('''
+const app = {}, seen = [];
+const frame = {contentWindow: app, style: {colorScheme: 'dark'}};
+let listener;
+globalThis.window = globalThis;
+globalThis.document = {getElementById: () => frame};
+globalThis.addEventListener = (_, run) => { listener = run; };
+globalThis.nativeBridge = (payload) => seen.push('host: ' + JSON.stringify(payload));
+(0, eval)(${jsonEncode(_relay())});
+const port = {postMessage() {}};
+listener({source: app, data: 'conduit:app', ports: [port]});
+const theme = (theme) => deliver(JSON.stringify({jsonrpc: '2.0',
+  method: 'ui/notifications/host-context-changed', params: {theme}}));
+const note = () => seen.push(frame.style.background || 'chat');
+for (const reads of [null, 'dark', 'light', null, 'light']) {
+  port.onmessage({data: {reads}});
+  note();
+}
+// An app may start its session once more: the answer has the theme again.
+deliver(JSON.stringify({jsonrpc: '2.0', id: 2, result: {hostContext: {theme: 'dark'}}}));
+note();
+theme('light'); note();
+port.onmessage({data: {reads: 'light'}}); note();
+port.onmessage({data: {reads: 'dark'}}); note();
+theme('dark'); note();
+// A page that took the app's place has no port to say anything over.
+port.onmessage({data: {reads: 'light'}}); note();
+listener({source: {}, data: 'conduit:app', ports: []}); note();
+listener({source: app, data: 'conduit:app', ports: [port]}); note();
+seen.join(' ')''');
+      if (grounds == null) return;
+      expect(grounds, 'chat chat #fff chat #fff #fff chat chat #121212 chat #fff #fff chat');
+    },
+  );
+
+  test('the app says what it is to be read on once it could follow the theme, '
+      'and again when its colours have changed and settled', () {
+    final said = _node('''
+const said = [];
+let now = 0, timers = [];
+const after = (time) => {
+  const until = now + time;
+  for (;;) {
+    const [next] = timers.filter(({at}) => at <= until).sort((a, b) => a.at - b.at);
+    if (!next) break;
+    timers = timers.filter((timer) => timer !== next);
+    now = next.at;
+    next.run(...next.of);
+  }
+  now = until;
+};
+const style = {root: 'white', body: 'white'};
+let removed = false, moving = [], changed, port;
+const hears = {};
+const define = (name, value) =>
+  Object.defineProperty(globalThis, name, {value, writable: true, configurable: true});
+const root = {style: {}, getAnimations: () => []};
+const body = {style: {}, getAnimations: () => moving.map((key) =>
+  ({playState: 'running', effect: {getKeyframes: () => [{[key]: ''}]}}))};
+define('window', globalThis);
+define('parent', {postMessage() {}});
+define('location', {origin: 'null'});
+define('navigator', {});
+define('setInterval', () => 0);
+define('setTimeout', (run, wait = 0, ...of) => {
+  const timer = {run, of, at: now + wait};
+  timers.push(timer);
+  return timer;
+});
+define('clearTimeout', (timer) => { timers = timers.filter((other) => other !== timer); });
+define('addEventListener', (type, run) => { hears[type] = run; });
+define('dispatchEvent', () => {});
+define('MessageEvent', class {});
+define('Element', class { attachShadow() {} });
+define('MutationObserver', class {
+  constructor(run) { changed = run; }
+  observe() {}
+});
+define('MessageChannel', class {
+  constructor() {
+    this.port2 = {};
+    this.port1 = port = {postMessage: (m) => { if ('reads' in m) said.push(String(m.reads)); }};
+  }
+});
+define('getComputedStyle', (element) => element === root
+  ? {columnRuleColor: style.root} : {color: style.body});
+define('document', {
+  documentElement: root, body, head: {},
+  currentScript: {previousElementSibling: {remove: () => { removed = true; }}},
+  createElement: () => {
+    const context = {fillRect() {}, clearRect() {}, getImageData: () => ({
+      data: context.fillStyle === 'white' ? [255, 255, 255, 255] : [0, 0, 0, 255]})};
+    return {getContext: () => context};
+  },
+});
+(0, eval)(${jsonEncode(mcpAppFrameScript())});
+const change = (ground, text, record) => {
+  Object.assign(style, {root: ground, body: text});
+  changed([{type: 'attributes', attributeName: 'x', oldValue: '', addedNodes: [],
+    removedNodes: [], ...record}]);
+};
+const show = (ground, text, record) => { change(ground, text, record); after(100); };
+// Before the app heard from the host its page is held to the host's scheme.
+show('white', 'black', {target: body});
+after(1000);
+port.onmessage({data: {host: '{"id": 1}'}});
+after(299);
+said.push(removed ? 'too early' : 'waits');
+after(1);
+show('black', 'white', {target: body});
+// Light text on a light scheme, and dark on dark: made for another ground.
+show('white', 'white', {target: body});
+show('black', 'black', {target: root});
+show('white', 'black', {target: {style: {}}});
+said.push('| styles');
+show('white', 'black', {type: 'childList', target: {localName: 'style'}});
+show('white', 'white', {type: 'characterData',
+  target: {parentNode: {localName: 'style'}}});
+show('white', 'black', {type: 'characterData', target: {parentNode: {localName: 'p'}}});
+said.push('| theme');
+port.onmessage({data: {host: '{"method": "ui/notifications/host-context-changed"}'}});
+after(299);
+said.push('waits');
+after(1);
+said.push('| moving');
+moving = ['color'];
+show('white', 'white', {target: body});
+after(5000);
+hears.transitionend({target: {}});
+after(100);
+moving = ['opacity'];
+hears.transitionend({target: body});
+after(100);
+said.push('| every frame');
+for (let i = 0; i < 60; i++) {
+  change('white', i % 2 ? 'white' : 'black', {target: body});
+  after(16);
+}
+change('white', 'black', {target: body});
+after(100);
+said.join(' ')''');
+    if (said == null) return;
+    expect(
+      said,
+      'waits light dark null null | styles light null | theme waits light '
+      '| moving null | every frame light',
+    );
+  });
 }
