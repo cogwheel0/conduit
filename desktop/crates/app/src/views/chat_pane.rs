@@ -60,7 +60,7 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::Selection;
 use crate::stores::router::RouterEvent;
 use crate::views::approvals::ApprovalsView;
-use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, send_blocked_why};
+use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
@@ -204,6 +204,9 @@ pub struct ChatPane {
     /// The new chat shown is one that can only be temporary
     /// ([`Self::temporary_fixed`]).
     temporary_forced: bool,
+    /// The new chat just became the other kind, and its list is on its way: a
+    /// model it then shows does not turn a temporary one back.
+    temporary_settling: bool,
     /// What the Chat and More menus offer for this chat: Chat Settings
     /// (Open WebUI chats with something to show or edit) and Tool Settings
     /// (the tools, filters and pipe with personal valves).
@@ -730,6 +733,7 @@ impl ChatPane {
             temporary_chosen: false,
             temporary_hand_chosen: false,
             temporary_forced: false,
+            temporary_settling: false,
             settings_offer: SettingsOffer::default(),
             context_offered: std::cell::Cell::new(false),
             export_offered: std::cell::Cell::new(false),
@@ -1018,6 +1022,18 @@ impl ChatPane {
         let Selection::New { temporary } = *self.stores.navigation.read(cx).selection() else {
             return;
         };
+        // Until the new chat's own list and pick are in, the model named is
+        // the last chat's. Without the rule no model matters.
+        let store = self.composer_store.read(cx);
+        let settled = store.models_settled();
+        if self.only_temporary(cx) && !settled {
+            return;
+        }
+        let model = store.selected_model().filter(|_| settled).cloned();
+        if std::mem::take(&mut self.temporary_settling) && self.only_temporary(cx) && !fixed {
+            self.temporary_forced = false;
+            return;
+        }
         // A first send on its way has taken its kind with it.
         if fixed == self.temporary_forced || self.first_send_pending(cx) {
             return;
@@ -1036,16 +1052,21 @@ impl ChatPane {
         self.composer.update(cx, |c, cx| c.set_text("", window, cx));
         self.temporary_chosen = chosen;
         self.sync_selection(cx);
+        // Each kind keeps a pick of its own, which could be of the other sort
+        // and turn the chat back: the model shown goes along. Not a coding
+        // agent, which no temporary chat takes, nor a folder's own model.
+        self.temporary_settling = true;
+        let in_folder = self.stores.navigation.read(cx).new_chat_folder().is_some();
+        if let Some(model) = model.filter(|m| m.agent.is_none() && !in_folder) {
+            self.composer_store
+                .update(cx, |c, cx| c.select_model(&model.id, cx));
+        }
         // The switch empties the field once this update ends.
         cx.defer_in(window, move |this, window, cx| {
-            let reading = this.composer_store.read(cx).draft_reading();
-            this.composer.update(cx, |c, cx| {
-                if reading {
-                    c.give_text(&text, window, cx)
-                } else if !text.is_empty() {
-                    c.restore_with(&text, &mentions, window, cx)
-                }
-            });
+            if !text.is_empty() {
+                let moved = Given::Moved(text, mentions);
+                this.composer.update(cx, |c, cx| c.give(moved, window, cx));
+            }
         });
     }
 

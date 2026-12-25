@@ -384,11 +384,13 @@ impl Focusable for ChatComposer {
 
 /// Text given to the field ([`ChatComposer::give_text`]).
 #[derive(Clone, Debug)]
-enum Given {
+pub(crate) enum Given {
     /// At the caret.
     AtCaret(String),
     /// A saved recording's words, after what the field holds.
     Dictated(String),
+    /// Another draft's words and mentions, before what the field holds.
+    Moved(String, Vec<ComposerMentionDto>),
 }
 
 /// What a quick pill turns on (the daemon's `QuickPillOption::kind`).
@@ -3209,7 +3211,7 @@ impl ChatComposer {
     }
 
     /// [`Self::give_text`] for any [`Given`].
-    fn give(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn give(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.composer.read(cx);
         if store.draft_reading() {
             self.waiting.push((store.ticket(), given));
@@ -3221,6 +3223,7 @@ impl ChatComposer {
     fn put_given(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
         match given {
             Given::AtCaret(text) => self.insert_at_caret(&text, window, cx),
+            Given::Moved(text, m) => self.restore_with(&text, &m, window, cx),
             Given::Dictated(text) => {
                 let current = self.text(cx);
                 self.set_text(&join_dictated(&current, &text), window, cx);

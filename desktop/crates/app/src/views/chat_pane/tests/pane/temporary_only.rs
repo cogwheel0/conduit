@@ -1,6 +1,9 @@
 //! An account that may only have temporary chats
 //! (`Capabilities.temporaryChatsOnly`).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
 use super::*;
 use crate::l10n::ActiveL10n as _;
 use crate::views::chat::composer::PlusRow;
@@ -162,5 +165,160 @@ fn its_temporary_chat_cannot_be_saved(cx: &mut TestAppContext) {
             "only temporary: {only}, this one temporary: {temporary}"
         );
         assert!(!is_temporary(&pane, vcx));
+    }
+}
+
+/// The two kinds of new chat, each with its own pick, as the daemon keeps
+/// them. A window that asks without end is refused.
+fn picks_per_kind(daemon: &FakeDaemon, stored: &str, temporary: &str) -> Arc<AtomicUsize> {
+    let picks = Arc::new(Mutex::new([stored.to_string(), temporary.to_string()]));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let list = |picks: &[String; 2], temporary: bool, revision: usize| {
+        serde_json::json!({
+            "models": [
+                {"id": "k", "name": "Kestrel"},
+                {"id": "hermes:agent:a", "name": "Agent"},
+            ],
+            "selectedId": picks[usize::from(temporary)],
+            "revision": revision,
+        })
+    };
+    let count = {
+        let asked = asked.clone();
+        move || match asked.fetch_add(1, Ordering::SeqCst) {
+            n if n < 60 => Ok(n),
+            _ => Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::Timeout,
+            )),
+        }
+    };
+    daemon.on::<methods::ModelsList>({
+        let (picks, count) = (picks.clone(), count.clone());
+        move |q| {
+            count()?;
+            let temporary = q["temporary"] == true;
+            Ok(list(&picks.lock().unwrap(), temporary, 0))
+        }
+    });
+    daemon.on::<methods::ModelsSelect>(move |p| {
+        let n = count()?;
+        let temporary = p["temporary"] == true;
+        let mut picks = picks.lock().unwrap();
+        picks[usize::from(temporary)] = p["id"].as_str().unwrap().to_string();
+        Ok(list(&picks, temporary, n + 1))
+    });
+    asked
+}
+
+/// A pick that ends the rule, or brings it back, goes along to the other kind
+/// of new chat, whose own pick would undo it.
+#[gpui_kit::test]
+fn a_pick_settles_whichever_the_other_kind_of_chat_had(cx: &mut TestAppContext) {
+    let agent = "hermes:agent:a";
+    let (daemon, stores, pane, vcx) = bench(cx);
+    drafts(&daemon);
+    let asked = picks_per_kind(&daemon, "k", "k");
+    rule(true, &stores, vcx);
+    new_chat(&stores, vcx);
+    assert!(is_temporary(&pane, vcx));
+    for (model, temporary) in [(agent, false), ("k", true), (agent, false)] {
+        let before = asked.load(Ordering::SeqCst);
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.select_model(model, cx))
+        });
+        vcx.run_until_parked();
+        let calls = asked.load(Ordering::SeqCst) - before;
+        assert!(calls < 10, "{model}: {calls} requests");
+        assert_eq!(is_temporary(&pane, vcx), temporary, "{model}");
+        pane.read_with(vcx, |p, cx| {
+            let shown = p.composer_store.read(cx).selected_model().unwrap();
+            assert_eq!(shown.id, model);
+        });
+    }
+}
+
+/// The two kinds hold different picks as a new chat opens, or as the rule
+/// comes: it settles too.
+#[gpui_kit::test]
+fn a_new_chat_settles_whatever_the_two_kinds_have_picked(cx: &mut TestAppContext) {
+    let agent = "hermes:agent:a";
+    for (stored, temporary) in [("k", agent), (agent, "k")] {
+        for opened_under_it in [true, false] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            drafts(&daemon);
+            let asked = picks_per_kind(&daemon, stored, temporary);
+            rule(opened_under_it, &stores, vcx);
+            new_chat(&stores, vcx);
+            rule(true, &stores, vcx);
+            let calls = asked.load(Ordering::SeqCst);
+            assert!(calls < 20, "{stored}, {temporary}: {calls} requests");
+            let hermes = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).is_hermes());
+            assert_eq!(is_temporary(&pane, vcx), !hermes);
+        }
+    }
+}
+
+/// Back to a kept new chat, its stored draft is read first: a mention chosen
+/// before goes along with its words, and still counts as one.
+#[gpui_kit::test]
+fn a_mention_goes_along_while_the_stored_draft_is_read(cx: &mut TestAppContext) {
+    for draft in ["", "An older draft"] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        drafts(&daemon);
+        daemon.on::<methods::DraftsGet>(move |_| Ok(serde_json::json!({"text": draft})));
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        let mention = conduit_protocol::ComposerMentionDto {
+            start: 4,
+            end: 10,
+            id: "skill-1".into(),
+            label: "Sowing".into(),
+            id_type: "S".into(),
+            kind: conduit_protocol::MentionKind::Skill,
+        };
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| {
+                c.restore_with("Use $sowing", std::slice::from_ref(&mention), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        let before = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
+        assert_eq!(before.len(), 1);
+
+        let read = daemon.hold::<methods::DraftsGet>();
+        rule(false, &stores, vcx);
+        assert!(!is_temporary(&pane, vcx));
+        assert_eq!(text_of(&pane, vcx), "", "the draft is still read");
+        read.release();
+        vcx.run_until_parked();
+        let text = text_of(&pane, vcx);
+        assert!(text.contains("Use ") && text.contains(draft), "{text}");
+        let after = pane.read_with(vcx, |p, cx| p.composer.read(cx).mentions(cx));
+        let ids = |m: &[conduit_protocol::ComposerMentionDto]| -> Vec<String> {
+            m.iter().map(|m| m.id.clone()).collect()
+        };
+        assert_eq!(ids(&after), ids(&before), "{text}");
+    }
+}
+
+/// The model that should go along is refused: nothing is asked again and
+/// again, and only a Hermes agent's new chat is not temporary.
+#[gpui_kit::test]
+fn a_new_chat_settles_though_its_pick_is_refused(cx: &mut TestAppContext) {
+    for (stored, temporary) in [("k", "hermes:agent:a"), ("hermes:agent:a", "k")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        drafts(&daemon);
+        let asked = picks_per_kind(&daemon, stored, temporary);
+        daemon.on::<methods::ModelsSelect>(|_| {
+            Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::InvalidParams,
+            ))
+        });
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        let calls = asked.load(Ordering::SeqCst);
+        assert!(calls < 20, "{stored}, {temporary}: {calls} requests");
+        assert_eq!(is_temporary(&pane, vcx), stored == "k");
     }
 }
