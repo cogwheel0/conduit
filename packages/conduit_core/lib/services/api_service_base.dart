@@ -341,6 +341,10 @@ abstract class _ApiServiceBase {
   /// began never gets what an earlier one saw.
   int _readRound = 0;
 
+  /// From now on nobody joins a read under way: what it saw is known to be
+  /// old.
+  void endSharedConfigReads() => _readRound++;
+
   /// GET [path], or the answer of the same read when one is under way for the
   /// same session: many ask at a start. Nothing is kept once it has answered.
   /// [round] is the one the reads before it belong to ([_readRound]).

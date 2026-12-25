@@ -40,7 +40,7 @@ Future<T> readServerRule<T>(
     try {
       await container
           .read(backendConfigProvider.notifier)
-          .refreshOnceAnswered();
+          .refresh(firstWillDo: true);
     } on Object {
       // Still off, then.
     }

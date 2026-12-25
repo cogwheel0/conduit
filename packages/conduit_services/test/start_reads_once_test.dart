@@ -109,14 +109,15 @@ void main() {
         );
         await window.sendRequest(ConduitMethods.accountsList);
         final asked = Future.wait([
-          for (final method in const [
+          for (final method in [
             ConduitMethods.authStatus,
             ConduitMethods.directList,
             ConduitMethods.hermesSettings,
             ConduitMethods.serversStatus,
             ConduitMethods.systemCapabilities,
             ConduitMethods.settingsInterface,
-            ConduitMethods.voiceSettings,
+            // Reads anew once there is an answer, which may be before it is asked.
+            if (late) ConduitMethods.voiceSettings,
             ConduitMethods.modelsList,
             ConduitMethods.terminalServers,
             ConduitMethods.notesList,
@@ -146,6 +147,10 @@ void main() {
         // The server's default model is looked up on its own, where the account
         // has none.
         expect(reads('/api/config'), lessThanOrEqualTo(2));
+
+        // Asked for later, as Settings does, the voices are read anew.
+        await window.sendRequest(ConduitMethods.voiceSettings);
+        expect(reads('/api/v1/audio/voices'), 2);
       },
     );
   }

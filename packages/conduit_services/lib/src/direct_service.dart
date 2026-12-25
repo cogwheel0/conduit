@@ -185,7 +185,7 @@ final class DirectService {
         if (config?.serverId != api.serverConfig.id) {
           await _container
               .read(backendConfigProvider.notifier)
-              .refreshOnceAnswered();
+              .refresh(firstWillDo: true);
         }
         return null;
       },

@@ -139,7 +139,7 @@ final class _Config extends BackendConfigNotifier {
   static bool refreshFails = false;
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool firstWillDo = false}) async {
     final entered = _Config.entered;
     if (entered != null && !entered.isCompleted) entered.complete();
     await held?.future;

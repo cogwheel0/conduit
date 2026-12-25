@@ -124,7 +124,7 @@ final class VoiceService {
     try {
       await _container
           .read(backendConfigProvider.notifier)
-          .refreshOnceAnswered();
+          .refresh(firstWillDo: true);
     } on Object {
       // Offline, or the server will not say.
     }

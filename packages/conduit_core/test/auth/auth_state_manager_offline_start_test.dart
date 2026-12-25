@@ -5,7 +5,11 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiDatabaseAccessProvider;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -170,6 +174,75 @@ void main() {
       voices.complete();
       await (earlier, later).wait;
       check(calendar()).equals(false);
+    });
+  });
+
+  test('a config checked while the first read is under way is not put back by '
+      'that read', () {
+    onFakeTime(() async {
+      final voices = Completer<void>();
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+        beforeStart: () => server.holdVoices = voices,
+      );
+      server
+        ..holdVoices = null
+        ..calendar = false;
+      final settings = process.container.read(backendConfigProvider.notifier);
+      await settings.cacheForServer(
+        const BackendConfig(version: '0.14.2', enableCalendar: false),
+        account.id,
+      );
+      final joined = settings.refresh(firstWillDo: true);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      voices.complete();
+      await joined;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(process.container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(false);
+    });
+  });
+
+  test('an answer nobody took does not stand before a read begun after it', () {
+    onFakeTime(() async {
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+      );
+      final container = process.container;
+      final settings = container.read(backendConfigProvider.notifier);
+      Future<void> refreshHeldAt(
+        Completer<void> voices,
+        Future<void> Function() meanwhile,
+      ) async {
+        server.holdVoices = voices;
+        final read = settings.refresh();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        await meanwhile();
+        server.holdVoices = null;
+        voices.complete();
+        await read;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+
+      // Another server is in use as the answer comes: it has no owner.
+      await refreshHeldAt(
+        Completer<void>(),
+        () => PreferencesStore.put(PreferenceKeys.activeServerId, 'b'),
+      );
+      await PreferencesStore.put(
+        PreferenceKeys.activeServerId,
+        account.id,
+      );
+      server.calendar = false;
+      await refreshHeldAt(Completer<void>(), () async {
+        // The settings are built again while the newer read is out.
+        container.read(openWebUiDatabaseAccessProvider.notifier).close();
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
+      check(container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(false);
     });
   });
 
