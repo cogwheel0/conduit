@@ -22,6 +22,7 @@ use conduit_protocol::{
 };
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
+use super::composer::UploadTo;
 use super::rpc::Rpc;
 
 /// An account change the user asked for.
@@ -673,6 +674,30 @@ impl AccountsStore {
         self.blocked_over = None;
         if self.blocked.take().is_some() {
             cx.notify();
+        }
+    }
+}
+
+/// The accounts in use, by the server a file goes to.
+#[derive(Clone, Debug, Default)]
+pub struct UploadAccounts {
+    pub open_web_ui: Option<String>,
+    pub libre_chat: Option<String>,
+}
+
+impl UploadAccounts {
+    pub fn now(accounts: &AccountsStore) -> Self {
+        Self {
+            open_web_ui: accounts.active().map(|a| a.id.clone()),
+            libre_chat: accounts.libre_chat_active().map(|a| a.id.clone()),
+        }
+    }
+
+    pub fn of(&self, to: UploadTo) -> Option<String> {
+        match to {
+            UploadTo::OpenWebUi => self.open_web_ui.clone(),
+            UploadTo::LibreChat => self.libre_chat.clone(),
+            UploadTo::HermesGateway | UploadTo::Device => None,
         }
     }
 }

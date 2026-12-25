@@ -46,12 +46,14 @@ pub fn sync(
     if current == wanted {
         return;
     }
-    if let Some(old) = pane.channel.take() {
-        old.update(cx, |p, cx| p.close(cx));
-    }
+    close(pane, cx);
     if let Some(id) = wanted {
         let stores = pane.stores.clone();
-        let view = cx.new(|cx| ChannelPane::new(stores, id, window, cx));
+        let account = active_account(pane, cx);
+        let view = match pane.channel_words.take(account, &id) {
+            Some(words) => cx.new(|cx| ChannelPane::with(stores, id, words, window, cx)),
+            None => cx.new(|cx| ChannelPane::new(stores, id, window, cx)),
+        };
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
         pane.channel = Some(view);
     }
@@ -68,8 +70,52 @@ pub fn on_navigation(pane: &mut AreaPane, cx: &mut Context<AreaPane>) {
         .channel
         .as_ref()
         .is_some_and(|c| Some(&c.read(cx).channel_id) == selected.as_ref());
-    if !keep && let Some(old) = pane.channel.take() {
-        old.update(cx, |p, cx| p.close(cx));
+    if !keep {
+        close(pane, cx);
+    }
+}
+
+/// The channel shown goes; what is written in it stays in the window.
+fn close(pane: &mut AreaPane, cx: &mut Context<AreaPane>) {
+    let Some(old) = pane.channel.take() else {
+        return;
+    };
+    old.update(cx, |p, cx| p.close(cx));
+    let (id, words) = {
+        let old = old.read(cx);
+        (old.channel_id.clone(), old.words.clone())
+    };
+    let active = active_account(pane, cx);
+    pane.channel_words.keep(id, words, active.as_deref(), cx);
+}
+
+fn active_account(pane: &AreaPane, cx: &App) -> Option<String> {
+    pane.stores.accounts.read(cx).active().map(|a| a.id.clone())
+}
+
+/// The accounts changed: see [`KeptWords::follow_accounts`]. Not while their
+/// list is read again, which names nobody.
+pub fn follow_accounts(pane: &mut AreaPane, cx: &mut Context<AreaPane>) {
+    let accounts = pane.stores.accounts.read(cx);
+    if accounts.known_scope().is_none() {
+        return;
+    }
+    let listed = accounts.accounts().to_vec();
+    let active = active_account(pane, cx);
+    pane.channel_words
+        .follow_accounts(active.as_deref(), &listed, cx);
+    // The one shown, too: signing in to the same account as somebody else
+    // leaves the selection where it is.
+    if let Some(shown) = pane.channel.clone()
+        && !shown
+            .read(cx)
+            .words
+            .clone()
+            .update(cx, |w, _| w.stays(&listed))
+    {
+        shown.update(cx, |p, cx| p.close(cx));
+        pane.channel = None;
+        cx.notify();
     }
 }
 

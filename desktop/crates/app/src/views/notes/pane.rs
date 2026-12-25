@@ -1093,6 +1093,7 @@ async fn upload(
     http: Option<conduit_daemon::http::HttpClient>,
     path: &std::path::Path,
     name: &str,
+    account: Option<String>,
 ) -> Result<NoteFile, String> {
     let http = http.ok_or("the daemon is not running")?;
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -1102,7 +1103,14 @@ async fn upload(
     let request_name = name.to_string();
     conduit_daemon::runtime::shared().spawn(async move {
         let result = http
-            .upload(&request_name, content_type, bytes.into(), None, 1)
+            .upload(
+                &request_name,
+                content_type,
+                bytes.into(),
+                None,
+                1,
+                account.as_deref(),
+            )
             .await
             .map_err(|e| e.to_string());
         let _ = tx.send(result);
