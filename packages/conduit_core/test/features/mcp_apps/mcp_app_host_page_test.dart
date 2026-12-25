@@ -210,4 +210,102 @@ seen.join(' ')''');
     if (schemes == null) return;
     expect(schemes, 'dark dark dark light light light');
   });
+
+  test(
+    'an app that keeps to the other scheme stands on a ground of that, until '
+    'the theme changes',
+    () {
+      final grounds = _node('''
+const app = {}, seen = [];
+const frame = {contentWindow: app, style: {colorScheme: 'dark'}};
+let listener;
+globalThis.window = globalThis;
+globalThis.document = {getElementById: () => frame};
+globalThis.addEventListener = (_, run) => { listener = run; };
+globalThis.nativeBridge = (payload) => seen.push('host: ' + JSON.stringify(payload));
+(0, eval)(${jsonEncode(_relay())});
+const port = {postMessage() {}};
+listener({source: app, data: 'conduit:app', ports: [port]});
+const theme = (theme) => deliver(JSON.stringify({jsonrpc: '2.0',
+  method: 'ui/notifications/host-context-changed', params: {theme}}));
+const note = () => seen.push(frame.style.background || 'chat');
+for (const reads of [null, 'dark', 'light', null, 'light']) {
+  port.onmessage({data: {reads}});
+  note();
+}
+theme('light'); note();
+port.onmessage({data: {reads: 'light'}}); note();
+port.onmessage({data: {reads: 'dark'}}); note();
+theme('dark'); note();
+seen.join(' ')''');
+      if (grounds == null) return;
+      expect(grounds, 'chat chat #fff chat #fff chat chat #121212 chat');
+    },
+  );
+
+  test('the app says what it is to be read on once it could follow the theme, '
+      'and again when its root changes', () {
+    final said = _node('''
+const said = [], timers = [];
+const style = {root: 'white', body: 'white'};
+let removed = false, changed, port;
+const define = (name, value) =>
+  Object.defineProperty(globalThis, name, {value, writable: true, configurable: true});
+const root = {}, body = {};
+define('window', globalThis);
+define('parent', {postMessage() {}});
+define('location', {origin: 'null'});
+define('navigator', {});
+define('setInterval', () => 0);
+define('setTimeout', (run) => timers.push(run));
+define('addEventListener', () => {});
+define('dispatchEvent', () => {});
+define('MessageEvent', class {});
+define('Element', class { attachShadow() {} });
+define('MutationObserver', class {
+  constructor(run) { changed = run; }
+  observe() {}
+});
+define('MessageChannel', class {
+  constructor() {
+    this.port2 = {};
+    this.port1 = port = {postMessage: (m) => { if ('reads' in m) said.push(String(m.reads)); }};
+  }
+});
+define('getComputedStyle', (element) => element === root
+  ? {columnRuleColor: style.root} : {color: style.body});
+define('document', {
+  documentElement: root, body, head: {},
+  currentScript: {previousElementSibling: {remove: () => { removed = true; }}},
+  createElement: () => {
+    const context = {fillRect() {}, clearRect() {}, getImageData: () => ({
+      data: context.fillStyle === 'white' ? [255, 255, 255, 255] : [0, 0, 0, 255]})};
+    return {getContext: () => context};
+  },
+});
+(0, eval)(${jsonEncode(mcpAppFrameScript())});
+const run = () => { while (timers.length) timers.shift()(); };
+const show = (ground, text, target) => {
+  Object.assign(style, {root: ground, body: text});
+  changed([{type: 'attributes', attributeName: 'x', oldValue: '', target}]);
+  run();
+};
+// Before the app heard from the host its page is held to the host's scheme.
+body.style = root.style = {};
+show('white', 'black', body);
+said.push(removed ? 'too early' : 'waits');
+port.onmessage({data: {host: '{"id": 1}'}});
+run();
+show('black', 'white', body);
+// Light text on a light scheme, and dark on dark: made for another ground.
+show('white', 'white', body);
+show('black', 'black', root);
+show('white', 'black', {style: {}});
+said.push('still');
+port.onmessage({data: {host: '{"method": "ui/notifications/host-context-changed"}'}});
+run();
+said.join(' ')''');
+    if (said == null) return;
+    expect(said, 'waits light dark null null still light');
+  });
 }
