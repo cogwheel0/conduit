@@ -45,7 +45,9 @@ HDIUTIL_LIMIT=300
 # LIMIT seconds, which then fails saying so. macOS ships no `timeout`: a
 # watchdog in the background sleeps the limit, then kills the call. A call
 # that ends first stops the watchdog: paused first, so it starts nothing
-# more, then its sleep and itself, so no sleep is left behind. The watchdog
+# more, then its sleep and itself, so no sleep is left behind. A call it
+# kills can be seen to end before the watchdog does, so from the limit on
+# the watchdog ignores TERM: its exit 0 is what says the limit ran out. It
 # writes nowhere, or a caller's $(...) would wait for its sleep to end.
 hdiutil_within() {
   local limit="$1" call watchdog rc=0
@@ -54,13 +56,15 @@ hdiutil_within() {
   call=$!
   (
     sleep "$limit"
+    trap '' TERM
     kill -KILL "$call" 2>/dev/null
   ) >/dev/null 2>&1 &
   watchdog=$!
   wait "$call" || rc=$?
   if kill -STOP "$watchdog" 2>/dev/null; then
     pkill -TERM -P "$watchdog" 2>/dev/null || true
-    kill -KILL "$watchdog" 2>/dev/null || true
+    kill -TERM "$watchdog" 2>/dev/null || true
+    kill -CONT "$watchdog" 2>/dev/null || true
   fi
   if wait "$watchdog"; then
     echo "hdiutil: no answer in $limit s, stopped"
