@@ -72,6 +72,8 @@ final class PageNoticesTests: XCTestCase {
     notices.composer("The draft could not be saved", action: "Retry", revision: 2, chat: nil, conversation: 2)
     XCTAssertFalse(notices.passed(0.25, seen: true, held: false, chat: "chat-b", conversation: 2))
     XCTAssertNotNil(notices.passing, "the same new chat, now stored")
+    // And New Chat after it is another chat, though neither has an id.
+    XCTAssertTrue(notices.passed(0.25, seen: true, held: false, chat: nil, conversation: 3))
     // From a new chat to a stored one: both change.
     notices.composer("The draft could not be saved", action: "Retry", revision: 3, chat: nil, conversation: 3)
     XCTAssertTrue(notices.passed(0.25, seen: true, held: false, chat: "chat-c", conversation: 4))

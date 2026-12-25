@@ -833,6 +833,8 @@ public struct PageNotices: Equatable, Sendable {
       passing = nil
       return true
     }
+    // A new chat got its id: the notice is that chat's from now on.
+    if passingFrom?.chat == nil, passingFrom?.conversation == conversation { passingFrom?.chat = chat }
     if held {
       passingLeft = max(passingLeft, 2)
       return false
