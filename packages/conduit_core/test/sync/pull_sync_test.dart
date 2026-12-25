@@ -184,7 +184,7 @@ void main() {
         rowsParseOffload: (response) {
           offloadCalls++;
           return workerManager.schedule(
-            parseChatRowsWorker,
+            parsePulledChatWorker,
             response,
             debugLabel: 'test.pull.normalizeChatRows',
           );
@@ -232,7 +232,7 @@ void main() {
           rowsParseOffload: (response) {
             offloadCalls++;
             return workerManager.schedule(
-              parseChatRowsWorker,
+              parsePulledChatWorker,
               response,
               debugLabel: 'test.pull.normalizeChatRows',
             );

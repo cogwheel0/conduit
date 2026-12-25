@@ -652,6 +652,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
             reachability: ServerReachability::Reachable,
             version: Some("0.13.2".into()),
             is_version_supported: true,
+            version_notice: false,
             max_supported_version: "0.13.2".into(),
             takes_pasted_token: true,
             error_code: None,

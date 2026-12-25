@@ -32,6 +32,7 @@ use gpui_kit::{
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+use crate::stores::accounts::UploadAccounts;
 use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage, Subscribe};
 use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
@@ -129,7 +130,9 @@ impl QuickAskView {
         // Settings › Chat's choices (Send with Enter, quick pills, Save as
         // Note), kept as they change.
         let prefs = ComposerPrefs::from_settings(stores.app_settings.read(cx).settings());
+        let accounts = UploadAccounts::now(stores.accounts.read(cx));
         composer_store.update(cx, |c, cx| {
+            c.accounts = accounts;
             c.set_prefs(prefs, cx);
             // Quick Ask's chats are ordinary chats, not temporary ones.
             c.saves_without_draft = true;
@@ -407,7 +410,11 @@ impl QuickAskView {
     /// the daemon now answers for the new account.
     fn forget(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear(window, cx);
-        self.composer_store.update(cx, |c, cx| c.reset(cx));
+        let accounts = UploadAccounts::now(self.stores.accounts.read(cx));
+        self.composer_store.update(cx, |c, cx| {
+            c.reset(cx);
+            c.accounts = accounts;
+        });
         self.composer.update(cx, |c, cx| c.forget_account(cx));
     }
 
@@ -506,7 +513,7 @@ impl QuickAskView {
                     event.as_ref(),
                     Event::ModelsChanged | Event::AccountsChanged(_)
                 ) {
-                    self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+                    self.composer_store.update(cx, |c, cx| c.models_changed(cx));
                 }
                 if let Some(chat) = &self.chat {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));

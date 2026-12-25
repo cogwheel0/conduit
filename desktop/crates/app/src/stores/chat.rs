@@ -1429,13 +1429,6 @@ impl ChatStore {
         self.queue_call::<methods::QueueRemove>(draft, cx)
     }
 
-    pub fn queue_retry(&mut self, cx: &mut Context<Self>) -> Task<bool> {
-        let chat = ChatRef {
-            id: self.chat_id.clone(),
-        };
-        self.queue_call::<methods::QueueRetry>(chat, cx)
-    }
-
     /// Stops the running answer and sends one queued message now. The task
     /// says the core's outcome (`admitted`, `stopFailed`, ...).
     pub fn queue_send_now(
@@ -1933,7 +1926,7 @@ impl ChatStore {
             .as_ref()
             .is_some_and(|l| l.message_id == message_id)
             || self.companions.iter().any(|c| c.message_id == message_id);
-        if overlay || self.ended_at.contains_key(message_id) {
+        if self.ended_at.contains_key(message_id) {
             return AnswerReadiness::Waiting;
         }
         let stored = self.messages().iter().find_map(|m| {
@@ -1947,6 +1940,7 @@ impl ChatStore {
         });
         match stored {
             Some(text) if text.trim().len() >= finished.trim().len() => AnswerReadiness::Ready,
+            _ if overlay => AnswerReadiness::Waiting,
             None if self.loading => AnswerReadiness::Waiting,
             _ => AnswerReadiness::Gone,
         }

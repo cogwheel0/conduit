@@ -24,6 +24,11 @@ class Messages extends Table {
   TextColumn get payload => text()();
   BoolColumn get dirty => boolean().withDefault(const Constant(false))();
 
+  /// What the server's copy of this message said when it was last known
+  /// (`messagePrint`). Null when it is not known, or may have changed since.
+  /// Written only from what the server is known to have.
+  TextColumn get serverPrint => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {chatId, id};
 }

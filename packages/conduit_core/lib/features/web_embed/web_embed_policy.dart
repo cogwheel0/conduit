@@ -33,12 +33,13 @@ bool webEmbedHasUserActivationEvidence({
 /// Whether an automatic (not user-activated) navigation may load: in the frame
 /// web redirects, unless the network is [WebEmbedNetwork.blocked], and the
 /// inline document schemes. Around it, for the main frame, only the page's own
-/// address, which the web view asks for itself as it is given the page: the
+/// [address], which the web view asks for itself as it is given the page: the
 /// plugin on iOS asks there for a window's too, once the app has dealt with it.
 bool webEmbedShouldAllowAutomaticNavigation(
   String targetUrl, {
   WebEmbedNetwork network = WebEmbedNetwork.allowed,
   bool isForMainFrame = false,
+  String address = kWebEmbedBaseUrl,
 }) {
   final uri = Uri.tryParse(targetUrl.trim());
   if (uri == null) {
@@ -49,7 +50,7 @@ bool webEmbedShouldAllowAutomaticNavigation(
   if (scheme == 'http' || scheme == 'https') {
     final allowed = network == WebEmbedNetwork.allowed;
     return isForMainFrame
-        ? uri == Uri.parse(kWebEmbedBaseUrl) ||
+        ? uri == Uri.parse(address) ||
               allowed && uri == Uri.parse(kWebEmbedHttpBaseUrl)
         : allowed;
   }

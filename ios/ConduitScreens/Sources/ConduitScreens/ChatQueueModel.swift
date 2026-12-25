@@ -291,7 +291,7 @@ public final class ChatQueueModel {
   /// refused batch: both let the queue go again (`queue.retry`).
   public func retry() async -> Outcome {
     await change("retry") { chatId in
-      try await self.client.call(Methods.QueueRetry.self, ChatRef(id: chatId))
+      try await self.client.call(Methods.QueueRetry.self, QueueRetry(id: chatId))
     }
   }
 

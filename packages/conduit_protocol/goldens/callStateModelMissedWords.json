@@ -1,0 +1,18 @@
+{
+  "phase": "sending",
+  "call": 4,
+  "mode": "realtime",
+  "chatId": "chat-harbour",
+  "modelId": "fake-model",
+  "modelName": "Kestrel 8B",
+  "transcript": "No, stop",
+  "reply": "",
+  "answeredByVoice": false,
+  "modelMissedWords": true,
+  "canStopWork": true,
+  "level": 0.0,
+  "muted": false,
+  "canPause": true,
+  "canResume": false,
+  "noticeCount": 0
+}

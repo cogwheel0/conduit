@@ -178,6 +178,12 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.serversStatus,
     result: ServerStatus.fromJson,
   );
+  static const serversDismissVersionNotice =
+      ConduitMethodSpec<ServerVersionRef, OkResult>(
+        ConduitMethods.serversDismissVersionNotice,
+        params: ServerVersionRef.fromJson,
+        result: OkResult.fromJson,
+      );
   static const authStatus = ConduitMethodSpec<void, AuthSnapshot>(
     ConduitMethods.authStatus,
     result: AuthSnapshot.fromJson,
@@ -927,6 +933,10 @@ abstract final class ConduitMethodSpecs {
     params: ModelListQuery.fromJson,
     result: ModelList.fromJson,
   );
+  static const modelsRefresh = ConduitMethodSpec<RefreshModels, void>(
+    ConduitMethods.modelsRefresh,
+    params: RefreshModels.fromJson,
+  );
   static const modelsSelect = ConduitMethodSpec<SelectModel, ModelList>(
     ConduitMethods.modelsSelect,
     params: SelectModel.fromJson,
@@ -1100,9 +1110,9 @@ abstract final class ConduitMethodSpecs {
         params: QueueDraftRef.fromJson,
         result: QueueSendNowResult.fromJson,
       );
-  static const queueRetry = ConduitMethodSpec<ChatRef, QueueState>(
+  static const queueRetry = ConduitMethodSpec<QueueRetry, QueueState>(
     ConduitMethods.queueRetry,
-    params: ChatRef.fromJson,
+    params: QueueRetry.fromJson,
     result: QueueState.fromJson,
   );
   static const queueRestore = ConduitMethodSpec<QueueDraftRef, QueueState>(
@@ -1588,6 +1598,10 @@ abstract final class ConduitMethodSpecs {
   );
   static const callsSkip = ConduitMethodSpec<void, CallState>(
     ConduitMethods.callsSkip,
+    result: CallState.fromJson,
+  );
+  static const callsStopWork = ConduitMethodSpec<void, CallState>(
+    ConduitMethods.callsStopWork,
     result: CallState.fromJson,
   );
   // apple.*
@@ -3103,6 +3117,7 @@ abstract final class ConduitMethodSpecs {
         serversAddressesRemove,
         serversAddressesReorder,
         serversStatus,
+        serversDismissVersionNotice,
         authStatus,
         authLoginWithPassword,
         authLoginWithLdap,
@@ -3243,6 +3258,7 @@ abstract final class ConduitMethodSpecs {
         messagesEditAnswer,
         messagesAddPair,
         modelsList,
+        modelsRefresh,
         modelsSelect,
         modelsSetPinned,
         modelsOptions,
@@ -3361,6 +3377,7 @@ abstract final class ConduitMethodSpecs {
         callsResume,
         callsMute,
         callsSkip,
+        callsStopWork,
         callsReport,
         calendarAgenda,
         calendarSetVisible,

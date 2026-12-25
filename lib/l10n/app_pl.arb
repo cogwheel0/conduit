@@ -59,38 +59,6 @@
       }
     }
   },
-  "serverIncompatibleResolution": "Aby kontynuować, obniż wersję serwera do {maxVersion} lub starszej albo poczekaj na aktualizację aplikacji obsługującą nowszą wersję.",
-  "@serverIncompatibleResolution": {
-    "description": "Tells the user how to resolve an unsupported server version",
-    "placeholders": {
-      "maxVersion": {
-        "type": "String",
-        "example": "0.10.2"
-      }
-    }
-  },
-  "serverIncompatibleConnectBlocked": "Ten serwer jest nowszy niż wersja obsługiwana przez tę aplikację (do {maxVersion} włącznie).",
-  "@serverIncompatibleConnectBlocked": {
-    "description": "Inline error on the connection form when the probed server version is too new",
-    "placeholders": {
-      "maxVersion": {
-        "type": "String",
-        "example": "0.10.2"
-      }
-    }
-  },
-  "serverIncompatibleRecheck": "Sprawdź ponownie serwer",
-  "@serverIncompatibleRecheck": {
-    "description": "Button that re-fetches the server version after a downgrade"
-  },
-  "serverIncompatibleSwitchServer": "Użyj innego serwera",
-  "@serverIncompatibleSwitchServer": {
-    "description": "Button that lets the user connect to a different server from the incompatibility gate"
-  },
-  "serverIncompatibleStillUnsupported": "Ten serwer jest nadal nowszy niż wersja obsługiwana przez tę aplikację.",
-  "@serverIncompatibleStillUnsupported": {
-    "description": "Status shown after a recheck when the server version is still too new"
-  },
   "settingsCategoryApp": "Aplikacja",
   "@settingsCategoryApp": {
     "description": "Settings category for app appearance, chat, voice, and notifications."
@@ -8767,6 +8735,16 @@
       }
     }
   },
+  "voiceCallModelMissedWords": "To nie dotarło do {model}. Praca trwa dalej.",
+  "@voiceCallModelMissedWords": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
+  "voiceCallStopWork": "Zatrzymaj pracę",
   "voiceReplySpokenLabel": "{model} · powiedziane",
   "@voiceReplySpokenLabel": {
     "placeholders": {
@@ -10703,6 +10681,16 @@
     }
   },
   "artifactNoChanges": "Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.",
+  "artifactMissingFiles": "Nie udało się tu wczytać niektórych plików tej strony, więc może brakować niektórych części.",
+  "artifactLeft": "Ta strona próbowała przejść pod inny adres, co tutaj nie jest możliwe. W tym celu otwórz ją w przeglądarce.",
+  "artifactUntitled": "Strona bez tytułu",
+  "artifactOffline": "Ta strona jest na Twoim serwerze, który jest teraz nieosiągalny.",
+  "artifactSignedOut": "Zaloguj się ponownie, aby otworzyć tę stronę.",
+  "artifactNotAllowed": "To konto nie ma uprawnień do otwarcia tej strony.",
+  "artifactGone": "Tej strony nie ma już na Twoim serwerze.",
+  "artifactTooLarge": "Ta strona jest zbyt duża, aby ją tu pokazać.",
+  "artifactNotOpened": "Nie udało się otworzyć tej strony.",
+  "artifactWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę. Może pomóc aktualizacja Android System WebView.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
@@ -10991,7 +10979,7 @@
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",
   "webPageServersUnread": "Nie można wyświetlić tej strony, ponieważ Conduit nie mógł odczytać listy zapisanych serwerów. Uruchom Conduit ponownie.",
-  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale.",
+  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale. Niektóre transmisje wideo na żywo na jego stronach internetowych nie działają.",
   "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
   "@toolSignInMessageSentWithout": {

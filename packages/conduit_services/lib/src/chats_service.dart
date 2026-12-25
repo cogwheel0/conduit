@@ -658,6 +658,8 @@ final class ChatsService {
   /// its own failures, but a refusal of a server set to Always fails the
   /// refresh, for the screen to say why over the chats it shows.
   Future<ChatList> refresh() async {
+    // The phone's pull to refresh reads the models too.
+    readModelsAgain(_container);
     await refusingAlways(() => _conversations.refresh(includeFolders: true));
     // That was the pull: the list answered here asks for no other. The
     // list's own throttle for this account is left as it was.
@@ -1530,6 +1532,7 @@ final class ChatsService {
 
   Future<ChatList> delete(String id) async {
     if (_moved(id) case final moved?) id = await moved;
+    id = _temporary.currentId(id);
     // Never on the server: forgetting it here is the whole delete.
     if (_temporary.contains(id)) {
       _temporary.delete(id);

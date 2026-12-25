@@ -344,10 +344,9 @@ impl CallStore {
 
     /// The next listen's stand-in, from the queue.
     fn take_input(&mut self, cx: &mut Context<Self>) {
-        let next = if self.queued_inputs.len() > 1 {
-            self.queued_inputs.pop_front()
-        } else {
-            self.queued_inputs.front().cloned()
+        let next = match self.queued_inputs.len() {
+            0 | 1 => self.queued_inputs.front().cloned(),
+            _ => self.queued_inputs.pop_front(),
         };
         if let Some(input) = next {
             self.input = Some(input.clone());
@@ -389,6 +388,7 @@ impl CallStore {
             model,
             folder_id,
             temporary,
+            earlier_messages: None,
         });
         self.adopt(call, None, cx);
     }

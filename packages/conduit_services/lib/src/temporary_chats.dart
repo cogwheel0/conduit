@@ -36,6 +36,9 @@ final class TemporaryChats {
   /// still lingering, would otherwise write a deleted chat back.
   final Set<String> _deleted = <String>{};
 
+  /// The chat that took a deleted one's place, by the old id.
+  final Map<String, String> _successors = <String, String>{};
+
   static bool isTemporary(String? chatId) => isTemporaryChat(chatId);
 
   /// Whether [conversation] is a temporary chat stored nowhere: a scope's,
@@ -130,6 +133,19 @@ final class TemporaryChats {
   void delete(String chatId) {
     forget(chatId);
     _deleted.add(chatId);
+  }
+
+  /// [next] takes the place of [chatId], which is written no more.
+  void goesOnAs(String chatId, String next) {
+    delete(chatId);
+    _successors[chatId] = next;
+  }
+
+  /// The id [chatId] goes by now: a window can still name the chat by the one
+  /// it had before [goesOnAs].
+  String currentId(String chatId) {
+    final next = _successors[chatId];
+    return next == null ? chatId : currentId(next);
   }
 
   /// Forgets them all: the account they were had under is no longer the

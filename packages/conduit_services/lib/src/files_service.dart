@@ -52,6 +52,10 @@ final class FilesService {
   /// that was signed in then.
   Object session() => _container.read(openWebUiAuthSessionEpochProvider);
 
+  /// Whether a file sent now goes to the server of [account].
+  bool goesTo(String account) =>
+      _container.read(apiServiceProvider)?.serverConfig.id == account;
+
   Future<UploadedFile> upload({
     required String name,
     required Uint8List bytes,
@@ -60,6 +64,9 @@ final class FilesService {
 
     /// Files the upload under this channel, for its members to read.
     String? channelId,
+
+    /// The account whose server it is for, when the request says.
+    String? account,
   }) async {
     // Another account signed in since the request began: the file is
     // refused rather than sent to that account's server. No await between
@@ -76,6 +83,12 @@ final class FilesService {
       throw const RpcError(
         code: ConduitErrorCodes.unauthenticated,
         debugMessage: 'sign in before uploading',
+      );
+    }
+    if (account != null && api.serverConfig.id != account) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the file is for another account',
       );
     }
     final trimmed = name.trim();

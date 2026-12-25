@@ -173,7 +173,7 @@ void main() {
     provider.release('tide');
     await refusals['model']!.future;
     await models.select('harbor-model', chatId: first.chatId);
-    turns.queueRetry(first.chatId);
+    turns.queueRetry(QueueRetry(id: first.chatId));
     final queue = await refusals['reason']!.future;
     check(queue.drafts.single.text).equals('And neap tides?');
     check(queue.refusalArgs)

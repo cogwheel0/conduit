@@ -753,10 +753,12 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   /// Opens [url] over the Settings it began over, once [mayLoad] (a gate's
   /// `ready`) allows: [allowsNavigation] judges each main-frame page (null
   /// ends it); on one [checksPage] names, [checkScript] runs. True: signed in.
+  /// [pageScript] is asked for once it may load.
   Future<bool> presentWebSignIn({
     required Future<bool> Function() mayLoad,
     required String title,
     required String url,
+    required String Function() pageScript,
     required String checkScript,
     required String checkUrl,
     required String loadFailedMessage,
@@ -780,6 +782,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
           sessionId: sessionId,
           title: title,
           url: url,
+          pageScript: pageScript(),
           checkScript: checkScript,
           checkUrl: checkUrl,
           cancelLabel: cancelLabel,

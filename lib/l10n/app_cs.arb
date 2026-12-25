@@ -4,11 +4,6 @@
   "answerRatingDisclosure": "Uložením odešlete hodnocení a snímek této konverzace do Open WebUI. Správci serveru si mohou obojí přečíst.",
   "serverIncompatibleTitle": "Server není podporován",
   "serverIncompatibleMessage": "Tento server používá Open WebUI {serverVersion}, což je novější verze, než tato aplikace podporuje (maximálně {maxVersion}).",
-  "serverIncompatibleResolution": "Chcete-li pokračovat, snižte verzi serveru na {maxVersion} nebo nižší, nebo počkejte na aktualizaci aplikace, která podporu doplní.",
-  "serverIncompatibleConnectBlocked": "Tento server je novější, než tato aplikace podporuje (maximálně {maxVersion}).",
-  "serverIncompatibleRecheck": "Zkontrolovat server znovu",
-  "serverIncompatibleSwitchServer": "Vybrat jiný server",
-  "serverIncompatibleStillUnsupported": "Tento server je stále novější, než tato aplikace podporuje.",
   "@appTitle": {
     "description": "Application name displayed in the app and OS UI."
   },
@@ -1725,6 +1720,8 @@
   "voiceCallNoticeReplyIncomplete": "Odpověď hlasu byla přerušena.",
   "voiceCallNoticeTranscriptNotSaved": "Část hovoru se nepodařilo uložit do chatu.",
   "voiceCallAnsweredByVoice": "Odpověděl hlas. Dotaz nebyl předán modelu {model}.",
+  "voiceCallModelMissedWords": "Model {model} tohle nedostal a dál pracuje.",
+  "voiceCallStopWork": "Zastavit práci",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
@@ -7937,6 +7934,16 @@
   "attachmentLeftOut": "Model nedostal soubor {name}, který byl v chatu dříve.",
   "attachmentsLeftOut": "{count, plural, one{Model nedostal 1 dřívější přílohu z tohoto chatu.} few{Model nedostal {count} dřívější přílohy z tohoto chatu.} many{Model nedostal {count} dřívější přílohy z tohoto chatu.} other{Model nedostal {count} dřívějších příloh z tohoto chatu.}}",
   "artifactNoChanges": "Změny se tady neukládají a stránka nemůže používat vaše nástroje. K tomu ji otevřete v prohlížeči.",
+  "artifactMissingFiles": "Některé soubory této stránky se zde nepodařilo načíst, takže některé části mohou chybět.",
+  "artifactLeft": "Tato stránka chtěla přejít na jinou adresu, což zde není možné. K tomu ji otevřete v prohlížeči.",
+  "artifactUntitled": "Stránka bez názvu",
+  "artifactOffline": "Tato stránka je uložená na vašem serveru, který teď není dostupný.",
+  "artifactSignedOut": "Chcete-li tuto stránku otevřít, znovu se přihlaste.",
+  "artifactNotAllowed": "Tento účet nemá oprávnění tuto stránku otevřít.",
+  "artifactGone": "Tato stránka už na vašem serveru není.",
+  "artifactTooLarge": "Tato stránka je příliš velká na to, aby se zde zobrazila.",
+  "artifactNotOpened": "Tuto stránku se nepodařilo otevřít.",
+  "artifactWebViewTooOld": "Webové zobrazení v tomto zařízení je příliš staré na to, aby stránku bezpečně zobrazilo. Může pomoci aktualizace Android System WebView.",
   "answerErrorUnreachable": "{name} není dostupný. Zkontrolujte připojení a zkuste to znovu.",
   "answerErrorTimedOut": "{name} odpovídal příliš dlouho. Zkuste to znovu.",
   "answerErrorCutOff": "Odpověď se zastavila dřív, než byla hotová. Zkuste to znovu.",
@@ -8089,7 +8096,7 @@
   "tailscaleAlwaysNoRoute": "Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "savedServersUnread": "Conduit se nemůže připojit, protože se nepodařilo načíst seznam uložených serverů: restartujte Conduit, nebo u tohoto serveru nastavte Směrování Tailscale na Pouze přímo.",
   "webPageServersUnread": "Tuto stránku nelze zobrazit, protože se nepodařilo načíst seznam uložených serverů. Restartujte Conduit.",
-  "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec.",
+  "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec. Některá živá videa na jeho webových stránkách nefungují.",
   "toolSignInNotSetUp": "Přihlášení k tomuto nástroji není na serveru správně nastavené. Obraťte se na správce.",
   "toolSignInMessageSentWithout": "{tool} vyžaduje přihlášení, proto byla vaše zpráva odeslána bez tohoto nástroje.",
   "toolSignInsTitle": "Přihlášení k nástrojům",

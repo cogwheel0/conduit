@@ -140,6 +140,7 @@ mod tests {
     fn a_left_sign_in_keeps_no_window(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let none = TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: false,
             host: String::new(),
             port: 0,
