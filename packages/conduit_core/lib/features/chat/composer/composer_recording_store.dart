@@ -52,7 +52,9 @@ class ComposerRecordingStore {
     _failureChanges.add(null);
   }
 
-  void clearFailure(String id) {
+  /// Forgets recording [id]'s failure; with [noted], only that one.
+  void clearFailure(String id, {int? noted}) {
+    if (noted != null && _failures[id]?.noted != noted) return;
     if (_failures.remove(id) != null) _failureChanges.add(null);
   }
 
