@@ -9,6 +9,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -217,12 +218,34 @@ final class _Rig {
     file.writeAsBytesSync([1, 2, 3]);
   }
 
+  /// Attaches the file for [to] and queues it as [id] while its upload runs,
+  /// which it answers with.
+  Future<void> attachRunning(_For to, String id) {
+    choose(to);
+    final tray = container.read(attachedFilesProvider.notifier)
+      ..addFiles([LocalAttachment(file: file, displayName: 'tides.txt')]);
+    final upload = container
+        .read(_coordinator)
+        .upload(filePath: file.path, fileName: 'tides.txt')
+        .then<void>((_) {}, onError: (Object _) {});
+    final held = container.read(attachedFilesProvider).single;
+    container.read(queuedDraftAttachmentsProvider.notifier).adopt([
+      QueuedDraftAttachment(id: id, queueId: 'queue', upload: held),
+    ]);
+    tray.releaseIdentical([held]);
+    return upload;
+  }
+
   QueuedDraftAttachment get queued =>
       container.read(queuedDraftAttachmentsProvider).single;
 
-  Future<void> retry() => container
+  QueuedDraftAttachment entry(String id) => container
+      .read(queuedDraftAttachmentsProvider)
+      .singleWhere((entry) => entry.id == id);
+
+  Future<void> retry([String id = 'file']) => container
       .read(_coordinator)
-      .retryQueuedAttachment(queueId: 'queue', id: 'file')
+      .retryQueuedAttachment(queueId: 'queue', id: id)
       .then<void>((_) {}, onError: (Object _) {});
 }
 
@@ -295,4 +318,66 @@ void main() {
       check(rig.sent).deepEquals([place]);
     });
   }
+
+  // Both messages hold the same file. The second waits for the first one's
+  // upload, whose news is not its own.
+  for (final (first, second) in [
+    (_For.openWebUi, _For.direct),
+    (_For.direct, _For.openWebUi),
+  ]) {
+    for (final fails in [false, true]) {
+      test('a file attached for ${second.name} while it goes to ${first.name}, '
+          'which ${fails ? 'fails' : 'works'}, keeps its own place', () async {
+        final rig = await _Rig.open();
+        rig.file.writeAsStringSync('High water at six.');
+        final uploads = [rig.attachRunning(first, 'first')];
+        uploads.add(rig.attachRunning(second, 'second'));
+        if (fails) rig.file.deleteSync();
+        rig.choose(_For.openWebUi);
+        await rig.retry('second');
+        await uploads.wait;
+        await pumpEventQueue();
+        if (fails) rig.file.writeAsStringSync('High water at six.');
+
+        final sent = [
+          if (first == _For.openWebUi && !fails) _For.openWebUi,
+        ];
+        check(rig.sent).deepEquals(sent);
+        final waited = rig.entry('second');
+        check(waited.upload.status).equals(FileUploadStatus.failed);
+        check(waited.upload.fileId).isNull();
+        check(waited.retriesUpload).equals(uploaded.contains(second));
+
+        await rig.retry('second');
+        check(rig.sent).deepEquals([
+          ...sent,
+          if (second == _For.openWebUi) _For.openWebUi,
+        ]);
+      });
+    }
+  }
+
+  test('two files of the tray at one path keep their own places', () {
+    final rig = ProviderContainer();
+    addTearDown(rig.dispose);
+    FileUploadState at(AttachmentDestination to, FileUploadStatus status) =>
+        FileUploadState(
+          file: File('/synthetic/tides.txt'),
+          fileName: 'tides.txt',
+          fileSize: 1,
+          progress: 0,
+          status: status,
+          attachedFor: AttachedFor(to),
+        );
+    final tray = rig.read(attachedFilesProvider.notifier);
+    final server = at(
+      AttachmentDestination.openWebUi,
+      FileUploadStatus.uploading,
+    );
+    final device = at(AttachmentDestination.device, FileUploadStatus.pending);
+    tray.state = [server, device];
+    final failed = at(AttachmentDestination.openWebUi, FileUploadStatus.failed);
+    tray.updateFileState(server.file.path, failed, of: server);
+    check(rig.read(attachedFilesProvider)).deepEquals([failed, device]);
+  });
 }

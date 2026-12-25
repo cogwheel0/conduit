@@ -145,6 +145,12 @@ class FileUploadState {
     this.attachedFor,
   });
 
+  /// Whether this one, waiting for another file's upload at its path, takes
+  /// [next], that upload's news, for its own: only where both are known to go
+  /// to the same place. What becomes of a file elsewhere is not its news.
+  bool follows(FileUploadState next) =>
+      attachedFor != null && attachedFor == next.attachedFor;
+
   /// Whether this attachment references a previously uploaded server file.
   bool get isRemote => file.path.startsWith('remote://');
 }
@@ -217,10 +223,20 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
     ];
   }
 
-  void updateFileState(String filePath, FileUploadState newState) {
+  /// Puts [newState] in the place of the file at [filePath]: of exactly [of],
+  /// where it is given, and of those that wait for its upload
+  /// ([FileUploadState.follows]).
+  void updateFileState(
+    String filePath,
+    FileUploadState newState, {
+    FileUploadState? of,
+  }) {
     state = [
       for (final fileState in state)
-        if (fileState.file.path == filePath)
+        if (fileState.file.path == filePath &&
+            (of == null ||
+                identical(fileState, of) ||
+                _isUnfinished(fileState) && fileState.follows(newState)))
           _succeed(fileState, newState)
         else
           fileState,
@@ -375,8 +391,9 @@ class QueuedDraftAttachmentsNotifier
 
   /// Applies progress from the upload that captured [current]: that exact state
   /// is replaced. Files of the same queue at the same pathname that are still
-  /// waiting joined this upload and follow it. A file held by any other queue
-  /// never does, whatever its pathname.
+  /// waiting joined this upload, and those that go to the same place follow it
+  /// ([FileUploadState.follows]). A file held by any other queue never does,
+  /// whatever its pathname.
   bool replaceUpload(FileUploadState current, FileUploadState next) {
     final owner = state
         .where((entry) => identical(entry.upload, current))
@@ -387,7 +404,8 @@ class QueuedDraftAttachmentsNotifier
         if (identical(entry.upload, current) ||
             (entry.queueId == owner.queueId &&
                 entry.upload.file.path == current.file.path &&
-                _isUnfinished(entry.upload)))
+                _isUnfinished(entry.upload) &&
+                entry.upload.follows(next)))
           entry._withUpload(next)
         else
           entry,
