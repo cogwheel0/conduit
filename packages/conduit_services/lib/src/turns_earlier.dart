@@ -67,5 +67,4 @@ extension EarlierMessagesTurns on TurnsService {
     debugMessage:
         'the chat\'s earlier messages have not been to the account\'s server',
   );
-
 }
