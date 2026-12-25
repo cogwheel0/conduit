@@ -436,12 +436,11 @@ enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
   /// Stop dictating and put the draft back as it was before; the
   /// recording is discarded.
   case cancelDictation = 12
-  /// The page is about to send the draft as message `revision`: the
-  /// draft's saved recordings are noted.
+  /// The page sends the draft of `chatId` as message `revision` and empties
+  /// its field: the draft's saved recordings are noted, unless it is `queued`.
   case sendStarted = 13
   /// The send `revision` was taken (`accepted`), or refused: taken, the
-  /// recordings noted for it are discarded, as the composer's own send
-  /// discards them.
+  /// recordings noted for it go, and a draft under what was sent is back.
   case sendSettled = 14
   /// Run the attach panel's action `text` (an id), as the standard page's
   /// panel does: a picker the page presents (`presentPicker`), a switch, or
@@ -4756,20 +4755,19 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   /// top stands below the list's top (negative: above). Null at the end.
   var anchorMessageId: String? = nil
   var anchorOffset: Double? = nil
-  /// Instead of [anchorOffset], when the list's top is inside one message
-  /// whose top is above it: how far through the message's height the list's
-  /// top is (0 at its top). The two pages draw it at different heights.
+  /// Instead of [anchorOffset], when the list's top is inside a message: how
+  /// far through its height (0 at its top), which the two pages draw apart.
   var anchorFraction: Double? = nil
-  /// The person was at the latest message: Flutter's page opens there too,
-  /// wherever its own list was left.
+  /// The person was at the latest message: Flutter's page opens there too.
   var anchorAtEnd: Bool? = nil
   /// The messages a `readAloud` reads.
   var messageIds: [String]? = nil
-  /// The version a `readAloud` reads in place of the one answer it names,
-  /// as an index into the answer's versions.
+  /// The answer's version a `readAloud` reads instead, as an index.
   var version: Int64? = nil
   /// Whether the send a `sendSettled` names was taken.
   var accepted: Bool? = nil
+  /// A `sendStarted` for the queue or a running turn: the recordings stay.
+  var queued: Bool? = nil
   /// The files an `attachFiles` or `pasteImages` attaches, and their names.
   var paths: [String]? = nil
   var names: [String]? = nil
@@ -4790,9 +4788,10 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     let messageIds: [String]? = nilOrValue(pigeonVar_list[8])
     let version: Int64? = nilOrValue(pigeonVar_list[9])
     let accepted: Bool? = nilOrValue(pigeonVar_list[10])
-    let paths: [String]? = nilOrValue(pigeonVar_list[11])
-    let names: [String]? = nilOrValue(pigeonVar_list[12])
-    let images: Bool? = nilOrValue(pigeonVar_list[13])
+    let queued: Bool? = nilOrValue(pigeonVar_list[11])
+    let paths: [String]? = nilOrValue(pigeonVar_list[12])
+    let names: [String]? = nilOrValue(pigeonVar_list[13])
+    let images: Bool? = nilOrValue(pigeonVar_list[14])
 
     return PlatformNativeChatPageHandOff(
       kind: kind,
@@ -4806,6 +4805,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
       messageIds: messageIds,
       version: version,
       accepted: accepted,
+      queued: queued,
       paths: paths,
       names: names,
       images: images
@@ -4824,6 +4824,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
       messageIds,
       version,
       accepted,
+      queued,
       paths,
       names,
       images,
@@ -4833,7 +4834,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorFraction, rhs.anchorFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.messageIds, rhs.messageIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.version, rhs.version) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accepted, rhs.accepted) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.paths, rhs.paths) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.names, rhs.names) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.images, rhs.images)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.kind, rhs.kind) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.revision, rhs.revision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.text, rhs.text) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorMessageId, rhs.anchorMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorOffset, rhs.anchorOffset) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorFraction, rhs.anchorFraction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.anchorAtEnd, rhs.anchorAtEnd) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.messageIds, rhs.messageIds) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.version, rhs.version) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.accepted, rhs.accepted) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.queued, rhs.queued) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.paths, rhs.paths) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.names, rhs.names) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.images, rhs.images)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4849,13 +4850,14 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: messageIds, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: version, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: accepted, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: queued, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: paths, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: names, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: images, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorFraction: \(String(describing: anchorFraction)), anchorAtEnd: \(String(describing: anchorAtEnd)), messageIds: \(String(describing: messageIds)), version: \(String(describing: version)), accepted: \(String(describing: accepted)), paths: \(String(describing: paths)), names: \(String(describing: names)), images: \(String(describing: images)))"
+    return "PlatformNativeChatPageHandOff(kind: \(String(describing: kind)), revision: \(String(describing: revision)), text: \(String(describing: text)), chatId: \(String(describing: chatId)), anchorMessageId: \(String(describing: anchorMessageId)), anchorOffset: \(String(describing: anchorOffset)), anchorFraction: \(String(describing: anchorFraction)), anchorAtEnd: \(String(describing: anchorAtEnd)), messageIds: \(String(describing: messageIds)), version: \(String(describing: version)), accepted: \(String(describing: accepted)), queued: \(String(describing: queued)), paths: \(String(describing: paths)), names: \(String(describing: names)), images: \(String(describing: images)))"
   }
 }
 
