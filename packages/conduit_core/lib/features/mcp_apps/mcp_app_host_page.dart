@@ -159,21 +159,33 @@ String mcpAppFrameScript() =>
     const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
     return red * 0.3 + green * 0.59 + blue * 0.11 > 127;
   };
-  let lookPending = false;
-  // [wait]: an app may change its root's style at every frame.
-  const look = (wait = 100) => {
-    if (!settled || lookPending) return;
-    lookPending = true;
-    // No frame to wait for: a page off screen may draw none.
-    setTimeout(() => {
-      lookPending = false;
-      const root = document.documentElement;
-      const ground = isLight(getComputedStyle(root).columnRuleColor);
-      const text = isLight(getComputedStyle(document.body ?? root).color);
-      port.postMessage({reads: ground === text ? null : ground ? 'light' : 'dark'});
-    }, wait);
+  // A colour on its way to another says nothing, and one that never settles
+  // would have the ground come and go.
+  const isMoving = (element) => element.getAnimations().some(
+    ({playState, effect}) => playState === 'running' && effect.getKeyframes()
+      .some((frame) => 'color' in frame || 'columnRuleColor' in frame));
+  const look = () => {
+    const root = document.documentElement;
+    const body = document.body ?? root;
+    if (!settled || isMoving(root) || isMoving(body)) return;
+    const ground = isLight(getComputedStyle(root).columnRuleColor);
+    const text = isLight(getComputedStyle(body).color);
+    port.postMessage({reads: ground === text ? null : ground ? 'light' : 'dark'});
   };
-  addEventListener('load', () => look());
+  // Once nothing has changed for a while: a script may do it at every frame. By
+  // a timer, as a page off screen may draw none.
+  let lookAt;
+  const lookSoon = () => {
+    clearTimeout(lookAt);
+    lookAt = setTimeout(look, 100);
+  };
+  addEventListener('load', lookSoon);
+  const ofThePage = (node) => node === document.documentElement ||
+    node === document.body;
+  for (const type of ['transitionend', 'transitioncancel', 'animationend',
+    'animationcancel']) {
+    addEventListener(type, ({target}) => { if (ofThePage(target)) lookSoon(); });
+  }
   // Explicit touch policies reserve vertical gestures for maps and DOM controls.
   // Ordinary charts/content retain browser vertical panning and scroll the chat.
   // A policy on <html> or <body> covers the whole page rather than marking a
@@ -236,13 +248,15 @@ String mcpAppFrameScript() =>
       ? [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1)
       : record.attributeName === 'class' ||
         (record.oldValue || '').includes('touch-action') ||
-        record.target.style.touchAction)) {
+        record.target.style?.touchAction)) {
       reportRects(true);
     }
-    if (records.some(({target}) => target === document.documentElement ||
-        target === document.body || target === document.head)) look();
-  }).observe(document, {childList: true, subtree: true, attributes: true,
-    attributeOldValue: true, attributeFilter: ['class', 'style']});
+    if (records.some(({target}) => ofThePage(target) || target === document.head ||
+        [target, target.parentNode].some((node) => node?.localName === 'style'))) {
+      lookSoon();
+    }
+  }).observe(document, {childList: true, subtree: true, characterData: true,
+    attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style']});
   // A pane scrolling inside the page moves the regions in it without a resize.
   addEventListener('scroll', () => reportRects(false), {capture: true, passive: true});
   // A transform, an animation or a style sheet moves regions with no event to
@@ -263,10 +277,10 @@ String mcpAppFrameScript() =>
     if (data.top) return deliverToHost(data.top);
     const style = starting;
     starting = null;
-    if (style) setTimeout(() => { style.remove(); settled = true; look(0); }, 300);
+    if (style) setTimeout(() => { style.remove(); settled = true; look(); }, 300);
     let message;
     try { message = JSON.parse(data.host); } catch (_) { return; }
-    if (message.method === 'ui/notifications/host-context-changed') setTimeout(look, 300, 0);
+    if (message.method === 'ui/notifications/host-context-changed') setTimeout(look, 300);
     const event = new MessageEvent('message', {data: message, origin: location.origin});
     // The constructor takes only a real window as the source.
     Object.defineProperty(event, 'source', {value: host});
