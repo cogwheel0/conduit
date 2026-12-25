@@ -144,12 +144,22 @@ final class TerminalContextController with TerminalChangeNotifier {
     }
   }
 
-  Future<void> connect() async {
-    if (_disposed || !_gateway.isActive) return;
+  /// Whether the server lists the page's own shells that run on it.
+  bool get listsShells => _mayJoinShell;
+
+  /// Connects to [shellId], or to none, which the answer says. Without it, to
+  /// the page's last shell, its newest or a new one.
+  Future<bool> connect({String? shellId}) async {
+    if (_disposed || !_gateway.isActive) return false;
     final service = _gateway.service;
     final server = _gateway.selectedServer;
-    if (service == null || server == null) return;
-    await _connect(service, server, _gateway.sessionScopeId);
+    if (service == null || server == null) return false;
+    return _connect(
+      service,
+      server,
+      _gateway.sessionScopeId,
+      shellId: shellId,
+    );
   }
 
   Future<void> deactivate() async {
@@ -161,17 +171,19 @@ final class TerminalContextController with TerminalChangeNotifier {
     _browserController.resetLoading();
   }
 
-  Future<void> _connect(
+  Future<bool> _connect(
     TerminalService service,
     TerminalServerInfo server,
-    String sessionScopeId,
-  ) => _sessionController.connect(
+    String sessionScopeId, {
+    String? shellId,
+  }) => _sessionController.connect(
     service,
     server,
     sessionScopeId: sessionScopeId,
     disconnectedLabel: _disconnectedLabel(),
     onFailure: () => _onFailure(TerminalContextFailure.connect),
     mayJoin: _mayJoinShell,
+    shellId: shellId,
   );
 
   bool _isCurrentSync(

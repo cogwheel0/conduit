@@ -56,12 +56,17 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
 
   /// One transaction, because those run in the order they were asked for:
   /// a [create] called after this one is not in the answer.
-  Future<List<String>> savedIds(String scope, String chatId) =>
+  Future<List<String>> savedIds(String scope, String chatId, {int? after}) =>
       attachedDatabase.transaction(() async {
         final resolved = await _resolve(scope, chatId);
         final rows =
             await (select(composerRecordings)..where(
-                  (r) => r.scope.equals(scope) & r.chatId.equals(resolved),
+                  (r) =>
+                      r.scope.equals(scope) &
+                      r.chatId.equals(resolved) &
+                      (after == null
+                          ? const Constant(true)
+                          : r.createdAt.isBiggerThanValue(after)),
                 ))
                 .get();
         return [for (final row in rows) row.id];

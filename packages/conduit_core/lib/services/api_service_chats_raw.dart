@@ -310,11 +310,32 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
-  /// [ServerVersionCompat.keepsAnswersLeftOut] of the server, reading its
-  /// version when no read has told it.
-  Future<bool> keepsAnswersLeftOut() async {
-    await _readServerVersionIfUnknown();
-    return _keepsAnswersLeftOut;
+  /// [ServerVersionCompat.keepsAnswersLeftOut] of the server that answers now.
+  /// What an earlier read said does not do: another server can be at this
+  /// address since, and a save that leaves messages out would take them from
+  /// the chat there. False for a server that does not say its version; throws
+  /// when none answers.
+  Future<bool> keepsAnswersLeftOut({ApiAuthSnapshot? authSnapshot}) async {
+    try {
+      final response = await _dio.get(
+        '/api/config',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
+      final data = switch (response.data) {
+        final String text => json.decode(text),
+        final Object? data => data,
+      };
+      if (data is! Map) return false;
+      _setChatRequestMetadataFormatFromVersion(data['version']);
+      return ServerVersionCompat.keepsAnswersLeftOut(
+        data['version']?.toString(),
+      );
+    } on FormatException {
+      return false;
+    } on DioException catch (error) {
+      if (error.response == null) rethrow;
+      return false;
+    }
   }
 
   /// GET `/api/tasks/chat/{id}` (`/api/v1/chats/{id}/runs` from Open WebUI

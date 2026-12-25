@@ -17,7 +17,6 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:dio/dio.dart';
@@ -682,18 +681,17 @@ final class TerminalsService {
         if (!h.server.listsOwnShells(h.features)) {
           return const TerminalShells();
         }
-        final service = _service();
-        final (live, programs) = await (
-          service.liveShells(h.server, sessionScopeId: h.scopeId),
-          service.shellPrograms(h.server, sessionScopeId: h.scopeId),
-        ).wait.orFirstFailure;
+        final live = await _service().runningShells(
+          h.server,
+          sessionScopeId: h.scopeId,
+        );
         return TerminalShells(
           shells: <TerminalShellDto>[
             for (final shell in live)
               TerminalShellDto(
                 id: shell.id,
                 startedAtMs: shell.startedAt?.millisecondsSinceEpoch,
-                program: programs[shell.id],
+                program: shell.program,
                 shown: shell.id == h.shell?.session.sessionId,
               ),
           ],

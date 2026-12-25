@@ -53,25 +53,41 @@ class TerminalSessionController {
   String _disconnectedLabel = '';
   bool _disposed = false;
 
-  Future<void> connect(
+  /// The shell on the screen, on its server; null when none is.
+  String? get shellId => _shell?.session.sessionId;
+
+  /// The shell on the screen, where the server keeps it when it is left.
+  String? get keptShellId => (_shell?.goesOn ?? false) ? shellId : null;
+
+  /// Another one with each connect and disconnect.
+  int get connection => _connectionGeneration;
+
+  /// The shell that was on the screen last: Connect goes back to it, while the
+  /// server still lists it.
+  String? _lastShellId;
+
+  /// Connects to [shellId], or to none: then false is the answer. Without it,
+  /// to the last shell, the newest or a new one.
+  Future<bool> connect(
     TerminalService service,
     TerminalServerInfo server, {
     required String sessionScopeId,
     required String disconnectedLabel,
     required void Function() onFailure,
     bool mayJoin = false,
+    String? shellId,
   }) async {
     if (_disposed ||
         _gateway.connectionState.isConnecting ||
         !_isCurrentContext(server, sessionScopeId)) {
-      return;
+      return false;
     }
 
     final token = service.authTokenForServer(server);
     if (token == null || token.isEmpty) {
       _gateway.setConnectionState(const TerminalConnectionState.error());
       onFailure();
-      return;
+      return false;
     }
 
     final connectionGeneration = ++_connectionGeneration;
@@ -83,6 +99,8 @@ class TerminalSessionController {
         server: server,
         sessionScopeId: sessionScopeId,
         mayJoin: mayJoin,
+        chosen: shellId,
+        last: _lastShellId,
         openChannel: (uri) =>
             _gateway.openChannel(uri, kind: server.kind, service: service),
         token: () => token,
@@ -98,13 +116,21 @@ class TerminalSessionController {
       );
       if (!_isCurrentConnection(server, sessionScopeId, connectionGeneration)) {
         await shell.close();
-        return;
+        return false;
       }
 
       _disconnectedLabel = disconnectedLabel;
       _shell = shell;
+      var first = true;
       _shellSubscription = shell.output.listen(
-        _handleTerminalEvent,
+        (output) {
+          _lastShellId = shell.session.sessionId;
+          _handleTerminalEvent(output);
+          // A shell that was joined starts with nothing on the screen. The
+          // sequences for it leave cells that a later change of size shows.
+          if (first && output.replay) screen.clear();
+          first = false;
+        },
         onDone: () => _handleTerminalDisconnect(
           connectionGeneration: connectionGeneration,
           showClosedBanner: true,
@@ -123,9 +149,18 @@ class TerminalSessionController {
         const Duration(seconds: 25),
         (_) => _sendPingEvent(),
       );
+      return shellId == null || await shell.isShown;
     } catch (error) {
       if (!_isCurrentConnection(server, sessionScopeId, connectionGeneration)) {
-        return;
+        return false;
+      }
+      if (shellId != null) {
+        // Said where it was chosen; the page is as after Disconnect.
+        _gateway.setActiveSession(null);
+        _gateway.setConnectionState(
+          const TerminalConnectionState.disconnected(),
+        );
+        return false;
       }
       final refused = error is WebSocketChannelException ? error.inner : error;
       DebugLogger.warning(
@@ -139,6 +174,7 @@ class TerminalSessionController {
       _gateway.setActiveSession(null);
       _gateway.setConnectionState(const TerminalConnectionState.error());
       onFailure();
+      return false;
     }
   }
 
