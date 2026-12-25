@@ -59,6 +59,8 @@ pub mod web_media_fixture;
 pub mod windows;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod workspace_fixture;
+#[cfg_attr(not(target_os = "linux"), cfg(test))]
+mod xwayland;
 
 use std::path::PathBuf;
 
@@ -329,18 +331,6 @@ pub fn smoke_file(args: &[String]) -> Result<Option<String>, &'static str> {
     }
 }
 
-/// Whether to leave Wayland for XWayland: the session has both (`DISPLAY`
-/// and `WAYLAND_DISPLAY` set), and `CONDUIT_WAYLAND` isn't `1`.
-#[cfg_attr(not(target_os = "linux"), cfg(test))]
-fn prefer_xwayland(
-    display: Option<&std::ffi::OsStr>,
-    wayland: Option<&std::ffi::OsStr>,
-    keep_wayland: Option<&std::ffi::OsStr>,
-) -> bool {
-    let set = |value: Option<&std::ffi::OsStr>| value.is_some_and(|v| !v.is_empty());
-    set(display) && set(wayland) && keep_wayland != Some(std::ffi::OsStr::new("1"))
-}
-
 /// A folder of a test's own, removed when the returned guard drops. Bind
 /// the guard to a name (never `_`, which drops it at once) and keep it for
 /// as long as anything in the test uses the folder.
@@ -588,15 +578,11 @@ pub fn run() {
     // script, a registered `conduit://` link, the desktop entry), before
     // GPUI picks its backend. `CONDUIT_WAYLAND=1` keeps Wayland's windows.
     #[cfg(target_os = "linux")]
-    if prefer_xwayland(
-        std::env::var_os("DISPLAY").as_deref(),
-        std::env::var_os("WAYLAND_DISPLAY").as_deref(),
-        std::env::var_os("CONDUIT_WAYLAND").as_deref(),
-    ) {
-        // SAFETY: the process's first step, before any thread that could
-        // read the environment starts.
-        unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
-    }
+    // SAFETY: the process's first step, before any thread that could read
+    // the environment starts.
+    unsafe {
+        xwayland::enter()
+    };
     // Read natively: a file's name need not be UTF-8 (std::env::args
     // would panic on it). Options are read as text.
     let args_os: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -1885,17 +1871,6 @@ mod harness_profile_tests {
              2027-01-15T08:00:00Z something holds this profile\n"
         );
         assert!(!logs.path().join("conduit-desktop.log").exists());
-    }
-
-    #[test]
-    fn linux_prefers_xwayland_unless_asked_not_to() {
-        let os = |v: &'static str| Some(std::ffi::OsStr::new(v));
-        assert!(prefer_xwayland(os(":0"), os("wayland-0"), None));
-        assert!(prefer_xwayland(os(":0"), os("wayland-0"), os("0")));
-        assert!(!prefer_xwayland(os(":0"), os("wayland-0"), os("1")));
-        assert!(!prefer_xwayland(None, os("wayland-0"), None), "no X server");
-        assert!(!prefer_xwayland(os(""), os("wayland-0"), None));
-        assert!(!prefer_xwayland(os(":0"), None, None), "X11 already");
     }
 
     /// A pass or probe an OS doesn't run is refused there before anything
