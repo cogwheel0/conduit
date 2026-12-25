@@ -8,8 +8,7 @@ part of 'chat_providers.dart';
 final class EarlierMessages {
   const EarlierMessages._({
     required this.chatId,
-    required this.lastMessageId,
-    required this.serverId,
+    required this.agreement,
     required this.server,
     required this.serverHost,
     required this.model,
@@ -18,10 +17,10 @@ final class EarlierMessages {
 
   final String chatId;
 
-  /// The chat's last message: a yes is for what was said up to it.
-  final String? lastMessageId;
-
-  final String? serverId;
+  /// What a yes to these names: this chat, on this server, and by a
+  /// fingerprint what was said in it. An answer asked for again keeps its
+  /// message's id, so the ids alone would not tell.
+  final String agreement;
 
   /// The name the account's server is saved with, and its host where another
   /// account here has the same name.
@@ -33,10 +32,31 @@ final class EarlierMessages {
 
   /// Whether a document read on this device is among them: its text stays here.
   final bool hasDocuments;
-
-  /// What a yes to these names: this chat, on this server, up to this message.
-  String get agreement => '$serverId $chatId $lastMessageId';
 }
+
+/// A fingerprint of what [messages] would tell the server: their words, files
+/// and tool output, and those of the versions beside them. What comes to a
+/// message later without being said (its usage, suggested follow-ups) is not
+/// in it.
+String _fingerprintOf(List<ChatMessage> messages) => sha256
+    .convert(
+      utf8.encode(
+        jsonEncode([
+          for (final message in messages) ...[
+            message.id,
+            message.role,
+            message.content,
+            message.contextSummary,
+            message.attachmentIds,
+            message.files,
+            message.output,
+            for (final version in message.versions)
+              [version.id, version.content, version.files, version.output],
+          ],
+        ], toEncodable: (value) => '$value'),
+      ),
+    )
+    .toString();
 
 /// A turn refused before anything of it was written or sent, because it would
 /// take [earlier] to the account's server unasked.
@@ -82,8 +102,7 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   final name = server?.name.trim() ?? '';
   return EarlierMessages._(
     chatId: chat.id,
-    lastMessageId: messages.lastOrNull?.id,
-    serverId: server?.id,
+    agreement: '${server?.id} ${chat.id} ${_fingerprintOf(messages)}',
     server: name.isEmpty ? host : name,
     serverHost:
         host.isNotEmpty &&

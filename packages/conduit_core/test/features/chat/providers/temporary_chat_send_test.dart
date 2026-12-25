@@ -1149,6 +1149,101 @@ void main() {
       check(earlier.hasDocuments).isTrue();
     });
 
+    final tides = asked.first.copyWith(
+      files: const [
+        {'type': 'file', 'id': 'direct-local:tides', 'name': 'tides.md'},
+      ],
+    );
+    for (final (what, after, holds) in <(String, List<ChatMessage>, bool)>[
+      (
+        'the last answer was asked for again in its place',
+        [
+          tides,
+          asked.last.copyWith(
+            content: 'Three.',
+            versions: [
+              ChatMessageVersion(
+                id: 'a1-1',
+                content: 'Two.',
+                timestamp: DateTime.utc(2026),
+              ),
+            ],
+          ),
+        ],
+        false,
+      ),
+      (
+        'another version was kept beside it',
+        [
+          tides,
+          asked.last.copyWith(
+            versions: [
+              ChatMessageVersion(
+                id: 'a1-1',
+                content: 'Three.',
+                timestamp: DateTime.utc(2026),
+              ),
+            ],
+          ),
+        ],
+        false,
+      ),
+      (
+        'an earlier question changed',
+        [tides.copyWith(content: 'Any owls?'), asked.last],
+        false,
+      ),
+      (
+        'another document took the first one\'s place',
+        [
+          tides.copyWith(
+            files: const [
+              {'type': 'file', 'id': 'direct-local:moon', 'name': 'moon.md'},
+            ],
+          ),
+          asked.last,
+        ],
+        false,
+      ),
+      (
+        'more was said',
+        [tides, asked.last, asked.first.copyWith(id: 'q2')],
+        false,
+      ),
+      (
+        'only follow-ups were suggested',
+        [
+          tides,
+          asked.last.copyWith(followUps: const ['And owls?']),
+        ],
+        true,
+      ),
+    ]) {
+      test(
+        'a yes ${holds ? 'still holds' : 'is asked for again'} where $what',
+        () async {
+          final container = await opened(
+            _Server(),
+            messages: [tides, asked.last],
+          );
+          final earlier = earlierMessagesNotSent(container)!;
+          check(earlier.agreement).not((it) => it.contains('Two.'));
+          container.read(chatMessagesProvider.notifier).setMessages(after);
+          final taken = takeEarlierMessagesToAccount(container, earlier);
+          if (holds) {
+            check(await taken).not((it) => it.equals(chatId));
+            return;
+          }
+          await check(taken).throws<EarlierMessagesNotSent>(
+            (it) => it
+                .has((e) => e.earlier.agreement, 'what to ask now')
+                .not((it) => it.equals(earlier.agreement)),
+          );
+          check(container.read(activeConversationProvider)?.id).equals(chatId);
+        },
+      );
+    }
+
     test('goes on as the account\'s after a yes, with its waiting messages and '
         'its draft, and nothing late finds the old one', () async {
       final server = _Server();
