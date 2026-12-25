@@ -10,6 +10,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/notes/services/note_editor_persistence.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
+import 'package:conduit_core/features/notes/utils/note_file_cards.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/user.dart';
@@ -44,7 +45,12 @@ class _Device {
         apiServiceProvider.overrideWithValue(null),
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWithValue(
-          const User(id: _me, username: 'me', email: 'me@example.test', role: 'user'),
+          const User(
+            id: _me,
+            username: 'me',
+            email: 'me@example.test',
+            role: 'user',
+          ),
         ),
         syncEngineProvider.overrideWith(_NoDrain.new),
       ],
@@ -114,7 +120,8 @@ class _Device {
 /// [NoteEditorPersistence] and takes back.
 class _Editor {
   _Editor(this.device, this.note) : title = note.title {
-    text = linkBase = _stored(note);
+    linkBase = _stored(note);
+    text = noteMarkdownFromDocument(noteDocumentFromMarkdown(linkBase));
     persistence.tookStored(text, title: title);
   }
 
@@ -173,16 +180,21 @@ void main() {
   late FakeOpenWebUiServer server;
   late _Device here;
 
-  Future<void> start({required bool paged}) async {
+  Future<void> start({
+    required bool paged,
+    Map<String, dynamic> content = const {
+      'json': null,
+      'html': '',
+      'md': 'One\n',
+    },
+  }) async {
     server = FakeOpenWebUiServer()
       ..tickNoteNs(_t1)
       ..notePagesEnabled = paged
       ..seedNote(
         id: 'n1',
         title: 'Herons',
-        data: {
-          'content': {'json': null, 'html': '', 'md': 'One'},
-        },
+        data: {'content': content},
         createdAt: _t1,
         updatedAt: _t1,
         extra: {'user_id': _me, 'write_access': true},
@@ -222,6 +234,53 @@ void main() {
     check(onServer('n1')).equals('Grey herons: Two');
     check(await here.notes()).deepEquals(['Grey herons: Two']);
   });
+
+  // As Open WebUI's editor stores them (`RichTextInput.svelte`).
+  const written = {
+    'a line without a line break': 'Three below the weir',
+    'headings': '# Weir\n\nBelow it\n\n### Herons',
+    'lists': '- One\n- Two\n  - Three\n\n1. Four\n2. Five',
+    'checkboxes': '- [x] Count them\n- [ ] Write it down',
+    'a table': '| Bird | Count |\n| --- | --- |\n| Heron | 3 |',
+    'code, a quote and a rule': '```dart\nfinal n = 3;\n```\n\n> Quiet\n\n---',
+    'marks and a link': '**Three** _grey_ ~~geese~~ [map](https://a.test)',
+    'an underline and a picture': '<u>Three</u>\n\n![](https://a.test/h.png)',
+  };
+  for (final MapEntry(key: what, value: md) in written.entries) {
+    for (final paged in [false, true]) {
+      test('a note from the web with $what: a rename leaves the text, '
+          '${paged ? 'with' : 'without'} pages', () async {
+        final content = {
+          'json': {'type': 'doc', 'content': []},
+          'html': '<p>As the web wrote it</p>',
+          'md': md,
+        };
+        await start(paged: paged, content: content);
+        final editor = await here.open('n1');
+        check(await editor.save()).equals(NoteSaveResult.unchanged);
+
+        editor.title = 'Egrets';
+        await editor.save();
+        await here.send();
+        check(onServer('n1')).equals('Egrets: $md');
+        final stored = server.getNoteById('n1')!['data'] as Map;
+        check(stored['content']).isA<Map>().deepEquals(content);
+
+        editor.title = 'Swans';
+        await editor.save();
+        editThere(md: '$md and one more');
+        await here.send();
+        check(await here.notes()).deepEquals(['Swans: $md and one more']);
+
+        // An edit of the text is one, and makes no copy by itself.
+        final again = await here.open('n1');
+        await again.write('${again.text}Written here');
+        await here.send();
+        check(await here.notes()).deepEquals(['Swans: ${again.text}']);
+        check(onServer('n1')).equals('Swans: ${again.text}');
+      });
+    }
+  }
 
   for (final paged in [false, true]) {
     test('a title saved here leaves a text changed there, '
