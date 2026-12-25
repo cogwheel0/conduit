@@ -667,3 +667,112 @@ fn the_model_shown_is_remembered_at_every_change(cx: &mut TestAppContext) {
     new_chat(&stores, vcx);
     assert_eq!(shown(vcx), "k");
 }
+
+/// The switch goes where it is moved though its model list does not answer, and
+/// stays there. Only the account's rule puts it back.
+#[gpui_kit::test]
+fn the_switch_goes_off_without_a_model_list(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = stored_draft(&daemon, "");
+    daemon.on::<methods::ModelsList>(|_| {
+        Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::Timeout,
+        ))
+    });
+    new_chat(&stores, vcx);
+    for on in [true, false] {
+        pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+        vcx.run_until_parked();
+        assert_eq!(is_temporary(&pane, vcx), on);
+    }
+    type_in("Which beans first?", &pane, vcx);
+    assert_eq!(*kept.lock().unwrap(), "Which beans first?");
+
+    rule(true, &stores, vcx);
+    assert!(is_temporary(&pane, vcx));
+}
+
+/// A message refused in a temporary new chat takes nothing with it: the stored
+/// draft stays until its words are sent, or deleted.
+#[gpui_kit::test]
+fn a_refused_message_leaves_the_stored_draft(cx: &mut TestAppContext) {
+    for sent in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = stored_draft(&daemon, "An older draft");
+        daemon.on::<methods::TurnsSend>(|_| {
+            Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ServerError,
+            ))
+        });
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        type_in(", and more", &pane, vcx);
+        let submit = |vcx: &mut VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer.update(cx, |c, cx| {
+                    c.offline = false;
+                    c.submit(window, cx)
+                })
+            });
+            wait_past_saves(vcx);
+        };
+        submit(vcx);
+        assert_eq!(text_of(&pane, vcx), "An older draft, and more");
+        assert_eq!(*kept.lock().unwrap(), "An older draft");
+
+        if sent {
+            daemon.on::<methods::TurnsSend>(|_| {
+                Ok(serde_json::json!({
+                    "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
+                }))
+            });
+            submit(vcx);
+        } else {
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer.update(cx, |c, cx| {
+                    c.set_text("", window, cx);
+                    c.text_changed(cx);
+                })
+            });
+            wait_past_saves(vcx);
+        }
+        assert_eq!(*kept.lock().unwrap(), "");
+    }
+}
+
+/// The user goes elsewhere while the message is on its way: New Chat does not
+/// show its words meanwhile, and the stored draft goes by how the send ends.
+#[gpui_kit::test]
+fn a_message_that_ends_elsewhere_decides_over_its_draft(cx: &mut TestAppContext) {
+    for (accepted, stored) in [(true, ""), (false, "An older draft")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = stored_draft(&daemon, "An older draft");
+        daemon.on::<methods::TurnsSend>(move |_| match accepted {
+            true => Ok(serde_json::json!({
+                "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
+            })),
+            false => Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ServerError,
+            )),
+        });
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        let held = daemon.hold::<methods::TurnsSend>();
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| {
+                c.offline = false;
+                c.submit(window, cx)
+            })
+        });
+        new_chat(&stores, vcx);
+        assert_eq!(text_of(&pane, vcx), "");
+        assert_eq!(*kept.lock().unwrap(), "An older draft");
+        held.release();
+        wait_past_saves(vcx);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        wait_past_saves(vcx);
+        assert_eq!(*kept.lock().unwrap(), stored);
+    }
+}

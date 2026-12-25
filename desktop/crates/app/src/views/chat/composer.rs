@@ -1240,10 +1240,8 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Not sent: the draft's recordings stay, whoever's draft it is now.
-        if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
-            store.update(cx, |s, cx| s.send_settled(held, false, cx));
-        }
+        // Not sent: what was its draft's stays, whoever's draft it is now.
+        self.message_kept(&used, cx);
         let ticket = self.composer.read(cx).goes_back_to(&used);
         self.give_for(
             ticket,
@@ -1276,17 +1274,26 @@ impl ChatComposer {
         self.sent_recordings.take()
     }
 
-    /// The message holding recordings `held` was taken: they go.
-    pub fn recordings_taken(&mut self, held: Option<u64>, cx: &mut Context<Self>) {
-        if let (Some(held), Some(store)) = (held, self.dictation.clone()) {
+    /// The message `used` went with was taken: its recordings and its draft go.
+    pub fn message_taken(
+        &mut self,
+        used: &crate::stores::composer::OneShot,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer.update(cx, |c, cx| c.draft_sent(used, cx));
+        if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, true, cx));
         }
     }
 
-    /// The message holding recordings `held` was not sent: they stay with
-    /// their draft.
-    pub fn recordings_kept(&mut self, held: Option<u64>, cx: &mut Context<Self>) {
-        if let (Some(held), Some(store)) = (held, self.dictation.clone()) {
+    /// It was not sent: they stay.
+    pub fn message_kept(
+        &mut self,
+        used: &crate::stores::composer::OneShot,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer.update(cx, |c, _| c.draft_kept(used));
+        if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
     }

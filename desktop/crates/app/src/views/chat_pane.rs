@@ -627,6 +627,11 @@ impl ChatPane {
                         this.temporary_chosen = true;
                         this.temporary_hand_chosen = true;
                         this.composer_store.update(cx, |c, _| c.ask_temporary(on));
+                        // At once, though the models may not be known, or not
+                        // for a while: only the account's rule may put it back.
+                        if !this.composer_store.read(cx).models_settled() {
+                            this.show_temporary(on, cx);
+                        }
                         this.follow_temporary_rule(cx);
                         this.stores
                             .navigation
@@ -1076,12 +1081,19 @@ impl ChatPane {
         // Until the chat's own list and pick are in, the model named is the
         // last chat's; a first send on its way has taken its kind with it.
         let known = store.models_settled() || store.asked_temporary();
-        if self.chat.is_some() || !known || self.first_send_pending(cx) {
+        if !known {
             return;
         }
         let model = store.next_model().map(|m| m.id.as_str());
-        let temporary = self.temporary_for(model, cx);
-        if temporary == store.is_temporary() {
+        self.show_temporary(self.temporary_for(model, cx), cx);
+    }
+
+    /// The new chat shown becomes a `temporary` one, or no longer is, in place.
+    fn show_temporary(&mut self, temporary: bool, cx: &mut Context<Self>) {
+        if self.chat.is_some()
+            || self.first_send_pending(cx)
+            || temporary == self.composer_store.read(cx).is_temporary()
+        {
             return;
         }
         self.composer_store
@@ -1956,7 +1968,7 @@ impl ChatPane {
         &mut self,
         text: &str,
         mentions: &[ComposerMentionDto],
-        recordings: Option<u64>,
+        used: &crate::stores::composer::OneShot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1966,7 +1978,7 @@ impl ChatPane {
             self.toast(NoticeLevel::Warning, why, cx);
         }
         self.composer.update(cx, |c, cx| {
-            c.recordings_kept(recordings, cx);
+            c.message_kept(used, cx);
             c.restore_with(text, mentions, window, cx)
         });
     }
@@ -1991,10 +2003,11 @@ impl ChatPane {
             || !self.composer_store.read(cx).can_name_model()
         {
             self.composer_store.update(cx, |c, cx| c.ask_list_again(cx));
+            let unsent = self.composer_store.read(cx).text_only();
             self.composer.update(cx, |c, cx| {
                 // Not sent: its recordings stay with the draft too.
                 let held = c.take_sent_recordings();
-                c.recordings_kept(held, cx);
+                c.message_kept(&unsent.with_recordings(held), cx);
                 c.restore_with(&text, &mentions, window, cx)
             });
             return;
@@ -2017,7 +2030,7 @@ impl ChatPane {
             .composer_store
             .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
         else {
-            self.keep_for_failed_files(&text, &mentions, used.recordings, window, cx);
+            self.keep_for_failed_files(&text, &mentions, &used, window, cx);
             return;
         };
         let pending = PendingMessage {
@@ -2057,7 +2070,7 @@ impl ChatPane {
                         });
                     }
                 } else {
-                    let _ = composer.update(cx, |c, cx| c.recordings_taken(held, cx));
+                    let _ = composer.update(cx, |c, cx| c.message_taken(&used, cx));
                 }
                 // `turns.send` with no model lets the daemon pick (and keep)
                 // one: the label shows it without opening the picker.
@@ -2116,12 +2129,10 @@ impl ChatPane {
                     Ok(_) if !still_here => {
                         this.composer_store
                             .update(cx, |m, cx| m.forget_sent_params(sent_params.as_ref(), cx));
-                        this.composer
-                            .update(cx, |c, cx| c.recordings_taken(held, cx));
+                        this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                     }
                     Ok(accepted) => {
-                        this.composer
-                            .update(cx, |c, cx| c.recordings_taken(held, cx));
+                        this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                         // Its folder's model and its own settings went with it.
                         this.composer_store.update(cx, |m, cx| m.new_chat_sent(cx));
                         let greeting = this.greeting(cx);
@@ -2208,7 +2219,7 @@ impl ChatPane {
             .composer_store
             .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
         else {
-            self.keep_for_failed_files(&text, &mentions, used.recordings, window, cx);
+            self.keep_for_failed_files(&text, &mentions, &used, window, cx);
             return;
         };
         let add = options.into_queued(text.clone(), chat_id);
@@ -2217,8 +2228,7 @@ impl ChatPane {
             let queued = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if queued {
-                    this.composer
-                        .update(cx, |c, cx| c.recordings_taken(held, cx));
+                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                     // The queue lives only while Conduit is open: said once.
                     if !std::mem::replace(&mut this.queue_noted, true) {
                         let note = cx.l10n().queued_drafts_session_note();
@@ -2360,9 +2370,7 @@ impl ChatPane {
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
                     let _ = this.update_in(cx, |this, window, cx| match result {
-                        Ok(_) => this
-                            .composer
-                            .update(cx, |c, cx| c.recordings_taken(held, cx)),
+                        Ok(_) => this.composer.update(cx, |c, cx| c.message_taken(&used, cx)),
                         Err(e) => {
                             log::warn!("hermes.work.ask: {e}");
                             this.composer
@@ -2400,8 +2408,7 @@ impl ChatPane {
             "rollback" => self.show_checkpoints(window, cx),
             _ => {}
         }
-        self.composer
-            .update(cx, |c, cx| c.recordings_taken(held, cx));
+        self.composer.update(cx, |c, cx| c.message_taken(&used, cx));
         true
     }
 
@@ -2522,8 +2529,7 @@ impl ChatPane {
                         .update(cx, |c, cx| c.give_back(&text, used, window, cx));
                     this.toast(NoticeLevel::Warning, message, cx);
                 } else {
-                    this.composer
-                        .update(cx, |c, cx| c.recordings_taken(held, cx));
+                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                 }
             });
         })
@@ -2589,8 +2595,7 @@ impl ChatPane {
             let added = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if added {
-                    this.composer
-                        .update(cx, |c, cx| c.recordings_taken(held, cx));
+                    this.composer.update(cx, |c, cx| c.message_taken(&used, cx));
                     transcript.update(cx, |t, cx| t.scroll_to_end(cx));
                 } else {
                     this.composer
@@ -2670,7 +2675,7 @@ impl ChatPane {
                 match result {
                     Ok(_) => {
                         this.composer.update(cx, |c, cx| {
-                            c.recordings_taken(held, cx);
+                            c.message_taken(&used, cx);
                             c.outside_emptied(cx);
                         });
                         this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx)
@@ -3624,9 +3629,13 @@ impl ChatPane {
             return false;
         }
         let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        let used = self
+            .composer_store
+            .read(cx)
+            .text_only()
+            .with_recordings(held);
         self.compact_chat(window, cx);
-        self.composer
-            .update(cx, |c, cx| c.recordings_taken(held, cx));
+        self.composer.update(cx, |c, cx| c.message_taken(&used, cx));
         true
     }
 

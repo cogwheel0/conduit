@@ -11,12 +11,22 @@ use super::*;
 pub(super) struct Owed {
     drafts: HashMap<DraftKey, (u64, String)>,
     saves: u64,
+    leaving: Option<Leaving>,
+}
+
+/// A stored draft whose words are on their way in a message: which it is, what
+/// is stored, and the composition they were sent from.
+struct Leaving {
+    key: DraftKey,
+    text: String,
+    from: CompositionTicket,
 }
 
 impl Owed {
     /// Another account: nothing of the last one's is saved there.
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
+        self.leaving = None;
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -30,6 +40,8 @@ impl Owed {
 impl ComposerStore {
     /// `key`'s draft is `text` from now on (empty: none).
     pub(super) fn save_now(&mut self, key: &DraftKey, text: &str, cx: &mut Context<Self>) {
+        // Something newer is stored: the message on its way no longer ends it.
+        self.owed.leaving.take_if(|l| l.key == *key);
         self.owed.saves += 1;
         let save = self.owed.saves;
         self.owed
@@ -48,6 +60,33 @@ impl ComposerStore {
             });
         })
         .detach();
+    }
+
+    /// The words of `key`'s stored draft are sent now. It stays stored until
+    /// [`Self::draft_sent`], and is not shown meanwhile.
+    pub(super) fn leave_draft(&mut self, key: DraftKey) {
+        self.owed.leaving = Some(Leaving {
+            key,
+            text: self.draft_saved.clone(),
+            from: self.ticket(),
+        });
+    }
+
+    /// The message `used` went with was taken: the draft its words were stored
+    /// as goes.
+    pub(crate) fn draft_sent(&mut self, used: &OneShot, cx: &mut Context<Self>) {
+        if let Some(left) = self.owed.leaving.take_if(|l| l.from == used.ticket()) {
+            self.save_now(&left.key, "", cx);
+        }
+    }
+
+    /// It was not sent: that draft stays, as it was.
+    pub(crate) fn draft_kept(&mut self, used: &OneShot) {
+        if let Some(left) = self.owed.leaving.take_if(|l| l.from == used.ticket())
+            && self.holds(left.from)
+        {
+            self.draft_saved = left.text;
+        }
     }
 
     fn save_again(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
@@ -77,11 +116,14 @@ impl ComposerStore {
         let key = key.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let stored = call.await.map(|draft| draft.text);
-            let owed = this.read_with(cx, |s, _| s.owed.drafts.get(&key).cloned());
-            match owed {
-                Ok(Some((_, text))) => Ok(text),
-                _ => stored,
-            }
+            this.read_with(cx, |s, _| match s.owed.drafts.get(&key) {
+                Some((_, text)) => Ok(text.clone()),
+                None if s.owed.leaving.as_ref().is_some_and(|l| l.key == key) => {
+                    stored.clone().map(|_| String::new())
+                }
+                None => stored.clone(),
+            })
+            .unwrap_or(stored)
         })
     }
 }

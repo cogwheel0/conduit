@@ -353,6 +353,14 @@ pub struct OneShot {
 }
 
 impl OneShot {
+    /// The composition it was taken from.
+    fn ticket(&self) -> CompositionTicket {
+        CompositionTicket {
+            scope: self.scope,
+            round: self.draft,
+        }
+    }
+
     /// The same, for a send that ended with `error` without the daemon's
     /// answer read (a timeout, a dropped socket, a closed client, a request
     /// failed below it, or an answer that did not decode): it may have gone,
@@ -4946,7 +4954,9 @@ impl ComposerStore {
         );
     }
 
-    /// The message went out: its draft goes at once.
+    /// The message went out: its draft goes at once. A temporary chat's only
+    /// once the message was taken ([`Self::draft_sent`]): refused, its words
+    /// come back, but are stored no more.
     pub fn clear_draft(&mut self, cx: &mut Context<Self>) {
         self._draft = None;
         self._draft_read = None;
@@ -4956,7 +4966,11 @@ impl ComposerStore {
             && !self.draft_saved.is_empty()
             && !self.draft_unknown
         {
-            self.save_now(&key, "", cx);
+            if self.temporary {
+                self.leave_draft(key);
+            } else {
+                self.save_now(&key, "", cx);
+            }
         }
         self.draft_saved = String::new();
     }
