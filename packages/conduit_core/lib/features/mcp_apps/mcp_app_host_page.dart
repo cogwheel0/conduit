@@ -25,10 +25,9 @@ import 'openwebui_mcp_app.dart';
 /// other way by calling the global function [deliverName] with its JSON text.
 ///
 /// The frame has the host's colour scheme, [dark] to begin with and then the one
-/// of each `theme` the host sends. Chromium gives a frame whose page has another
-/// scheme a ground of its own: an app that follows the theme stands on the chat,
-/// and one that stays light in the dark can be read. WebKit gives none: there
-/// both stand on the chat.
+/// of each `theme` the host sends. An app that follows the theme stands on the
+/// chat. One that keeps to the other scheme gets a ground of that, to be read
+/// on: Chromium gives it by itself, WebKit none, so the page does.
 String mcpAppHostPage(
   OpenWebUiMcpAppResource resource, {
   required String title,
@@ -43,14 +42,24 @@ String mcpAppHostPage(
   const toHost = $bridge;
   const frame = () => document.getElementById('mcp-app');
   const app = () => frame().contentWindow;
+  // What the app is to be read on, or null: a ground of its own, or any.
+  const ground = (reads) => {
+    const {style} = frame();
+    style.background = !reads || reads === style.colorScheme ? ''
+      : reads === 'light' ? '#fff' : '#121212';
+  };
   const follow = (payload) => {
     let message;
     try { message = JSON.parse(payload); } catch (_) { return; }
     const context = message.method === 'ui/notifications/host-context-changed'
       ? message.params : message.result?.hostContext;
-    if (['light', 'dark'].includes(context?.theme)) {
-      frame().style.colorScheme = context.theme;
-    }
+    if (!['light', 'dark'].includes(context?.theme)) return;
+    const {style} = frame();
+    // The app may ask for the context again, and has nothing new to follow.
+    if (context.theme === style.colorScheme) return;
+    style.colorScheme = context.theme;
+    // Until the app has had the time to follow, and says so.
+    ground(null);
   };
   let port = null;
   window.addEventListener('message', (event) => {
@@ -60,7 +69,12 @@ String mcpAppHostPage(
       port = event.ports[0];
       port.onmessage = (message) => {
         if (typeof message.data === 'string') toHost(message.data);
+        else if (message.data && 'reads' in message.data) ground(message.data.reads);
       };
+    } else if (event.data === 'conduit:app') {
+      // A page in the app's place: it gets no port, so it can't say what it is
+      // to be read on, and begins with the frame's scheme.
+      ground(null);
     } else if (event.data && event.data.jsonrpc === '2.0') {
       // Posted to `window.top`, which the app's page can't stand in for. Its
       // own script takes it back, if the app is still there.
@@ -110,6 +124,7 @@ String mcpAppFrameDocument(OpenWebUiMcpAppResource resource) {
       head:
           '<meta http-equiv="Content-Security-Policy" '
           'content="${escapeHtmlAttribute(policy)}">'
+          '<style>:root{column-rule-color:Canvas}</style>'
           '<style>:where(:root){color-scheme:light dark}</style>'
           '<script nonce="$kPageScriptNonce">'
           '${mcpAppFrameScript().replaceAll('</', r'<\/')}</script>',
@@ -130,6 +145,47 @@ String mcpAppFrameScript() =>
   // frame's scheme: it would flash on a ground of its own.
   let starting = document.currentScript?.previousElementSibling;
   const {port1: port, port2: theirs} = new MessageChannel();
+  // Whether the page is to be read on light or on dark, and null where its text
+  // would not show on the ground of its own scheme. The root's column rule,
+  // which draws nothing, holds that ground's colour.
+  let settled = false;
+  let paint;
+  const isLight = (color) => {
+    paint ??= Object.assign(document.createElement('canvas'),
+      {width: 1, height: 1}).getContext('2d', {willReadFrequently: true});
+    paint.clearRect(0, 0, 1, 1);
+    paint.fillStyle = color;
+    paint.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
+    return red * 0.3 + green * 0.59 + blue * 0.11 > 127;
+  };
+  // A colour on its way to another says nothing, and one that never settles
+  // would have the ground come and go.
+  const isMoving = (element) => element.getAnimations().some(
+    ({playState, effect}) => playState === 'running' && effect.getKeyframes()
+      .some((frame) => 'color' in frame || 'columnRuleColor' in frame));
+  const look = () => {
+    const root = document.documentElement;
+    const body = document.body ?? root;
+    if (!settled || isMoving(root) || isMoving(body)) return;
+    const ground = isLight(getComputedStyle(root).columnRuleColor);
+    const text = isLight(getComputedStyle(body).color);
+    port.postMessage({reads: ground === text ? null : ground ? 'light' : 'dark'});
+  };
+  // Once nothing has changed for a while: a script may do it at every frame. By
+  // a timer, as a page off screen may draw none.
+  let lookAt;
+  const lookSoon = () => {
+    clearTimeout(lookAt);
+    lookAt = setTimeout(look, 100);
+  };
+  addEventListener('load', lookSoon);
+  const ofThePage = (node) => node === document.documentElement ||
+    node === document.body;
+  for (const type of ['transitionend', 'transitioncancel', 'animationend',
+    'animationcancel']) {
+    addEventListener(type, ({target}) => { if (ofThePage(target)) lookSoon(); });
+  }
   // Explicit touch policies reserve vertical gestures for maps and DOM controls.
   // Ordinary charts/content retain browser vertical panning and scroll the chat.
   // A policy on <html> or <body> covers the whole page rather than marking a
@@ -192,11 +248,15 @@ String mcpAppFrameScript() =>
       ? [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1)
       : record.attributeName === 'class' ||
         (record.oldValue || '').includes('touch-action') ||
-        record.target.style.touchAction)) {
+        record.target.style?.touchAction)) {
       reportRects(true);
     }
-  }).observe(document, {childList: true, subtree: true, attributes: true,
-    attributeOldValue: true, attributeFilter: ['class', 'style']});
+    if (records.some(({target}) => ofThePage(target) || target === document.head ||
+        [target, target.parentNode].some((node) => node?.localName === 'style'))) {
+      lookSoon();
+    }
+  }).observe(document, {childList: true, subtree: true, characterData: true,
+    attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style']});
   // A pane scrolling inside the page moves the regions in it without a resize.
   addEventListener('scroll', () => reportRects(false), {capture: true, passive: true});
   // A transform, an animation or a style sheet moves regions with no event to
@@ -217,9 +277,10 @@ String mcpAppFrameScript() =>
     if (data.top) return deliverToHost(data.top);
     const style = starting;
     starting = null;
-    if (style) setTimeout(() => style.remove(), 300);
+    if (style) setTimeout(() => { style.remove(); settled = true; look(); }, 300);
     let message;
     try { message = JSON.parse(data.host); } catch (_) { return; }
+    if (message.method === 'ui/notifications/host-context-changed') setTimeout(look, 300);
     const event = new MessageEvent('message', {data: message, origin: location.origin});
     // The constructor takes only a real window as the source.
     Object.defineProperty(event, 'source', {value: host});

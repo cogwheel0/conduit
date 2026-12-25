@@ -660,6 +660,7 @@ impl ChatPane {
             }),
             // Toasts dock above the composer.
             cx.observe(&stores.toasts, |_, _, cx| cx.notify()),
+            crate::stores::composer::tool_sign_in::follow_sign_outs(&composer_store, cx),
             cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
                 // One notice per file, and per kind: the newest replaces the

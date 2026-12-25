@@ -5,8 +5,9 @@
 //! each inline web view lives in a clipping container (`clipsToBounds`), a
 //! subview of the window's content view, which every frame that draws it
 //! is set to the part of its place that shows (the transcript's content
-//! mask), with the web view offset inside it. It never covers the toolbar
-//! or the composer, which lie outside that mask.
+//! mask), with the web view offset inside it. What GPUI draws over the
+//! transcript, the toolbar and the composer, lies under it all the same: a
+//! view ends at them ([`clear_of`]).
 //!
 //! A frame that does not draw it (scrolled out of the virtualized list, or
 //! another pane shown) must hide it, or it would stay where it last was.
@@ -26,6 +27,8 @@ use gpui_kit::{AnyElement, App, Bounds, HitboxBehavior, Pixels, Window, canvas, 
 #[derive(Default)]
 struct Frames {
     count: u64,
+    /// Where a view may show now, inside [`clear_of`].
+    room: Option<Bounds<Pixels>>,
     views: Vec<Weak<InlineWebView>>,
 }
 
@@ -175,6 +178,45 @@ impl InlineWebView {
     }
 }
 
+/// `content`, whose web views end at what floats over it: `top` points of its
+/// upper edge and `bottom` of its lower one (as last measured). Everything
+/// else in it runs under both.
+pub fn clear_of(top: f32, bottom: Rc<Cell<f32>>, content: impl IntoElement) -> AnyElement {
+    let set = |room: Option<Bounds<Pixels>>, window: &Window| {
+        let key = window_key(window);
+        FRAMES.with(|f| f.borrow_mut().entry(key).or_default().room = room);
+    };
+    div()
+        .size_full()
+        .child(
+            canvas(
+                move |mut bounds, window, _| {
+                    bounds.origin.y += px(top);
+                    bounds.size.height -= px(top + bottom.get());
+                    set(Some(bounds), window);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .child(content)
+        .child(
+            canvas(move |_, window, _| set(None, window), |_, _, _, _| {})
+                .absolute()
+                .size_0(),
+        )
+        .into_any_element()
+}
+
+/// The part of `window` a view drawn now may show in.
+fn free(window: &Window) -> Bounds<Pixels> {
+    let mask = window.content_mask().bounds;
+    let key = window_key(window);
+    let room = FRAMES.with(|f| f.borrow().get(&key).and_then(|frame| frame.room));
+    room.map_or(mask, |room| mask.intersect(&room))
+}
+
 /// The element that shows `view` in its place: as wide as its parent and
 /// `height` tall.
 pub fn inline_web(view: Rc<InlineWebView>, height: f32) -> AnyElement {
@@ -211,7 +253,7 @@ fn placed(view: Rc<InlineWebView>) -> AnyElement {
                         frame.count
                     });
                     placed.seen.set(count);
-                    let clip = window.content_mask().bounds;
+                    let clip = free(window);
                     placed.place(bounds, clip);
                     // The native view takes the clicks over its part; GPUI
                     // content under it must not.
@@ -416,5 +458,47 @@ mod mac {
             self.pause();
             self.container.removeFromSuperview();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{Context, Render, TestAppContext, point, size};
+
+    type Seen = Rc<RefCell<Vec<Bounds<Pixels>>>>;
+
+    struct Page(Seen);
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let view = || {
+                let seen = self.0.clone();
+                canvas(
+                    move |_, window, _| seen.borrow_mut().push(free(window)),
+                    |_, _, _, _| {},
+                )
+                .size_full()
+            };
+            div()
+                .w(px(300.))
+                .h(px(400.))
+                .relative()
+                .overflow_hidden()
+                .child(clear_of(48., Rc::new(Cell::new(90.)), view()))
+                .child(div().absolute().size_full().child(view()))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_view_ends_at_what_floats_over_its_place_and_only_there(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let seen = Seen::default();
+        let (_, cx) = cx.add_window_view(|_, _| Page(seen.clone()));
+        cx.run_until_parked();
+        let at =
+            |y: f32, height: f32| Bounds::new(point(px(0.), px(y)), size(px(300.), px(height)));
+        let seen = seen.borrow();
+        assert_eq!(seen[seen.len() - 2..], [at(48., 262.), at(0., 400.)]);
     }
 }

@@ -355,6 +355,8 @@ impl Stores {
         });
         self.areas.update(cx, |a, cx| a.refresh_all(cx));
         self.hermes_rooms.update(cx, |h, cx| h.refresh(cx));
+        // Of what had failed, somebody waits for these reads.
+        self.look_at_hermes(cx);
     }
 
     /// The network came back, or the machine woke: every list whose last
@@ -380,9 +382,9 @@ impl Stores {
     /// else tells that the gateway is back.
     pub fn look_at_hermes(&self, cx: &mut App) {
         self.areas
-            .update(cx, |a, cx| a.read_failed_hermes_again(cx));
+            .update(cx, |a, cx| a.read_failed_hermes_again(true, cx));
         self.hermes_rooms
-            .update(cx, |h, cx| h.read_failed_lists_again(cx));
+            .update(cx, |h, cx| h.read_failed_lists_again(true, cx));
     }
 
     /// Try Again on `area`'s message `hint`. Of Hermes's lists, what failed
@@ -393,10 +395,10 @@ impl Stores {
             (Area::Hermes, AreaHint::Failed) => self.look_at_hermes(cx),
             (Area::Hermes, AreaHint::BotsFailed | AreaHint::RoomsFailed) => self
                 .hermes_rooms
-                .update(cx, |h, cx| h.read_failed_lists_again(cx)),
+                .update(cx, |h, cx| h.read_failed_lists_again(true, cx)),
             (Area::Hermes, _) => self
                 .areas
-                .update(cx, |a, cx| a.read_failed_hermes_again(cx)),
+                .update(cx, |a, cx| a.read_failed_hermes_again(true, cx)),
             _ => self.areas.update(cx, |a, cx| a.refresh(area, cx)),
         }
     }

@@ -630,7 +630,7 @@ class AdaptivePopupMenuButton<T> {
     PopupButtonStyle buttonStyle = PopupButtonStyle.plain,
   }) {
     if (_canUseNative<T>(items)) {
-      return CNPopupMenuButton(
+      final button = CNPopupMenuButton(
         key: key,
         buttonLabel: label,
         items: _nativeItems<T>(items),
@@ -646,6 +646,7 @@ class AdaptivePopupMenuButton<T> {
         shrinkWrap: shrinkWrap,
         buttonStyle: _nativeButtonStyle(buttonStyle),
       );
+      return _newPerAppearance(tint, button);
     }
     return _flutterMenu<T>(
       key: key,
@@ -673,7 +674,7 @@ class AdaptivePopupMenuButton<T> {
   }) {
     late final Widget button;
     if (_canUseNative<T>(items) && (icon is String || icon is IconData)) {
-      button = CNPopupMenuButton.icon(
+      final native = CNPopupMenuButton.icon(
         key: key,
         semanticLabel: semanticLabel,
         buttonIcon: icon is String
@@ -699,6 +700,7 @@ class AdaptivePopupMenuButton<T> {
         size: size,
         buttonStyle: _nativeButtonStyle(buttonStyle),
       );
+      button = _newPerAppearance(tint, native);
     } else {
       button = _flutterMenu<T>(
         key: key,
@@ -714,6 +716,20 @@ class AdaptivePopupMenuButton<T> {
     }
     return IgnorePointer(ignoring: !enabled, child: button);
   }
+
+  /// [button], replaced by a new one when the appearance or its [tint]
+  /// changes.
+  ///
+  /// The package (2.20.0) makes a new native view for either, and keeps the
+  /// old one for when its colours come back. A button that lives on still
+  /// sends the old view the new colours, and notes too late that it did: the
+  /// view came back in them. A replaced one sends it nothing.
+  static Widget _newPerAppearance(Color? tint, Widget button) => Builder(
+    builder: (context) => KeyedSubtree(
+      key: ValueKey((CupertinoTheme.brightnessOf(context), tint)),
+      child: button,
+    ),
+  );
 
   static Widget widget<T>({
     Key? key,
