@@ -403,6 +403,11 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     ref.watch(openWebUiCertifiedDatabaseServerProvider);
     ref.watch(activeServerProvider);
     final api = ref.watch(apiServiceProvider);
+    // A token renewed for the same session rebuilds nothing.
+    ref.listen<String?>(
+      apiAuthTokenMirrorProvider,
+      (_, _) => _readForRenewedSession(),
+    );
     final cached = await _storage.getLocalBackendConfig();
     if (ref.mounted) {
       // The saved answer tells a send the server's memory default before
@@ -418,21 +423,58 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       // server switch whose stored configs cannot be read, a storage write)
       // with nobody waiting on it, so it is logged rather than left to
       // escape. `refresh()` callers still get their error.
-      unawaited(
-        _refreshBackendConfig().catchError((
-          Object error,
-          StackTrace stackTrace,
-        ) {
-          DebugLogger.error(
-            'refresh-failed',
-            scope: 'settings/backend-config',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }),
-      );
+      _refreshInBackground();
     }
     return cached;
+  }
+
+  void _refreshInBackground() {
+    final read = Object();
+    _reading = read;
+    _readWith = ref.read(apiAuthTokenMirrorProvider);
+    unawaited(
+      _refreshBackendConfig()
+          .catchError((Object error, StackTrace stackTrace) {
+            DebugLogger.error(
+              'refresh-failed',
+              scope: 'settings/backend-config',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          })
+          .whenComplete(() {
+            if (!identical(_reading, read)) return;
+            _reading = null;
+            // The session may have been renewed meanwhile.
+            _readForRenewedSession();
+          }),
+    );
+  }
+
+  /// The read under way that this notifier started by itself, if any, and the
+  /// token of the session as the last one started.
+  Object? _reading;
+  String? _readWith;
+
+  /// Reads the settings once more with the session's renewed token, whoever
+  /// renewed it, while what is held is no answer to the session: none came
+  /// yet, or it is as to nobody, its token having run out. A read under way
+  /// goes again by itself, and is looked at once it is done.
+  void _readForRenewedSession() {
+    if (!ref.mounted || _reading != null) return;
+    final token = ref.read(apiAuthTokenMirrorProvider);
+    if (token == null || token == _readWith) return;
+    final told = state.value;
+    final answered =
+        told != null &&
+        (!told.hasAppSessions ||
+            told.enableCalendar != null ||
+            told.enableMemories != null);
+    if (answered ||
+        !(ref.read(apiServiceProvider)?.renewalMayTellMore ?? false)) {
+      return;
+    }
+    _refreshInBackground();
   }
 
   Future<void> refresh() => _refreshBackendConfig();

@@ -239,6 +239,11 @@ abstract class ComposerOptionsQuery with _$ComposerOptionsQuery {
     /// The folder a new chat is started in ("New Chat in Folder"); an open
     /// chat's own folder is used instead.
     String? folderId,
+
+    /// The window's own temporary switch for a new chat, which decides with
+    /// the model whether its message is refused, and its files with it
+    /// ([ComposerOptions.attachmentRoute]). Null for the app's own.
+    bool? temporary,
   }) = _ComposerOptionsQuery;
 
   factory ComposerOptionsQuery.fromJson(Map<String, dynamic> json) =>

@@ -114,7 +114,6 @@ abstract class _ApiServiceBase {
   // Whether the server calls a reply still running a run
   // ([ServerVersionCompat.runsVersion]): null until its version says.
   bool? _servesRuns;
-  bool _keepsAnswersLeftOut = false;
   // What memory is for an account with no Memory setting of its own: null
   // until a signed-in read of `/api/config`, or the app's saved copy of one
   // ([seedMemoryDefault]), says.
@@ -315,6 +314,9 @@ abstract class _ApiServiceBase {
 
   /// Changes whenever the bearer/cookie transport identity changes.
   int get authenticationEpoch => _authInterceptor.authenticationEpoch;
+
+  /// [ApiAuthInterceptor.renewalMayTellMore].
+  bool get renewalMayTellMore => _authInterceptor.renewalMayTellMore;
 
   /// Freezes the current bearer token for an already-authorized unit of work.
   /// Passing this snapshot to supported request methods prevents a queued
@@ -1328,9 +1330,6 @@ abstract class _ApiServiceBase {
       ServerVersionCompat.runsVersion,
     );
     if (servesRuns != null) _setServesRuns(servesRuns);
-    _keepsAnswersLeftOut = ServerVersionCompat.keepsAnswersLeftOut(
-      rawVersion?.toString(),
-    );
   }
 
   void _setServesRuns(bool servesRuns) {

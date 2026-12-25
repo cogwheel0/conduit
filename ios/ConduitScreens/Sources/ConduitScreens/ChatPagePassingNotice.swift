@@ -106,6 +106,8 @@
       label.translatesAutoresizingMaskIntoConstraints = false
       words.addSubview(label)
       words.showsHorizontalScrollIndicator = false
+      // Two on screen with it, and a tap on the status bar scrolls neither.
+      words.scrollsToTop = false
       words.setContentHuggingPriority(.defaultLow, for: .horizontal)
       // As tall as the words, unless the cap says less.
       let fit = words.heightAnchor.constraint(equalTo: label.heightAnchor)

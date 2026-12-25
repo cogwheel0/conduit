@@ -2066,6 +2066,7 @@ impl ComposerStore {
                     chat_id: chat.clone(),
                     model_id: model_id.clone(),
                     folder_id: folder,
+                    temporary: None,
                 });
         let scope = self.scope;
         let session = self.session;
@@ -2605,6 +2606,7 @@ impl ComposerStore {
                     chat_id: chat,
                     model_id,
                     folder_id: folder,
+                    temporary: None,
                 });
         let (scope, session, round) = (self.scope, self.session, self.gateway_round);
         let asked = key.clone();
@@ -3177,6 +3179,7 @@ impl ComposerStore {
                     chat_id: self.chat_id(),
                     model_id: key.1.clone(),
                     folder_id: None,
+                    temporary: None,
                 });
         let (scope, session) = (self.scope, self.session);
         self._hermes_files = Some(cx.spawn(
@@ -5970,6 +5973,7 @@ fn extension_for(format: ImageFormat) -> &'static str {
 mod tests {
     fn summary(id: &str, pinned: bool) -> ModelSummary {
         ModelSummary {
+            from_device: false,
             id: id.into(),
             name: id.into(),
             description: None,
@@ -6417,6 +6421,7 @@ mod tests {
 
     fn model(id: &str, name: &str) -> ModelSummary {
         ModelSummary {
+            from_device: false,
             id: id.into(),
             name: name.into(),
             description: None,
@@ -6587,6 +6592,7 @@ mod tests {
             })
         };
         let model = |id: &str, name: &str| conduit_protocol::ModelSummary {
+            from_device: false,
             id: id.into(),
             name: name.into(),
             description: None,

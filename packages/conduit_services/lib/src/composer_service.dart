@@ -300,6 +300,7 @@ final class ComposerService {
           _container,
           chat: conversation,
           model: model,
+          temporary: query.temporary,
           hermesTakesFiles: hermesFiles,
         );
       } on Object catch (error) {

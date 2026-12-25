@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:riverpod/riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
@@ -15,8 +15,10 @@ import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
 import '../features/chat/voice_mode/voice_mode_error_text.dart';
 import '../shared/services/navigation_service.dart';
 import '../core/services/media_upload_controller.dart';
+import '../features/navigation/providers/conversation_selection_provider.dart';
 import '../features/navigation/providers/sidebar_providers.dart';
 
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -25,16 +27,78 @@ final androidAssistantProvider = Provider(
   (ref) => AndroidAssistantHandler(ref),
 );
 
-final screenContextProvider = NotifierProvider<ScreenContextNotifier, String?>(
-  ScreenContextNotifier.new,
-);
+/// A screen the assistant asked to have summarized. The same words asked twice
+/// are two requests.
+final class ScreenRequest {
+  ScreenRequest(this.text);
+  final String text;
 
-class ScreenContextNotifier extends Notifier<String?> {
+  /// The account it is for, with the draft when it was asked in a new chat.
+  ChatSendOwner? _askedIn;
+
+  /// The chat it is for: the open one, or the one then being opened. Null for
+  /// a new chat.
+  String? _chatId;
+
+  /// Names the chat it is for, once: from then on it goes there or nowhere.
+  void askIn(WidgetRef ref) {
+    if (_askedIn != null) return;
+    _askedIn = captureChatSendOwner(ref);
+    final opening = ref.read(conversationSelectionProvider);
+    final open = ref.read(activeConversationProvider);
+    _chatId = opening.isLoading
+        ? opening.pendingConversationId
+        : open == null
+        ? null
+        : conversationScopedId(open);
+  }
+
+  /// The chat [from] is [to] now: a temporary one was saved.
+  void chatMoved({required String from, required String to}) {
+    if (_chatId == from) _chatId = to;
+  }
+
+  /// Whether the chat it is for is the open one, whatever id it has by now.
+  /// [firstSend] is the last message that started a chat, and in which draft.
+  bool isForOpenChat(
+    WidgetRef ref, {
+    ({Object? draft, ChatSendPlaceholderHandle handle})? firstSend,
+  }) {
+    final askedIn = _askedIn;
+    if (askedIn == null || !chatSendAccountIsCurrent(ref, askedIn)) {
+      return false;
+    }
+    final open = ref.read(activeConversationProvider);
+    if (_chatId case final id?) {
+      return open != null &&
+          (conversationMatchesScopedId(open, id) ||
+              isActiveConversationInPlaceRemap(
+                ref,
+                id,
+                conversationScopedId(open),
+              ));
+    }
+    if (open == null) return chatMutationTokenStillActive(ref, askedIn.chat);
+    return firstSend != null &&
+        identical(firstSend.draft, askedIn.chat.draft) &&
+        firstSend.handle.ownsActiveChat(ref);
+  }
+}
+
+final screenRequestProvider =
+    NotifierProvider<ScreenRequestNotifier, ScreenRequest?>(
+      ScreenRequestNotifier.new,
+    );
+
+class ScreenRequestNotifier extends Notifier<ScreenRequest?> {
   @override
-  String? build() => null;
+  ScreenRequest? build() => null;
 
-  void setContext(String? context) {
-    state = context;
+  void ask(String text) => state = text.isEmpty ? null : ScreenRequest(text);
+
+  /// [request] is over; one asked since still waits.
+  void end(ScreenRequest request) {
+    if (identical(state, request)) state = null;
   }
 }
 
@@ -73,8 +137,7 @@ class AndroidAssistantHandler {
 
   Future<void> _handleMethodCall(MethodCall call) async {
     if (call.method == 'analyzeScreen') {
-      final String context = call.arguments as String;
-      _ref.read(screenContextProvider.notifier).setContext(context);
+      _ref.read(screenRequestProvider.notifier).ask(call.arguments as String);
     } else if (call.method == 'analyzeScreenshot') {
       final String screenshotPath = call.arguments as String;
       await _processScreenshot(screenshotPath);
