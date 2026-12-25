@@ -172,6 +172,7 @@ extension _SettledAnswers on PushSync {
       (await client.getChatRaw(chatId))?['chat'],
     );
     final absent = <String>{};
+    var finishedNow = false;
     final messages = <MessageRowData>[];
     for (final message in rows.messages) {
       final copy = after[message.id];
@@ -193,6 +194,7 @@ extension _SettledAnswers on PushSync {
               held.payload['output'],
               copy.payload['output'],
             );
+        finishedNow |= finishedByStop;
         messages.add(
           await _settledOver(
             message,
@@ -205,6 +207,7 @@ extension _SettledAnswers on PushSync {
         messages.add(await _caughtUp(message, copy, rows.messages));
       }
     }
+    if (finishedNow) throw _WordsMayFollow(chatId);
     return rows.withMessages(messages).withoutMessages(absent);
   }
 
@@ -445,4 +448,17 @@ class _AnswersOwed implements OutboxDeferralException {
 
   @override
   String toString() => 'unfinished answers owed to chat $chatId: $reason';
+}
+
+/// A push whose stop has just finished an answer of this device's with the text
+/// the server had stored. An Open WebUI with Redis no longer lists a run, and
+/// answers its Stop, before the stopped answer is saved: that save may still
+/// come, and one of this push over it would replace the words. So the answer
+/// goes with the next push, weighed against what the server holds by then.
+class _WordsMayFollow extends _AnswersOwed implements TimedOutboxDeferral {
+  const _WordsMayFollow(String chatId)
+    : super(chatId, 'the stop has just finished one');
+
+  @override
+  Duration get retryAfter => const Duration(seconds: 2);
 }

@@ -2264,6 +2264,12 @@ void main() {
     const kept = 'Gales veer as the warm front passes';
     const lost = 'Connection lost. Please retry.';
 
+    /// The push of the chat, and the one after it when the stop it asked has
+    /// just finished the answer.
+    Future<void> through(PushSync push) => push
+        .pushUpdateChat(chatId)
+        .onError<TimedOutboxDeferral>((_, _) => push.pushUpdateChat(chatId));
+
     /// The chat on the server with its answer `a1` not done (or [done]),
     /// holding [stored] and [output], and pulled here. With [elsewhere],
     /// another device is answering a later question, its task running; with
@@ -2460,7 +2466,7 @@ void main() {
         title: const Value('Gale notes'),
         enqueue: true,
       );
-      await push.pushUpdateChat(chatId);
+      await through(push);
       check(onServer('a1')).has((it) => it['content'], 'content').equals(kept);
     }
 
@@ -2477,7 +2483,7 @@ void main() {
       await settleCutOff();
       await readHere();
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
@@ -2506,7 +2512,7 @@ void main() {
       );
       await settleCutOff();
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['content'], 'content').equals(kept)
@@ -2540,7 +2546,7 @@ void main() {
         ),
       );
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it.containsKey('output'), 'sends output').isTrue()
@@ -2554,7 +2560,7 @@ void main() {
       await settleCutOff('Gales veer');
       await readHere();
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
@@ -2608,7 +2614,7 @@ void main() {
         remapper: remapper,
       );
 
-      final landing = pushing.pushUpdateChat(chatId);
+      final landing = through(pushing);
       await holding.sent.future;
       check((await answerHere()).content).equals(kept);
       await db.chatsDao.setLastReadAt(chatId, 7100);
@@ -2647,7 +2653,7 @@ void main() {
       await settleCutOff(kept);
       await readHere();
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check((await answerHere()).content).equals(kept);
       check(isConversationUnread(await pulled())).isTrue();
@@ -2670,7 +2676,7 @@ void main() {
       await check(dropping.pushUpdateChat(chatId)).throws<StateError>();
       // The fuller answer is stored here now, as if it were this device's.
       check((await answerHere()).content).equals(kept);
-      await dropping.pushUpdateChat(chatId);
+      await through(dropping);
 
       check(isConversationUnread(await pulled())).isTrue();
     });
@@ -2680,7 +2686,7 @@ void main() {
       await seed(stored: kept);
       await settleCutOff('Gales veer');
       await readHere();
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       await db.chatsDao.updateEnvelopeWithOutbox(
         chatId,
@@ -2688,7 +2694,7 @@ void main() {
         enqueue: true,
       );
       serverNow = 7600;
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(isConversationUnread(await pulled())).isTrue();
     });
@@ -2720,7 +2726,7 @@ void main() {
         remapper: remapper,
       );
 
-      await merging.pushUpdateChat(chatId);
+      await through(merging);
       check(await db.messagesDao.getMessage(chatId, 'q2')).isNull();
       await db.chatsDao.setLastReadAt(chatId, 7300);
 
@@ -2737,7 +2743,7 @@ void main() {
         await settleCutOff('Gales veer');
         await db.chatsDao.setLastReadAt(chatId, readAt);
 
-        await push.pushUpdateChat(chatId);
+        await through(push);
 
         check(isConversationUnread(await pulled())).isTrue();
         await db.chatsDao.setLastReadAt(chatId, readAt);
@@ -2753,13 +2759,13 @@ void main() {
       await readHere();
 
       statements.failing = 'chats SET updated_at';
-      await check(push.pushUpdateChat(chatId)).throws<StateError>();
+      await check(through(push)).throws<StateError>();
       statements.failing = null;
       final metadata =
           (jsonDecode((await answerHere()).payload) as Map)['metadata'] as Map?;
       check(metadata?[kTakenFromServerMetadataKey]).equals(true);
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
       check(isConversationUnread(await pulled())).isTrue();
     });
 
@@ -2983,7 +2989,7 @@ void main() {
       check((await answerHere()).dirty).isTrue();
 
       finishElsewhere();
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(server.chatStops).deepEquals([chatId]);
       check(onServer('a1'))
@@ -3034,7 +3040,7 @@ void main() {
       await seed(stored: 'Gales veer', output: output);
       await settleCutOff('Gales veer');
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
@@ -3053,7 +3059,7 @@ void main() {
       await seed(done: true);
       await stopHere('Gales veer');
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
@@ -3106,7 +3112,7 @@ void main() {
       );
       await settleCutOff();
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(server.chatStops).deepEquals([chatId]);
       check(onServer('a1'))
@@ -3147,7 +3153,7 @@ void main() {
             server.saveFromTask(chatId, blob);
           };
 
-        await pushWith(client).pushUpdateChat(chatId);
+        await through(pushWith(client));
 
         check(onServer('a1'))
           ..has((it) => it['done'], 'done').equals(true)
@@ -3180,7 +3186,7 @@ void main() {
       );
       await settleCutOff();
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
@@ -3226,7 +3232,7 @@ void main() {
         ..has((it) => it['done'], 'done').equals(true)
         ..has((it) => it['content'], 'content').equals('Eggs,');
 
-      await pushWith(client).pushUpdateChat(chatId);
+      await through(pushWith(client));
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
@@ -3263,7 +3269,7 @@ void main() {
       );
       await stopHere('Gales veer');
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(server.chatStops).deepEquals([chatId]);
       check(onServer('a1'))
@@ -3287,7 +3293,7 @@ void main() {
           readBeforeStop = db.chatsDao.pushVersion(chatId);
         };
 
-      await check(pushWith(client).pushUpdateChat(chatId)).throws<StateError>(
+      await check(through(pushWith(client))).throws<StateError>(
         (it) => it
             .has((error) => error.message, 'message')
             .equals('connection reset after the stop'),
@@ -3336,7 +3342,7 @@ void main() {
             remapper: remapper,
           ).pullChat(chatId);
         }
-        await push.pushUpdateChat(chatId);
+        await through(push);
 
         check(onServer('a1'))
             .has((it) => it['content'], 'content')
@@ -3367,7 +3373,7 @@ void main() {
                   as Map)['metadata']?[kStoppedHereMetadataKey],
             ).equals(true);
           } else {
-            await push.pushUpdateChat(chatId);
+            await through(push);
             check(onServer('a1'))
               ..has((it) => it['done'], 'done').equals(true)
               ..has(
@@ -3388,7 +3394,7 @@ void main() {
       );
       await settleCutOff();
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(server.chatStops).deepEquals([chatId]);
       check(onServer('a1'))
@@ -3417,7 +3423,7 @@ void main() {
       check((await answerHere()).dirty).isTrue();
 
       client.failChatStopIds.clear();
-      await push.pushUpdateChat(chatId);
+      await through(push);
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
         ..has((it) => it['content'], 'content').equals(kept);
@@ -3429,7 +3435,7 @@ void main() {
       await seed();
       await stopHere('Gales veer');
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
@@ -3448,7 +3454,7 @@ void main() {
       await seed(stored: kept);
       await stopHere('Gales veer');
 
-      await push.pushUpdateChat(chatId);
+      await through(push);
 
       check(onServer('a1'))
         ..has((it) => it['done'], 'done').equals(true)
