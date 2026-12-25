@@ -286,7 +286,12 @@ fn a_librechat_copy_nobody_takes_is_let_go(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_librechat_copy_is_never_let_go_under_another_account(cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
-    for way in ["late answer", "tried again", "tried again, same account"] {
+    for way in [
+        "late answer",
+        "tried again",
+        "tried again, same account",
+        "tried again, same account, reconnected",
+    ] {
         let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
         open_chat(&store, "c-librechat", cx);
         let notes = a_file("Tide table.txt");
@@ -312,6 +317,9 @@ fn a_librechat_copy_is_never_let_go_under_another_account(cx: &mut TestAppContex
         cx.run_until_parked();
         if way == "tried again" {
             store.update(cx, |s, cx| s.reset(cx));
+        }
+        if way.ends_with("reconnected") {
+            store.update(cx, |s, cx| s.reconnected(cx));
         }
         cx.executor().advance_clock(HERMES_FILES_RETRY);
         cx.run_until_parked();

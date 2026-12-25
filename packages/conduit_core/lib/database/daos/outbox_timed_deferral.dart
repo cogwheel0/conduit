@@ -143,7 +143,8 @@ extension OutboxTimedDeferral on OutboxDao {
 
   /// When the first op put off with [kTimedDeferral] is due, or null when none
   /// waits so. One put off again for another reason (offline) waits for that,
-  /// and a note's update behind an earlier one for that one's time.
+  /// and a note's update behind an earlier change of the note for that one's
+  /// time.
   Future<int?> earliestTimedDeferral() async {
     final due = outboxOps.nextAttemptAt.min();
     final earlier = alias(outboxOps, 'earlier');
@@ -156,6 +157,7 @@ extension OutboxTimedDeferral on OutboxDao {
               earlier.kind.isIn([
                 OutboxKind.noteCreate.name,
                 OutboxKind.noteUpdate.name,
+                OutboxKind.notePin.name,
               ]) &
               (earlier.status.equals(OutboxStatus.failed) |
                   earlier.status.equals(OutboxStatus.pending) &
