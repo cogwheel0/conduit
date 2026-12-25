@@ -36,6 +36,9 @@ extension OutboxTimedDeferral on OutboxDao {
   /// Puts the update of note [noteId] that was just queued off until the note
   /// has rested. One that was tried before keeps its own time. Runs in the
   /// transaction that queued it.
+  ///
+  /// The last of them, which has the edit: a push that was cut short leaves an
+  /// earlier one behind.
   Future<void> letNoteRest(
     String noteId, {
     required int nowEpochSeconds,
@@ -48,7 +51,9 @@ extension OutboxTimedDeferral on OutboxDao {
                   t.status.equals(OutboxStatus.pending) &
                   t.attempts.equals(0) &
                   (t.lastError.isNull() | t.lastError.equals(kTimedDeferral)),
-            ))
+            )
+              ..orderBy([(t) => OrderingTerm.desc(t.seq)])
+              ..limit(1))
             .getSingleOrNull();
     if (op == null) return;
     final payload = jsonDecode(op.payload) as Map<String, dynamic>;
@@ -137,14 +142,34 @@ extension OutboxTimedDeferral on OutboxDao {
   });
 
   /// When the first op put off with [kTimedDeferral] is due, or null when none
-  /// waits so. One put off again for another reason (offline) waits for that.
+  /// waits so. One put off again for another reason (offline) waits for that,
+  /// and a note's update behind an earlier one for that one's time.
   Future<int?> earliestTimedDeferral() async {
     final due = outboxOps.nextAttemptAt.min();
+    final earlier = alias(outboxOps, 'earlier');
+    final heldUp = existsQuery(
+      selectOnly(earlier)
+        ..addColumns([earlier.seq])
+        ..where(
+          earlier.chatId.equalsExp(outboxOps.chatId) &
+              earlier.seq.isSmallerThan(outboxOps.seq) &
+              earlier.kind.isIn([
+                OutboxKind.noteCreate.name,
+                OutboxKind.noteUpdate.name,
+              ]) &
+              (earlier.status.equals(OutboxStatus.failed) |
+                  earlier.status.equals(OutboxStatus.pending) &
+                      earlier.nextAttemptAt.isBiggerThan(
+                        outboxOps.nextAttemptAt,
+                      )),
+        ),
+    );
     final query = selectOnly(outboxOps)
       ..addColumns([due])
       ..where(
         outboxOps.status.equals(OutboxStatus.pending) &
-            outboxOps.lastError.equals(kTimedDeferral),
+            outboxOps.lastError.equals(kTimedDeferral) &
+            (outboxOps.kind.equals(OutboxKind.noteUpdate.name) & heldUp).not(),
       );
     return (await query.getSingle()).read(due);
   }

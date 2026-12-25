@@ -7,6 +7,8 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
@@ -22,6 +24,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_triggers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -384,6 +387,63 @@ void main() {
     check(next.client.updateNoteCalls).equals(1);
     check(_onServer(next)).equals('Two');
   });
+
+  noteTest('a save beside an update whose push was cut short is stored, and '
+      'waits as any other', (db, open, _) async {
+    final app = open();
+    await write(app, db, 'Two');
+    // The queue takes back what the last run left under way, once.
+    await seconds(1);
+    await db
+        .update(db.outboxOps)
+        .write(const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)));
+    await write(app, db, 'Two and three');
+    await db.outboxDao.resetInFlightToPending();
+    check(await db.select(db.outboxOps).get()).length.equals(2);
+
+    await write(app, db, 'Two and three and four');
+    check(await _stored(db)).equals('Two and three and four');
+    await seconds(6);
+    check(_onServer(app)).equals('Two and three and four');
+    check(await db.select(db.outboxOps).get()).isEmpty();
+  });
+
+  for (final (what, then) in [
+    (
+      'given up',
+      const OutboxOpsCompanion(status: Value(OutboxStatus.failed)),
+    ),
+    (
+      'tried again later',
+      const OutboxOpsCompanion(
+        status: Value(OutboxStatus.pending),
+        attempts: Value(1),
+        lastError: Value('refused'),
+        nextAttemptAt: Value(1 << 40),
+      ),
+    ),
+  ]) {
+    noteTest('an update behind one that is $what wakes nothing by itself', (
+      db,
+      open,
+      _,
+    ) async {
+      final app = open();
+      await write(app, db, 'Two');
+      await seconds(1);
+      final first = (await db.select(db.outboxOps).get()).single;
+      Future<void> put(OutboxOpsCompanion as) => (db.update(
+        db.outboxOps,
+      )..where((t) => t.seq.equals(first.seq))).write(as);
+      await put(
+        const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+      );
+      await write(app, db, 'Two and three');
+      check(await db.outboxDao.earliestTimedDeferral()).isNotNull();
+      await put(then);
+      check(await db.outboxDao.earliestTimedDeferral()).isNull();
+    });
+  }
 
   noteTest('one that failed keeps the time of its next try', (
     db,
