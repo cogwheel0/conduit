@@ -545,6 +545,8 @@ final class CallsService {
     RealtimeCallBlock.noSessionToken => CallStandardReason.noSessionToken,
     RealtimeCallBlock.hermesVoiceLiveOff =>
       CallStandardReason.hermesVoiceLiveOff,
+    RealtimeCallBlock.hermesOtherConnection =>
+      CallStandardReason.hermesOtherConnection,
   };
 }
 

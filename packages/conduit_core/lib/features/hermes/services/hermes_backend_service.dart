@@ -158,6 +158,23 @@ abstract interface class HermesDesktopTurnService
   });
 }
 
+/// A Desktop Gateway a new session can be given the chat so far on: one
+/// without a session authority, whose create refuses that.
+abstract interface class HermesSessionHistoryService
+    implements HermesDesktopTurnService {
+  /// Whether [createDesktopSession] sends its history. Answered once, so what
+  /// a question said of it stays true; false when it can't be told.
+  Future<bool> takesSessionHistory();
+
+  @override
+  Future<String> createDesktopSession({
+    String? title,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+    List<Map<String, String>> history,
+  });
+}
+
 typedef HermesTurnStarter = Future<HermesResponseStream> Function(
   CancelToken cancelToken,
 );
