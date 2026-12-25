@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
+import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart'
+    show kOpenWebUiTasksMetadataKey;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -319,6 +321,99 @@ void main() {
     c.show(failed, c.answer(1).copyWith(isStreaming: false));
     expect(told(c.heard, ConduitEvents.turnFinished, 'ok'), [false]);
     expect(told(c.heard, ConduitEvents.turnFailed, 'messageId'), ['slot-0']);
+  });
+
+  test('a column already over tells what the server adds to it or takes back, '
+      'also to a window that comes later', () async {
+    final c = await comparing();
+    const status = ChatStatusUpdate(description: 'Read the shelf', done: true);
+    final over = c
+        .answer(1)
+        .copyWith(
+          isStreaming: false,
+          content: 'Tree 1',
+          statusHistory: const [status],
+          error: const ChatMessageError(content: 'The model is busy.'),
+        );
+    c.show(c.answer(0), over);
+    c.show(c.answer(0), over.copyWith());
+    expect(told(c.heard, ConduitEvents.turnFailed, 'messageId'), ['slot-1']);
+
+    final whole = over.copyWith(
+      error: null,
+      sources: const [ChatSourceReference(id: 'oak', title: 'Oak')],
+    );
+    c.show(c.answer(0), whole);
+    c.show(c.answer(0), whole.copyWith());
+    expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), ['slot-1']);
+
+    // As the server's copy keeps it: a version, which has no status lines.
+    c.show(
+      c
+          .answer(0)
+          .copyWith(
+            versions: [
+              ChatMessageVersion(
+                id: 'slot-1',
+                timestamp: whole.timestamp,
+                modelIdx: 1,
+                content: 'Tree 1',
+                sources: whole.sources,
+              ),
+            ],
+          ),
+      c.answer(0),
+    );
+    expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), ['slot-1']);
+
+    final late = <EventEnvelope>[];
+    c.follow('late', late.add);
+    final own = [
+      for (final e in late)
+        if (e.payload['messageId'] == 'slot-1') e,
+    ];
+    expect(own.map((e) => e.event), [
+      ConduitEvents.turnBlocks,
+      ConduitEvents.turnCompleted,
+    ]);
+    expect([
+      for (final b in own.first.payload['blocks'] as List) (b as Map)['kind'],
+    ], containsAll(<String>['status', 'sources']));
+  });
+
+  test('a window that comes later gets the task list as it is now, not as it '
+      'was when the first column ended', () async {
+    final c = await comparing();
+    final app = c.runtime.container;
+    void tasks(String status) {
+      final chat = app.read(activeConversationProvider)!;
+      app
+          .read(activeConversationProvider.notifier)
+          .set(
+            chat.copyWith(
+              metadata: {
+                kOpenWebUiTasksMetadataKey: [
+                  {'id': 't1', 'content': 'Plant', 'status': status},
+                ],
+              },
+            ),
+          );
+    }
+
+    tasks('pending');
+    c.show(c.answer(0).copyWith(isStreaming: false), c.answer(1));
+    tasks('completed');
+    final late = <EventEnvelope>[];
+    c.follow('late', late.add);
+    final first = late.firstWhere(
+      (e) =>
+          e.event == ConduitEvents.turnBlocks &&
+          e.payload['messageId'] == 'slot-0',
+    );
+    expect(
+      (first.payload['tasks'] as List).single,
+      containsPair('status', 'completed'),
+    );
   });
 
   test('the first window to follow a comparison hears the end of a column '

@@ -932,7 +932,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // it were still written; a window that met the turn just now has
         // heard them.
         if (turn?.told?.end case final end?) {
-          if (!startedNow) _emitEndTo(sessionId, chatId, wants, end);
+          if (!startedNow) {
+            // The chat's task list as it is now: another answer may have
+            // changed it since.
+            final tasks = _tasksOf(_sessionOf(chatId)!);
+            _emitEndTo(sessionId, chatId, wants, end, tasks: tasks);
+          }
         } else {
           if (wants(ConduitEvents.turnDelta)) {
             _events.emitTo(
@@ -4011,7 +4016,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A comparison's other answers, each ending on its own.
     for (final entry in turn.companions.entries) {
       final companion = entry.value;
-      if (companion.finished) continue;
+      if (companion.finished) {
+        _correctCompanion(session, turn, entry.key);
+        continue;
+      }
       final other = _answerOf(session, turn, entry.key);
       if (other == null) continue;
       if (other.isStreaming) {
@@ -4068,9 +4076,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _Turn turn,
     String id, {
     bool finished = false,
+    ChatMessage? over,
   }) {
     final companion = turn.companions[id]!;
-    final answer = _answerOf(session, turn, id);
+    final answer = over ?? _answerOf(session, turn, id);
     if (answer != null) {
       companion.blocksEpoch++;
       if (!finished && companion.blocksInFlight) {
@@ -4098,23 +4107,32 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   /// Ends companion [id] of [turn]: its whole answer, then its own
-  /// `turn.completed`, or `turn.failed` with [failure] or its error.
+  /// `turn.completed`, or `turn.failed` with [failure] or its error. [again]
+  /// when it had ended and has changed since ([_correctCompanion]).
   void _finishCompanion(
     _ChatSession session,
     _Turn turn,
     String id,
     ChatMessage? answer, {
     String? failure,
+    bool again = false,
   }) {
     final companion = turn.companions[id];
-    if (companion == null || companion.finished) return;
+    if (companion == null || companion.finished != again) return;
+    companion.over = answer;
     companion.blocksEpoch++;
     _blockParser.releaseStream(companion.streamId);
     if (answer != null) companion.text = answer.content;
     // Seen settled now, as the turn's own answer is when it ends: written
     // again later, it is a turn of its own ([_followAppTurn]).
     if (answer != null && !answer.isStreaming) turn.settled.add(id);
-    final blocks = _companionBlocksSync(session, turn, id, finished: true);
+    final blocks = _companionBlocksSync(
+      session,
+      turn,
+      id,
+      finished: true,
+      over: answer,
+    );
     companion.finished = true;
     _events.emit(ConduitEventSpecs.turnBlocks, blocks, scope: turn.chatId);
     final error = _shownError(answer) ?? failure;

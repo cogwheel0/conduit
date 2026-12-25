@@ -125,13 +125,7 @@ extension _TurnColumns on TurnsService {
     final error =
         TurnsService._shownError(answer) ?? (told == null ? failure : null);
     final failed = error != null || answer?.error != null;
-    final from = (
-      answer?.content,
-      error,
-      failed,
-      '${TurnsService._usageOf(answer?.usage)}',
-      answer == null ? null : messageBlockInputsHash(answer),
-    );
+    final from = _madeFrom(answer, error);
     if (told != null && told.from == from) return told;
     turn.blocksEpoch++;
     _blockParser.releaseStream(turn.streamId);
@@ -170,6 +164,34 @@ extension _TurnColumns on TurnsService {
     return (end: end, from: from);
   }
 
+  /// What an [answer]'s end is made from, shown with [error].
+  static Object _madeFrom(ChatMessage? answer, String? error) => (
+    answer?.content,
+    error,
+    error != null || answer?.error != null,
+    '${TurnsService._usageOf(answer?.usage)}',
+    answer == null ? null : messageBlockInputsHash(answer),
+  );
+
+  /// Companion [id] of [turn] is over: told again when the server has added to
+  /// it or taken something back since, as the turn's own answer is.
+  void _correctCompanion(_ChatSession session, _Turn turn, String id) {
+    final before = turn.companions[id]!.over;
+    var answer = TurnsService._answerOf(session, turn, id);
+    if (before == null || answer == null || answer.isStreaming) return;
+    // Folded into the shown answer it is a version, which keeps less.
+    if (answer.metadata == null) {
+      answer = answer.copyWith(
+        metadata: before.metadata,
+        model: answer.model ?? before.model,
+        statusHistory: before.statusHistory,
+      );
+    }
+    Object from(ChatMessage a) => _madeFrom(a, TurnsService._shownError(a));
+    if (from(answer) == from(before)) return;
+    _finishCompanion(session, turn, id, answer, again: true);
+  }
+
   /// Its session ended, and with it each answer still being written: told
   /// with the words it had. One already over was told.
   void _tellExpired(_Turn turn) {
@@ -201,19 +223,20 @@ extension _TurnColumns on TurnsService {
     }
   }
 
-  /// An answer's last blocks and its end, as they went out, to a window that
-  /// subscribes later.
+  /// An answer's last blocks and its end, as they went out but for the chat's
+  /// [tasks], to a window that subscribes later.
   void _emitEndTo(
     String sessionId,
     String chatId,
     bool Function(String event) wants,
-    _Ended end,
-  ) {
+    _Ended end, {
+    List<ChatTaskDto>? tasks,
+  }) {
     if (end.blocks case final blocks? when wants(ConduitEvents.turnBlocks)) {
       _events.emitTo(
         sessionId,
         ConduitEventSpecs.turnBlocks,
-        blocks,
+        tasks == null ? blocks : blocks.copyWith(tasks: tasks),
         scope: chatId,
       );
     }
