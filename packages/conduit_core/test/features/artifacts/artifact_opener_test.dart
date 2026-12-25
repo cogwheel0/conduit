@@ -205,18 +205,58 @@ void main() {
 
     check(_policies(_frame(page.document))).isEmpty();
 
-    // The server's own words for it are not repeated, those of an admin are.
+    // Every policy it came with holds it too, the server's own and one that a
+    // proxy adds, each with the address the app uses.
     server.policies = [
-      "sandbox allow-scripts; default-src 'none'; "
-          'img-src data: ${server.origin}/api/v1/artifacts/view/',
-      "connect-src 'none'; img-src 'self'",
+      "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; "
+          'img-src data: http://inside.example/api/v1/artifacts/view/',
+      "script-src 'none'; img-src 'self' "
+          'http://inside.example/ui/api/v1/artifacts/view/$_secret/',
     ];
-    check(_policies(_frame((await server.open()).document)))
-        .deepEquals(["connect-src 'none'; img-src ${server.origin}"]);
+    final files = '${server.origin}/api/v1/artifacts/view/';
+    check(_policies(_frame((await server.open()).document))).deepEquals([
+      "default-src 'none'; img-src data: $files",
+      "script-src 'none'; img-src ${server.origin} $files$_secret/",
+    ]);
 
     // One that does not say is held too.
     server.closed = null;
     check((await server.open()).anySite).isFalse();
+  });
+
+  test('a frame may do what the app and every policy allow', () async {
+    final server = await _Server.start();
+    const all = 'allow-scripts allow-forms allow-modals allow-popups';
+    for (final (policies, flags) in [
+      (<String>[], all),
+      (["img-src 'self'"], all),
+      // Open WebUI's own, for a page without tools and for one with them.
+      (
+        [
+          'sandbox allow-scripts allow-forms allow-modals allow-downloads '
+              'allow-popups',
+        ],
+        all,
+      ),
+      (['sandbox allow-scripts allow-forms allow-modals; img-src data:'], all),
+      (
+        ['sandbox allow-same-origin allow-scripts'],
+        'allow-scripts allow-popups',
+      ),
+      (
+        [
+          'img-src data:;  SANDBOX  Allow-Forms , sandbox allow-scripts allow-forms',
+        ],
+        'allow-forms allow-popups',
+      ),
+      (['sandbox'], 'allow-popups'),
+    ]) {
+      server.policies = policies;
+      check(
+        because: '$policies',
+        (await server.open()).document,
+      ).contains('sandbox="$flags"');
+    }
   });
 
   test('a server under a path of its own keeps it', () async {
@@ -228,14 +268,17 @@ void main() {
         .equals(Uri.parse('${server.origin}/ui/artifacts/$_id'));
   });
 
-  test('only a page held to its own files says that others are missing', () async {
-    final server = await _Server.start()
-      ..page = '<img src="//cdn.example/a.png">';
-    for (final closed in [true, false]) {
-      server.closed = closed;
-      check((await server.open()).loadsOtherSites).equals(closed);
-    }
-  });
+  test(
+    'only a page held to its own files says that others are missing',
+    () async {
+      final server = await _Server.start()
+        ..page = '<img src="//cdn.example/a.png">';
+      for (final closed in [true, false]) {
+        server.closed = closed;
+        check((await server.open()).loadsOtherSites).equals(closed);
+      }
+    },
+  );
 
   test('each refusal says why, and nothing of the address', () async {
     final server = await _Server.start();
