@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
@@ -253,7 +254,7 @@ class HermesConfig {
   /// stay on this device, or the user agreed for this origin.
   bool get mayUsePlainHttp {
     final origin = plainHttpOrigin(baseUrl);
-    return origin == null || origin == plainHttpConsentOrigin;
+    return origin == null || sameNetworkOrigin(origin, plainHttpConsentOrigin);
   }
 
   /// Canonical request root used to detect endpoint changes.

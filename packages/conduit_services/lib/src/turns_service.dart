@@ -103,6 +103,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorText;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported, tailscaleAlwaysRefusalMessage;
+import 'package:conduit_core/services/media_upload.dart'
+    show kDirectChatOtherModelMessage;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -1347,7 +1349,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (request.chatId == null) {
       await _requireChatParamsAccess(model, request, account);
     }
-    await _requireBackendFor(model);
+    await _requireBackendFor(model, request.chatId);
     if (request.chatId == null) {
       await _accountStoreFor(request, model, account, appAsked);
     }
@@ -1910,7 +1912,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'that model cannot answer in this chat',
         );
       }
-      await _requireBackendFor(model);
+      await _requireBackendFor(model, session.chatId);
       _choose(
         _actOn(session),
         model,
@@ -2038,7 +2040,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         }
         final model = await _resolveModel(continuedAnswerModelId(answer));
         requireGoing();
-        await _requireBackendFor(model);
+        await _requireBackendFor(model, session.chatId);
         requireGoing();
         return await _run(
           session,
@@ -2114,7 +2116,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ?? (session.root ? null : await selectedNow?.call()),
         asked: session.root ? ask(session.chatId) : null,
       );
-      await _requireBackendFor(model);
+      await _requireBackendFor(model, session.chatId);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
       _choose(
         _actOn(session),
@@ -3448,7 +3450,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_moved(chatId) case final moved?) chatId = await moved;
     final chosen = await _resolveModel(model, asked: asked, mayLeave: true);
     account.require('the call\'s model was read');
-    await _requireBackendFor(chosen);
+    await _requireBackendFor(chosen, chatId);
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
@@ -6362,27 +6364,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         args: <String, String>{'reason': 'changed'},
         debugMessage: 'the account was not ready, or what was asked for changed',
       );
-    }
-  }
-
-  /// Refuses a turn its backend cannot take, saying why, before the core
-  /// starts one ([chatBackendNotReady]): signed out of Open WebUI or
-  /// LibreChat, Hermes not set up or waiting for its sign-in.
-  Future<void> _requireBackendFor(Model model) async {
-    if (isHermesModel(model)) {
-      final config = _container.read(hermesConfigProvider.notifier);
-      // Before anything reads the connection: on a cold start the saved
-      // tokens are still loading, and loading them rebuilds the service.
-      await config.waitForSecretsHydration();
-      if (_container.read(hermesConfigProvider).mode ==
-          HermesBackendMode.responsesApi) {
-        // The long-term memory key, made before the first turn as mobile
-        // does; made later it would rebuild the service underneath.
-        await config.ensureSessionKey();
-      }
-    }
-    if (chatBackendNotReady(_container, model) case final reason?) {
-      throw backendRefusal(reason, model: model.id);
     }
   }
 
