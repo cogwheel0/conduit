@@ -224,6 +224,30 @@ final pendingSignInAbandonableProvider = FutureProvider<bool>((ref) async {
   return entries.any((entry) => !entry.isActive && entry.hasSession);
 });
 
+/// Whether an account is being switched to or signed out of: on the way, who
+/// is in charge can be nobody's choice, such as no account at all.
+final accountChangeUnderWayProvider =
+    NotifierProvider<AccountChangeUnderWay, bool>(AccountChangeUnderWay.new);
+
+class AccountChangeUnderWay extends Notifier<bool> {
+  /// One can be part of another.
+  int _changes = 0;
+
+  @override
+  bool build() => false;
+
+  Future<T> during<T>(Future<T> Function() change) async {
+    _changes++;
+    state = true;
+    try {
+      return await change();
+    } finally {
+      _changes--;
+      if (ref.mounted) state = _changes > 0;
+    }
+  }
+}
+
 final openWebUiAccountsControllerProvider =
     Provider<OpenWebUiAccountsController>(OpenWebUiAccountsController.new);
 
@@ -243,7 +267,9 @@ class OpenWebUiAccountsController {
   Future<void> get settled => _lastChange;
 
   Future<T> _afterLastChange<T>(Future<T> Function() change) {
-    final result = _lastChange.then((_) => change());
+    final result = _lastChange.then(
+      (_) => _ref.read(accountChangeUnderWayProvider.notifier).during(change),
+    );
     _lastChange = result.then<void>((_) {}, onError: (_, _) {});
     return result;
   }

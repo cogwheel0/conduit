@@ -127,7 +127,9 @@ final class PrimaryAccountSwitcher {
   Future<void> _lastSwitch = Future<void>.value();
 
   Future<T> _afterLastSwitch<T>(Future<T> Function() run) {
-    final next = _lastSwitch.then((_) => run());
+    final next = _lastSwitch.then(
+      (_) => _ref.read(accountChangeUnderWayProvider.notifier).during(run),
+    );
     _lastSwitch = next.then<void>((_) {}, onError: (Object _) {});
     return next;
   }
@@ -615,6 +617,13 @@ final class PrimaryAccountSwitcher {
 /// LibreChat account takes over, else an Open WebUI account, else the
 /// backend is chosen again. Returns whether it handed the tab over.
 Future<bool> signOutOfLibreChatAndHandOver(
+  ProviderContainer container,
+  String accountId,
+) => container
+    .read(accountChangeUnderWayProvider.notifier)
+    .during(() => _signOutOfLibreChatAndHandOver(container, accountId));
+
+Future<bool> _signOutOfLibreChatAndHandOver(
   ProviderContainer container,
   String accountId,
 ) async {
