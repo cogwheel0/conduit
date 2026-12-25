@@ -1,0 +1,78 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:test/test.dart';
+
+void main() {
+  final words = CoreStrings.of('en');
+  Map<String, dynamic> picture(int byte, [String? name]) => {
+    'type': 'image',
+    'url': 'data:image/png;base64,AAA$byte',
+    'name': ?name,
+  };
+  final lostPdf = {
+    'type': 'file',
+    'source': 'direct_openrouter_pdf',
+    'url': '${kDirectOpenRouterPdfAttachmentPrefix}lost',
+    'name': 'tides.pdf',
+  };
+  ChatMessage message(
+    String role, {
+    List<Map<String, dynamic>>? files,
+    List<ChatStatusUpdate> statuses = const [],
+  }) => ChatMessage(
+    id: '$role-${files.hashCode}-${statuses.hashCode}',
+    role: role,
+    content: 'Text',
+    timestamp: DateTime.utc(2026),
+    files: files,
+    statusHistory: statuses,
+  );
+
+  /// What the request for the answer to the last of [messages] says it left
+  /// out, with room for one picture.
+  Future<ChatStatusUpdate?> left(List<ChatMessage> messages) async {
+    final leftOut = <String>[];
+    await buildDirectChatMessages(
+      messages: messages,
+      maxImages: 1,
+      onLeftOut: leftOut.add,
+    );
+    return attachmentsLeftOutStatus(leftOut, messages: messages, words: words);
+  }
+
+  test('names one attachment and counts several, as the request left them '
+      'out', () async {
+    final question = message('user', files: [picture(9, 'egret.png')]);
+    for (final (files, said) in [
+      ([picture(1, 'heron.png')], words.attachmentLeftOut('heron.png')),
+      ([lostPdf], words.attachmentLeftOut('tides.pdf')),
+      ([picture(1)], words.attachmentsLeftOut(1)),
+      ([picture(1, 'heron.png'), lostPdf], words.attachmentsLeftOut(2)),
+    ]) {
+      final status = await left([message('user', files: files), question]);
+      check(status).isNotNull()
+        ..has((s) => s.description, 'description').equals(said)
+        ..has((s) => s.done, 'done').equals(true);
+    }
+    check(await left([message('user'), question])).isNull();
+  });
+
+  test('says each once: an earlier answer has said the ones before', () async {
+    final chat = [
+      message('user', files: [picture(1, 'heron.png')]),
+      message('assistant'),
+      message('user', files: [picture(2, 'egret.png')]),
+    ];
+    final first = await left(chat);
+    chat.add(message('assistant', statuses: [first!]));
+
+    check(await left([...chat, message('user')])).isNull();
+    final next = await left([
+      ...chat,
+      message('user', files: [picture(3, 'ibis.png')]),
+    ]);
+    check(next?.description).equals(words.attachmentLeftOut('egret.png'));
+  });
+}

@@ -1228,6 +1228,16 @@ abstract base class CoreStrings {
   ///
   /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
   String get voiceCallNotAllowed;
+
+  /// The model didn't get {name} from an earlier message.
+  ///
+  /// Shown quietly at an answer. An attachment of an earlier message was left out of what the model was sent for this answer, because it no longer fit or is no longer on this device. {name} is the file's name.
+  String attachmentLeftOut(Object name);
+
+  /// {count, plural, one{The model didn't get 1 attachment from an earlier message.} other{The model didn't get {count} attachments from earlier messages.}}
+  ///
+  /// Shown quietly at an answer. Attachments of earlier messages were left out of what the model was sent for this answer, because they no longer fit or are no longer on this device. {count} is how many.
+  String attachmentsLeftOut(int count);
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1952,6 +1962,12 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'The model didn\'t get $name from an earlier message.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'The model didn\'t get 1 attachment from an earlier message.', other: 'The model didn\'t get $count attachments from earlier messages.');
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2676,6 +2692,12 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Model nedostal soubor $name z dřívější zprávy.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Model nedostal 1 přílohu z dřívější zprávy.', few: 'Model nedostal $count přílohy z dřívějších zpráv.', many: 'Model nedostal $count přílohy z dřívějších zpráv.', other: 'Model nedostal $count příloh z dřívějších zpráv.');
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3400,6 +3422,12 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Das Modell hat $name aus einer früheren Nachricht nicht erhalten.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Das Modell hat 1 Anhang aus einer früheren Nachricht nicht erhalten.', other: 'Das Modell hat $count Anhänge aus früheren Nachrichten nicht erhalten.');
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4124,6 +4152,12 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'El modelo no recibió $name de un mensaje anterior.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'El modelo no recibió 1 archivo adjunto de un mensaje anterior.', many: 'El modelo no recibió $count archivos adjuntos de mensajes anteriores.', other: 'El modelo no recibió $count archivos adjuntos de mensajes anteriores.');
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4848,6 +4882,12 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Le modèle n\'a pas reçu $name, joint à un message précédent.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Le modèle n\'a pas reçu $count pièce jointe d\'un message précédent.', many: 'Le modèle n\'a pas reçu $count pièces jointes de messages précédents.', other: 'Le modèle n\'a pas reçu $count pièces jointes de messages précédents.');
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5572,6 +5612,12 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Il modello non ha ricevuto $name da un messaggio precedente.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Il modello non ha ricevuto 1 allegato da un messaggio precedente.', many: 'Il modello non ha ricevuto $count allegati da messaggi precedenti.', other: 'Il modello non ha ricevuto $count allegati da messaggi precedenti.');
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6296,6 +6342,12 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
+
+  @override
+  String attachmentLeftOut(Object name) => '以前のメッセージの $name はモデルに送られませんでした。';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '以前のメッセージの添付ファイル $count 件はモデルに送られませんでした。');
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7020,6 +7072,12 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
+
+  @override
+  String attachmentLeftOut(Object name) => '이전 메시지의 $name 파일은 모델에 전달되지 않았습니다.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '이전 메시지의 첨부 파일 $count개는 모델에 전달되지 않았습니다.');
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -7744,6 +7802,12 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Het model heeft $name uit een eerder bericht niet gekregen.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Het model heeft 1 bijlage uit een eerder bericht niet gekregen.', other: 'Het model heeft $count bijlagen uit eerdere berichten niet gekregen.');
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8468,6 +8532,12 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Model nie otrzymał pliku $name z wcześniejszej wiadomości.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Model nie otrzymał 1 załącznika z wcześniejszej wiadomości.', few: 'Model nie otrzymał $count załączników z wcześniejszych wiadomości.', many: 'Model nie otrzymał $count załączników z wcześniejszych wiadomości.', other: 'Model nie otrzymał $count załącznika z wcześniejszych wiadomości.');
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9192,6 +9262,12 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Модель не получила файл $name из более раннего сообщения.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Модель не получила $count вложение из более ранних сообщений.', few: 'Модель не получила $count вложения из более ранних сообщений.', many: 'Модель не получила $count вложений из более ранних сообщений.', other: 'Модель не получила $count вложения из более ранних сообщений.');
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -9916,6 +9992,12 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
+
+  @override
+  String attachmentLeftOut(Object name) => 'Model nedostal súbor $name zo skoršej správy.';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Model nedostal 1 prílohu zo skoršej správy.', few: 'Model nedostal $count prílohy zo skorších správ.', many: 'Model nedostal $count prílohy zo skorších správ.', other: 'Model nedostal $count príloh zo skorších správ.');
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -10640,6 +10722,12 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
+
+  @override
+  String attachmentLeftOut(Object name) => '模型未收到较早消息中的 $name。';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '模型未收到较早消息中的 $count 个附件。');
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11364,4 +11452,10 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
+
+  @override
+  String attachmentLeftOut(Object name) => '模型未收到較早訊息中的 $name。';
+
+  @override
+  String attachmentsLeftOut(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '模型未收到較早訊息中的 $count 個附件。');
 }

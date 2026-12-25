@@ -7919,6 +7919,8 @@
   "fileRefusalAttachedForAnotherModel": "Súbor {name} bol priložený pre iný model. Odstráňte ho a priložte ho znova.",
   "fileRefusalNotSentWithEdit": "Súbor {name} nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.",
   "fileRefusalNotRegenerated": "Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.",
+  "attachmentLeftOut": "Model nedostal súbor {name} zo skoršej správy.",
+  "attachmentsLeftOut": "{count, plural, one{Model nedostal 1 prílohu zo skoršej správy.} few{Model nedostal {count} prílohy zo skorších správ.} many{Model nedostal {count} prílohy zo skorších správ.} other{Model nedostal {count} príloh zo skorších správ.}}",
   "answerErrorUnreachable": "{name} nie je dostupný. Skontrolujte pripojenie a skúste to znova.",
   "answerErrorTimedOut": "{name} odpovedal príliš dlho. Skúste to znova.",
   "answerErrorCutOff": "Odpoveď sa zastavila skôr, než bola hotová. Skúste to znova.",

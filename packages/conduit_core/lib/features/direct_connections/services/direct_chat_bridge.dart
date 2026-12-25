@@ -541,9 +541,10 @@ List<Map<String, dynamic>>? directProviderReplayOutput({
 /// image data and the local-document budget. The prompt being answered (the
 /// last user message) must fit whole. Earlier user messages are replayed
 /// newest first while the budget lasts, and attachments that no longer fit
-/// are left out of the request instead of failing the turn. Without
-/// [lastIsPrompt] ([messages] are a part of the chat to summarize) the last
-/// user message is one of the earlier ones.
+/// are left out of the request instead of failing the turn. [onLeftOut] is told
+/// of each, by its name (empty when it has none). Without [lastIsPrompt]
+/// ([messages] are a part of the chat to summarize) the last user message is
+/// one of the earlier ones.
 Future<List<DirectChatMessage>> buildDirectChatMessages({
   required Iterable<ChatMessage> messages,
   bool lastIsPrompt = true,
@@ -553,6 +554,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
   Map<String, DirectFilePart> ephemeralFilePartsByAttachmentId = const {},
   int maxImages = kDefaultDirectMaxImagesPerRequest,
   int maxDecodedImageBytes = kDirectMaxDecodedImageBytes,
+  void Function(String name)? onLeftOut,
 }) async {
   final sourceMessages = messages.toList(growable: false);
   final result = <DirectChatMessage>[];
@@ -624,7 +626,8 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     required bool required,
     required Set<String> seenImages,
     required Set<String> seenImageReferences,
-    required void Function() omit,
+    required String? name,
+    required void Function(String? name) omit,
   }) async {
     var value = _normalizeDirectFileReference(candidate);
     // Every caller has already classified this value as an image. Missing or
@@ -637,7 +640,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     if (!seenImageReferences.add(value)) return null;
     if (imageCount >= maxImages) {
       if (!required) {
-        omit();
+        omit(name);
         return null;
       }
       throw DirectFileRefusedException(
@@ -646,7 +649,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     }
     final remainingBytes = maxDecodedImageBytes - decodedImageBytes;
     if (remainingBytes <= 0 && !required) {
-      omit();
+      omit(name);
       return null;
     }
     if (!value.startsWith('data:image/')) {
@@ -662,7 +665,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         value = (await resolver(value, maxDecodedImageBytes))?.trim() ?? '';
       } on DirectFileRefusedException catch (error) {
         if (required || !error.isTooLarge) rethrow;
-        omit();
+        omit(name);
         return null;
       }
       if (value.isEmpty || !value.startsWith('data:image/')) {
@@ -681,7 +684,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
       );
     } on DirectFileRefusedException catch (error) {
       if (required || !error.isTooLarge) rethrow;
-      omit();
+      omit(name);
       return null;
     }
     if (bytes > remainingBytes) {
@@ -693,7 +696,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           ),
         );
       }
-      omit();
+      omit(name);
       return null;
     }
     imageCount++;
@@ -718,7 +721,10 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     }
     if (promptIndex < 0) promptIndex = index;
     final required = lastIsPrompt && index == promptIndex;
-    void omit() => messagesWithOmittedAttachments.add(index);
+    void omit(String? name) {
+      messagesWithOmittedAttachments.add(index);
+      onLeftOut?.call(directShownFileName(name) ?? '');
+    }
 
     if (directDocumentVerificationKey != null) {
       final documents = <DirectPreparedDocument>[];
@@ -730,7 +736,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         if (document == null) continue;
         if (documentCount >= kDirectMaxLocalDocuments) {
           if (!required) {
-            omit();
+            omit(document.name);
             continue;
           }
           throw const DirectFileRefusedException(
@@ -744,7 +750,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         if (characters >
             kDirectMaxLocalDocumentCharacters - documentCharacters) {
           if (!required) {
-            omit();
+            omit(document.name);
             continue;
           }
           throw const DirectFileRefusedException(
@@ -776,7 +782,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           ),
         );
       }
-      omit();
+      omit(file['name']?.toString());
     }
     final explicitNonImageReferences = <String>{};
     for (final file in files) {
@@ -809,6 +815,16 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         required: required,
         seenImages: seenImages,
         seenImageReferences: seenImageReferences,
+        name: files
+            .where(
+              (file) =>
+                  _normalizeDirectFileReference(
+                    _firstDirectFileReference(file),
+                  ) ==
+                  _normalizeDirectFileReference(attachment),
+            )
+            .firstOrNull?['name']
+            ?.toString(),
         omit: omit,
       );
       if (image != null) parts.add(DirectImagePart(image));
@@ -820,6 +836,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         required: required,
         seenImages: seenImages,
         seenImageReferences: seenImageReferences,
+        name: file['name']?.toString(),
         omit: omit,
       );
       if (image != null) parts.add(DirectImagePart(image));

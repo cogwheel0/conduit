@@ -10654,6 +10654,24 @@
     }
   },
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
+  "attachmentLeftOut": "Model nie otrzymał pliku {name} z wcześniejszej wiadomości.",
+  "@attachmentLeftOut": {
+    "description": "Shown quietly at an answer. An attachment of an earlier message was left out of what the model was sent for this answer, because it no longer fit or is no longer on this device. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentsLeftOut": "{count, plural, one{Model nie otrzymał 1 załącznika z wcześniejszej wiadomości.} few{Model nie otrzymał {count} załączników z wcześniejszych wiadomości.} many{Model nie otrzymał {count} załączników z wcześniejszych wiadomości.} other{Model nie otrzymał {count} załącznika z wcześniejszych wiadomości.}}",
+  "@attachmentsLeftOut": {
+    "description": "Shown quietly at an answer. Attachments of earlier messages were left out of what the model was sent for this answer, because they no longer fit or are no longer on this device. {count} is how many.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
