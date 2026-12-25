@@ -150,6 +150,8 @@ class ChatVoiceModeSnapshot {
     this.transcript = '',
     this.assistantPreview = '',
     bool answeredByVoice = false,
+    bool modelMissedWords = false,
+    bool canStopWork = false,
     this.spokenResponse = '',
     this.spokenWordStart,
     this.spokenWordEnd,
@@ -170,6 +172,17 @@ class ChatVoiceModeSnapshot {
            answeredByVoice &&
            (phase == ChatVoiceModePhase.listening ||
                phase == ChatVoiceModePhase.muted ||
+               phase == ChatVoiceModePhase.paused),
+       modelMissedWords =
+           modelMissedWords &&
+           (phase == ChatVoiceModePhase.sending ||
+               phase == ChatVoiceModePhase.muted ||
+               phase == ChatVoiceModePhase.paused),
+       canStopWork =
+           canStopWork &&
+           (phase == ChatVoiceModePhase.sending ||
+               phase == ChatVoiceModePhase.speaking ||
+               phase == ChatVoiceModePhase.muted ||
                phase == ChatVoiceModePhase.paused);
 
   final ChatVoiceModePhase phase;
@@ -180,6 +193,14 @@ class ChatVoiceModeSnapshot {
   /// to the user's latest words: the chat's model was not asked. Only while
   /// the call listens or is held, so no end or failure of it has to clear this.
   final bool answeredByVoice;
+
+  /// In a realtime call, whether the voice kept the user's latest words to
+  /// itself while the chat's model works on an earlier request, which goes on.
+  final bool modelMissedWords;
+
+  /// Whether the chat's model works on a request of a realtime call, which
+  /// can be stopped without ending the call.
+  final bool canStopWork;
   final String spokenResponse;
   final int? spokenWordStart;
   final int? spokenWordEnd;
@@ -256,6 +277,8 @@ class ChatVoiceModeSnapshot {
     String? transcript,
     String? assistantPreview,
     bool? answeredByVoice,
+    bool? modelMissedWords,
+    bool? canStopWork,
     String? spokenResponse,
     bool clearSpokenResponse = false,
     int? spokenWordStart,
@@ -283,6 +306,8 @@ class ChatVoiceModeSnapshot {
       transcript: transcript ?? this.transcript,
       assistantPreview: assistantPreview ?? this.assistantPreview,
       answeredByVoice: answeredByVoice ?? this.answeredByVoice,
+      modelMissedWords: modelMissedWords ?? this.modelMissedWords,
+      canStopWork: canStopWork ?? this.canStopWork,
       spokenResponse: clearSpokenResponse
           ? ''
           : spokenResponse ?? this.spokenResponse,

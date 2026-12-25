@@ -334,6 +334,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'accountsChanged': const AccountsChanged(
     activeAccountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    inCharge: 'c3d4',
   ),
   'authSnapshotSignedOut': const AuthSnapshot(phase: AuthPhase.unauthenticated),
   'authSnapshotSignedOutNotice': const AuthSnapshot(
@@ -1325,6 +1326,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'terminalPreview': const TerminalPreview(
     url: 'http://127.0.0.1:41234/k1',
     scripts: <String>['addEventListener(1)'],
+    server: 'https://terminal.example.com',
   ),
   'hermesSettings': const HermesSettings(
     enabled: true,
@@ -3210,7 +3212,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     reachability: ServerReachability.reachable,
     version: '0.99.0',
     isVersionSupported: false,
+    versionNotice: true,
     maxSupportedVersion: '0.11.3',
+  ),
+  'serverVersionRef': const ServerVersionRef(
+    serverId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    version: '99.0.0',
   ),
   'appPreferencesDefault': const AppPreferences(),
   'appPreferencesFull': const AppPreferences(
@@ -4129,6 +4136,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     defaultId: 'fake-model',
   ),
   'modelSection': const ModelSection(label: 'Agents', ids: <String>['agent-1']),
+  'refreshModels': const RefreshModels(asked: true),
   'setModelPinned': const SetModelPinned(
     id: 'fake-model',
     pinned: true,
@@ -5118,6 +5126,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     transcript: 'Is the harbour note there',
     reply: 'Yes, it is.',
     answeredByVoice: true,
+    canPause: true,
+  ),
+  'callStateModelMissedWords': const CallState(
+    phase: CallPhase.sending,
+    call: 4,
+    mode: CallMode.realtime,
+    chatId: 'chat-harbour',
+    modelId: 'fake-model',
+    modelName: 'Kestrel 8B',
+    transcript: 'No, stop',
+    modelMissedWords: true,
+    canStopWork: true,
     canPause: true,
   ),
   'callStateError': const CallState(

@@ -275,12 +275,14 @@ Iterable<ChatMessage> answersBeingWritten(
 /// Whether answer [message], as a stored or server copy gives it, is being
 /// written, with its request in the outbox at [state]. The request goes before
 /// what the copy says: one that waits has a placeholder that streams, and one
-/// being written need not say so.
+/// being written need not say so. An answer this device ended is over,
+/// whatever its request still does ([kSettledHereMetadataKey]).
 bool answerRuns(ChatMessage message, AnswerState? state) => switch (state) {
   AnswerState.waiting => false,
   AnswerState.written =>
-    _ChatMessagesDoneRecovery._serverReportsRunning(message) ||
-        !answerLanded(message),
+    message.metadata?[kSettledHereMetadataKey] != true &&
+        (_ChatMessagesDoneRecovery._serverReportsRunning(message) ||
+            !answerLanded(message)),
   null => message.isStreaming,
 };
 

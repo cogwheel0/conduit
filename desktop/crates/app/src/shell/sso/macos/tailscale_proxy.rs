@@ -253,6 +253,7 @@ pub fn attach(webview: &wry::WebView, rule: Option<&TailscaleWebViewProxyDto>) -
     let attached = match rule {
         Some(rule) => apply(webview, rule),
         None => {
+            set_page_script(&webview.manager(), "");
             clear(webview);
             true
         }
@@ -315,11 +316,61 @@ pub fn clear(webview: &wry::WebView) {
     }
 }
 
+/// What a script of [`set_page_script`] starts with, to be known by.
+const PAGE_SCRIPT_MARK: &str = "// Conduit's Tailscale page script\n";
+
+/// Gives the pages a web view with this `content` controller loads from now on
+/// `script`, for every frame and before their own
+/// ([`TailscaleWebViewProxyDto::page_script`]), in place of the one it had.
+/// Empty is none. Every other script stays.
+fn set_page_script(content: &AnyObject, script: &str) {
+    use objc2::rc::Allocated;
+    use objc2_foundation::NSString;
+    let wanted: Vec<String> = (!script.is_empty())
+        .then(|| format!("{PAGE_SCRIPT_MARK}{script}"))
+        .into_iter()
+        .collect();
+    // SAFETY: WebKit's documented API, on the main thread.
+    unsafe {
+        let has: Retained<NSArray<AnyObject>> = msg_send![content, userScripts];
+        let (mut own, mut others) = (vec![], vec![]);
+        for script in has.iter() {
+            let source: Retained<NSString> = msg_send![&*script, source];
+            let source = source.to_string();
+            if source.starts_with(PAGE_SCRIPT_MARK) {
+                own.push(source);
+            } else {
+                others.push(script);
+            }
+        }
+        if own == wanted {
+            return;
+        }
+        // WebKit takes away all of them or none.
+        let _: () = msg_send![content, removeAllUserScripts];
+        for script in &others {
+            let _: () = msg_send![content, addUserScript: &**script];
+        }
+        for source in &wanted {
+            let alloc: Allocated<AnyObject> = msg_send![objc2::class!(WKUserScript), alloc];
+            // WKUserScriptInjectionTimeAtDocumentStart.
+            let script: Retained<AnyObject> = msg_send![
+                alloc,
+                initWithSource: &*NSString::from_str(source),
+                injectionTime: 0isize,
+                forMainFrameOnly: false
+            ];
+            let _: () = msg_send![content, addUserScript: &*script];
+        }
+    }
+}
+
 /// Attaches `cfg` to `webview`'s non-persistent `WKWebsiteDataStore`
 /// via `setProxyConfigurations:` (macOS 14+). False when a rule that was
 /// needed could not be attached: a page it covers must not be loaded then.
 #[must_use]
 pub fn apply(webview: &wry::WebView, cfg: &TailscaleWebViewProxyDto) -> bool {
+    set_page_script(&webview.manager(), &cfg.page_script);
     if !cfg.enabled || cfg.port <= 0 {
         return true;
     }
@@ -391,6 +442,7 @@ mod tests {
         for state in ["disabled", "starting"] {
             let daemon = FakeDaemon::new();
             let refusing = TailscaleWebViewProxyDto {
+                page_script: String::new(),
                 enabled: true,
                 host: "127.0.0.1".into(),
                 port: 1,
@@ -436,6 +488,7 @@ mod tests {
     ) {
         let daemon = FakeDaemon::new();
         let refusing = TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,
@@ -503,6 +556,7 @@ mod tests {
             ))
         };
         let rule = TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,

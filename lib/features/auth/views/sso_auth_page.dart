@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io' show Platform;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -831,6 +832,9 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
             javaScriptEnabled: true,
             useShouldOverrideUrlLoading: true,
             userAgent: _buildUserAgent(),
+          ),
+          initialUserScripts: UnmodifiableListView(
+            tailscalePageScripts(Uri.tryParse(_serverUrl ?? '')),
           ),
           onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
           onWebViewCreated: (controller) {

@@ -3,10 +3,12 @@
 
 use std::time::Duration;
 
-use conduit_protocol::{AuthSnapshot, NoParams, ServerReachability, ServerStatus, methods};
-use gpui_kit::Context;
+use conduit_protocol::{
+    AuthSnapshot, NoParams, ServerReachability, ServerStatus, ServerVersionRef, methods,
+};
+use gpui_kit::{App, AppContext as _, Context};
 
-use super::{SessionEvent, SessionStore};
+use super::{Backend, SessionEvent, SessionStore};
 
 /// The wait before an owed notice's failed read is tried again.
 const NOTICE_RETRY: Duration = Duration::from_secs(2);
@@ -50,6 +52,39 @@ impl SessionStore {
         if self._notice.is_none() {
             self.read_owed_notice(0, cx);
         }
+    }
+
+    /// The active server's version and the newest one supported, while the
+    /// core owes the notice that the server is newer.
+    pub fn version_notice(&self, cx: &App) -> Option<(&str, &str)> {
+        let server = self.server.as_ref().filter(|s| s.version_notice)?;
+        let version = server.version.as_deref()?;
+        (self.backend(cx) == Some(Backend::OpenWebUi))
+            .then_some((version, server.max_supported_version.as_str()))
+    }
+
+    /// Puts [`Self::version_notice`] away. The core remembers it for this
+    /// server and version.
+    pub fn dismiss_version_notice(&mut self, cx: &mut Context<Self>) {
+        let Some(server) = self.server.as_mut().filter(|s| s.version_notice) else {
+            return;
+        };
+        server.version_notice = false;
+        let Some(server_id) = server.active_server_id.clone() else {
+            return;
+        };
+        let seen = ServerVersionRef {
+            server_id,
+            version: server.version.clone(),
+        };
+        let call = self.rpc.call::<methods::ServersDismissVersionNotice>(&seen);
+        cx.background_spawn(async move {
+            if let Err(e) = call.await {
+                log::warn!("servers.dismissVersionNotice: {e}");
+            }
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Takes the start-up's `auth.status`. It may land after the notice's
@@ -128,6 +163,45 @@ mod tests {
             takes_pasted_token: takes,
             ..server(ServerReachability::Reachable)
         }
+    }
+
+    /// An account whose server is newer than this app knows: said until it is
+    /// put away, which the core is told once, with the version that was shown.
+    #[gpui_kit::test]
+    fn a_newer_server_is_said_until_it_is_put_away(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, true)]));
+        daemon.on::<crate::stores::session::OnboardingProbe>(|_| {
+            Ok(json!({"needsOnboarding": false}))
+        });
+        daemon.returns::<methods::AuthStatus>(auth(AuthPhase::Authenticated, true));
+        let newer = ServerStatus {
+            version: Some("99.0.0".into()),
+            is_version_supported: false,
+            version_notice: true,
+            ..server(ServerReachability::Reachable)
+        };
+        daemon.returns::<methods::ServersStatus>(newer);
+        daemon.on::<methods::ServersDismissVersionNotice>(|_| Ok(json!({"ok": true})));
+        let store = session(cx, &daemon);
+        store.update(cx, |s, cx| {
+            s.on_connected(&handshake(Some(false)), request(), cx)
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, cx| {
+            assert_eq!(s.version_notice(cx), Some(("99.0.0", "0.13.2")));
+        });
+
+        store.update(cx, |s, cx| {
+            s.dismiss_version_notice(cx);
+            s.dismiss_version_notice(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, cx| assert_eq!(s.version_notice(cx), None));
+        assert_eq!(
+            daemon.calls::<methods::ServersDismissVersionNotice>(),
+            vec![json!({"serverId": "a", "version": "99.0.0"})]
+        );
     }
 
     /// The Mac's own order: `auth.status`, then `servers.status`. A server

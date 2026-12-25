@@ -264,7 +264,8 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       messageId: messageId,
       mutate: (payload) {
         final metadata = _asJsonMap(payload['metadata'])
-          ..remove('responseDone');
+          ..remove('responseDone')
+          ..remove(kSettledHereMetadataKey);
         payload
           ..remove('error')
           ..remove('done')

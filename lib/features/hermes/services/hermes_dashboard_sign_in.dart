@@ -139,6 +139,8 @@ class HermesDashboardSignIn {
       cancelLabel: l10n.cancel,
       reloadLabel: l10n.retry,
       url: hermesDashboardLoginUrl(root).toString(),
+      pageScript: () =>
+          tailscalePageScripts(root).map((script) => script.source).join('\n'),
       checkScript: kHermesDashboardSignInCheckScript,
       checkUrl: hermesDashboardAuthCheckUrl(root).toString(),
       loadFailedMessage: l10n.hermesDashboardSignInLoadFailed,

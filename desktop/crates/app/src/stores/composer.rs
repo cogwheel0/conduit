@@ -51,6 +51,7 @@ use gpui_kit::{
 
 mod aside;
 mod owed;
+mod settings;
 pub use aside::RequestTicket;
 pub(crate) mod tool_sign_in;
 
@@ -856,6 +857,8 @@ pub struct ComposerStore {
     /// The query the list shown answered ([`Self::models`]): the chat it
     /// is for. A turn goes only once the open chat's own list answered.
     models_for: Option<conduit_protocol::ModelListQuery>,
+    /// What the model picker shows ([`Self::picker_list`]).
+    picker_list: Option<PickerList>,
     /// The query whose list read failed last, with none shown for it: Send
     /// asks for it again ([`Self::ask_list_again`]).
     list_failed: Option<conduit_protocol::ModelListQuery>,
@@ -1000,11 +1003,17 @@ pub struct ComposerStore {
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
     _model_options: Option<Task<()>>,
+    /// The settings of them, each with a task that no read replaces.
+    options_set: settings::Settings,
+    _set_effort: Option<Task<()>>,
+    _set_fast_tier: Option<Task<()>>,
     /// The selected model's own controls (a coding agent's reasoning
     /// effort or service tier: `models.controls`), drawn as rows under the
     /// picker's list.
     pub model_controls: Option<conduit_protocol::ModelControlList>,
     _model_controls: Option<Task<()>>,
+    controls_set: settings::Settings,
+    _set_control: Option<Task<()>>,
     /// The draft the composer holds, and what was last kept of it.
     draft: Option<DraftKey>,
     /// A new chat's folder, kept apart from [`Self::draft`]: a temporary
@@ -1123,6 +1132,7 @@ impl ComposerStore {
             saves_without_draft: false,
             followed_chat: None,
             models_for: None,
+            picker_list: None,
             list_failed: None,
             options_for: None,
             mention_route: None,
@@ -1174,8 +1184,13 @@ impl ComposerStore {
             draft_model_out: false,
             model_options: None,
             _model_options: None,
+            options_set: Default::default(),
+            _set_effort: None,
+            _set_fast_tier: None,
             model_controls: None,
             _model_controls: None,
+            controls_set: Default::default(),
+            _set_control: None,
             draft: None,
             new_chat_folder: None,
             draft_saved: String::new(),
@@ -1439,6 +1454,7 @@ impl ComposerStore {
         self.forget_approval_mode();
         self.models = None;
         self.models_for = None;
+        self.picker_list = None;
         self.list_failed = None;
         self._models = None;
         self.selecting = None;
@@ -1491,6 +1507,70 @@ impl ComposerStore {
                 });
             }),
         );
+    }
+
+    /// The list the open picker shows, and Return picks from: the first one
+    /// with models since it opened ([`Self::keep_picker_list`]).
+    pub fn picker_list(&self) -> Option<&ModelList> {
+        match &self.picker_list {
+            Some(kept) if self.still_opens(kept) => Some(&kept.list),
+            _ => self.models.as_ref(),
+        }
+    }
+
+    /// Whether `kept` is still what the picker shows: it has a row, and is
+    /// the chat's and the account's the composer is on.
+    fn still_opens(&self, kept: &PickerList) -> bool {
+        kept.scope == self.scope
+            && kept.query == self.models_for
+            && !(kept.list.models.is_empty() && kept.list.agents.is_empty())
+    }
+
+    /// Takes the list for the open picker once: whatever a later read says,
+    /// no row moves, goes or is renamed under the pointer until the picker
+    /// opens again. Only the pins, the person's own, follow.
+    fn keep_picker_list(&mut self) {
+        let Some(live) = &self.models else { return };
+        if !self
+            .picker_list
+            .as_ref()
+            .is_some_and(|k| self.still_opens(k))
+        {
+            self.picker_list = Some(PickerList {
+                list: live.clone(),
+                scope: self.scope,
+                query: self.models_for.clone(),
+            });
+        } else if let Some(kept) = &mut self.picker_list {
+            for m in kept.list.models.iter_mut().chain(&mut kept.list.agents) {
+                if let Some(now) = find_model(live, &m.id) {
+                    m.pinned = now.pinned;
+                }
+            }
+        }
+    }
+
+    /// The model picker opened: what it shows is asked for again, and the
+    /// daemon reads the servers' lists behind it once they are a minute old
+    /// (`models.changed` tells of a new one).
+    pub fn picker_opened(&mut self, cx: &mut Context<Self>) {
+        self.picker_list = None;
+        self.keep_picker_list();
+        let read = self
+            .rpc
+            .call::<methods::ModelsRefresh>(&conduit_protocol::RefreshModels { asked: false });
+        cx.background_spawn(read).detach();
+        self.refresh_models(cx);
+        self.refresh_model_options(cx);
+        self.refresh_approval_mode(cx);
+    }
+
+    /// `models.changed`: the list, and what the selected model offers, which
+    /// can change under the same id (a Hermes model that got a Fast tier).
+    pub fn models_changed(&mut self, cx: &mut Context<Self>) {
+        self.refresh_models(cx);
+        self.refresh_model_options(cx);
+        self.refresh_model_controls(cx);
     }
 
     /// The open chat (None for a new or temporary chat): a reasoning pick
@@ -1575,11 +1655,13 @@ impl ComposerStore {
                     chat_id: self.chat_id(),
                 });
         let session = self.session;
+        let since = self.settled(&self.controls_set);
         self._model_controls = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| match result {
                     _ if s.session != session => {}
+                    _ if since.is_none() || s.settled(&s.controls_set) != since => {}
                     Ok(list) if list.model_id.as_deref() == Some(model_id.as_str()) => {
                         s.model_controls = Some(list);
                         cx.notify();
@@ -1605,6 +1687,8 @@ impl ComposerStore {
             control.value = Some(value.to_string());
         }
         cx.notify();
+        let asked = self.asking(&model_id, true);
+        let number = self.controls_set.begin(asked.clone());
         let call = self
             .rpc
             .call::<methods::ModelsSetControl>(&conduit_protocol::SetModelControl {
@@ -1613,13 +1697,14 @@ impl ComposerStore {
                 key: key.to_string(),
                 value: Some(value.to_string()),
             });
-        let session = self.session;
-        self._model_controls = Some(cx.spawn(
+        self._set_control = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    // The last daemon session's word, after a new one began.
-                    if s.session != session {
+                    s.controls_set.end(number);
+                    // The last daemon session's word, after a new one began,
+                    // or another model's.
+                    if !s.still_asking(&asked) {
                         return;
                     }
                     match result {
@@ -1627,6 +1712,8 @@ impl ComposerStore {
                         Err(e) => {
                             log::warn!("models.setControl: {e}");
                             s.model_controls = before;
+                            // Read meanwhile, but not shown.
+                            s.refresh_model_controls(cx);
                             cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
                         }
                     }
@@ -1649,11 +1736,13 @@ impl ComposerStore {
                 chat_id: self.chat_id(),
             });
         let session = self.session;
+        let since = self.settled(&self.options_set);
         self._model_options = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| match result {
                     _ if s.session != session => {}
+                    _ if since.is_none() || s.settled(&s.options_set) != since => {}
                     Ok(options) if options.model_id.as_deref() == Some(model_id.as_str()) => {
                         s.model_options = Some(options);
                         cx.notify();
@@ -1673,8 +1762,8 @@ impl ComposerStore {
         };
         let chat_id = self.chat_id();
         let new_chat = chat_id.is_none();
-        let (scope, session, round, asked) =
-            (self.scope, self.session, self.draft_round, model_id.clone());
+        let asked = self.asking(&model_id, false);
+        let number = self.options_set.begin(asked.clone());
         let rev = self.params_rev;
         let call = self.rpc.call::<methods::ModelsSetReasoningEffort>(
             &conduit_protocol::SetReasoningEffort {
@@ -1688,12 +1777,13 @@ impl ComposerStore {
                 effort: effort.to_string(),
             },
         );
-        self._model_options = Some(cx.spawn(
+        self._set_effort = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
+                    let newest = s.options_set.end(number);
                     // Another draft, account or model since: not its answer.
-                    if !s.still_asking(scope, session, round, &asked) {
+                    if !s.still_asking(&asked) {
                         return;
                     }
                     match result {
@@ -1705,11 +1795,15 @@ impl ComposerStore {
                             {
                                 s.set_params(draft);
                             }
-                            s.model_options = Some(options);
+                            if newest {
+                                s.model_options = Some(options);
+                            }
                             cx.notify();
                         }
                         Err(e) => {
                             log::warn!("models.setReasoningEffort: {e}");
+                            // Read meanwhile, but not shown.
+                            s.refresh_model_options(cx);
                             cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
                         }
                     }
@@ -1721,25 +1815,28 @@ impl ComposerStore {
     /// Hermes' Fast tier, on or off.
     pub fn set_fast_tier(&mut self, on: bool, cx: &mut Context<Self>) {
         let model_id = self.selected_model().map(|m| m.id.clone());
-        let (scope, session, round) = (self.scope, self.session, self.draft_round);
-        let asked = model_id.clone().unwrap_or_default();
+        let asked = self.asking(model_id.as_deref().unwrap_or_default(), false);
+        let number = self.options_set.begin(asked.clone());
         let call = self
             .rpc
             .call::<methods::ModelsSetFastTier>(&conduit_protocol::SetFastTier { model_id, on });
-        self._model_options = Some(cx.spawn(
+        self._set_fast_tier = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    if !s.still_asking(scope, session, round, &asked) {
+                    let newest = s.options_set.end(number);
+                    if !s.still_asking(&asked) {
                         return;
                     }
                     match result {
-                        Ok(options) => {
+                        Ok(options) if newest => {
                             s.model_options = Some(options);
                             cx.notify();
                         }
+                        Ok(_) => {}
                         Err(e) => {
                             log::warn!("models.setFastTier: {e}");
+                            s.refresh_model_options(cx);
                             cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
                         }
                     }
@@ -1748,24 +1845,10 @@ impl ComposerStore {
         ));
     }
 
-    /// Whether an answer asked in `scope`, daemon `session` and draft
-    /// `round` for `model_id` is still this composer's: same account, same
-    /// daemon session, same draft, same model.
-    fn still_asking(&self, scope: u64, session: u64, round: u64, model_id: &str) -> bool {
-        self.scope == scope
-            && self.session == session
-            && self.draft_round == round
-            && self.selected_model().is_some_and(|m| m.id == model_id)
-    }
-
     /// Pins or unpins a model in the account's settings.
     pub fn set_pinned(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
         // Shown at once; the daemon's answer replaces it.
-        if let Some(list) = &mut self.models
-            && let Some(m) = list.models.iter_mut().find(|m| m.id == id)
-        {
-            m.pinned = pinned;
-        }
+        self.show_pin(id, pinned);
         cx.notify();
         let call = self
             .rpc
@@ -1774,6 +1857,7 @@ impl ComposerStore {
                 pinned,
                 chat_id: self.chat_id(),
             });
+        let was = !pinned;
         let call = futures::FutureExt::shared(call);
         // The sidebar lists the pinned models, and a pin publishes no
         // `models.changed`: it reads them again once the pin is answered,
@@ -1795,6 +1879,7 @@ impl ComposerStore {
         let query = self.list_query();
         let session = self.session;
         let seq = self.next_list_seq();
+        let id = id.to_string();
         self._models = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
@@ -1816,11 +1901,23 @@ impl ComposerStore {
                     Ok(_) => s.refresh_models(cx),
                     Err(e) => {
                         log::warn!("models.setPinned: {e}");
+                        s.show_pin(&id, was);
                         s.refresh_models(cx);
                     }
                 });
             }),
         );
+    }
+
+    /// Shows the pin of model `id` in the list, and on the row the open picker
+    /// keeps where the list has it no more.
+    fn show_pin(&mut self, id: &str, pinned: bool) {
+        let kept = self.picker_list.as_mut().map(|k| &mut k.list);
+        for list in self.models.as_mut().into_iter().chain(kept) {
+            if let Some(m) = list.models.iter_mut().find(|m| m.id == id) {
+                m.pinned = pinned;
+            }
+        }
     }
 
     fn set_models(
@@ -1846,6 +1943,7 @@ impl ComposerStore {
         }
         self.models = Some(list);
         self.models_for = Some(query);
+        self.keep_picker_list();
         self.list_failed = None;
         self.follow_model_options(cx);
         self.release_held(cx);
@@ -5586,6 +5684,13 @@ pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> Stri
     }
 }
 
+/// The list an open picker keeps, and whose it is.
+struct PickerList {
+    list: ModelList,
+    scope: u64,
+    query: Option<conduit_protocol::ModelListQuery>,
+}
+
 /// One row of the model picker's list.
 // A picker holds a few dozen rows for as long as it is open: boxing every
 // model to shrink the heading would buy nothing.
@@ -5942,6 +6047,109 @@ mod tests {
             }),
             ..summary(id, false)
         }
+    }
+
+    /// A list read again while the picker is open waits for the next opening,
+    /// so Return picks the row it is on; a pin shows at once.
+    #[gpui_kit::test]
+    fn an_open_picker_keeps_its_rows(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ComposerStore::new(FakeDaemon::new().rpc(), None));
+        store.update(cx, |s, cx| {
+            let query = |chat: &str| conduit_protocol::ModelListQuery {
+                chat_id: Some(chat.into()),
+                ..Default::default()
+            };
+            let found = |s: &ComposerStore| -> Vec<String> {
+                picker_rows(s.picker_list().unwrap(), "alpha", true, "Agents")
+                    .into_iter()
+                    .filter_map(|row| match row {
+                        PickerRow::Model(m) => Some(m.id),
+                        PickerRow::Heading(_) => None,
+                    })
+                    .collect()
+            };
+            let mut list = laid_out();
+            for (i, name) in ["Alpha One", "Alpha Two"].into_iter().enumerate() {
+                list.models[i].name = name.into();
+            }
+            // Opened before any list is there: the first with models stays.
+            s.picker_opened(cx);
+            s.set_models(ModelList::default(), query("c1"), 1, cx);
+            assert!(s.picker_list().unwrap().models.is_empty());
+            s.set_models(list.clone(), query("c1"), 2, cx);
+            assert_eq!(found(s), ["a", "b"]);
+
+            // Renamed, joined by another, and pinned.
+            let mut live = list.clone();
+            live.models[0].name = "Aardvark One".into();
+            live.models.insert(0, summary("alpha-new", false));
+            live.models[2].pinned = true;
+            s.set_models(live, query("c1"), 3, cx);
+            assert_eq!(found(s), ["a", "b"]);
+            assert!(find_model(s.picker_list().unwrap(), "b").unwrap().pinned);
+            s.set_pinned("b", false, cx);
+            assert!(!find_model(s.picker_list().unwrap(), "b").unwrap().pinned);
+            // Gone from the live list: its row stays, and can be pinned.
+            let mut gone = list.clone();
+            gone.models.remove(1);
+            s.set_models(gone, query("c1"), 4, cx);
+            for pinned in [true, false] {
+                s.set_pinned("b", pinned, cx);
+                let row = find_model(s.picker_list().unwrap(), "b").unwrap();
+                assert_eq!(row.pinned, pinned);
+            }
+            let mut live = list.clone();
+            live.models.insert(0, summary("alpha-new", false));
+            live.models[1].name = "Aardvark One".into();
+            s.set_models(live, query("c1"), 5, cx);
+
+            s.picker_opened(cx);
+            assert_eq!(found(s), ["alpha-new", "b"]);
+            // Another chat's list is not this one's.
+            s.set_models(list.clone(), query("c2"), 6, cx);
+            assert_eq!(found(s), ["a", "b"]);
+            // Nor is one of the daemon session before a reconnect.
+            list.models.remove(0);
+            s.reconnected(cx);
+            assert!(s.picker_list().is_none());
+            s.set_models(list, query("c2"), 7, cx);
+            assert_eq!(found(s), ["b"]);
+        });
+    }
+
+    /// A row the open picker keeps though its model is gone: a pin the server
+    /// refuses goes from it again.
+    #[gpui_kit::test]
+    fn a_refused_pin_goes_from_a_kept_row(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: vec![model("a", "Alder")],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        });
+        daemon.once::<methods::ModelsList>(Ok(ModelList {
+            models: vec![model("a", "Alder"), model("b", "Birch")],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        }));
+        daemon.on::<methods::ModelsSetPinned>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "transport.disconnected",
+                "dropped",
+            ))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.picker_opened(cx));
+        cx.run_until_parked();
+        let pinned = |s: &ComposerStore| find_model(s.picker_list().unwrap(), "b").unwrap().pinned;
+        store.update(cx, |s, cx| {
+            s.set_pinned("b", true, cx);
+            assert!(pinned(s));
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(!pinned(s)));
     }
 
     /// A model the chat was saved with and the server hid since comes in
@@ -7687,7 +7895,8 @@ mod tests {
             );
         });
         // Until the new session lists the chat, its pick may be gone.
-        fresh.store(true, Ordering::SeqCst);
+        let offers = fresh;
+        offers.store(true, Ordering::SeqCst);
         let listing = daemon.hold::<methods::ModelsList>();
         store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
@@ -7718,6 +7927,19 @@ mod tests {
                 .map(|c| c.controls.iter().map(|c| c.key.as_str()).collect())
                 .unwrap_or_default();
             assert_eq!(keys, vec!["effort"], "the last session's controls stayed");
+        });
+        // The list changed: what the model offers is asked for again, though
+        // it is the same model.
+        offers.store(false, Ordering::SeqCst);
+        store.update(cx, |s, cx| s.models_changed(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                s.answered_model_options().and_then(|o| o.fast_tier),
+                Some(false)
+            );
+            let controls = s.answered_controls().unwrap();
+            assert_eq!(controls.controls[0].key, "tier");
         });
     }
 
@@ -8285,6 +8507,173 @@ mod tests {
                 "the later save went with the first send"
             );
         });
+    }
+
+    /// What the model offers is read again while a setting of it is on its way:
+    /// the setting still lands, and no answer from before it is shown after.
+    #[gpui_kit::test]
+    fn a_read_of_the_models_options_leaves_a_setting_be(cx: &mut TestAppContext) {
+        let options = |effort: &str| conduit_protocol::ModelOptionsDto {
+            model_id: Some("a".into()),
+            reasoning: conduit_protocol::ReasoningOptions {
+                current: effort.into(),
+                ..Default::default()
+            },
+            draft: Some(serde_json::json!({"reasoning_effort": effort})),
+            ..Default::default()
+        };
+        for (refused, read_first) in [(false, true), (false, false), (true, true)] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ModelsList>(ModelList {
+                models: vec![model("a", "A")],
+                selected_id: Some("a".into()),
+                ..Default::default()
+            });
+            daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+            daemon.returns::<methods::ModelsOptions>(options("low"));
+            let store = store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| s.refresh_models(cx));
+            cx.run_until_parked();
+            let failures = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counted = failures.clone();
+            let _told = cx.update(|cx| {
+                cx.subscribe(&store, move |_, event, _| {
+                    if matches!(event, ComposerEvent::ControlNotSaved(_)) {
+                        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                })
+            });
+            if refused {
+                daemon.once::<methods::ModelsSetReasoningEffort>(Err(
+                    conduit_daemon::protocol::error("transport.disconnected", "dropped"),
+                ));
+            } else {
+                daemon.returns::<methods::ModelsSetReasoningEffort>(options("high"));
+            }
+            let pick = daemon.hold_one::<methods::ModelsSetReasoningEffort>(0);
+            let read = daemon.hold_one::<methods::ModelsOptions>(0);
+            store.update(cx, |s, cx| {
+                s.set_draft_params(serde_json::json!({"reasoning_effort": "low"}), cx);
+                s.set_reasoning_effort("high", cx);
+                s.models_changed(cx);
+            });
+            cx.run_until_parked();
+            for answer in if read_first {
+                [read, pick]
+            } else {
+                [pick, read]
+            } {
+                answer.release();
+                cx.run_until_parked();
+            }
+            let expected = if refused { "low" } else { "high" };
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.draft_params["reasoning_effort"], expected);
+                let shown = s.answered_model_options().unwrap();
+                assert_eq!(shown.reasoning.current, expected);
+            });
+            let told = failures.load(std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(told, usize::from(refused));
+        }
+    }
+
+    /// A setting on its way for one new chat holds back no read for the next,
+    /// and its late answer changes nothing there.
+    #[gpui_kit::test]
+    fn a_setting_of_the_last_chat_holds_no_read_back(cx: &mut TestAppContext) {
+        let options = |effort: &str| conduit_protocol::ModelOptionsDto {
+            model_id: Some("a".into()),
+            reasoning: conduit_protocol::ReasoningOptions {
+                current: effort.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: vec![model("a", "A")],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        });
+        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.returns::<methods::ModelsOptions>(options("low"));
+        daemon.returns::<methods::ModelsSetReasoningEffort>(options("high"));
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let pick = daemon.hold_one::<methods::ModelsSetReasoningEffort>(0);
+        daemon.returns::<methods::ModelsOptions>(options("medium"));
+        store.update(cx, |s, cx| {
+            s.set_reasoning_effort("high", cx);
+            let next = DraftKey {
+                chat_id: Some("c1".into()),
+                folder_id: None,
+            };
+            s.switch_draft(Some(next), "", cx);
+            s.refresh_model_options(cx);
+        });
+        cx.run_until_parked();
+        let shown = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.model_options
+                    .as_ref()
+                    .map(|o| o.reasoning.current.clone())
+            })
+        };
+        assert_eq!(shown(cx).as_deref(), Some("medium"));
+        pick.release();
+        cx.run_until_parked();
+        assert_eq!(shown(cx).as_deref(), Some("medium"));
+    }
+
+    /// The same for a coding agent's own controls: one that is refused goes
+    /// back, though the controls were read again meanwhile.
+    #[gpui_kit::test]
+    fn a_read_of_the_controls_leaves_a_refusal_be(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: vec![model("a", "A")],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        });
+        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ModelsControls>(|_| {
+            Ok(json!({"modelId": "a", "controls": [
+                {"key": "tier", "label": "Tier", "value": "low", "options": [{"value": "low", "label": "Low"}]}
+            ]}))
+        });
+        daemon.on::<methods::ModelsSetControl>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "transport.disconnected",
+                "dropped",
+            ))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let failures = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = failures.clone();
+        let _told = cx.update(|cx| {
+            cx.subscribe(&store, move |_, event, _| {
+                if matches!(event, ComposerEvent::ControlNotSaved(_)) {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            })
+        });
+        let value = |s: &ComposerStore| s.answered_controls().unwrap().controls[0].value.clone();
+        let setting = daemon.hold_one::<methods::ModelsSetControl>(0);
+        store.update(cx, |s, cx| {
+            s.set_model_control("tier", "high", cx);
+            s.models_changed(cx);
+        });
+        cx.run_until_parked();
+        // The read doesn't take the pick back while it is on its way.
+        store.read_with(cx, |s, _| assert_eq!(value(s).as_deref(), Some("high")));
+        setting.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(value(s).as_deref(), Some("low")));
+        assert_eq!(failures.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[gpui_kit::test]

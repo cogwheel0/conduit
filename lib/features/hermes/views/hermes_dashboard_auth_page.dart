@@ -186,7 +186,10 @@ final class _HermesWindowState extends State<_HermesWindow>
                   useShouldInterceptRequest: true,
                 ),
                 onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
-                initialUserScripts: UnmodifiableListView(_policy.userScripts),
+                initialUserScripts: UnmodifiableListView([
+                  ...tailscalePageScripts(_policy.root),
+                  ..._policy.userScripts,
+                ]),
                 shouldInterceptRequest: (_, request) =>
                     _policy.interceptSubresource(request),
                 onWebViewCreated: (controller) => _controller = controller,

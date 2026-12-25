@@ -1869,7 +1869,7 @@ impl ChatPane {
             ConnectionEvent::Daemon(event) => {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
-                        self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+                        self.composer_store.update(cx, |c, cx| c.models_changed(cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
                     Event::HandoffRequested(request) => self.ask_handoff(request.clone(), cx),
@@ -8749,6 +8749,31 @@ mod tests {
             assert_eq!(read_aloud(&daemon), ["a2", "b2"]);
         }
 
+        /// A comparison's first answer is read once it is done and stored,
+        /// while the other is still being written; one stored short waits.
+        #[gpui_kit::test]
+        fn a_comparisons_first_answer_is_read_before_the_other_is_done(cx: &mut TestAppContext) {
+            let (daemon, _stores, _pane, vcx, store) =
+                auto_playback(cx, serde_json::json!([asked("u1", 1)]));
+            let stored = |text: &str| {
+                let mut first = answered("a1", text, 2);
+                first["versions"] = serde_json::json!([
+                    {"id": "b1", "content": "French", "timestampMs": 2, "model": "k",
+                        "streaming": true}
+                ]);
+                chat_a(serde_json::json!([asked("u1", 1), first]))
+            };
+            daemon.returns::<methods::SpeechToggle>(reading(0, None));
+            daemon.returns::<methods::ChatsGet>(stored("Broad"));
+            turn_ends(&store, "a1", &["b1"], "Broad beans.", vcx);
+            assert!(read_aloud(&daemon).is_empty(), "read in part");
+            daemon.returns::<methods::ChatsGet>(stored("Broad beans."));
+            store.update(vcx, |s, cx| s.fetch(cx));
+            vcx.run_until_parked();
+            assert_eq!(read_aloud(&daemon), ["a1"]);
+            assert!(store.read_with(vcx, |s, _| s.is_streaming()));
+        }
+
         /// Turning Auto-Playback off drops the answers waiting to be read.
         #[gpui_kit::test]
         fn turning_auto_playback_off_drops_what_waits(cx: &mut TestAppContext) {
@@ -9343,6 +9368,11 @@ mod tests {
             pane.update_in(vcx, |p, window, cx| p.open_model_picker(window, cx));
             vcx.run_until_parked();
             assert_eq!(shown(vcx).as_deref(), Some("off"));
+            // And the servers' lists, where the daemon finds them old.
+            assert_eq!(
+                daemon.calls::<methods::ModelsRefresh>(),
+                [serde_json::json!({"asked": false})]
+            );
         }
 
         /// `/stop` stops the running answer even while another is read
