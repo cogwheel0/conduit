@@ -221,7 +221,11 @@ impl FilesView {
         self.editing = None;
         self.entries.clear();
         self.load(asked, cx);
-        // The live watch follows the folder shown.
+        self.watch(cx);
+    }
+
+    /// The live watch follows the folder shown: it takes the last one's place.
+    fn watch(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.handle.clone() {
             let rpc = self.stores.connection.read(cx).rpc();
             let watch = rpc.call::<methods::TerminalWatch>(&conduit_protocol::TerminalWatch {
@@ -232,6 +236,13 @@ impl FilesView {
                 let _ = watch.await;
             }));
         }
+    }
+
+    /// The daemon that has the terminal is back: what changed meanwhile is
+    /// read, and what changes from now on is heard of again.
+    pub fn reconnected(&mut self, cx: &mut Context<Self>) {
+        self.watch(cx);
+        self.refresh(cx);
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {

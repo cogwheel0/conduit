@@ -112,7 +112,19 @@ Future<void> adoptSentNote(
   required OutboxOp create,
   required Map<String, dynamic> raw,
   String? readerId,
-}) => db.transaction(() async {
+}) async => remapper.announce(
+  await db.transaction(
+    () => _adopt(db, remapper, create: create, raw: raw, readerId: readerId),
+  ),
+);
+
+Future<RemapEvent?> _adopt(
+  AppDatabase db,
+  IdRemapper remapper, {
+  required OutboxOp create,
+  required Map<String, dynamic> raw,
+  required String? readerId,
+}) async {
   final localId = create.chatId!;
   final serverId = raw['id'] as String;
   final local = await db.notesDao.getNote(localId);
@@ -134,7 +146,7 @@ Future<void> adoptSentNote(
     data = now.data != made.data;
   }
 
-  await remapper.remapNote(
+  final moved = await remapper.moveNote(
     localId: localId,
     serverId: serverId,
     serverCreatedAt: createdAt,
@@ -189,7 +201,8 @@ Future<void> adoptSentNote(
   if (!newer) {
     await db.notesDao.mergeServerNote(serverRaw: raw, readerId: readerId);
   }
-});
+  return moved;
+}
 
 /// Which of [tries], every one a create for the same note, made the server's
 /// note, which now reads as [there]: the only one, or the only one that reads

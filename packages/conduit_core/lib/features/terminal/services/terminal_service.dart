@@ -14,7 +14,6 @@ import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/utils/binary_text.dart';
-import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
@@ -627,51 +626,91 @@ class TerminalService {
     );
   }
 
-  /// The newest shell the server says is live for this account and
-  /// [sessionScopeId]; null when there is none, or it doesn't say.
+  /// The shells the server says are live for this account and
+  /// [sessionScopeId], newest first.
   ///
   /// Only for a server that [TerminalServerInfo.listsOwnShells].
-  Future<TerminalSessionInfo?> newestLiveShell(
+  Future<List<TerminalLiveShell>> liveShells(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async {
+    final listed = (await _shellRequest(
+      server,
+      'api/terminals',
+      sessionScopeId: sessionScopeId,
+    )).data;
+    final shells = <TerminalLiveShell>[
+      if (listed is List)
+        for (final shell in listed.whereType<Map<dynamic, dynamic>>())
+          if (_stringValue(shell['id']) case final id when id.isNotEmpty)
+            TerminalLiveShell(
+              id: id,
+              startedAt: DateTime.tryParse(_stringValue(shell['created_at'])),
+            ),
+    ];
+    final first = DateTime.fromMillisecondsSinceEpoch(0);
+    return shells
+      ..sort(
+        (a, b) => (b.startedAt ?? first).compareTo(a.startedAt ?? first),
+      );
+  }
+
+  /// What runs in the account's shells now, by shell: empty where the server
+  /// doesn't say.
+  Future<Map<String, String>> shellPrograms(
     TerminalServerInfo server, {
     required String sessionScopeId,
   }) async {
     try {
-      final response = server.isSystem
-          ? await _requestSystem(
-              server,
-              '${server.systemRoot}/${server.systemServerId}/api/terminals',
-              sessionScopeId: sessionScopeId,
-            )
-          : await _requestDirect(
-              server,
-              '/api/terminals',
-              sessionScopeId: sessionScopeId,
-            );
-      final listed = response.data;
-      if (listed is! List) return null;
-      String? newest;
-      var made = '';
-      for (final shell in listed.whereType<Map<dynamic, dynamic>>()) {
-        final id = _stringValue(shell['id']);
-        final at = _stringValue(shell['created_at']);
-        if (id.isEmpty || at.compareTo(made) < 0) continue;
-        (newest, made) = (id, at);
-      }
-      if (newest == null) return null;
-      return TerminalSessionInfo(
-        serverSelectionId: server.selectionId,
-        sessionId: newest,
+      final listed = (await _shellRequest(
+        server,
+        'sessions',
         sessionScopeId: sessionScopeId,
-      );
-    } on Object catch (error) {
-      DebugLogger.info(
-        'live shells could not be listed',
-        scope: 'terminal/shell',
-        data: <String, Object?>{'errorType': error.runtimeType.toString()},
-      );
-      return null;
+      )).data;
+      return <String, String>{
+        if (listed is List)
+          for (final entry in listed.whereType<Map<dynamic, dynamic>>())
+            if (entry['kind'] == 'shell')
+              if (_stringValue(entry['command']) case final program
+                  when program.isNotEmpty)
+                _stringValue(entry['id']): program,
+      };
+    } on Object {
+      return const <String, String>{};
     }
   }
+
+  /// Ends the live shell [id] of this account and [sessionScopeId], with
+  /// whatever runs in it.
+  Future<void> endShell(
+    TerminalServerInfo server,
+    String id, {
+    required String sessionScopeId,
+  }) => _shellRequest(
+    server,
+    'api/terminals/${Uri.encodeComponent(id)}',
+    sessionScopeId: sessionScopeId,
+    method: 'DELETE',
+  );
+
+  Future<Response<dynamic>> _shellRequest(
+    TerminalServerInfo server,
+    String path, {
+    required String sessionScopeId,
+    String method = 'GET',
+  }) => server.isSystem
+      ? _requestSystem(
+          server,
+          '${server.systemRoot}/${server.systemServerId}/$path',
+          method: method,
+          sessionScopeId: sessionScopeId,
+        )
+      : _requestDirect(
+          server,
+          '/$path',
+          method: method,
+          sessionScopeId: sessionScopeId,
+        );
 
   Uri buildWebSocketUri(TerminalServerInfo server, String sessionId) {
     final wsBase = _toWebSocketBaseUrl(
