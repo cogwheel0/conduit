@@ -26,7 +26,10 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -292,9 +295,12 @@ void main() {
 
         // The chat's push has the lock as the stop comes.
         final push = Completer<void>();
-        final pushed = locks.runExclusive(id, () async {
-          await push.future;
-          if (made) {
+        final another = Completer<void>();
+        var chatId = id;
+        final Future<void> pushed;
+        if (made) {
+          pushed = locks.runExclusive(id, () async {
+            await push.future;
             // It stores what the server answered, the question alone.
             final question = (await db.messagesDao.getMessage(id, 'q1'))!;
             await db.messagesDao.upsertLocalEcho(
@@ -306,27 +312,46 @@ void main() {
               }, 'q1').messages.single,
             );
             await pumpEventQueue();
-            return;
-          }
+          });
+          another.complete();
+        } else {
           final remapper = IdRemapper(db);
-          await remapper.remapChat(
-            localId: id,
-            serverId: 'c1',
-            serverCreatedAt: 1,
-            serverUpdatedAt: 1,
+          addTearDown(remapper.dispose);
+          final follows = Provider(
+            (ref) => remapper.remapEvents.listen((event) {
+              chatId = event.toId;
+              applyChatRemapToActiveConversation(ref, event);
+              // Somebody writes to the chat under its new id.
+              unawaited(locks.runExclusive(chatId, () => another.future));
+            }),
           );
-          locks.remapKeyInPlace(fromId: id, toId: 'c1');
-          active.remapIdInPlace(fromId: id, toId: 'c1');
-          await remapper.dispose();
-        });
+          addTearDown(container.read(follows).cancel);
+          pushed = _pushOf(
+            db,
+            FakeSyncApiClient(FakeOpenWebUiServer())
+              ..createChatGate = push.future,
+            locks: locks,
+            remapper: remapper,
+          ).pushCreateChat(id);
+        }
         final stopped = host.follows('a1').cancel(owed: replaced);
         await pumpEventQueue();
         check(shown().last.running).isFalse();
         push.complete();
         await pushed;
+        await pumpEventQueue();
+        if (!made) {
+          check(chatId).not((it) => it.startsWith('local:'));
+          final stored = (await db.messagesDao.getMessage(chatId, 'a1'))!;
+          check((jsonDecode(stored.payload) as Map)['done'])
+              .not((it) => it.equals(true));
+          another.complete();
+        }
         await stopped;
         await pumpEventQueue();
-        final left = await db.outboxDao.activeForChat('c1');
+        final stored = (await db.messagesDao.getMessage(chatId, 'a1'))!;
+        check((jsonDecode(stored.payload) as Map)['done']).equals(true);
+        final left = await db.outboxDao.activeForChat(chatId);
         for (final op in left) {
           if (op.kind != OutboxKind.requestCompletion.name) continue;
           check(requestCompletionStopped(op.payload)).isTrue();
@@ -343,6 +368,59 @@ void main() {
       });
     }
   }
+
+  test('a stopped answer is not sent as finished until the server has taken '
+      'the stop', () async {
+    server.stopGate = Completer<void>();
+    final stopped = host.follows('a1').cancel();
+    await pumpEventQueue();
+    await host.mergeSpeech('a1', {
+      'speech': [
+        {'transcript': 'I passed it on.'},
+      ],
+    });
+
+    // A copy saved while the answer streamed says nothing of its end.
+    final owui = FakeOpenWebUiServer()
+      ..seedChat(
+        id: 'c1',
+        blob: {
+          'title': 'Pond',
+          'history': {
+            'currentId': 'a1',
+            'messages': {
+              'q1': _entry('q1', 'user', 'Watch it', children: ['a1']),
+              'a1': _entry('a1', 'assistant', 'The heron', parent: 'q1'),
+            },
+          },
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      )
+      ..runTask('c1', 't1');
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    final push = _pushOf(
+      db,
+      FakeSyncApiClient(owui),
+      locks: container.read(chatLocksProvider),
+      remapper: remapper,
+    );
+    Map<Object?, Object?> onServer() =>
+        ((owui.getChatById('c1')!['chat'] as Map)['history']
+                as Map)['messages']['a1']
+            as Map;
+    await check(push.pushUpdateChat('c1')).throws<OutboxDeferralException>();
+    check(onServer()['content']).equals('The heron');
+    check(onServer()['done']).isNull();
+
+    server.stopGate!.complete();
+    await stopped;
+    owui.endTask('c1', 't1');
+    await push.pushUpdateChat('c1');
+    check(onServer()['content']).equals(_shown);
+    check(onServer()['done']).equals(true);
+  });
 
   test(
     'the server\'s copy of a stopped answer still takes its place',
@@ -374,6 +452,20 @@ void main() {
   );
 }
 
+PushSync _pushOf(
+  AppDatabase db,
+  FakeSyncApiClient client, {
+  required ConversationLocks locks,
+  required IdRemapper remapper,
+}) => PushSync(
+  client: client,
+  db: db,
+  chatLocks: locks,
+  folderLocks: FolderLocks(),
+  clock: SystemSyncClock(),
+  remapper: remapper,
+);
+
 class _Chats extends Fake implements ChatDatabaseRepository {
   _Chats(this.db);
 
@@ -391,13 +483,19 @@ class _Chats extends Fake implements ChatDatabaseRepository {
 class _Server implements HttpClientAdapter {
   var stops = 0;
 
+  /// Holds the answer to a stop.
+  Completer<void>? stopGate;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (options.path.contains('stop')) stops += 1;
+    if (options.path.contains('stop')) {
+      stops += 1;
+      await stopGate?.future;
+    }
     return ResponseBody.fromString(
       jsonEncode({
         'task_ids': stops == 0 ? ['t1'] : const <String>[],

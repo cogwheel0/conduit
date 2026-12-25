@@ -19,6 +19,11 @@ final class FakeBridgeTransport implements RealtimeBridgeTransport {
   var opened = 0;
 
   void receive(Map<String, Object?> event) {
+    // The protocol here is that of a bridge without gestures.
+    if (event['item'] case {'name': 'play_animation'}) {
+      _events.add(event);
+      return;
+    }
     _protocol.observe(event);
     _events.add(event);
   }
@@ -42,6 +47,7 @@ final class FakeBridgeTransport implements RealtimeBridgeTransport {
   void send(Map<String, Object?> command) {
     sent.add(command);
     if (command['type'] == 'bridge.ping') return;
+    if (command['type'] == 'bridge.animation.result') return;
     try {
       _protocol.command(command);
     } on RealtimeProtocolException catch (error) {

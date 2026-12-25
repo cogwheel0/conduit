@@ -789,8 +789,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
           status == 'completed' &&
           !_interrupted.contains(id)) {
         _enqueue(BridgeCommands.animationRespond(id));
-      } else if (input != null) {
-        _repliedAt = max(_repliedAt, input.spokenAt);
+      } else {
+        _repliedTo(response);
       }
     }
     _update(_state);
@@ -798,6 +798,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _host.notice(ChatVoiceModeNotice.replyIncomplete);
     }
     _flush();
+  }
+
+  /// The voice is done with the words [response] answered.
+  void _repliedTo(_Response? response) {
+    final input = _inputs[response?.inputId];
+    if (input != null) _repliedAt = max(_repliedAt, input.spokenAt);
   }
 
   /// Files what a reply said: into its delegated turn's answer, or into the
@@ -939,13 +945,16 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _speakingResponses.clear();
     _speaking = false;
     _clear(responses, released);
-    _commands.removeWhere(
-      (command) =>
-          // One that waited as a hold began was not said yet.
-          command['type'] == 'bridge.status' &&
-              !(_state.held && _isApproval(command)) ||
-          command['type'] == 'bridge.animation.respond',
-    );
+    _commands.removeWhere((command) {
+      // The words a gesture left to be answered are not answered any more.
+      if (command['type'] == 'bridge.animation.respond') {
+        _repliedTo(_responses[command['response_id']]);
+        return true;
+      }
+      // One that waited as a hold began was not said yet.
+      return command['type'] == 'bridge.status' &&
+          !(_state.held && _isApproval(command));
+    });
     _update(
       _state.copyWith(
         assistantSpeaking: false,

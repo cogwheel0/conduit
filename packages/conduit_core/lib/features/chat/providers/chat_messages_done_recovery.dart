@@ -203,9 +203,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// that streamed, and the screen would take that with any write to the chat:
   /// a call's voice writes to it right after it stopped a request.
   ///
-  /// It is no edit, so the pull replaces it. It is marked as settled here: if
-  /// it becomes one, as what the voice said is added, its push weighs it
-  /// against the server's copy.
+  /// It is no edit, so the pull replaces it. It is marked as stopped here, the
+  /// server not having taken the Stop yet: if it becomes one, as what the voice
+  /// said is added, its push leaves the server's copy as it is until then.
   Future<bool> _storeStoppedEnds(Iterable<String> ids) async {
     if (ids.isEmpty) return true;
     // On screen at once: its request can still go out before the stop reaches
@@ -230,8 +230,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (target == null) return true;
     final _OwedStoppedAnswers(:db, :answers) = target;
     try {
-      await target.locks.runExclusive(target.chatId, () async {
-        final chatId = await _chatIdNow(db, target.chatId);
+      await _withChatNow(db, target.locks, target.chatId, (chatId) async {
         for (final answer in answers) {
           final stored = await db.messagesDao.getMessage(chatId, answer.id);
           if (stored == null) continue;
@@ -259,7 +258,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
               fuller
                   ? shown.copyWith(content: stored.content, output: output)
                   : shown,
-              stoppedHere: false,
+              stoppedHere: true,
             ),
             keepDirty: true,
           );
@@ -1116,10 +1115,26 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   }
 }
 
-/// The id chat [chatId] has in [db] now: the server's, once it made the chat.
-/// Asked under the chat's lock, which its creation holds till then.
-Future<String> _chatIdNow(AppDatabase db, String chatId) async =>
-    await db.syncMetaDao.getChatRemapTarget(chatId) ?? chatId;
+/// Runs [action] with the id chat [chatId] has in [db] now, under the lock of
+/// that id: the server's, once it made the chat. A chat takes that id while
+/// its creation holds the lock of the old one, so whoever waited for that lock
+/// finds the id moved, and waits for the other.
+Future<T> _withChatNow<T>(
+  AppDatabase db,
+  ChatLocks locks,
+  String chatId,
+  Future<T> Function(String chatId) action,
+) async {
+  var id = chatId;
+  while (true) {
+    final locked = id;
+    final result = await locks.runExclusive(locked, () async {
+      id = await db.syncMetaDao.getChatRemapTarget(locked) ?? locked;
+      return id == locked ? (value: await action(locked)) : null;
+    });
+    if (result != null) return result.value;
+  }
+}
 
 Map<String, dynamic> _payloadOf(MessageRow stored) {
   final decoded = jsonDecode(stored.payload);
@@ -1129,6 +1144,13 @@ Map<String, dynamic> _payloadOf(MessageRow stored) {
 /// Whether a stored [payload] is marked as settled on this device.
 bool _isSettledHere(Map<String, dynamic> payload) => switch (payload) {
   {'metadata': {kSettledHereMetadataKey: true}} => true,
+  _ => false,
+};
+
+/// Whether a stored [payload] is marked as stopped by a Stop the server has not
+/// taken.
+bool _isStoppedHere(Map<String, dynamic> payload) => switch (payload) {
+  {'metadata': {kStoppedHereMetadataKey: true}} => true,
   _ => false,
 };
 

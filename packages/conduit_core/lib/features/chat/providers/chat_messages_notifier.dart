@@ -2572,7 +2572,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         active == null ||
         chatId == null ||
         chatId.isEmpty ||
-        isTemporaryChat(chatId) ||
+        isUnstoredChat(active) ||
         db == null ||
         locks == null ||
         updatedAt == null) {
@@ -2815,13 +2815,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     required bool asEdits,
   }) async {
     final db = owed.db;
-    final chatId = owed.chatId;
     var updatedAt = owed.updatedAt;
     try {
       updatedAt = ref.read(syncClockProvider).nowEpochSeconds();
     } catch (_) {}
     try {
-      await owed.locks.runExclusive(chatId, () async {
+      await _withChatNow(db, owed.locks, owed.chatId, (chatId) async {
         final rows = <MessageRowData>[];
         for (final ended in owed.answers) {
           final shown = _withOutputAsShown(ended);
@@ -2859,14 +2858,16 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           // before the server accepted it. One that holds less is Open WebUI
           // finishing an answer that no task runs with the text it had
           // stored, often none. One that only has this stop's own end so far
-          // ([_storeStoppedEnds]) is still to be stored as an edit.
+          // ([_storeStoppedEnds]) is still to be stored as an edit, and one
+          // marked as waiting for the stop, now that it is accepted.
           final storedByThisStop = _isStoredByThisStop(
             owed.storedHere[shown.id],
             stored,
           );
           if (current['done'] == true &&
               !storedByThisStop &&
-              (stored.dirty || !_isSettledHere(current)) &&
+              (stored.dirty && !(asEdits && _isStoppedHere(current)) ||
+                  !_isSettledHere(current)) &&
               !answerHoldsMoreThan(shownNow, null, storedNow, null)) {
             continue;
           }
@@ -2915,7 +2916,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         scope: 'chat/providers',
         error: error,
         stackTrace: stackTrace,
-        data: {'chatId': chatId},
+        data: {'chatId': owed.chatId},
       );
       return false;
     }

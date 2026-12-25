@@ -666,6 +666,7 @@ void main() {
       return <String, dynamic>{
         ...jsonDecode(row!.payload) as Map<String, dynamic>,
         'content': row!.content,
+        'dirty': row!.dirty,
       };
     }
 
@@ -2209,8 +2210,8 @@ void main() {
       });
     });
 
-    test('a Stop the server did not take stores its answer and queues its '
-        "chat's update together, or neither", () {
+    test('a Stop the server did not take queues its chat\'s update once the '
+        'store takes it, its answer marked from the Stop on', () {
       fakeAsync((async) {
         final api = _FakeApiService(_chat([question]));
         final (notifier: _, :db, :container) = streamHere(
@@ -2248,9 +2249,8 @@ void main() {
         unawaited(container.read(stopGenerationSettledProvider)());
         async.flushMicrotasks();
 
-        check(storedAnswer(async, db)['metadata'] as Map)
-            .not((it) => it.containsKey(kStoppedHereMetadataKey));
         check(updateQueued()).isFalse();
+        check(storedAnswer(async, db)['dirty']).equals(false);
 
         unawaited(db.customStatement('DROP TRIGGER outbox_refused'));
         async.flushMicrotasks();

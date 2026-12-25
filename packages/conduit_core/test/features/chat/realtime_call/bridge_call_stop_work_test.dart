@@ -208,6 +208,41 @@ void main() {
     });
   }
 
+  // The reply was a gesture alone, and the one in words that was to follow is
+  // dropped before it is asked for.
+  test('words answered with a gesture alone are missed once the voice is '
+      'stopped', () {
+    working((async) {
+      asks(async, 2);
+      transport.receive({
+        'type': 'response.output_item.done',
+        'response_id': 'resp-2',
+        'item': {
+          'type': 'function_call',
+          'status': 'completed',
+          'name': 'play_animation',
+          'call_id': 'wave',
+          'arguments': '{"name":"wave"}',
+        },
+      });
+      // A cough keeps the reply in words waiting.
+      transport.receive({
+        'type': 'input_audio_buffer.speech_started',
+        'item_id': 'cough',
+      });
+      replyEnds(async, 2);
+      check(engine.state.missed).isFalse();
+      engine.interrupt();
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'cough',
+        'transcript': '',
+      });
+      async.flushMicrotasks();
+      check(engine.state.missed).isTrue();
+    });
+  });
+
   test('what comes late of earlier words changes nothing', () {
     working((async) {
       transport.receive({
