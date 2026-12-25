@@ -91,10 +91,22 @@ class ChatAdapter
         (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
         (OutboxKind.updateChat, final id?) => _readBeforeUpdate(op, id),
         (OutboxKind.requestCompletion, final id?) => _refusedIfGone(
-          () => _pull.readIfUnread(id),
+          () => _readBeforeAsking(op, id),
         ),
         _ => false,
       };
+
+  /// A question whose save waited for the answer it follows is saved now. The
+  /// chat is read first: that says which messages above it the server has.
+  Future<bool> _readBeforeAsking(OutboxOp op, String chatId) async {
+    final answerId = decodeOutboxPayload(op.payload)['assistantMessageId'];
+    if (answerId is! String || !await _push.questionWaits(chatId, answerId)) {
+      return _pull.readIfUnread(chatId);
+    }
+    await _pull.pullChat(chatId);
+    await _push.pushWaitingQuestion(chatId, answerId);
+    return true;
+  }
 
   Future<bool> _readBeforeUpdate(OutboxOp op, String chatId) {
     Future<bool> read() => _refusedIfGone(() => _pull.readIfUnread(chatId));
