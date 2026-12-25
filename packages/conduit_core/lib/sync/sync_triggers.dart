@@ -152,11 +152,18 @@ class SyncTriggers extends _$SyncTriggers {
           _isForeground = true;
           _request('foreground');
           _restartPeriodicTimer();
+        case AppLifecyclePhase.inactive:
+          _leaveForeground();
         case AppLifecyclePhase.paused:
         case AppLifecyclePhase.detached:
-        case AppLifecyclePhase.inactive:
         case AppLifecyclePhase.hidden:
           _leaveForeground();
+          _runEngineOperation(
+            'send-resting-notes',
+            reason: 'background',
+            run: (_) =>
+                ref.read(syncEngineProvider.notifier).sendRestingNotes(),
+          );
       }
     });
 
