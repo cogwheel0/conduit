@@ -7,6 +7,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/embed_rule.dart';
+import '../../../support/web_view_features.dart';
 
 /// The web views on screen: a page runs as long as its own is mounted.
 final class _WebViews extends InAppWebViewPlatform {
@@ -29,7 +31,7 @@ final class _WebViews extends InAppWebViewPlatform {
 
   @override
   PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
-      _Features(scriptsFirst);
+      TestWebViewFeatures(scriptsFirst: scriptsFirst);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
@@ -57,17 +59,6 @@ final class _Window extends PlatformHeadlessInAppWebView {
 
   @override
   Future<void> dispose() async {}
-}
-
-final class _Features extends PlatformWebViewFeature {
-  _Features(this.scriptsFirst)
-    : super.implementation(const PlatformWebViewFeatureCreationParams());
-
-  final bool scriptsFirst;
-
-  @override
-  Future<bool> isFeatureSupported(WebViewFeature feature) async =>
-      scriptsFirst && feature == WebViewFeature.DOCUMENT_START_SCRIPT;
 }
 
 final class _WebView extends PlatformInAppWebViewWidget {
@@ -242,27 +233,7 @@ void main() {
       final params = view.widget.params;
       expect(
         params.initialSettings!.contentBlockers!.map((rule) => rule.toMap()),
-        [
-          for (final address in ['^https?://', '^wss?://'])
-            {
-              'trigger': {
-                'url-filter': address,
-                'url-filter-is-case-sensitive': false,
-                // Every kind but `popup`, which a tapped link needs.
-                'resource-type': unorderedEquals([
-                  'document',
-                  'font',
-                  'image',
-                  'media',
-                  'raw',
-                  'script',
-                  'style-sheet',
-                  'svg-document',
-                ]),
-              },
-              'action': {'type': 'block'},
-            },
-        ],
+        webViewHostRules(),
       );
       // With the web view, which reads the rules first; not after it.
       expect(

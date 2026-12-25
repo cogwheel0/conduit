@@ -81,7 +81,7 @@ final class OpenWebUiMcpApp {
 /// the server built from the app's declared domains (and one more the server
 /// adds for frames), the app's `ui` metadata and the tool that showed it.
 ///
-/// The policy is what keeps the page to the domains it declared, so an app
+/// The policy is what keeps the page's loads to the domains it declared, so an app
 /// the server sends none for is refused rather than shown without one.
 @immutable
 final class OpenWebUiMcpAppResource {

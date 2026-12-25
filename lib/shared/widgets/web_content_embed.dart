@@ -16,6 +16,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../theme/theme_extensions.dart';
 import '../utils/external_link_launcher.dart';
+import 'held_web_view.dart';
 import 'web_embed_media_player.dart';
 import 'webview_content_height.dart';
 
@@ -320,7 +321,9 @@ class WebContentFrame extends StatefulWidget {
   }) : offline = false;
 
   /// An untrusted file's page, filling the space it is given and loading
-  /// nothing from the network. [document] is the whole page, made ahead
+  /// nothing from the network. On Android it can still have a host looked up
+  /// or connected to ahead of a load, with no request: the web view has no
+  /// setting for that. [document] is the whole page, made ahead
   /// (`htmlFilePage` in the core): a file's own text is never given here.
   const WebContentFrame.offline({
     super.key,
@@ -354,20 +357,6 @@ class WebContentFrame extends StatefulWidget {
   @override
   State<WebContentFrame> createState() => _WebContentFrameState();
 }
-
-/// Every kind of load from the web, those a page's hints ask for (`RAW`) among
-/// them. Not a window (`popup`, which the plugin has no name for): a tapped
-/// link asks the app for one. WebKit takes no `|` in an address, hence two.
-final _offlineRules = [
-  for (final address in const ['^https?://', '^wss?://'])
-    ContentBlocker(
-      trigger: ContentBlockerTrigger(
-        urlFilter: address,
-        resourceType: ContentBlockerTriggerResourceType.values.toList(),
-      ),
-      action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
-    ),
-];
 
 class _WebContentFrameState extends State<WebContentFrame> {
   final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
@@ -417,9 +406,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
   /// `blockNetworkLoads` is Android's, and the page's policy does not stop
   /// WebKit from connecting to a host for `<link rel="preconnect">`.
   bool get _rulesHoldTheNetwork =>
-      widget.offline &&
-      (defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.macOS);
+      widget.offline && webViewTakesHostRules;
 
   bool get _isRemoteUrl => isRemoteWebEmbedSource(widget.source);
 
@@ -924,17 +911,15 @@ class _WebContentFrameState extends State<WebContentFrame> {
                 forMainFrameOnly: false,
                 allowedOriginRules: const {'*'},
               ),
-              if (widget.offline)
-                for (final script in const [
-                  webEmbedBlockedNetworkScript,
-                  webEmbedBlockedLinksScript,
-                ])
-                  UserScript(
-                    source: script,
-                    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-                    forMainFrameOnly: false,
-                    allowedOriginRules: const {'*'},
-                  ),
+              if (widget.offline) ...[
+                heldNetworkScript(),
+                UserScript(
+                  source: webEmbedBlockedLinksScript,
+                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                  forMainFrameOnly: false,
+                  allowedOriginRules: const {'*'},
+                ),
+              ],
             ]),
             initialSettings: InAppWebViewSettings(
               javaScriptEnabled: true,
@@ -946,8 +931,8 @@ class _WebContentFrameState extends State<WebContentFrame> {
               transparentBackground: true,
               useShouldOverrideUrlLoading: true,
               blockNetworkLoads: widget.offline,
-              contentBlockers: _rulesHoldTheNetwork
-                  ? _offlineRules
+              contentBlockers: widget.offline
+                  ? heldContentBlockers()
                   : const [],
             ),
             // Not loaded from here as below: WebKit reads the rules first, and

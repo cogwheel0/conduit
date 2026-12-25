@@ -11,6 +11,8 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_resource_cache.dart';
@@ -29,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/embed_rule.dart';
+import '../../../support/web_view_features.dart';
 
 const _app = OpenWebUiMcpApp(
   serverId: 'maps',
@@ -68,6 +71,7 @@ final class _ServingApi extends ApiService {
   _ServingApi({
     this.csp = "default-src 'none'",
     this.html = '<p>app</p>',
+    this.ui = const <String, dynamic>{},
     String serverId = 's',
   }) : super(
          serverConfig: ServerConfig(
@@ -80,6 +84,7 @@ final class _ServingApi extends ApiService {
 
   final String? csp;
   String html;
+  final Map<String, dynamic> ui;
   final requests =
       <
         ({String method, Map<String, dynamic> params, CancelToken? cancelToken})
@@ -110,7 +115,7 @@ final class _ServingApi extends ApiService {
       return {
         'html': html,
         'csp': ?csp,
-        'ui': const <String, dynamic>{},
+        'ui': ui,
         'tool': const {'name': 'show_map'},
       };
     }
@@ -121,6 +126,13 @@ final class _ServingApi extends ApiService {
 /// Plays the web view plugin: records each web view the embed builds.
 final class _WebViews extends InAppWebViewPlatform {
   final built = <PlatformInAppWebViewWidgetCreationParams>[];
+
+  /// Whether the device's web view runs a script before the page's own.
+  var scriptsFirst = true;
+
+  @override
+  PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
+      TestWebViewFeatures(scriptsFirst: scriptsFirst);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
@@ -319,6 +331,10 @@ Widget _harness(
   ),
 );
 
+final _blocksWebRtc = isA<UserScript>()
+    .having((script) => script.source, 'source', webEmbedBlockedNetworkScript)
+    .having((script) => script.forMainFrameOnly, 'main frame only', isFalse);
+
 void main() {
   testWidgets('its web view is made once the Tailscale rule knows the saved '
       'servers', (tester) async {
@@ -345,6 +361,49 @@ void main() {
     final l10n = AppLocalizations.of(tester.element(find.byType(McpAppEmbed)))!;
     expect(find.text(l10n.mcpAppLoadFailed(l10n.errorMessage)), findsOneWidget);
     expect(webViews.built, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('on an iPhone its page is held to the hosts the app declared, '
+      'and has no WebRTC in any frame', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final app = await _openApp(
+        tester,
+        _ServingApi(
+          ui: const {
+            'csp': {
+              'connectDomains': ['wss://live.tides.example'],
+              'resourceDomains': ['https://cdn.tides.example'],
+              'frameDomains': ['https://map.example'],
+            },
+          },
+        ),
+      );
+      expect(
+        app.view.initialSettings!.contentBlockers!.map((rule) => rule.toMap()),
+        webViewHostRules(
+          hosts: ['wss://live.tides.example', 'https://cdn.tides.example'],
+          frameHosts: ['https://map.example'],
+        ),
+      );
+      // The plugin sets the rules before a page given with the web view.
+      expect(app.view.initialData, isNotNull);
+      expect(app.view.initialUserScripts, contains(_blocksWebRtc));
+      await tester.pumpWidget(const SizedBox());
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('it is not shown, and says why, on an Android web view that may '
+      'run its scripts first', (tester) async {
+    final webViews = _installWebViews()..scriptsFirst = false;
+    await tester.pumpWidget(_harness(_ServingApi()));
+    await tester.pump();
+    await tester.pump();
+    expect(webViews.built, isEmpty);
+    expect(find.textContaining('web view is too old'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

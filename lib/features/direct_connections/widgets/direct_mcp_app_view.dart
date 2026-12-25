@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_app.dart';
@@ -116,8 +117,16 @@ final class _DirectMcpAppViewState extends State<DirectMcpAppView> {
           forMainFrameOnly: true,
           allowedOriginRules: {origin},
         ),
+        heldNetworkScript(),
       ]),
-      initialSettings: directMcpAppWebViewSettings(origin),
+      initialSettings: directMcpAppWebViewSettings(
+        origin,
+        hosts: [
+          ...widget.resourcePolicy.connectDomains,
+          ...widget.resourcePolicy.resourceDomains,
+        ],
+        frameHosts: widget.resourcePolicy.frameDomains,
+      ),
       onWebViewCreated: (controller) {
         if (session != _session) return;
         _controller = controller;
@@ -250,8 +259,19 @@ final class _DirectMcpAppViewState extends State<DirectMcpAppView> {
   }
 }
 
-InAppWebViewSettings directMcpAppWebViewSettings(String origin) =>
+/// The settings of a view that shows an app's or a model's page, held to
+/// [hosts] and [frameHosts] ([heldContentBlockers]). It goes with
+/// [heldNetworkScript].
+InAppWebViewSettings directMcpAppWebViewSettings(
+  String origin, {
+  Iterable<String> hosts = const [],
+  Iterable<String> frameHosts = const [],
+}) =>
     InAppWebViewSettings(
+      contentBlockers: heldContentBlockers(
+        hosts: hosts,
+        frameHosts: frameHosts,
+      ),
       javaScriptEnabled: true,
       javaScriptCanOpenWindowsAutomatically: false,
       supportMultipleWindows: false,

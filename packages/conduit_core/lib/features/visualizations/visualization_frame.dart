@@ -5,7 +5,8 @@
 /// A trust boundary. The model's HTML runs only in the frame: a
 /// `sandbox="allow-scripts"` iframe (an opaque origin, so no storage,
 /// cookies, forms, popups or navigation) under [kVisualizationFramePolicy]
-/// (no network, no frames). It reaches nothing but a message port to the
+/// (no loads from the network, no frames; the host adds what a policy does not
+/// cover, see `webViewHostRules`). It reaches nothing but a message port to the
 /// host page around it, which relays the port to the host's native bridge
 /// as JSON text. The libraries come over that port as script text, so the
 /// frame never fetches.

@@ -12,8 +12,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.dart'
     show directMcpAppBridgeMessageAllowed, directMcpAppWebViewSettings;
+import 'package:conduit/features/hermes/services/hermes_dashboard_webview_policy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
@@ -262,7 +264,7 @@ String visualizationBridgeScript({
 ///
 /// It runs in a web view only while it is on screen or about to be; off
 /// screen it keeps the height it last had. The model's HTML runs in a
-/// sandboxed frame with no network, storage or navigation, given the
+/// sandboxed frame with no loads, storage or navigation, given the
 /// libraries the user's own server serves; the frame can only report its
 /// height and errors and ask to send a message, which the user confirms.
 class VisualizationToolCall extends ConsumerStatefulWidget {
@@ -360,6 +362,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
 
   bool _didNotStart = false;
   bool _librariesUnavailable = false;
+  bool _webViewTooOld = false;
 
   /// Libraries that could not load are tried again once the chart has left
   /// the screen and comes back.
@@ -378,6 +381,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   bool get _shows =>
       !kIsWeb &&
       !_librariesUnavailable &&
+      !_webViewTooOld &&
       _call.state != VisualizationState.invalid &&
       _call.html.isNotEmpty;
 
@@ -506,6 +510,11 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   Future<void> _openPage() async {
     _opening = true;
     final generation = _generation;
+    if (!await HermesDashboardWebViewPolicy.documentStartScriptsSupported()) {
+      _opening = false;
+      if (mounted) setState(() => _webViewTooOld = true);
+      return;
+    }
     try {
       _purifier ??= await ref
           .read(visualizationLibrariesProvider)
@@ -758,6 +767,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
   // -- Drawing --
 
   ({String text, bool isError})? _statusLine(AppLocalizations l10n) {
+    if (_webViewTooOld) return (text: l10n.webViewTooOldForPage, isError: true);
     if (_librariesUnavailable) {
       return (text: l10n.visualizationLibrariesUnavailable, isError: true);
     }
@@ -815,6 +825,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             ),
             if (_call.showsToolRow ||
                 _librariesUnavailable ||
+                _webViewTooOld ||
                 _call.state == VisualizationState.invalid ||
                 (widget.callDone &&
                     _call.state != VisualizationState.accepted) ||
@@ -866,6 +877,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
           ),
           baseUrl: WebUri(page.url.toString()),
         ),
+        initialUserScripts: UnmodifiableListView([heldNetworkScript()]),
         initialSettings: directMcpAppWebViewSettings(origin)
           ..transparentBackground = true,
         onWebViewCreated: (controller) => _onWebViewCreated(controller, page),

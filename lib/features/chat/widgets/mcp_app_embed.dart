@@ -16,11 +16,13 @@ import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.
         directMcpAppBridgeMessageAllowed,
         directMcpAppNetworkRequestAllowed,
         directMcpAppWebViewSettings;
+import 'package:conduit/features/hermes/services/hermes_dashboard_webview_policy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
@@ -242,7 +244,10 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
         ),
       );
       final mayLoad = await TailscaleWebViewGate.embedReady();
+      final held =
+          await HermesDashboardWebViewPolicy.documentStartScriptsSupported();
       if (!mounted || attempt != _attempt) return;
+      if (!held) return setState(() => _failure = l10n.webViewTooOldForPage);
       if (!mayLoad) throw StateError('The web view rule is not in force');
       final resource = loaded.resource;
       final height = _validHeight(loaded.height)
@@ -500,9 +505,13 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
           forMainFrameOnly: true,
           allowedOriginRules: {origin},
         ),
+        heldNetworkScript(),
       ]),
-      initialSettings: directMcpAppWebViewSettings(origin)
-        ..transparentBackground = true,
+      initialSettings: directMcpAppWebViewSettings(
+        origin,
+        hosts: [...connect, ...resource.declaredDomains('resourceDomains')],
+        frameHosts: resource.declaredDomains('frameDomains'),
+      )..transparentBackground = true,
       onWebViewCreated: (controller) {
         _controller = controller;
         controller.addJavaScriptHandler(
