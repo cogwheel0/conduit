@@ -317,9 +317,29 @@ class WebContentFrame extends StatefulWidget {
     this.debugTreatAsSupported,
     this.debugSeedControllerForTesting = false,
     this.debugOnControllerReset,
-  });
+  }) : offline = false;
+
+  /// An untrusted file's page, filling the space it is given and loading
+  /// nothing from the network. [document] is the whole page, made ahead
+  /// (`htmlFilePage` in the core): a file's own text is never given here.
+  const WebContentFrame.offline({
+    super.key,
+    required String document,
+    this.debugTreatAsSupported,
+  }) : source = document,
+       offline = true,
+       argsText = '',
+       deferUntilExpanded = false,
+       initiallyExpanded = true,
+       showChrome = false,
+       fillAvailableHeight = true,
+       previewTitle = null,
+       previewDescription = null,
+       debugSeedControllerForTesting = false,
+       debugOnControllerReset = null;
 
   final String source;
+  final bool offline;
   final String argsText;
   final bool deferUntilExpanded;
   final bool initiallyExpanded;
@@ -408,6 +428,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
   void didUpdateWidget(covariant WebContentFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
+        oldWidget.offline != widget.offline ||
         oldWidget.argsText != widget.argsText ||
         oldWidget.deferUntilExpanded != widget.deferUntilExpanded ||
         oldWidget.initiallyExpanded != widget.initiallyExpanded ||
@@ -574,7 +595,9 @@ class _WebContentFrameState extends State<WebContentFrame> {
       if (_isRemoteUrl && remoteUri == null) {
         throw StateError('Invalid embed URL');
       }
-      final document = remoteUri != null
+      final document = widget.offline
+          ? widget.source
+          : remoteUri != null
           ? _wrapRemoteDocument(
               remoteUri,
               fillAvailableHeight: widget.fillAvailableHeight,
@@ -619,7 +642,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
     final userActivated = _isUserActivatedNavigation(navigationAction);
     if (!userActivated) {
-      if (!_shouldAllowAutomaticNavigation(targetUrl)) {
+      if (!webEmbedShouldAllowAutomaticNavigation(
+        targetUrl,
+        network: widget.offline
+            ? WebEmbedNetwork.blocked
+            : WebEmbedNetwork.allowed,
+        isForMainFrame: navigationAction.isForMainFrame,
+      )) {
         return NavigationActionPolicy.CANCEL;
       }
       _rememberRemoteFrameDocumentUrl(navigationAction, targetUrl);
@@ -868,6 +897,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
                 forMainFrameOnly: false,
                 allowedOriginRules: const {'*'},
               ),
+              if (widget.offline)
+                UserScript(
+                  source: webEmbedBlockedNetworkScript,
+                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                  forMainFrameOnly: false,
+                  allowedOriginRules: const {'*'},
+                ),
             ]),
             initialSettings: InAppWebViewSettings(
               javaScriptEnabled: true,
@@ -878,6 +914,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
               supportMultipleWindows: true,
               transparentBackground: true,
               useShouldOverrideUrlLoading: true,
+              blockNetworkLoads: widget.offline,
             ),
             onWebViewCreated: (controller) {
               unawaited(_handleWebViewCreated(controller, requestId));

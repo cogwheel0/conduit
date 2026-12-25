@@ -1370,6 +1370,10 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Página",
+  "htmlFileSource": "Código",
+  "htmlFileMissingParts": "Esta página usa archivos que no contiene. Aquí no se cargan, así que pueden faltar partes.",
+  "htmlFileTooLong": "Este archivo es demasiado grande para mostrarse como página, así que ves su código fuente.",
   "terminalFeatureDisabled": "Este servidor de terminal no expone una shell interactiva.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

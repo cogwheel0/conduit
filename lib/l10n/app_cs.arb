@@ -3085,6 +3085,10 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Stránka",
+  "htmlFileSource": "Zdrojový kód",
+  "htmlFileMissingParts": "Tato stránka používá soubory, které nejsou její součástí. Zde se nenačítají, takže některé části mohou chybět.",
+  "htmlFileTooLong": "Tento soubor je příliš velký na zobrazení jako stránka, proto vidíte jeho zdrojový kód.",
   "terminalFeatureDisabled": "Tento terminálový server nezpřístupňuje interaktivní shell.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

@@ -96,7 +96,8 @@ String webEmbedInlineArgumentsScript(String argsText) {
 
 /// Whether an embed's page may reach the network: the host's setting.
 enum WebEmbedNetwork {
-  /// The phones: the frame loads what its markup names, from any site.
+  /// An embed on the phones: the frame loads what its markup names, from any
+  /// site.
   allowed,
 
   /// Inline markup fetches nothing: its page allows inline scripts and
@@ -195,6 +196,23 @@ const String webEmbedAllFrameBootstrapScript = '''
     setTimeout(reportHeight, 0);
     setTimeout(reportHeight, 250);
     setTimeout(reportHeight, 1000);
+  })();
+''';
+
+/// For every frame of a [WebEmbedNetwork.blocked] page, before its own
+/// scripts: WebRTC, which no content policy covers, reaches the network by
+/// itself.
+const String webEmbedBlockedNetworkScript = '''
+  (() => {
+    for (const name of [
+      'RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceTransport',
+    ]) {
+      try {
+        Object.defineProperty(window, name, {
+          value: undefined, writable: false, configurable: false,
+        });
+      } catch (_) {}
+    }
   })();
 ''';
 

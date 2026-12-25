@@ -3086,6 +3086,10 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "ページ",
+  "htmlFileSource": "ソース",
+  "htmlFileMissingParts": "このページは外部のファイルを使用しています。ここでは読み込まれないため、一部が表示されないことがあります。",
+  "htmlFileTooLong": "このファイルは大きすぎてページとして表示できないため、ソースを表示しています。",
   "terminalFeatureDisabled": "このターミナルサーバーはインタラクティブシェルを公開していません。",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

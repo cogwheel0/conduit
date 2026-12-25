@@ -1383,6 +1383,10 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "Страница",
+  "htmlFileSource": "Исходный код",
+  "htmlFileMissingParts": "Эта страница использует внешние файлы. Здесь они не загружаются, поэтому некоторых частей может не хватать.",
+  "htmlFileTooLong": "Этот файл слишком большой, чтобы показать его как страницу, поэтому показан его исходный код.",
   "terminalFeatureDisabled": "Этот сервер терминала не предоставляет интерактивную оболочку.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

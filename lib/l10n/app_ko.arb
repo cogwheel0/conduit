@@ -1148,6 +1148,10 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "페이지",
+  "htmlFileSource": "소스",
+  "htmlFileMissingParts": "이 페이지는 외부 파일을 사용합니다. 여기서는 불러오지 않으므로 일부가 보이지 않을 수 있습니다.",
+  "htmlFileTooLong": "이 파일은 너무 커서 페이지로 표시할 수 없으므로 소스를 표시합니다.",
   "terminalFeatureDisabled": "이 터미널 서버는 대화형 셸을 제공하지 않습니다.",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."

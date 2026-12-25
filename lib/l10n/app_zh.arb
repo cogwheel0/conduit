@@ -1370,6 +1370,10 @@
   "@terminalPreviewUnavailable": {
     "description": "Message shown when a terminal file cannot be previewed inline."
   },
+  "htmlFilePage": "页面",
+  "htmlFileSource": "源代码",
+  "htmlFileMissingParts": "此页面使用了外部文件。这些文件不会在此处加载，因此部分内容可能缺失。",
+  "htmlFileTooLong": "此文件过大，无法显示为页面，因此显示其源代码。",
   "terminalFeatureDisabled": "此终端服务器未提供交互式 shell。",
   "@terminalFeatureDisabled": {
     "description": "Message shown when the selected terminal server disables interactive terminal sessions."
