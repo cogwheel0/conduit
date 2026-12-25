@@ -67,11 +67,12 @@ final class AccountsService {
         _announceSoon();
       }),
       // What a server is called depends on the others saved: one renamed or
-      // moved can change the name of another.
+      // moved can change the name of another. While the accounts are read
+      // again their last names stand, so a change over that read is seen.
       _container.listen<String?>(
         openWebUiAccountsProvider.select(
-          (accounts) => accounts.asData?.value
-              .map((entry) => '${entry.id}:${entry.serverName}')
+          (accounts) => accounts.value
+              ?.map((entry) => '${entry.id}:${entry.serverName}')
               .join('|'),
         ),
         (previous, next) {
@@ -131,15 +132,11 @@ final class AccountsService {
 
   late final List<ProviderSubscription<Object?>> _watches;
 
-  /// An Open WebUI account being added while a LibreChat account owns the
-  /// chats: that LibreChat account, which Cancel goes back to. The core's
+  /// The Open WebUI account being added while a LibreChat account owns the
+  /// chats, and that LibreChat account, which Cancel goes back to. The core's
   /// own addition tracking is Open WebUI's (it parks no LibreChat account).
-  String? _libreChatAdditionFrom;
-
-  /// Which addition [_libreChatAdditionFrom] is for: one that gives way
-  /// clears it only while it is still its own, not a later one's from the
-  /// same LibreChat account.
-  Object? _libreChatAddition;
+  /// Read through [_openLibreChatAddition].
+  _LibreChatAddition? _libreChatAddition;
   bool _announceScheduled = false;
   String? _lastAnnounced;
 
@@ -197,6 +194,7 @@ final class AccountsService {
     // The active account's user is loaded: fresher than its summary.
     final auth = _container.read(authStateManagerProvider).asData?.value;
     final activeUser = auth != null && auth.isAuthenticated ? auth.user : null;
+    final adding = await _openLibreChatAddition() != null;
     String? activeId;
     final accounts = <AccountSummary>[];
     for (final entry in entries) {
@@ -252,12 +250,11 @@ final class AccountsService {
       // An Open WebUI account parked for a LibreChat one in charge is not
       // in use, even while its id is still being let go of.
       activeAccountId:
-          primary == PrimaryAccount.libreChat && _libreChatAdditionFrom == null
+          primary == PrimaryAccount.libreChat && !adding
           ? null
           : activeId,
       addingAccount:
-          _container.read(accountAdditionOriginProvider) != null ||
-          _libreChatAdditionFrom != null,
+          _container.read(accountAdditionOriginProvider) != null || adding,
       libreChatAccounts: libreChat.accounts,
       primary: primary,
       activeLibreChatAccountId: libreChat.activeId,
@@ -363,23 +360,38 @@ final class AccountsService {
       }
     }
 
-    requireCurrent();
-    final inCharge =
+    bool inCharge() =>
         _primary() == PrimaryAccount.libreChat &&
         _container.read(activeLibreChatAccountProvider)?.id == accountId;
-    if (inCharge) {
+
+    requireCurrent();
+    final adding = await _openLibreChatAddition() != null;
+    requireCurrent();
+    if (inCharge() && !adding) {
       return _result(AccountChangeOutcome.alreadyActive, announce: true);
     }
-    if (!await _mayLeave(force: force)) {
+    if (!inCharge() && !await _mayLeave(force: force)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
     requireCurrent();
+    if (adding) {
+      final from = scope?.primary;
+      await _leaveLibreChatAddition();
+      if (scope != null) {
+        // That moved Open WebUI, which the scope holds too, but not who has
+        // the chats.
+        scope = AccountScope.capture(_container);
+        if (scope.primary != from) throw const AccountChangeSuperseded();
+      }
+      requireCurrent();
+      if (inCharge()) return _result(AccountChangeOutcome.done, announce: true);
+    }
     final result = await _container
         .read(primaryAccountSwitcherProvider)
         .useLibreChat(
           accountId,
           force: true,
-          stillFrom: scope == null ? null : () => scope.isCurrent,
+          stillFrom: scope == null ? null : () => scope!.isCurrent,
           stillCurrent: stillCurrent,
         );
     return _result(switch (result) {
@@ -392,6 +404,34 @@ final class AccountsService {
         debugMessage: 'no saved LibreChat account with that id',
       ),
     }, announce: true);
+  }
+
+  /// The addition begun from LibreChat, while its account is still the Open
+  /// WebUI account in use. Whatever put another one in use, or none, ended it.
+  Future<_LibreChatAddition?> _openLibreChatAddition() async {
+    final addition = _libreChatAddition;
+    if (addition == null) return null;
+    final active = await _container
+        .read(optimizedStorageServiceProvider)
+        .getEffectiveActiveServerId();
+    if (!identical(addition, _libreChatAddition)) {
+      return _openLibreChatAddition();
+    }
+    if (active == addition.accountId) return addition;
+    return _libreChatAddition = null;
+  }
+
+  /// Leaves an Open WebUI account being added from LibreChat for a LibreChat
+  /// account: parked, as Open WebUI is while LibreChat has the chats, which
+  /// also ends a sign-in still being finished. It would take them otherwise,
+  /// as one that ends before the park would with the addition still open.
+  Future<void> _leaveLibreChatAddition() async {
+    _libreChatAddition = null;
+    _container.read(accountAdditionOriginProvider.notifier).endLater()();
+    await _container
+        .read(authStateManagerProvider.notifier)
+        .parkActiveAccount();
+    _container.invalidate(openWebUiAccountsProvider);
   }
 
   /// Whether the LibreChat account now in charge is signed in, once its
@@ -466,12 +506,6 @@ final class AccountsService {
         ? null
         : await _firstAddressOf(request.serverId!);
     scope.require('an account addition begins');
-    // Only once that lookup held: Cancel goes back to LibreChat.
-    final thisAddition = Object();
-    if (fromLibreChat != null) {
-      _libreChatAdditionFrom = fromLibreChat;
-      _libreChatAddition = thisAddition;
-    }
     var moved = false;
     bool joins(OpenWebUiRegistry stored) {
       final still =
@@ -515,14 +549,8 @@ final class AccountsService {
       endAddition = addition.endLater();
     }
     // Ends this addition alone: never one begun after it, from the same
-    // account or LibreChat account included, which it gave way to.
-    void giveUp() {
-      endAddition?.call();
-      if (identical(_libreChatAddition, thisAddition)) {
-        _libreChatAdditionFrom = null;
-        _libreChatAddition = null;
-      }
-    }
+    // account included, which it gave way to.
+    void giveUp() => endAddition?.call();
 
     final bool selected;
     try {
@@ -564,6 +592,9 @@ final class AccountsService {
         args: <String, String>{'reason': 'account'},
         debugMessage: 'the addition ended before its account was selected',
       );
+    }
+    if (fromLibreChat != null) {
+      _libreChatAddition = _LibreChatAddition(config.id, from: fromLibreChat);
     }
     _container.invalidate(openWebUiAccountsProvider);
     return _result(AccountChangeOutcome.needsSignIn, announce: true);
@@ -608,17 +639,12 @@ final class AccountsService {
   /// Leaves an addition whose sign-in has not finished: the new account is
   /// dropped and the one it was added from is active again.
   Future<AccountChangeResult> cancelAdd() async {
-    final libreChat = _libreChatAdditionFrom;
-    if (libreChat != null) {
+    if (await _openLibreChatAddition() case final addition?) {
       // The new account goes (it never signed in), and the LibreChat account
       // it was added from owns the chats again.
-      _libreChatAdditionFrom = null;
-      final storage = _container.read(optimizedStorageServiceProvider);
-      final pending = await storage.getEffectiveActiveServerId();
-      if (pending != null) {
-        await _controller.signOut(pending, force: true);
-      }
-      return useLibreChat(libreChat, force: true);
+      _libreChatAddition = null;
+      await _controller.signOut(addition.accountId, force: true);
+      return useLibreChat(addition.from, force: true);
     }
     final origin = _container.read(accountAdditionOriginProvider);
     if (origin == null) return _result(AccountChangeOutcome.unchanged);
@@ -790,8 +816,8 @@ final class AccountsService {
   /// the chats now, as a sign-in on the phone makes it (the core's
   /// `persistOpenWebUiBackendPreference`).
   Future<void> _endLibreChatAddition() async {
-    if (_libreChatAdditionFrom == null) return;
-    _libreChatAdditionFrom = null;
+    if (_libreChatAddition == null) return;
+    _libreChatAddition = null;
     try {
       await persistOpenWebUiBackendPreference(
         current: _container.read(backend.preferredBackendProvider),
@@ -911,4 +937,11 @@ final class AccountsService {
         OpenWebUiAccountChangeResult.blockedByActiveReply =>
           AccountChangeOutcome.blockedByActiveReply,
       };
+}
+
+final class _LibreChatAddition {
+  _LibreChatAddition(this.accountId, {required this.from});
+
+  final String accountId;
+  final String from;
 }

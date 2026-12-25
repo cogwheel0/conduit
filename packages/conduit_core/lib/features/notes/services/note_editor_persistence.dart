@@ -29,6 +29,7 @@ final class NoteEditorWrite {
     required this.linkBase,
     required this.untitled,
     this.namesText = true,
+    this.seen,
   });
 
   final String pageId;
@@ -41,13 +42,18 @@ final class NoteEditorWrite {
   /// it would be an edit nobody made.
   final bool namesText;
 
-  NoteEditorWrite _titleOnly() => NoteEditorWrite(
-    pageId: pageId,
-    draft: draft,
-    linkBase: linkBase,
-    untitled: untitled,
-    namesText: false,
-  );
+  /// What the editor showed as stored when this write began.
+  final NoteSeen? seen;
+
+  NoteEditorWrite _as({required NoteSeen? seen, required bool namesText}) =>
+      NoteEditorWrite(
+        pageId: pageId,
+        draft: draft,
+        linkBase: linkBase,
+        untitled: untitled,
+        namesText: namesText,
+        seen: seen,
+      );
 
   String resolvedTitle(String raw) =>
       raw.trim().isEmpty ? untitled : raw.trim();
@@ -88,6 +94,10 @@ final class NoteEditorPersistence {
   bool pageMissing = false;
   String savedMarkdown = '';
   String? _savedTitle;
+
+  /// The stored Markdown the editor was given last for the page it shows, or
+  /// saved itself since. Never what a write or an attachment merely found.
+  String? _shownText;
   int _refresh = 0;
 
   /// Moves on each save started and each change that ends every save under
@@ -174,11 +184,15 @@ final class NoteEditorPersistence {
     dirty = true;
   }
 
-  void recovered(String markdown, {required bool edited}) {
+  void recovered(
+    String markdown, {
+    required String title,
+    required String stored,
+    required bool edited,
+  }) {
     _endSaves();
     _refresh++;
-    savedMarkdown = markdown;
-    _savedTitle = null;
+    tookStored(markdown, title: title, stored: stored);
     pageMissing = false;
     writeRefused = false;
     dirty = edited;
@@ -189,25 +203,32 @@ final class NoteEditorPersistence {
     forgetRetry();
     _endSaves();
     _refresh++;
-    _savedTitle = null;
     dirty = false;
     pageMissing = false;
   }
 
-  /// The editor took stored content, [markdown] under [title]: both are
-  /// what is saved now, so a later save compares against them together.
-  void tookStored(String markdown, {required String title}) {
+  /// The editor shows stored content, [stored], which it writes as
+  /// [markdown], under [title]: that is what is saved now, so a later save
+  /// compares against all of it together. Without [title], the one shown
+  /// stays.
+  void tookStored(String markdown, {required String stored, String? title}) {
     savedMarkdown = markdown;
-    _savedTitle = title;
+    _shownText = stored;
+    _savedTitle = title ?? _savedTitle;
   }
 
+  /// The stored title may be one given to the note elsewhere since, which the
+  /// editor doesn't show and has nothing to save against.
   bool changed(NoteDraftSnapshot draft, String storedTitle) =>
-      draft.title != storedTitle || draft.markdown != savedMarkdown;
+      draft.title != (_savedTitle ?? storedTitle) ||
+      draft.markdown != savedMarkdown;
 
   /// A padded or empty title from storage need not be rewritten on exit.
-  bool unsaved(NoteEditorWrite write, String storedTitle) =>
-      (write.draft.title != storedTitle && write.title != storedTitle) ||
-      write.draft.markdown != savedMarkdown;
+  bool unsaved(NoteEditorWrite write, String storedTitle) {
+    final saved = _savedTitle ?? storedTitle;
+    return (write.draft.title != saved && write.title != saved) ||
+        write.draft.markdown != savedMarkdown;
+  }
 
   Future<bool> flush({
     required bool Function() open,
@@ -302,7 +323,16 @@ final class NoteEditorPersistence {
       return await _persist(
         ticket: ticket,
         ended: ended,
-        write: write,
+        write: write._as(
+          namesText: write.draft.markdown != savedMarkdown,
+          seen: switch (_shownText) {
+            final text? => NoteSeen(
+              title: _savedTitle ?? storedTitle,
+              text: text,
+            ),
+            null => null,
+          },
+        ),
         currentSession: currentSession,
         currentPage: currentPage,
         readDraft: readDraft,
@@ -343,9 +373,14 @@ final class NoteEditorPersistence {
 
     final Note? stored;
     try {
-      stored = await persist(
-        write.draft.markdown == savedMarkdown ? write._titleOnly() : write,
-      );
+      stored = await persist(write);
+      // For the write that waits for this one, too.
+      if (stored != null &&
+          write.namesText &&
+          ended == _ended &&
+          currentPage()) {
+        _shownText = write.draft.markdown;
+      }
     } on NoteWriteDeniedException {
       final rejected = obsolete();
       if (rejected != null) return rejected;

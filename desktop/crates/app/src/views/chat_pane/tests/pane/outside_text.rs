@@ -1,0 +1,987 @@
+//! Text from outside (a Shortcut, a link, a handoff) over an unsent draft:
+//! it has the box for itself, and the draft with its files comes back.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::views::chat::composer::{ComposerMenu, Given};
+use crate::views::chat_pane::NewChatContent;
+
+const DRAFT: &str = "Half a thought";
+const SHARED: &str = "Shared note";
+
+/// The account's stored drafts, by chat (a new chat's under ""), as the
+/// daemon keeps them.
+type Kept = Arc<Mutex<BTreeMap<String, String>>>;
+
+fn keep_drafts(daemon: &FakeDaemon) -> Kept {
+    let kept = Kept::default();
+    let chat = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
+    let to = kept.clone();
+    daemon.on::<methods::DraftsSave>(move |p| {
+        let text = p["text"].as_str().unwrap_or_default().to_string();
+        to.lock().unwrap().insert(chat(p), text.clone());
+        Ok(serde_json::json!({"text": text}))
+    });
+    let from = kept.clone();
+    daemon.on::<methods::DraftsGet>(move |p| {
+        let kept = from.lock().unwrap().get(&chat(p)).cloned();
+        Ok(serde_json::json!({"text": kept.unwrap_or_default()}))
+    });
+    kept
+}
+
+/// A new chat with a draft and a file, and [`SHARED`] come in over it: from
+/// a Shortcut (`fresh`), or as a link brings it.
+fn shared_over_a_draft(
+    fresh: bool,
+    temporary: bool,
+    stores: &Stores,
+    pane: &Entity<ChatPane>,
+    vcx: &mut VisualTestContext,
+) {
+    // The bench's first New Chat was read before the drafts were kept.
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat(temporary, cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.offline = false;
+            c.set_text(DRAFT, window, cx);
+        });
+        p.composer_store.update(cx, |s, cx| {
+            s.adopt_attachments(vec![uploaded("notes.md")], cx)
+        });
+    });
+    wait_past_saves(vcx);
+    share(SHARED, fresh, pane, vcx);
+    assert_eq!(text_of(pane, vcx), SHARED);
+    assert_eq!(attachment_names(pane, vcx), Vec::<String>::new());
+}
+
+fn share(text: &str, fresh: bool, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(fresh, None, cx));
+    let content = NewChatContent {
+        text: Some(text.into()),
+        ..NewChatContent::default()
+    };
+    assert!(pane.update_in(vcx, |p, window, cx| {
+        p.compose_new_chat(&ticket, content, window, cx)
+    }));
+    wait_past_saves(vcx);
+}
+
+fn send(daemon: &FakeDaemon, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    let before = daemon.calls::<methods::TurnsSend>().len();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| c.submit(window, cx))
+    });
+    wait_past_saves(vcx);
+    let sent = daemon.calls::<methods::TurnsSend>().len();
+    assert_eq!(sent, before + 1, "nothing was sent");
+}
+
+fn empty_by_hand(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_keystrokes("secondary-a backspace");
+    wait_past_saves(vcx);
+}
+
+fn assert_draft_is_back(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    assert_eq!(text_of(pane, vcx), DRAFT);
+    assert_eq!(attachment_names(pane, vcx), ["notes.md"]);
+}
+
+/// Sent, the text goes alone, into a chat of its own; the draft is New
+/// Chat's still, with its file.
+#[gpui_kit::test]
+fn the_draft_is_back_in_new_chat_once_the_shared_text_is_sent(cx: &mut TestAppContext) {
+    for fresh in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        daemon.on::<methods::TurnsSend>(|_| {
+            Ok(serde_json::json!({
+                "chatId": "chat-new",
+                "userMessageId": "m",
+                "assistantMessageId": "a",
+            }))
+        });
+        shared_over_a_draft(fresh, false, &stores, &pane, vcx);
+        send(&daemon, &pane, vcx);
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["text"], SHARED);
+        assert!(!sent[0].to_string().contains("notes.md"), "{:?}", sent[0]);
+        assert_eq!(text_of(&pane, vcx), "", "the draft went into the chat made");
+
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        wait_past_saves(vcx);
+        assert_draft_is_back(&pane, vcx);
+    }
+}
+
+#[gpui_kit::test]
+fn the_draft_is_back_once_the_shared_text_is_deleted(cx: &mut TestAppContext) {
+    for fresh in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        shared_over_a_draft(fresh, false, &stores, &pane, vcx);
+        assert_eq!(kept.lock().unwrap()[""], DRAFT, "the stored draft changed");
+        empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+        assert_eq!(kept.lock().unwrap()[""], DRAFT);
+    }
+}
+
+/// Kept as a note, the text makes no chat: the draft is back at once.
+#[gpui_kit::test]
+fn the_draft_is_back_once_the_shared_text_is_a_note(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    daemon.on::<methods::NotesSave>(|_| {
+        let summary = serde_json::json!({"id": "n1", "title": SHARED, "updatedAtMs": 1});
+        Ok(serde_json::json!({"summary": summary}))
+    });
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.on_menu(&ComposerMenu::SaveAsNote, window, cx))
+    });
+    wait_past_saves(vcx);
+    assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+    assert_draft_is_back(&pane, vcx);
+}
+
+/// A picture has no text: the draft is back once its chip is removed.
+#[gpui_kit::test]
+fn the_draft_is_back_once_a_shared_file_is_removed(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(true, None, cx));
+    let content = NewChatContent {
+        ..late_files("Photo.txt")
+    };
+    assert!(pane.update_in(vcx, |p, window, cx| {
+        p.compose_new_chat(&ticket, content, window, cx)
+    }));
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "");
+    assert_eq!(attachment_names(&pane, vcx), ["Photo.txt"]);
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, cx| {
+            let id = s.attachments[0].local_id;
+            s.remove_attachment(id, cx)
+        })
+    });
+    wait_past_saves(vcx);
+    assert_draft_is_back(&pane, vcx);
+}
+
+/// A handoff's prompt has the box for itself too.
+#[gpui_kit::test]
+fn the_draft_is_back_once_a_handoffs_prompt_is_deleted(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    empty_by_hand(&pane, vcx);
+    pane.update_in(vcx, |p, window, cx| {
+        p.open_handoff(None, Some("Carry on from here".into()), window, cx)
+    });
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Carry on from here");
+    empty_by_hand(&pane, vcx);
+    assert_draft_is_back(&pane, vcx);
+}
+
+/// A refused send brings the shared text back over the draft, not into it.
+#[gpui_kit::test]
+fn a_refused_shared_text_is_back_alone_over_the_draft(cx: &mut TestAppContext) {
+    for temporary in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        daemon.on::<methods::TurnsSend>(|_| {
+            Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ServerError,
+            ))
+        });
+        shared_over_a_draft(true, temporary, &stores, &pane, vcx);
+        send(&daemon, &pane, vcx);
+        assert_eq!(text_of(&pane, vcx), SHARED);
+        assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
+        empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+    }
+}
+
+/// A second text takes the place of the first, untouched one; one edited
+/// since stays in the box, before the second.
+#[gpui_kit::test]
+fn a_second_shared_text_keeps_the_draft_and_what_was_edited(cx: &mut TestAppContext) {
+    for (edit, both) in [
+        ("", "A second note".to_string()),
+        (" edited", format!("{SHARED} edited\n\nA second note")),
+    ] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(edit);
+        share("A second note", true, &pane, vcx);
+        assert_eq!(text_of(&pane, vcx), both);
+        empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+    }
+}
+
+/// The text came in before the draft was read, as when the Shortcut starts the
+/// app: the draft is back all the same, and stays stored.
+#[gpui_kit::test]
+fn a_draft_not_read_yet_is_back_too(cx: &mut TestAppContext) {
+    for answered_before_the_end in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        kept.lock().unwrap().insert(String::new(), DRAFT.into());
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        let read = daemon.hold::<methods::DraftsGet>();
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        share(SHARED, true, &pane, vcx);
+        if answered_before_the_end {
+            read.release();
+            wait_past_saves(vcx);
+            assert_eq!(text_of(&pane, vcx), SHARED);
+            assert_eq!(kept.lock().unwrap()[""], DRAFT);
+            empty_by_hand(&pane, vcx);
+        } else {
+            empty_by_hand(&pane, vcx);
+            read.release();
+            wait_past_saves(vcx);
+        }
+        assert_eq!(text_of(&pane, vcx), DRAFT);
+        assert_eq!(kept.lock().unwrap()[""], DRAFT);
+    }
+}
+
+/// Changed before the draft was read, the words are stored once it is.
+#[gpui_kit::test]
+fn words_changed_before_the_draft_was_read_are_stored_with_it(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = keep_drafts(&daemon);
+    kept.lock().unwrap().insert(String::new(), DRAFT.into());
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let read = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    share(SHARED, true, &pane, vcx);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(" and mine");
+    wait_past_saves(vcx);
+    assert_eq!(kept.lock().unwrap()[""], DRAFT);
+    read.release();
+    wait_past_saves(vcx);
+    let both = format!("{SHARED} and mine\n\n{DRAFT}");
+    assert_eq!(kept.lock().unwrap()[""], both);
+}
+
+/// Words from outside that the user changed are the user's: they outlive the
+/// app, in front of the draft, until they are sent or gone.
+#[gpui_kit::test]
+fn changed_words_from_outside_are_stored_before_the_draft(cx: &mut TestAppContext) {
+    for end in ["sent", "emptied", "left"] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        daemon.on::<methods::TurnsSend>(|_| {
+            Ok(serde_json::json!({
+                "chatId": "chat-new", "userMessageId": "m", "assistantMessageId": "a"
+            }))
+        });
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(" and mine");
+        let both = format!("{SHARED} and mine\n\n{DRAFT}");
+        if end == "left" {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            assert_eq!(kept.lock().unwrap()[""], both);
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            wait_past_saves(vcx);
+            assert_eq!(text_of(&pane, vcx), format!("{SHARED} and mine"));
+            continue;
+        }
+        wait_past_saves(vcx);
+        assert_eq!(kept.lock().unwrap()[""], both);
+        if end == "sent" {
+            send(&daemon, &pane, vcx);
+        } else {
+            empty_by_hand(&pane, vcx);
+            assert_draft_is_back(&pane, vcx);
+        }
+        assert_eq!(kept.lock().unwrap()[""], DRAFT, "{end}");
+    }
+}
+
+/// New Chat leaves an untouched text from outside for the draft. One that was
+/// changed stays.
+#[gpui_kit::test]
+fn new_chat_brings_the_draft_back(cx: &mut TestAppContext) {
+    for changed in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        if changed {
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input(" and mine");
+        }
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        wait_past_saves(vcx);
+        if changed {
+            assert_eq!(text_of(&pane, vcx), format!("{SHARED} and mine"));
+        } else {
+            assert_draft_is_back(&pane, vcx);
+        }
+    }
+}
+
+/// Files shared without a word have a composition of their own as well.
+#[gpui_kit::test]
+fn shared_files_do_not_go_out_with_the_draft(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    empty_by_hand(&pane, vcx);
+    assert_draft_is_back(&pane, vcx);
+    let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(false, None, cx));
+    assert!(pane.update_in(vcx, |p, window, cx| {
+        p.compose_new_chat(&ticket, late_files("Photo.txt"), window, cx)
+    }));
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "");
+    assert_eq!(attachment_names(&pane, vcx), ["Photo.txt"]);
+    remove_last_file(&pane, vcx);
+    assert_draft_is_back(&pane, vcx);
+}
+
+/// The draft's message is on its way as a text comes in: that text is not taken
+/// for what was typed while it waited, and a refused message is a draft again.
+#[gpui_kit::test]
+fn a_first_message_on_its_way_and_a_text_from_outside_stay_apart(cx: &mut TestAppContext) {
+    for refused in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        daemon.on::<methods::TurnsSend>(move |_| match refused {
+            true => Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ServerError,
+            )),
+            false => Ok(serde_json::json!({
+                "chatId": "chat-new", "userMessageId": "m", "assistantMessageId": "a"
+            })),
+        });
+        shared_over_a_draft(false, false, &stores, &pane, vcx);
+        empty_by_hand(&pane, vcx);
+        let sent = daemon.hold::<methods::TurnsSend>();
+        send(&daemon, &pane, vcx);
+        share(SHARED, false, &pane, vcx);
+        sent.release();
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), SHARED);
+        assert!(!kept.lock().unwrap().contains_key("chat-new"));
+        empty_by_hand(&pane, vcx);
+        if refused {
+            assert_draft_is_back(&pane, vcx);
+        } else {
+            assert_eq!(text_of(&pane, vcx), "");
+        }
+    }
+}
+
+/// A handoff's model is for its message: the draft has its own back.
+#[gpui_kit::test]
+fn a_handoffs_model_is_not_new_chats(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::ModelsList>(|_| {
+        Ok(serde_json::json!({
+            "models": [{"id": "wren", "name": "Wren"}, {"id": "owl", "name": "Owl"}],
+            "selectedId": "wren",
+        }))
+    });
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    empty_by_hand(&pane, vcx);
+    let shown = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            let model = p.composer_store.read(cx).selected_model();
+            model.map(|m| m.id.clone())
+        })
+    };
+    pane.update_in(vcx, |p, window, cx| {
+        p.open_handoff(Some("owl".into()), Some("Go on".into()), window, cx)
+    });
+    wait_past_saves(vcx);
+    assert_eq!(shown(vcx).as_deref(), Some("owl"));
+    empty_by_hand(&pane, vcx);
+    assert_eq!(shown(vcx).as_deref(), Some("wren"));
+    assert!(daemon.calls::<methods::ModelsSelect>().is_empty());
+}
+
+/// Away to another chat and back, the text from outside is still over the
+/// draft, whatever either holds: words, a file, or both.
+#[gpui_kit::test]
+fn the_draft_stays_covered_over_a_visit_to_another_chat(cx: &mut TestAppContext) {
+    for (draft, words) in [("", SHARED), (DRAFT, SHARED), (DRAFT, ""), ("", "")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| c.set_text(draft, window, cx));
+            p.composer_store.update(cx, |s, cx| {
+                s.adopt_attachments(vec![uploaded("notes.md")], cx)
+            });
+        });
+        wait_past_saves(vcx);
+        let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(true, None, cx));
+        let content = NewChatContent {
+            text: Some(words.into()),
+            carried: if words.is_empty() {
+                vec![uploaded("photo.jpg")]
+            } else {
+                vec![]
+            },
+            ..NewChatContent::default()
+        };
+        assert!(pane.update_in(vcx, |p, window, cx| {
+            p.compose_new_chat(&ticket, content, window, cx)
+        }));
+        wait_past_saves(vcx);
+        let files: &[&str] = if words.is_empty() {
+            &["photo.jpg"]
+        } else {
+            &[]
+        };
+        assert_eq!(attachment_names(&pane, vcx), files);
+
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        wait_past_saves(vcx);
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), words, "over {draft:?}");
+        assert_eq!(attachment_names(&pane, vcx), files, "over {draft:?}");
+
+        if words.is_empty() {
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |s, cx| {
+                    let id = s.attachments[0].local_id;
+                    s.remove_attachment(id, cx)
+                })
+            });
+            wait_past_saves(vcx);
+        } else {
+            empty_by_hand(&pane, vcx);
+        }
+        assert_eq!(text_of(&pane, vcx), draft);
+        assert_eq!(attachment_names(&pane, vcx), ["notes.md"]);
+    }
+}
+
+fn attach(name: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update(vcx, |p, cx| {
+        p.composer_store
+            .update(cx, |s, cx| s.adopt_attachments(vec![uploaded(name)], cx))
+    });
+    vcx.run_until_parked();
+}
+
+fn remove_last_file(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, cx| {
+            let id = s.attachments.last().unwrap().local_id;
+            s.remove_attachment(id, cx)
+        })
+    });
+    wait_past_saves(vcx);
+}
+
+/// A model named with `@`, and one to compare with.
+fn choose_models(id: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    let model: conduit_protocol::ModelSummary =
+        serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, cx| {
+            s.set_mention(Some(model.clone()), cx);
+            s.compare_with = vec![model];
+        })
+    });
+    vcx.run_until_parked();
+}
+
+fn models_chosen(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> Vec<String> {
+    pane.read_with(vcx, |p, cx| {
+        let s = p.composer_store.read(cx);
+        s.mention
+            .iter()
+            .chain(&s.compare_with)
+            .map(|m| m.id.clone())
+            .collect()
+    })
+}
+
+/// A text from outside with something added to it stays when a second one
+/// comes; what only came with it goes with it.
+#[gpui_kit::test]
+fn what_was_added_to_the_first_text_outlives_the_second(cx: &mut TestAppContext) {
+    for (added, models) in [(true, false), (false, true), (false, false)] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(true, None, cx));
+        let content = NewChatContent {
+            text: Some(SHARED.into()),
+            carried: vec![uploaded("photo.jpg")],
+            ..NewChatContent::default()
+        };
+        assert!(pane.update_in(vcx, |p, window, cx| {
+            p.compose_new_chat(&ticket, content, window, cx)
+        }));
+        wait_past_saves(vcx);
+        if added {
+            attach("plan.md", &pane, vcx);
+        }
+        if models {
+            choose_models("owl", &pane, vcx);
+        }
+        share("A second note", true, &pane, vcx);
+        if !added && !models {
+            assert_eq!(text_of(&pane, vcx), "A second note");
+            assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
+            continue;
+        }
+        assert_eq!(text_of(&pane, vcx), format!("{SHARED}\n\nA second note"));
+        let mut files = vec!["photo.jpg"];
+        files.extend(added.then_some("plan.md"));
+        assert_eq!(attachment_names(&pane, vcx), files);
+        let chosen: &[&str] = if models { &["owl", "owl"] } else { &[] };
+        assert_eq!(models_chosen(&pane, vcx), chosen);
+    }
+}
+
+/// A note that could not be saved is back in the box with the file that was
+/// added to it, and none of it in the draft under it.
+#[gpui_kit::test]
+fn a_failed_note_keeps_its_file_to_itself(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::NotesSave>(|_| {
+        Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::ServerError,
+        ))
+    });
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    attach("plan.md", &pane, vcx);
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.on_menu(&ComposerMenu::SaveAsNote, window, cx))
+    });
+    wait_past_saves(vcx);
+    let notes = daemon.calls::<methods::NotesSave>();
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].to_string().contains(SHARED));
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    assert_eq!(attachment_names(&pane, vcx), ["plan.md"]);
+    empty_by_hand(&pane, vcx);
+    remove_last_file(&pane, vcx);
+    assert_draft_is_back(&pane, vcx);
+}
+
+/// Models chosen for a text from outside go with it; the draft's come back.
+#[gpui_kit::test]
+fn models_chosen_for_one_text_are_not_the_others(cx: &mut TestAppContext) {
+    for own in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        empty_by_hand(&pane, vcx);
+        if own {
+            choose_models("wren", &pane, vcx);
+        }
+        share(SHARED, true, &pane, vcx);
+        assert_eq!(models_chosen(&pane, vcx), Vec::<String>::new());
+        choose_models("owl", &pane, vcx);
+        empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+        let chosen: &[&str] = if own { &["wren", "wren"] } else { &[] };
+        assert_eq!(models_chosen(&pane, vcx), chosen);
+    }
+}
+
+/// The account may only have temporary chats, from now on or no longer, while
+/// a text from outside is in the box: it stays there alone, and the draft
+/// comes back.
+#[gpui_kit::test]
+fn a_new_chat_that_changes_its_kind_keeps_the_two_apart(cx: &mut TestAppContext) {
+    for changed in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        let only_temporary = |on: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    temporary_chats_only: on,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            wait_past_saves(vcx);
+        };
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        let mut text = SHARED.to_string();
+        if changed {
+            pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+            vcx.simulate_input(" and mine");
+            wait_past_saves(vcx);
+            text += " and mine";
+        }
+        for on in [true, false, true, false] {
+            only_temporary(on, vcx);
+            assert_eq!(
+                pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary),
+                on
+            );
+            assert_eq!(text_of(&pane, vcx), text);
+            if on {
+                assert_eq!(kept.lock().unwrap()[""], DRAFT);
+            }
+        }
+        empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+        assert_eq!(kept.lock().unwrap()[""], DRAFT);
+    }
+}
+
+/// A visit to another chat takes neither the model a handoff suggested nor the
+/// mentions of its text.
+#[gpui_kit::test]
+fn a_visit_keeps_the_handoffs_model_and_mentions(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::ModelsList>(|_| {
+        Ok(serde_json::json!({
+            "models": [{"id": "wren", "name": "Wren"}, {"id": "owl", "name": "Owl"}],
+            "selectedId": "wren",
+        }))
+    });
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    pane.update_in(vcx, |p, window, cx| {
+        p.open_handoff(Some("owl".into()), Some("Go on".into()), window, cx)
+    });
+    wait_past_saves(vcx);
+    let mention = conduit_protocol::ComposerMentionDto {
+        start: 4,
+        end: 10,
+        id: "skill-1".into(),
+        label: "Sowing".into(),
+        id_type: "S".into(),
+        kind: conduit_protocol::MentionKind::Skill,
+    };
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.set_text("", window, cx);
+            c.restore_with("Use $sowing", &[mention], window, cx)
+        })
+    });
+    for chat in ["c1", "c2"] {
+        stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+        wait_past_saves(vcx);
+    }
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    wait_past_saves(vcx);
+    pane.read_with(vcx, |p, cx| {
+        assert_eq!(p.composer.read(cx).text(cx), "Use $sowing");
+        assert_eq!(p.composer.read(cx).mentions(cx).len(), 1);
+        let model = p.composer_store.read(cx).selected_model();
+        assert_eq!(model.map(|m| m.id.as_str()), Some("owl"));
+    });
+}
+
+/// What was asked for in the draft and arrives while a text from outside has
+/// the box is the draft's: words wait for it, and nothing goes to the other.
+#[gpui_kit::test]
+fn what_arrives_for_the_draft_waits_for_it(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    empty_by_hand(&pane, vcx);
+    let asked = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).ticket());
+    share(SHARED, false, &pane, vcx);
+    let holds = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).holds(asked));
+    assert!(!holds, "a file picked for the draft would go to the other");
+    pane.update_in(vcx, |p, window, cx| {
+        p.take_given_text(asked, " and more", window, cx);
+        let picked = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let picked = Given::Files(vec![picked.into()]);
+        p.composer
+            .update(cx, |c, cx| c.give_for(asked, picked, window, cx));
+    });
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
+    empty_by_hand(&pane, vcx);
+    assert_eq!(text_of(&pane, vcx), format!("{DRAFT} and more"));
+    assert_eq!(attachment_names(&pane, vcx), ["notes.md", "Cargo.toml"]);
+    let holds = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).holds(asked));
+    assert!(holds, "the draft is the one it was asked for");
+}
+
+/// New Chat is pressed while the draft's own message is still on its way: if
+/// that is refused, its words are back.
+#[gpui_kit::test]
+fn a_refused_message_is_back_after_new_chat(cx: &mut TestAppContext) {
+    for fresh in [true, false] {
+        for visit in [true, false] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            keep_drafts(&daemon);
+            daemon.on::<methods::TurnsSend>(|_| {
+                Err(conduit_daemon::RpcError::new(
+                    conduit_protocol::ErrorCode::ServerError,
+                ))
+            });
+            shared_over_a_draft(false, false, &stores, &pane, vcx);
+            empty_by_hand(&pane, vcx);
+            let sent = daemon.hold::<methods::TurnsSend>();
+            send(&daemon, &pane, vcx);
+            share(SHARED, fresh, &pane, vcx);
+            if visit {
+                stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+                wait_past_saves(vcx);
+            }
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            wait_past_saves(vcx);
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            wait_past_saves(vcx);
+            assert_eq!(text_of(&pane, vcx), "");
+            sent.release();
+            wait_past_saves(vcx);
+            assert_draft_is_back(&pane, vcx);
+        }
+    }
+}
+
+/// Another chat is visited before the draft was read: what is typed into the
+/// text from outside afterwards is stored, before the draft.
+#[gpui_kit::test]
+fn a_draft_not_read_before_a_visit_is_read_after_it(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = keep_drafts(&daemon);
+    kept.lock().unwrap().insert(String::new(), DRAFT.into());
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let read = daemon.hold::<methods::DraftsGet>();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    share(SHARED, true, &pane, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    read.release();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    wait_past_saves(vcx);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(" and mine");
+    wait_past_saves(vcx);
+    let both = format!("{SHARED} and mine\n\n{DRAFT}");
+    assert_eq!(kept.lock().unwrap()[""], both);
+}
+
+/// Words the app gives New Chat wait for its stored draft, also when a text
+/// from outside comes in first.
+#[gpui_kit::test]
+fn given_words_wait_for_a_draft_not_read_yet(cx: &mut TestAppContext) {
+    for visit in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        kept.lock().unwrap().insert(String::new(), DRAFT.into());
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        let read = daemon.hold::<methods::DraftsGet>();
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer
+                .update(cx, |c, cx| c.give_text(" with this", window, cx))
+        });
+        share(SHARED, false, &pane, vcx);
+        read.release();
+        wait_past_saves(vcx);
+        if visit {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            wait_past_saves(vcx);
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            wait_past_saves(vcx);
+        }
+        assert_eq!(text_of(&pane, vcx), SHARED);
+        empty_by_hand(&pane, vcx);
+        assert_eq!(text_of(&pane, vcx), format!("{DRAFT} with this"));
+    }
+}
+
+/// A handoff's model answers for its message alone: once it goes, the files
+/// and Send of the draft go by the draft's model again, and a plain text that
+/// takes its place has New Chat's.
+#[gpui_kit::test]
+fn what_a_handoffs_model_takes_goes_with_it(cx: &mut TestAppContext) {
+    for replaced in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(serde_json::json!({
+                "models": [{"id": "wren", "name": "Wren"}, {"id": "owl", "name": "Owl"}],
+                "selectedId": "wren",
+            }))
+        });
+        daemon.on::<methods::ComposerOptions>(|_| {
+            Ok(serde_json::json!({
+                "context": true,
+                "attachmentRoute": {"destination": "openWebUi"},
+            }))
+        });
+        shared_over_a_draft(false, false, &stores, &pane, vcx);
+        empty_by_hand(&pane, vcx);
+        pane.update_in(vcx, |p, window, cx| {
+            p.open_handoff(Some("owl".into()), Some("Go on".into()), window, cx)
+        });
+        wait_past_saves(vcx);
+        if replaced {
+            share(SHARED, false, &pane, vcx);
+        } else {
+            empty_by_hand(&pane, vcx);
+            assert_draft_is_back(&pane, vcx);
+        }
+        pane.read_with(vcx, |p, cx| {
+            let s = p.composer_store.read(cx);
+            assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("wren"));
+            assert!(s.route().is_some(), "Send waits for the model's answer");
+            assert_eq!(s.takes_context(), Some(true));
+        });
+    }
+}
+
+/// A text from outside is on its way, the next words are typed, and another
+/// text comes in: neither goes to the chat the first one makes.
+#[gpui_kit::test]
+fn a_later_text_does_not_follow_the_one_being_sent(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = keep_drafts(&daemon);
+    daemon.on::<methods::TurnsSend>(|_| {
+        Ok(serde_json::json!({
+            "chatId": "chat-new", "userMessageId": "m", "assistantMessageId": "a"
+        }))
+    });
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    let sent = daemon.hold::<methods::TurnsSend>();
+    send(&daemon, &pane, vcx);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("Typed since");
+    share("A second note", false, &pane, vcx);
+    sent.release();
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "Typed since\n\nA second note");
+    assert!(!kept.lock().unwrap().contains_key("chat-new"));
+    empty_by_hand(&pane, vcx);
+    assert_draft_is_back(&pane, vcx);
+}
+
+/// Two notes are saved at once. The first one brings the draft back, and the
+/// words of the second, refused, are not lost.
+#[gpui_kit::test]
+fn a_second_note_that_fails_is_back(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::NotesSave>(|p| {
+        if p.to_string().contains("The second") {
+            return Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ServerError,
+            ));
+        }
+        let summary = serde_json::json!({"id": "n1", "title": SHARED, "updatedAtMs": 1});
+        Ok(serde_json::json!({"summary": summary}))
+    });
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    let save = |vcx: &mut VisualTestContext| {
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer
+                .update(cx, |c, cx| c.on_menu(&ComposerMenu::SaveAsNote, window, cx))
+        });
+        vcx.run_until_parked();
+    };
+    let answers = daemon.hold::<methods::NotesSave>();
+    save(vcx);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("The second");
+    save(vcx);
+    answers.release();
+    wait_past_saves(vcx);
+    assert_eq!(daemon.calls::<methods::NotesSave>().len(), 2);
+    assert_eq!(text_of(&pane, vcx), format!("The second\n\n{DRAFT}"));
+    assert_eq!(attachment_names(&pane, vcx), ["notes.md"]);
+}
+
+/// A refused message from outside whose place is taken goes to the draft with
+/// all it had added, but the draft's models stay its own.
+#[gpui_kit::test]
+fn a_refused_message_leaves_the_drafts_models_alone(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::TurnsSend>(|_| {
+        Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::ServerError,
+        ))
+    });
+    daemon.on::<methods::ModelsList>(|_| {
+        Ok(serde_json::json!({
+            "models": [{"id": "wren", "name": "Wren"}, {"id": "owl", "name": "Owl"}],
+            "selectedId": "wren",
+        }))
+    });
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(serde_json::json!({
+            "compareModels": true,
+            "context": true,
+            "attachmentRoute": {"destination": "openWebUi"},
+        }))
+    });
+    let know = |name: &str, vcx: &mut VisualTestContext| {
+        let item = serde_json::from_value(serde_json::json!({"id": name, "name": name})).unwrap();
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |s, cx| s.add_knowledge(item, cx))
+        });
+    };
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    empty_by_hand(&pane, vcx);
+    know("Garden", vcx);
+    share(SHARED, false, &pane, vcx);
+    know("Harbour", vcx);
+    attach("plan.md", &pane, vcx);
+    choose_models("owl", &pane, vcx);
+    let sent = daemon.hold::<methods::TurnsSend>();
+    send(&daemon, &pane, vcx);
+    share("A second note", false, &pane, vcx);
+    sent.release();
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "A second note");
+    empty_by_hand(&pane, vcx);
+    assert_eq!(text_of(&pane, vcx), format!("{SHARED}\n\n{DRAFT}"));
+    assert_eq!(attachment_names(&pane, vcx), ["plan.md", "notes.md"]);
+    let known = pane.read_with(vcx, |p, cx| {
+        let known = &p.composer_store.read(cx).knowledge;
+        known.iter().map(|k| k.name.clone()).collect::<Vec<_>>()
+    });
+    assert_eq!(known, ["Garden", "Harbour"]);
+    assert_eq!(models_chosen(&pane, vcx), Vec::<String>::new());
+}

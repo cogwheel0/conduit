@@ -45,9 +45,15 @@ extension _ModelsServiceEffort on ModelsService {
     }
     sameAccount();
     Map<String, dynamic>? draft;
+    String? sent;
     try {
       if (chatId == null) {
-        await setReasoningEffortForModel(_container.read, model, effort);
+        await setReasoningEffortForModel(
+          _container.read,
+          model,
+          effort,
+          pick: made,
+        );
         if (_savedOnChat(model)) {
           draft = <String, dynamic>{...openWebUiChatParamsFrom(request.draft)}
             ..remove(kChatParamReasoningEffort);
@@ -70,6 +76,7 @@ extension _ModelsServiceEffort on ModelsService {
         sameAccount();
         final read = _container.read;
         await setReasoningEffortForModel(read, model, effort, pick: made);
+        sent = await reasoningEffortSentTo(ref, model, to);
       }
     } on OpenWebUiChatSettingsException catch (error) {
       throw chatSettingsFailure(error.reason);
@@ -82,6 +89,14 @@ extension _ModelsServiceEffort on ModelsService {
     }
     final options = await _options(model);
     sameAccount();
-    return options.copyWith(draft: draft);
+    // The model's own pick may be a later one's by now, made in another chat.
+    final pick = options.reasoning.current;
+    if (draft != null) {
+      sent = reasoningEffortSent(model, chatParams: draft, pick: pick);
+    }
+    return options
+        .copyWith(draft: draft)
+        .copyWith
+        .reasoning(current: sent ?? pick);
   }
 }

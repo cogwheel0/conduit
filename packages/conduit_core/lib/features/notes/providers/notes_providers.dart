@@ -328,12 +328,16 @@ Future<void> _refreshUnknownNoteAccess(
   );
 }
 
-/// Durable note title/data edit. Returns the stored note (from the just-written
-/// row), or `null` if the row no longer exists (e.g. concurrently deleted) or
+/// Durable note title/data edit. Returns the note as this write left it, or
+/// `null` if the row no longer exists (e.g. concurrently deleted) or
 /// the session changed before the write, in which case nothing was written.
 ///
 /// Throws [NoteWriteDeniedException] when the account may not edit the note;
 /// the row and any draft already in it are left as they were.
+///
+/// [seen] is what an open editor shows of the note: a text stored since is
+/// kept in a conflict copy, and a new title stays unless the editor's was
+/// changed too.
 ///
 /// [owner] is the session the caller opened the note under; without one the
 /// session active at the call is used. Either way it is held for the whole
@@ -347,6 +351,7 @@ Future<Note?> durableUpdateNote(
   Map<String, dynamic>? data,
   Map<String, dynamic> Function(Map<String, dynamic> existing)? dataFrom,
   String? pageId,
+  NoteSeen? seen,
   NoteMutationOwner? owner,
 }) async {
   final session = owner ?? NoteMutationOwner.capture(ref);
@@ -358,8 +363,11 @@ Future<Note?> durableUpdateNote(
   if (!session.isCurrent(ref)) return null;
 
   final noteLocks = ref.read(noteLocksProvider);
-  var written = false;
-  await noteLocks.runExclusive(resolvedId, () async {
+  NoteRow? written;
+  // Read, compared and written in one transaction: a conflict copy is also
+  // written under the lock of its original, not its own, and a text that is
+  // replaced is kept or the write fails as a whole.
+  Future<void> write() => db.transaction(() async {
     if (!session.isCurrent(ref)) return;
     requireNoteWriteAccess(
       await db.notesDao.getNote(resolvedId),
@@ -377,6 +385,7 @@ Future<Note?> durableUpdateNote(
     // already is no edit, and must not go over a change made elsewhere.
     final existingRow = await db.notesDao.getNote(resolvedId);
     Map<String, dynamic>? mergedData;
+    ({Map<String, dynamic> text, Map<String, dynamic> beside})? kept;
     if (data != null || dataFrom != null) {
       final existing = existingRow == null
           ? const <String, dynamic>{}
@@ -390,14 +399,32 @@ Future<Note?> durableUpdateNote(
       if (patch.isNotEmpty) {
         mergedData = applyNoteContentEdit(existing, patch, pageId: pageId);
       }
+      // A sync put another text under the open editor: it is kept, as the
+      // editor's takes its place.
+      if (mergedData != null && existingRow != null && seen != null) {
+        final page = notePageIdIn(existing, pageId);
+        final stored = notePageMarkdown(existing, page);
+        if (seen.isNews(stored) &&
+            stored != notePageMarkdown(mergedData, page)) {
+          Map<String, dynamic> textOf(Map<String, dynamic> data) =>
+              noteDataIsMultiPage(data)
+              ? {'content': notePageContent(data, page)}
+              : noteDataForConflictCopy(data);
+          kept = (text: textOf(existing), beside: textOf(mergedData));
+        }
+      }
     }
 
     // The awaits above can span an account switch: look once more, with no
     // await between this check and the write.
     if (!session.isCurrent(ref)) return;
-    written = true;
-    final renamed = title != null && title != existingRow?.title;
+    written = existingRow;
+    final renamed =
+        title != null && title != existingRow?.title && title != seen?.title;
     if (!renamed && mergedData == null) return;
+    if (kept case (:final text, :final beside)?) {
+      await db.notesDao.keepInConflictCopy(existingRow!, text, beside: beside);
+    }
     await db.notesDao.updateNoteWithOutbox(
       resolvedId,
       title: renamed ? Value(title) : const Value<String>.absent(),
@@ -407,9 +434,13 @@ Future<Note?> durableUpdateNote(
       localUpdatedAtNs: _localNoteNowNs(),
       enqueue: true,
     );
+    written = await db.notesDao.getNote(resolvedId);
   });
-  if (!written) return null;
-  return _readBackThenDrainNote(ref, db, resolvedId);
+  await noteLocks.runExclusive(resolvedId, write);
+  final row = written;
+  if (row == null) return null;
+  unawaited(_drainNotes(ref));
+  return _noteFromRow(row);
 }
 
 /// Durable pin toggle. Returns the stored note (from the just-written row) or

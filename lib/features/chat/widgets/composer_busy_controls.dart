@@ -6,6 +6,19 @@ part of 'modern_chat_input.dart';
 /// Redirect ([composerRedirectOfferedProvider]), Steer opens a menu of Steer
 /// and Redirect.
 extension _ComposerBusyControls on _ModernChatInputState {
+  /// What the open chat's answer allows in this box. In a channel's, nothing:
+  /// the chat stays open behind the channel, and the words typed here are not
+  /// for it, nor is its answer stopped from here.
+  ComposerBusyFacts _busyFacts(ComposerAvailabilityRead read) =>
+      widget.onPostDraft == null
+      ? read(composerBusyFactsProvider)
+      : (
+          answering: false,
+          stop: false,
+          queue: false,
+          hermes: ComposerBusyHermes.none,
+        );
+
   List<Widget> _buildBusyControls(
     AppLocalizations l10n,
     ComposerBusyActions actions,

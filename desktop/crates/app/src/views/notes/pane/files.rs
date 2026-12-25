@@ -297,7 +297,7 @@ impl NotePane {
                         .iter()
                         .filter_map(|b| b.file_link())
                         .collect();
-                    this.base_ops = detail.ops.clone();
+                    this.base_ops = with_files(&this.base_ops, &links);
                     if let Some(d) = &mut this.detail {
                         d.files = detail.files.clone();
                     }

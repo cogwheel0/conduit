@@ -73,6 +73,22 @@ Model? _knownIn(ChatModelRead read, Conversation? chat) {
       : null;
 }
 
+/// Whether [model] is the one the open chat was saved with or that was picked
+/// in it, a new chat's too, or a chat that is open has none yet. A new chat
+/// with no pick is on none: what is selected is still the last chat's.
+bool openChatIsOn(ChatModelRead read, Model? model) {
+  final chat = read(activeConversationProvider);
+  final known =
+      read(isManualModelSelectionProvider.notifier).pickIn(chat) ??
+      _knownIn(read, chat);
+  final id = known?.id ?? _savedModelId(chat);
+  return id.isEmpty ? chat != null : id == model?.id;
+}
+
+/// Whether [chat]'s own model is gone, whatever takes its place.
+bool chatModelIsGone(ChatModelRead read, Conversation? chat) =>
+    chatModelNow(read, chat, standIn: (model: null)) is NoModel;
+
 /// The model [chat] uses (null: a new chat): the one picked in it, else the
 /// one it was saved with, while its backend offers it. Once gone, the default
 /// takes its place, but only one of the same service ([ModelService]): a chat
@@ -182,7 +198,9 @@ ChatModel? offeredNow(
       if (agent != null &&
           identical(read(chatPicksSessionProvider), opening) &&
           read(activeConversationProvider)?.id == chat?.id &&
-          _pickIn(read, chat) == null) {
+          _pickIn(read, chat) == null &&
+          !read(terminalChoiceProvider)
+              .isByHand(read(selectedTerminalIdProvider))) {
         read(selectedTerminalIdProvider.notifier).set(agentTerminal);
       }
       return agent;
@@ -332,11 +350,16 @@ ChatModel? _answer(
   if (known?.answer case final Model model) return UsesModel(model);
   return FindingModel(() {
     if (known?.answer case final Future<void> running) return running;
-    final asking = () async {
+    late final Future<void> asking;
+    // Asked again since, about a newer list, or the agent's terminal left: that
+    // one's answer counts.
+    bool isLatest() => identical(answers[question]?.answer, asking);
+    asking = () async {
       try {
-        answers[question] = (listed: listed, answer: await ask());
+        final answer = await ask();
+        if (isLatest()) answers[question] = (listed: listed, answer: answer);
       } catch (_) {
-        answers.remove(question);
+        if (isLatest()) answers.remove(question);
         rethrow;
       }
     }();
@@ -549,7 +572,7 @@ ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
             openChatDecides: true,
           )
         : null) ??
-    ChatBackendNotReady.modelUnavailable;
+    whyModelIsGone(ref, _savedModelId(chat));
 
 /// Has the selection show what the open chat uses. A gone model keeps its
 /// name while it is shown; none takes its place. [relisted] says the lists

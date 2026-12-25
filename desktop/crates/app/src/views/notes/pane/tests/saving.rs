@@ -1017,3 +1017,51 @@ fn typing_during_a_dictation_ends_it_and_keeps_the_typing(cx: &mut gpui_kit::Tes
         "the dictation's words went over what was typed"
     );
 }
+
+/// A save's answer can hold a text and a title written elsewhere, which the
+/// editor doesn't show: the next save still says what it shows, with the
+/// files the page gained, so that conduitd keeps the other text.
+#[gpui_kit::test]
+fn a_save_names_what_the_editor_shows(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    daemon.on::<methods::NotesSave>(|_| {
+        let mut stored = bench::detail("n1", "main", "From elsewhere");
+        stored.summary.title = "Also from there".into();
+        stored.ops.push(serde_json::json!({
+            "insert": "map", "attributes": { "link": "/api/v1/files/f1/content" }
+        }));
+        stored.ops.push(serde_json::json!({ "insert": "\n" }));
+        Ok(serde_json::to_value(stored).unwrap())
+    });
+    // A rename, then an edit.
+    pane.update_in(vcx, |p, window, cx| {
+        p.title
+            .update(cx, |t, cx| t.set_value("Trail log, ridge", window, cx));
+        p.save_now(cx);
+    });
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| {
+        p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx));
+        p.save_now(cx);
+    });
+    vcx.run_until_parked();
+
+    let saves = daemon.calls::<methods::NotesSave>();
+    let base = |i: usize| {
+        let ops: Vec<Value> = serde_json::from_value(saves[i]["baseOps"].clone()).unwrap();
+        (
+            saves[i]["baseTitle"].as_str().unwrap().to_string(),
+            Doc::from_ops(&ops).plain_text(),
+        )
+    };
+    assert_eq!(base(0), ("Trail log".into(), "Ridge at dawn".into()));
+    let (title, text) = base(1);
+    assert_eq!(title, "Trail log, ridge");
+    assert!(
+        text.starts_with("Ridge at dawn") && text.contains("map"),
+        "{text}"
+    );
+    let (_, text) = base(saves.len() - 1);
+    assert!(!text.contains("elsewhere"), "{text}");
+}

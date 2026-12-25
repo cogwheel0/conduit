@@ -2457,6 +2457,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "insert": "Sow peas"
     }
   ],
+  "baseTitle": "Garden",
   "accountId": "account-1"
 }''',
 

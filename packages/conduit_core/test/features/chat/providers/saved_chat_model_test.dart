@@ -11,8 +11,10 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/settings_pages/chat_model_settings_pages.dart';
 import 'package:conduit_core/features/settings_pages/models/settings_page.dart';
@@ -27,6 +29,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -78,6 +81,7 @@ final class _Api extends ApiService {
   static List<Model> visible = const [_accountDefault, _chatModel, _picked];
   static List<Model> hidden = const [_hidden];
   static Completer<void>? hiddenHeld;
+  static int hiddenAsked = 0;
 
   /// What each question for a terminal's coding agents waits for, in order.
   static List<Completer<List<Model>>> agentsAsked = [];
@@ -102,7 +106,10 @@ final class _Api extends ApiService {
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
-    if (includeHidden) await hiddenHeld?.future;
+    if (includeHidden) {
+      hiddenAsked++;
+      await hiddenHeld?.future;
+    }
     return [...visible, if (includeHidden) ...hidden];
   }
 }
@@ -195,6 +202,8 @@ final class _Tools extends ToolsList {
     return true;
   }
 }
+
+const _agent = Model(id: 'agent:t1:codex:gpt', name: 'Codex');
 
 void main() {
   const listed = [_accountDefault, _chatModel, _picked];
@@ -585,6 +594,207 @@ void main() {
     check(_Api.agentsAsked).length.equals(2);
   });
 
+  // The terminal the default model brings during the lookup, the person's pick
+  // after it, and what the chat ends on.
+  for (final (meanwhile, brought, picked, terminal, model) in [
+    ('another terminal is picked', null, 't3', 't3', _accountDefault),
+    ('the default\'s terminal is turned off', 't2', '', null, _accountDefault),
+    ('the default model brings its own', 't2', null, 't1', _agent),
+  ]) {
+    test('while a chat\'s coding agent is looked up $meanwhile', () async {
+      _Api.agentsAsked = [];
+      final app = await signedIn(
+        overrides: [
+          terminalAgentsSupportedProvider.overrideWithValue(true),
+          terminalSystemServersForChatProvider.overrideWithValue(
+            (_) async => [
+              TerminalServerInfo(
+                kind: TerminalServerKind.system,
+                selectionId: 't1',
+                systemServerId: 't1',
+                baseUrl: Uri.parse('https://owui.example/t1'),
+              ),
+            ],
+          ),
+        ],
+      );
+      app.container.listen(modelTerminalAutoSelectionProvider, (_, _) {});
+      app.list.complete(listed);
+      await pumpEventQueue();
+      final terminals = app.container.read(selectedTerminalIdProvider.notifier);
+      app.container.read(chatPicksSessionProvider.notifier).newConversation();
+      open(app.container, _chat(_agent.id));
+      await pumpEventQueue();
+      check(_Api.agentsAsked).length.equals(1);
+      if (brought != null) {
+        app.container
+            .read(selectedModelProvider.notifier)
+            .show(
+              _accountDefault.copyWith(
+                metadata: {
+                  'info': {
+                    'meta': {'terminalId': brought},
+                  },
+                },
+              ),
+            );
+        await pumpEventQueue();
+        check(app.container.read(selectedTerminalIdProvider)).equals(brought);
+      }
+      if (picked != null) terminals.set(picked.isEmpty ? null : picked);
+      _Api.agentsAsked.single.complete([_agent]);
+      await pumpEventQueue();
+      check(app.container.read(selectedTerminalIdProvider)).equals(terminal);
+      check(selected(app.container)).equals(model.id);
+    });
+  }
+
+  for (final moment in ['at once', 'by way of a new chat']) {
+    test('from one chat\'s coding agent to another\'s on its own terminal, '
+        '$moment', () async {
+      const second = Model(id: 'agent:t2:codex:gpt', name: 'Codex');
+      _Api.agentsAsked = [];
+      final app = await signedIn(
+        overrides: [
+          terminalAgentsSupportedProvider.overrideWithValue(true),
+          terminalSystemServersForChatProvider.overrideWithValue(
+            (_) async => [
+              for (final id in ['t1', 't2'])
+                TerminalServerInfo(
+                  kind: TerminalServerKind.system,
+                  selectionId: id,
+                  systemServerId: id,
+                  baseUrl: Uri.parse('https://owui.example/$id'),
+                ),
+            ],
+          ),
+        ],
+      );
+      app.container.listen(modelTerminalAutoSelectionProvider, (_, _) {});
+      app.list.complete(listed);
+      await pumpEventQueue();
+      final picks = app.container.read(chatPicksSessionProvider.notifier);
+      picks.newConversation();
+      open(app.container, _chat(_agent.id));
+      await pumpEventQueue();
+      _Api.agentsAsked.single.complete([_agent]);
+      await pumpEventQueue();
+      check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+      check(selected(app.container)).equals(_agent.id);
+
+      picks.newConversation();
+      if (moment != 'at once') {
+        app.container.read(activeConversationProvider.notifier).set(null);
+        await pumpEventQueue();
+      }
+      open(app.container, _chat(second.id, id: 'other'));
+      // What the boundary queued runs before the lookup answers.
+      await pumpEventQueue();
+      _Api.agentsAsked.last.complete([second]);
+      await pumpEventQueue();
+      check(app.container.read(selectedTerminalIdProvider)).equals('t2');
+      check(selected(app.container)).equals(second.id);
+    });
+  }
+
+  for (final own in [null, 't2']) {
+    test(
+      'a new chat from a coding agent\'s starts on the default\'s '
+      '${own == null ? 'terminal, which is none' : 'own terminal'}',
+      () async {
+        final fallback = own == null
+            ? _accountDefault
+            : _accountDefault.copyWith(
+                metadata: {
+                  'info': {
+                    'meta': {'terminalId': own},
+                  },
+                },
+              );
+        _Api.agentsAsked = [];
+        final app = await signedIn(
+          overrides: [
+            terminalAgentsSupportedProvider.overrideWithValue(true),
+            terminalSystemServersForChatProvider.overrideWithValue(
+              (_) async => [
+                TerminalServerInfo(
+                  kind: TerminalServerKind.system,
+                  selectionId: 't1',
+                  systemServerId: 't1',
+                  baseUrl: Uri.parse('https://owui.example/t1'),
+                ),
+              ],
+            ),
+          ],
+        );
+        app.container.listen(modelTerminalAutoSelectionProvider, (_, _) {});
+        app.list.complete([fallback, _chatModel]);
+        await pumpEventQueue();
+        app.container.read(chatPicksSessionProvider.notifier).newConversation();
+        open(app.container, _chat(_agent.id));
+        await pumpEventQueue();
+        _Api.agentsAsked.single.complete([_agent]);
+        await pumpEventQueue();
+        check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+
+        startNewChat(app.container);
+        await pumpEventQueue();
+        check(selected(app.container)).equals(fallback.id);
+        check(app.container.read(selectedTerminalIdProvider)).equals(own);
+
+        // Picked there, the agent brings its own.
+        app.container.read(isManualModelSelectionProvider.notifier).set(true);
+        app.container.read(selectedModelProvider.notifier).set(_agent);
+        await pumpEventQueue();
+        check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+
+        // As it does where a new chat is started on it.
+        startNewChat(app.container, modelForNewConversation: _agent);
+        await pumpEventQueue();
+        check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+      },
+    );
+  }
+
+  test('a chat\'s coding agent leaves its terminal to no next chat, whose '
+      'model is still looked up', () async {
+    _Api.agentsAsked = [];
+    final app = await signedIn(
+      overrides: [
+        terminalAgentsSupportedProvider.overrideWithValue(true),
+        terminalSystemServersForChatProvider.overrideWithValue(
+          (_) async => [
+            TerminalServerInfo(
+              kind: TerminalServerKind.system,
+              selectionId: 't1',
+              systemServerId: 't1',
+              baseUrl: Uri.parse('https://owui.example/t1'),
+            ),
+          ],
+        ),
+      ],
+    );
+    app.container.listen(modelTerminalAutoSelectionProvider, (_, _) {});
+    app.list.complete(listed);
+    await pumpEventQueue();
+    final picks = app.container.read(chatPicksSessionProvider.notifier);
+    picks.newConversation();
+    open(app.container, _chat(_agent.id));
+    await pumpEventQueue();
+    _Api.agentsAsked.single.complete([_agent]);
+    await pumpEventQueue();
+    check(app.container.read(selectedTerminalIdProvider)).equals('t1');
+
+    _Api.hiddenHeld = Completer();
+    picks.newConversation();
+    open(app.container, _chat(_hidden.id, id: 'other'));
+    await pumpEventQueue();
+    _Api.hiddenHeld!.complete();
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_hidden.id);
+    check(app.container.read(selectedTerminalIdProvider)).isNull();
+  });
+
   for (final offered in [true, false]) {
     test('a turn asked for while its chat\'s coding agent is looked up runs on '
         '${offered ? 'the agent' : 'the default, the agent being gone'} once '
@@ -680,11 +890,9 @@ void main() {
       ),
     );
     await pumpEventQueue();
-    // It goes on to ask the server, which does not answer here.
+    // It goes on to the account's settings, which are not there to read.
     await check(regenerateHistoricalMessageById(app.container, 'b'))
-        .throws<Object>(
-          (it) => it.not((it) => it.isA<ChatBackendNotReadyException>()),
-        );
+        .throws<ChatSettingsUnread>();
   });
 
   test('a list that arrives while the model is looked for past the last one '
@@ -702,6 +910,132 @@ void main() {
     held.complete();
     await preparing;
     check(selected(app.container)).equals(restored.id);
+  });
+
+  test('the answer to an older question about a hidden model does not take '
+      'the place of a newer one', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    final older = _Api.hiddenHeld = Completer<void>();
+    open(app.container, _chat(_hidden.id));
+    await pumpEventQueue();
+    // The list is read again while the first question is still out.
+    final newer = _Api.hiddenHeld = Completer<void>();
+    app.models.show([...listed]);
+    final preparing = prepareChatTurnBackend(app.container);
+    await pumpEventQueue();
+    newer.complete();
+    await preparing;
+    final asked = _Api.hiddenAsked;
+    older.complete();
+    await pumpEventQueue();
+    await prepareChatTurnBackend(app.container);
+    check(_Api.hiddenAsked).equals(asked);
+    check(selected(app.container)).equals(_hidden.id);
+  });
+
+  test('a new call asked for while a chat whose model is gone is open runs on '
+      'the account\'s default', () async {
+    final app = await signedIn();
+    app.container.read(hermesSecretsLoadingProvider.notifier).set(false);
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat('hermes:agent:gone'));
+    await pumpEventQueue();
+    check(selected(app.container)).isNull();
+    final call = Provider<Future<VoiceCallEligibility> Function(bool newChat)>(
+      (ref) =>
+          (newChat) => resolveVoiceCallEligibility(ref, newChat: newChat),
+    );
+    final eligible = app.container.read(call);
+    check((await eligible(true)).model?.id).equals(_accountDefault.id);
+    // One in that chat is not taken to another service.
+    check((await eligible(false)).reason)
+        .equals(VoiceCallEligibilityReason.modelRequired);
+    check(selected(app.container)).isNull();
+  });
+
+  final newCall =
+      Provider<Future<VoiceCallEligibility> Function({Duration timeout})>(
+        (ref) =>
+            ({timeout = const Duration(seconds: 3)}) =>
+                resolveVoiceCallEligibility(
+                  ref,
+                  newChat: true,
+                  readinessTimeout: timeout,
+                ),
+      );
+
+  test('a new call on the default, the open chat\'s model being gone, waits '
+      'for the account\'s permissions', () async {
+    final permissions = Completer<Map<String, dynamic>>();
+    final app = await signedIn(
+      overrides: [
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'm',
+            username: 'Member',
+            email: 'm@example.test',
+            role: 'user',
+          ),
+        ),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        userPermissionsProvider.overrideWith((ref) => permissions.future),
+      ],
+    );
+    app.container.read(hermesSecretsLoadingProvider.notifier).set(false);
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat('hermes:agent:gone'));
+    await pumpEventQueue();
+    check(selected(app.container)).isNull();
+    final call = app.container.read(newCall)();
+    await pumpEventQueue();
+    permissions.complete({
+      'chat': {'call': false},
+    });
+    check((await call).reason).equals(VoiceCallEligibilityReason.notAllowed);
+  });
+
+  test('a new call the sign-in did not come in time for says so, the open '
+      'chat\'s model being gone', () async {
+    final app = await signedIn(
+      overrides: [
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.loading,
+        ),
+      ],
+    );
+    app.container.read(hermesSecretsLoadingProvider.notifier).set(false);
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat('hermes:agent:gone'));
+    await pumpEventQueue();
+    check(selected(app.container)).isNull();
+    final call = app.container.read(newCall)(timeout: Duration.zero);
+    check((await call).reason)
+        .equals(VoiceCallEligibilityReason.authenticationRequired);
+  });
+
+  test('a new call runs on the default where the open chat still shows its '
+      'gone model', () async {
+    final app = await signedIn();
+    app.container.read(hermesSecretsLoadingProvider.notifier).set(false);
+    app.list.complete(listed);
+    await pumpEventQueue();
+    final gone = hermesSyntheticModel();
+    open(app.container, _chat(gone.id));
+    app.container.read(selectedModelProvider.notifier).set(gone);
+    await pumpEventQueue();
+    app.models.show([...listed]);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(gone.id);
+    check((await app.container.read(newCall)()).model?.id)
+        .equals(_accountDefault.id);
+    check(selected(app.container)).equals(gone.id);
   });
 
   test('a chat whose server offers no model at all sends nothing', () async {

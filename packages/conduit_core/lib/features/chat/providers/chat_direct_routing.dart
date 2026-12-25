@@ -640,15 +640,16 @@ String _openWebUiDirectWireModelId(_ResolvedDirectRoute route) {
 }
 
 /// Whose a new chat would be with [model] answering its first message: where
-/// a new Direct chat is kept decides it ([_directSyncPreference]).
-ChatOwner newChatOwner(dynamic ref, Model? model) {
+/// a new Direct chat is kept decides it ([_directSyncPreference]). [temporary]
+/// says whether the chat is; null reads the open page's switch.
+ChatOwner newChatOwner(dynamic ref, Model? model, {bool? temporary}) {
   final libreChat =
       ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
   if (model != null && isHermesModel(model)) return ChatOwner.device;
   final direct = directBindingOf(model);
   if (direct != null && direct.source == DirectModelSource.device) {
     return !libreChat &&
-            ref.read(temporaryChatEnabledProvider) != true &&
+            (temporary ?? ref.read(temporaryChatEnabledProvider)) != true &&
             _directSyncPreference(ref) ==
                 DirectChatSyncPreference.syncWithOpenWebUiWhenAvailable
         ? ChatOwner.openWebUi
