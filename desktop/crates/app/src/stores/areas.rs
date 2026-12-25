@@ -132,6 +132,8 @@ pub struct AreasStore {
     hidden_out: bool,
     /// A `hermes.sessions` read is out.
     hermes_out: bool,
+    /// Somebody asked for the one that is out, or for one it replaced.
+    hermes_asked: bool,
 }
 
 impl AreasStore {
@@ -358,6 +360,7 @@ impl AreasStore {
             Area::Hermes => {
                 self.hermes = None;
                 self.hermes_out = false;
+                self.hermes_asked = false;
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
                 self.hermes_unread_here.clear();
@@ -399,17 +402,35 @@ impl AreasStore {
                 self.read_list(area, cx);
             }
         }
-        self.read_failed_hermes_again(cx);
+        self.read_failed_hermes_again(false, cx);
+    }
+
+    /// The Archived row's own failure, which comes in a list that was read.
+    fn archived_failed(&self) -> bool {
+        self.hermes.as_ref().is_some_and(|h| h.archived_failed)
+    }
+
+    /// Whether Hermes's conversations, and the archived ones with them, are
+    /// being read because somebody asked: neither's failure shows then. One
+    /// read by itself (an event, the network's return) leaves it on screen,
+    /// or it would come and go with each.
+    pub fn hermes_asked(&self) -> bool {
+        self.hermes_out && self.hermes_asked
     }
 
     /// Hermes's conversations are read once more when they, or the archived
     /// ones, could not be, and Hidden Chats when those could not, unless a
-    /// read of them is out.
-    pub fn read_failed_hermes_again(&mut self, cx: &mut Context<Self>) {
-        // The Archived row's own failure comes in a list that was read.
-        let archived = self.hermes.as_ref().is_some_and(|h| h.archived_failed);
-        if (archived || self.failed.contains(&Area::Hermes)) && !self.hermes_out {
-            self.read_list(Area::Hermes, cx);
+    /// read of them is out. `asked`: by somebody, who then waits for the
+    /// one that is out too.
+    pub fn read_failed_hermes_again(&mut self, asked: bool, cx: &mut Context<Self>) {
+        if self.archived_failed() || self.failed.contains(&Area::Hermes) {
+            if !self.hermes_out {
+                self.read_list(Area::Hermes, cx);
+            }
+            if asked && self.hermes_out && !self.hermes_asked {
+                self.hermes_asked = true;
+                self.changed(cx);
+            }
         }
         if matches!(self.hermes_hidden, Some(Err(_))) && !self.hidden_out {
             self.refresh_hermes_hidden(cx);
@@ -432,7 +453,8 @@ impl AreasStore {
         let Some(rpc) = self.rpc.clone() else {
             return;
         };
-        if self.failed.remove(&area) {
+        // Hermes's stays until the answer ([`Self::hermes_asked`]).
+        if area != Area::Hermes && self.failed.remove(&area) {
             self.changed(cx);
         }
         let generation = self.generation;
@@ -486,12 +508,14 @@ impl AreasStore {
                     this.update(cx, |s, cx| {
                         // The read kept is the only one that can answer.
                         s.hermes_out = false;
+                        s.hermes_asked = false;
                         if s.generation == generation {
                             s.hermes_answers = (super::answered_now(), result.is_ok());
                             match result {
                                 Ok(mut sessions) => {
                                     s.hold_marking(&mut sessions);
                                     s.hermes = Some(sessions);
+                                    s.failed.remove(&Area::Hermes);
                                 }
                                 Err(e) => {
                                     log::warn!("hermes.sessions: {e}");

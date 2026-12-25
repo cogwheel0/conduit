@@ -7,7 +7,7 @@ use serde_json::json;
 use super::*;
 use crate::stores::event_tests::unreachable;
 use crate::stores::rpc::fake::FakeDaemon;
-use crate::views::sidebar_model::AreaHint;
+use crate::views::sidebar_model::{AreaHint, SidebarItem};
 
 /// They are read again as the sidebar opens on them and as the window comes
 /// to the front, one read at a time; not by themselves, and not while the
@@ -97,6 +97,20 @@ fn failed_hermes_lists_are_read_again_when_looked_at(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(asked(), before, "asked by themselves");
 
+    // Another area is on screen, then Hermes again.
+    view.update_in(vcx, |v, window, cx| v.go_to_section(1, window, cx));
+    vcx.run_until_parked();
+    sidebar.read_with(vcx, |s, cx| {
+        assert_ne!(s.shown_history(cx), Some(History::Hermes))
+    });
+    assert_eq!(asked(), before, "asked behind another area");
+    view.update_in(vcx, |v, window, cx| v.go_to_section(2, window, cx));
+    vcx.run_until_parked();
+    assert_eq!(asked(), next(before));
+    assert!(!failed(vcx));
+
+    fail(vcx);
+    let before = asked();
     // Closed, nobody looks, even as the window comes to the front.
     layout.update(vcx, |l, cx| l.toggle_sidebar(cx));
     vcx.deactivate_window();
@@ -182,14 +196,236 @@ fn try_again_reads_what_failed_once(cx: &mut TestAppContext) {
     };
     let before = asked();
     let held = daemon.hold::<methods::HermesRoomsList>();
-    for hint in [
-        AreaHint::RoomsFailed,
-        AreaHint::BotsFailed,
-        AreaHint::RoomsFailed,
-    ] {
-        vcx.update(|_, cx| stores.try_area_again(Area::Hermes, hint, cx));
-        vcx.run_until_parked();
-    }
+    let press = |hints: &[AreaHint], vcx: &mut gpui_kit::VisualTestContext| {
+        for &hint in hints {
+            vcx.update(|_, cx| stores.try_area_again(Area::Hermes, hint, cx));
+            vcx.run_until_parked();
+        }
+    };
+    press(
+        &[
+            AreaHint::RoomsFailed,
+            AreaHint::BotsFailed,
+            AreaHint::RoomsFailed,
+        ],
+        vcx,
+    );
     assert_eq!(asked(), (before.0, before.1 + 1));
     held.release();
+    vcx.run_until_parked();
+
+    // The bots failed too: their message reads them.
+    daemon.once::<methods::HermesBotsList>(Err(unreachable()));
+    stores.hermes_rooms.update(vcx, |h, cx| h.refresh(cx));
+    vcx.run_until_parked();
+    stores
+        .hermes_rooms
+        .read_with(vcx, |h, _| assert!(h.bots_missing()));
+    let before = asked();
+    let held = daemon.hold::<methods::HermesBotsList>();
+    press(&[AreaHint::BotsFailed; 3], vcx);
+    assert_eq!(asked().0, before.0 + 1);
+    held.release();
+    vcx.run_until_parked();
+    stores
+        .hermes_rooms
+        .read_with(vcx, |h, _| assert!(!h.bots_missing()));
+    let before = asked();
+    press(&[AreaHint::BotsFailed], vcx);
+    assert_eq!(asked().0, before.0, "bots that are fine were read");
+}
+
+/// While the read that brings the conversations and the archived ones is
+/// out, neither's message shows, whatever an action answers meanwhile. If it
+/// fails, the conversations' speaks for both again. So with the rooms' and
+/// the bots' own reads. That is where somebody asked for it: read by
+/// themselves, what failed stays on screen.
+#[gpui_kit::test]
+fn no_hermes_message_shows_while_its_lists_are_read_again(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let list: conduit_protocol::HermesSessions = serde_json::from_value(json!({
+        "sessions": [{"id": "s1", "chatId": "local:hermes_s1", "title": "Tide tables"}],
+        "archived": [{"id": "a1", "chatId": "local:hermes_a1", "title": "Old maps",
+                      "archived": true}],
+        "archivedFailed": true,
+    }))
+    .unwrap();
+    daemon.returns::<methods::HermesSessions>(list.clone());
+    let (stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+    stores.session.update(vcx, |s, cx| {
+        s.system_capabilities = Some(Capabilities {
+            hermes: true,
+            ..Default::default()
+        });
+        cx.notify();
+    });
+    stores.hermes_admin.update(vcx, |a, cx| {
+        a.connections = Some(
+            serde_json::from_value(json!({
+                "enabled": true, "activeId": "shed",
+                "connections": [{"id": "shed", "name": "Shed"}],
+            }))
+            .unwrap(),
+        );
+        cx.notify();
+    });
+    stores
+        .sections
+        .update(vcx, |s, cx| s.set_hermes_archived("shed", true, cx));
+    stores
+        .areas
+        .update(vcx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+    view.update_in(vcx, |v, window, cx| v.go_to_section(2, window, cx));
+    vcx.run_until_parked();
+    let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+    let hints = |vcx: &mut gpui_kit::VisualTestContext| -> Vec<AreaHint> {
+        vcx.run_until_parked();
+        sidebar.read_with(vcx, |s, _| {
+            s.rows()
+                .iter()
+                .filter_map(|row| match row {
+                    SidebarItem::AreaHint { hint, .. } => Some(*hint),
+                    _ => None,
+                })
+                .collect()
+        })
+    };
+    let again = |hint, vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.update(|_, cx| stores.try_area_again(Area::Hermes, hint, cx));
+    };
+    assert_eq!(hints(vcx), [AreaHint::ArchivedFailed]);
+
+    // The archived ones alone failed; then the read of both does.
+    let held = daemon.hold::<methods::HermesSessions>();
+    again(AreaHint::ArchivedFailed, vcx);
+    assert_eq!(hints(vcx), []);
+    held.release();
+    assert_eq!(hints(vcx), [AreaHint::ArchivedFailed]);
+    daemon.once::<methods::HermesSessions>(Err(unreachable()));
+    again(AreaHint::ArchivedFailed, vcx);
+    assert_eq!(hints(vcx), [AreaHint::Failed]);
+
+    // Both failed.
+    let held = daemon.hold::<methods::HermesSessions>();
+    again(AreaHint::Failed, vcx);
+    assert_eq!(hints(vcx), []);
+    stores
+        .areas
+        .update(vcx, |a, cx| a.adopt_hermes(list.clone(), cx));
+    assert_eq!(hints(vcx), [], "an action answered meanwhile");
+    held.release();
+    assert_eq!(hints(vcx), [AreaHint::ArchivedFailed]);
+
+    // The rooms', which the conversations' message spoke for, and the bots'.
+    let list_failed_archived = list.clone();
+    daemon.returns::<methods::HermesSessions>(conduit_protocol::HermesSessions {
+        archived_failed: false,
+        ..list
+    });
+    daemon.returns::<methods::HermesRoomsList>(
+        serde_json::from_value(json!({"available": true, "failed": true, "rooms": []})).unwrap(),
+    );
+    daemon.returns::<methods::HermesBotsList>(
+        serde_json::from_value(json!({"available": true, "bots": []})).unwrap(),
+    );
+    daemon.once::<methods::HermesSessions>(Err(unreachable()));
+    stores
+        .areas
+        .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+    stores
+        .hermes_rooms
+        .update(vcx, |h, cx| h.set_wanted(true, cx));
+    assert_eq!(hints(vcx), [AreaHint::Failed]);
+    for pressed in [AreaHint::Failed, AreaHint::RoomsFailed] {
+        let held = daemon.hold::<methods::HermesRoomsList>();
+        again(pressed, vcx);
+        assert_eq!(hints(vcx), [], "{pressed:?}");
+        held.release();
+        assert_eq!(hints(vcx), [AreaHint::RoomsFailed]);
+    }
+    daemon.returns::<methods::HermesRoomsList>(
+        serde_json::from_value(json!({"available": true, "rooms": []})).unwrap(),
+    );
+    daemon.once::<methods::HermesBotsList>(Err(unreachable()));
+    stores.hermes_rooms.update(vcx, |h, cx| h.refresh(cx));
+    assert_eq!(hints(vcx), [AreaHint::BotsFailed]);
+    let held = daemon.hold::<methods::HermesBotsList>();
+    again(AreaHint::BotsFailed, vcx);
+    assert_eq!(hints(vcx), []);
+    held.release();
+
+    // Read by themselves, all that failed stays on screen, or it would come
+    // and go with each event. Pressed while such a read is out, it goes.
+    daemon.returns::<methods::HermesSessions>(list_failed_archived);
+    daemon.returns::<methods::HermesRoomsList>(
+        serde_json::from_value(json!({"available": true, "failed": true, "rooms": []})).unwrap(),
+    );
+    let by_itself = |vcx: &mut gpui_kit::VisualTestContext| {
+        daemon.once::<methods::HermesBotsList>(Err(unreachable()));
+        // As `hermes.changed` has them read.
+        stores
+            .areas
+            .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+        stores.hermes_rooms.update(vcx, |h, cx| h.refresh(cx));
+    };
+    let all = [
+        AreaHint::BotsFailed,
+        AreaHint::RoomsFailed,
+        AreaHint::ArchivedFailed,
+    ];
+    by_itself(vcx);
+    assert_eq!(hints(vcx), all);
+    let hold = || {
+        (
+            daemon.hold::<methods::HermesSessions>(),
+            daemon.hold::<methods::HermesBotsList>(),
+            daemon.hold::<methods::HermesRoomsList>(),
+        )
+    };
+    let asked = || {
+        daemon.calls::<methods::HermesSessions>().len()
+            + daemon.calls::<methods::HermesBotsList>().len()
+            + daemon.calls::<methods::HermesRoomsList>().len()
+    };
+    for round in 0..2 {
+        let held = hold();
+        by_itself(vcx);
+        assert_eq!(hints(vcx), all, "round {round}, being read");
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(15));
+        assert_eq!(hints(vcx), all, "round {round}, 15 s on");
+        drop(held);
+        assert_eq!(hints(vcx), all, "round {round}, answered");
+    }
+    let held = hold();
+    daemon.once::<methods::HermesBotsList>(Err(unreachable()));
+    // The network's return.
+    vcx.update(|_, cx| stores.read_failed_again(cx));
+    assert_eq!(hints(vcx), all);
+    let before = asked();
+    // The bots' or the rooms' message reads both.
+    again(AreaHint::RoomsFailed, vcx);
+    assert_eq!(hints(vcx), [AreaHint::ArchivedFailed]);
+    again(AreaHint::ArchivedFailed, vcx);
+    assert_eq!(hints(vcx), []);
+    assert_eq!(asked(), before, "a second read beside one that is out");
+    drop(held);
+    assert_eq!(hints(vcx), all);
+
+    // The conversations' message likewise, and Sync Now asks for all.
+    for sync in [false, true] {
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        by_itself(vcx);
+        assert_eq!(hints(vcx), [AreaHint::Failed]);
+        let held = hold();
+        by_itself(vcx);
+        assert_eq!(hints(vcx), [AreaHint::Failed]);
+        match sync {
+            true => vcx.update(|_, cx| stores.sync_now(cx)),
+            false => again(AreaHint::Failed, vcx),
+        }
+        assert_eq!(hints(vcx), [], "sync: {sync}");
+        drop(held);
+        vcx.run_until_parked();
+    }
 }
