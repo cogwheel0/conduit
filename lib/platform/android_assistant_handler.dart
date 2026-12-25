@@ -25,16 +25,31 @@ final androidAssistantProvider = Provider(
   (ref) => AndroidAssistantHandler(ref),
 );
 
-final screenContextProvider = NotifierProvider<ScreenContextNotifier, String?>(
-  ScreenContextNotifier.new,
-);
+/// A screen the assistant asked to have summarized. The same words asked twice
+/// are two requests.
+final class ScreenRequest {
+  ScreenRequest(this.text);
+  final String text;
 
-class ScreenContextNotifier extends Notifier<String?> {
+  /// The chat and account it is for: those open when the chat page could first
+  /// take it. It goes to no other.
+  ChatSendOwner? askedIn;
+}
+
+final screenRequestProvider =
+    NotifierProvider<ScreenRequestNotifier, ScreenRequest?>(
+      ScreenRequestNotifier.new,
+    );
+
+class ScreenRequestNotifier extends Notifier<ScreenRequest?> {
   @override
-  String? build() => null;
+  ScreenRequest? build() => null;
 
-  void setContext(String? context) {
-    state = context;
+  void ask(String text) => state = text.isEmpty ? null : ScreenRequest(text);
+
+  /// [request] is over; one asked since still waits.
+  void end(ScreenRequest request) {
+    if (identical(state, request)) state = null;
   }
 }
 
@@ -73,8 +88,7 @@ class AndroidAssistantHandler {
 
   Future<void> _handleMethodCall(MethodCall call) async {
     if (call.method == 'analyzeScreen') {
-      final String context = call.arguments as String;
-      _ref.read(screenContextProvider.notifier).setContext(context);
+      _ref.read(screenRequestProvider.notifier).ask(call.arguments as String);
     } else if (call.method == 'analyzeScreenshot') {
       final String screenshotPath = call.arguments as String;
       await _processScreenshot(screenshotPath);

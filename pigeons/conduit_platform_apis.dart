@@ -1857,13 +1857,12 @@ enum PlatformNativeChatPageHandOffKind {
   /// recording is discarded.
   cancelDictation,
 
-  /// The page is about to send the draft as message `revision`: the
-  /// draft's saved recordings are noted.
+  /// The page sends the draft of `chatId` as message `revision` and empties
+  /// its field: the draft's saved recordings are noted, unless it is `queued`.
   sendStarted,
 
   /// The send `revision` was taken (`accepted`), or refused: taken, the
-  /// recordings noted for it are discarded, as the composer's own send
-  /// discards them.
+  /// recordings noted for it go, and a draft under what was sent is back.
   sendSettled,
 
   /// Run the attach panel's action `text` (an id), as the standard page's
@@ -1911,6 +1910,7 @@ class PlatformNativeChatPageHandOff {
     this.messageIds,
     this.version,
     this.accepted,
+    this.queued,
   });
 
   PlatformNativeChatPageHandOffKind kind;
@@ -1924,24 +1924,24 @@ class PlatformNativeChatPageHandOff {
   String? anchorMessageId;
   double? anchorOffset;
 
-  /// Instead of [anchorOffset], when the list's top is inside one message
-  /// whose top is above it: how far through the message's height the list's
-  /// top is (0 at its top). The two pages draw it at different heights.
+  /// Instead of [anchorOffset], when the list's top is inside a message: how
+  /// far through its height (0 at its top), which the two pages draw apart.
   double? anchorFraction;
 
-  /// The person was at the latest message: Flutter's page opens there too,
-  /// wherever its own list was left.
+  /// The person was at the latest message: Flutter's page opens there too.
   bool? anchorAtEnd;
 
   /// The messages a `readAloud` reads.
   List<String>? messageIds;
 
-  /// The version a `readAloud` reads in place of the one answer it names,
-  /// as an index into the answer's versions.
+  /// The answer's version a `readAloud` reads instead, as an index.
   int? version;
 
   /// Whether the send a `sendSettled` names was taken.
   bool? accepted;
+
+  /// A `sendStarted` for the queue or a running turn: the recordings stay.
+  bool? queued;
 
   /// The files an `attachFiles` or `pasteImages` attaches, and their names.
   List<String>? paths;

@@ -5360,6 +5360,10 @@
   "@assistantSummarizePage": {
     "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
   },
+  "assistantScreenNotSent": "Your screen wasn't sent. Open the chat you want and ask again.",
+  "@assistantScreenNotSent": {
+    "description": "Notice in the chat after 'Summarize page' on the Android assistant panel, when another chat or account was opened before the text on the screen could be sent: it goes to no other chat."
+  },
   "assistantAskAboutPage": "Ask about page",
   "@assistantAskAboutPage": {
     "description": "Button on the Android assistant panel, shown over another app: starts a chat with a screenshot of the screen to ask about."

@@ -5337,6 +5337,7 @@
   "backgroundServiceChannelName": "Služba na pozadí",
   "backgroundServiceChannelDescription": "Služba aplikace Conduit na pozadí",
   "assistantSummarizePage": "Shrnout stránku",
+  "assistantScreenNotSent": "Obsah obrazovky nebyl odeslán. Otevřete chat, který chcete, a požádejte znovu.",
   "assistantAskAboutPage": "Zeptat se na stránku",
   "shareImportInterrupted": "Import sdíleného obsahu byl přerušen. Sdílejte prosím soubory znovu.",
   "shareImportTimedOut": "Conduit přestal čekat na sdílené soubory. Mohou ještě dorazit, proto před dalším sdílením zkontrolujte chat.",
