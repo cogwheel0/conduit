@@ -233,7 +233,7 @@ final class LibreChatTurnRunner {
     Future<_Asked>? silent;
     var heard = 0;
     // Whether the server's word that it writes the reply is the last of it.
-    var onlyAsked = false;
+    var onlyAsked = status != null;
 
     var asking = false;
 

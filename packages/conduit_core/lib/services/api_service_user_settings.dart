@@ -99,7 +99,8 @@ mixin _UserSettingsApi on _ApiServiceBase {
   static Map<String, dynamic> _settingsIn(Response<dynamic> response) {
     final data = response.data;
     if (response.statusCode == 200 && response.extra['apiError'] == null) {
-      if (data is Map<String, dynamic>) return data;
+      // Its document has `ui` always; a gateway's error in JSON does not.
+      if (data is Map<String, dynamic> && data.containsKey('ui')) return data;
       // Open WebUI answers null for an account that has saved nothing yet.
       if (data == null && response.requestOptions.extra[_hadBody] == true) {
         return <String, dynamic>{};

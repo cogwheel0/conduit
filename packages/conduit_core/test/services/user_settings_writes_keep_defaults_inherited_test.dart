@@ -136,9 +136,19 @@ void main() {
     final proxy = _Proxy(server);
     final api = _api(server)..dio.httpClientAdapter = proxy;
 
-    for (final page in ['<html>Sign in</html>', '']) {
-      proxy.page = page;
-      await check(api.updateUserMemoryEnabled(false)).throws<DioException>();
+    for (final (page, type) in [
+      ('<html>Sign in</html>', 'text/plain'),
+      ('', 'text/plain'),
+      ('{"detail": "Service Unavailable"}', 'application/json'),
+      ('{}', 'application/json'),
+    ]) {
+      proxy
+        ..page = page
+        ..contentType = type;
+      await check(
+        because: page,
+        api.updateUserMemoryEnabled(false),
+      ).throws<DioException>();
     }
     check(_storedUi(server)).deepEquals({'theme': 'dark'});
     check(server.log.where((request) => request.method == 'POST')).isEmpty();
