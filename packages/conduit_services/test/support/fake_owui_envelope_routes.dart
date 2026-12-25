@@ -59,7 +59,8 @@ Future<Map<String, dynamic>?> fakeOwuiEnvelopeRoute(
 /// as not done, keeps its stored copy, whatever a save sends; the stored
 /// copy is kept as it is, so a task still writing it goes on doing so. A
 /// message the save leaves out stays, as does the current one when it names
-/// none (`merge_history`).
+/// none, and each message lists its replies anew, from their parents
+/// (`merge_history`).
 void keepUnfinishedAnswers(
   Map<String, dynamic> before,
   Map<String, dynamic> saved,
@@ -82,6 +83,13 @@ void keepUnfinishedAnswers(
         (value['done'] == false || (sent is Map && sent['done'] == false))) {
       messages[key as String] = value;
     }
+  }
+  // In the stored maps themselves, which a running task still writes to.
+  for (final message in messages.values) {
+    (message as Map)['childrenIds'] = <String>[
+      for (final MapEntry(:key, :value) in messages.entries)
+        if ((value as Map)['parentId'] == message['id']) key,
+    ];
   }
   saved['history'] = <String, dynamic>{
     ...(before['history'] as Map).cast<String, dynamic>(),
