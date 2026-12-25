@@ -720,7 +720,9 @@ thread
 # (ios/ConduitScreens/Sources/ConduitScreens/TranscriptWords.swift).
 fileRefusalImagesNotTaken
 fileRefusalModelReadsNoImages
+fileRefusalImageModelTakesNoImages
 fileRefusalPdfNotTaken
+fileRefusalPictureNeedsWords
 fileRefusalTooManyImages
 fileRefusalTooManyFiles
 fileRefusalTooLargeTogether
