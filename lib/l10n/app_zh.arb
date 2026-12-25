@@ -3865,6 +3865,14 @@
   "proxySignInEnded": "您的代理登录已失效。",
   "readOnly": "只读",
   "readOnlySharedChat": "此对话是分享给你的。只有所有者才能发送消息。",
+  "sharedChatFrom": "{name} 分享了此对话。只有所有者才能发送消息。",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "这是你分享时的对话。无法在此发送消息。",
+  "cloneChat": "克隆对话",
+  "sharedLinkUnavailable": "无法打开此分享的对话。它可能已被删除，或未分享给你。",
+  "sharedLinkOtherAccountTitle": "另一个账户的共享对话",
+  "sharedLinkOtherAccountMessage": "此对话位于 {server}，你在那里使用的是另一个账户。请在“设置 › 账户”中切换到该账户以在此打开，或在浏览器中打开。",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "深度",
   "reasoningEffortLight": "轻度",
   "reasoningEffortModerate": "中度",
@@ -5604,6 +5612,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "此模型无法在此聊天中回答。请选择其他模型，然后重试。",
   "chatStaysOnDeviceNeedsDirectModel": "此聊天仅保留在您的设备上。请选择直接连接的模型。",
   "chatBackendHermesTurnedOff": "Hermes Agent 已关闭。请在“设置 → Hermes Agent”中开启，然后重试。",
   "@chatBackendHermesTurnedOff": {

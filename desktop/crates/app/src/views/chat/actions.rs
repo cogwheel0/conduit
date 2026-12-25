@@ -196,12 +196,6 @@ pub struct RowContext {
 }
 
 impl RowContext {
-    /// The answer a Regenerate names: an answer of several messages by its
-    /// first part, so its whole turn is answered again.
-    pub fn regenerated(&self) -> &str {
-        self.parts.first().unwrap_or(&self.key)
-    }
-
     /// What Delete takes: every part of the answer, or the one message.
     pub fn deleted(&self) -> Vec<String> {
         if self.parts.is_empty() {
@@ -253,12 +247,10 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             }
         }
         RowCommand::Regenerate(model) => {
-            let _ = store.update(cx, |s, cx| s.regenerate(ctx.regenerated(), model, cx));
+            let _ = store.update(cx, |s, cx| s.regenerate_whole(&ctx.key, model, cx));
         }
         RowCommand::RetryWithoutEffort => {
-            let _ = store.update(cx, |s, cx| {
-                s.regenerate_with(ctx.regenerated(), None, true, cx)
-            });
+            let _ = store.update(cx, |s, cx| s.regenerate_whole_without_effort(&ctx.key, cx));
         }
         RowCommand::Merge => {
             let sources = ctx.mergeable.clone();
@@ -615,9 +607,8 @@ mod tests {
         verdict("transcript/message_action_layout.json", results, &[]);
     }
 
-    /// An answer of several messages: its row regenerates the whole turn
-    /// (by its first part), deletes every part, and copies and shares them
-    /// all; Save as Note keeps to the part the row sits under.
+    /// An answer of several messages: its row deletes every part, and copies
+    /// and shares them all; Save as Note keeps to the part the row sits under.
     #[test]
     fn a_whole_answers_row_acts_on_every_part() {
         use crate::stores::chat::{AnswerGroup, RowItem};
@@ -634,10 +625,8 @@ mod tests {
             position: Point::default(),
         };
         let whole = ctx(parts.clone());
-        assert_eq!(whole.regenerated(), "a1");
         assert_eq!(whole.deleted(), parts);
         let alone = ctx(Vec::new());
-        assert_eq!(alone.regenerated(), "a2");
         assert_eq!(alone.deleted(), ["a2"]);
 
         let item = RowItem {

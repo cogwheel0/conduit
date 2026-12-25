@@ -6002,6 +6002,14 @@
   "proxySignInEnded": "Vaše přihlášení k proxy vypršelo.",
   "readOnly": "Jen pro čtení",
   "readOnlySharedChat": "Tento chat byl sdílen s vámi. Zprávy může posílat pouze jeho vlastník.",
+  "sharedChatFrom": "Tento chat sdílí {name}. Zprávy může posílat pouze jeho vlastník.",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "Toto je váš chat tak, jak jste ho sdíleli. Zprávy sem posílat nelze.",
+  "cloneChat": "Klonovat konverzaci",
+  "sharedLinkUnavailable": "Tento sdílený chat nelze otevřít. Možná byl smazán, nebo s vámi není sdílený.",
+  "sharedLinkOtherAccountTitle": "Sdílený chat na jiném účtu",
+  "sharedLinkOtherAccountMessage": "Tento chat je na {server}, kde používáte jiný účet. Přepněte na něj v Nastavení › Účty, abyste chat otevřeli zde, nebo ho otevřete v prohlížeči.",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "Hluboké",
   "reasoningEffortLight": "Lehké",
   "reasoningEffortModerate": "Střední",
@@ -7741,6 +7749,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Tento model nemůže v tomto chatu odpovídat. Vyberte jiný model a zkuste to znovu.",
   "chatStaysOnDeviceNeedsDirectModel": "Tento chat zůstává ve vašem zařízení. Vyberte model přímého připojení.",
   "chatBackendHermesTurnedOff": "Hermes Agent je vypnutý. Zapněte ho v části Nastavení → Hermes Agent a zkuste to znovu.",
   "@chatBackendHermesTurnedOff": {

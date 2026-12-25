@@ -608,7 +608,9 @@ Future<void> _sendLibreChatMessage(
   }
   final active = ref.read(activeConversationProvider) as Conversation?;
   if (active != null && !isLibreChatConversation(active)) {
-    throw StateError('A LibreChat model can only continue a LibreChat chat.');
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.modelCannotAnswer,
+    );
   }
   // LibreChat keeps every chat it starts, so a new chat meant to stay out of
   // the history is not sent there.

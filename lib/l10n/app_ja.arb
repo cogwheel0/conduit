@@ -5696,6 +5696,14 @@
   "proxySignInEnded": "プロキシへのサインインの有効期限が切れました。",
   "readOnly": "読み取り専用",
   "readOnlySharedChat": "このチャットはあなたに共有されました。メッセージを送信できるのは所有者のみです。",
+  "sharedChatFrom": "{name}さんがこのチャットを共有しました。メッセージを送信できるのは所有者のみです。",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "これはあなたが共有した時点のチャットです。ここではメッセージを送信できません。",
+  "cloneChat": "チャットをクローン",
+  "sharedLinkUnavailable": "この共有チャットを開けません。削除されたか、あなたに共有されていない可能性があります。",
+  "sharedLinkOtherAccountTitle": "別のアカウントの共有チャット",
+  "sharedLinkOtherAccountMessage": "このチャットは {server} にあり、そこでは別のアカウントを使っています。ここで開くには「設定 › アカウント」でそのアカウントに切り替えるか、ブラウザで開いてください。",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "深い",
   "reasoningEffortLight": "軽い",
   "reasoningEffortModerate": "中程度",
@@ -7435,6 +7443,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "このモデルはこのチャットでは回答できません。別のモデルを選んでから、もう一度お試しください。",
   "chatStaysOnDeviceNeedsDirectModel": "このチャットはこのデバイスにのみ保存されます。ダイレクト接続のモデルを選択してください。",
   "chatBackendHermesTurnedOff": "Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。",
   "@chatBackendHermesTurnedOff": {

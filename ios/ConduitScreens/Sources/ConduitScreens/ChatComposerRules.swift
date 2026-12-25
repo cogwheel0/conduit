@@ -181,11 +181,11 @@ public struct ComposerEditing: Equatable, Sendable {
 /// backend's own text and is never logged.
 public enum RefusalLog {
   /// The `reason` words the services refuse turns and messages with.
-  static let reasons: Set<String> = [
+  static let reasons = Set(BackendRefusal.allCases.filter { $0 != .modelGone }.map(\.rawValue)).union([
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
-    "directChatOtherModel", "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
+    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
     "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
-  ]
+  ])
 
   public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
     var words = ["\(action)-refused"]
@@ -207,10 +207,10 @@ public enum NotSent: Equatable, Sendable {
   case noModels
   /// A reply is still running in the chat.
   case replyRunning
-  /// The chat's backend is signed out or not set up.
+  /// The chat's backend cannot take it, for a reason nobody named.
   case notReady
-  /// The chat's model is gone, and nothing may take its place.
-  case modelGone
+  /// The chat's backend cannot take it, and why.
+  case backend(BackendRefusal)
   /// Flutter's composer holds files or context for its next message, which
   /// a send that names no tray may not take.
   case composerHolds
@@ -244,6 +244,15 @@ public enum NotSent: Equatable, Sendable {
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
+  /// The page offers the way to Flutter's, which can do more about it.
+  var opensStandardPage: Bool {
+    switch self {
+    case .notReady: true
+    case .backend(let refusal): refusal.opensStandardPage
+    default: false
+    }
+  }
+
   public init(_ error: Error) {
     if let held = error as? RefusalHeldAside {
       self.init(held.refusal)
@@ -267,6 +276,10 @@ public enum NotSent: Equatable, Sendable {
       self = .settingsUnread
       return
     }
+    if let refusal = BackendRefusal(args: error.args) {
+      self = .backend(refusal)
+      return
+    }
     switch error.code {
     case .conflict:
       switch error.args["reason"] {
@@ -285,10 +298,10 @@ public enum NotSent: Equatable, Sendable {
       switch error.args["reason"] {
       case "libreChatTemporaryChat": self = .libreChatTemporary
       case "contextNotOffered": self = .contextNotOffered
-      case "directChatOtherModel": self = .failed
-      default: self = .noModels
+      // The one refusal of a turn that names none: a server without models.
+      case nil: self = .noModels
+      default: self = .failed
       }
-    case .notFound where error.args["model"] != nil: self = .modelGone
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     case .invalidParams where error.args["reason"] == "fileRefused":
       self = .fileRefused(

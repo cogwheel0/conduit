@@ -3864,6 +3864,14 @@
   "proxySignInEnded": "Je aanmelding bij de proxy is verlopen.",
   "readOnly": "Alleen-lezen",
   "readOnlySharedChat": "Deze chat is met je gedeeld. Alleen de eigenaar kan berichten sturen.",
+  "sharedChatFrom": "{name} heeft deze chat gedeeld. Alleen de eigenaar kan berichten sturen.",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "Dit is je chat zoals je hem hebt gedeeld. Hier kun je geen berichten sturen.",
+  "cloneChat": "Kloon chat",
+  "sharedLinkUnavailable": "Deze gedeelde chat kan niet worden geopend. Misschien is hij verwijderd, of is hij niet met je gedeeld.",
+  "sharedLinkOtherAccountTitle": "Gedeelde chat op een ander account",
+  "sharedLinkOtherAccountMessage": "Deze chat staat op {server}, waar je een ander account gebruikt. Schakel daarnaar over in Instellingen › Accounts om de chat hier te openen, of open hem in je browser.",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "reasoningEffortDeep": "Diep",
   "reasoningEffortLight": "Licht",
   "reasoningEffortModerate": "Gemiddeld",
@@ -5603,6 +5611,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Dit model kan in deze chat niet antwoorden. Kies een ander model en probeer het opnieuw.",
   "chatStaysOnDeviceNeedsDirectModel": "Deze chat blijft op je apparaat. Kies een model van een directe verbinding.",
   "chatBackendHermesTurnedOff": "Hermes Agent staat uit. Zet hem aan in Instellingen → Hermes Agent en probeer het opnieuw.",
   "@chatBackendHermesTurnedOff": {
