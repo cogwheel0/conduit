@@ -71,7 +71,7 @@ bool _loadsAt(String html, Uri folder, {required bool own}) {
     final words = end < 0 ? ahead : ahead.substring(0, end);
     last = text;
     past = at + words.length;
-    final address = Uri.tryParse(words);
+    final address = Uri.tryParse(words.replaceAll(_leftOut, ''));
     return address != null &&
         _isUnder(folder, folder.resolveUri(address)) == own;
   });
@@ -84,7 +84,9 @@ bool _isUnder(Uri folder, Uri target) =>
     target.path.startsWith(folder.path);
 
 const _longestAddress = 4096;
-final _addressEnd = RegExp('["\'`)\\s]');
+final _addressEnd = RegExp('["\'`) \\f]');
+// A browser reads an address as if these were not in it.
+final _leftOut = RegExp(r'[\t\n\r]');
 
 /// Whether the address in a text at a place is one that is asked about.
 typedef _AsksFor = bool Function(String text, int at);
@@ -126,7 +128,7 @@ bool _tagLoads(
     'video' => const ['src', 'poster'],
     'link' => const ['href'],
     'object' => const ['data'],
-    'image' => const ['href', 'xlink:href'],
+    'image' || 'use' => const ['href', 'xlink:href'],
     _ => const <String>[],
   };
   return loading.any((key) => asks(attributes[key] ?? '', 0));

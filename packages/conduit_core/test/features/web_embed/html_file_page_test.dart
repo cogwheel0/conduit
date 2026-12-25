@@ -90,6 +90,8 @@ void main() {
       ('<a href="https://harbour.example/">Harbour</a>', false),
       ('<link rel="canonical" href="https://harbour.example/">', false),
       ('<svg xmlns="http://www.w3.org/2000/svg"><use href="#a"/></svg>', false),
+      ('<svg><use href="icons.svg#a"/></svg>', true),
+      ('<svg><use xlink:href="https://cdn.example/i.svg#a"/></svg>', true),
       ('<img src="data:image/png;base64,AAAA"><img src="">', false),
       ('<!-- <img src="pier.png"> --><p>Tides</p>', false),
       ('<script>const row = \'<img src="x.png">\';</script>', false),
@@ -123,6 +125,13 @@ void main() {
       ('<img src="assets/../x.png">', false),
       ('<img src="/ui/view/a1/x.png">', false),
       ('<img src="http://chat.example/ui/view/a10/x.png">', true),
+      // As a browser reads an address.
+      ('<img src="assets/\n../../x.png">', true),
+      ('<img src="http://chat.example/ui/\tview/\r\na1/x.png">', false),
+      (r'<img src="\\cdn.example/x.png">', true),
+      (r'<img src="assets\..\x.png">', false),
+      ('<img src="%2e%2E/a2/x.png">', true),
+      ('<img src="assets/%2e%2e/x.png">', false),
     ]) {
       check(
         because: html,

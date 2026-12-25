@@ -182,10 +182,12 @@ void main() {
     server.policies = [
       "sandbox allow-scripts; img-src 'self' https://tides.example, "
           "frame-ancestors 'self'; font-src 'none'",
+      'style-src https://cdn.example/api/v1/artifacts/view/',
     ];
     check(_policies(_frame((await server.open()).document))).deepEquals([
       'img-src ${server.origin} https://tides.example',
       "font-src 'none'",
+      'style-src https://cdn.example/api/v1/artifacts/view/',
     ]);
   });
 

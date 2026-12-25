@@ -135,7 +135,7 @@ String artifactHostPage(
     '<base href="${escapeHtmlAttribute('$folder')}">$_noReferrer'
     '<script nonce="$kPageScriptNonce">addEventListener("pagehide", '
     '() => parent.postMessage("conduit:left", "*"))</script>'
-    '${_policyTags([for (final policy in served) _asText(policy, folder, files)])}',
+    '${_policyTags([for (final policy in served) _asText(policy, folder, closed ? files : null)])}',
   );
   final relay =
       '''
@@ -246,8 +246,9 @@ final _spaces = RegExp(r'\s+');
 /// A policy the page came with as a header, for the page as text: that has no
 /// address of its own to be `'self'`, and its frame has the sandbox. Where the
 /// server names the folder of all artifacts, a proxy may have changed the
-/// address: it is [files] for the app.
-String _asText(String policy, Uri folder, String files) => [
+/// address: it is [files] for the app. A page that may load from any site has
+/// none: such an address can be another site's.
+String _asText(String policy, Uri folder, String? files) => [
   for (final directive in policy.split(';'))
     if (!RegExp(
       r'^\s*(?:sandbox|frame-ancestors|report-uri|report-to)\b',
@@ -256,7 +257,10 @@ String _asText(String policy, Uri folder, String files) => [
       directive
           .trim()
           .replaceAll("'self'", folder.origin)
-          .replaceAll(RegExp(r'\S*/api/v1/artifacts/view/'), files),
+          .replaceAllMapped(
+            RegExp(r'\S*/api/v1/artifacts/view/'),
+            (match) => files ?? match[0]!,
+          ),
 ].where((directive) => directive.isNotEmpty).join('; ');
 
 /// The page [html] for a web view, with what the user is told of it.
