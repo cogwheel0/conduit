@@ -17,19 +17,20 @@ use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, IconButton, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
-    AppSettingsDto, AppSettingsPatch, ModelList, ModelPrompt, ModelPromptEdit, ModelPromptRef,
-    NoParams, QuickPillOptions, methods,
+    AppSettingsDto, AppSettingsPatch, Event, ModelList, ModelPrompt, ModelPromptEdit,
+    ModelPromptRef, NoParams, QuickPillOptions, events, methods,
 };
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncWindowContext, ClickEvent, Context, ElementId, Entity, SharedString,
-    WeakEntity, Window, div, px,
+    AnyElement, App, AsyncApp, AsyncWindowContext, ClickEvent, Context, ElementId, Entity,
+    SharedString, Task, WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::app_settings::AppSettingsStore;
+use crate::stores::connection::ConnectionEvent;
 
 use super::controls::{self, checkbox};
 use tool_sign_ins::ToolSignInsSection;
@@ -76,6 +77,8 @@ pub struct ChatsPane {
     tool_sign_ins: Entity<ToolSignInsSection>,
     /// Image Compression's size fields (Open WebUI accounts).
     sizes: super::interface::SizeFields,
+    /// The latest [`Self::refresh`]: a new one drops the one before.
+    _read: Option<Task<()>>,
 }
 
 impl ChatsPane {
@@ -98,6 +101,21 @@ impl ChatsPane {
             cx.new(|cx| ToolSignInsSection::new(stores, cx))
         };
         cx.observe(&tool_sign_ins, |_, _, cx| cx.notify()).detach();
+        stores.connection.update(cx, |c, _| {
+            c.subscribe("settings-chats", &[events::MODELS_CHANGED], vec![])
+        });
+        // The server's tools and models are read again as the page opens.
+        cx.subscribe(&stores.connection, |this: &mut Self, _, event, cx| {
+            let changed = match event {
+                ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => true,
+                ConnectionEvent::Daemon(event) => matches!(event.as_ref(), Event::ModelsChanged),
+                _ => false,
+            };
+            if changed {
+                this.refresh(cx);
+            }
+        })
+        .detach();
         let mut this = Self {
             stores,
             tool_sign_ins,
@@ -106,8 +124,9 @@ impl ChatsPane {
             editor: None,
             prompt_input,
             sizes,
+            _read: None,
         };
-        this.refresh(window, cx);
+        this.refresh(cx);
         this
     }
 
@@ -119,14 +138,19 @@ impl ChatsPane {
         self.stores.accounts.read(cx).active().is_some()
     }
 
+    /// The page is shown again: what the server offers is asked anew.
+    pub fn shown(&mut self, cx: &mut Context<Self>) {
+        self.refresh(cx);
+        self.tool_sign_ins.update(cx, |s, cx| s.refresh(cx));
+    }
+
     /// The pills on offer and the models (for Prompt Overrides).
-    pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn refresh(&mut self, cx: &mut Context<Self>) {
         let rpc = self.stores.connection.read(cx).rpc();
         let pills = rpc.call::<methods::SettingsQuickPills>(&NoParams);
         let models = rpc.call::<methods::ModelsList>(&conduit_protocol::ModelListQuery::default());
-        cx.spawn_in(
-            window,
-            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+        self._read = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let (pills, models) = (pills.await, models.await);
                 let _ = this.update(cx, |s, cx| {
                     match pills {
@@ -139,9 +163,8 @@ impl ChatsPane {
                     }
                     cx.notify();
                 });
-            },
-        )
-        .detach();
+            }),
+        );
     }
 
     fn set(&self, patch: AppSettingsPatch, cx: &mut App) {
@@ -945,6 +968,98 @@ mod tests {
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
+
+    /// A tool added on the server is offered without opening Settings again,
+    /// also when the list asked for before it answers last.
+    #[gpui_kit::test]
+    fn quick_actions_follow_the_servers_tools(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let offers = |names: &[&str]| {
+            let option = |n: &&str| serde_json::json!({"id": n, "kind": "tool", "name": n});
+            let options: Vec<_> = names.iter().map(option).collect();
+            let answer = serde_json::json!({ "options": options });
+            daemon.on::<methods::SettingsQuickPills>(move |_| Ok(answer.clone()));
+        };
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let connection = stores.connection.clone();
+        offers(&["ferry"]);
+        let (view, vcx) = cx.add_window_view(move |window, cx| ChatsPane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |p, _| {
+                let options = &p.pills.as_ref().unwrap().options;
+                options.iter().map(|o| o.name.clone()).collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(shown(vcx), ["ferry"]);
+
+        let changed = |vcx: &mut gpui_kit::VisualTestContext| {
+            connection.update(vcx, |_, cx| {
+                cx.emit(ConnectionEvent::Daemon(Box::new(Event::ModelsChanged)))
+            });
+            vcx.run_until_parked();
+        };
+        let late = daemon.hold_one::<methods::SettingsQuickPills>(0);
+        changed(vcx);
+        offers(&["ferry", "lamp"]);
+        changed(vcx);
+        assert_eq!(shown(vcx), ["ferry", "lamp"]);
+        late.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), ["ferry", "lamp"]);
+    }
+
+    /// The page is kept while Settings is open: coming back to it asks for
+    /// the tools and the sign-ins again.
+    #[gpui_kit::test]
+    fn coming_back_to_chat_asks_the_server_again(cx: &mut TestAppContext) {
+        use super::super::{SettingsStore, SettingsView, Tab};
+        let daemon = FakeDaemon::new();
+        let serve = |name: &str| {
+            let pills = serde_json::json!({
+                "options": [{"id": "t1", "kind": "tool", "name": name}]
+            });
+            daemon.on::<methods::SettingsQuickPills>(move |_| Ok(pills.clone()));
+        };
+        serve("Ferry");
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Chats, window, cx)
+        });
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |v, cx| {
+                let pills = &v.chats.as_ref().unwrap().read(cx).pills;
+                pills.as_ref().unwrap().options[0].name.clone()
+            })
+        };
+        assert_eq!(shown(vcx), "Ferry");
+        let sign_ins = || daemon.calls::<methods::ComposerOptions>().len();
+        let asked = sign_ins();
+
+        serve("Ferry times");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Audio, cx));
+        vcx.run_until_parked();
+        assert_eq!((shown(vcx).as_str(), sign_ins()), ("Ferry", asked));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Chats, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            (shown(vcx).as_str(), sign_ins()),
+            ("Ferry times", asked + 1)
+        );
+    }
 
     #[gpui_kit::test]
     fn a_late_prompt_never_lands_in_another_models_editor(cx: &mut TestAppContext) {
