@@ -138,7 +138,8 @@ class NativeChatPageHandOffs {
   final void Function() cancelDictation;
 
   /// The page is about to send the draft as its send [send].
-  final void Function(int send) sendStarted;
+  final void Function(int send, String? chatId, {required bool queued})
+  sendStarted;
 
   /// The page's send [send] was taken ([accepted]) or refused.
   final void Function(int send, bool accepted) sendSettled;
@@ -797,7 +798,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
         case PlatformNativeChatPageHandOffKind.sendStarted:
           final send = request.revision;
           if (send == null) return false;
-          handOffs.sendStarted(send);
+          handOffs.sendStarted(
+            send,
+            request.chatId,
+            queued: request.queued ?? false,
+          );
         case PlatformNativeChatPageHandOffKind.sendSettled:
           final send = request.revision;
           if (send == null) return false;

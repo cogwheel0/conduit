@@ -99,10 +99,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       // Check for initial launch from widget
       final initialUri = await HomeWidget.initiallyLaunchedFromHomeWidget();
       if (initialUri != null) {
-        DebugLogger.log(
-          'Widget: Initial launch URI: $initialUri',
-          scope: 'widget',
-        );
+        DebugLogger.log('Widget: launched the app', scope: 'widget');
         // Store for later processing once app is ready
         _pendingWidgetAction = initialUri;
         // Try to process after a delay to allow router to initialize
@@ -229,8 +226,6 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       return;
     }
 
-    DebugLogger.log('Widget action: $action', scope: 'widget');
-
     switch (action) {
       case WidgetActions.newChat:
         await _handleNewChat();
@@ -248,7 +243,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
         await _handleClipboard();
         break;
       default:
-        DebugLogger.log('Unknown widget action: $action', scope: 'widget');
+        DebugLogger.log('Unknown widget action', scope: 'widget');
         await _handleNewChat();
     }
   }
