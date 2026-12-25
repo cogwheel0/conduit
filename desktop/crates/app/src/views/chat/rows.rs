@@ -370,19 +370,9 @@ impl AnswerActions {
         let stored = item.stored && !item.streaming;
         let again = super::actions::runs_again(flags, item);
         let mut available = vec![];
-        if error.is_none() {
-            available.push(A::Copy);
-            // The main window's: its bar follows the reading.
-            if pane
-                && crate::shell::speech_engine::speaks()
-                && !item.streaming
-                && !whole_markdown(item).trim().is_empty()
-            {
-                available.push(A::ReadAloud);
-            }
-            if again {
-                available.push(A::Regenerate);
-            }
+        available.extend(super::column_read::offered(item, pane));
+        if error.is_none() && again {
+            available.push(A::Regenerate);
         }
         if item.retry_without_effort && again {
             available.push(A::RetryWithoutEffort);

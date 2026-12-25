@@ -10,7 +10,7 @@ use conduit_components::views::kit::IconButton;
 use conduit_protocol::MessageBlockKind;
 use gpui_kit::{App, ElementId};
 
-use super::actions::RowCommand;
+use super::actions::{MessageAction, RowCommand};
 use super::rows::{RowHost, RowSink, copy_text, whole_markdown};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::RowItem;
@@ -39,36 +39,75 @@ pub(super) fn buttons(
         .size(28., 15.)
         .color(roles.text_subtle)
     };
-    let (text, pane) = (item.text.clone(), host.pane.clone());
-    let mut buttons = vec![
-        button("copy", IconName::Copy, l10n.desktop_copy_answer())
-            .tooltip(l10n.copy())
-            .on_click(Rc::new(move |_, _, cx| copy_text(&text, &pane, cx))),
-    ];
-    if can_read(host, item) {
-        let (icon, label) = if reading {
-            (IconName::Square, l10n.desktop_stop_speaking())
-        } else {
-            (IconName::AudioLines, l10n.desktop_read_aloud())
-        };
-        let (host, item) = (host.clone(), item.clone());
-        buttons.push(button("tts", icon, label).active(reading).on_click(Rc::new(
-            move |e: &gpui_kit::ClickEvent, window, cx| {
-                let at = host.context(&item, e.position());
-                super::actions::run(at, RowCommand::ReadAloud, window, cx);
-            },
-        )));
-    }
-    buttons
+    offered(item, matches!(host.pane, RowSink::Pane(_)))
+        .into_iter()
+        .map(|action| match action {
+            MessageAction::ReadAloud => {
+                let (icon, label) = if reading {
+                    (IconName::Square, l10n.desktop_stop_speaking())
+                } else {
+                    (IconName::AudioLines, l10n.desktop_read_aloud())
+                };
+                let (host, item) = (host.clone(), item.clone());
+                button("tts", icon, label).active(reading).on_click(Rc::new(
+                    move |e: &gpui_kit::ClickEvent, window, cx| {
+                        let at = host.context(&item, e.position());
+                        super::actions::run(at, RowCommand::ReadAloud, window, cx);
+                    },
+                ))
+            }
+            _ => {
+                let (text, pane) = (item.text.clone(), host.pane.clone());
+                button("copy", IconName::Copy, l10n.desktop_copy_answer())
+                    .tooltip(l10n.copy())
+                    .on_click(Rc::new(move |_, _, cx| copy_text(&text, &pane, cx)))
+            }
+        })
+        .collect()
 }
 
-/// As the row's own Read Aloud: the main window's, of an answer that says
-/// something and did not fail.
-fn can_read(host: &RowHost, item: &RowItem) -> bool {
-    matches!(host.pane, RowSink::Pane(_))
-        && !item
-            .blocks
-            .iter()
-            .any(|b| b.kind == MessageBlockKind::Error)
-        && !whole_markdown(item).trim().is_empty()
+/// Which of Copy and Read Aloud the answer `item` offers, alone in its row or
+/// as a column: none that failed, whose row says what to do. Read Aloud is the
+/// main window's (`pane`), whose bar follows the reading, where the app can
+/// speak, of a whole answer that says something.
+pub(super) fn offered(item: &RowItem, pane: bool) -> Vec<MessageAction> {
+    let failed = (item.blocks.iter()).any(|b| b.kind == MessageBlockKind::Error);
+    if failed {
+        return vec![];
+    }
+    let reads = pane
+        && crate::shell::speech_engine::speaks()
+        && !item.streaming
+        && !whole_markdown(item).trim().is_empty();
+    std::iter::once(MessageAction::Copy)
+        .chain(reads.then_some(MessageAction::ReadAloud))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::MessageBlockDto;
+
+    use super::*;
+    use crate::stores::chat::empty_block;
+
+    #[test]
+    fn a_failed_answer_offers_neither_and_quick_ask_only_copies() {
+        let answer = RowItem {
+            text: "Broad beans.".into(),
+            blocks: vec![MessageBlockDto {
+                markdown: Some("Broad beans.".into()),
+                ..empty_block(MessageBlockKind::Text)
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            offered(&answer, true),
+            [MessageAction::Copy, MessageAction::ReadAloud]
+        );
+        assert_eq!(offered(&answer, false), [MessageAction::Copy]);
+        let mut failed = answer;
+        failed.blocks.push(empty_block(MessageBlockKind::Error));
+        assert!(offered(&failed, true).is_empty());
+    }
 }
