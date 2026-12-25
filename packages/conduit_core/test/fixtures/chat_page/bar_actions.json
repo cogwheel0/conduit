@@ -37,6 +37,21 @@
       "expected": { "temporary": "none", "computer": false, "newChat": true, "temporaryLocked": false }
     },
     {
+      "name": "a new chat that may not be temporary offers no switch",
+      "inputs": { "chat": null, "temporaryChatNotAllowed": true },
+      "expected": { "temporary": "none", "computer": false, "newChat": false, "temporaryLocked": false }
+    },
+    {
+      "name": "one set to temporary all the same offers it only to turn it off",
+      "inputs": { "chat": null, "temporary": true, "temporaryChatNotAllowed": true },
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": false }
+    },
+    {
+      "name": "an open temporary chat can still be saved once new ones are not allowed",
+      "inputs": { "chat": "local:t1", "hasMessages": true, "temporary": true, "temporaryChatNotAllowed": true },
+      "expected": { "temporary": "save", "computer": false, "newChat": true, "temporaryLocked": false }
+    },
+    {
       "name": "Hermes offers neither the switch nor Computer",
       "inputs": { "chat": null, "hermes": true, "computerAvailable": true },
       "expected": { "temporary": "none", "computer": false, "newChat": false, "temporaryLocked": false }
