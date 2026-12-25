@@ -43,7 +43,8 @@ bool isCurrentNoteEditorSession(
 /// the active account or database changed meanwhile (during an audio upload,
 /// say) this bails without persisting, so the old editor's note is never
 /// written into a newly active account. [isStillOpen] is the editor's
-/// `mounted`: with it false the notes list is not touched.
+/// `mounted`: with it false the notes list is not touched. Empty [data], with
+/// nothing from [dataFrom], is a rename.
 ///
 /// With a database, [dataFrom] builds a further patch from the stored note's
 /// data inside the note lock (over [data]), so an edit of a list such as the
@@ -107,7 +108,7 @@ Future<Note?> persistNoteUpdate(
       await currentApi.updateNoteForSession(
         noteId,
         title: title,
-        data: data,
+        data: data.isEmpty ? null : data,
         pageId: data.containsKey('content') ? pageId : null,
         authSnapshot: owner.authSnapshot,
         cancelToken: cancelToken,

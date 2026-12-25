@@ -121,6 +121,17 @@ Map<String, dynamic>? notePageContent(
   return null;
 }
 
+/// How often the text of page [pageId] in [data] was changed on the server,
+/// which an edit made here leaves as it was. Null when there is no such page.
+int? notePageRevision(Map<String, dynamic> data, String pageId) {
+  for (final page in notePagesOf(data)) {
+    if (page['id'] != pageId) continue;
+    final Object? revision = page['revision'];
+    return revision is int ? revision : 0;
+  }
+  return null;
+}
+
 /// The markdown of page [pageId] in [data], empty when it has none.
 String notePageMarkdown(Map<String, dynamic> data, String pageId) {
   final Object? md = notePageContent(data, pageId)?['md'];
@@ -430,6 +441,33 @@ Map<String, dynamic> noteContentUpdateBody(
   'page_id': pageId,
 };
 
+/// What a note's content attaches, as the server reads it: the editor JSON's
+/// attachment nodes when it has JSON, else the links of its html, or of its
+/// markdown when the html is empty.
+Set<String> _attachedFileIds(
+  Map<String, dynamic>? json,
+  String html,
+  String md,
+) => json != null
+    ? _jsonFileAttachmentIds(json)
+    : html.isNotEmpty
+    ? _htmlFileLinkIds(html)
+    : <String>{
+        for (final NoteFileLink link in noteFileLinksInMarkdown(md)) link.id,
+      };
+
+/// The files that [content] attaches ([_attachedFileIds]).
+Set<String> noteContentFileIds(Map<String, dynamic> content) {
+  final Object? json = content['json'];
+  final Object? html = content['html'];
+  final Object? md = content['md'];
+  return _attachedFileIds(
+    json is Map ? Map<String, dynamic>.from(json) : null,
+    html is String ? html : '',
+    md is String ? md : '',
+  );
+}
+
 /// [content] with [files] written into it the way a 0.12.5 server moves a
 /// note's old file list into its first page (`migrate_page_files`): each
 /// image's `data://` reference replaced by its URL, and each file the content
@@ -482,17 +520,9 @@ Map<String, dynamic> noteContentWithLinkedFiles(
     changed = true;
   }
 
-  // What the content attaches already, as the server reads it: the editor
-  // JSON's attachment nodes when it has JSON, else the links of its html, or
-  // of its markdown when the html is empty. A file linked only in a form the
-  // server does not read is added; each form gets it once.
-  final Set<String> attached = json != null
-      ? _jsonFileAttachmentIds(json)
-      : html.isNotEmpty
-      ? _htmlFileLinkIds(html)
-      : <String>{
-          for (final NoteFileLink link in noteFileLinksInMarkdown(md)) link.id,
-        };
+  // A file linked only in a form the server does not read is added; each form
+  // gets it once.
+  final Set<String> attached = _attachedFileIds(json, html, md);
   final List<Map<String, dynamic>> added = <Map<String, dynamic>>[
     for (final Map<String, dynamic> file in attachments)
       if (file['id'] case final String id

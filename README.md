@@ -214,7 +214,7 @@ settings navigation. Sections you don't have permission for simply don't appear.
 | Channels | Threads and reactions, when your server enables them |
 | Voice | Voice input with on-device or server speech recognition, plus a full voice-call mode |
 | Home screen | Widgets on iOS and Android for new chat, mic, camera, photos, and clipboard; app quick actions; iOS App Intents and Shortcuts |
-| Sharing | Share-sheet ingestion from other apps straight into a prompt |
+| Sharing | Share-sheet ingestion from other apps straight into a prompt; the link of a shared Open WebUI chat, tapped in a chat or shared to Conduit, opens it here |
 | Terminal | Interactive sessions over WebSocket with a file browser, shown only when your server exposes it |
 | Personalization | Light, dark, and system themes; five accent palettes; adaptive Material and Cupertino UI; haptics |
 | Tablets and foldables | A sidebar beside the chat on iPad and Android tablets. On iPhone Duo the chat's buttons and the sections sit in the side strip, as iOS's own bars do. Half open like a book, iPhone Duo and Android foldables put the list on one side of the fold and the chat on the other |

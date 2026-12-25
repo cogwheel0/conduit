@@ -238,7 +238,7 @@ mixin _NotesApi on _ApiServiceBase {
 
   /// POST `/api/v1/notes/{id}/update` body = the patch map. Returns the updated
   /// note map; null on 404; 401/403 -> [SyncTerminalException]; a refused
-  /// body (400/422) -> [SyncRejectedException].
+  /// body (400/422) or page (409) -> [SyncRejectedException].
   Future<Map<String, dynamic>?> updateNoteRaw(
     String id,
     Map<String, dynamic> patch, {
@@ -260,7 +260,7 @@ mixin _NotesApi on _ApiServiceBase {
           message: 'updateNote $id forbidden',
         );
       }
-      if (code == 400 || code == 422) {
+      if (code == 400 || code == 409 || code == 422) {
         final body = e.response?.data;
         final detail = body is Map ? body['detail'] : null;
         throw SyncRejectedException(

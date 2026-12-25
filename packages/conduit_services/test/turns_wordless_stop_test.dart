@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -31,6 +31,10 @@ void main() {
   /// Run in the moment a server is given to save a stopped answer.
   void Function()? meanwhile;
 
+  /// While set, what is stored here goes to the server only once it completes.
+  Completer<void>? savesHeld;
+  late Future<void> Function() savesInTurn;
+
   setUp(() async {
     // Waited for only by what looks for an answer the stored copy lacks.
     final delays = TurnsService.syncRetryDelays;
@@ -40,9 +44,13 @@ void main() {
       'turns-wordless-stop',
     );
     addTearDown(() => temporary.deleteSync(recursive: true));
+    savesInTurn = drainsInTurn(() => runtime);
     runtime = await startTestCore(
       temporary,
-      outboxDrainGate: drainsInTurn(() => runtime),
+      outboxDrainGate: () async {
+        await savesHeld?.future;
+        await savesInTurn();
+      },
     );
     addTearDown(runtime.dispose);
     owui =
@@ -132,12 +140,17 @@ void main() {
   }
 
   /// Asks 'Answer slow' in [chatId], and returns once the server runs it
-  /// with no word written.
-  Future<void> askSlow(String chatId) async {
+  /// with no word written, or with one still on its way here ([unheard]).
+  Future<void> askSlow(String chatId, {bool unheard = false}) async {
     final chats = owui.chats
       ..seed(chatId, userId: 'user-ada')
       ..taskStarted = Completer<void>()
-      ..holdFirstWord = Completer<void>();
+      ..firstWordUnheard = unheard;
+    if (unheard) {
+      chats.holdStream = Completer<void>();
+    } else {
+      chats.holdFirstWord = Completer<void>();
+    }
     await clock.during(
       turns.send(
         SendTurn(chatId: chatId, model: 'kettle-model', text: 'Answer slow'),
@@ -152,20 +165,52 @@ void main() {
       (completion['user_message'] as Map?)?['content'],
   ];
 
-  test('Stop & Send before the first word sends the message at once', () async {
-    const chatId = 'chat-kitchen';
-    await askSlow(chatId);
-    final queue = turns.queueAdd(
-      QueueAdd(chatId: chatId, text: 'And the north side?'),
+  for (final (what, unheard) in [('is written', false), ('is here', true)]) {
+    test(
+      'Stop & Send before the first word $what sends the message at once',
+      () async {
+        const chatId = 'chat-kitchen';
+        await askSlow(chatId, unheard: unheard);
+        final queue = turns.queueAdd(
+          QueueAdd(chatId: chatId, text: 'And the north side?'),
+        );
+        final now = await clock.during(
+          turns.queueSendNow(
+            QueueDraftRef(chatId: chatId, draftId: queue.drafts.single.id),
+          ),
+        );
+        expect(now.outcome, 'admitted');
+        await until(() => !turns.isRunning(chatId) && asked().length == 2);
+        expect(asked(), <String>['Answer slow', 'And the north side?']);
+      },
     );
-    final now = await clock.during(
-      turns.queueSendNow(
-        QueueDraftRef(chatId: chatId, draftId: queue.drafts.single.id),
-      ),
+  }
+
+  test('a stop of a task the server lost in a restart finishes no answer, as '
+      'on Open WebUI', () async {
+    const chatId = 'chat-scullery';
+    await askSlow(chatId, unheard: true);
+    owui.chats
+      ..stopServer()
+      ..startServer();
+    final client = HttpClient();
+    addTearDown(client.close);
+    final request = await client.postUrl(
+      Uri.parse('${owui.url}/api/tasks/stop/task-1'),
     );
-    expect(now.outcome, 'admitted');
-    await until(() => !turns.isRunning(chatId) && asked().length == 2);
-    expect(asked(), <String>['Answer slow', 'And the north side?']);
+    request.headers.set(
+      'authorization',
+      'Bearer ${owui.sessionFor('ada@example.com')}',
+    );
+    final response = await request.close();
+    await response.drain<void>();
+    expect(response.statusCode, HttpStatus.ok);
+    final history =
+        (owui.chats.stored[chatId]!['chat'] as Map)['history'] as Map;
+    expect(
+      (history['messages'] as Map).values,
+      contains(containsPair('done', false)),
+    );
   });
 
   test('Stop & Send before the request has gone out sends the message at '
@@ -394,10 +439,28 @@ void main() {
       const chatId = 'chat-shelf';
       await compare(chatId);
       final chats = owui.chats;
-      final sent = chats.chatSaved = Completer<String>();
+      // No save of the chat meets the server's: one asks the stop again, which
+      // finishes the answer there, and writes over what it did not yet read.
+      final saves = savesHeld = Completer<void>();
+      void release() {
+        savesHeld = null;
+        if (!saves.isCompleted) saves.complete();
+      }
+
+      addTearDown(release);
+      await clock.during(savesInTurn());
       await stopFirst(chatId);
-      await clock.during(sent.future);
-      meanwhile = () => finishFirst(chatId, 'The');
+      final db = runtime.container.read(appDatabaseProvider)!;
+      await clock.during(
+        db
+            .select(db.outboxOps)
+            .watch()
+            .firstWhere((ops) => ops.any((op) => op.kind == 'updateChat')),
+      );
+      meanwhile = () {
+        finishFirst(chatId, 'The');
+        release();
+      };
       await endAndAskOn(chatId);
       expect(meanwhile, isNull);
       final saved = (chats.lastSave!['history'] as Map)['messages'] as Map;

@@ -1439,7 +1439,7 @@ void main() {
     );
 
     test(
-      'an account replays its own note without an extra detail read',
+      'an account replays its own note after one look at it',
       () async {
         server.seedNote(
           id: 'own-1',
@@ -1469,7 +1469,7 @@ void main() {
         await accountPush().pushNoteUpdate('own-1', const {});
 
         check(client.updateNoteCalls).equals(1);
-        check(client.noteFetchStarts.length).equals(fetchesBefore);
+        check(client.noteFetchStarts.length).equals(fetchesBefore + 1);
       },
     );
 
