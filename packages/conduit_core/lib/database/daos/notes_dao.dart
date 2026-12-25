@@ -11,6 +11,7 @@ import '../app_database.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/notes.dart';
 import 'outbox_dao.dart';
+import 'outbox_sent_creates.dart';
 
 part 'notes_dao.g.dart';
 
@@ -419,9 +420,14 @@ LIMIT 1
   }
 
   /// Keeps [text] of [note], which [beside] takes the place of, in a conflict
-  /// copy: in the one this note has already, if all that says is in either of
-  /// them, else in a new one. So two devices writing on in one note have one
-  /// copy, not one for each save. Runs in the caller's transaction, or its own.
+  /// copy: in one this note has already, if all that says is in either of
+  /// them, else in a new one. So a note written on in has one copy, not one
+  /// for each save.
+  ///
+  /// Only a copy that never left this device is used again. One on the server
+  /// is a note like any other: it can have readers of its own, who would get
+  /// this note's text, or be deleted there, and the text with it. Runs in the
+  /// caller's transaction, or its own.
   Future<void> keepInConflictCopy(
     NoteRow note,
     Map<String, dynamic> text, {
@@ -433,6 +439,7 @@ LIMIT 1
                 ..where(
                   (t) =>
                       t.conflictOf.equals(note.id) &
+                      t.id.like('local:%') &
                       t.isConflictCopy.equals(true) &
                       t.deleted.equals(false),
                 )
@@ -445,9 +452,16 @@ LIMIT 1
         if (!noteTextHolds(text, said) && !noteTextHolds(beside, said)) {
           continue;
         }
-        // One on its way to the server would lose what is written now.
+        // One that was tried may be there already, the answer lost.
         final ops = await _outboxDao.activeForChat(copy.id);
-        if (ops.any((op) => op.status == OutboxStatus.inFlight)) continue;
+        final unsent = ops.every(
+          (op) =>
+              op.status == OutboxStatus.pending &&
+              op.attempts == 0 &&
+              op.lastError == null &&
+              sentIn(op) == null,
+        );
+        if (!unsent) continue;
         return updateNoteWithOutbox(
           copy.id,
           data: Value(

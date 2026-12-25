@@ -214,7 +214,11 @@ class _Editor {
 
 void main() {
   // Two devices, each with a store of its own.
-  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
   late FakeOpenWebUiServer server;
   late _Device here;
 
@@ -261,39 +265,105 @@ void main() {
         '${notePageMarkdown(note['data'] as Map<String, dynamic>, kNoteMainPageId)}';
   }
 
-  /// The note edited here and, before that is sent, there; then sent.
-  Future<_Editor> overlap() async {
+  /// The note edited here and, before that is sent, there; then sent, or only
+  /// pulled, so that the copy of the text from here has not left this device.
+  Future<_Editor> overlap({bool sent = true}) async {
     final editor = await here.open('n1');
     await editor.write('Two here');
     editThere(md: 'Two there');
-    await here.send();
+    await (sent ? here.send() : here.pull());
     return editor;
   }
 
-  test('writing on after an overlap leaves one copy, with the text from there, '
-      'and what is in the editor in the note', () async {
-    await start(paged: true);
-    final editor = await overlap();
-    check(editor.text).equals('Two here');
-    check(await here.notes()).unorderedEquals([
-      'Herons: Two there',
-      'Herons (conflict copy): Two here',
-    ]);
+  Future<NoteRow> copyHere() async =>
+      (await here.db.select(here.db.notes).get()).firstWhere(
+        (note) => note.isConflictCopy,
+      );
 
+  test('a copy that has not left this device is used again', () async {
+    await start(paged: true);
+    final editor = await overlap(sent: false);
     for (final text in ['Two here, three', 'Two here, three, four']) {
       await editor.write(text);
-      await here.send();
-      check(editor.text).equals(text);
       check(
         await here.notes(),
       ).unorderedEquals(['Herons: $text', 'Herons (conflict copy): Two there']);
-      check(onServer('n1')).equals('Herons: $text');
     }
-    final copy = (await here.db.select(here.db.notes).get()).firstWhere(
-      (note) => note.isConflictCopy,
-    );
-    check(onServer(copy.id)).equals('Herons (conflict copy): Two there');
+    await here.send();
+    check(onServer('n1')).equals('Herons: Two here, three, four');
+    check(onServer((await copyHere()).id))
+        .equals('Herons (conflict copy): Two there');
   });
+
+  test('a copy that may be on the server already is not used again', () async {
+    await start(paged: true);
+    final editor = await overlap(sent: false);
+    // As an earlier version left it: tried, and without a mark.
+    await here.db.customStatement(
+      "UPDATE outbox_ops SET attempts = 1 WHERE kind = 'noteCreate'",
+    );
+    await editor.write('Two here, three');
+    check(await here.notes()).unorderedEquals([
+      'Herons: Two here, three',
+      'Herons (conflict copy): Two here',
+      'Herons (conflict copy): Two there',
+    ]);
+  });
+
+  test('a copy on the server never takes another text of its note: it can have '
+      'readers', () async {
+    await start(paged: true);
+    final editor = await overlap();
+    final shared = (await copyHere()).id;
+
+    await editor.write('Two here, three');
+    await here.send();
+    check(onServer(shared)).equals('Herons (conflict copy): Two here');
+    check(await here.notes()).contains('Herons (conflict copy): Two there');
+  });
+
+  test('a text is not lost with a copy that was deleted there', () async {
+    await start(paged: true);
+    final editor = await overlap();
+    final gone = (await copyHere()).id;
+    server.deleteNote(gone);
+
+    await editor.write('Two here, three');
+    await here.send();
+    await here.db.notesDao.purgeReconciledNote(gone);
+    check(await here.notes()).unorderedEquals([
+      'Herons: Two here, three',
+      'Herons (conflict copy): Two there',
+    ]);
+    check(onServer((await copyHere()).id))
+        .equals('Herons (conflict copy): Two there');
+  });
+
+  test(
+    'writing on after an overlap keeps the text from there once, and what is '
+    'in the editor in the note',
+    () async {
+      await start(paged: true);
+      final editor = await overlap();
+      check(editor.text).equals('Two here');
+      check(await here.notes()).unorderedEquals([
+        'Herons: Two there',
+        'Herons (conflict copy): Two here',
+      ]);
+
+      for (final text in ['Two here, three', 'Two here, three, four']) {
+        await editor.write(text);
+        await here.send();
+        check(editor.text).equals(text);
+        check(await here.notes()).unorderedEquals([
+          'Herons: $text',
+          'Herons (conflict copy): Two here',
+          'Herons (conflict copy): Two there',
+        ]);
+        check(onServer('n1')).equals('Herons: $text');
+      }
+    },
+  );
 
   test('a text that a sync put under the open editor is kept once', () async {
     await start(paged: false);
@@ -339,6 +409,7 @@ void main() {
       ).isNull();
       check(await here.notes()).unorderedEquals([
         'Herons: Two here',
+        'Herons (conflict copy): Two here',
         'Herons (conflict copy): Two there',
       ]);
     },
@@ -358,7 +429,8 @@ void main() {
     await editor.write('Two here, three');
     check(await here.notes()).unorderedEquals([
       'Egrets: Two here, three',
-      'Herons (conflict copy): Two there',
+      'Herons (conflict copy): Two here',
+      'Egrets (conflict copy): Two there',
     ]);
   });
 
@@ -422,7 +494,7 @@ void main() {
 
     test('the copy it goes to is being written in', () async {
       await start(paged: true);
-      await overlap();
+      await overlap(sent: false);
       final rows = await here.db.select(here.db.notes).get();
       final note = rows.firstWhere((note) => !note.isConflictCopy);
       final copy = await here.open(
@@ -453,7 +525,7 @@ void main() {
 
   test('a save that fails leaves the note and its copy as they were', () async {
     await start(paged: true);
-    final editor = await overlap();
+    final editor = await overlap(sent: false);
     final before = await here.notes();
     await here.db.customStatement(
       "CREATE TRIGGER full BEFORE UPDATE ON notes WHEN NEW.id = 'n1' "
@@ -524,35 +596,39 @@ void main() {
     check(noteTextHolds(says('की और'), says('का और'))).isFalse();
   });
 
-  test('ten saves in turn on two devices leave one copy', () async {
-    await start(paged: true);
-    final there = _Device(server);
-    addTearDown(there.close);
-    await there.pull();
-    final editors = [await here.open('n1'), await there.open('n1')];
-    final texts = ['Here', 'There'];
-    for (var turn = 0; turn < 10; turn++) {
-      final at = turn % 2;
-      texts[at] += ' word$turn';
-      await editors[at].write(texts[at]);
-      await [here, there][at].send();
-      check(editors[at].text).equals(texts[at]);
-    }
+  test(
+    'ten saves in turn on two devices, each sent, keep every word',
+    () async {
+      await start(paged: true);
+      final there = _Device(server);
+      addTearDown(there.close);
+      await there.pull();
+      final editors = [await here.open('n1'), await there.open('n1')];
+      final texts = ['Here', 'There'];
+      for (var turn = 0; turn < 10; turn++) {
+        final at = turn % 2;
+        texts[at] += ' word$turn';
+        await editors[at].write(texts[at]);
+        await [here, there][at].send();
+        check(editors[at].text).equals(texts[at]);
+      }
 
-    final copies = [
-      for (final device in [here, there])
-        for (final note in await device.db.select(device.db.notes).get())
-          if (note.isConflictCopy) note.id,
-    ];
-    check(copies).length.equals(1);
-    // Every word is on the server.
-    final all = [
-      for (final id in ['n1', ...copies]) onServer(id),
-    ].join(' ');
-    for (var turn = 0; turn < 10; turn++) {
-      check(all).contains('word$turn');
-    }
-  });
+      final copies = [
+        for (final device in [here, there])
+          for (final note in await device.db.select(device.db.notes).get())
+            if (note.isConflictCopy) note.id,
+      ];
+      // One for each text that was replaced, as each copy was sent.
+      check(copies).length.equals(9);
+      // Every word is on the server.
+      final all = [
+        for (final id in ['n1', ...copies]) onServer(id),
+      ].join(' ');
+      for (var turn = 0; turn < 10; turn++) {
+        check(all).contains('word$turn');
+      }
+    },
+  );
 
   test('a conflict copy edited here and there has both texts, once', () async {
     await start(paged: true);
