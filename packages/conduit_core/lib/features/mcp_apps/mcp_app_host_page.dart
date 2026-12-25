@@ -53,11 +53,13 @@ String mcpAppHostPage(
     try { message = JSON.parse(payload); } catch (_) { return; }
     const context = message.method === 'ui/notifications/host-context-changed'
       ? message.params : message.result?.hostContext;
-    if (['light', 'dark'].includes(context?.theme)) {
-      frame().style.colorScheme = context.theme;
-      // Until the app has had the time to follow, and says so.
-      ground(null);
-    }
+    if (!['light', 'dark'].includes(context?.theme)) return;
+    const {style} = frame();
+    // The app may ask for the context again, and has nothing new to follow.
+    if (context.theme === style.colorScheme) return;
+    style.colorScheme = context.theme;
+    // Until the app has had the time to follow, and says so.
+    ground(null);
   };
   let port = null;
   window.addEventListener('message', (event) => {
@@ -69,6 +71,10 @@ String mcpAppHostPage(
         if (typeof message.data === 'string') toHost(message.data);
         else if (message.data && 'reads' in message.data) ground(message.data.reads);
       };
+    } else if (event.data === 'conduit:app') {
+      // A page in the app's place: it gets no port, so it can't say what it is
+      // to be read on, and begins with the frame's scheme.
+      ground(null);
     } else if (event.data && event.data.jsonrpc === '2.0') {
       // Posted to `window.top`, which the app's page can't stand in for. Its
       // own script takes it back, if the app is still there.

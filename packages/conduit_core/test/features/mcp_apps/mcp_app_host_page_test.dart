@@ -233,13 +233,20 @@ for (const reads of [null, 'dark', 'light', null, 'light']) {
   port.onmessage({data: {reads}});
   note();
 }
+// An app may start its session once more: the answer has the theme again.
+deliver(JSON.stringify({jsonrpc: '2.0', id: 2, result: {hostContext: {theme: 'dark'}}}));
+note();
 theme('light'); note();
 port.onmessage({data: {reads: 'light'}}); note();
 port.onmessage({data: {reads: 'dark'}}); note();
 theme('dark'); note();
+// A page that took the app's place has no port to say anything over.
+port.onmessage({data: {reads: 'light'}}); note();
+listener({source: {}, data: 'conduit:app', ports: []}); note();
+listener({source: app, data: 'conduit:app', ports: [port]}); note();
 seen.join(' ')''');
       if (grounds == null) return;
-      expect(grounds, 'chat chat #fff chat #fff chat chat #121212 chat');
+      expect(grounds, 'chat chat #fff chat #fff #fff chat chat #121212 chat #fff #fff chat');
     },
   );
 
