@@ -5127,6 +5127,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     answeredByVoice: true,
     canPause: true,
   ),
+  'callStateModelMissedWords': const CallState(
+    phase: CallPhase.sending,
+    call: 4,
+    mode: CallMode.realtime,
+    chatId: 'chat-harbour',
+    modelId: 'fake-model',
+    modelName: 'Kestrel 8B',
+    transcript: 'No, stop',
+    modelMissedWords: true,
+    canStopWork: true,
+    canPause: true,
+  ),
   'callStateError': const CallState(
     phase: CallPhase.error,
     call: 3,

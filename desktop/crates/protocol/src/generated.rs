@@ -4108,6 +4108,15 @@ pub struct CallState {
     /// was done was. False while the voice still speaks.
     #[serde(default)]
     pub answered_by_voice: bool,
+    /// In a realtime call, whether the voice kept what the user said last to
+    /// itself while the chat's model works on an earlier request, which goes
+    /// on unchanged. False while somebody speaks.
+    #[serde(default)]
+    pub model_missed_words: bool,
+    /// Whether the chat's model works on a request of a realtime call:
+    /// `calls.stopWork` stops it and no other answer, and the call goes on.
+    #[serde(default)]
+    pub can_stop_work: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4154,6 +4163,8 @@ impl Default for CallState {
             transcript: Default::default(),
             reply: Default::default(),
             answered_by_voice: Default::default(),
+            model_missed_words: Default::default(),
+            can_stop_work: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -24819,7 +24830,7 @@ pub mod methods {
         type Result = super::CallState;
     }
 
-    /// Stops the answer being said and listens again.
+    /// Stops the answer being said; the request a realtime call waits for.
     ///
     /// `calls.skip`: no params -> CallState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -24827,6 +24838,16 @@ pub mod methods {
 
     impl RpcMethod for CallsSkip {
         const NAME: &'static str = "calls.skip";
+        type Params = NoParams;
+        type Result = super::CallState;
+    }
+
+    /// `calls.stopWork`: no params -> CallState.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct CallsStopWork;
+
+    impl RpcMethod for CallsStopWork {
+        const NAME: &'static str = "calls.stopWork";
         type Params = NoParams;
         type Result = super::CallState;
     }
@@ -29265,6 +29286,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("CallState"),
     },
     MethodSpec {
+        name: "calls.stopWork",
+        params: None,
+        result: Some("CallState"),
+    },
+    MethodSpec {
         name: "calls.report",
         params: Some("CallReport"),
         result: Some("OkResult"),
@@ -33439,7 +33465,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xd22d71c37945, // dto CallStart
-    0x811b233ad7e3, // dto CallState
+    0x8c28e1992e78, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0x6302af5462a0, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
@@ -34442,6 +34468,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x898eb475f035, // method calls.resume
     0x3dfd0ac85e27, // method calls.skip
     0xb0a9a9f8d502, // method calls.start
+    0xe9acd95acbfb, // method calls.stopWork
     0x0594ce050c7a, // method channels.addMembers
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete
@@ -35088,6 +35115,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9c2fd21daa8a, // name ConduitMethods.callsResume
     0x4fd553314185, // name ConduitMethods.callsSkip
     0xf9556f7ed6e2, // name ConduitMethods.callsStart
+    0x1c9a5aa6e0c1, // name ConduitMethods.callsStopWork
     0x119bdda76579, // name ConduitMethods.capabilitiesPrefix
     0xe6a0a263d301, // name ConduitMethods.channelsAddMembers
     0x852b1601bb6d, // name ConduitMethods.channelsAppAction

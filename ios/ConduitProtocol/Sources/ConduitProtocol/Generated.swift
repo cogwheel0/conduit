@@ -9149,6 +9149,13 @@ public struct CallState: Codable, Equatable, Sendable {
   /// the user said last: the chat's model was not asked, so nothing it says
   /// was done was. False while the voice still speaks.
   public var answeredByVoice: Bool
+  /// In a realtime call, whether the voice kept what the user said last to
+  /// itself while the chat's model works on an earlier request, which goes
+  /// on unchanged. False while somebody speaks.
+  public var modelMissedWords: Bool
+  /// Whether the chat's model works on a request of a realtime call:
+  /// `calls.stopWork` stops it and no other answer, and the call goes on.
+  public var canStopWork: Bool
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9181,6 +9188,8 @@ public struct CallState: Codable, Equatable, Sendable {
     transcript: String = "",
     reply: String = "",
     answeredByVoice: Bool = false,
+    modelMissedWords: Bool = false,
+    canStopWork: Bool = false,
     level: Double = 0.0,
     muted: Bool = false,
     canPause: Bool = false,
@@ -9202,6 +9211,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.transcript = transcript
     self.reply = reply
     self.answeredByVoice = answeredByVoice
+    self.modelMissedWords = modelMissedWords
+    self.canStopWork = canStopWork
     self.level = level
     self.muted = muted
     self.canPause = canPause
@@ -9225,6 +9236,8 @@ public struct CallState: Codable, Equatable, Sendable {
     case transcript
     case reply
     case answeredByVoice
+    case modelMissedWords
+    case canStopWork
     case level
     case muted
     case canPause
@@ -9249,6 +9262,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.transcript = try container.decodeIfPresent(String.self, forKey: .transcript) ?? ""
     self.reply = try container.decodeIfPresent(String.self, forKey: .reply) ?? ""
     self.answeredByVoice = try container.decodeIfPresent(Bool.self, forKey: .answeredByVoice) ?? false
+    self.modelMissedWords = try container.decodeIfPresent(Bool.self, forKey: .modelMissedWords) ?? false
+    self.canStopWork = try container.decodeIfPresent(Bool.self, forKey: .canStopWork) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
@@ -9273,6 +9288,8 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encode(self.transcript, forKey: .transcript)
     try container.encode(self.reply, forKey: .reply)
     try container.encode(self.answeredByVoice, forKey: .answeredByVoice)
+    try container.encode(self.modelMissedWords, forKey: .modelMissedWords)
+    try container.encode(self.canStopWork, forKey: .canStopWork)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.canPause, forKey: .canPause)
@@ -53129,11 +53146,18 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CallState
   }
 
-  /// Stops the answer being said and listens again.
+  /// Stops the answer being said; the request a realtime call waits for.
   ///
   /// `calls.skip`: no params -> CallState.
   public enum CallsSkip: ConduitMethod {
     public static let name = "calls.skip"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.CallState
+  }
+
+  /// `calls.stopWork`: no params -> CallState.
+  public enum CallsStopWork: ConduitMethod {
+    public static let name = "calls.stopWork"
     public typealias Params = EmptyParams
     public typealias Result = ConduitProtocol.CallState
   }
@@ -55689,6 +55713,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calls.resume", params: nil, result: "CallState"),
   MethodSpec(name: "calls.mute", params: nil, result: "CallState"),
   MethodSpec(name: "calls.skip", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.stopWork", params: nil, result: "CallState"),
   MethodSpec(name: "calls.report", params: "CallReport", result: "OkResult"),
   MethodSpec(name: "calendar.agenda", params: "CalendarAgendaQuery", result: "CalendarAgenda"),
   MethodSpec(name: "calendar.setVisible", params: "CalendarVisibility", result: "CalendarAgenda"),
@@ -58570,7 +58595,7 @@ let wireEntries: [UInt64] = [
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
   0xd22d71c37945, // dto CallStart
-  0x811b233ad7e3, // dto CallState
+  0x8c28e1992e78, // dto CallState
   0x6229e530c27d, // dto CancelledResult
   0x6302af5462a0, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
@@ -59573,6 +59598,7 @@ let wireEntries: [UInt64] = [
   0x898eb475f035, // method calls.resume
   0x3dfd0ac85e27, // method calls.skip
   0xb0a9a9f8d502, // method calls.start
+  0xe9acd95acbfb, // method calls.stopWork
   0x0594ce050c7a, // method channels.addMembers
   0xc10817ae2dd0, // method channels.appAction
   0x65b11a213306, // method channels.delete
@@ -60219,6 +60245,7 @@ let wireEntries: [UInt64] = [
   0x9c2fd21daa8a, // name ConduitMethods.callsResume
   0x4fd553314185, // name ConduitMethods.callsSkip
   0xf9556f7ed6e2, // name ConduitMethods.callsStart
+  0x1c9a5aa6e0c1, // name ConduitMethods.callsStopWork
   0x119bdda76579, // name ConduitMethods.capabilitiesPrefix
   0xe6a0a263d301, // name ConduitMethods.channelsAddMembers
   0x852b1601bb6d, // name ConduitMethods.channelsAppAction

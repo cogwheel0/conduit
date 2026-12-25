@@ -125,12 +125,21 @@ final class _Turn implements DelegatedTurn {
   @override
   void close() => closed = true;
 
+  /// Whether a stop of it that finds another answer running is still owed.
+  var owed = false;
+
   @override
-  Future<void> cancel() async {
+  Future<bool> cancel({bool owed = false}) async {
     cancelled = true;
+    this.owed = owed;
     await cancelGate?.future;
+    if (!stops) return false;
     move(DelegatedTurnState.cancelled);
+    return true;
   }
+
+  /// Whether the chat would stop this answer, and not another one.
+  var stops = true;
 }
 
 final class _Host implements BridgeCallHost {
@@ -897,6 +906,10 @@ void main() {
               DelegatedTurnState.completed,
               answer: 'Done.',
             );
+          case CallStep.fails:
+            host.turns.last.move(DelegatedTurnState.failed);
+          case CallStep.stopsWork:
+            unawaited(engine.stopWork());
         }
         async.flushMicrotasks();
         // What the voice has finished is told once both are quiet.
@@ -907,15 +920,68 @@ void main() {
       if (steps.last == CallStep.asks) async.elapse(quiet);
     }
 
-    for (final (steps, own) in ownAnswerCases) {
-      test('is ${own ? 'told' : 'not told'} after '
+    for (final (steps, says) in callSaysCases) {
+      test('the call says ${says.name} after '
           '${steps.map((step) => step.name).join(', ')}', () {
         live((async) {
           plays(async, steps);
-          check(engine.state.answeredByVoice).equals(own);
+          check(engine.state.answeredByVoice)
+              .equals(says == CallSays.answeredByVoice);
+          check(engine.state.modelMissedWords)
+              .equals(says == CallSays.modelMissed);
         });
       });
     }
+
+    /// The chat's model works on [note].
+    void works(FakeAsync async, [String id = 'del-1']) {
+      says(note);
+      delegates(id);
+      async.elapse(const Duration(seconds: 2));
+    }
+
+    test('words nobody passed on while the model works are told once both have '
+        'been quiet for three seconds, also when the voice said nothing', () {
+      live((async) {
+        works(async);
+        says('No, stop');
+        async.elapse(quiet - const Duration(milliseconds: 1));
+        check(engine.state.modelMissedWords).isFalse();
+        async.elapse(const Duration(milliseconds: 1));
+        check(engine.state.modelMissedWords).isTrue();
+        check(host.requests).length.equals(1);
+        check(host.turns.single.cancelled).isFalse();
+
+        says('Stop that');
+        async.flushMicrotasks();
+        check(engine.state.modelMissedWords).isFalse();
+      });
+    });
+
+    test('and also when the voice is cut off', () {
+      live((async) {
+        works(async);
+        says('No, stop');
+        async.elapse(const Duration(seconds: 1));
+        voiceSays('Okay, so ');
+        async.elapse(const Duration(seconds: 1));
+        engine.interrupt();
+        async.elapse(quiet);
+        check(engine.state.modelMissedWords).isTrue();
+        check(engine.state.answeredByVoice).isFalse();
+      });
+    });
+
+    test('but not when the work ends within those seconds', () {
+      live((async) {
+        works(async);
+        says('No, stop');
+        async.elapse(const Duration(seconds: 1));
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        async.elapse(quiet);
+        check(engine.state.modelMissedWords).isFalse();
+      });
+    });
 
     for (final (steps, shown) in shownWordsCases) {
       test('${shown ? 'some' : 'no'} words of the voice show after '
@@ -926,6 +992,159 @@ void main() {
         });
       });
     }
+  });
+
+  group('Stop Work', () {
+    void working(void Function(FakeAsync async) body, {bool placed = true}) =>
+        fakeAsync((async) {
+          media = _Media();
+          host = _Host();
+          if (!placed) host.gate = Completer<void>();
+          engine = GptLiveCallEngine(
+            media: media,
+            host: host,
+            clock: () => clock.now(),
+            closeTimeout: const Duration(milliseconds: 20),
+            open: (_, _) async => 'v=0\r\nanswer\r\n',
+          );
+          unawaited(engine.connect(engine.openAudio()));
+          async.flushMicrotasks();
+          media.receive({'type': 'session.started'});
+          says('Clean up my notes');
+          delegates('del-1');
+          async.flushMicrotasks();
+          check(engine.state.working).isTrue();
+          body(async);
+          unawaited(engine.end());
+          async.elapse(const Duration(seconds: 1));
+        });
+
+    int told(String words) => media.sent
+        .where((event) => event['content'] == words)
+        .length;
+    const stopped = 'That request was stopped.';
+
+    test('stops the request and tells the voice once; the call goes on', () {
+      working((async) {
+        unawaited(engine.stopWork());
+        unawaited(engine.stopWork());
+        async.flushMicrotasks();
+        check(host.turns.single.cancelled).isTrue();
+        check(engine.state.working).isFalse();
+        check(engine.state.phase).equals(RealtimeCallPhase.live);
+        check(told(stopped)).equals(1);
+        // Nothing is left to stop.
+        unawaited(engine.stopWork());
+        async.flushMicrotasks();
+        check(told(stopped)).equals(1);
+      });
+    });
+
+    test('stops a request still being handed over as soon as it is there', () {
+      working(placed: false, (async) {
+        unawaited(engine.stopWork());
+        async.flushMicrotasks();
+        check(engine.state.working).isFalse();
+        host.gate!.complete();
+        async.flushMicrotasks();
+        check(host.turns.single.cancelled).isTrue();
+        check(told(stopped)).equals(1);
+      });
+    });
+
+    test('the next request waits for that stop, which is owed', () {
+      working(placed: false, (async) {
+        unawaited(engine.stopWork());
+        says('List them instead');
+        delegates('del-2');
+        async.flushMicrotasks();
+        check(host.requests).length.equals(1);
+        host.gate!.complete();
+        async.flushMicrotasks();
+        check(host.requests).length.equals(2);
+        check(host.turns.first.cancelled).isTrue();
+        check(host.turns.first.owed).isTrue();
+        check(host.turns.last.cancelled).isFalse();
+        check(engine.state.working).isTrue();
+      });
+    });
+
+    test('one replaced as it could not be sent leaves the newer one alone', () {
+      working(placed: false, (async) {
+        final first = host.gate!;
+        host.gate = null;
+        says('List them instead');
+        delegates('del-2');
+        async.flushMicrotasks();
+        first.completeError(StateError('refused'));
+        async.elapse(const Duration(seconds: 2));
+        check(told('That request could not be sent to the chat.')).equals(0);
+        check(engine.state.working).isTrue();
+        says('No, stop');
+        async.elapse(const Duration(seconds: 3));
+        check(engine.state.modelMissedWords).isTrue();
+      });
+    });
+
+    test('words that were passed on are not missed while the request before '
+        'is being stopped', () {
+      working((async) {
+        host.turns.single.cancelGate = Completer<void>();
+        async.elapse(const Duration(seconds: 2));
+        says('No, stop');
+        async.elapse(const Duration(seconds: 3));
+        check(engine.state.modelMissedWords).isTrue();
+        delegates('del-2');
+        async.elapse(const Duration(seconds: 4));
+        check(engine.state.working).isTrue();
+        check(engine.state.missed).isFalse();
+        host.turns.single.cancelGate!.complete();
+      });
+    });
+
+    test('leaves the request that comes after it alone', () {
+      working((async) {
+        host.turns.single.cancelGate = Completer<void>();
+        unawaited(engine.stopWork());
+        says('List them instead');
+        delegates('del-2');
+        async.flushMicrotasks();
+        // It waits for the stop.
+        check(host.requests).length.equals(1);
+        host.turns.single.cancelGate!.complete();
+        async.flushMicrotasks();
+        check(host.requests).length.equals(2);
+        check(host.turns.last.cancelled).isFalse();
+        check(engine.state.working).isTrue();
+      });
+    });
+
+    test('goes on working when the chat would stop another answer', () {
+      working((async) {
+        host.turns.single.stops = false;
+        unawaited(engine.stopWork());
+        async.flushMicrotasks();
+        check(engine.state.working).isTrue();
+        check(told(stopped)).equals(0);
+      });
+    });
+
+    test('does nothing as the answer comes, or once the call is over', () {
+      working((async) {
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        async.flushMicrotasks();
+        unawaited(engine.stopWork());
+        async.flushMicrotasks();
+        check(host.turns.single.cancelled).isFalse();
+      });
+      working((async) {
+        unawaited(engine.end());
+        unawaited(engine.stopWork());
+        async.elapse(const Duration(seconds: 1));
+        // The answer goes on in the chat.
+        check(host.turns.single.cancelled).isFalse();
+      });
+    });
   });
 
   group('chunkForCommentary', () {

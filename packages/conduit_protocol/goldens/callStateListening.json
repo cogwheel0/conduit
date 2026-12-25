@@ -8,6 +8,8 @@
   "transcript": "When does the tide turn",
   "reply": "",
   "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
   "level": 0.5,
   "muted": false,
   "canPause": true,

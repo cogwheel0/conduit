@@ -1724,6 +1724,8 @@
   "voiceCallNoticeReplyIncomplete": "音声の返答が途中で途切れました。",
   "voiceCallNoticeTranscriptNotSaved": "通話の一部をチャットに保存できませんでした。",
   "voiceCallAnsweredByVoice": "音声が答えました。{model} には問い合わせていません。",
+  "voiceCallModelMissedWords": "{model} には伝わっていません。作業は続いています。",
+  "voiceCallStopWork": "作業を停止",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
       "model": {
