@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/answer_failure.dart' show AnswerErrorCode;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
@@ -14,6 +15,9 @@ final class _OpenRouter implements HttpClientAdapter {
   _OpenRouter(this.models);
 
   final List<Map<String, dynamic>>? models;
+
+  /// What it refuses a request for a picture with.
+  int? refuses;
   final requests = <RequestOptions>[];
 
   @override
@@ -29,6 +33,17 @@ final class _OpenRouter implements HttpClientAdapter {
     final path = options.uri.path;
     if (path.endsWith('/images/models') && models == null) {
       return ResponseBody.fromString('{}', 503);
+    }
+    if (refuses case final status? when path.endsWith('/images')) {
+      return ResponseBody.fromString(
+        jsonEncode({
+          'error': {'message': 'No such brush'},
+        }),
+        status,
+        headers: {
+          'content-type': ['application/json'],
+        },
+      );
     }
     return ResponseBody.fromString(
       jsonEncode(
@@ -215,7 +230,14 @@ void main() {
         lists.limitOf(profile, 'studio/$id'),
     ]).deepEquals([1, 0, null, null]);
 
-    // One that can't be read is asked for again.
+    // One that can't be read, or is none, is asked for again.
+    for (final none in [
+      <String, dynamic>{},
+      {'data': 'soon'},
+      null,
+    ]) {
+      check(() => openRouterImageLimitsIn(none)).throws<FormatException>();
+    }
     final (unread, failing) = await asked(null);
     check(failing.requests).length.equals(2);
     check(unread.limitOf(profile, 'studio/pen')).isNull();
@@ -241,4 +263,33 @@ void main() {
         .drain<void>();
     check(http.requests).isEmpty();
   });
+
+  // The setting to change is the image model's, not the chat's.
+  for (final (status, code) in [
+    (404, AnswerErrorCode.imageModelUnavailable),
+    (400, AnswerErrorCode.refused),
+  ]) {
+    test(
+      'a $status to a request for a picture is told as ${code.name}',
+      () async {
+        final (adapter, http) = open();
+        http.refuses = status;
+        final events = await adapter
+            .startCompletion(
+              profile,
+              DirectCompletionRequest(
+                remoteModelId: 'kettle-model',
+                enableImageGeneration: true,
+                imageGenerationModel: 'studio/gone',
+                messages: [question()],
+              ),
+            )
+            .events
+            .toList();
+        check(events.whereType<DirectStreamError>().single.failure).isNotNull()
+          ..has((it) => it.code, 'code').equals(code)
+          ..has((it) => it.words, 'words').equals('No such brush');
+      },
+    );
+  }
 }

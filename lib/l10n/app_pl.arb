@@ -3903,7 +3903,7 @@
   "@defaultImageGenerationModelDescription": {
     "description": "Instructions for entering an OpenRouter image model identifier."
   },
-  "openRouterDefaultImageGenerationModel": "Domyślny model OpenRouter (openai/gpt-5-image)",
+  "openRouterDefaultImageGenerationModel": "Domyślny model OpenRouter (openai/gpt-5.4-image-2)",
   "@openRouterDefaultImageGenerationModel": {
     "description": "Label for using OpenRouter's default image generation model."
   },
@@ -10779,6 +10779,7 @@
       }
     }
   },
+  "answerErrorImageModelUnavailable": "{name} nie ma tego modelu generowania obrazów. Wybierz inny w Ustawieniach, w pozycji „Domyślny model generowania obrazów”.",
   "answerErrorChatTooLong": "Ten czat jest za długi dla modelu. Rozpocznij nowy czat lub wybierz inny model.",
   "answerErrorDeclined": "{name} odmawia odpowiedzi na to. Zmień wiadomość i spróbuj ponownie.",
   "@answerErrorDeclined": {

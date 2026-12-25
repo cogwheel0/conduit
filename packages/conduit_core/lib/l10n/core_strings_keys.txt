@@ -252,6 +252,7 @@ answerErrorDailyLimit
 answerErrorServerProblem
 answerErrorRefused
 answerErrorModelUnavailable
+answerErrorImageModelUnavailable
 answerErrorChatTooLong
 answerErrorDeclined
 answerErrorUnreadable
