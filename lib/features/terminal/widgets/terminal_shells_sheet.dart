@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_coordinator.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -84,7 +85,11 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
     }
   }
 
+  /// Counts the lists asked for: an older one's answer is dropped.
+  int _round = 0;
+
   Future<void> _load() async {
+    final round = ++_round;
     List<TerminalLiveShell>? shells;
     try {
       shells = await widget.page.service.runningShells(
@@ -98,7 +103,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
-    if (!mounted) return;
+    if (!mounted || round != _round) return;
     if (!_current) return _close();
     setState(() {
       _shells = shells;
@@ -214,7 +219,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
       onTap: shown || _opening != null ? null : () => unawaited(_open(shell)),
       title: program.isEmpty
           ? l10n.terminalShellUnnamed
-          : sanitizeUtf16(program),
+          : sanitizeUtf16(undisguisedName(program)),
       subtitle: [
         if (started != null)
           l10n.terminalShellStarted(

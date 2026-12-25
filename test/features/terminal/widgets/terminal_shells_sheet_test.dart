@@ -176,6 +176,48 @@ void main() {
     },
   );
 
+  testWidgets('a list that comes late brings no ended shell back, and no name '
+      'comes in disguise', (tester) async {
+    final (service, l10n, _, _) = await open(
+      tester,
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'box',
+        systemServerId: 'box',
+        baseUrl: Uri.parse('https://owui.example/api/v1/terminals/box'),
+      ),
+    );
+    service._running = const [
+      TerminalLiveShell(id: 's-2'),
+      TerminalLiveShell(id: 's-1', program: 'top\u202Egnp.exe'),
+    ];
+    await tester.tap(find.bySemanticsLabel(l10n.terminalShells).first);
+    await tester.pumpAndSettle();
+    expect(find.text('top_gnp.exe'), findsOneWidget);
+
+    Future<void> end(String id) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey('terminal-shell-$id')),
+          matching: find.byType(TerminalEndShellButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.terminalEndShell).last);
+      await tester.pumpAndSettle();
+    }
+
+    final late = service.nextList = Completer<void>();
+    await end('s-2');
+    await end('s-1');
+    expect(service.ended, ['s-2', 's-1']);
+    expect(find.text(l10n.terminalShellsNone), findsOneWidget);
+    late.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalShellsNone), findsOneWidget);
+    expect(find.byType(TerminalEndShellButton), findsNothing);
+  });
+
   testWidgets('a direct terminal, whose key several people may use, offers no '
       'shells and says nothing of one', (tester) async {
     final (service, l10n, joined, _) = await open(
@@ -255,7 +297,16 @@ final class _Service extends Mock implements TerminalService {
   Future<List<TerminalLiveShell>> runningShells(
     TerminalServerInfo server, {
     required String sessionScopeId,
-  }) => liveShells(server, sessionScopeId: sessionScopeId);
+  }) async {
+    final hold = nextList;
+    nextList = null;
+    final running = await liveShells(server, sessionScopeId: sessionScopeId);
+    await hold?.future;
+    return running;
+  }
+
+  /// Holds the next list, as it is then, until completed.
+  Completer<void>? nextList;
 
   @override
   Future<void> endShell(
