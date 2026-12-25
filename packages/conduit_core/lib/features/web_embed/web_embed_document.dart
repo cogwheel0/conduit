@@ -131,18 +131,21 @@ String webEmbedBaseUrl(String source) =>
 /// The page [source] is shown as, to load at [webEmbedBaseUrl]: a web page
 /// when [source] is an address ([isRemoteWebEmbedSource]), else inline HTML
 /// given [argsText] as `window.args`. Null for an address that names no
-/// page ([resolveRemoteWebEmbedUri]).
+/// page ([resolveRemoteWebEmbedUri]). [dark] as [wrapSandboxedHtmlDocument]'s.
 String? webEmbedPage(
   String source, {
   String argsText = '',
   required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
+  bool? dark,
 }) {
   if (!isRemoteWebEmbedSource(source)) {
     return wrapSandboxedHtmlDocument(
       source,
       argsText: argsText,
       network: network,
+      onAppGround: true,
+      dark: dark,
       fillAvailableHeight: fillAvailableHeight,
     );
   }
@@ -267,6 +270,66 @@ String _blockedLinksScript(String address) =>
 })();
 ''';
 
+/// The first script of an inline page: tells the page around it whether its
+/// text is light.
+const String _embedTextScript = '''
+(() => {
+  document.currentScript.remove();
+  const look = () => {
+    if (!document.body) return;
+    const paint = document.createElement('canvas').getContext('2d');
+    paint.fillStyle = getComputedStyle(document.body).color;
+    paint.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
+    parent.postMessage({type: 'conduit-embed-text',
+      light: red * 0.3 + green * 0.59 + blue * 0.11 > 127}, '*');
+  };
+  addEventListener('DOMContentLoaded', look);
+  addEventListener('load', look);
+  // One that follows the system's look by itself has another text then.
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look);
+})();
+''';
+
+/// The global function of an inline page's host that takes whether the app is
+/// dark, when that changes.
+const String kWebEmbedDarkFunction = 'conduitEmbedDark';
+
+/// In the page around an inline one: a ground its text shows on, where the app's
+/// is as light or as dark as the text. One the page draws itself covers it.
+String _embedGroundScript(bool? dark) =>
+    '''
+      (() => {
+        const system = matchMedia('(prefers-color-scheme: dark)');
+        let dark = ${dark ?? 'system.matches'};
+        let light = null;
+        const ground = () => {
+          if (light === null) return;
+          document.getElementById('embed-frame').style.background =
+            light === dark ? '' : light ? '#121212' : '#fff';
+        };
+        window.$kWebEmbedDarkFunction = (now) => { dark = now; ground(); };
+        ${dark == null ? "system.addEventListener('change', () => { dark = system.matches; ground(); });" : ''}
+        window.addEventListener('message', (event) => {
+          if (event.data?.type !== 'conduit-embed-text' ||
+            event.source !== document.getElementById('embed-frame')?.contentWindow) return;
+          light = event.data.light === true;
+          ground();
+        });
+      })();
+''';
+
+/// [source] with [script] before anything of its own.
+String _withFirstScript(String source, String script) {
+  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
+  return source.replaceRange(
+    start,
+    start,
+    '<script nonce="$kPageScriptNonce">'
+    '${script.replaceAll('</', r'<\/')}</script>',
+  );
+}
+
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
 /// part of it scroll there ([pageLinksFunction]). Others reach the host's
 /// navigation rules by themselves.
@@ -285,14 +348,21 @@ $webEmbedAllFrameBootstrapScript
 }
 
 /// The page for inline HTML: [source] (with the arguments script after its
-/// `<head>` or `<html>`) in a sandboxed srcdoc iframe.
+/// `<head>` or `<html>`) in a sandboxed srcdoc iframe. [onAppGround], its text is
+/// to be read on the app's ground, [dark] or light, or as the web view's own look
+/// where that is not given. Else its host gives it a white one.
 String wrapSandboxedHtmlDocument(
   String source, {
   String argsText = '',
   required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
+  bool onAppGround = false,
+  bool? dark,
 }) {
-  final sandboxedSource = _injectSandboxBootstrap(source, argsText: argsText);
+  final own = _injectSandboxBootstrap(source, argsText: argsText);
+  final sandboxedSource = onAppGround
+      ? _withFirstScript(own, _embedTextScript)
+      : own;
   final encodedSource = escapeHtmlAttribute(
     network == WebEmbedNetwork.blocked
         ? sandboxedSource
@@ -306,6 +376,7 @@ String wrapSandboxedHtmlDocument(
         pageScriptPolicy(),
       ],
     ],
+    script: onAppGround ? _embedGroundScript(dark) : '',
     fillAvailableHeight: fillAvailableHeight,
   );
 }
@@ -329,6 +400,7 @@ String wrapSandboxedRemoteDocument(
 String _wrapSandboxedFrameDocument({
   required String sourceAttribute,
   required List<String> policies,
+  String script = '',
   required bool fillAvailableHeight,
 }) {
   final policyMeta = [
@@ -378,7 +450,7 @@ $policyMeta    <style>
           frame.style.height = `\${clamped}px`;
         });
       })();
-    </script>
+$script    </script>
   </head>
   <body>
     <iframe

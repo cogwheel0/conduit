@@ -79,7 +79,7 @@ void main() {
         ..contains(policy)
         ..contains("default-src 'none'")
         ..contains("connect-src 'none'")
-        ..contains('srcdoc="&lt;p&gt;Tide board&lt;/p&gt;"');
+        ..contains('&lt;p&gt;Tide board&lt;/p&gt;"');
     });
 
     test('blocking it, a web page frames only its own origin', () {
