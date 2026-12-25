@@ -152,6 +152,7 @@ part 'open_chat_prompts.dart';
 part 'open_chat_send.dart';
 part 'queue_service.dart';
 part 'turns_columns.dart';
+part 'turns_earlier.dart';
 part 'turns_held.dart';
 part 'turns_model.dart';
 part 'turns_pending.dart';
@@ -1149,18 +1150,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ConduitEventSpecs.chatsOpenChanged,
         OpenChat(chatId: next?.id),
       );
-    } else if (_container
-            .read(activeConversationInPlaceRemapProvider)
-            ?.namespace ==
-        ActiveConversationRemapNamespace.hermes) {
-      // A Hermes answer continued in another session: the one id change the
-      // sync engine does not make, so no `route.remap` of its own follows.
+    } else if (_changedBetweenLocalIds(previous!.id, next!.id)) {
+      // A Hermes answer continued in another session, or a temporary chat
+      // under another id: the sync engine makes neither change, so no
+      // `route.remap` of its own follows.
       _events.emit(
         ConduitEventSpecs.routeRemap,
-        RouteRemap(fromId: previous!.id, toId: next!.id),
+        RouteRemap(fromId: previous.id, toId: next.id),
       );
     }
   }
+
+  /// The sync engine changes a `local:` id into the server's, never into
+  /// another `local:` one.
+  static bool _changedBetweenLocalIds(String from, String to) =>
+      isTemporaryChat(from) && isTemporaryChat(to);
 
   /// The account in charge of the chats, and the Open WebUI session.
   Object _accountNow() => (
@@ -1289,7 +1293,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // rights, the chat) is followed by its check, last as the turn starts.
     final account = AccountScope.capture(_container);
     // So is what the app's composer showed, such as its temporary switch.
-    final appAsked = request.openChat ? captureChatSendOwner(_container) : null;
+    var appAsked = request.openChat ? captureChatSendOwner(_container) : null;
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -1363,6 +1367,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       claim = await _requireIdle(session, behindQueued: true);
       final scope = _actOn(session);
+      if (await _agreedToEarlier(session, model, request.earlierMessages)
+          case final moved?) {
+        account.require('the earlier messages were taken along');
+        request = request.copyWith(chatId: moved);
+        // The same send, in the chat that took the old one's place.
+        if (appAsked != null) appAsked = captureChatSendOwner(_container);
+      }
       final shown = request.shownTray;
       if (shown != null) {
         tray = _takeShownTray(scope, shown);
@@ -3437,6 +3448,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     TurnAsked? asked,
     String? folderId,
     bool temporary = false,
+    String? earlierMessages,
   }) async {
     asked ??= ask(chatId);
     final account = asked.account;
@@ -3448,12 +3460,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
-      if (!asked.isWanted) {
-        throw const RpcError(
-          code: ConduitErrorCodes.cancelled,
-          debugMessage: 'the call ended before it took the chat',
-        );
-      }
+      if (!asked.isWanted) throw EarlierMessagesTurns._callEnded;
+      final wanted = asked;
+      chatId =
+          await _agreedToEarlier(
+            session,
+            chosen,
+            earlierMessages,
+            isWanted: () => wanted.isWanted,
+          ) ??
+          chatId;
+      account.require('the earlier messages were taken along');
       final scope = _actOn(session);
       final running = session.turn != null && !session.turn!.finished;
       if (!running) {
@@ -5810,14 +5827,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           previous.id,
           next.id,
         ) &&
-        session.scope.container
-                .read(activeConversationInPlaceRemapProvider)
-                ?.namespace ==
-            ActiveConversationRemapNamespace.hermes) {
-      // A Hermes answer continued in another session: the one id change the
-      // sync engine does not announce. The windows move before anything is
-      // published under the new id, so they hear the rest of the answer
-      // there. The turn already names the new id (above): a window that
+        _changedBetweenLocalIds(previous.id, next.id)) {
+      // A Hermes answer continued in another session, or a temporary chat
+      // under another id: what the sync engine does not announce. The windows
+      // move before anything is published under the new id, so they hear the
+      // rest of the answer there. The turn already names the new id (above): a window that
       // subscribes as it hears this is caught up under that id. (The app's
       // own open chat is announced from [_onAppChat].)
       if (session.requestedChatId == previous.id) {
@@ -6802,6 +6816,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   RpcError _rpcErrorFor(Object error) {
+    if (error is EarlierMessagesNotSent) {
+      return _notAgreed(error.earlier);
+    }
     if (_toldRefusal(error) case final told?) return told;
     if (fileRefusalOf(error) case final refusal?) {
       return OpenChatSend.fileRefused(refusal);

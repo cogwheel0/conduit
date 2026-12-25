@@ -789,7 +789,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "addingAccount": true,
   "libreChatAccounts": [],
   "primary": "openWebUi",
-  "libreChatSession": "none"
+  "libreChatSession": "none",
+  "inCharge": ""
 }''',
 
   'addAccount': r'''
@@ -843,13 +844,15 @@ const Map<String, String> protocolGoldens = <String, String>{
     "addingAccount": false,
     "libreChatAccounts": [],
     "primary": "openWebUi",
-    "libreChatSession": "none"
+    "libreChatSession": "none",
+    "inCharge": ""
   }
 }''',
 
   'accountsChanged': r'''
 {
-  "activeAccountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d"
+  "activeAccountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "inCharge": "c3d4"
 }''',
 
   'authSnapshotSignedOut': r'''
@@ -1157,6 +1160,26 @@ const Map<String, String> protocolGoldens = <String, String>{
   "temporary": false,
   "openChat": false,
   "followUp": false
+}''',
+
+  'sendTurnAgreed': r'''
+{
+  "chatId": "local:harbour",
+  "text": "And the tide?",
+  "toolIds": [],
+  "knowledge": [],
+  "webSearch": false,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "fileIds": [],
+  "context": [],
+  "mentions": [],
+  "filterIds": [],
+  "compareModels": [],
+  "temporary": false,
+  "openChat": false,
+  "followUp": false,
+  "earlierMessages": "account local:harbour msg-1"
 }''',
 
   'sendTurnInOpenChat': r'''
@@ -5957,7 +5980,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "primary": "libreChat",
   "activeLibreChatAccountId": "librechat:0f9d1c2e4b6a4d8f9a1b2c3d4e5f6071",
-  "libreChatSession": "signedIn"
+  "libreChatSession": "signedIn",
+  "inCharge": ""
 }''',
 
   'libreChatAccountSummary': r'''
@@ -6089,7 +6113,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "addingAccount": false,
     "libreChatAccounts": [],
     "primary": "openWebUi",
-    "libreChatSession": "none"
+    "libreChatSession": "none",
+    "inCharge": ""
   }
 }''',
 
@@ -12492,6 +12517,19 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "chat-harbour",
   "temporary": false
+}''',
+
+  'queueRetryAgreed': r'''
+{
+  "id": "local:harbour",
+  "earlierMessages": "account local:harbour msg-1"
+}''',
+
+  'callStartAgreed': r'''
+{
+  "chatId": "local:harbour",
+  "temporary": false,
+  "earlierMessages": "account local:harbour msg-1"
 }''',
 
   'callStartNew': r'''

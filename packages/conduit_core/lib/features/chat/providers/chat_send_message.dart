@@ -239,6 +239,7 @@ Future<void> _sendMessageInternal(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
+  requireEarlierMessagesSent(ref);
 
   if (!usesHermes && directRoute == null) {
     _refuseDeviceDocuments(attachments, sentStates);

@@ -15,6 +15,7 @@ import '../../terminal/controllers/terminal_controller_gateways.dart';
 import '../../terminal/models/terminal_models.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_files_section.dart';
+import 'answer_chip.dart';
 
 /// Where a chip is: the answer, its version and its model, and the file it
 /// names. A terminal made per model has another file at the same path.
@@ -231,85 +232,16 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         runSpacing: Spacing.sm,
         children: [
           for (final file in _files)
-            _FileChip(
+            AnswerChip(
               key: ValueKey((file.serverId, file.path)),
               name: sanitizeUtf16(file.name),
+              icon: FileTypeUtils.iconForExtension(
+                FileTypeUtils.extensionFromName(sanitizeUtf16(file.name)),
+              ),
               opening: _chipOf(file) == opening,
               onTap: () => _open(file),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _FileChip extends StatelessWidget {
-  const _FileChip({
-    super.key,
-    required this.name,
-    required this.opening,
-    required this.onTap,
-  });
-
-  final String name;
-  final bool opening;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.conduitTheme;
-    return Semantics(
-      button: true,
-      label: name,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(
-            maxWidth: 300,
-            minHeight: TouchTarget.minimum,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
-          decoration: BoxDecoration(
-            color: theme.cardBackground,
-            borderRadius: BorderRadius.circular(AppBorderRadius.md),
-            border: Border.all(
-              color: theme.textPrimary.withValues(alpha: 0.12),
-              width: BorderWidth.regular,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (opening)
-                const SizedBox.square(
-                  dimension: IconSize.md,
-                  child: AdaptiveProgressIndicator(),
-                )
-              else
-                Icon(
-                  FileTypeUtils.iconForExtension(
-                    FileTypeUtils.extensionFromName(name),
-                  ),
-                  size: IconSize.md,
-                  color: theme.iconSecondary,
-                ),
-              const SizedBox(width: Spacing.sm),
-              Flexible(
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.labelStyle.copyWith(
-                    color: theme.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

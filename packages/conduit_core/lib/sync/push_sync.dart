@@ -351,6 +351,8 @@ class PushSync {
           settled.isNotEmpty && await client.keepsAnswersLeftOut();
       // What the last save left out.
       var leftOut = const <String>{};
+      // Whether only the chat's own settings go, and none of its messages.
+      var namesNone = false;
       rows = (await _withSettledAnswers(
         client,
         chatId,
@@ -358,6 +360,11 @@ class PushSync {
         settled,
         stop,
       )).withHistoryFromMessagesList();
+      namesNone =
+          settled.isEmpty &&
+          !edit.legacy &&
+          _saysNothingNew(rows, messages, prints) &&
+          await client.keepsAnswersLeftOut();
 
       // With [repair] the save before took all but those of its answers: they
       // go alone, and what else was changed on the server since stays.
@@ -365,6 +372,8 @@ class PushSync {
         final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
         final alone = keepsLeftOut ? repair : null;
         leftOut = {
+          if (namesNone)
+            for (final m in rows.messages) m.id,
           if (keepsLeftOut)
             ..._addingNothing(rows, repair ?? settled, stop.copies),
           if (alone != null)
@@ -372,26 +381,34 @@ class PushSync {
               if (!alone.contains(m.id)) m.id,
         };
         final messages = _leaveOut(blob, leftOut);
+        if (namesNone) _nameNoMessage(blob, edit);
         if (alone != null) {
           return {
             'history': {'messages': messages},
           };
         }
         if (renamed) blob['title'] = chat.title;
-        if (!edit.legacy) {
-          if (!edit.title) blob.remove('title');
-          if (!edit.params) blob.remove('params');
-          if (!edit.models) blob.remove('models');
-        }
-        return blob;
+        // No other field is ever changed here: the server keeps its own.
+        return blob..removeWhere(
+          (field, _) => switch (field) {
+            'history' || 'messages' => false,
+            'title' => !edit.title,
+            'params' => !edit.legacy && !edit.params,
+            'models' => !edit.legacy && !edit.models,
+            _ => true,
+          },
+        );
       }
 
-      await _beforeSave(chatId, messages, prints, {
-        ...settled,
-        ...heldAnswers,
-        for (final message in stored.messages)
-          if (isRefusedHere(message)) message.id,
-      });
+      // A save that names no message changes none.
+      if (!namesNone) {
+        await _beforeSave(chatId, messages, prints, {
+          ...settled,
+          ...heldAnswers,
+          for (final message in stored.messages)
+            if (isRefusedHere(message)) message.id,
+        });
+      }
       final first = await client.updateChat(chatId, updateBlob());
       if (first == null) {
         // 404: chat gone server-side. Phase 2 treats this as terminal (log +
@@ -422,12 +439,19 @@ class PushSync {
       // is chat-wide ([_ChatStop]); until it may be asked the push stays
       // owed.
       var resp = first;
-      var kept = _answersKeptUnfinished(rows, resp);
+      // One it was not sent is no business of this save.
+      var kept = namesNone
+          ? const <String>{}
+          : _answersKeptUnfinished(rows, resp);
       final recovered = {...settled, ...kept};
       for (var saves = 1; saves < _mostSaves; saves++) {
         final stopNow = kept.isNotEmpty && !stop.asked;
         final missing = _missingFrom(resp, rows, leftOut, recovered);
         if (!stopNow && missing == _Missing.nothing) break;
+        if (namesNone) {
+          namesNone = false;
+          await _db.messagesDao.forgetServerCopy(chatId);
+        }
         keepsLeftOut =
             missing != _Missing.all && await client.keepsAnswersLeftOut();
         if (stopNow) {
@@ -626,7 +650,9 @@ class PushSync {
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
-        await _afterSave(chatId, stored, prints, landed, sent: rows.messages);
+        if (!namesNone) {
+          await _afterSave(chatId, stored, prints, landed, sent: rows.messages);
+        }
         // One left out is weighed again by each later save, until a pull has
         // stored the server's copy, which has no mark.
         final named = recovered.difference(leftOut);
@@ -641,7 +667,8 @@ class PushSync {
           messageIds: sent,
           // New work can queue after claim but before this lock was taken. With
           // a part refused the chat keeps its mark and its date, so that the
-          // next pull reads it.
+          // next pull reads it. The date alone, when the server's messages
+          // are others than here and this save sent none.
           chatRow:
               refused == null &&
               (opSeq == null ||
@@ -649,7 +676,10 @@ class PushSync {
                     chatId,
                     exceptSeq: opSeq,
                   )),
-          serverUpdatedAt: refused == null ? serverUpdatedAt : null,
+          serverUpdatedAt:
+              refused == null && (!namesNone || _isAsHere(rows, landed, resp))
+              ? serverUpdatedAt
+              : null,
         );
         // Text it took from the server's copy (marked, so a failed attempt's
         // take still counts) is news while the chat is still held unread

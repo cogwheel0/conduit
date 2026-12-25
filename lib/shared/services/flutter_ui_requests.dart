@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,6 +73,8 @@ class FlutterUiRequests implements UiRequestPort {
     List<UiSelectOption> options = const [],
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
   }) async {
     final ctx = NavigationService.context;
     if (ctx == null) return null;
@@ -87,6 +91,7 @@ class FlutterUiRequests implements UiRequestPort {
         options: options,
         confirmLabel: confirmLabel,
         cancelLabel: cancelLabel,
+        until: until,
       ),
     );
   }
@@ -102,6 +107,7 @@ class _TextInputDialog extends StatefulWidget {
     required this.options,
     required this.confirmLabel,
     required this.cancelLabel,
+    required this.until,
   });
 
   final String title;
@@ -112,6 +118,7 @@ class _TextInputDialog extends StatefulWidget {
   final List<UiSelectOption> options;
   final String? confirmLabel;
   final String? cancelLabel;
+  final Future<void>? until;
 
   @override
   State<_TextInputDialog> createState() => _TextInputDialogState();
@@ -133,6 +140,17 @@ class _TextInputDialogState extends State<_TextInputDialog> {
   String? _answer() {
     final value = _isSelect ? _selection : _controller.text;
     return value == null || value.isEmpty ? null : value;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.until?.then((_) => _withdraw()));
+  }
+
+  void _withdraw() {
+    final route = mounted ? ModalRoute.of(context) : null;
+    if (route != null && route.isActive) route.navigator!.removeRoute(route);
   }
 
   @override

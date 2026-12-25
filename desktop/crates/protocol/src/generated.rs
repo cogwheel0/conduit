@@ -301,6 +301,14 @@ pub struct AccountList {
     /// Where the LibreChat account in use stands.
     #[serde(default = "default_account_list_libre_chat_session")]
     pub libre_chat_session: LibreChatSessionPhase,
+    /// Stands for who is in charge of the chats now: the same words, the same
+    /// account in the same sign-in, or still none. Whatever a window keeps for
+    /// an account goes when they change. A server's name or address, a
+    /// connection and the other accounts don't change them, and neither does
+    /// signing in to the same LibreChat account again: it is one person's. They
+    /// mean nothing else, and are others after a new start.
+    #[serde(default)]
+    pub in_charge: String,
 }
 
 impl Default for AccountList {
@@ -313,6 +321,7 @@ impl Default for AccountList {
             primary: default_account_list_primary(),
             active_libre_chat_account_id: None,
             libre_chat_session: default_account_list_libre_chat_session(),
+            in_charge: Default::default(),
         }
     }
 }
@@ -431,12 +440,15 @@ pub struct AccountChangeResult {
 }
 
 /// Payload of `accounts.changed`: the accounts, or which one is active,
-/// changed. Fetch `accounts.list` for the rest.
+/// changed. Fetch `accounts.list` for the rest. It comes for less than another
+/// account in charge: `inCharge` (`AccountList.inCharge`) tells.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountsChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_account_id: Option<String>,
+    #[serde(default)]
+    pub in_charge: String,
 }
 
 /// The column the user list is sorted by.
@@ -4198,6 +4210,9 @@ pub struct CallStart {
     pub folder_id: Option<String>,
     #[serde(default)]
     pub temporary: bool,
+    /// As `SendTurn.earlierMessages`, for a call in such a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// What `calls.command` asks the window to do for the call.
@@ -15790,7 +15805,8 @@ pub struct QueueState {
     /// a refused `turns.send` name it: `reason` `fileRefused` with `refusal`
     /// (which file reason) and the `name` and `limit` its sentence takes, or
     /// why the chat's backend took no turn (`backend` and `reason`, `reason`
-    /// alone, or `model` alone for a model that is gone).
+    /// alone, or `model` alone for a model that is gone), or what to ask first
+    /// (`earlierMessagesNotSent`, `SendTurn.earlierMessages`).
     /// Null where there is none; `refusal` is for one a UI does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal_args: Option<BTreeMap<String, String>>,
@@ -15881,6 +15897,18 @@ pub struct QueueAdd {
 pub struct QueueDraftRef {
     pub chat_id: String,
     pub draft_id: String,
+}
+
+/// Params for `queue.retry`: chat `id`'s queue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueRetry {
+    pub id: String,
+    /// As `SendTurn.earlierMessages`: messages that wait in a temporary chat a
+    /// Direct or Apple model was asked in last, for a model of the account's.
+    /// Refused without it, they stay as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// Params for `queue.removeFile`: one file of a queued draft, by its
@@ -18299,7 +18327,8 @@ pub enum UiRequestKind {
     /// `Cmd/Ctrl+Alt+Enter` / `Backspace`.
     #[serde(rename = "toolApproval")]
     ToolApproval,
-    /// Open WebUI asked the user a free-text question mid-turn.
+    /// Open WebUI asked the user a free-text question mid-turn. With
+    /// `detail.chatId` it is shown and answered with that chat only.
     #[serde(rename = "inputPrompt")]
     InputPrompt,
     /// An MCP server is requesting authorization for a capability.
@@ -19185,6 +19214,21 @@ pub struct SendTurn {
     /// (`invalidParams`).
     #[serde(default)]
     pub follow_up: bool,
+    /// In a temporary chat a Direct connection or an Apple model was asked in
+    /// last, a turn on a model of the account's is refused (`conflict`,
+    /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
+    /// would go to that account's server, which has not been sent it. The
+    /// refusal's args are what to ask the person: `server`, its saved name;
+    /// `serverHost`, where another account has that name too; `model`;
+    /// `documents`, where the chat has some, whose text stays on this device;
+    /// and `onlyTemporary`, where every chat of the account is temporary.
+    ///
+    /// After a yes, the same message with this set to the refusal's
+    /// `agreement`. The chat goes on as another temporary chat, the account's:
+    /// `route.remap` names it, as does the answer. A yes holds for the chat as
+    /// it was then: one that has changed is refused again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// Reply to `turns.send`.
@@ -23771,13 +23815,13 @@ pub mod methods {
 
     /// Lets a queue whose last batch was refused try again.
     ///
-    /// `queue.retry`: ChatRef -> QueueState.
+    /// `queue.retry`: QueueRetry -> QueueState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct QueueRetry;
 
     impl RpcMethod for QueueRetry {
         const NAME: &'static str = "queue.retry";
-        type Params = super::ChatRef;
+        type Params = super::QueueRetry;
         type Result = super::QueueState;
     }
 
@@ -28865,7 +28909,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "queue.retry",
-        params: Some("ChatRef"),
+        params: Some("QueueRetry"),
         result: Some("QueueState"),
     },
     MethodSpec {
@@ -32203,6 +32247,7 @@ pub mod conformance {
         "QueueDraftRef",
         "QueueEdit",
         "QueueFileRef",
+        "QueueRetry",
         "QueueSendNowResult",
         "QueueState",
         "QueuedAttachmentDto",
@@ -33085,6 +33130,7 @@ pub mod conformance {
             "QueueDraftRef" => roundtrip::<super::QueueDraftRef>(json),
             "QueueEdit" => roundtrip::<super::QueueEdit>(json),
             "QueueFileRef" => roundtrip::<super::QueueFileRef>(json),
+            "QueueRetry" => roundtrip::<super::QueueRetry>(json),
             "QueueSendNowResult" => roundtrip::<super::QueueSendNowResult>(json),
             "QueueState" => roundtrip::<super::QueueState>(json),
             "QueuedAttachmentDto" => roundtrip::<super::QueuedAttachmentDto>(json),
@@ -33352,7 +33398,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
     0x2d334161a660, // dto AccountChangeResult
-    0x19562cb0b463, // dto AccountList
+    0xc79a703fff57, // dto AccountList
     0xee3fa8323be5, // dto AccountRef
     0x3f417d25611d, // dto AccountSecurityDto
     0x4d2a2b43fa27, // dto AccountSettingsDto
@@ -33361,7 +33407,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa8f35f3e8a1a, // dto AccountSummary
     0x2c5d16557e66, // dto AccountTwoStepCode
     0xcebc1e6d1cb8, // dto AccountUser
-    0x560f465d4445, // dto AccountsChanged
+    0xf26136dc5e2d, // dto AccountsChanged
     0x6c4b24e68c84, // dto AddAccount
     0x2aa387a5ef68, // dto AddMessagePair
     0xec02b9e255c9, // dto AdminAccessItem
@@ -33482,7 +33528,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x69a839b4dc60, // dto CalendarWallTime
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
-    0xd22d71c37945, // dto CallStart
+    0xc7f9cf7ac020, // dto CallStart
     0x8c28e1992e78, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0x56e688bba5f4, // dto Capabilities
@@ -33961,6 +34007,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x719a6ac36156, // dto QueueDraftRef
     0xe887a3347085, // dto QueueEdit
     0x5c4d7891dabc, // dto QueueFileRef
+    0xf914f1564f20, // dto QueueRetry
     0x6e8ea836d008, // dto QueueSendNowResult
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
@@ -33999,7 +34046,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5494f0a7df8, // dto SavedCredentialsResult
     0xddf54be14e5a, // dto SectionGroupDto
     0xee8a5854cb31, // dto SelectModel
-    0x38b9b23765fb, // dto SendTurn
+    0xe9abcb9d7124, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
     0x4900cda6eef7, // dto ServerAddressCheckRequest
     0x09ebcc6e94ef, // dto ServerAddressCheckResult
@@ -34805,7 +34852,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd809cc594d51, // method queue.remove
     0xfc891f5389bc, // method queue.removeFile
     0x5acc06c42e64, // method queue.restore
-    0x4fe571990e43, // method queue.retry
+    0x55a9722b892b, // method queue.retry
     0x320dc86ce008, // method queue.sendNow
     0xaec6e858e574, // method recordings.append
     0x943f6082c91b, // method recordings.begin
