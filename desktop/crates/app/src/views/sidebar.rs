@@ -7696,6 +7696,7 @@ mod selection_tests {
                     generate_title: true,
                     export: true,
                     tags: true,
+                    delete: true,
                 },
                 branches: false,
             }),

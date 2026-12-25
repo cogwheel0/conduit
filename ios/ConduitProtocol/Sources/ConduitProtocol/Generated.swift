@@ -13831,6 +13831,10 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
   public var export: Bool
   /// Tags… (an Open WebUI chat the server holds).
   public var tags: Bool
+  /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
+  /// selection, the archive. False for another user's chat, and where the
+  /// Open WebUI account may not delete chats (its server refuses it).
+  public var delete: Bool
 
   public init(
     share: Bool = false,
@@ -13839,7 +13843,8 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     markUnread: Bool = false,
     generateTitle: Bool = false,
     export: Bool = false,
-    tags: Bool = false
+    tags: Bool = false,
+    delete: Bool = true
   ) {
     self.share = share
     self.duplicate = duplicate
@@ -13848,6 +13853,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.generateTitle = generateTitle
     self.export = export
     self.tags = tags
+    self.delete = delete
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -13858,6 +13864,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     case generateTitle
     case export
     case tags
+    case delete
   }
 
   public init(from decoder: Decoder) throws {
@@ -13869,6 +13876,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
     self.tags = try container.decodeIfPresent(Bool.self, forKey: .tags) ?? false
+    self.delete = try container.decodeIfPresent(Bool.self, forKey: .delete) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -13880,6 +13888,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     try container.encode(self.generateTitle, forKey: .generateTitle)
     try container.encode(self.export, forKey: .export)
     try container.encode(self.tags, forKey: .tags)
+    try container.encode(self.delete, forKey: .delete)
   }
 }
 
@@ -14863,6 +14872,19 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   public var branch: Bool
   /// Deleting messages.
   public var deleteMessages: Bool
+  /// False where the Open WebUI account may not edit questions and answers.
+  /// An editor already open may still be sent. The rules a message has of
+  /// its own come on top, for this and the next two.
+  public var editMessages: Bool
+  /// False where the account may not have an answer written again
+  /// (Regenerate, Retry, Regenerate With).
+  public var regenerate: Bool
+  /// False where the account may not have answers read aloud, in the
+  /// server's voice or the device's. One being read can still be stopped.
+  public var readAloud: Bool
+  /// Rating an answer: the account's own stored Open WebUI chat, where the
+  /// server takes ratings and the account may give them.
+  public var rate: Bool
   /// Mark as Unread (the server keeps read state).
   public var markUnread: Bool
   /// Generate Title (the server holds the chat).
@@ -14912,6 +14934,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     merge: Bool = false,
     branch: Bool = false,
     deleteMessages: Bool = false,
+    editMessages: Bool = true,
+    regenerate: Bool = true,
+    readAloud: Bool = true,
+    rate: Bool = false,
     markUnread: Bool = false,
     generateTitle: Bool = false,
     share: Bool = false,
@@ -14934,6 +14960,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.merge = merge
     self.branch = branch
     self.deleteMessages = deleteMessages
+    self.editMessages = editMessages
+    self.regenerate = regenerate
+    self.readAloud = readAloud
+    self.rate = rate
     self.markUnread = markUnread
     self.generateTitle = generateTitle
     self.share = share
@@ -14958,6 +14988,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case merge
     case branch
     case deleteMessages
+    case editMessages
+    case regenerate
+    case readAloud
+    case rate
     case markUnread
     case generateTitle
     case share
@@ -14983,6 +15017,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.merge = try container.decodeIfPresent(Bool.self, forKey: .merge) ?? false
     self.branch = try container.decodeIfPresent(Bool.self, forKey: .branch) ?? false
     self.deleteMessages = try container.decodeIfPresent(Bool.self, forKey: .deleteMessages) ?? false
+    self.editMessages = try container.decodeIfPresent(Bool.self, forKey: .editMessages) ?? true
+    self.regenerate = try container.decodeIfPresent(Bool.self, forKey: .regenerate) ?? true
+    self.readAloud = try container.decodeIfPresent(Bool.self, forKey: .readAloud) ?? true
+    self.rate = try container.decodeIfPresent(Bool.self, forKey: .rate) ?? false
     self.markUnread = try container.decodeIfPresent(Bool.self, forKey: .markUnread) ?? false
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.share = try container.decodeIfPresent(Bool.self, forKey: .share) ?? false
@@ -15008,6 +15046,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.merge, forKey: .merge)
     try container.encode(self.branch, forKey: .branch)
     try container.encode(self.deleteMessages, forKey: .deleteMessages)
+    try container.encode(self.editMessages, forKey: .editMessages)
+    try container.encode(self.regenerate, forKey: .regenerate)
+    try container.encode(self.readAloud, forKey: .readAloud)
+    try container.encode(self.rate, forKey: .rate)
     try container.encode(self.markUnread, forKey: .markUnread)
     try container.encode(self.generateTitle, forKey: .generateTitle)
     try container.encode(self.share, forKey: .share)
@@ -59009,7 +59051,7 @@ let wireEntries: [UInt64] = [
   0xab22fc01d0c4, // dto ChannelTyping
   0xc8864559b582, // dto ChannelTypingUsers
   0x8219208b22be, // dto ChannelUser
-  0xb97d647b5cb1, // dto ChatAbilities
+  0x1a7168a42986, // dto ChatAbilities
   0x2ee814e793ca, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
@@ -59023,7 +59065,7 @@ let wireEntries: [UInt64] = [
   0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
-  0xd288bd07e677, // dto ChatMenuAbilities
+  0xca103a1dd194, // dto ChatMenuAbilities
   0x9814f10d4214, // dto ChatMessageDto
   0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult

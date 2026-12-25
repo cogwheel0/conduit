@@ -122,7 +122,8 @@ List<UserMessageAction> userMessageActions({
 
 /// Actions for a stored question before an inline editor opens. Editing
 /// replaces the rest of the branch, so a partial or pending turn must not
-/// be treated as a settled question and answer.
+/// be treated as a settled question and answer. [editPermitted] is
+/// `ChatActionAvailability.editMessages`.
 List<UserMessageAction>? questionActionsForTurn(
   ChatMessage question,
   ChatMessage? reply, {
@@ -132,6 +133,7 @@ List<UserMessageAction>? questionActionsForTurn(
   required bool busy,
   required bool pending,
   required bool deletable,
+  required bool editPermitted,
   required String? currentUserId,
 }) {
   if (question.role != 'user' || question.serverWritten != null) return null;
@@ -159,6 +161,7 @@ List<UserMessageAction>? questionActionsForTurn(
     editing: false,
     readOnly: readOnly || !settled,
     allowsEdit:
+        editPermitted &&
         !temporary &&
         chatMessagesEditable(terminalAgentChat: terminalAgentChat),
     deletable: deletable,
@@ -182,7 +185,9 @@ List<UserMessageAction>? questionActionsForTurn(
 ///   (`assistantContentLooksLikeError`), which hosts may keep from one build
 ///   to the next.
 /// - [hasMessageId]: the answer has an id to read aloud by.
-/// - Read-aloud: the engine is [ttsInitialized] and [ttsAvailable];
+/// - Read-aloud: [readAloudPermitted], the account's server lets it (what is
+///   being read can still be stopped); the engine is [ttsInitialized] and
+///   [ttsAvailable];
 ///   [ttsActiveHere] it is on this answer; [ttsPlaying] it is speaking,
 ///   paused or loading; [preparingTts] this answer's text is being prepared
 ///   for it.
@@ -205,6 +210,7 @@ typedef AssistantFooterFacts = ({
   bool hasText,
   bool textLooksLikeError,
   bool hasMessageId,
+  bool readAloudPermitted,
   bool ttsInitialized,
   bool ttsAvailable,
   bool ttsActiveHere,
@@ -247,7 +253,9 @@ List<AssistantFooterActionState> assistantFooterActions(
   final ttsUsable = !facts.ttsInitialized || facts.ttsAvailable;
   final showStopState = facts.ttsActiveHere && facts.ttsPlaying;
   final showTts =
-      (showStopState || facts.preparingTts || facts.hasText) &&
+      (showStopState ||
+          facts.preparingTts ||
+          (facts.hasText && facts.readAloudPermitted)) &&
       facts.hasMessageId;
   final canStartTts =
       showTts &&
