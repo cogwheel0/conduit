@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/model.dart';
@@ -73,7 +74,7 @@ final class _DefaultModelApi extends ApiService {
   var calls = 0;
 
   @override
-  Future<String?> getDefaultModel() {
+  Future<String?> getDefaultModel({List<Model>? listed}) {
     calls++;
     if (!asked.isCompleted) asked.complete();
     return calls == 1 ? firstAnswer : Future.value(_serverDefault.id);
@@ -109,6 +110,7 @@ void main() {
     _Storage storage, {
     String preference = '',
     Future<List<Model>>? modelsAnswer,
+    DirectModelRegistry? registry,
   }) async {
     final workerManager = WorkerManager();
     final visible = storage.models.where((m) => !m.isHidden).toList();
@@ -134,6 +136,8 @@ void main() {
         optimizedStorageServiceProvider.overrideWithValue(storage),
         modelsProvider.overrideWith(() => _Models(visible)),
         hermesConfigProvider.overrideWith(_Hermes.new),
+        if (registry != null)
+          directModelRegistryProvider.overrideWithValue(registry),
       ],
     );
     addTearDown(() {
@@ -203,6 +207,42 @@ void main() {
       check(storage.cached).equals(_oldDefault);
     },
   );
+
+  test('the account\'s Direct default is chosen though the server\'s model list '
+      'fails', () async {
+    final registry = DirectModelRegistry();
+    final direct = registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: 'reeds',
+            name: 'Reeds',
+            adapterKey: kOllamaAdapterKey,
+            baseUrl: 'https://reeds.example',
+          ),
+          [DirectRemoteModel(id: 'reed')],
+          source: DirectModelSource.openWebUi,
+          openWebUiUrlIndex: 0,
+        )
+        .single;
+    for (final (wanted, chosen) in [
+      (registry.resolve(direct)!.openWebUiModelId, direct.id),
+      // Of the server's own nothing says that the account may use it.
+      (_remoteOnlyDefault.id, _oldDefault.id),
+    ]) {
+      final storage = _Storage()
+        ..cached = _oldDefault
+        ..models = [_serverDefault, _oldDefault, direct];
+      final (container, _) = await signedIn(
+        Future.value(wanted),
+        storage,
+        modelsAnswer: Future<List<Model>>.error(StateError('no list'))
+          ..ignore(),
+        registry: registry,
+      );
+      final resolved = await container.read(defaultModelProvider.future);
+      check(resolved?.id).equals(chosen);
+    }
+  });
 
   test('a stalled model-list lookup falls back before the host deadline and cannot overwrite the result', () {
     fakeAsync((clock) {

@@ -10,13 +10,18 @@
 //! scripted smoke pass in [`smoke`]; off the Mac, `--smoke <file>` runs the
 //! capture-free one in [`smoke_pass`].
 //!
-//! The test harness is behind the `harness` feature, which dev and test
-//! builds turn on (`crates/app/run.sh`, `perf.sh`, `hc-capture.sh`, and
-//! `cargo test` through the crate's dev-dependency on itself) and release
-//! bundles leave off (`packaging/macos/bundle.sh`): the `--e2e` passes
+//! The test harness is behind the `harness` feature, which dev builds turn on
+//! (`crates/app/run.sh`, `perf.sh`, `hc-capture.sh`), tests are started with
+//! (`--features conduit-desktop/harness`) and release bundles leave off
+//! (`packaging/macos/bundle.sh`): the `--e2e` passes
 //! ([`e2e`]), the screenshot and motion capture (`--capture`, `capture`),
 //! `--probe`, and the `--fixture` runs over canned data. A build without
 //! it refuses those flags.
+
+#[cfg(all(test, not(feature = "harness")))]
+compile_error!(
+    "Conduit's tests need the test harness: add `--features conduit-desktop/harness` to this cargo command"
+);
 
 pub mod actions;
 #[cfg(all(target_os = "macos", feature = "harness"))]

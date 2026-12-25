@@ -7,6 +7,9 @@ import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleRouterProvider;
+import 'package:conduit_core/features/tailscale/services/tailscale_page_script.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -298,7 +301,14 @@ final class McpAppsService {
         debugMessage: 'the web views have no Tailscale rule for this embed',
       );
     }
-    return EmbedDocument(html: page, baseUrl: webEmbedBaseUrl(source));
+    return EmbedDocument(
+      html: page,
+      baseUrl: webEmbedBaseUrl(source),
+      pageScript: tailscalePageScript(
+        _container.read(tailscaleRouterProvider),
+        page: remote,
+      ),
+    );
   }
 
   /// `embeds.artifact`: the page of an artifact the server keeps, opened for
