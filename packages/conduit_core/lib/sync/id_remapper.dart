@@ -530,18 +530,20 @@ class IdRemapper {
       await _db.syncMetaDao.setNoteRemapTarget(localId, serverId);
     });
 
-    if (!didRewriteLocal) return null;
+    return didRewriteLocal
+        ? RemapEvent(fromId: localId, toId: serverId, entityKind: 'note')
+        : null;
+  }
+
+  /// Tells [remapEvents] of the note [moved], if one was.
+  void announce(RemapEvent? moved) {
+    if (moved == null) return;
     DebugLogger.log(
       'remap-note',
       scope: 'sync/remap',
-      data: {'from': localId, 'to': serverId},
+      data: {'from': moved.fromId, 'to': moved.toId},
     );
-    return RemapEvent(fromId: localId, toId: serverId, entityKind: 'note');
-  }
-
-  /// Tells [remapEvents] of [moved], if anything was.
-  void announce(RemapEvent? moved) {
-    if (moved != null) _events.add(moved);
+    _events.add(moved);
   }
 
   // ---- note helpers ----
