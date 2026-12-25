@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
@@ -115,6 +116,11 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   /// When the latest speech began whose words stay unknown, likewise.
   var _unheardAt = -1;
 
+  /// When the latest words began that were heard, and the latest the voice's
+  /// reply to is over, likewise.
+  var _heardAt = -1;
+  var _repliedAt = -1;
+
   final _calls = <String, _Turn>{};
   _Turn? _pending;
 
@@ -140,7 +146,18 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final shown =
         _receivingSpeech.isEmpty &&
         (next.assistantSpeaking || _activeResponse.isNotEmpty || next.ownReply);
-    _state = next.copyWith(assistantCaption: shown ? _words : '');
+    // So it does with what it says of the user's last words.
+    final running = _receivingSpeech.isEmpty
+        ? _calls.values.where((turn) => !turn.finished).lastOrNull
+        : null;
+    _state = next.copyWith(
+      assistantCaption: shown ? _words : '',
+      missed: requestMissesWords(
+        latest: max(_heardAt, _unheardAt),
+        given: running?.spokenAt,
+        finished: _repliedAt,
+      ),
+    );
     if (!_states.isClosed) _states.add(_state);
   }
 
@@ -501,7 +518,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       spokenAt,
       whileChatOwes: whileChatOwes,
     );
-    _update(_state.copyWith(userCaption: text, ownReply: false, missed: false));
+    _heardAt = max(_heardAt, spokenAt);
+    _update(_state.copyWith(userCaption: text, ownReply: false));
     _enqueue(BridgeCommands.respondToInput(itemId));
   }
 
@@ -579,7 +597,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     for (final older in _calls.values) {
       older.told = true;
     }
-    final turn = _Turn(callId, input.itemId);
+    final turn = _Turn(callId, input.itemId, input.spokenAt);
     _calls[callId] = turn;
     _commands.removeWhere((command) => command.containsKey('call_id'));
     _delegation = _delegation
@@ -597,7 +615,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final previous = _pending;
     if (previous != null && !previous.finished && previous.handle != null) {
       previous.finished = true;
-      await previous.handle!.cancel();
+      await previous.handle!.cancel(owed: true);
       _result(
         previous,
         BridgeTurnStatus.cancelled,
@@ -605,32 +623,27 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         speak: false,
       );
     }
+    // Stopped while it waited for that.
+    if (turn.finished) return;
     // The chat model's history must hold what was said before this request.
     input.persisted = true;
     await _writes;
-    if (_ended) return;
+    if (_ended || turn.finished) return;
     _pending = turn;
-    _update(
-      _state.copyWith(
-        working: true,
-        approval: false,
-        ownReply: false,
-        missed: false,
-      ),
-    );
+    _update(_state.copyWith(working: true, approval: false, ownReply: false));
     final handle = await _host.delegate(
       input.text,
       userVoice: _userVoice(input),
     );
-    // The call ended meanwhile; the answer goes on in the chat.
-    if (_ended) {
-      handle.close();
-      return;
-    }
     turn.handle = handle;
     // Stopped while it was handed over.
     if (turn.finished) {
-      await handle.cancel();
+      await handle.cancel(owed: true);
+      return;
+    }
+    // The call ended meanwhile; the answer goes on in the chat.
+    if (_ended) {
+      handle.close();
       return;
     }
     if (handle.state == DelegatedTurnState.deferred ||
@@ -701,7 +714,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _commands.removeWhere((command) => command['type'] == 'bridge.status');
     if (speak) _enqueue(BridgeCommands.respondToResult(turn.callId));
     if (_pending == turn) {
-      _update(_state.copyWith(working: false, approval: false, missed: false));
+      _update(_state.copyWith(working: false, approval: false));
       // Exchanges held back while the answer ran come after it.
       for (final exchange in _heldExchanges) {
         _write(() => _host.recordExchange(exchange));
@@ -713,19 +726,24 @@ final class BridgeCallEngine implements RealtimeCallEngine {
 
   @override
   Future<void> stopWork() async {
-    final turn = _pending;
-    if (_ended || turn == null || turn.finished) return;
-    final handle = turn.handle;
-    // Still being handed over: stopped as soon as the chat has it.
-    if (handle == null) {
-      return _result(turn, BridgeTurnStatus.cancelled, _stopped);
+    if (_ended) return;
+    Future<void>? stopping;
+    // One that is to replace the other is stopped with it.
+    for (final turn in _calls.values.where((turn) => !turn.finished).toList()) {
+      final handle = turn.handle;
+      if (handle == null) {
+        // Not with the chat yet: stopped as soon as it is, or never sent.
+        _result(turn, BridgeTurnStatus.cancelled, _stopped);
+        continue;
+      }
+      // The next request waits for this stop, as for that of a replaced one.
+      stopping = _delegation = _delegation
+          .then((_) async {
+            if (!turn.finished) await handle.cancel();
+          })
+          .catchError((Object _) {});
     }
-    // The next request waits for this stop, as for that of a replaced one.
-    await (_delegation = _delegation
-        .then((_) async {
-          if (!turn.finished) await handle.cancel();
-        })
-        .catchError((Object _) {}));
+    await stopping;
   }
 
   static const _stopped =
@@ -765,22 +783,14 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         _answeredAt = input.spokenAt;
         _update(_state.copyWith(ownReply: true));
       }
-      final pending = _pending;
-      if ((status == 'completed' || _interrupted.contains(id)) &&
-          input != null &&
-          !response.delegated &&
-          pending != null &&
-          !pending.finished &&
-          input.itemId != pending.inputId &&
-          input.spokenAt >= _unheardAt) {
-        _update(_state.copyWith(missed: true));
-      }
       // A gesture that could not play leaves the reply to be given in words.
       if (response.animationFailed &&
           !response.delegated &&
           status == 'completed' &&
           !_interrupted.contains(id)) {
         _enqueue(BridgeCommands.animationRespond(id));
+      } else if (input != null) {
+        _repliedAt = max(_repliedAt, input.spokenAt);
       }
     }
     _update(_state);
@@ -1171,12 +1181,8 @@ final class _Response {
 
 /// The user's transcribed words.
 final class _Input {
-  _Input(
-    this.itemId,
-    String text,
-    int spokenAt, {
-    required this.whileChatOwes,
-  }) : _segments = [(spokenAt: spokenAt, text: text)];
+  _Input(this.itemId, String text, int spokenAt, {required this.whileChatOwes})
+    : _segments = [(spokenAt: spokenAt, text: text)];
 
   final String itemId;
 
@@ -1211,10 +1217,13 @@ final class _Input {
 
 /// A request the voice handed to the chat's model.
 final class _Turn {
-  _Turn(this.callId, this.inputId);
+  _Turn(this.callId, this.inputId, this.spokenAt);
 
   final String callId;
   final String inputId;
+
+  /// When the latest of the words it was given began ([_Input.spokenAt]).
+  final int spokenAt;
   DelegatedTurn? handle;
   StreamSubscription<DelegatedTurnState>? subscription;
   var finished = false;

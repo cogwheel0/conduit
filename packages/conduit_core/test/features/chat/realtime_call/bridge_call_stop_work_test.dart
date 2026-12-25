@@ -48,8 +48,7 @@ void main() {
     async.flushMicrotasks();
   }
 
-  void passesOn(FakeAsync async, int n) {
-    asks(async, n);
+  void handsOver(FakeAsync async, int n) {
     transport.receive({
       'type': 'response.output_item.done',
       'response_id': 'resp-$n',
@@ -62,6 +61,11 @@ void main() {
       },
     });
     replyEnds(async, n);
+  }
+
+  void passesOn(FakeAsync async, int n) {
+    asks(async, n);
+    handsOver(async, n);
   }
 
   List<Object?> results() => [
@@ -158,6 +162,104 @@ void main() {
       unawaited(engine.stopWork());
       async.flushMicrotasks();
       check(host.turn.cancelled).isFalse();
+    });
+  });
+
+  test('stops the one passed on meanwhile too, which is then never sent', () {
+    working((async) {
+      final first = host.turn..cancelGate = Completer<void>();
+      passesOn(async, 2);
+      check(first.cancelled).isTrue();
+      unawaited(engine.stopWork());
+      first.cancelGate!.complete();
+      async.flushMicrotasks();
+      check(host.delegated).length.equals(1);
+      check(engine.state.working).isFalse();
+      check(results()).deepEquals(['fn-2 cancelled', 'fn-1 cancelled']);
+    });
+  });
+
+  test('owes the stop of a request the voice was told is over', () {
+    working(placed: false, (async) {
+      host.turn.stops = false;
+      unawaited(engine.stopWork());
+      host.gate!.complete();
+      async.flushMicrotasks();
+      check(host.turn.owed).isTrue();
+    });
+    // Also when the call has ended by then.
+    working(placed: false, (async) {
+      unawaited(engine.stopWork());
+      unawaited(engine.end());
+      host.gate!.complete();
+      async.flushMicrotasks();
+      check(host.turn.cancelled).isTrue();
+    });
+  });
+
+  for (final status in ['completed', 'failed', 'incomplete', 'cancelled']) {
+    test('words are missed however the reply to them ends: $status', () {
+      working((async) {
+        asks(async, 2);
+        check(engine.state.modelMissedWords).isFalse();
+        replyEnds(async, 2, status);
+        check(engine.state.modelMissedWords).isTrue();
+      });
+    });
+  }
+
+  test('what comes late of earlier words changes nothing', () {
+    working((async) {
+      transport.receive({
+        'type': 'input_audio_buffer.speech_started',
+        'item_id': 'late',
+      });
+      asks(async, 2);
+      replyEnds(async, 2);
+      check(engine.state.modelMissedWords).isTrue();
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'late',
+        'transcript': 'Said before',
+      });
+      async.flushMicrotasks();
+      check(engine.state.missed).isTrue();
+    });
+    working((async) {
+      asks(async, 2);
+      transport.receive({
+        'type': 'input_audio_buffer.speech_started',
+        'item_id': 'item-3',
+      });
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'item-3',
+        'transcript': 'Request 3',
+      });
+      replyEnds(async, 2, 'cancelled');
+      check(engine.state.missed).isFalse();
+    });
+  });
+
+  test('words that were passed on are not missed while the request before is '
+      'being stopped', () {
+    working((async) {
+      host.turn.cancelGate = Completer<void>();
+      asks(async, 2);
+      replyEnds(async, 2);
+      check(engine.state.modelMissedWords).isTrue();
+      // After all, in a reply of its own.
+      transport.receive({
+        'type': 'response.created',
+        'response': {
+          'id': 'resp-3',
+          'metadata': {'input_item_id': 'item-2'},
+        },
+      });
+      handsOver(async, 3);
+      check(engine.state.working).isTrue();
+      check(engine.state.missed).isFalse();
+      host.turn.cancelGate!.complete();
     });
   });
 

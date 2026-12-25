@@ -125,9 +125,13 @@ final class _Turn implements DelegatedTurn {
   @override
   void close() => closed = true;
 
+  /// Whether a stop of it that finds another answer running is still owed.
+  var owed = false;
+
   @override
-  Future<bool> cancel() async {
+  Future<bool> cancel({bool owed = false}) async {
     cancelled = true;
+    this.owed = owed;
     await cancelGate?.future;
     if (!stops) return false;
     move(DelegatedTurnState.cancelled);
@@ -1045,6 +1049,56 @@ void main() {
         async.flushMicrotasks();
         check(host.turns.single.cancelled).isTrue();
         check(told(stopped)).equals(1);
+      });
+    });
+
+    test('the next request waits for that stop, which is owed', () {
+      working(placed: false, (async) {
+        unawaited(engine.stopWork());
+        says('List them instead');
+        delegates('del-2');
+        async.flushMicrotasks();
+        check(host.requests).length.equals(1);
+        host.gate!.complete();
+        async.flushMicrotasks();
+        check(host.requests).length.equals(2);
+        check(host.turns.first.cancelled).isTrue();
+        check(host.turns.first.owed).isTrue();
+        check(host.turns.last.cancelled).isFalse();
+        check(engine.state.working).isTrue();
+      });
+    });
+
+    test('one replaced as it could not be sent leaves the newer one alone', () {
+      working(placed: false, (async) {
+        final first = host.gate!;
+        host.gate = null;
+        says('List them instead');
+        delegates('del-2');
+        async.flushMicrotasks();
+        first.completeError(StateError('refused'));
+        async.elapse(const Duration(seconds: 2));
+        check(told('That request could not be sent to the chat.')).equals(0);
+        check(engine.state.working).isTrue();
+        says('No, stop');
+        async.elapse(const Duration(seconds: 3));
+        check(engine.state.modelMissedWords).isTrue();
+      });
+    });
+
+    test('words that were passed on are not missed while the request before '
+        'is being stopped', () {
+      working((async) {
+        host.turns.single.cancelGate = Completer<void>();
+        async.elapse(const Duration(seconds: 2));
+        says('No, stop');
+        async.elapse(const Duration(seconds: 3));
+        check(engine.state.modelMissedWords).isTrue();
+        delegates('del-2');
+        async.elapse(const Duration(seconds: 4));
+        check(engine.state.working).isTrue();
+        check(engine.state.missed).isFalse();
+        host.turns.single.cancelGate!.complete();
       });
     });
 

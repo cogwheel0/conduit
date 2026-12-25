@@ -34,7 +34,10 @@ abstract interface class DelegatedTurn {
 
   /// Stops the turn and returns once it is stopped, with true. False, with
   /// nothing stopped, when the chat would stop another answer instead.
-  Future<bool> cancel();
+  ///
+  /// [owed]: the voice was told already that the turn is over. If nothing is
+  /// stopped now, it is as soon as the chat can.
+  Future<bool> cancel({bool owed = false});
 
   /// Stops following the turn; the chat goes on with its answer.
   void close();

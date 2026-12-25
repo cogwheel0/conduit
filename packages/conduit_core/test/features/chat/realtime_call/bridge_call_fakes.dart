@@ -198,9 +198,13 @@ final class FakeDelegatedTurn implements DelegatedTurn {
   @override
   void close() => closed = true;
 
+  /// Whether a stop of it that finds another answer running is still owed.
+  var owed = false;
+
   @override
-  Future<bool> cancel() async {
+  Future<bool> cancel({bool owed = false}) async {
     cancelled = true;
+    this.owed = owed;
     await cancelGate?.future;
     if (!stops) return false;
     move(DelegatedTurnState.cancelled);

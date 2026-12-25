@@ -3,6 +3,19 @@ import 'package:meta/meta.dart';
 
 enum RealtimeCallPhase { connecting, live, ended }
 
+/// Whether a request the chat's model works on goes on without the user's
+/// latest words: they came after what it was [given], and the voice is done
+/// with them ([finished]), however that ended, without passing them on.
+///
+/// Everything the user says counts up; each is how far that went, and [given]
+/// is null while no request runs. Each only grows, so an event that comes late
+/// changes nothing.
+bool requestMissesWords({
+  required int latest,
+  required int? given,
+  required int finished,
+}) => given != null && latest > given && finished >= latest;
+
 /// What a realtime call shows: whether it is up, who is talking, what each
 /// side last said, and whether the chat's model is working on something.
 @immutable
@@ -67,7 +80,7 @@ final class RealtimeCallState {
       phase == RealtimeCallPhase.live;
 
   /// Whether the user's latest words went to nobody while the chat's model
-  /// works on an earlier request.
+  /// works on an earlier request ([requestMissesWords]).
   final bool missed;
 
   /// [missed], while that work goes on and the voice is not speaking.

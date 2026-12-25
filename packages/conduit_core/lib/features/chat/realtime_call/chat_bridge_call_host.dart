@@ -463,16 +463,44 @@ final class _ChatTurn implements DelegatedTurn {
   @override
   Stream<DelegatedTurnState> get changes => _changes.stream;
 
+  /// Whether stopping the chat, which stops its last answer, stops this one.
+  bool _runsLast(List<ChatMessage> messages) =>
+      messages.where((message) => message.isStreaming).lastOrNull?.id ==
+      assistantMessageId;
+
+  /// Stops the answer once no other runs behind it, also after the call has
+  /// let go of the turn.
+  void _stopOnceLast() {
+    late final ProviderSubscription<List<ChatMessage>> watch;
+    // A provider's own listening pauses while nobody watches it, as the call's
+    // may once it is over.
+    watch = _ref.container.listen(chatMessagesProvider, (_, messages) {
+      final answer = messages
+          .where((message) => message.id == assistantMessageId)
+          .firstOrNull;
+      if (answer == null || answer.isStreaming && !_runsLast(messages)) return;
+      watch.close();
+      if (!answer.isStreaming) return;
+      // Not while the chat tells of the change.
+      scheduleMicrotask(() {
+        if (!_ref.mounted || !_runsLast(_ref.read(chatMessagesProvider))) {
+          return;
+        }
+        _ref.read(stopGenerationSettledProvider)().ignore();
+      });
+    });
+  }
+
   @override
-  Future<bool> cancel() async {
+  Future<bool> cancel({bool owed = false}) async {
     if (_changes.isClosed || !_ref.mounted) return true;
     final messages = _ref.read(chatMessagesProvider);
-    final running = messages.where((message) => message.isStreaming);
-    // Stopping the chat stops its last answer, which has to be this one.
-    final ours = running.lastOrNull?.id == assistantMessageId;
-    if (!ours &&
-        (!messages.any((message) => message.id == assistantMessageId) ||
-            running.any((message) => message.id == assistantMessageId))) {
+    final ours = _runsLast(messages);
+    final answer = messages
+        .where((message) => message.id == assistantMessageId)
+        .firstOrNull;
+    if (!ours && (answer == null || answer.isStreaming)) {
+      if (owed) _stopOnceLast();
       return false;
     }
     _cancelled = true;
@@ -507,7 +535,7 @@ final class _DeferredTurn implements DelegatedTurn {
   String get answer => '';
 
   @override
-  Future<bool> cancel() async => true;
+  Future<bool> cancel({bool owed = false}) async => true;
 
   @override
   void close() {}

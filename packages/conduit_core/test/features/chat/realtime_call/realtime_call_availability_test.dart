@@ -405,6 +405,48 @@ void main() {
     }
   });
 
+  test('a stop that is owed is made once no other answer runs behind it, also '
+      'after the call let go of the request', () async {
+    ChatMessage answer(String id) => ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: '',
+      isStreaming: true,
+      timestamp: DateTime.utc(2026),
+    );
+    for (final owed in [true, false]) {
+      var stopsAsked = 0;
+      final container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(
+            () => _Active(_chat('chat-1')),
+          ),
+          stopGenerationSettledProvider.overrideWithValue(() async {
+            stopsAsked++;
+            return true;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(chatMessagesProvider, (_, _) {});
+      await pumpEventQueue();
+      final chat = container.read(chatMessagesProvider.notifier)
+        ..addMessages([answer('ours'), answer('other')]);
+      final turn = container
+          .read(Provider((ref) => ChatBridgeCallHost(ref, onNotice: (_) {})))
+          .follows('ours');
+
+      check(await turn.cancel(owed: owed)).isFalse();
+      turn.close();
+      chat.updateMessageById('other', (it) => it.copyWith(content: 'More'));
+      await pumpEventQueue();
+      check(stopsAsked).equals(0);
+      chat.updateMessageById('other', (it) => it.copyWith(isStreaming: false));
+      await pumpEventQueue();
+      check(stopsAsked).equals(owed ? 1 : 0);
+    }
+  });
+
   test('a call writes nothing to a chat it did not start in', () async {
     final container = ProviderContainer(
       overrides: [
