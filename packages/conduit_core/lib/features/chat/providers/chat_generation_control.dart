@@ -788,8 +788,8 @@ Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
             try {
               await chatLocks.runExclusive(
                 activeConv.id,
-                () => db.chatsDao.cancelPendingCompletion(
-                  activeConv.id,
+                () async => db.chatsDao.cancelPendingCompletion(
+                  await _chatIdNow(db, activeConv.id),
                   only: stoppedIds,
                   followed: followedMessages(ref.read(chatMessagesProvider)),
                 ),

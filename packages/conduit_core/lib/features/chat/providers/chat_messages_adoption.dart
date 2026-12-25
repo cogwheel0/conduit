@@ -448,23 +448,24 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
 
   /// [copy] with each answer that ended here as it is shown, where the copy
   /// still has it running only because its end waits to be stored
-  /// ([_endsBeingStored]). A comparison is taken as stored: the copy holds the
+  /// ([_endsBeingStored]), or was stopped here. A comparison is taken as stored: the copy holds the
   /// other answers as versions, which on screen are messages of their own.
   List<ChatMessage> _withEndsShownHere(List<ChatMessage> copy) {
-    if (_endsBeingStored.isEmpty) return copy;
     final db = _maybeDatabase();
     final chatId = _ref.read(activeConversationProvider)?.id;
     if (db == null || chatId == null) return copy;
     final ended = {
       for (final message in _messages)
         if (!message.isStreaming &&
-            _endsBeingStored.contains((db, chatId, message.id)))
+            (_endsBeingStored.contains((db, chatId, message.id)) ||
+                message.metadata?[kSettledHereMetadataKey] == true))
           message.id: message,
     };
+    if (ended.isEmpty) return copy;
     return [
       for (final message in copy)
         if (ended[message.id] case final shown?
-            when message.isStreaming &&
+            when answerRuns(message, AnswerState.written) &&
                 message.versions.every(
                   (version) => shown.versions.any((v) => v.id == version.id),
                 ))
@@ -870,6 +871,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
       return false;
     }
     if (serverMessage.metadata?['responseDone'] == true ||
+        serverMessage.metadata?[kSettledHereMetadataKey] == true ||
         serverMessage.error != null) {
       return false;
     }

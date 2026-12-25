@@ -207,6 +207,19 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// it becomes one, as what the voice said is added, its push weighs it
   /// against the server's copy.
   Future<bool> _storeStoppedEnds(Iterable<String> ids) async {
+    if (ids.isEmpty) return true;
+    // On screen at once: its request can still go out before the stop reaches
+    // it, and would show the answer running again.
+    _messages = [
+      for (final message in _messages)
+        if (ids.contains(message.id) &&
+            message.metadata?[kMessageModelIdxMetadataKey] is! int)
+          message.copyWith(
+            metadata: {...?message.metadata, kSettledHereMetadataKey: true},
+          )
+        else
+          message,
+    ];
     final target = _endedAnswersTarget([
       for (final message in _messages)
         if (ids.contains(message.id) &&
@@ -215,11 +228,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           message,
     ]);
     if (target == null) return true;
-    final _OwedStoppedAnswers(:db, :chatId, :answers) = target;
-    final ends = [for (final answer in answers) (db, chatId, answer.id)];
-    _endsBeingStored.addAll(ends);
+    final _OwedStoppedAnswers(:db, :answers) = target;
     try {
-      await target.locks.runExclusive(chatId, () async {
+      await target.locks.runExclusive(target.chatId, () async {
+        final chatId = await _chatIdNow(db, target.chatId);
         for (final answer in answers) {
           final stored = await db.messagesDao.getMessage(chatId, answer.id);
           if (stored == null) continue;
@@ -260,11 +272,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         scope: 'chat/providers',
         error: error,
         stackTrace: stackTrace,
-        data: {'chatId': chatId},
+        data: {'chatId': target.chatId},
       );
       return false;
-    } finally {
-      ends.forEach(_endsBeingStored.remove);
     }
   }
 
@@ -1105,6 +1115,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     }
   }
 }
+
+/// The id chat [chatId] has in [db] now: the server's, once it made the chat.
+/// Asked under the chat's lock, which its creation holds till then.
+Future<String> _chatIdNow(AppDatabase db, String chatId) async =>
+    await db.syncMetaDao.getChatRemapTarget(chatId) ?? chatId;
 
 Map<String, dynamic> _payloadOf(MessageRow stored) {
   final decoded = jsonDecode(stored.payload);
