@@ -227,6 +227,8 @@ extension _FailedSend on TurnsService {
     }
     pending.expired = true;
     Future<void> tell() async {
+      // It can come while the send begins, before there is one to wait for.
+      if (pending.sending == null) await Future<void>.value();
       if (pending.queues && !pending.stored.isCompleted) {
         final decided = Future.any([pending.stored.future, ?pending.sending]);
         await Future.any([decided, _pause(_storingWait)]);

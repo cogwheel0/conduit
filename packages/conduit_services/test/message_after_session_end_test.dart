@@ -15,10 +15,13 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/chat_locks.dart'
     show ConversationLocks, chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart' show ProviderSubscription;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -40,6 +43,22 @@ final class _Locks extends ConversationLocks {
   }
 }
 
+/// Counts the pulls asked for, and can fail to make due what waits.
+final class _Engine extends SyncEngine {
+  final pulls = <String>[];
+  bool dueFails = false;
+
+  @override
+  Future<void> makeWaitingDue() =>
+      dueFails ? Future.error(StateError('disk full')) : super.makeWaitingDue();
+
+  @override
+  Future<PullResult?> requestPull({required String reason}) {
+    pulls.add(reason);
+    return super.requestPull(reason: reason);
+  }
+}
+
 /// A session that ends while the app is open, with nothing saved to sign in
 /// again with, asks for the sign-in, and keeps the draft in the box and the
 /// message that was refused: both are the account's that wrote them.
@@ -51,6 +70,7 @@ void main() {
   late TurnsService turns;
   late StepClock clock;
   late _Locks locks;
+  late _Engine engine;
   late EventBus events;
   late String account;
 
@@ -63,7 +83,10 @@ void main() {
     locks = _Locks();
     runtime = await startTestCore(
       temporary,
-      overrides: [chatLocksProvider.overrideWithValue(locks)],
+      overrides: [
+        chatLocksProvider.overrideWithValue(locks),
+        syncEngineProvider.overrideWith(() => engine = _Engine()),
+      ],
     );
     addTearDown(runtime.dispose);
     owui =
@@ -375,6 +398,16 @@ void main() {
 
   for (final (what, again) in [
     (
+      'a message in a temporary chat',
+      (TurnsService turns, String _) => turns.send(
+        const SendTurn(
+          model: 'harbor-model',
+          text: 'Do herons fly?',
+          temporary: true,
+        ),
+      ),
+    ),
+    (
       'a regeneration',
       (TurnsService turns, String answer) => turns.regenerate(
         RegenerateTurn(
@@ -409,7 +442,7 @@ void main() {
       expect(told, isNull);
 
       admitted.complete();
-      expect((await clock.during(going)).chatId, chatId);
+      expect((await clock.during(going)).assistantMessageId, isNotEmpty);
       expect(owui.chats.completions, hasLength(2));
     });
   }
@@ -497,6 +530,62 @@ void main() {
 
     expect((await clock.during(sending)).chatId, isNotEmpty);
   });
+
+  test('the chats are read after signing in again, also when what waits can\'t '
+      'be made due', () async {
+    await chatWithAnAnswer();
+    await endSession();
+    engine
+      ..dueFails = true
+      ..pulls.clear();
+    await signIn('ada');
+    await openedFor('user-ada');
+    await pumpEventQueue();
+    expect(engine.pulls, contains('account-certified'));
+  });
+
+  test(
+    'a turn whose account goes as it begins is refused as soon as it ends',
+    () async {
+      await chatWithAnAnswer();
+      final (_, answer) = await firstTurn();
+      await clock.during(turns.settled(chatId));
+      final container = runtime.container;
+      container
+          .read(activeConversationProvider.notifier)
+          .set(await container.read(loadConversationProvider(chatId).future));
+      final app = TurnsService(
+        container,
+        events,
+        now: clock.now,
+        pause: clock.pause,
+        followsAppChat: true,
+      );
+      addTearDown(app.dispose);
+      // Told while the regeneration still begins, by its first change.
+      late final ProviderSubscription<Object?> page;
+      var gone = false;
+      page = container.listen<Object?>(chatMessagesProvider, (_, _) {
+        if (gone) return;
+        gone = true;
+        container
+          ..invalidate(openWebUiAuthSessionEpochProvider)
+          ..read(openWebUiAuthSessionEpochProvider);
+      });
+      addTearDown(page.close);
+      final going = app.regenerate(
+        RegenerateTurn(
+          chatId: chatId,
+          messageId: answer,
+          model: 'harbor-model',
+        ),
+      )..ignore();
+      await pumpEventQueue();
+      expect(gone, isTrue);
+      // By its own end, not by the clock.
+      await expectLater(clock.during(going), refused);
+    },
+  );
 
   test('neither goes to somebody else who signs in there', () async {
     await messageMeetsTheEnd();

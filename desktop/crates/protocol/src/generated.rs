@@ -19023,8 +19023,11 @@ pub struct SendTurn {
 
 /// Reply to `turns.send`.
 ///
-/// The call returns as soon as the server has accepted the request; the
-/// answer arrives as `turn.delta` events. Blocking until completion would
+/// The call returns as soon as the message will not be lost: the server has
+/// accepted the request, or the message is stored on this device and goes by
+/// itself later (offline, or once the account signs in again). The words are
+/// the chat's from then on, not to be put back to send. The answer arrives as
+/// `turn.delta` events. Blocking until completion would
 /// make a two-minute reply a two-minute RPC, and lose every token that
 /// arrived before it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

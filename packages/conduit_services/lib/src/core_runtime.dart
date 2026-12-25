@@ -504,15 +504,29 @@ final class CoreRuntime {
     }
   }
 
+  /// What waited for this sign-in goes with the pull after it, not at its next
+  /// retry. The pull does not depend on it.
+  static Future<void> _makeWaitingDue(ProviderContainer container) async {
+    try {
+      await container.read(syncEngineProvider.notifier).makeWaitingDue();
+    } on Object catch (error) {
+      DebugLogger.error(
+        'waiting-not-made-due',
+        scope: 'daemon/runtime',
+        error: error,
+      );
+    }
+  }
+
   static Future<void> _pullAfterCertification(
     ProviderContainer container, {
     required bool again,
   }) async {
+    if (again) await _makeWaitingDue(container);
     try {
-      final sync = container.read(syncEngineProvider.notifier);
-      // What waited for this sign-in goes with the pull, not at its next retry.
-      if (again) await sync.makeWaitingDue();
-      await sync.requestPull(reason: 'account-certified');
+      await container
+          .read(syncEngineProvider.notifier)
+          .requestPull(reason: 'account-certified');
     } on Object catch (error) {
       DebugLogger.error(
         'post-certification-pull-failed',

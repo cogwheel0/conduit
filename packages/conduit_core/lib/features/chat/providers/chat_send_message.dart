@@ -1597,7 +1597,7 @@ Future<void> _sendMessageInternal(
         admitted: admittedToolServers,
       );
       final ChatCompletionSession session;
-      sendHandle._refuseIfWithdrawn();
+      sendHandle._beginStoring();
       try {
         session = await api.sendMessageSession(
           messages: requestMessages,
