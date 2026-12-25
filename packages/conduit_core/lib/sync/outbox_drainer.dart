@@ -171,6 +171,14 @@ class OutboxDrainer {
   /// for something else (another reply, a sign-in) is not here.
   final Map<int, int> _retries = {};
 
+  /// When each op put off until something else is over is due, by its seq.
+  final Map<int, int> _putOff = {};
+
+  /// Those of [_putOff] a drain passed by as not due yet. It may have been
+  /// asked for because what they wait for is over, and nothing may ask again:
+  /// the host drains once more as they come due, and only once.
+  final Map<int, int> _passedBy = {};
+
   /// Queue-domain keys currently held by a worker. Claims are serialized through
   /// [_claimTail] so a returned op is reserved in this set before any other
   /// worker can claim.
@@ -266,6 +274,10 @@ class OutboxDrainer {
     final now = _clock.nowEpochSeconds();
     final waiting = _retries.length;
     if (_takesRetries) _retries.removeWhere((_, at) => at <= now);
+    _putOff.removeWhere((_, at) => at <= now);
+    _passedBy.removeWhere((_, at) => at <= now);
+    // One a pull asks for says nothing: what waits may itself have pulled.
+    if (!freed) _passedBy.addAll(_putOff);
     if (_draining) {
       _askRerun();
       if (freed || _retries.length < waiting) _startSpareWorker();
@@ -319,7 +331,10 @@ class OutboxDrainer {
         timed = null;
         _startSpareWorker();
       }
-      tell(timed: timed, retry: _retries.values.minOrNull);
+      tell(
+        timed: timed,
+        retry: [..._retries.values, ..._passedBy.values].minOrNull,
+      );
     } catch (error, stack) {
       DebugLogger.error(
         'wait not read',
@@ -542,6 +557,8 @@ class OutboxDrainer {
       final busyKey = OutboxDao.busyKeyFor(op);
       _underWay.add(op.seq);
       _retries.remove(op.seq);
+      _putOff.remove(op.seq);
+      _passedBy.remove(op.seq);
       try {
         await _process(op);
       } finally {
@@ -755,11 +772,13 @@ class OutboxDrainer {
       );
       final timed = error is TimedOutboxDeferral;
       final seconds = timed ? error.retryAfter.inSeconds : 1;
+      final at = _retryAt(op, _clock.nowEpochSeconds() + seconds);
       await _db.outboxDao.markDeferred(
         op.seq,
         error: timed ? kTimedDeferral : '$kUntimedDeferral$message',
-        nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + seconds),
+        nextAttemptAt: at,
       );
+      if (!timed) _putOff[op.seq] = at;
       if (timed) await _tellWait();
       return;
     }

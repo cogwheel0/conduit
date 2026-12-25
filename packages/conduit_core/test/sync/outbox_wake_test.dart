@@ -238,6 +238,20 @@ void main() {
     check(client.tried.length).equals(5);
   });
 
+  for (final (name, tries) in [('over', 1), ('still under way', 9)]) {
+    wakeTest('one put off for another reply, asked for before it is due, goes '
+        'once as it is: that reply $name', (db, open) async {
+      await send(db);
+      final runner = _Runner(tries, _Busy());
+      final app = open(runner);
+      await app.engine.drainOutbox();
+      await app.engine.drainOutbox();
+      check(runner.at).deepEquals([0]);
+      await _seconds(30);
+      check(runner.at).deepEquals([0, 1]);
+    });
+  }
+
   wakeTest('one that failed before a restart is tried as it comes due', (
     db,
     open,
