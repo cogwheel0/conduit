@@ -15,6 +15,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/sync/note_sent_texts.dart';
 import 'package:conduit_core/sync/sent_note_lookup.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart'
@@ -376,16 +377,25 @@ class NotePushSync {
   /// shape. A note with several pages whose combined view was edited as a
   /// whole, as builds before page-aware edits did, has that edit kept as a
   /// conflict copy.
+  ///
+  /// A content edit goes out only after a look at the server's note: one
+  /// changed since the edit was made is merged first, as a pull merges it, and
+  /// only what that leaves to send is sent.
   Future<void> pushNoteUpdate(String noteId, Map<String, dynamic> patch) async {
     final client = _ownedClient();
     final accountId = _currentAccountId?.call();
     await _noteLocks.runExclusive(noteId, () async {
-      final note = await _db.notesDao.getNote(noteId);
+      var note = await _db.notesDao.getNote(noteId);
       if (note == null || note.deleted) {
         // A noteDelete op will handle a tombstoned/absent note.
         return;
       }
-      if (!await _mayReplayEdit(client, note, accountId)) {
+      final (:may, :read, :there) = await _lookBeforeEdit(
+        client,
+        note,
+        accountId,
+      );
+      if (!may) {
         // The draft stays in the row, dirty. Parking is the same outcome the
         // server's own 403 produces, reached without sending the edit.
         throw SyncTerminalException(
@@ -399,6 +409,15 @@ class NotePushSync {
       // axis is dirty: a merge can have settled it since the op was queued, and
       // what the row holds then is the server's own, or was.
       if (!note.dirtyTitle && !note.dirtyData) return;
+      if (note.dirtyData && read && there == null) return _logGone(noteId);
+      if (note.dirtyData && there != null && _isNewer(there, note)) {
+        await _db.notesDao.mergeServerNote(
+          serverRaw: there,
+          readerId: accountId,
+        );
+        note = await _db.notesDao.getNote(noteId);
+        if (note == null || !note.dirtyTitle && !note.dirtyData) return;
+      }
       final includeData = note.dirtyData;
       var data = decodeNoteData(note.data);
       if (includeData &&
@@ -412,25 +431,22 @@ class NotePushSync {
       final saves = includeData
           ? _contentSaves(noteId, data)
           : const <_NoteContentSave>[];
+      await _noteSent(noteId, data, saves);
+      // An update always names the title: one not changed here is the one
+      // there.
+      final Object? titleThere = note.dirtyTitle ? null : there?['title'];
+      final title = titleThere is String ? titleThere : note.title;
       Map<String, dynamic>? resp;
       if (saves.isEmpty) {
-        resp = await client.updateNote(noteId, {'title': note.title});
+        resp = await client.updateNote(noteId, {'title': title});
       }
       for (final save in saves) {
         // A retry after a later page failed sends the earlier ones again,
         // which leaves them as they are.
-        resp = await _sendContentSave(client, noteId, note.title, save);
+        resp = await _sendContentSave(client, noteId, title, save.on(there));
         if (resp == null) break;
       }
-      if (resp == null) {
-        // 404: gone server-side. Deletion reconcile / the next pull handles it.
-        DebugLogger.warning(
-          'update-404',
-          scope: 'sync/notes',
-          data: {'noteId': noteId},
-        );
-        return;
-      }
+      if (resp == null) return _logGone(noteId);
       final serverUpdatedAt = asNs(resp['updated_at']) ?? note.updatedAt;
       final serverData = resp['data'];
       await _clearNoteDirty(
@@ -438,16 +454,53 @@ class NotePushSync {
         clearTitle: true,
         clearData: includeData,
         serverUpdatedAt: serverUpdatedAt,
-        // The answer holds what was just sent, as the server stores it. The
-        // lock keeps any local edit out until the row is written.
+        title: title,
+        // The answer holds what was just sent, as the server stores it, and
+        // after a rename the text there, which may be newer than the one here:
+        // the row takes the version of both. The lock keeps any local edit out
+        // until the row is written.
         serverData:
-            includeData &&
-                serverData is Map<String, dynamic> &&
-                noteDataHasPages(serverData)
+            serverData is Map<String, dynamic> &&
+                (!includeData || noteDataHasPages(serverData))
             ? serverData
             : null,
       );
     });
+  }
+
+  /// A 404: gone server-side. Deletion reconcile / the next pull handles it.
+  void _logGone(String noteId) => DebugLogger.warning(
+    'update-404',
+    scope: 'sync/notes',
+    data: {'noteId': noteId},
+  );
+
+  static bool _isNewer(Map<String, dynamic> there, NoteRow note) {
+    final base = note.serverUpdatedAt;
+    final updatedAt = asNs(there['updated_at']);
+    return base != null && updatedAt != null && updatedAt > base;
+  }
+
+  /// Notes what [saves] are about to put on the server, before the first goes
+  /// out ([kNoteSentTextsKey]). A rename leaves [data] there as it is.
+  Future<void> _noteSent(
+    String noteId,
+    Map<String, dynamic> data,
+    List<_NoteContentSave> saves,
+  ) async {
+    final note = await _db.notesDao.getNote(noteId);
+    if (note == null) return;
+    final extra = decodeJsonMap(note.rawExtra);
+    extra[kNoteSentTextsKey] = <String>{
+      ...noteSentTexts(extra),
+      for (final save in saves) ...save.texts,
+      if (saves.isEmpty)
+        for (final id in noteEditedPageIds(data) ?? const <String>[])
+          noteSentText(data, id),
+    }.toList();
+    await (_db.update(_db.notes)..where((t) => t.id.equals(noteId))).write(
+      NotesCompanion(rawExtra: Value(jsonEncode(extra))),
+    );
   }
 
   /// The content saves that send the edits stored in [data].
@@ -553,19 +606,26 @@ class NotePushSync {
     }
   }
 
-  /// Whether a queued edit may still be sent. A note shared with the account
-  /// is read again first, because the grant that allowed the edit when it was
-  /// queued may be gone; an account's own note skips the extra request. Caller
-  /// holds the note lock. A 404 reads as "may send" so the update's own 404
-  /// handling stays the single place for it.
-  Future<bool> _mayReplayEdit(
+  /// Whether a queued edit may still be sent, and the note as the server has
+  /// it now ([there]), if it was [read]. A content edit always looks, and so
+  /// does any edit of a note shared with the account, because the grant that
+  /// allowed it when it was queued may be gone. Caller holds the note lock.
+  /// A 404 reads as "may send" with nothing there.
+  Future<({bool may, bool read, Map<String, dynamic>? there})> _lookBeforeEdit(
     SyncApiClient client,
     NoteRow note,
     String? accountId,
   ) async {
     if (noteRowIsOwnedBy(note, accountId: accountId)) {
-      return noteRowWriteAccess(note, accountId: accountId) !=
+      final may =
+          noteRowWriteAccess(note, accountId: accountId) !=
           NoteWriteAccess.denied;
+      final reads = may && note.dirtyData;
+      return (
+        may: may,
+        read: reads,
+        there: reads ? await client.getNoteRaw(note.id) : null,
+      );
     }
     // A stored `false` is not final for a shared note: a grant restored since
     // must be seen, so shared notes always ask.
@@ -585,18 +645,18 @@ class NotePushSync {
             accountId: accountId,
           );
         }
-        return false;
+        return (may: false, read: true, there: null);
       }
       rethrow;
     }
-    if (detail == null) return true;
+    if (detail == null) return (may: true, read: true, there: null);
     await _db.notesDao.storeNoteAccessProjection(
       note.id,
       writeAccess: detail['write_access'],
       accessGrants: detail['access_grants'],
       readerId: accountId,
     );
-    return detail['write_access'] == true;
+    return (may: detail['write_access'] == true, read: true, there: detail);
   }
 
   // ---- noteDelete (§7.5 analog) ----
@@ -706,20 +766,27 @@ class NotePushSync {
 
   // ---- helpers ----
 
-  /// Caller holds the note lock. Stores [serverUpdatedAt] (ns) + clears the
-  /// requested dirty axes in one transaction.
+  /// Caller holds the note lock. Stores [serverUpdatedAt] (ns) and [title] as
+  /// the server has them now, and clears the requested dirty axes, in one
+  /// transaction.
   Future<void> _clearNoteDirty({
     required String noteId,
     required bool clearTitle,
     required bool clearData,
     required int serverUpdatedAt,
+    required String title,
     Map<String, dynamic>? serverData,
   }) {
     return _db.transaction(() async {
+      final note = await _db.notesDao.getNote(noteId);
+      if (note == null) return;
+      final extra = decodeJsonMap(note.rawExtra)..remove(kNoteSentTextsKey);
       await (_db.update(_db.notes)..where((t) => t.id.equals(noteId))).write(
         NotesCompanion(
+          title: Value(title),
           serverUpdatedAt: Value(serverUpdatedAt),
           updatedAt: Value(serverUpdatedAt),
+          rawExtra: Value(jsonEncode(extra)),
           dirtyTitle: clearTitle ? const Value(false) : const Value.absent(),
           dirtyData: clearData ? const Value(false) : const Value.absent(),
           data: serverData == null
@@ -753,6 +820,32 @@ class _NoteContentSave {
 
   final Map<String, dynamic> body;
   final Map<String, dynamic>? ifRejected;
+
+  String get pageId => body['page_id'] as String;
+
+  /// The texts the server has after this save, whichever body it takes.
+  Iterable<String> get texts => [
+    for (final sent in [body, ?ifRejected])
+      noteSentText(sent['data'] as Map<String, dynamic>, pageId),
+  ];
+
+  /// This save for the page as [there] has it: Open WebUI 0.12.5 and later
+  /// refuse it (409) if the page's text was changed since, and the next try
+  /// looks again.
+  _NoteContentSave on(Map<String, dynamic>? there) {
+    final Object? data = there?['data'];
+    final revision = data is Map<String, dynamic>
+        ? notePageRevision(data, pageId)
+        : null;
+    if (revision == null) return this;
+    return _NoteContentSave(
+      {...body, 'page_revision': revision},
+      ifRejected: switch (ifRejected) {
+        final other? => {...other, 'page_revision': revision},
+        null => null,
+      },
+    );
+  }
 }
 
 /// [adoptSentNote] for the account signed in now ([account]), which must still

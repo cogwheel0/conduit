@@ -121,6 +121,17 @@ Map<String, dynamic>? notePageContent(
   return null;
 }
 
+/// How often the text of page [pageId] in [data] was changed on the server,
+/// which an edit made here leaves as it was. Null when there is no such page.
+int? notePageRevision(Map<String, dynamic> data, String pageId) {
+  for (final page in notePagesOf(data)) {
+    if (page['id'] != pageId) continue;
+    final Object? revision = page['revision'];
+    return revision is int ? revision : 0;
+  }
+  return null;
+}
+
 /// The markdown of page [pageId] in [data], empty when it has none.
 String notePageMarkdown(Map<String, dynamic> data, String pageId) {
   final Object? md = notePageContent(data, pageId)?['md'];
