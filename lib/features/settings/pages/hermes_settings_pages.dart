@@ -1417,9 +1417,9 @@ class HermesSettingsPages extends SettingsPageModule {
       _editors.remove(key);
       return null;
     }
-    final active = _ref.read(hermesConfigProvider);
-    if (active.connectionId == connectionId) {
-      _attach(editor, active);
+    final active = _ref.read(hermesConfigProvider.notifier).configWithSecrets;
+    if (active?.connectionId == connectionId) {
+      _attach(editor, active!);
     } else {
       await _loadStored(key, editor, connectionId);
     }
@@ -1449,10 +1449,9 @@ class HermesSettingsPages extends SettingsPageModule {
           .read(hermesConfigProvider.notifier)
           .savedConnectionConfig(connectionId);
       if (!identical(_editors[key], editor)) return;
-      editor
-        ..stored = stored
-        ..loadFailed = false;
+      editor.loadFailed = false;
       if (editor.controller == null) _attach(editor, stored);
+      if (!_editsActive(editor)) editor.stored = stored;
     } catch (error) {
       DebugLogger.warning(
         'connection-load-failed',
@@ -2838,13 +2837,13 @@ class HermesSettingsPages extends SettingsPageModule {
           editor.skills = [for (final skill in skills) '${skill['name']}'];
         });
       case 'sign-out':
-        await _gatewayAction(
-          l10n,
-          key,
-          editor,
-          () => _ref.read(hermesConfigProvider.notifier).signOutDesktop(),
-          failureMessage: l10n.hermesSignOutFailed,
-        );
+        await _gatewayAction(l10n, key, editor, () async {
+          await _ref.read(hermesConfigProvider.notifier).signOutDesktop();
+          // It removes the saved headers too; the form would save them again.
+          if (!_actsOn(key, editor)) return;
+          editor.controller!.savedChanged(_ref.read(hermesConfigProvider));
+          await _applyEditor(l10n, key, editor);
+        }, failureMessage: l10n.hermesSignOutFailed);
     }
     return true;
   }

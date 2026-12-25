@@ -170,6 +170,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   Future<void> _mutationQueue = Future<void>.value();
   Future<void>? _secretsHydration;
+  bool _secretsUnread = false;
   _HermesSessionKeyRequest? _sessionKeyRequest;
   bool _runAdmissionBlocked = false;
   bool _appDataClearBlocked = false;
@@ -221,6 +222,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         PreferencesStore.getBool(PreferenceKeys.hermesEnabled) ?? false;
     final active = _restoreProfiles();
     // Secrets load asynchronously and patch the state in once available.
+    _secretsUnread = true;
     final hydration = _loadSecrets(epoch, active?.id);
     _secretsHydration = hydration;
     unawaited(hydration);
@@ -314,6 +316,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         sessionKey: secrets.sessionKey,
         desktopCredentials: desktopCredentials,
       );
+      _secretsUnread = false;
       if (transportCredentialsChanged) {
         ref.read(hermesConnectionGenerationProvider.notifier).bump();
       }
@@ -1647,6 +1650,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
       principalId: profile.documentTrustPrincipalId,
     );
   }
+
+  /// The live state, or null while its secrets are not read: a form filled
+  /// from it then would save them as removed. [savedConnectionConfig] waits.
+  HermesConfig? get configWithSecrets => _secretsUnread ? null : state;
 
   /// A saved connection with its secrets, for editing it. The active one is
   /// the live state.
