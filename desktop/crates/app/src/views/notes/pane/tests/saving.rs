@@ -750,6 +750,11 @@ fn show_draft_saves_the_note_shown_first(cx: &mut gpui_kit::TestAppContext) {
     let pane = bench::pane(&area, vcx);
     let late = daemon.hold::<methods::NotesSave>();
     pane.update(vcx, |p, cx| {
+        let mut copied = bench::detail("n1", "main", "Ridge at dawn");
+        copied.conflict_copy_id = Some("c5".into());
+        (copied.conflict_copy_fill, copied.conflict_fills) = (Some(6), Some(6));
+        p.copy.named(&copied);
+        assert!(p.copy.shown());
         p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx));
         p.save_now(cx);
     });
@@ -773,10 +778,11 @@ fn show_draft_saves_the_note_shown_first(cx: &mut gpui_kit::TestAppContext) {
             .any(|s| s["id"] == "n2" && s.to_string().contains("Basalt")),
         "the note shown lost its unsaved text to Show Draft"
     );
-    assert_eq!(
-        bench::pane(&area, vcx).read_with(vcx, |p, _| p.note_id().to_string()),
-        "n1"
-    );
+    let back = bench::pane(&area, vcx);
+    back.read_with(vcx, |p, _| {
+        assert_eq!(p.note_id(), "n1");
+        assert!(!p.copy.shown(), "the line of before it was left");
+    });
 }
 
 /// Two refreshes answered in reverse order: the older answer, coming
@@ -1064,4 +1070,72 @@ fn a_save_names_what_the_editor_shows(cx: &mut gpui_kit::TestAppContext) {
     );
     let (_, text) = base(saves.len() - 1);
     assert!(!text.contains("elsewhere"), "{text}");
+}
+
+/// A file uploaded for account A is attached while A is the one in use, also
+/// when another account is being removed as it is up. A switch is waited for.
+#[gpui_kit::test]
+fn an_upload_outlasts_a_change_of_another_account(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    use crate::stores::accounts::tests::{account, list};
+    let accounts = |active: &str| {
+        list(vec![
+            account("a", "Ada", active == "a", true),
+            account("b", "Ben", active == "b", true),
+        ])
+    };
+    let (daemon, stores, _area, vcx) = bench::open(cx);
+    let account_id = || "b".to_string();
+    for (change, after, kept) in [
+        (None, "a", true),
+        (
+            Some(AccountChange::Remove {
+                account_id: account_id(),
+            }),
+            "a",
+            true,
+        ),
+        (
+            Some(AccountChange::Switch {
+                account_id: account_id(),
+            }),
+            "b",
+            false,
+        ),
+    ] {
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(accounts("a"), cx));
+        let done = conduit_protocol::AccountChangeResult {
+            outcome: conduit_protocol::AccountChangeOutcome::Done,
+            accounts: accounts(after),
+        };
+        daemon.returns::<methods::AccountsList>(accounts(after));
+        daemon.returns::<methods::AccountsRemove>(done.clone());
+        daemon.returns::<methods::AccountsSwitch>(done);
+        let holds = (
+            daemon.hold::<methods::AccountsRemove>(),
+            daemon.hold::<methods::AccountsSwitch>(),
+        );
+        let waits = change.is_some();
+        if let Some(change) = change {
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.change(change, false, cx).detach());
+        }
+        let store = stores.accounts.clone();
+        let said = std::rc::Rc::new(std::cell::Cell::new(None));
+        let tell = said.clone();
+        vcx.update(|_, cx| {
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                tell.set(Some(files::still_in_use(&store, Some("a"), cx).await));
+            })
+            .detach()
+        });
+        vcx.run_until_parked();
+        assert_eq!(said.get(), (!waits).then_some(true), "{after}");
+        drop(holds);
+        vcx.run_until_parked();
+        assert_eq!(said.get(), Some(kept), "{after}");
+    }
 }

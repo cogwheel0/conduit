@@ -77,17 +77,29 @@ void main() {
     }
   });
 
-  // An opened artifact holds the address it was opened at, and what it saved.
-  test("an opened artifact's page prints nothing, and carries the marker", () {
-    const page = ArtifactDocument(
-      html: '<base href="https://chat.example.com/made-up-opening/">',
-      baseUrl: 'https://embed.example/',
-      webAddress: 'https://chat.example.com/artifacts/made-up',
-    );
-    expect('$page', 'ArtifactDocument(<redacted>)');
-    expect(
-      File('lib/src/embeds.dart').readAsStringSync(),
-      contains('@redactedOutsideDart\nabstract class ArtifactDocument '),
-    );
+  // An opened artifact holds the address it was opened at, and what it saved,
+  // which its messages carry too.
+  test("an opened artifact's page and messages print nothing, and carry the "
+      'marker', () {
+    final source = File('lib/src/embeds.dart').readAsStringSync();
+    for (final (type, value) in [
+      (
+        'ArtifactDocument',
+        const ArtifactDocument(
+          html: '<base href="https://chat.example.com/made-up-opening/">',
+          baseUrl: 'https://embed.example/',
+          webAddress: 'https://chat.example.com/artifacts/made-up',
+          pageId: 'p1',
+        ),
+      ),
+      (
+        'ArtifactPageMessage',
+        const ArtifactPageMessage(pageId: 'p1', payload: 'made-up'),
+      ),
+      ('ArtifactPageAnswer', const ArtifactPageAnswer(deliver: ['made-up'])),
+    ]) {
+      expect('$value', '$type(<redacted>)');
+      expect(source, contains('@redactedOutsideDart\nabstract class $type '));
+    }
   });
 }

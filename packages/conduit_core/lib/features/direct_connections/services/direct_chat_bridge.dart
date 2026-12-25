@@ -879,10 +879,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           documentsByMessageIndex[messageIndex] ??
           const <DirectPreparedDocument>[];
       if (documents.isNotEmpty) {
-        final references = documents
-            .map((document) => document.renderForPrompt())
-            .join('\n\n');
-        text = text.trim().isEmpty ? references : '$text\n\n$references';
+        text = withDirectDocuments(text, documents);
       }
       if (messagesWithOmittedAttachments.contains(messageIndex)) {
         text = text.trim().isEmpty

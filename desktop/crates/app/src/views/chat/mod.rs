@@ -26,6 +26,7 @@ pub mod inline_web;
 pub mod lazy_chunk;
 mod left_out;
 mod library_chip;
+pub mod link_question;
 pub mod live_connection;
 pub mod markdown;
 pub mod pace;

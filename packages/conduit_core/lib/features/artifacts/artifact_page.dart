@@ -28,10 +28,22 @@ import '../web_embed/html_file_page.dart'
 import '../web_embed/html_tags.dart' show leadingDoctype;
 import '../web_embed/page_scripts.dart';
 import '../web_embed/web_embed_document.dart'
-    show escapeHtmlAttribute, jsonForInlineScript, webEmbedBaseUrl;
+    show
+        escapeHtmlAttribute,
+        jsonForInlineScript,
+        webEmbedBaseUrl,
+        webEmbedBlockedLinksScript,
+        webEmbedBlockedNetworkScript;
+import '../web_embed/web_view_host_rules.dart';
 
 /// The longest page shown.
 const int kArtifactPageMaxLength = 5 * 1024 * 1024;
+
+/// The longest message of a page that is taken. The server has no limit.
+const int kArtifactSaveMaxLength = 1024 * 1024;
+
+/// How many of a page's saves can be without an answer at a time.
+const int kArtifactSavesWaiting = 100;
 
 /// An artifact's page as a web view shows it.
 @immutable
@@ -44,6 +56,8 @@ final class ArtifactPage {
     required this.loadsOtherSites,
     required this.webAddress,
     this.opening = '',
+    this.id = '',
+    this.state = const {},
   });
 
   /// The whole page. It holds the address the server gave for this opening:
@@ -68,6 +82,11 @@ final class ArtifactPage {
   /// [artifactWebAddress].
   final Uri webAddress;
 
+  final String id;
+
+  /// What the page had saved when it was opened, by key.
+  final Map<String, dynamic> state;
+
   /// The part of the page's address that is good for this opening.
   final String opening;
 
@@ -80,8 +99,32 @@ final class ArtifactPage {
       ? webAddress
       : link;
 
+  /// What the web view runs in every frame before the page's own scripts: a
+  /// link goes to the app, and a page held to its own files has nothing else to
+  /// reach the network with.
+  String get frameScripts => [
+    if (!anySite) ...[webEmbedBlockedNetworkScript, pageScriptNoncesScript],
+    webEmbedBlockedLinksScript,
+  ].join('\n');
+
+  /// The rules WebKit holds the page by ([webViewHostRules]), as JSON; null
+  /// for one that may load from any site.
+  String? get contentRules =>
+      anySite ? null : jsonEncode(webViewHostRules(hosts: hosts));
+
   @override
   String toString() => 'ArtifactPage()';
+}
+
+/// How a host page reaches the app that shows it, to save: [toHost] is a
+/// JavaScript expression for a function that takes one message as JSON text,
+/// and the app hands it messages by the global function [deliverName].
+@immutable
+final class ArtifactBridge {
+  const ArtifactBridge({required this.toHost, required this.deliverName});
+
+  final String toHost;
+  final String deliverName;
 }
 
 /// The host page for the server's page [html], named [title], whose files are
@@ -89,8 +132,11 @@ final class ArtifactPage {
 /// them, and one that is [closed] is held to its own files besides.
 ///
 /// It answers the script the server puts into every page (`artifact_page.js`):
-/// the page gets [state], what it saved, and the look. It cannot save or use
-/// tools here; it is told so, and [noChanges] says it to the user, once.
+/// the page gets [state], what it saved, and the look. It saves by [bridge]
+/// (`ArtifactSaving`), and not at all without one; it cannot use tools. It is
+/// told so, and [refusal] says it to the user, once. What it asks to save beyond
+/// [kArtifactSavesWaiting] or [kArtifactSaveMaxLength] is refused here, and
+/// [notSaved] says so.
 ///
 /// With [asksForFiles] it tries whether the web view reaches [folder] by itself,
 /// and says [missingFiles] when it does not: the page's own files are loaded
@@ -114,11 +160,13 @@ String artifactHostPage(
   required Map<String, dynamic> state,
   required bool dark,
   required String language,
-  required String noChanges,
+  required String refusal,
   required bool asksForFiles,
   required String missingFiles,
   required String left,
   required String restless,
+  required String notSaved,
+  ArtifactBridge? bridge,
 }) {
   // Not the page's own folder: a browser prints a policy in its console, and
   // the page's address is not to stand there. The server's policy is as wide.
@@ -161,10 +209,11 @@ String artifactHostPage(
       '''
 (() => {
   'use strict';
-  const state = JSON.parse(${jsonForInlineScript(jsonEncode(state))});
+  let state = JSON.parse(${jsonForInlineScript(jsonEncode(state))});
   const context = {theme: '${dark ? 'dark' : 'light'}', font: '', fontSize: '',
     language: ${jsonForInlineScript(language)}};
   const say = (note) => { document.getElementById(note).hidden = false; };
+  const notSaved = ${jsonForInlineScript(notSaved)};
   if ($asksForFiles) addEventListener('DOMContentLoaded', () => {
     const asked = new AbortController();
     const waited = setTimeout(() => asked.abort(), 10000);
@@ -177,6 +226,80 @@ String artifactHostPage(
   const frame = () => document.getElementById('artifact');
   let door = null;
   let port = null;
+  const toHost = ${bridge?.toHost ?? 'null'};
+  // What pages asked to save and have no answer for, by a number of this
+  // page's: one that was put back counts from the start again.
+  const saves = new Map();
+  let sequence = 0;
+  // Tells the page what is saved. For a key it shows the newest value it has on
+  // its way, whatever comes of the ones before.
+  let told = false;
+  const tell = (message) => {
+    const newer = Object.fromEntries([...saves]
+      .filter(([id, save]) => save.port === port && id !== message.without)
+      .map(([, save]) => [save.key, save.value]));
+    told = true;
+    if (message.type === 'state') {
+      port?.postMessage({type: 'state', state: {...message.state, ...newer}});
+      return;
+    }
+    const changes = Object.fromEntries(Object.entries(message.changes)
+      .filter(([key]) => !Object.hasOwn(newer, key)));
+    if (Object.keys(changes).length) port?.postMessage({type: 'change', changes});
+  };
+  const note = (words) => {
+    const line = document.getElementById('saving');
+    if (line.textContent !== words) line.textContent = words;
+    line.hidden = !words;
+  };
+  // The last save taken when one was too much, which is said until one asked for
+  // after it is saved; and the last one with an answer.
+  let over = -1;
+  let answered = 0;
+  // Kept nowhere: the page hears it at once, not in the order it asked.
+  const tooMuch = (own, id, key) => {
+    const newer = [...saves.values()]
+      .filter((save) => save.port === own && save.key === key).at(-1);
+    const value = newer ? newer.value
+      : Object.hasOwn(state, key) ? state[key] : null;
+    told = true;
+    own.postMessage({type: 'change', changes: {[key]: value}});
+    own.postMessage({type: 'result', id, error: notSaved});
+    over = sequence;
+    note(notSaved);
+  };
+  if (toHost) Object.defineProperty(window, ${jsonForInlineScript(bridge?.deliverName ?? '')}, {
+    value: (payload) => {
+      const message = JSON.parse(payload);
+      if (message.type === 'saving') {
+        note(message.note || (answered <= over ? notSaved : ''));
+      } else if (message.type === 'result') {
+        const save = saves.get(message.id);
+        saves.delete(message.id);
+        answered = message.id;
+        if (message.error === undefined || message.kept) {
+          state = {...state, [save.key]: save.value};
+          if (save.value === null) delete state[save.key];
+          // The page shows it already, unless it loaded itself again since, or
+          // was told something else as it set this. Not said without need: a
+          // newer one it just set would give way for a moment.
+          if (port !== save.port || save.after) {
+            tell({type: 'change', changes: {[save.key]: save.value}});
+          }
+        }
+        save.port.postMessage({...message, id: save.id});
+      } else {
+        if (message.type === 'state') state = message.state;
+        if (message.type === 'change') {
+          state = Object.fromEntries(Object.entries({...state, ...message.changes})
+            .filter(([, value]) => value !== null));
+        }
+        tell(message);
+      }
+    },
+    writable: false,
+    configurable: false,
+  });
   let shown = Date.now();
   let gone = 0;
   let ended = false;
@@ -229,7 +352,22 @@ String artifactHostPage(
     const own = port = channel.port1;
     own.onmessage = ({data}) => {
       if (data?.type !== 'set' && data?.type !== 'call') return;
-      say('unsaved');
+      if (toHost && data.type === 'set') {
+        const save = {port: own, id: data.id, key: String(data.key),
+          value: data.value ?? null, after: told};
+        const message = saves.size < $kArtifactSavesWaiting
+          ? JSON.stringify({type: 'set', id: sequence + 1, key: save.key,
+              value: save.value})
+          : null;
+        if (message === null || message.length > $kArtifactSaveMaxLength) {
+          tooMuch(own, save.id, save.key);
+          return;
+        }
+        saves.set(++sequence, save);
+        toHost(message);
+        return;
+      }
+      say('refused');
       // The page showed the value before it was saved: what is saved, again.
       if (data.type === 'set') own.postMessage({type: 'state', state});
       own.postMessage({type: 'result', id: data.id,
@@ -263,8 +401,9 @@ String artifactHostPage(
       '${escapeHtmlAttribute(restless)}</p>'
       '<p id="missing" class="note" role="status" hidden>'
       '${escapeHtmlAttribute(missingFiles)}</p>'
-      '<p id="unsaved" class="note" role="status" hidden>'
-      '${escapeHtmlAttribute(noChanges)}</p>'
+      '<p id="saving" class="note" role="status" hidden></p>'
+      '<p id="refused" class="note" role="status" hidden>'
+      '${escapeHtmlAttribute(refusal)}</p>'
       '</body></html>';
 }
 
@@ -331,10 +470,12 @@ ArtifactPage artifactPage(
   required Map<String, dynamic> state,
   required bool dark,
   required String language,
-  required String noChanges,
+  required String refusal,
   required String missingFiles,
   required String left,
   required String restless,
+  required String notSaved,
+  ArtifactBridge? bridge,
 }) {
   final folder = _under(server, path);
   final loadsOtherSites =
@@ -349,13 +490,15 @@ ArtifactPage artifactPage(
       state: state,
       dark: dark,
       language: language,
-      noChanges: noChanges,
+      refusal: refusal,
+      bridge: bridge,
       // One sentence about missing parts is enough.
       asksForFiles:
           !loadsOtherSites && htmlPageLoadsOwnFiles(html, folder: folder),
       missingFiles: missingFiles,
       left: left,
       restless: restless,
+      notSaved: notSaved,
     ),
     baseUrl: webEmbedBaseUrl('$folder'),
     hosts: [folder.origin],
@@ -363,6 +506,8 @@ ArtifactPage artifactPage(
     loadsOtherSites: loadsOtherSites,
     webAddress: artifactWebAddress(server, id),
     opening: folder.pathSegments.lastWhere((part) => part.isNotEmpty),
+    id: id,
+    state: state,
   );
 }
 

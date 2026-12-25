@@ -512,9 +512,8 @@ bool _mixedHermesMessageHasLocalProvenance(
   _HermesMixedSessionProvenance provenance,
 ) {
   if (message.role != 'assistant') return false;
-  final sessionId = validateHermesOpaqueIdentifier(
-    message.metadata?['hermesSessionId'],
-  );
+  final named = hermesSessionCandidate(message.metadata ?? const {});
+  final sessionId = validateHermesOpaqueIdentifier(named?['hermesSessionId']);
   final connectionIdentity =
       message.metadata?[kHermesConnectionIdentityMetadataKey];
   if (sessionId == null ||
@@ -522,18 +521,15 @@ bool _mixedHermesMessageHasLocalProvenance(
       connectionIdentity.isEmpty) {
     return false;
   }
-  final responseId = message.metadata?['hermesResponseId'];
-  final runId = message.metadata?['hermesRunId'];
-  final transportMode = message.metadata?['hermesTransportMode'];
   return HermesMixedSessionBindingTrustStore.trusts(
     storageAccountIdentity: provenance.storageAccountIdentity,
     conversationId: provenance.conversationId,
     assistantMessageId: message.id,
     sessionId: sessionId,
     connectionIdentity: connectionIdentity,
-    responseId: responseId is String ? responseId : null,
-    runId: runId is String ? runId : null,
-    transportMode: transportMode is String ? transportMode : null,
+    responseId: named?['hermesResponseId'],
+    runId: named?['hermesRunId'],
+    transportMode: named?['hermesTransportMode'],
   );
 }
 
@@ -615,7 +611,7 @@ String? _hermesTrustedMixedSession(Ref ref) {
     }),
   );
   final sessionId = validateHermesOpaqueIdentifier(
-    latest?.metadata?['hermesSessionId'],
+    hermesSessionCandidate(latest?.metadata ?? const {})?['hermesSessionId'],
   );
   final identity = latest?.metadata?[kHermesConnectionIdentityMetadataKey];
   // Checked before the account-owner providers below are read at all.
@@ -746,7 +742,10 @@ String? _lastHermesMetadataId(
 }) {
   for (final message in messages.toList(growable: false).reversed) {
     if (message.role != 'assistant') continue;
-    final value = message.metadata?[key];
+    final metadata = message.metadata ?? const <String, dynamic>{};
+    final value = (allowNativeHermesMetadata
+        ? metadata
+        : hermesSessionCandidate(metadata))?[key];
     final validated = validateHermesOpaqueIdentifier(value);
     if (validated == null) continue;
     if (allowNativeHermesMetadata ||
@@ -768,7 +767,7 @@ String? _lastHermesMetadataId(
   for (final message in messages.toList(growable: false).reversed) {
     if (message.role != 'assistant') continue;
     final sessionId = validateHermesOpaqueIdentifier(
-      message.metadata?['hermesSessionId'],
+      hermesSessionCandidate(message.metadata ?? const {})?['hermesSessionId'],
     );
     if (sessionId == null) continue;
     final connectionIdentity =
