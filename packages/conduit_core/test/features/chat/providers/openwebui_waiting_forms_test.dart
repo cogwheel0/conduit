@@ -423,7 +423,7 @@ void main() {
         if (scope.container.read(openWebUiLivePromptProvider) != null) 'window',
       }).deepEquals({if (!dialog) ?takes});
       check(dialogs.asked).deepEquals([
-        if (dialog && takes != null) 'Which berth?',
+        if (dialog && takes != null) 'Which berth? chat-1',
       ]);
       check(replies).deepEquals([
         if (takes == null && type == 'request:elicitation')
@@ -1338,8 +1338,10 @@ final class _Dialogs extends NullUiRequestPort {
     List<UiSelectOption> options = const [],
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
   }) async {
-    asked.add(title);
+    asked.add('$title $chatId');
     return 'North';
   }
 }

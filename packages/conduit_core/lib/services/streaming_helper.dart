@@ -4030,6 +4030,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         if (ack != null) {
+          if (SocketService.interactionTaken(ev)) return;
           SocketService.markInteractionTaken(ev);
           final map = _asStringMap(payload);
           if (map == null) {
@@ -4073,6 +4074,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         if (ack != null) {
+          if (SocketService.interactionTaken(ev)) return;
           SocketService.markInteractionTaken(ev);
           final map = _asStringMap(payload);
           if (map != null) {
@@ -4101,12 +4103,15 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         if (ack != null) {
+          if (SocketService.interactionTaken(ev)) return;
           SocketService.markInteractionTaken(ev);
           final map = _asStringMap(payload);
-          if (map != null) {
-            unawaited(answerOpenWebUiInput(uiRequests, map, ack));
-          } else {
+          if (map == null) {
             ack(null);
+          } else if (onInteractivePrompt != null) {
+            onInteractivePrompt(type.toString(), map, ack);
+          } else {
+            unawaited(askOpenWebUiInput(uiRequests, map).then(ack));
           }
         }
       } else if (type == 'chat:message:error' && payload != null) {

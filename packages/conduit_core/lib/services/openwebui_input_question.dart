@@ -1,18 +1,19 @@
 import 'package:conduit_core/ports/ui_request_port.dart';
 
 /// Asks the person the text question [data] of an Open WebUI tool (its
-/// `input` event) and answers it through [acknowledge].
-Future<void> answerOpenWebUiInput(
+/// `input` event), as [UiRequestPort.promptForText] does.
+Future<String?> askOpenWebUiInput(
   UiRequestPort uiRequests,
-  Map<String, dynamic> data,
-  void Function(dynamic response) acknowledge,
-) async {
+  Map<String, dynamic> data, {
+  String? chatId,
+  Future<void>? until,
+}) {
   final input = switch (data['input']) {
     final Map<dynamic, dynamic> input => input,
     _ => null,
   };
   final rawOptions = input?['options'] ?? data['options'];
-  final response = await uiRequests.promptForText(
+  return uiRequests.promptForText(
     title: data['title']?.toString() ?? 'Input Required',
     message: data['message']?.toString() ?? '',
     placeholder: data['placeholder']?.toString(),
@@ -34,8 +35,7 @@ Future<void> answerOpenWebUiInput(
     ],
     confirmLabel: data['confirm_text']?.toString(),
     cancelLabel: data['cancel_text']?.toString(),
+    chatId: chatId,
+    until: until,
   );
-  try {
-    acknowledge(response);
-  } catch (_) {}
 }

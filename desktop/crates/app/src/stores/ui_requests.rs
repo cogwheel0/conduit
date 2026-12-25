@@ -276,7 +276,8 @@ fn arg(r: &UiRequest, key: &str) -> Option<String> {
 /// Hermes model switch is the question of the chat whose message waits
 /// (`detail.chatId`), and a paused LibreChat reply's card that of the chat
 /// it paused in (`messageArgs.chatId`), each shown with that chat only and
-/// never answered from another; every other request shows with any chat.
+/// never answered from another. So is a text question that names its chat
+/// (`detail.chatId`); every other request shows with any chat.
 pub fn shown_with(request: &UiRequest, chat: Option<&str>) -> bool {
     match request.kind {
         UiRequestKind::HermesModelSwitch
@@ -284,6 +285,7 @@ pub fn shown_with(request: &UiRequest, chat: Option<&str>) -> bool {
         | UiRequestKind::LibreChatQuestion => {
             owner_chat(request).is_some_and(|owner| chat == Some(owner))
         }
+        UiRequestKind::InputPrompt => owner_chat(request).is_none_or(|owner| chat == Some(owner)),
         _ => true,
     }
 }
@@ -291,7 +293,9 @@ pub fn shown_with(request: &UiRequest, chat: Option<&str>) -> bool {
 /// The chat `request` is the question of, when it is one chat's alone.
 fn owner_chat(request: &UiRequest) -> Option<&str> {
     match request.kind {
-        UiRequestKind::HermesModelSwitch => request.detail.get("chatId").and_then(Value::as_str),
+        UiRequestKind::HermesModelSwitch | UiRequestKind::InputPrompt => {
+            request.detail.get("chatId").and_then(Value::as_str)
+        }
         UiRequestKind::LibreChatToolCall | UiRequestKind::LibreChatQuestion => {
             request.message_args.get("chatId").map(String::as_str)
         }
@@ -674,13 +678,15 @@ impl UiRequestsStore {
         self.queue.iter().filter(|r| shown_with(r, chat)).count()
     }
 
-    /// Whether a paused LibreChat reply in `chat` waits on a card: its row
-    /// is marked, as the card shows only there.
+    /// Whether a paused LibreChat reply or a text question in `chat` waits on
+    /// a card: its row is marked, as the card shows only there.
     pub fn waits_in_chat(&self, chat: &str) -> bool {
         self.queue.iter().any(|r| {
             matches!(
                 r.kind,
-                UiRequestKind::LibreChatToolCall | UiRequestKind::LibreChatQuestion
+                UiRequestKind::LibreChatToolCall
+                    | UiRequestKind::LibreChatQuestion
+                    | UiRequestKind::InputPrompt
             ) && owner_chat(r) == Some(chat)
         })
     }
@@ -1292,6 +1298,26 @@ mod tests {
             daemon.calls::<methods::UiRespond>()[1]["remember"],
             json!(true)
         );
+    }
+
+    #[gpui_kit::test]
+    fn a_text_question_shows_and_marks_its_own_chat_alone(cx: &mut TestAppContext) {
+        let mut asked = request(
+            "t",
+            UiRequestKind::InputPrompt,
+            &[("title", "Which berth?")],
+        );
+        assert!(shown_with(&asked, Some("chat-b")), "it names no chat");
+        asked.detail = json!({"chatId": "chat-a"});
+        assert!(shown_with(&asked, Some("chat-a")));
+        assert!(!shown_with(&asked, Some("chat-b")));
+        assert!(!shown_with(&asked, None));
+        let store = cx.new(|_| UiRequestsStore::new(FakeDaemon::new().rpc()));
+        store.update(cx, |store, cx| {
+            store.on_request(asked, cx);
+            assert!(store.waits_in_chat("chat-a"));
+            assert!(!store.waits_in_chat("chat-b"));
+        });
     }
 
     #[test]

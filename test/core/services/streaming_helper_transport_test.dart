@@ -905,8 +905,8 @@ void main() {
           sessionId: 'sess-1',
         );
         await pumpMicrotasks();
-        const kept = ['request:elicitation', 'request:user_input', 'confirmation'];
-        for (final type in [...kept, 'input']) {
+        const types = ['request:elicitation', 'request:user_input', 'confirmation', 'input'];
+        for (final type in types) {
           final request = <String, dynamic>{
             'data': {'type': type, 'data': {'interaction_id': 'i-1'}},
             'message_id': 'server-msg-1',
@@ -914,8 +914,10 @@ void main() {
           };
           registrar.emitRawChatEvent(request, acknowledge: (_) {});
           check(SocketService.interactionTaken(request), because: type).isTrue();
+          // As the socket's buffer replays it. A form is the one held then.
+          if (type != types.first) registrar.emitRawChatEvent(request, acknowledge: (_) {});
         }
-        check(asked).deepEquals(kept);
+        check(asked).deepEquals(types);
       },
     );
 

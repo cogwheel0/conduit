@@ -141,6 +141,31 @@ void main() {
     },
   );
 
+  test('a text prompt names its chat, and goes when nobody waits for it', () async {
+    openWindow();
+    final ended = Completer<void>();
+    final answer = broker.promptForText(
+      title: 'Which berth?',
+      chatId: 'chat-1',
+      until: ended.future,
+    );
+    await pumpEventQueue();
+    expect(lastRequest().detail, {'chatId': 'chat-1'});
+    ended.complete();
+    expect(await answer, isNull);
+    expect(broker.pending, isEmpty);
+    expect(
+      broker.respond(
+        UiResponse(
+          requestId: lastRequest().requestId,
+          choice: 'allow',
+          text: 'North',
+        ),
+      ),
+      isFalse,
+    );
+  });
+
   test('a password prompt says so, and keeps its spaces', () async {
     openWindow();
     final answer = broker.promptForText(

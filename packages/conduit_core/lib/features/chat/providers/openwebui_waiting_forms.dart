@@ -14,9 +14,6 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider, socketServiceProvider;
-import 'package:conduit_core/providers/host_ports.dart'
-    show uiRequestPortProvider;
-import 'package:conduit_core/services/openwebui_input_question.dart';
 import 'package:conduit_core/services/socket_service.dart';
 
 /// Whether a form held in this container's live prompt joins its chat on
@@ -317,13 +314,6 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     final kept =
         type == 'request:elicitation' && deadlineFor(chatId) != null;
     final shown = kept ? null : _showing(chatId, event['message_id']);
-    if (type == 'input') {
-      if (shown == null) return false;
-      unawaited(
-        answerOpenWebUiInput(shown.read(uiRequestPortProvider), asked, ack),
-      );
-      return true;
-    }
     final live = kept
         ? _live()
         : shown?.read(openWebUiLivePromptProvider.notifier);
