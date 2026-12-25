@@ -258,10 +258,6 @@ void main() {
     ]);
     check(_names(screens)).deepEquals(['File length', 'Native screen styling']);
     check(screens.leftToCi).deepEquals(['Screens Swift (swift test)']);
-    // Nor are the core's shared cases only Dart's to run.
-    check(
-      _plan(['packages/conduit_core/test/fixtures/heron.json']).leftToCi,
-    ).contains('Screens Swift (swift test)');
 
     final docs = _plan(['README.md', 'docs/BUILDING.md']);
     check(docs.steps).isEmpty();
@@ -273,11 +269,13 @@ void main() {
         .deepEquals(['Push server plugins (pytest and the --check scripts)']);
 
     // Nothing maps a fixture to the tests that read it. The core's shared
-    // case files are also read by the desktop app's tests.
+    // case files are also read by the tests of the desktop app and of the
+    // native iPhone screens.
     final fixture = _plan(['packages/conduit_core/test/fixtures/chat.json']);
     check(fixture.steps).isEmpty();
     check(fixture.leftToCi).deepEquals([
       'the full Dart test suites',
+      'Screens Swift (swift test)',
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
 
