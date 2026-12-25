@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_overlay.dart';
@@ -651,23 +650,35 @@ void main() {
           await tester.pumpAndSettle();
           expect(stopWork, findsOneWidget, reason: phase.name);
         }
-        // Pressed, it is off until it is known what came of it.
-        final answered = controller.stopWorkAnswer = Completer<void>();
+        // Pressed, it is off until it is known what came of it, also when the
+        // call was minimized meanwhile.
         bool on() => tester.widget<AdaptiveButton>(stopWork).onPressed != null;
-        await tester.tap(stopWork);
-        await tester.pump();
+        Future<void> press() async {
+          await tester.tap(stopWork);
+          controller.update(controller.state.copyWith(stoppingWork: true));
+          await tester.pumpAndSettle();
+        }
+
+        await press();
         expect(controller.stoppedWork, [3]);
         expect(on(), isFalse);
         nothingMoved();
-        answered.complete();
+        for (final collapsed in [true, false]) {
+          controller.update(controller.state.copyWith(isCollapsed: collapsed));
+          await tester.pumpAndSettle();
+        }
+        expect(on(), isFalse);
+        controller.update(controller.state.copyWith(stoppingWork: false));
         await tester.pumpAndSettle();
         expect(on(), isTrue);
         // The next request can be stopped at once.
-        controller.stopWorkAnswer = Completer<void>();
-        await tester.tap(stopWork);
+        await press();
         controller.update(working.copyWith(workRequest: () => 4));
         await tester.pumpAndSettle();
         expect(on(), isTrue);
+        await press();
+        expect(controller.stoppedWork, [3, 3, 4]);
+        expect(on(), isFalse);
 
         // An error is told instead of it in the island, and beside it else.
         controller.update(
@@ -927,13 +938,9 @@ class _TestVoiceModeController extends ChatVoiceModeController {
   final ChatVoiceModeSnapshot initialState;
   int cancelSpeakingCalls = 0;
   final stoppedWork = <int>[];
-  Completer<void>? stopWorkAnswer;
 
   @override
-  Future<void> stopWork(int request) async {
-    stoppedWork.add(request);
-    await stopWorkAnswer?.future;
-  }
+  Future<void> stopWork(int request) async => stoppedWork.add(request);
 
   @override
   bool isRealtimeCall = false;

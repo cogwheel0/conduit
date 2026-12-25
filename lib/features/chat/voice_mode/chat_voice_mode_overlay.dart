@@ -341,6 +341,7 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         Expanded(
           child: _StateWithStopWork(
             request: snapshot.canStopWork ? snapshot.workRequest : null,
+            stopping: snapshot.stoppingWork,
             onStopWork: controller.stopWork,
             state: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -810,6 +811,7 @@ class _StateWithStopWork extends StatelessWidget {
   const _StateWithStopWork({
     required this.state,
     required this.request,
+    required this.stopping,
     required this.onStopWork,
   });
 
@@ -817,6 +819,9 @@ class _StateWithStopWork extends StatelessWidget {
 
   /// The request that can be stopped now.
   final int? request;
+
+  /// Its stop was asked for already.
+  final bool stopping;
   final Future<void> Function(int request) onStopWork;
 
   @override
@@ -830,8 +835,7 @@ class _StateWithStopWork extends StatelessWidget {
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
               child: _StopWorkButton(
-                key: ValueKey(request),
-                stop: () => onStopWork(request),
+                onPressed: stopping ? null : () => onStopWork(request),
               ),
             ),
           ),
@@ -844,33 +848,17 @@ class _StateWithStopWork extends StatelessWidget {
 /// known what came of that: the voice tells, and a request that goes on can be
 /// stopped again. As high as the button beside it, so that the header stays as
 /// it is.
-class _StopWorkButton extends StatefulWidget {
-  const _StopWorkButton({super.key, required this.stop});
+class _StopWorkButton extends StatelessWidget {
+  const _StopWorkButton({required this.onPressed});
 
-  final Future<void> Function() stop;
-
-  @override
-  State<_StopWorkButton> createState() => _StopWorkButtonState();
-}
-
-class _StopWorkButtonState extends State<_StopWorkButton> {
-  var _asked = false;
-
-  Future<void> _stop() async {
-    setState(() => _asked = true);
-    try {
-      await widget.stop();
-    } finally {
-      if (mounted) setState(() => _asked = false);
-    }
-  }
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final opaque = conduitUsesOpaqueGlassFallback();
     return AdaptiveButton.child(
-      onPressed: _asked ? null : _stop,
+      onPressed: onPressed,
       style: opaque ? AdaptiveButtonStyle.filled : AdaptiveButtonStyle.glass,
       color: opaque ? theme.surfaceContainerHighest : null,
       size: AdaptiveButtonSize.small,
@@ -881,7 +869,7 @@ class _StopWorkButtonState extends State<_StopWorkButton> {
       child: Text(
         AppLocalizations.of(context)!.voiceCallStopWork,
         style: AppTypography.small.copyWith(
-          color: _asked
+          color: onPressed == null
               ? theme.textPrimary.withValues(alpha: Alpha.disabled)
               : theme.textPrimary,
           fontWeight: FontWeight.w600,
