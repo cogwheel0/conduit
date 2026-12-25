@@ -81,6 +81,9 @@ type MenuBuilder = Rc<dyn Fn(&mut Window, &mut App) -> NativeMenu>;
 /// The note pane's key context (⌘N is New Note in it).
 pub const NOTE_PANE_CONTEXT: &str = "NotePane";
 
+/// How long after the last writing in a page a change made elsewhere is shown
+/// in it.
+const NOTE_REST: Duration = Duration::from_secs(30);
 /// The pause after an edit before it is saved (the phone's).
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 /// A failed save is tried again after this.
@@ -253,6 +256,10 @@ pub struct NotePane {
     /// change waits for them.
     run_waiters: Vec<futures::channel::oneshot::Sender<()>>,
     last_own_save: Option<Instant>,
+    /// When somebody last wrote in the text or the title shown.
+    written_at: Option<Instant>,
+    /// The note is read again once it has rested.
+    awaiting_rest: bool,
     /// Saves wait (the E2E).
     hold: bool,
     /// The note's player: its recordings play in the note.
@@ -337,6 +344,13 @@ impl NotePane {
                 this.on_dictation(e, cx)
             }),
             cx.observe(&dictation, |_, _, cx| cx.notify()),
+            // Another window or app is in front: what is unsaved goes, as when
+            // the note is left.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.save_now(cx);
+                }
+            }),
             // A draft held for its account is saved once that account is
             // active again.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
@@ -409,6 +423,8 @@ impl NotePane {
             refresh_asked: 0,
             run_waiters: vec![],
             last_own_save: None,
+            written_at: None,
+            awaiting_rest: false,
             hold: false,
             audio,
             _debounce: None,
@@ -586,6 +602,7 @@ impl NotePane {
             e.set_read_only(read_only, cx);
         });
         self.page_id = detail.page_id.clone();
+        self.written_at = None;
         self.base_ops = detail.ops.clone();
         self.saved_ops = self.editor.read(cx).ops();
         self.saved_title = if title.trim().is_empty() {
@@ -609,8 +626,24 @@ impl NotePane {
     }
 
     /// `notes.changed` for this note (or all notes): the text is read again
-    /// when nothing here is waiting to be saved; the recordings always.
+    /// when nothing here is waiting to be saved; the recordings always. A
+    /// page somebody just wrote in stays as it is until it has rested: written
+    /// on in, its next save names what it shows, and conduitd keeps the other
+    /// text in a conflict copy.
     fn changed_elsewhere(&mut self, cx: &mut Context<Self>) {
+        if let Some(rest) = self.rest_left(cx)
+            && !self.awaiting_rest
+        {
+            self.awaiting_rest = true;
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                cx.background_executor().timer(rest).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.awaiting_rest = false;
+                    this.changed_elsewhere(cx);
+                });
+            })
+            .detach();
+        }
         if self.load != Load::Ready
             || self.page_loading
             || self.saving_rev.is_some()
@@ -624,9 +657,10 @@ impl NotePane {
         // Just after this pane's own save, the change is most likely that
         // save's echo: looked at again once it has passed.
         if let Some(at) = self.last_own_save
-            && at.elapsed() < Duration::from_millis(1500)
+            && let past = cx.background_executor().now().saturating_duration_since(at)
+            && past < Duration::from_millis(1500)
         {
-            let wait = Duration::from_millis(1600) - at.elapsed();
+            let wait = Duration::from_millis(1600) - past;
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, |this, cx| this.changed_elsewhere(cx));
@@ -655,9 +689,14 @@ impl NotePane {
                 {
                     return;
                 }
+                let rests = this.rest_left(cx).is_none();
                 match result {
                     Ok(found) => match found.note {
-                        Some(detail) => this.adopt_quietly(detail, cx),
+                        Some(detail) if rests => this.adopt_quietly(detail, cx),
+                        Some(detail) => this.take_files(detail, cx),
+                        // Read again after the rest: written on in, its text
+                        // is kept as a new note.
+                        None if !rests => {}
                         None => {
                             // Deleted elsewhere, with nothing unsaved here.
                             this.set_load(Load::Missing, cx);
@@ -669,6 +708,45 @@ impl NotePane {
             });
         })
         .detach();
+    }
+
+    /// How long the page is still left alone, if somebody just wrote in it.
+    fn rest_left(&self, cx: &App) -> Option<Duration> {
+        let past = cx
+            .background_executor()
+            .now()
+            .saturating_duration_since(self.written_at?);
+        NOTE_REST.checked_sub(past).filter(|left| !left.is_zero())
+    }
+
+    /// Shows the files the stored page gained, as cards at the end, and leaves
+    /// the text shown as it is. Nothing is unsaved here, and nothing is after.
+    fn take_files(&mut self, detail: NoteDetail, cx: &mut Context<Self>) {
+        let ids = |ops: &[Value]| -> Vec<String> {
+            Doc::from_ops(ops)
+                .blocks
+                .iter()
+                .filter_map(|b| b.file_link().map(|f| f.id))
+                .collect()
+        };
+        let known = [ids(&self.base_ops), ids(&self.saved_ops)].concat();
+        let gained: Vec<FileLink> = Doc::from_ops(&detail.ops)
+            .blocks
+            .iter()
+            .filter_map(|b| b.file_link())
+            .filter(|f| !known.contains(&f.id))
+            .collect();
+        if gained.is_empty() {
+            return;
+        }
+        self.base_ops = with_files(&self.base_ops, &gained);
+        if let Some(shown) = &mut self.detail {
+            shown.files = detail.files;
+        }
+        self.editor.update(cx, |e, cx| e.append_cards(&gained, cx));
+        self.saved_ops = self.editor.read(cx).ops();
+        self.playable_changed(cx);
+        cx.notify();
     }
 
     /// Takes in a stored copy that differs (another device's edit, a
