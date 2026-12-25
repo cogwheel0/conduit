@@ -50,6 +50,11 @@ void main() {
       'French',
     ]);
     expect(picker.value, 'maple');
+    expect(picker.options.map((option) => option.sampleLabel), [
+      'Play a sample of System Default',
+      'Play a sample of Maple',
+      'Play a sample of Iris',
+    ]);
   });
 
   test('Auto-Send is there for either engine, off and dimmed while its state '

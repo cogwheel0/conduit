@@ -15,6 +15,7 @@
 		284F807E32C41844B7E2BD78 /* PushReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 777A99194FE38EF75FABCA66 /* PushReceiver.swift */; };
 		2F196864DFB068C87509FBF6 /* PushConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DAE9782FF2DE370E5BD733C /* PushConfigStore.swift */; };
 		C0567040BE9F5F11A340A9C5 /* NativeSttCallAudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */; };
+		D2A0B1EA2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		D2A0B1EC2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1ED2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift */; };
 		335B2768FCE10D53754C5E77 /* PushPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04921B42167D44E7743CEF7 /* PushPresentation.swift */; };
@@ -55,6 +56,7 @@
 		D2A0B1C42F5E4D6C7B8A9012 /* NativePasteBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1C32F5E4D6C7B8A9012 /* NativePasteBridge.swift */; };
 		D2A0B1D42F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1D32F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift */; };
 		D2A0B1E42F5E4D6C7B8A9012 /* NativeSheetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1E32F5E4D6C7B8A9012 /* NativeSheetBridge.swift */; };
+		D2A0B1E82F5E4D6C7B8A9012 /* NativeOptionsSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1E92F5E4D6C7B8A9012 /* NativeOptionsSelector.swift */; };
 		D2A0B1E52F5E4D6C7B8A9012 /* NativeSheetUIFoundation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1E62F5E4D6C7B8A9012 /* NativeSheetUIFoundation.swift */; };
 		D2A0B1F42F5E4D6C7B8A9012 /* NativeDropdownBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1F32F5E4D6C7B8A9012 /* NativeDropdownBridge.swift */; };
 		D2A0B1F62F5E4D6C7B8A9013 /* NativeSymbolImageBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1F52F5E4D6C7B8A9013 /* NativeSymbolImageBridge.swift */; };
@@ -156,6 +158,7 @@
 		1CD6A218BBAF5DF5034F206D /* PushKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushKeyStore.swift; sourceTree = "<group>"; };
 		32B31268F38DE756F8DA04EE /* sk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sk; path = sk.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttCallAudioTests.swift; sourceTree = "<group>"; };
+		D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOptionsSelectorTests.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		D2A0B1ED2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeIosTtsAudioFileTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -201,6 +204,7 @@
 		D2A0B1C32F5E4D6C7B8A9012 /* NativePasteBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePasteBridge.swift; sourceTree = "<group>"; };
 		D2A0B1D32F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeKeyboardAttachmentBridge.swift; sourceTree = "<group>"; };
 		D2A0B1E32F5E4D6C7B8A9012 /* NativeSheetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSheetBridge.swift; sourceTree = "<group>"; };
+		D2A0B1E92F5E4D6C7B8A9012 /* NativeOptionsSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOptionsSelector.swift; sourceTree = "<group>"; };
 		D2A0B1E62F5E4D6C7B8A9012 /* NativeSheetUIFoundation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSheetUIFoundation.swift; sourceTree = "<group>"; };
 		D2A0B1F32F5E4D6C7B8A9012 /* NativeDropdownBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDropdownBridge.swift; sourceTree = "<group>"; };
 		D2A0B1F52F5E4D6C7B8A9013 /* NativeSymbolImageBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSymbolImageBridge.swift; sourceTree = "<group>"; };
@@ -400,6 +404,7 @@
 			isa = PBXGroup;
 			children = (
 				8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */,
+				D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */,
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				D2A0B1ED2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift */,
 			);
@@ -496,6 +501,7 @@
 				D2A0B1C32F5E4D6C7B8A9012 /* NativePasteBridge.swift */,
 				D2A0B1D32F5E4D6C7B8A9012 /* NativeKeyboardAttachmentBridge.swift */,
 				D2A0B1E32F5E4D6C7B8A9012 /* NativeSheetBridge.swift */,
+				D2A0B1E92F5E4D6C7B8A9012 /* NativeOptionsSelector.swift */,
 				D2A0B1E62F5E4D6C7B8A9012 /* NativeSheetUIFoundation.swift */,
 				D2A0B1F32F5E4D6C7B8A9012 /* NativeDropdownBridge.swift */,
 				E6C41A0B2F9E4D6C7B8A9012 /* NativeImageViewerBridge.swift */,
@@ -853,6 +859,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C0567040BE9F5F11A340A9C5 /* NativeSttCallAudioTests.swift in Sources */,
+				D2A0B1EA2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift in Sources */,
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 				D2A0B1EC2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift in Sources */,
 			);
@@ -871,6 +878,7 @@
 				D2A0B2242F5E4D6C7B8A9012 /* ConduitCarPlayBridge.swift in Sources */,
 				D2A0B2252F5E4D6C7B8A9012 /* ConduitCarPlaySceneDelegate.swift in Sources */,
 				D2A0B1E42F5E4D6C7B8A9012 /* NativeSheetBridge.swift in Sources */,
+				D2A0B1E82F5E4D6C7B8A9012 /* NativeOptionsSelector.swift in Sources */,
 				D2A0B1E52F5E4D6C7B8A9012 /* NativeSheetUIFoundation.swift in Sources */,
 				4033EAA5486062FF53850C68 /* NativeResponseWaitCapture.swift in Sources */,
 				D32F980126F682041ED06860 /* NativeSpeechAnalyzerSession.swift in Sources */,

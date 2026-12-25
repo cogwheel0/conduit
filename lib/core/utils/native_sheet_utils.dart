@@ -1288,12 +1288,16 @@ class NativeVoiceEngineAvailability {
     this.serverRecognition = true,
     this.deviceSpeech = true,
     this.serverSpeech = true,
+    this.voiceSamples = true,
   });
 
   final bool deviceRecognition;
   final bool serverRecognition;
   final bool deviceSpeech;
   final bool serverSpeech;
+
+  /// Whether a voice can be tried out: not during a call.
+  final bool voiceSamples;
 }
 
 class NativeAudioSheetParts {
@@ -1465,6 +1469,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
         id: ttsSystemDefaultVoiceId,
         label: l10n.ttsSystemDefault,
         filterGroup: '',
+        sampleLabel: l10n.ttsPlaySample(l10n.ttsSystemDefault),
       ),
       for (final option in voiceOptions)
         NativeSheetOptionConfig(
@@ -1473,6 +1478,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
           subtitle: option.subtitle,
           sfSymbol: 'person.wave.2',
           filterGroup: ttsVoiceLanguageLabel(option.voice),
+          sampleLabel: l10n.ttsPlaySample(option.label),
         ),
     ],
   );
@@ -1496,6 +1502,7 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
     subtitle: l10n.ttsPreviewText,
     sfSymbol: 'play.circle',
     value: l10n.ttsPreviewText,
+    disabled: !availability.voiceSamples,
   );
 
   final bargeInUnavailable =

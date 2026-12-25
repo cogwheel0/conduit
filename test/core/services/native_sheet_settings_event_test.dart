@@ -105,6 +105,29 @@ class _NoVoices extends Fake implements TextToSpeechService {
   Future<List<Map<String, dynamic>>> getAvailableVoices() async => const [];
 }
 
+class _InCall extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void become(bool on) => state = on;
+}
+
+final _inCall = NotifierProvider<_InCall, bool>(_InCall.new);
+
+class _Preview extends TextToSpeechController {
+  int asked = 0;
+
+  @override
+  TextToSpeechState build() => const TextToSpeechState();
+
+  @override
+  Future<void> toggleForMessage({
+    required String messageId,
+    required String text,
+    ({String? voice})? sample,
+  }) async => asked++;
+}
+
 class _ShownAutoSend extends Notifier<AutoSendSwitch> {
   @override
   AutoSendSwitch build() => (on: null, account: true);
@@ -409,6 +432,49 @@ void main() {
     await openPage(tester, container, 'message-actions');
     await become((on: true, account: true));
     check(patches.where((patch) => patch.detailId == 'voice')).isEmpty();
+  });
+
+  testWidgets('Preview Voice is off while a call has the speech', (
+    tester,
+  ) async {
+    final patches = _recordPatches();
+    final speech = _Preview();
+    final container = await pumpApp(
+      tester,
+      overrides: [
+        voiceSamplesAllowedProvider.overrideWith((ref) => !ref.watch(_inCall)),
+        textToSpeechControllerProvider.overrideWith(() => speech),
+        textToSpeechServiceProvider.overrideWithValue(_NoVoices()),
+      ],
+    );
+    bool disabled() => patches
+        .lastWhere((patch) => patch.detailId == 'voice')
+        .sections
+        .expand((section) => section.items)
+        .singleWhere((item) => item.id == 'tts-preview')
+            .disabled ??
+        false;
+    Future<void> tap() async {
+      NativeSheetBridge.instance.onControlChanged(
+        PlatformNativeSheetControlChangedEvent(id: 'tts-preview', value: 'Hi'),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openPage(tester, container, 'voice');
+    check(disabled()).isFalse();
+    container.read(_inCall.notifier).become(true);
+    await tester.pumpAndSettle();
+    check(disabled()).isTrue();
+    // Tapped before the row was drawn again.
+    await tap();
+    check(speech.asked).equals(0);
+
+    container.read(_inCall.notifier).become(false);
+    await tester.pumpAndSettle();
+    check(disabled()).isFalse();
+    await tap();
+    check(speech.asked).equals(1);
   });
 
   testWidgets('Voice left while its voices load does not follow Auto-Send', (

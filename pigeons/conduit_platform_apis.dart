@@ -338,6 +338,7 @@ class PlatformNativeSheetOption {
     this.filterGroup,
     this.swatchesArgb,
     this.darkSwatchesArgb,
+    this.sampleLabel,
   });
 
   String id;
@@ -349,13 +350,12 @@ class PlatformNativeSheetOption {
   List<bool> ancestorHasMoreSiblings;
   bool showBranch;
   bool hasMoreSiblings;
-
   String? filterGroup;
-
-  /// Colours (ARGB) that preview the option, such as a palette's, in light
-  /// and dark appearance. Null for an ordinary option.
+  /// Colours (ARGB) that preview a palette, in light and dark appearance.
   List<int>? swatchesArgb;
   List<int>? darkSwatchesArgb;
+  /// Names the play button at the row's end; null for a row without one.
+  String? sampleLabel;
 }
 
 class PlatformNativeSheetTheme {
@@ -2061,12 +2061,10 @@ abstract class UserCertificatesHostApi {
 @HostApi()
 abstract class NativeSheetHostApi {
   void setTheme(PlatformNativeSheetTheme theme);
-
   @async
   bool presentProfileMenu(PlatformNativeProfileSheetConfig config);
 
   bool dismiss();
-
   bool requestAppStoreReview();
 
   @async
@@ -2110,6 +2108,8 @@ abstract class NativeSheetHostApi {
   );
 
   bool applyDetailPatch(PlatformNativeSheetApplyDetailPatchRequest request);
+  /// What the play buttons of the open list [itemId] show; [notice]: why none plays.
+  void updateOptionSamples(String itemId, String? playingId, bool enabled, String stopLabel, String? notice);
 
   /// Closes the open page [detailId] of the native Settings sheet, going
   /// back to the page that opened it. Returns whether it was open.
