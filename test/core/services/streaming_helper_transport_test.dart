@@ -876,7 +876,7 @@ void main() {
     });
 
     test(
-      'an MCP form naming the server id bound to the answer reaches it',
+      'a form or question naming the server id bound to the answer reaches it',
       () async {
         final asked = <String>[];
         final registrar = FakeSocketInjector();
@@ -905,18 +905,17 @@ void main() {
           sessionId: 'sess-1',
         );
         await pumpMicrotasks();
-        final request = <String, dynamic>{
-          'data': {
-            'type': 'request:elicitation',
-            'data': {'interaction_id': 'i-1'},
-          },
-          'message_id': 'server-msg-1',
-          'session_id': 'sess-1',
-        };
-        registrar.emitRawChatEvent(request, acknowledge: (_) {});
-
-        check(asked).deepEquals(['request:elicitation']);
-        check(SocketService.interactionTaken(request)).isTrue();
+        const kept = ['request:elicitation', 'request:user_input', 'confirmation'];
+        for (final type in [...kept, 'input']) {
+          final request = <String, dynamic>{
+            'data': {'type': type, 'data': {'interaction_id': 'i-1'}},
+            'message_id': 'server-msg-1',
+            'session_id': 'sess-1',
+          };
+          registrar.emitRawChatEvent(request, acknowledge: (_) {});
+          check(SocketService.interactionTaken(request), because: type).isTrue();
+        }
+        check(asked).deepEquals(kept);
       },
     );
 

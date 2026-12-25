@@ -17,6 +17,7 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart'
 import 'package:conduit_core/providers/app_providers.dart' show isTemporaryChat;
 
 import 'package:conduit_core/services/openwebui_answer_error.dart';
+import 'package:conduit_core/services/openwebui_input_question.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show keptAnswerError;
 import 'package:conduit_core/services/socket_service.dart';
@@ -4029,6 +4030,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         if (ack != null) {
+          SocketService.markInteractionTaken(ev);
           final map = _asStringMap(payload);
           if (map == null) {
             ack(const <String, dynamic>{
@@ -4071,6 +4073,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         if (ack != null) {
+          SocketService.markInteractionTaken(ev);
           final map = _asStringMap(payload);
           if (map != null) {
             if (onInteractivePrompt != null) {
@@ -4098,40 +4101,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         if (ack != null) {
+          SocketService.markInteractionTaken(ev);
           final map = _asStringMap(payload);
           if (map != null) {
-            final input = _asStringMap(map['input']);
-            final rawOptions = input?['options'] ?? map['options'];
-            () async {
-              final response = await uiRequests.promptForText(
-                title: map['title']?.toString() ?? 'Input Required',
-                message: map['message']?.toString() ?? '',
-                placeholder: map['placeholder']?.toString(),
-                initialValue: map['value']?.toString(),
-                inputType: switch ((input?['type'] ?? map['type'])
-                    ?.toString()) {
-                  'password' => UiTextInputType.password,
-                  'select' => UiTextInputType.select,
-                  _ => UiTextInputType.text,
-                },
-                options: [
-                  for (final option
-                      in rawOptions is List ? rawOptions : const [])
-                    if (option is String)
-                      UiSelectOption(value: option, label: option)
-                    else if (option is Map && option['value'] is String)
-                      UiSelectOption(
-                        value: option['value'] as String,
-                        label: (option['label'] ?? option['value']).toString(),
-                      ),
-                ],
-                confirmLabel: map['confirm_text']?.toString(),
-                cancelLabel: map['cancel_text']?.toString(),
-              );
-              try {
-                ack(response);
-              } catch (_) {}
-            }();
+            unawaited(answerOpenWebUiInput(uiRequests, map, ack));
           } else {
             ack(null);
           }

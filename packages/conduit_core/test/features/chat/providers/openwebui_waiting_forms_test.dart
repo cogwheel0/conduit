@@ -18,7 +18,10 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/models/socket_transport_availability.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show uiRequestPortProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -338,7 +341,29 @@ void main() {
     ),
     ('of a stopped answer is cancelled', 'chat-1', null, true, true, null),
   ]) {
-    test('a form no stream takes $name', () async {
+    for (final (type, data) in [
+      ('request:elicitation', _form('i-1')),
+      ('confirmation', {'title': 'Close the lock?', 'message': 'Now'}),
+      ('input', {'title': 'Which berth?'}),
+      (
+        'request:user_input',
+        {
+          'questions': [
+            {
+              'id': 'berth',
+              'header': 'Berth',
+              'question': 'Which berth?',
+              'options': [
+                {'label': 'North', 'description': 'By the lock'},
+                {'label': 'South', 'description': 'By the pier'},
+              ],
+            },
+          ],
+        },
+      ),
+    ]) {
+    test('a $type no stream takes $name', () async {
+      final dialogs = _Dialogs();
       final socket = _socketService();
       addTearDown(socket.service.dispose);
       final db = AppDatabase(NativeDatabase.memory());
@@ -358,6 +383,7 @@ void main() {
         overrides: [
           ...openWebUiStorageOpenOverrides(database: db),
           isOnlineProvider.overrideWithValue(true),
+          uiRequestPortProvider.overrideWithValue(dialogs),
         ],
       );
       c.read(openWebUiWaitingFormsProvider);
@@ -384,19 +410,28 @@ void main() {
         'chat_id': 'chat-1',
         'message_id': 'answer-1',
         'data': <String, dynamic>{
-          'type': 'request:elicitation',
-          'data': _form('i-1'),
+          'type': type,
+          'data': data,
         },
       }, replies.add);
+      await pumpEventQueue();
 
+      // A text question is a dialog of the host's, not a prompt of the chat's.
+      final dialog = type == 'input';
       check({
         if (c.read(openWebUiLivePromptProvider) != null) 'app',
         if (scope.container.read(openWebUiLivePromptProvider) != null) 'window',
-      }).deepEquals({?takes});
+      }).deepEquals({if (!dialog) ?takes});
+      check(dialogs.asked).deepEquals([
+        if (dialog && takes != null) 'Which berth?',
+      ]);
       check(replies).deepEquals([
-        if (takes == null) {'action': 'cancel'},
+        if (takes == null && type == 'request:elicitation')
+          {'action': 'cancel'},
+        if (dialog && takes != null) 'North',
       ]);
     });
+    }
   }
 
   test('a waiting form\'s chat is kept by its id and deadline only, marked '
@@ -1288,4 +1323,23 @@ void main() {
       check(c.read(openWebUiLivePromptProvider)).isNull();
     });
   });
+}
+
+final class _Dialogs extends NullUiRequestPort {
+  final asked = <String>[];
+
+  @override
+  Future<String?> promptForText({
+    required String title,
+    String message = '',
+    String? placeholder,
+    String? initialValue,
+    UiTextInputType inputType = UiTextInputType.text,
+    List<UiSelectOption> options = const [],
+    String? confirmLabel,
+    String? cancelLabel,
+  }) async {
+    asked.add(title);
+    return 'North';
+  }
 }
