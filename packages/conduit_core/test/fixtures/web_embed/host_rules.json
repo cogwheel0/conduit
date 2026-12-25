@@ -1,5 +1,5 @@
 {
-  "about": "What an MCP app declares, and the WebKit content rules its page is held to (the core's web_view_host_rules.dart): `hosts` are its connect and resource domains, `frameHosts` its frame domains. Every UI that shows such a page in WebKit runs these.",
+  "about": "What an MCP app declares, and the WebKit content rules its page is held to (the core's web_view_host_rules.dart): `hosts` are its connect and resource domains, `frameHosts` its frame domains. Every UI that shows such a page in WebKit runs these. `addresses` are what a request or a frame may go to when an app declares its `hosts`.",
   "cases": [
     {
       "name": "no host: nothing loads",
@@ -569,6 +569,56 @@
       ]
     },
     {
+      "name": "nor is one with more after its bracket, or a port written in six figures",
+      "hosts": [
+        "https://[::1]/path",
+        "https://[::1]x",
+        "https://tides.example:000443",
+        "https://tides.example:"
+      ],
+      "frameHosts": [],
+      "rules": [
+        {
+          "trigger": {
+            "url-filter": "^https?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        },
+        {
+          "trigger": {
+            "url-filter": "^wss?://",
+            "url-filter-is-case-sensitive": false,
+            "resource-type": [
+              "document",
+              "font",
+              "image",
+              "media",
+              "raw",
+              "script",
+              "style-sheet",
+              "svg-document"
+            ]
+          },
+          "action": {
+            "type": "block"
+          }
+        }
+      ]
+    },
+    {
       "name": "a site shown in a frame loads from anywhere, the app's own frames don't",
       "hosts": [],
       "frameHosts": [
@@ -816,5 +866,110 @@
         }
       ]
     }
-  ]
+  ],
+  "addresses": {
+    "hosts": [
+      "https://map.example",
+      "https://*.chart.example:8443",
+      "https://quay.example:000443",
+      "https://quay.example:",
+      "wss://live.example",
+      "ws://live.example:80",
+      "http://[::1]:3000"
+    ],
+    "cases": [
+      {
+        "address": "https://map.example/harbour?z=4",
+        "allowed": true
+      },
+      {
+        "address": "https://map.example:443/",
+        "allowed": true
+      },
+      {
+        "address": "HTTPS://Map.Example/",
+        "allowed": true
+      },
+      {
+        "address": "https://a.chart.example:8443/",
+        "allowed": true
+      },
+      {
+        "address": "https://chart.example:8443/",
+        "allowed": false
+      },
+      {
+        "address": "https://a.chart.example/",
+        "allowed": false
+      },
+      {
+        "address": "http://map.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://map.example.pier.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://harbour@map.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://harbour:quay@map.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://:@map.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://@map.example/",
+        "allowed": true
+      },
+      {
+        "address": "https://harbour@a.chart.example:8443/",
+        "allowed": false
+      },
+      {
+        "address": "https://quay.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://quay.example:443/",
+        "allowed": false
+      },
+      {
+        "address": "wss://live.example/tides",
+        "allowed": true
+      },
+      {
+        "address": "wss://live.example:443/tides",
+        "allowed": true
+      },
+      {
+        "address": "ws://live.example/tides",
+        "allowed": true
+      },
+      {
+        "address": "wss://live.example:80/tides",
+        "allowed": false
+      },
+      {
+        "address": "https://live.example/",
+        "allowed": false
+      },
+      {
+        "address": "http://[::1]:3000/",
+        "allowed": true
+      },
+      {
+        "address": "data:text/html,x",
+        "allowed": false
+      },
+      {
+        "address": "javascript:x",
+        "allowed": false
+      }
+    ]
+  }
 }
