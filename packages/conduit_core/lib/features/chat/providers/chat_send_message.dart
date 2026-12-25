@@ -436,6 +436,7 @@ Future<void> _sendMessageInternal(
           route: directRoute,
           expectedConversation: currentConversation,
           expectedConversationId: directSendConversationId,
+          draft: sendMutationOwner.draft,
           userMessage: userMessage,
           assistantMessage: assistantPlaceholder,
           allMessages: optimisticTurnMessages,
@@ -731,6 +732,7 @@ Future<void> _sendMessageInternal(
         route: directRoute,
         expectedConversation: currentConversation,
         expectedConversationId: directSendConversationId,
+        draft: sendMutationOwner.draft,
         userMessage: userMessage,
         assistantMessage: assistantPlaceholder,
         allMessages: optimisticTurnMessages,
@@ -762,7 +764,6 @@ Future<void> _sendMessageInternal(
         pendingFolderId: newChatFolderId,
         startsTemporary: startsTemporary,
         attachmentNames: directAttachmentNames,
-        isCalledOff: () => registry.isCancelled(reservation),
       );
       final runOwner = owner;
       if (runOwner == null) return;

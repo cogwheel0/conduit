@@ -5,6 +5,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   required _ResolvedDirectRoute route,
   required Conversation? expectedConversation,
   required String? expectedConversationId,
+  required Object? draft,
   required ChatMessage userMessage,
   required ChatMessage assistantMessage,
   required List<ChatMessage> allMessages,
@@ -18,21 +19,17 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   String? pendingFolderId,
   required bool startsTemporary,
   List<String> attachmentNames = const [],
-  bool Function()? isCalledOff,
 }) async {
   final active = expectedConversation;
   final storedActive = active != null && chatStorageKindOf(active) != null;
   final rights = active == null && !startsTemporary
       ? accountRightsForNewChat(ref, route.model, openWebUiAuthSessionEpoch)
       : null;
-  bool isLeft() =>
-      (isCalledOff?.call() ?? false) &&
-      _directSendDraftIsLeft(ref, expectedConversationId, userMessage.id);
+  // Two empty drafts look alike: New Chat, pressed on the way, began another.
   bool isShown() =>
       _isDirectSendConversationOwnerActive(ref, expectedConversationId) &&
-      !isLeft();
+      (active != null || identical(_readChatDraft(ref), draft));
   if (rights != null) await rights;
-  if (isLeft()) return null;
   final isTemporary = active == null
       ? startsTemporary ||
             _chatsAreKeptTemporary(ref, session: openWebUiAuthSessionEpoch)

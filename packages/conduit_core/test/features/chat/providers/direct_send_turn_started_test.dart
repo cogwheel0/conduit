@@ -278,69 +278,164 @@ void main() {
     check(_answering(container, chat)).isFalse();
   });
 
-  for (final (enforced, left) in [
-    (true, false),
-    (false, false),
-    (true, true),
-    (false, true),
-  ]) {
-    test(
-      'a Direct chat kept in the account waits to hear whether it may be: '
-      '${enforced ? 'it is a temporary one' : 'it is stored'}'
-      '${left ? ', and leaves the new chat alone that is begun meanwhile' : ''}',
-      () async {
-        final store = AppDatabase(NativeDatabase.memory());
-        addTearDown(store.close);
-        final permissions = Completer<Map<String, dynamic>>();
-        final adapter = _WaitingAdapter();
-        final container = _directContainer(
-          adapter,
-          account: (
-            api: ApiService(
-              serverConfig: const ServerConfig(
-                id: 'harbour',
-                name: 'Harbour',
-                url: 'https://harbour.example.test',
-              ),
-              workerManager: WorkerManager(),
-            ),
-            store: store,
-            permissions: permissions.future,
+  ({
+    ProviderContainer container,
+    AppDatabase store,
+    Completer<Map<String, dynamic>> permissions,
+  })
+  inAccount(_WaitingAdapter adapter) {
+    final store = AppDatabase(NativeDatabase.memory());
+    addTearDown(store.close);
+    final permissions = Completer<Map<String, dynamic>>();
+    final container = _directContainer(
+      adapter,
+      account: (
+        api: ApiService(
+          serverConfig: const ServerConfig(
+            id: 'harbour',
+            name: 'Harbour',
+            url: 'https://harbour.example.test',
           ),
-        );
-        container.listen(temporaryChatEnforcedProvider, (_, _) {});
-        final send = durableSend(container, 'Any egrets?', null);
-        await pumpEventQueue();
-        check(container.read(chatMessagesProvider)).isNotEmpty();
-        check(await store.select(store.messages).get()).isEmpty();
-
-        if (left) {
-          startNewChat(container);
-          container.read(pendingFolderIdProvider.notifier).set('marsh');
-        }
-        permissions.complete({
-          'chat': {'temporary': true, 'temporary_enforced': enforced},
-        });
-        if (left) {
-          await send;
-          check(container.read(activeConversationProvider)).isNull();
-          check(container.read(chatMessagesProvider)).isEmpty();
-          check(container.read(pendingFolderIdProvider)).equals('marsh');
-          check(adapter.runs).equals(0);
-          check(await store.select(store.chats).get()).isEmpty();
-          return;
-        }
-        await adapter.asked.future;
-        check((await store.select(store.messages).get()).isEmpty)
-            .equals(enforced);
-
-        adapter.events.add(const DirectStreamDone());
-        await adapter.finish();
-        await send;
-        check((await store.select(store.chats).get()).isEmpty).equals(enforced);
-      },
+          workerManager: WorkerManager(),
+        ),
+        store: store,
+        permissions: permissions.future,
+      ),
     );
+    container.listen(temporaryChatEnforcedProvider, (_, _) {});
+    return (container: container, store: store, permissions: permissions);
   }
+
+  Map<String, dynamic> rights({required bool enforced}) => {
+    'chat': {'temporary': true, 'temporary_enforced': enforced},
+  };
+
+  for (final enforced in [true, false]) {
+    test('a Direct chat kept in the account waits to hear whether it may be: '
+        '${enforced ? 'it is a temporary one' : 'it is stored'}', () async {
+      final adapter = _WaitingAdapter();
+      final (:container, :store, :permissions) = inAccount(adapter);
+      final send = durableSend(container, 'Any egrets?', null);
+      await pumpEventQueue();
+      check(container.read(chatMessagesProvider)).isNotEmpty();
+      check(await store.select(store.messages).get()).isEmpty();
+
+      permissions.complete(rights(enforced: enforced));
+      await adapter.asked.future;
+      check((await store.select(store.messages).get()).isEmpty)
+          .equals(enforced);
+
+      adapter.events.add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+      check((await store.select(store.chats).get()).isEmpty).equals(enforced);
+    });
+  }
+
+  // Left while it waits for the account's rights, a message goes the way it
+  // goes with those known: kept in its own chat, and no longer on screen.
+  final other = withChatStorageProvenance(
+    Conversation(
+      id: 'other',
+      title: 'Tides',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    ),
+    ChatStorageKind.openWebUi,
+  );
+  for (final (how, open, leave) in [
+    ('New Chat', null, (ProviderContainer c) => startNewChat(c)),
+    (
+      'Stop and another chat',
+      'other',
+      (ProviderContainer c) {
+        c.read(stopGenerationProvider)();
+        c.read(activeConversationProvider.notifier).set(other);
+      },
+    ),
+  ]) {
+    for (final waits in [true, false]) {
+      for (final enforced in [true, false]) {
+        test('$how ${waits ? 'while the account is asked' : 'right after'} '
+            'leaves a Direct message '
+            '${enforced ? 'nowhere' : 'stopped, in its own chat'}', () async {
+          final adapter = _WaitingAdapter();
+          final (:container, :store, :permissions) = inAccount(adapter);
+          if (!waits) {
+            permissions.complete(rights(enforced: enforced));
+            await container.read(userPermissionsProvider.future);
+            container.read(temporaryChatEnabledProvider.notifier).set(false);
+          }
+          container.read(pendingFolderIdProvider.notifier).set('shore');
+          void goAway() {
+            leave(container);
+            container.read(pendingFolderIdProvider.notifier).set('marsh');
+          }
+
+          final send = durableSend(
+            container,
+            'Any egrets?',
+            null,
+            onAssistantPlaceholderCreated: (_) {
+              if (!waits) scheduleMicrotask(goAway);
+            },
+          );
+          if (waits) {
+            await pumpEventQueue();
+            goAway();
+            permissions.complete(rights(enforced: enforced));
+          }
+          await Future.any<void>([send, adapter.asked.future]);
+
+          check(adapter.runs).equals(0);
+          await send;
+          check(container.read(activeConversationProvider)?.id).equals(open);
+          check(container.read(pendingFolderIdProvider)).equals('marsh');
+          check(
+            container
+                .read(chatMessagesProvider)
+                .where((m) => m.content == 'Any egrets?'),
+          ).isEmpty();
+          final kept = await store.select(store.chats).get();
+          final rows = await store.select(store.messages).get();
+          if (enforced) {
+            check(kept).isEmpty();
+            return;
+          }
+          check(kept.map((chat) => chat.folderId)).deepEquals(['shore']);
+          check(rows.map((row) => row.role))
+              .unorderedEquals(['user', 'assistant']);
+          final answer = rows.singleWhere((row) => row.role == 'assistant');
+          check(jsonDecode(answer.payload) as Map<String, dynamic>)
+              .has((it) => it['isStreaming'], 'isStreaming')
+              .equals(false);
+        });
+      }
+    }
+  }
+
+  test('a call\'s exchange with a Direct model is kept in its own chat when '
+      'New Chat is pressed while the account is asked', () async {
+    final adapter = _WaitingAdapter();
+    final (:container, :store, :permissions) = inAccount(adapter);
+    final send = durableSend(
+      container,
+      'Any egrets?',
+      null,
+      voice: const ChatSendVoiceContext.answered(
+        userVoice: {},
+        reply: ChatVoiceReply(text: 'Two.', model: 'voice', voice: {}),
+      ),
+    );
+    await pumpEventQueue();
+    startNewChat(container);
+    container.read(pendingFolderIdProvider.notifier).set('marsh');
+    permissions.complete(rights(enforced: false));
+    await send;
+    check(container.read(activeConversationProvider)).isNull();
+    check(container.read(pendingFolderIdProvider)).equals('marsh');
+    check(await store.select(store.chats).get()).length.equals(1);
+  });
 
   group('an MCP approval a Direct reply waits on', () {
     const approval = DirectToolApprovalRequest(

@@ -710,6 +710,25 @@ void main() {
         expect(c.read(accountPermissionsProvider), _allGranted);
       }),
     );
+
+    test(
+      'a read for the account before that fails late leaves the time of '
+      'the next one\'s answer',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        final gate = adapter.gates[a] = Completer<void>();
+        adapter.failing.add(a);
+        final late = c.read(userPermissionsRereadsProvider).changed();
+        await pumpEventQueue();
+        switchToB(c);
+        await c.read(userPermissionsProvider.future);
+        gate.complete();
+        await late;
+        final calls = adapter.calls;
+        await backAfter(1);
+        expect(adapter.calls, calls);
+      }),
+    );
   });
 
   group('a failed read is not a successful empty answer', () {

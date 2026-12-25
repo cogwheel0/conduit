@@ -174,7 +174,7 @@ class UserPermissionsRereads {
         data: {'error': e.runtimeType.toString()},
       );
       // The answer in use may be out of date: the next return asks again.
-      _lastRead = null;
+      if (_ref.mounted && asker == _asker) _lastRead = null;
       return;
     }
     if (!_ref.mounted || asker != _asker) return;

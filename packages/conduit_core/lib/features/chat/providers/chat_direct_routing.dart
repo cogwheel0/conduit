@@ -548,19 +548,6 @@ bool _isDirectSendConversationOwnerActive(
       _conversationMatchesDirectRunOwner(ref, active, ownerConversationId);
 }
 
-/// Whether the draft a direct send was called off in is another one by now
-/// (New Chat): two empty drafts look alike, but the next shows no
-/// [userMessageId]. Stop, the other way to call it off, leaves it on screen.
-bool _directSendDraftIsLeft(
-  dynamic ref,
-  String? ownerConversationId,
-  String userMessageId,
-) =>
-    ownerConversationId == null &&
-    !(ref.read(chatMessagesProvider) as List<ChatMessage>).any(
-      (shown) => shown.id == userMessageId,
-    );
-
 /// Keeps a direct completion's durable owner aligned with a synchronous
 /// local-to-server chat id remap. The callback shape makes the race invariant
 /// directly testable without exposing the private owner object.
