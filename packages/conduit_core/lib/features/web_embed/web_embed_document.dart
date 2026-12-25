@@ -29,7 +29,7 @@ const double kWebEmbedFallbackHeight = 160.0;
 
 /// Reported heights are clamped into [kWebEmbedMinHeight],
 /// [kWebEmbedMaxHeight].
-const double kWebEmbedMinHeight = 220.0;
+const double kWebEmbedMinHeight = 48.0;
 const double kWebEmbedMaxHeight = 900.0;
 
 // ---------------------------------------------------------------------------
@@ -174,25 +174,45 @@ String _blockedRemotePolicy(Uri source) {
       "connect-src 'none'; form-action 'none'; base-uri 'none'";
 }
 
-/// The Flutter app's user script for every frame: reports the frame's height
-/// to its parent. It reaches remote frames too, so it never carries tool
+/// The Flutter app's user script for every frame: reports the height of its
+/// content to its parent. It reaches remote frames too, so it never carries tool
 /// arguments.
+///
+/// The content's height is the root element's own: its scroll height is never
+/// less than the frame's. Only a change of the page's own is told. One that comes with a new
+/// height of the frame is of a page that goes by the window's (`100vh`), and
+/// would be answered with the next one, and so on; but if the frame is too
+/// small now, something stands below the body (`position: absolute`).
 const String webEmbedAllFrameBootstrapScript = '''
   (() => {
+    let frame = null;
+    let told = 0;
+    let settled = false;
     const reportHeight = () => {
-      const body = document.body;
-      const html = document.documentElement;
-      const height = Math.ceil(Math.max(
-        body?.scrollHeight || 0,
-        body?.offsetHeight || 0,
-        html?.clientHeight || 0,
-        html?.scrollHeight || 0,
-        html?.offsetHeight || 0
-      ));
-      parent.postMessage({ type: 'conduit-embed-height', height }, '*');
+      const root = document.documentElement;
+      const whole = root.scrollHeight;
+      const own = Math.ceil(root.getBoundingClientRect().height);
+      // Without anything in a row, the page is placed freely in the window.
+      const height = whole > innerHeight || !document.body?.offsetHeight
+        ? whole : own;
+      // It may still fill itself.
+      if (!settled && height < innerHeight) return;
+      const shrunk = frame !== null && innerHeight < frame;
+      const same = frame === null || innerHeight === frame;
+      frame = innerHeight;
+      if (height === told) return;
+      told = height;
+      if (same || shrunk && whole > innerHeight) {
+        parent.postMessage({ type: 'conduit-embed-height', height }, '*');
+      }
     };
 
-    window.addEventListener('load', reportHeight);
+    window.addEventListener('resize', reportHeight);
+    window.addEventListener('load', () => {
+      reportHeight();
+      setTimeout(() => { settled = true; reportHeight(); }, 250);
+      setTimeout(reportHeight, 1000);
+    });
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(reportHeight);
       const observeDocument = () => {
@@ -205,9 +225,6 @@ const String webEmbedAllFrameBootstrapScript = '''
         observeDocument();
       }
     }
-    setTimeout(reportHeight, 0);
-    setTimeout(reportHeight, 250);
-    setTimeout(reportHeight, 1000);
   })();
 ''';
 
@@ -305,15 +322,18 @@ const String _embedTextScript = '''
     if (!document.body) return;
     const shown = [], faded = [];
     const texts = document.createTreeWalker(document.body, 4);
-    for (let n = 0; n < 200 && shown.length < 40 && texts.nextNode(); n++) {
+    let onGround = 0;
+    for (let n = 0; n < 200 && onGround < 40 && texts.nextNode(); n++) {
       if (!texts.currentNode.data.trim()) continue;
       const element = texts.currentNode.parentElement, how = seen(element);
       if (!how) continue;
       const {color, fill} = getComputedStyle(element);
       const colour = element.ownerSVGElement ? fill : color;
       if (colour === 'none') continue;
-      (how.faded ? faded : shown).push(
-        {bare: how.bare, lightness: painted(colour).lightness});
+      const {lightness, alpha} = painted(colour);
+      const hidden = how.faded || alpha < 0.1;
+      (hidden ? faded : shown).push({bare: how.bare, lightness});
+      if (!hidden && how.bare) onGround++;
     }
     // Nothing but faded text is a page that is still to fade in.
     const read = shown.length ? shown : faded;
@@ -336,6 +356,10 @@ const String _embedTextScript = '''
   });
 })();
 ''';
+
+/// The handler an embed's page calls when its height has changed. Any frame can
+/// call it: it says nothing, and the app measures.
+const String kWebEmbedHeightHandler = 'conduitEmbedHeight';
 
 /// The global function of an inline page's host that takes whether the app is
 /// dark, when that changes.
@@ -500,6 +524,7 @@ $policyMeta    <style>
 
           const clamped = Math.min(Math.max(height, minHeight), maxHeight);
           frame.style.height = `\${clamped}px`;
+          window.flutter_inappwebview?.callHandler?.('$kWebEmbedHeightHandler');
         });
       })();
 $script    </script>
