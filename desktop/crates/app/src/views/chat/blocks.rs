@@ -46,6 +46,7 @@ use super::markdown::{
 };
 use super::pace::Pace;
 use super::rows::AssistantRow;
+use super::terminal_file_chip::terminal_file_chips;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{
     FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
@@ -290,7 +291,10 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
             }
             super::hermes_blocks::changed_files_title(files.len(), l10n)
         }
-        MessageBlockKind::Files => crate::stores::files::drawn_files(block)
+        MessageBlockKind::Files => block
+            .files
+            .as_deref()
+            .unwrap_or_default()
             .iter()
             .map(|f| f.name.trim().to_string())
             .filter(|n| !n.is_empty())
@@ -1586,7 +1590,7 @@ impl AssistantRow {
                     .into_any_element()
             }
             MessageBlockKind::Files => {
-                let files = crate::stores::files::drawn_files(block);
+                let files = block.files.clone().unwrap_or_default();
                 if files.is_empty() {
                     return None;
                 }
@@ -1777,7 +1781,7 @@ impl AssistantRow {
         .into_any_element()
     }
 
-    /// Images inline, other files as chips.
+    /// Images inline, other files as chips, a terminal's after them.
     pub(super) fn files(
         &self,
         i: usize,
@@ -1787,15 +1791,10 @@ impl AssistantRow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        file_list(
-            &format!("{}-{i}", self.item.key),
-            files,
-            self.host.server_id.as_deref(),
-            l10n,
-            t,
-            window,
-            cx,
-        )
+        let id = format!("{}-{i}", self.item.key);
+        let shown = terminal_file_chips(&id, files, &self.host, l10n, t);
+        let server = self.host.server_id.as_deref();
+        file_list(&id, files, server, l10n, t, window, cx).children(shown)
     }
 }
 
@@ -1911,6 +1910,10 @@ pub fn file_list(
     let images: Vec<crate::views::image_viewer::ViewerImage> =
         gallery.iter().map(|(_, i)| i.clone()).collect();
     for (n, f) in files.iter().enumerate() {
+        // Drawn by the row, which knows the chat to open it for.
+        if f.terminal.is_some() {
+            continue;
+        }
         let file_ref = match (server_id, &f.id) {
             (Some(s), Some(id)) => Some(FileRef {
                 server_id: s.to_string(),
