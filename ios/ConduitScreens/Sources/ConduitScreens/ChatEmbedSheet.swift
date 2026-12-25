@@ -21,7 +21,7 @@ public final class EmbedDocuments {
   private let current: () -> (chatId: String?, conversation: Int)
   private let accounts: AccountChanges
   private var watching: AnyObject?
-  /// Any account change (another account, a session gone), heard while the
+  /// Another account in charge, or a session gone, heard while the
   /// sheet is up: the page it shows was the earlier account's.
   var onAccountsChanged: (() -> Void)?
 
@@ -29,9 +29,7 @@ public final class EmbedDocuments {
     self.client = client
     self.current = current
     accounts = AccountChanges(client)
-    watching = client?.watch { [weak self] event in
-      if case .event(_, .success(.accountsChanged)) = event { self?.onAccountsChanged?() }
-    }
+    watching = AccountChanges(client) { [weak self] in self?.onAccountsChanged?() }
   }
 
   public func document(_ embed: EmbedDto) async -> Outcome {

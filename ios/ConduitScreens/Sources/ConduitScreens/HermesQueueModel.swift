@@ -39,7 +39,8 @@ public final class HermesQueueModel {
   /// The chat the page shows now, and its counter (`TranscriptModel`'s).
   private let current: () -> (chatId: String?, conversation: Int)
   private var token: AnyObject?
-  private var accounts = 0
+  private var changes: AccountChanges?
+  private var accounts: Int { changes?.count ?? 0 }
   private var stopped = false
   /// The chat the services follow for the page.
   private var watched: String?
@@ -67,6 +68,7 @@ public final class HermesQueueModel {
   public init(client: ScreenHostClient, current: @escaping () -> (chatId: String?, conversation: Int)) {
     self.client = client
     self.current = current
+    changes = AccountChanges(client) { [weak self] in self?.accountChanged() }
     token = client.watch { [weak self] event in self?.take(event) }
   }
 
@@ -259,6 +261,15 @@ public final class HermesQueueModel {
     onChange?()
   }
 
+  private func accountChanged() {
+    held = nil
+    unanswered = [:]
+    offers = nil
+    asked = nil
+    onChange?()
+    Task { [weak self] in await self?.refresh() }
+  }
+
   private func take(_ event: HostConnectionEvent) {
     switch event {
     case .connected:
@@ -267,14 +278,6 @@ public final class HermesQueueModel {
       held = nil
       watched = nil
       onChange?()
-    case .event(_, .success(.accountsChanged)):
-      accounts += 1
-      held = nil
-      unanswered = [:]
-      offers = nil
-      asked = nil
-      onChange?()
-      Task { [weak self] in await self?.refresh() }
     case .event(_, .success(.hermesWorkChanged(let work))) where work.chatId == watched && work.chatId == current().chatId:
       events += 1
       take(work, owner)
