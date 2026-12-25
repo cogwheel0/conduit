@@ -452,6 +452,12 @@ fn confirm_delete(ctx: RowContext, window: &mut Window, cx: &mut App) {
     .detach();
 }
 
+/// Whether `item`'s answer may be run again now: Regenerate, Regenerate With,
+/// Retry, with or without the reasoning effort.
+pub fn runs_again(flags: &super::rows::RowFlags, item: &crate::stores::chat::RowItem) -> bool {
+    flags.can_regenerate() && item.runs_again
+}
+
 #[cfg(test)]
 mod tests {
     use super::MessageAction::*;

@@ -317,9 +317,29 @@ class WebContentFrame extends StatefulWidget {
     this.debugTreatAsSupported,
     this.debugSeedControllerForTesting = false,
     this.debugOnControllerReset,
-  });
+  }) : offline = false;
+
+  /// An untrusted file's page, filling the space it is given and loading
+  /// nothing from the network. [document] is the whole page, made ahead
+  /// (`htmlFilePage` in the core): a file's own text is never given here.
+  const WebContentFrame.offline({
+    super.key,
+    required String document,
+    this.debugTreatAsSupported,
+  }) : source = document,
+       offline = true,
+       argsText = '',
+       deferUntilExpanded = false,
+       initiallyExpanded = true,
+       showChrome = false,
+       fillAvailableHeight = true,
+       previewTitle = null,
+       previewDescription = null,
+       debugSeedControllerForTesting = false,
+       debugOnControllerReset = null;
 
   final String source;
+  final bool offline;
   final String argsText;
   final bool deferUntilExpanded;
   final bool initiallyExpanded;
@@ -334,6 +354,20 @@ class WebContentFrame extends StatefulWidget {
   @override
   State<WebContentFrame> createState() => _WebContentFrameState();
 }
+
+/// Every kind of load from the web, those a page's hints ask for (`RAW`) among
+/// them. Not a window (`popup`, which the plugin has no name for): a tapped
+/// link asks the app for one. WebKit takes no `|` in an address, hence two.
+final _offlineRules = [
+  for (final address in const ['^https?://', '^wss?://'])
+    ContentBlocker(
+      trigger: ContentBlockerTrigger(
+        urlFilter: address,
+        resourceType: ContentBlockerTriggerResourceType.values.toList(),
+      ),
+      action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
+    ),
+];
 
 class _WebContentFrameState extends State<WebContentFrame> {
   final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
@@ -379,6 +413,14 @@ class _WebContentFrameState extends State<WebContentFrame> {
     };
   }
 
+  /// Whether WebKit's content rules keep an offline page from the network.
+  /// `blockNetworkLoads` is Android's, and the page's policy does not stop
+  /// WebKit from connecting to a host for `<link rel="preconnect">`.
+  bool get _rulesHoldTheNetwork =>
+      widget.offline &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
   bool get _isRemoteUrl => isRemoteWebEmbedSource(widget.source);
 
   Uri? get _resolvedRemoteUri => resolveRemoteWebEmbedUri(widget.source);
@@ -408,6 +450,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
   void didUpdateWidget(covariant WebContentFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
+        oldWidget.offline != widget.offline ||
         oldWidget.argsText != widget.argsText ||
         oldWidget.deferUntilExpanded != widget.deferUntilExpanded ||
         oldWidget.initiallyExpanded != widget.initiallyExpanded ||
@@ -529,7 +572,10 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
     if (!reuseCurrentRequestId) _loadRequestId += 1;
     final requestId = _loadRequestId;
-    final mayLoad = await TailscaleWebViewGate.embedReady(_resolvedRemoteUri);
+    // An offline page asks for no host, so it needs no rule for any.
+    final mayLoad =
+        widget.offline ||
+        await TailscaleWebViewGate.embedReady(_resolvedRemoteUri);
     if (!mounted || requestId != _loadRequestId) return;
     if (!mayLoad) {
       _loadScheduled = false;
@@ -568,13 +614,16 @@ class _WebContentFrameState extends State<WebContentFrame> {
     } else {
       _controller = controller;
     }
+    if (_rulesHoldTheNetwork) return;
 
     try {
       final remoteUri = _resolvedRemoteUri;
       if (_isRemoteUrl && remoteUri == null) {
         throw StateError('Invalid embed URL');
       }
-      final document = remoteUri != null
+      final document = widget.offline
+          ? widget.source
+          : remoteUri != null
           ? _wrapRemoteDocument(
               remoteUri,
               fillAvailableHeight: widget.fillAvailableHeight,
@@ -619,7 +668,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
     final userActivated = _isUserActivatedNavigation(navigationAction);
     if (!userActivated) {
-      if (!_shouldAllowAutomaticNavigation(targetUrl)) {
+      if (!webEmbedShouldAllowAutomaticNavigation(
+        targetUrl,
+        network: widget.offline
+            ? WebEmbedNetwork.blocked
+            : WebEmbedNetwork.allowed,
+        isForMainFrame: navigationAction.isForMainFrame,
+      )) {
         return NavigationActionPolicy.CANCEL;
       }
       _rememberRemoteFrameDocumentUrl(navigationAction, targetUrl);
@@ -723,6 +778,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       windowId: createWindowAction.windowId,
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: false,
+        blockNetworkLoads: widget.offline,
         allowContentAccess: false,
         allowFileAccess: false,
         allowFileAccessFromFileURLs: false,
@@ -868,6 +924,17 @@ class _WebContentFrameState extends State<WebContentFrame> {
                 forMainFrameOnly: false,
                 allowedOriginRules: const {'*'},
               ),
+              if (widget.offline)
+                for (final script in const [
+                  webEmbedBlockedNetworkScript,
+                  webEmbedBlockedLinksScript,
+                ])
+                  UserScript(
+                    source: script,
+                    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                    forMainFrameOnly: false,
+                    allowedOriginRules: const {'*'},
+                  ),
             ]),
             initialSettings: InAppWebViewSettings(
               javaScriptEnabled: true,
@@ -878,7 +945,21 @@ class _WebContentFrameState extends State<WebContentFrame> {
               supportMultipleWindows: true,
               transparentBackground: true,
               useShouldOverrideUrlLoading: true,
+              blockNetworkLoads: widget.offline,
+              contentBlockers: _rulesHoldTheNetwork
+                  ? _offlineRules
+                  : const [],
             ),
+            // Not loaded from here as below: WebKit reads the rules first, and
+            // a page given with the web view waits for them, or is not loaded
+            // where they can't be set.
+            initialData: _rulesHoldTheNetwork
+                ? InAppWebViewInitialData(
+                    data: widget.source,
+                    baseUrl: WebUri(kWebEmbedBaseUrl),
+                    historyUrl: WebUri(kWebEmbedBaseUrl),
+                  )
+                : null,
             onWebViewCreated: (controller) {
               unawaited(_handleWebViewCreated(controller, requestId));
             },

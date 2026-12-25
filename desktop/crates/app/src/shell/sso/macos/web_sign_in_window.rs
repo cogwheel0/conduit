@@ -11,6 +11,7 @@ use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, Entity, Task, WindowBound
 use gpui_webview::WebView;
 
 use super::{SsoWindow, close, tailscale_proxy};
+use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::tool_sign_in;
 use crate::shell::sso::web_sign_in::{
     EndRequest, Nav, WEB_SIGN_IN_TIMEOUT, WebSignInOutcome, follow, nav,
@@ -24,33 +25,41 @@ pub fn run(
     title: String,
     rpc: Rpc,
     end: EndRequest,
+    attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    tailscale_proxy::with_current_rule(
+    // Left while the rule is asked for, or without a window to show the page:
+    // `finish` ends the request.
+    attempt.clone().open(
         started.approval_url.clone(),
         None,
+        WebSignInOutcome::Cancelled,
         cx,
-        move |rule, cx| run_with_proxy(started, server_url, title, rpc, end, rule, cx),
+        move |rule, cx| {
+            let WebSignInStarted {
+                approval_url: start,
+                callback_prefix,
+                ..
+            } = started;
+            let allowed = move |url: &str| nav(url, &callback_prefix, &[server_url.as_str()]);
+            let page = match open_page(start, title, allowed, rule, cx) {
+                Ok(page) => page,
+                Err(e) => return Task::ready(WebSignInOutcome::Failed(e)),
+            };
+            attempt.opened(page.handle);
+            follow_page(page, rpc, end, attempt, cx)
+        },
         WebSignInOutcome::Failed,
     )
 }
 
-fn run_with_proxy(
-    started: WebSignInStarted,
-    server_url: String,
-    title: String,
+fn follow_page(
+    page: Page,
     rpc: Rpc,
     end: EndRequest,
-    tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
+    attempt: Attempt,
     cx: &mut App,
 ) -> Task<WebSignInOutcome> {
-    let prefix = started.callback_prefix.clone();
-    let rule = move |url: &str| nav(url, &prefix, &[server_url.as_str()]);
-    let page = match open_page(started.approval_url, title, rule, tailscale_proxy_cfg, cx) {
-        Ok(page) => page,
-        // No window to show the page: `finish` ends the request.
-        Err(e) => return Task::ready(WebSignInOutcome::Failed(e)),
-    };
     let Page {
         handle,
         callbacks,
@@ -65,6 +74,7 @@ fn run_with_proxy(
             WebSignInOutcome::Failed,
         );
         let complete = |callback_url| {
+            attempt.answered();
             rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
         };
         follow(callbacks, closed.map(|_| ()), ended, complete, &end, || {

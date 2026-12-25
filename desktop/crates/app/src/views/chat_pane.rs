@@ -2844,6 +2844,15 @@ impl ChatPane {
         self.composer_store.read(cx).agent_chat()
     }
 
+    /// There is an answer Chat › Regenerate can run again.
+    pub fn can_regenerate_last(&self, cx: &App) -> bool {
+        !self.agent_chat(cx)
+            && self.chat.as_ref().is_some_and(|chat| {
+                let store = chat.store.read(cx);
+                store.last_answer_to_regenerate().is_some()
+            })
+    }
+
     /// Chat › Regenerate: the newest answer again.
     pub fn regenerate_last(&mut self, cx: &mut Context<Self>) {
         if self.agent_chat(cx) {

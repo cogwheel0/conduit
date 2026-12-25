@@ -552,6 +552,7 @@ class SettingsController {
         case 'tts-preview':
           final text = value is String ? value : null;
           if (text == null || text.isEmpty) return;
+          if (!ref.read(voiceSamplesAllowedProvider)) return;
           final controller = ref.read(textToSpeechControllerProvider.notifier);
           final speechState = ref.read(textToSpeechControllerProvider);
           if (speechState.isSpeaking || speechState.isBusy) {
