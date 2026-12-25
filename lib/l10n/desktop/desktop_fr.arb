@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "Génération d’un titre…",
   "desktopNoteLoadFailed": "Impossible d’ouvrir cette note.",
   "desktopNoteMissingMessage": "Elle a peut-être été supprimée sur un autre appareil.",
+  "desktopNoteCopyKept": "Cette note a été modifiée à deux endroits. L’autre version se trouve dans une copie en conflit.",
+  "desktopNoteOpenCopy": "Ouvrir la copie",
   "desktopNoteRecovered": "Cette note a été supprimée sur un autre appareil. Vos modifications ont été conservées dans une nouvelle note.",
   "desktopNoteUnsavedTitle": "Conserver vos modifications de « {title} » ?",
   "desktopNoteUnsavedMessage": "Elles ne peuvent plus être enregistrées dans cette note. Vous pouvez les conserver dans une note à vous.",

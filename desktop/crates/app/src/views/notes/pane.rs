@@ -206,6 +206,7 @@ pub struct NotePane {
     pub refusal_offered: bool,
     /// A deleted note's text was kept as this new note.
     pub recovered: bool,
+    copy: ConflictCopy,
     pub recordings: Vec<NoteRecordingDto>,
     pub ai: Option<AiAction>,
     pub dictation: Entity<DictationStore>,
@@ -268,7 +269,10 @@ pub struct NotePane {
     _subscriptions: Vec<Subscription>,
 }
 
+mod conflict_copy;
 mod find_bar;
+
+use conflict_copy::ConflictCopy;
 
 impl EventEmitter<PaneEvent> for NotePane {}
 
@@ -380,6 +384,7 @@ impl NotePane {
             refused: None,
             refusal_offered: false,
             recovered: false,
+            copy: ConflictCopy::default(),
             recordings: vec![],
             ai: None,
             dictation,
@@ -594,6 +599,7 @@ impl NotePane {
             title.trim().to_string()
         };
         self.follow_id(&detail.summary.id, cx);
+        self.copy_named(detail.conflict_copy_id.clone(), cx);
         self.detail = Some(detail);
         self.set_load(Load::Ready, cx);
         self.save = SaveState::Saved;
@@ -757,6 +763,7 @@ impl NotePane {
         self.editor
             .update(cx, |e, cx| e.set_read_only(read_only, cx));
         self.follow_id(&detail.summary.id, cx);
+        self.copy_named(detail.conflict_copy_id.clone(), cx);
         self.detail = Some(detail);
         self.playable_changed(cx);
         cx.notify();

@@ -19,8 +19,14 @@ impl Stored {
     fn of(daemon: &FakeDaemon) -> Self {
         let note = Arc::new(Mutex::new(bench::detail("n1", "main", "Ridge at dawn")));
         let read = note.clone();
-        daemon.on::<methods::NotesGet>(move |_| {
-            let note = Some(read.lock().unwrap().clone());
+        daemon.on::<methods::NotesGet>(move |p| {
+            let note = match p["id"].as_str().unwrap() {
+                "n1" => Some(read.lock().unwrap().clone()),
+                // Made here, and on the server since.
+                "local:c1" => Some(bench::detail("c1", "main", "Kept")),
+                "gone" => None,
+                id => Some(bench::detail(id, "main", "Kept")),
+            };
             Ok(serde_json::to_value(NoteResult { note }).unwrap())
         });
         let write = note.clone();
@@ -31,6 +37,10 @@ impl Stored {
             Ok(serde_json::to_value(&*note).unwrap())
         });
         Self(note)
+    }
+
+    fn has_copy(&self, id: Option<&str>) {
+        self.0.lock().unwrap().conflict_copy_id = id.map(Into::into);
     }
 
     fn changed(&self, ops: Vec<Value>, pane: &Entity<NotePane>, vcx: &mut VisualTestContext) {
@@ -189,4 +199,88 @@ fn a_file_attached_while_writing_shows_and_saves_nothing(cx: &mut TestAppContext
     assert!(bench::text(&pane, vcx).contains("Cairn "));
     wait(vcx, Duration::from_secs(5));
     assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+}
+
+fn says_copy(pane: &Entity<NotePane>, vcx: &mut VisualTestContext) -> bool {
+    pane.read_with(vcx, |p, _| p.copy_shown())
+}
+
+/// Both sides changed the note, and the copy that comes of it is told once the
+/// text shown is the stored one: after the rest, or as the note is written on.
+#[gpui_kit::test]
+fn a_copy_that_comes_while_the_note_is_open_is_told(cx: &mut TestAppContext) {
+    use crate::stores::navigation::{AreaItem, Selection};
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    write(&pane, "Cairn ", vcx);
+    wait(vcx, SAVE_DELAY + Duration::from_secs(2));
+    assert!(!says_copy(&pane, vcx));
+    stored.has_copy(Some("c5"));
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(!says_copy(&pane, vcx), "it holds the very text shown");
+    wait(vcx, NOTE_REST);
+    assert_eq!(bench::text(&pane, vcx), WEB);
+    assert!(says_copy(&pane, vcx));
+
+    pane.update(vcx, |p, cx| p.dismiss_copy(cx));
+    stored.changed(text_ops("Ridge at dusk"), &pane, vcx);
+    assert!(!says_copy(&pane, vcx), "told twice");
+
+    stored.has_copy(Some("c6"));
+    write(&pane, "Moss ", vcx);
+    wait(vcx, SAVE_DELAY);
+    assert!(says_copy(&pane, vcx));
+    pane.update(vcx, |p, cx| p.open_copy(cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        stores
+            .navigation
+            .read_with(vcx, |n, _| n.selection().clone()),
+        Selection::Area(AreaItem::Note("c6".into()))
+    );
+}
+
+/// Another id for the copy is no new copy when the one before goes by it now, or
+/// is gone and an older one is named.
+#[gpui_kit::test]
+fn only_a_new_copy_is_told(cx: &mut TestAppContext) {
+    for (at_opening, later, told) in [
+        (Some("c0"), Some("c0"), false),
+        (Some("local:c1"), Some("c1"), false),
+        (Some("local:c1"), Some("local:c2"), true),
+        (Some("c0"), Some("local:c2"), true),
+        (Some("gone"), Some("c0"), false),
+        (None, Some("local:c2"), true),
+        (Some("c0"), None, false),
+    ] {
+        let (daemon, _stores, area, vcx) = bench::open(cx);
+        let stored = Stored::of(&daemon);
+        stored.has_copy(at_opening);
+        let pane = bench::pane(&area, vcx);
+        pane.update_in(vcx, |p, window, cx| {
+            p.copy = ConflictCopy::default();
+            p.open_page(None, window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(!says_copy(&pane, vcx), "an old copy: {at_opening:?}");
+        stored.has_copy(later);
+        stored.changed(text_ops(WEB), &pane, vcx);
+        assert_eq!(says_copy(&pane, vcx), told, "{at_opening:?} to {later:?}");
+    }
+}
+
+/// The line stays while the copy it tells of gets the server's id, and opens it
+/// there. It goes with the copy.
+#[gpui_kit::test]
+fn the_line_follows_its_copy(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let stored = Stored::of(&daemon);
+    for (id, told) in [(Some("local:c1"), true), (Some("c1"), true), (None, false)] {
+        stored.has_copy(id);
+        stored.changed(text_ops(WEB), &pane, vcx);
+        assert_eq!(says_copy(&pane, vcx), told, "{id:?}");
+        assert_eq!(pane.read_with(vcx, |p, _| p.copy.id.clone()).as_deref(), id);
+    }
 }

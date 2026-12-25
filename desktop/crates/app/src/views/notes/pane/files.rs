@@ -254,6 +254,15 @@ impl NotePane {
         let page_id = self.page_id.clone();
         let asked = self.page_asked;
         let account = self.opened_under.clone();
+        // Uploaded for one account, a file is attached to no other one's note,
+        // which can have the same id. The pane may be gone by then.
+        let (accounts, opened) = (self.stores.accounts.clone(), account.clone());
+        let same = move |cx: &mut AsyncApp| {
+            accounts.read_with(cx, |a, _| {
+                a.busy.is_none()
+                    && (opened.is_none() || a.active().map(|a| &a.id) == opened.as_ref())
+            })
+        };
         let flushed = self.flush(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             flushed.await;
@@ -273,6 +282,11 @@ impl NotePane {
                         continue;
                     }
                 };
+                if !same(cx) {
+                    log::warn!("{name} not attached: the account changed");
+                    failed.push(name);
+                    continue;
+                }
                 match rpc
                     .call::<methods::NotesAttach>(&NoteAttach {
                         note_id: note_id.clone(),

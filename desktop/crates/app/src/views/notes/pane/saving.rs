@@ -112,6 +112,7 @@ impl NotePane {
                     self.recovered = true;
                 }
                 self.follow_id(&detail.summary.id, cx);
+                self.copy_named(detail.conflict_copy_id.clone(), cx);
                 self.saved_ops = ops;
                 self.saved_title = title;
                 // Files the stored page gained meanwhile (a recording
