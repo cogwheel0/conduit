@@ -238,15 +238,22 @@ final class OpenAiCompatibleAdapter
     DirectConnectionProfile profile,
   ) async {
     final client = _client(profile);
+    final reading = CancelToken();
     try {
-      final response = await client.dio.get<ResponseBody>(
-        'images/models',
-        options: Options(responseType: ResponseType.stream),
-      );
-      return openRouterImageLimitsIn(
-        await decodeDirectJsonValue(response.data!),
-      );
+      Future<Map<String, int>> read() async {
+        final response = await client.dio.get<ResponseBody>(
+          'images/models',
+          cancelToken: reading,
+          options: Options(responseType: ResponseType.stream),
+        );
+        return openRouterImageLimitsIn(
+          await decodeDirectJsonValue(response.data!),
+        );
+      }
+
+      return await read().timeout(const Duration(seconds: 10));
     } finally {
+      reading.cancel();
       client.release();
     }
   }
@@ -2047,7 +2054,6 @@ Object? _chatPayloadError(Map<String, dynamic> payload) {
   }
   return null;
 }
-
 
 void _emitChatPayload(Map<String, dynamic> payload, _DirectEmitter emitter) {
   _emitOpenRouterPayloadExtensions(payload, emitter);

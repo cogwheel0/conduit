@@ -103,15 +103,16 @@ List<Map<String, dynamic>> openRouterInputReferences(
 ];
 
 /// Why a question can't go to OpenRouter's image route as it is; null when it
-/// can. [words] are the user's own, [pictures] how many are attached, [pdf] the
-/// name of a PDF among the files, [documentCharacters] the text of the other
-/// documents, which goes behind the words. With the model's [limit] not known,
-/// its pictures go, and OpenRouter answers.
+/// can. [words] are the user's own, [prompt] those with the text of the
+/// documents behind them, [pictures] how many are attached, [pdf] the name of
+/// a PDF among the files. Words alone are shortened to fit, as they are written
+/// anew; what comes with files is not. With the model's [limit] not known, its
+/// pictures go, and OpenRouter answers.
 FileRefusal? openRouterImageRouteRefusal({
   required String words,
   required int pictures,
   required String? pdf,
-  required int documentCharacters,
+  required String prompt,
   required int? limit,
 }) {
   if (pdf != null) {
@@ -120,8 +121,8 @@ FileRefusal? openRouterImageRouteRefusal({
       name: pdf.isEmpty ? null : pdf,
     );
   }
-  if (documentCharacters > 0 &&
-      words.length + documentCharacters > kMaxOpenRouterImagePromptCharacters) {
+  if ((pictures > 0 || prompt != words) &&
+      prompt.trim().length > kMaxOpenRouterImagePromptCharacters) {
     return const FileRefusal(FileRefusalReason.tooMuchText);
   }
   if (pictures == 0) return null;

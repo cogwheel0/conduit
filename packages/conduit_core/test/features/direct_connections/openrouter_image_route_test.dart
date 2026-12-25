@@ -157,13 +157,13 @@ void main() {
       String words = 'Make it snow',
       int pictures = 0,
       String? pdf,
-      int documentCharacters = 0,
+      String documents = '',
       int? limit,
     }) => openRouterImageRouteRefusal(
       words: words,
       pictures: pictures,
       pdf: pdf,
-      documentCharacters: documentCharacters,
+      prompt: '$words$documents',
       limit: limit,
     );
     const most = kMaxOpenRouterImagePromptCharacters;
@@ -187,12 +187,19 @@ void main() {
     check(refusal(pdf: 'plan.pdf')).equals(
       const FileRefusal(FileRefusalReason.fileUnsupported, name: 'plan.pdf'),
     );
-    check(refusal(documentCharacters: most))
+    check(refusal(documents: 'x' * most))
         .equals(const FileRefusal(FileRefusalReason.tooMuchText));
-    // Long words of the user's own are not a file's.
-    check(refusal(words: 'x' * (most + 1), pictures: 1)).isNull();
+    // Words alone are written anew to fit; with a picture they go as they are.
+    for (final (over, pictures, reason) in [
+      (1, 0, null),
+      (0, 1, null),
+      (1, 1, FileRefusalReason.tooMuchText),
+    ]) {
+      check(refusal(words: 'x' * (most + over), pictures: pictures)?.reason)
+          .equals(reason);
+    }
     // A document's text is not the user's words.
-    check(refusal(words: ' ', pictures: 1, documentCharacters: 90))
+    check(refusal(words: ' ', pictures: 1, documents: 'A plan.'))
         .equals(const FileRefusal(FileRefusalReason.pictureNeedsWords));
   });
 
@@ -229,6 +236,20 @@ void main() {
       for (final id in ['brush', 'pen', 'odd', 'new'])
         lists.limitOf(profile, 'studio/$id'),
     ]).deepEquals([1, 0, null, null]);
+
+    // Another address of the connection has a list of its own.
+    final moved = DirectConnectionProfile(
+      id: profile.id,
+      name: profile.name,
+      adapterKey: profile.adapterKey,
+      baseUrl: 'https://eu.openrouter.ai/api/v1',
+      apiKey: 'synthetic',
+    );
+    check(lists.limitOf(moved, 'studio/pen')).isNull();
+    lists.ask(moved);
+    await pumpEventQueue();
+    check(http.requests).length.equals(2);
+    check(lists.limitOf(moved, 'studio/pen')).equals(0);
 
     // One that can't be read, or is none, is asked for again.
     for (final none in [
