@@ -13,6 +13,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/auth/server_sign_in.dart';
 
 import '../../../shared/services/navigation_service.dart';

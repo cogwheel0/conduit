@@ -475,15 +475,10 @@ final class LibreChatAccounts {
 
   final Ref _ref;
 
-  /// The sign-ins saved for each account in this run. A sign-out that waits
-  /// on the server compares these rather than the stored session, which a
-  /// renewal rotates without signing anyone in.
-  final Map<String, int> _signIns = {};
-
-  /// A sign-in's save and a sign-out's local forgetting run one at a time,
-  /// so a sign-in that lands while a sign-out forgets the account is either
-  /// before it (and the sign-out stands down) or after it (and saves the
-  /// account anew) -- never undone halfway.
+  /// A sign-in's save and a sign-out run one at a time, so a sign-in that
+  /// lands while a sign-out forgets the account is either before it (and goes
+  /// with it) or after it (and saves the account anew) -- never undone
+  /// halfway.
   final Lock _accountChanges = Lock();
 
   LibreChatRegistryStore get _store => _ref.read(libreChatRegistryStoreProvider);
@@ -547,7 +542,6 @@ final class LibreChatAccounts {
         }
         requireCurrent();
         await store.sessionStore(account.id).write(session);
-        _signIns.update(account.id, (count) => count + 1, ifAbsent: () => 1);
         await _ref
             .read(libreChatRegistryProvider.notifier)
             .save(account, activate: activate);
@@ -568,8 +562,6 @@ final class LibreChatAccounts {
         account;
   }
 
-  /// Signs [accountId] out: ends its session on the server (best effort),
-  /// deletes its local database and forgets it.
   void _scopeEnded(String scope) {
     try {
       _ref.read(hostNotificationScopeEndedProvider)(scope);
@@ -583,38 +575,24 @@ final class LibreChatAccounts {
     }
   }
 
+  /// Signs [accountId] out: forgets it with its local database, and has its
+  /// server end the session once that is off this device (best effort). The
+  /// answer is not waited for: the account is gone here whatever it is.
   Future<void> signOut(String accountId) async {
     if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
         _ref.read(activeLibreChatAccountProvider)?.id == accountId) {
       _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     }
-    final signIns = _signIns[accountId];
-    final registry = await _ref.read(libreChatRegistryProvider.future);
-    final account = registry.byId(accountId);
-    final store = _store.sessionStore(accountId);
-    final session = await store.read();
-    if (account != null && session != null) {
-      final auth = LibreChatAuthService(
-        account.server,
-        adapter: _ref.read(libreChatHttpAdapterProvider),
-      );
-      try {
-        await auth.signOut(session);
-      } finally {
-        auth.close();
-      }
-    }
     await _accountChanges.synchronized(() async {
-      // Signed in to again while the server was told: that sign-in, and the
-      // chats it brings, stay. A renewal meanwhile is no sign-in, though it
-      // stores a new session too. Asked here, where no sign-in can land
-      // until this one is done.
-      if (_signIns[accountId] != signIns) return;
+      final registry = await _ref.read(libreChatRegistryProvider.future);
+      final account = registry.byId(accountId);
+      var session = await _store.sessionStore(accountId).read();
       // The session in use ends first: a renewal or cookie it is still
       // saving lands before the clear, and none it makes later reaches the
-      // store.
+      // store. It can be newer than what is stored.
       final live = _ref.read(libreChatSessionProvider).asData?.value;
       if (live is LibreChatSignedInState && live.account.id == accountId) {
+        session = live.handle.current ?? session;
         await live.handle.end();
       }
       // So does one switched away from, which can still be saving: what it
@@ -622,6 +600,9 @@ final class LibreChatAccounts {
       await _store.retireSessionStores(accountId);
       // Through a store handed out now: the one read above is retired.
       await _store.sessionStore(accountId).clear();
+      // Nothing here knows the session from now on: asked also when the
+      // account can't be removed, which a later try could not make up for.
+      if (account != null && session != null) _endOnServer(account, session);
       await _ref.read(libreChatRegistryProvider.notifier).remove(accountId);
       // Its replies' notifications name its chats: they go with it.
       _scopeEnded(NotificationScope.libreChat(accountId).value);
@@ -639,6 +620,15 @@ final class LibreChatAccounts {
         );
       }
     });
+  }
+
+  /// Has [account]'s server end [session], without waiting for it.
+  void _endOnServer(LibreChatAccount account, LibreChatSession session) {
+    final auth = LibreChatAuthService(
+      account.server,
+      adapter: _ref.read(libreChatHttpAdapterProvider),
+    );
+    unawaited(auth.signOut(session).whenComplete(auth.close));
   }
 
   /// Keeps the databases on disk that no saved account owns closed until
@@ -740,12 +730,7 @@ final class LibreChatAccounts {
       // failed clear leaves for the next start only forgets what is stored
       // here, and could not end these sessions.
       for (final (account, session) in accounts) {
-        if (session == null) continue;
-        final auth = LibreChatAuthService(
-          account.server,
-          adapter: _ref.read(libreChatHttpAdapterProvider),
-        );
-        unawaited(auth.signOut(session).whenComplete(auth.close));
+        if (session != null) _endOnServer(account, session);
       }
       if (!databasesDeleted) {
         await _holdLeftoverDatabases(keepSavedAccounts: false, fallback: null);

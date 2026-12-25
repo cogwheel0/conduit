@@ -290,6 +290,7 @@ impl NotesArea {
 
     /// Shows `pane` again (a refused draft the user went back to).
     fn restore(&mut self, pane: Entity<NotePane>, cx: &mut Context<Self>) {
+        pane.update(cx, |p, cx| p.shown_again(cx));
         self.note = Some(pane);
         cx.notify();
     }

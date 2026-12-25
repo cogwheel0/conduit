@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "Titel wird erstellt …",
   "desktopNoteLoadFailed": "Diese Notiz konnte nicht geöffnet werden.",
   "desktopNoteMissingMessage": "Sie wurde vielleicht auf einem anderen Gerät gelöscht.",
+  "desktopNoteCopyKept": "Diese Notiz wurde an zwei Stellen geändert. Die andere Version ist in einer Konfliktkopie.",
+  "desktopNoteOpenCopy": "Kopie öffnen",
   "desktopNoteRecovered": "Diese Notiz wurde auf einem anderen Gerät gelöscht. Deine Änderungen wurden als neue Notiz behalten.",
   "desktopNoteUnsavedTitle": "Änderungen an „{title}“ behalten?",
   "desktopNoteUnsavedMessage": "Sie können nicht mehr in dieser Notiz gesichert werden. Du kannst sie als eigene Notiz behalten.",

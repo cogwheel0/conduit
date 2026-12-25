@@ -238,15 +238,22 @@ final class OpenAiCompatibleAdapter
     DirectConnectionProfile profile,
   ) async {
     final client = _client(profile);
+    final reading = CancelToken();
     try {
-      final response = await client.dio.get<ResponseBody>(
-        'images/models',
-        options: Options(responseType: ResponseType.stream),
-      );
-      return openRouterImageLimitsIn(
-        await decodeDirectJsonValue(response.data!),
-      );
+      Future<Map<String, int>> read() async {
+        final response = await client.dio.get<ResponseBody>(
+          'images/models',
+          cancelToken: reading,
+          options: Options(responseType: ResponseType.stream),
+        );
+        return openRouterImageLimitsIn(
+          await decodeDirectJsonValue(response.data!),
+        );
+      }
+
+      return await read().timeout(const Duration(seconds: 10));
     } finally {
+      reading.cancel();
       client.release();
     }
   }
@@ -393,6 +400,7 @@ final class OpenAiCompatibleAdapter
               cancelToken: transportCancelToken,
               emitter: emitter,
               useResponsesApi: responsesMode,
+              sensitiveValues: sensitiveValues,
             );
             transportCompletedCleanly = emitter.completedSuccessfully;
           } else if (responsesMode || toolTurnOverResponses) {
@@ -531,6 +539,7 @@ final class OpenAiCompatibleAdapter
     required CancelToken cancelToken,
     required _DirectEmitter emitter,
     required bool useResponsesApi,
+    required Iterable<String> sensitiveValues,
   }) async {
     final pictures = openRouterInputReferences(request.messages);
     // Pictures go with the words of their own question, or not at all.
@@ -582,21 +591,32 @@ final class OpenAiCompatibleAdapter
       }
     }
 
-    final response = await dio.post<ResponseBody>(
-      'images',
-      cancelToken: cancelToken,
-      data: <String, dynamic>{
-        'model': openRouterImageModel(request.imageGenerationModel),
-        'prompt': imagePrompt,
-        if (pictures.isNotEmpty) 'input_references': pictures,
-        'n': 1,
-      },
-      options: Options(
-        responseType: ResponseType.stream,
-        receiveTimeout: streamFirstEventTimeout,
-        headers: const <String, String>{'Accept': 'application/json'},
-      ),
-    );
+    final Response<ResponseBody> response;
+    try {
+      response = await dio.post<ResponseBody>(
+        'images',
+        cancelToken: cancelToken,
+        data: <String, dynamic>{
+          'model': openRouterImageModel(request.imageGenerationModel),
+          'prompt': imagePrompt,
+          if (pictures.isNotEmpty) 'input_references': pictures,
+          'n': 1,
+        },
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: streamFirstEventTimeout,
+          headers: const <String, String>{'Accept': 'application/json'},
+        ),
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 404) rethrow;
+      throw openRouterImageModelMissing(
+        await normalizeDirectProviderErrorWithBody(
+          error,
+          sensitiveValues: sensitiveValues,
+        ),
+      );
+    }
     final responseBody = response.data;
     if (responseBody == null) {
       throw const FormatException('OpenRouter returned an empty image body.');
@@ -2034,7 +2054,6 @@ Object? _chatPayloadError(Map<String, dynamic> payload) {
   }
   return null;
 }
-
 
 void _emitChatPayload(Map<String, dynamic> payload, _DirectEmitter emitter) {
   _emitOpenRouterPayloadExtensions(payload, emitter);

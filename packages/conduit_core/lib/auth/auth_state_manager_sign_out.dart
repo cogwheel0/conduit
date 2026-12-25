@@ -461,11 +461,15 @@ extension _SignOut on AuthStateManager {
   bool _endedSession(String token) =>
       _recentlyRevokedTokens.any((ended) => sameOpenWebUiSession(ended, token));
 
-  void _rememberRemotelyRevokedToken(String? token) {
+  void _rememberRemotelyRevokedToken(
+    String? token, {
+    List<void Function()>? takeBack,
+  }) {
     if (token == null || token.isEmpty) return;
-    _recentlyRevokedTokens
-      ..remove(token)
-      ..add(token);
+    if (!_recentlyRevokedTokens.remove(token)) {
+      takeBack?.add(() => _recentlyRevokedTokens.remove(token));
+    }
+    _recentlyRevokedTokens.add(token);
     if (_recentlyRevokedTokens.length > 8) _recentlyRevokedTokens.removeAt(0);
   }
 
@@ -522,66 +526,106 @@ extension _SignOut on AuthStateManager {
     }
   }
 
-  /// Asks the server to end the session of [accountId], the account in use,
-  /// which is being removed: true once it answered. A renewal of it answered
-  /// from now on ends it itself ([_takeUpUnsavedRenewal]).
-  Future<bool> _endRemovedSession(
+  /// The sessions of [accountId], which is being removed, and where they are
+  /// held: read before storage forgets them, for [_endRemovedSessions]. A
+  /// renewal of one answered from now on ends it itself
+  /// ([_takeUpUnsavedRenewal]). Best effort: one that can't be read is left
+  /// to lapse. `takeBack` undoes what this marks, and nothing marked before,
+  /// for a removal that fails.
+  Future<
+    ({
+      List<({ServerConfig config, String token})> sessions,
+      void Function() takeBack,
+    })
+  >
+  _sessionsToEnd(
     OptimizedStorageService storage,
-    String accountId,
-  ) async {
-    final api = _ref.read(apiServiceProvider);
-    final snapshot = api?.captureAuthSnapshot();
-    final clientToken = api?.authToken;
+    String accountId, {
+    required bool active,
+  }) async {
+    final undos = <void Function()>[];
+    return (
+      sessions: await _markSessionsToEnd(
+        storage,
+        accountId,
+        active: active,
+        takeBack: undos,
+      ),
+      takeBack: () {
+        for (final undo in undos) {
+          undo();
+        }
+      },
+    );
+  }
+
+  Future<List<({ServerConfig config, String token})>> _markSessionsToEnd(
+    OptimizedStorageService storage,
+    String accountId, {
+    required bool active,
+    required List<void Function()> takeBack,
+  }) async {
+    final api = active ? _ref.read(apiServiceProvider) : null;
+    final ending = _EndingSession(api?.authToken);
     var config = api?.serverConfig;
-    final ending = _EndingSession(clientToken);
     // Remembered before anything is awaited, as a sign-out's is.
-    _rememberRemotelyRevokedToken(clientToken);
-    if (ending.newest == null) {
-      try {
+    _rememberRemotelyRevokedToken(ending.newest, takeBack: takeBack);
+    try {
+      if (!active) {
+        // The token and where it was kept for, read together: a server edit
+        // between two reads would send the old token to its new address.
+        final vaulted = await storage.vaultedSessions(accountIds: {accountId});
+        return [
+          for (final session in vaulted)
+            (
+              config: session.config,
+              token:
+                  _newestOf(
+                    _EndingSession(session.token),
+                    accountId,
+                    takeBack,
+                  ) ??
+                  session.token,
+            ),
+        ];
+      }
+      if (ending.newest == null) {
         final saved = await storage.savedSessionFor(accountId);
         config = saved.config ?? config;
         ending.observe(saved.token);
-      } catch (error) {
-        _logAuthenticationFailure('removal-session-read-failed', error);
       }
-    }
-    _takeUpUnsavedRenewal(ending, accountId);
-    final ended = ending.newest;
-    if (ended == null || config == null) return false;
-    if (api == null || ended != clientToken) {
-      return _revokeSession(config: config, token: ended);
-    }
-    try {
-      await api.logout(authSnapshot: snapshot).timeout(_signOutServerLimit);
-      return true;
     } catch (error) {
-      _logAuthenticationFailure('server-logout-failed', error);
-      return false;
+      _logAuthenticationFailure('removal-session-read-failed', error);
     }
+    final token = _newestOf(ending, accountId, takeBack);
+    return [
+      if (token != null && config != null) (config: config, token: token),
+    ];
   }
 
-  /// Asks the server to end the session [accountId], not in use, keeps in
-  /// its vault. Best effort, and as [_endRemovedSession] for its renewals.
-  Future<void> _revokeVaultedSession(
-    OptimizedStorageService storage,
+  String? _newestOf(
+    _EndingSession ending,
     String accountId,
-  ) async {
-    try {
-      // The token and where it was kept for, read together: a server edit
-      // between two reads would send the old token to its new address.
-      for (final session in await storage.vaultedSessions(
-        accountIds: {accountId},
-      )) {
-        final ending = _EndingSession(session.token);
-        _takeUpUnsavedRenewal(ending, accountId);
-        await _revokeSession(
-          config: session.config,
-          token: ending.newest ?? session.token,
-        );
-      }
-    } catch (error) {
-      _logAuthenticationFailure('vaulted-session-revoke-failed', error);
-    }
+    List<void Function()> takeBack,
+  ) {
+    _takeUpUnsavedRenewal(ending, accountId, takeBack: takeBack);
+    return ending.newest;
+  }
+
+  /// Has their servers end [sessions], of an account that is gone here. Not
+  /// waited for; until they answered, a sign-out is still running to a
+  /// sign-in that is handed one of these tokens again.
+  void _endRemovedSessions(
+    List<({ServerConfig config, String token})> sessions,
+  ) {
+    if (sessions.isEmpty) return;
+    _activeLogoutOperations++;
+    unawaited(
+      Future.wait([
+        for (final (:config, :token) in sessions)
+          _revokeSession(config: config, token: token),
+      ]).whenComplete(() => _activeLogoutOperations--),
+    );
   }
 
   /// Holds the renewals of every saved account: [accountId]'s (the one in
