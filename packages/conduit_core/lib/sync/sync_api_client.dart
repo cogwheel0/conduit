@@ -69,7 +69,8 @@ final class StaleParentRefusal extends SyncTerminalException {
   String toString() => kStaleParentError;
 }
 
-/// The server refused a write's body as malformed (HTTP 400 or 422).
+/// The server refused a write's body as malformed (HTTP 400 or 422), or, for a
+/// note, as made for a page that has changed since (409).
 ///
 /// Unlike [SyncTerminalException] this is retried like any transient error,
 /// since a 400 can also stand for a server fault. It lets a writer that knows
@@ -308,7 +309,7 @@ abstract interface class SyncApiClient {
   /// carries `title`; `data` and `page_id` only when the data axis changed —
   /// WARNING B). Returns the updated `NoteModel` map; null on 404 (gone).
   /// 401/403 throws [SyncTerminalException]; a body the server refuses
-  /// (400/422) throws [SyncRejectedException].
+  /// (400/409/422) throws [SyncRejectedException].
   Future<Map<String, dynamic>?> updateNote(
     String id,
     Map<String, dynamic> patch,

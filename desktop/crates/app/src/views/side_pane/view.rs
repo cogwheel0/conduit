@@ -411,9 +411,7 @@ impl SidePane {
                     .with_devtools(false)
                     .with_background_color(bg)
                     // Only the document itself (and its about:srcdoc frame).
-                    .with_navigation_handler(|url: String| {
-                        url.starts_with("about:") || url.starts_with("data:")
-                    })
+                    .with_navigation_handler(|url: String| preview::own_document(&url))
                     .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
                 self.web = InlineWebView::held(builder, window, &[], &[]);
                 self.loaded = self.web.as_ref().map(|_| hash);

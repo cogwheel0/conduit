@@ -265,7 +265,10 @@ bool _chatMutationAccountIsCurrent(dynamic ref, ChatMutationOwnerToken token) =>
           token.openWebUiAuthSessionEpoch,
         );
 
+/// Never for a shared chat ([isSharedLinkChatId]): it takes no change and no
+/// message, whoever asks.
 bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
+  if (isSharedLinkChatId(token.conversation?.id)) return false;
   if (!_chatMutationAccountIsCurrent(ref, token)) return false;
   final current = ref.read(activeConversationProvider) as Conversation?;
   final origin = token.conversation;

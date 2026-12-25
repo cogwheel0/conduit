@@ -16,7 +16,7 @@ fn open_turn_of_three(
         {"id": "a2", "role": "assistant", "content": "High water at noon.",
             "timestampMs": 3, "model": "k"},
         {"id": "a3", "role": "assistant", "content": "Low water at six.",
-            "timestampMs": 4, "model": "k", "answerParts": ["a1", "a2", "a3"]}
+            "timestampMs": 4, "model": "k", "answerParts": ["a1", "a2", "a3"], "regenerateFrom": "a1"}
     ])));
     stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
     vcx.run_until_parked();

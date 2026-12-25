@@ -24,14 +24,17 @@ final class AnswerHistoryTests: XCTestCase {
   }
 
   /// The page once its first read of the chat is in (`fetched`).
-  private func shown(_ messages: [ChatMessageDto], readOnly: Bool = false) async -> TranscriptModel {
+  private func shown(
+    _ messages: [ChatMessageDto], readOnly: Bool = false, hasOlder: Bool = false
+  ) async -> TranscriptModel {
     host.answer(Methods.EventsSubscribe.self, EventSubscription())
     host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "c1"))
     host.answer(
       Methods.ChatsGet.self,
       ChatResult(
         chat: ChatDetail(
-          summary: ChatSummary(id: "c1", title: "Ferries", updatedAtMs: 0), messages: messages, readOnly: readOnly)))
+          summary: ChatSummary(id: "c1", title: "Ferries", updatedAtMs: 0), messages: messages, readOnly: readOnly,
+          hasOlder: hasOlder)))
     let model = TranscriptModel(client: host) { _ in }
     await withCheckedContinuation { (read: CheckedContinuation<Void, Never>) in
       var waiting: CheckedContinuation<Void, Never>? = read
@@ -145,6 +148,41 @@ final class AnswerHistoryTests: XCTestCase {
     XCTAssertEqual(
       host.params(Methods.TurnsRegenerate.self),
       [RegenerateTurn(chatId: "c1", messageId: "a1", withoutReasoningEffort: true)])
+  }
+
+  /// An answer with a report of the server's in it, over two pages: the older
+  /// page holds the start of its last part and sends the held rows again, as
+  /// they were when that page was read.
+  func testAnAnswerIsWrittenAgainFromWhereTheCoreSays() async throws {
+    var failed = TranscriptModelTests.answer("a5", "")
+    (failed.errorCode, failed.regenerateFrom) = ("generic", "a4")
+    let model = await shown(
+      [TranscriptModelTests.answer("a4", "Read again since."), failed], hasOlder: true)
+    host.answer(
+      Methods.TurnsRegenerate.self, SendTurnAccepted(chatId: "c1", userMessageId: "s1", assistantMessageId: "a6"))
+    try await model.regenerate("a5")
+
+    var report = TranscriptModelTests.question("s1", "Two ferries found.")
+    report.serverWritten = .subagent
+    var fourth = TranscriptModelTests.answer("a4", "An older state.")
+    var fifth = TranscriptModelTests.answer("a5", "An older state.")
+    (fourth.regenerateFrom, fifth.regenerateFrom) = ("a3", "a3")
+    var second = TranscriptModelTests.answer("a2", "Still looking.")
+    second.regenerateFrom = "a1"
+    host.answer(
+      Methods.ChatsLoadOlder.self,
+      ChatOlderResult(
+        messages: [
+          Self.question, TranscriptModelTests.answer("a1", "I asked a helper."), second, report,
+          TranscriptModelTests.answer("a3", "Two of them."), fourth, fifth,
+        ], hasOlder: false))
+    try await model.loadOlder()
+    XCTAssertEqual(model.rows.filter { $0.kind == .answer }.map(\.id), ["a1", "a2", "a3", "a4", "a5"])
+    XCTAssertEqual(model.stored.suffix(2).map(\.content), ["Read again since.", ""], "the newer state stays")
+    XCTAssertEqual(model.stored.last?.errorCode, "generic")
+
+    for row in ["a5", "a3", "a2"] { try await model.regenerate(row) }
+    XCTAssertEqual(host.params(Methods.TurnsRegenerate.self).map(\.messageId), ["a4", "a3", "a3", "a1"])
   }
 
   func testEachActionSendsItsCall() async {

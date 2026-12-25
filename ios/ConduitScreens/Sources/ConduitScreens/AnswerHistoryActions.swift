@@ -3,15 +3,38 @@ import ConduitStrings
 import Foundation
 
 extension TranscriptModel {
-  /// Runs the turn of `messageId`'s answer again; the answer it replaces
-  /// stays as a version. Without reasoning effort (Retry Without Reasoning
+  /// Runs the turn of `messageId`'s answer again, from where the core says it
+  /// is written again (`ChatMessageDto.regenerateFrom`, none: from itself); the
+  /// answer it replaces stays as a version. Without reasoning effort (Retry Without Reasoning
   /// Effort), the chat's saved effort and the picker's pick go back to
   /// automatic first, and the turn goes only once both have.
   public func regenerate(_ messageId: String, withoutReasoningEffort: Bool = false) async throws {
     guard let chatId else { return }
+    let from =
+      if let message = stored.first(where: { $0.id == messageId }) {
+        message.regenerateFrom ?? messageId
+      } else {
+        rows.first { $0.id == messageId }?.group.first ?? messageId
+      }
     _ = try await client.call(
       Methods.TurnsRegenerate.self,
-      RegenerateTurn(chatId: chatId, messageId: messageId, withoutReasoningEffort: withoutReasoningEffort))
+      RegenerateTurn(chatId: chatId, messageId: from, withoutReasoningEffort: withoutReasoningEffort))
+  }
+
+  /// `held` with an older page before it. The page has held messages again when
+  /// their answer starts further up now: only that start is taken from it, as
+  /// the message itself can have been read anew since.
+  static func joined(_ older: [ChatMessageDto], before held: [ChatMessageDto]) -> [ChatMessageDto] {
+    let have = Set(held.map(\.id))
+    let starts = Dictionary(
+      older.filter { have.contains($0.id) }.map { ($0.id, $0.regenerateFrom) }, uniquingKeysWith: { $1 })
+    return older.filter { !have.contains($0.id) }
+      + held.map { message in
+        guard let start = starts[message.id] ?? nil else { return message }
+        var message = message
+        message.regenerateFrom = start
+        return message
+      }
   }
 
   /// Fork, Branch from Here and Undo Last Turn on an answer's bar, as the

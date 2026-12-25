@@ -171,8 +171,65 @@ mod tests {
         );
     }
 
-    /// A live file is read on the machine of the model its event names, or of
-    /// the one the window has picked where it names none.
+    /// In Quick Ask, a file opens while its panel is on screen, and not once
+    /// that was closed.
+    #[gpui_kit::test]
+    fn a_file_clicked_in_quick_ask_opens_while_the_panel_shows(cx: &mut TestAppContext) {
+        use crate::stores::settings::SettingsStore;
+        use crate::views::quick_ask::QuickAskView;
+        let daemon = chats();
+        daemon.returns::<methods::TerminalAttach>(
+            serde_json::from_value(json!({
+                "handle": "0.h1", "cwd": "/", "supported": true, "portsOpenIn": "preview",
+            }))
+            .unwrap(),
+        );
+        daemon.on::<methods::TerminalRead>(|asked| {
+            Ok(json!({"name": asked["path"], "contentType": "text/plain", "text": "High water"}))
+        });
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        let store = view.read_with(vcx, |v, cx| {
+            let pane = v.chat_pane.read(cx);
+            pane.chat.as_ref().expect("no chat").store.downgrade()
+        });
+        let temp = crate::temp_dir_for_test();
+        let prefs = temp.path().join("prefs.json");
+        let ask = vcx.update(|window, cx| {
+            let settings = cx.new(|_| SettingsStore::load(prefs, false, vec!["en".into()]));
+            cx.new(|cx| QuickAskView::new(stores.clone(), settings, window, cx))
+        });
+        let at: ChatFileTerminalDto =
+            serde_json::from_value(json!({"serverId": "box", "path": "tides.txt"})).unwrap();
+        for closed in [false, true] {
+            ask.update_in(vcx, |a, window, cx| {
+                a.set_shown(true, cx);
+                a.open_chat("chat-a".into(), window, cx);
+            });
+            vcx.run_until_parked();
+            let host = RowHost {
+                store: store.clone(),
+                pane: RowSink::QuickAsk(ask.downgrade()),
+                server_id: None,
+                composer: None,
+            };
+            let slow = daemon.hold_one::<methods::TerminalRead>(0);
+            vcx.update(|window, cx| open(&host, &at, window, cx));
+            vcx.run_until_parked();
+            if closed {
+                ask.update(vcx, |a, cx| a.set_shown(false, cx));
+            }
+            slow.release();
+            vcx.run_until_parked();
+            let opened = vcx.update(|_, cx| sheet::current::<FileSheet>(cx).is_some());
+            assert_eq!(opened, !closed, "closed: {closed}");
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
+    }
+
+    /// A live file is read on the machine of the model its event names. Where
+    /// it names none, the daemon takes the chat's own, not what the window
+    /// has picked.
     #[gpui_kit::test]
     fn a_live_file_names_its_model(cx: &mut TestAppContext) {
         let daemon = chats();
@@ -202,6 +259,6 @@ mod tests {
         }
         let asked = daemon.calls::<methods::TerminalAttach>();
         let models: Vec<_> = asked.iter().map(|a| a["modelId"].as_str()).collect();
-        assert_eq!(models, [Some("otter"), Some("nova")]);
+        assert_eq!(models, [Some("otter"), None]);
     }
 }
