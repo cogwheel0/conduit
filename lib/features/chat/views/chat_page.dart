@@ -133,6 +133,7 @@ import '../widgets/chat_backend_not_ready_notice.dart';
 import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
+import '../widgets/temporary_chat_refused_notice.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
 import '../widgets/chat_comparison_widgets.dart';
@@ -673,7 +674,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   // Whose name [_cachedGreetingName] is: it never greets another account.
   PrimaryAccountRef? _greetingAccount;
   bool _greetingReady = false;
-  ProviderSubscription<String?>? _screenContextSub;
+  ProviderSubscription<ScreenRequest?>? _screenRequestSub;
   ProviderSubscription<bool>? _conversationLoadingSub;
   ProviderSubscription<bool>? _reviewerModeSub;
   ProviderSubscription<String?>? _conversationIdSub;
@@ -714,14 +715,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ChatScrollAnchor? _initialScrollAnchor;
   final ChatMessageSendAdmissionGuard _messageSendAdmission =
       ChatMessageSendAdmissionGuard();
-  bool _screenContextSubmissionScheduled = false;
+  bool _screenRequestScheduled = false;
   // A page summary waits until the page has chosen its first model, or it
   // would be sent on whichever model happens to be listed first.
   bool _initialModelChosen = false;
-  String? _screenContextInFlight;
-  Timer? _screenContextRetryTimer;
-  String? _screenContextRetryContext;
-  int _screenContextRetryAttempts = 0;
+  bool _screenRequestInFlight = false;
+  ({Object? draft, ChatSendPlaceholderHandle handle})? _firstSend;
 
   bool get _wantsPinToTop => _pinToTopState.isActive;
   bool get _shouldAutoFollowPinnedTurn =>
@@ -879,6 +878,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
     final sourceConversationGeneration = _conversationOwnerGeneration;
+    final sourceId = conversationScopedId(ref.read(activeConversationProvider)!);
     setState(() {
       _isSavingTemporary = true;
     });
@@ -892,6 +892,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted) return;
       switch (outcome) {
         case TemporaryChatSaveOutcome.saved:
+          if (ref.read(activeConversationProvider) case final saved?) {
+            ref
+                .read(screenRequestProvider)
+                ?.chatMoved(from: sourceId, to: conversationScopedId(saved));
+          }
           AdaptiveSnackBar.show(
             context,
             message: AppLocalizations.of(context)!.chatSaved,
@@ -911,7 +916,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         setState(() {
           _isSavingTemporary = false;
         });
-        _scheduleScreenContextSubmission();
+        _scheduleScreenRequest();
       } else {
         _isSavingTemporary = false;
       }
@@ -1013,21 +1018,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _nativeScreenPushed = ref.read(nativeScreenPushedProvider)
       ..addListener(_reportShownChat);
 
-    _screenContextSub = ref.listenManual(screenContextProvider, (_, next) {
-      if (next == null || next.isEmpty) {
-        _resetScreenContextRetry();
-        return;
-      }
-      if (next != _screenContextRetryContext) {
-        _resetScreenContextRetry(context: next);
-      }
-      _scheduleScreenContextSubmission();
-    });
+    _screenRequestSub = ref.listenManual(
+      screenRequestProvider,
+      (_, _) => _scheduleScreenRequest(),
+    );
     _conversationLoadingSub = ref.listenManual(isLoadingConversationProvider, (
       _,
       isLoading,
     ) {
-      if (!isLoading) _scheduleScreenContextSubmission();
+      if (!isLoading) _scheduleScreenRequest();
     });
     _reviewerModeSub = ref.listenManual(reviewerModeProvider, (_, next) {
       if (!next || ref.read(selectedModelProvider) != null) return;
@@ -1104,11 +1103,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
       // The assistant can store a page to summarize before this page exists,
       // on a cold start, or while it chose its model. Send it now.
-      final waitingContext = ref.read(screenContextProvider);
-      if (waitingContext != null && waitingContext.isNotEmpty) {
-        _resetScreenContextRetry(context: waitingContext);
-        _scheduleScreenContextSubmission();
-      }
+      _scheduleScreenRequest();
 
       // Then check for demo conversation in reviewer mode
       await _checkAndLoadDemoConversation();
@@ -1166,7 +1161,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _nativeScreenPushed.removeListener(_reportShownChat);
     scheduleMicrotask(() => _shownChats.show(_shownChatView, null));
     _livePromptNotifier.pageClosed();
-    _screenContextSub?.close();
+    _screenRequestSub?.close();
     _conversationLoadingSub?.close();
     _reviewerModeSub?.close();
     _conversationIdSub?.close();
@@ -1178,7 +1173,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _hermesStreamingSub?.close();
     _hermesTranscriptRefreshGeneration++;
     _markdownPrewarmThrottle.cancel();
-    _screenContextRetryTimer?.cancel();
     _cancelExplicitLatestNavigation();
     _cancelPendingViewportNavigation();
     _endScrollProfile(reason: 'disposed');
@@ -1729,80 +1723,50 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<bool> _handleVisualizationMessage(String text) =>
       _handleFollowUpSend(text.trim());
 
-  void _scheduleScreenContextSubmission() {
-    if (!_initialModelChosen ||
-        _screenContextSubmissionScheduled ||
-        _screenContextInFlight != null) {
-      return;
-    }
-    _screenContextSubmissionScheduled = true;
+  /// Sends a waiting screen request, into the chat it was asked in or nowhere.
+  /// While the page can't send, whatever it waits for calls this again.
+  void _scheduleScreenRequest() {
+    final request = ref.read(screenRequestProvider);
+    if (request == null || !_initialModelChosen) return;
+    request.askIn(ref);
+    if (!_canTakeScreenRequest || _screenRequestScheduled) return;
+    _screenRequestScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      _screenContextSubmissionScheduled = false;
-      if (!mounted || _screenContextInFlight != null) return;
-      final screenContext = ref.read(screenContextProvider);
-      if (screenContext == null || screenContext.isEmpty) return;
+      _screenRequestScheduled = false;
+      if (!mounted || !_canTakeScreenRequest) return;
+      final request = ref.read(screenRequestProvider);
+      if (request == null) return;
+      request.askIn(ref);
 
-      _screenContextInFlight = screenContext;
-      final result = await _sendMessage(
-        'Here is the content of my screen:\n\n$screenContext\n\n'
-        'Can you summarize this?',
-        sentFiles: _captureSentFiles(),
-      );
+      _screenRequestInFlight = true;
+      final unsaid =
+          !request.isForOpenChat(ref, firstSend: _firstSend) ||
+          (await _sendMessage(
+            'Here is the content of my screen:\n\n${request.text}\n\n'
+            'Can you summarize this?',
+            sentFiles: _captureSentFiles(),
+          )).unsaid;
+      _screenRequestInFlight = false;
       if (!mounted) return;
-
-      final currentContext = ref.read(screenContextProvider);
-      _screenContextInFlight = null;
-      if (debugShouldConsumeScreenContextForTesting(
-        sendDispatched: result.dispatched,
-        submittedContext: screenContext,
-        currentContext: currentContext,
-      )) {
-        _resetScreenContextRetry();
-        ref.read(screenContextProvider.notifier).setContext(null);
-        return;
+      ref.read(screenRequestProvider.notifier).end(request);
+      if (unsaid) {
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.assistantScreenNotSent,
+          type: AdaptiveSnackBarType.error,
+        );
       }
-      if (debugShouldRetryScreenContextForTesting(
-        sendDispatched: result.dispatched,
-        submittedContext: screenContext,
-        currentContext: currentContext,
-        sendAdmissionHeld: _messageSendAdmission.isHeld,
-        isSavingTemporary: _isSavingTemporary,
+      _scheduleScreenRequest();
+    });
+  }
+
+  bool get _canTakeScreenRequest =>
+      !_screenRequestInFlight &&
+      debugCanSubmitChatMessageForTesting(
         isLoadingConversation: ref.read(isLoadingConversationProvider),
-      )) {
-        if (currentContext != screenContext) {
-          if (currentContext != null && currentContext.isNotEmpty) {
-            _scheduleScreenContextSubmission();
-          }
-        } else if (!result.dispatched) {
-          _scheduleScreenContextRetry(screenContext);
-        }
-      }
-    });
-  }
-
-  void _resetScreenContextRetry({String? context}) {
-    _screenContextRetryTimer?.cancel();
-    _screenContextRetryTimer = null;
-    _screenContextRetryContext = context;
-    _screenContextRetryAttempts = 0;
-  }
-
-  void _scheduleScreenContextRetry(String screenContext) {
-    if (_screenContextRetryContext != screenContext) {
-      _resetScreenContextRetry(context: screenContext);
-    }
-    if (_screenContextRetryTimer != null) return;
-    final delay = debugScreenContextRetryDelayForTesting(
-      completedRetries: _screenContextRetryAttempts,
-    );
-    if (delay == null) return;
-    _screenContextRetryAttempts += 1;
-    _screenContextRetryTimer = Timer(delay, () {
-      _screenContextRetryTimer = null;
-      if (!mounted || ref.read(screenContextProvider) != screenContext) return;
-      _scheduleScreenContextSubmission();
-    });
-  }
+        isSavingTemporary: _isSavingTemporary,
+        isPreparingMessageSend: _messageSendAdmission.isHeld,
+      );
 
   void _activatePinToTopAnchor(
     ChatSendPlaceholderHandle handle, {
@@ -1859,8 +1823,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Sends [text] with [sentFiles], the composer's files taken for it; a send
   /// with none (a tapped follow-up) takes no file. [contextAttachments]
-  /// replaces the composer's context, which it leaves in place.
-  Future<({bool admitted, bool dispatched})> _sendMessage(
+  /// replaces the composer's context, which it leaves in place. `unsaid`: it
+  /// went nowhere, and the user wasn't told.
+  Future<({bool unsaid, bool dispatched})> _sendMessage(
     String text, {
     MediaAttachmentOwnershipSnapshot? sentFiles,
     List<ChatContextAttachment>? contextAttachments,
@@ -1885,7 +1850,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  Future<({bool admitted, bool dispatched})> _sendMessageWithFiles(
+  Future<({bool unsaid, bool dispatched})> _sendMessageWithFiles(
     String text, {
     required MediaAttachmentOwnershipSnapshot? sentFiles,
     List<ChatContextAttachment>? contextAttachments,
@@ -1902,12 +1867,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       isSavingTemporary: _isSavingTemporary,
       isPreparingMessageSend: _messageSendAdmission.isHeld,
     )) {
-      return (admitted: false, dispatched: false);
+      return (unsaid: true, dispatched: false);
     }
     final sendOwner = _messageSendAdmission.tryAcquire();
-    if (sendOwner == null) return (admitted: false, dispatched: false);
+    if (sendOwner == null) return (unsaid: true, dispatched: false);
     if (mounted) setState(() {});
-    late final bool dispatched;
+    late final bool? dispatched;
     try {
       dispatched = await _sendMessageAfterAdmission(
         text,
@@ -1923,10 +1888,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     } finally {
       _releaseMessageSendAdmission(sendOwner);
     }
-    return (admitted: true, dispatched: dispatched);
+    return (unsaid: dispatched == null, dispatched: dispatched ?? false);
   }
 
-  Future<bool> _sendMessageAfterAdmission(
+  /// Null: it went nowhere, and nothing was said.
+  Future<bool?> _sendMessageAfterAdmission(
     String text, {
     required ChatSendOwner owner,
     required MediaAttachmentOwnershipSnapshot? sentFiles,
@@ -1953,7 +1919,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             mounted &&
             (contextAttachments != null || chatSendTrayIsCurrent(ref, owner)),
       );
-      if (!mounted || model == ModelForSend.overtaken) return false;
+      if (!mounted || model == ModelForSend.overtaken) return null;
       if (model == ModelForSend.none) {
         showNoModelToSendWith(context);
         return false;
@@ -1972,7 +1938,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         );
         if (preparing != null) await preparing;
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
-          return false;
+          return null;
         }
         selectedModel = ref.read(selectedModelProvider);
       }
@@ -2037,6 +2003,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           attachmentStates: sentFiles?.attachments,
         );
         pendingSends = handles;
+        _noteFirstSend(owner, handles.first);
         onComparisonCommitted?.call(handles.first);
         _releaseMessageSendAdmission(sendOwner);
         _activatePinToTopAnchor(
@@ -2056,6 +2023,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
+            _noteFirstSend(owner, handle);
             _releaseMessageSendAdmission(sendOwner);
             pendingSend = handle;
             onSendPrepared?.call(handle);
@@ -2136,16 +2104,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // for the context to be removed or another model chosen.
       if (mounted) showChatContextNotTaken(context);
       return false;
-    } on LibreChatTemporaryChatException {
+    } on TemporaryChatRefused catch (error) {
       // Refused before anything was sent; the draft stays for once temporary
       // chat is off.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.libreChatTemporaryChatOff,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
+      if (mounted) showTemporaryChatRefused(context, error);
       return false;
     } on LibreChatReplyRunningException {
       // Refused before anything was written; the draft stays for once the
@@ -2164,9 +2126,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // Said only in the chat it was asked for, while that is on screen.
       final refusal = pendingSend == null ? fileRefusalOf(e) : null;
       if (refusal != null) {
-        if (!mounted || !_onScreen) return false;
-        final here = chatMutationTokenStillActive(ref, owner.chat);
-        if (here) showSendFileRefused(context, refusal);
+        if (!mounted || !_onScreen) return null;
+        if (!chatMutationTokenStillActive(ref, owner.chat)) return null;
+        showSendFileRefused(context, refusal);
         return false;
       }
       // durableSend persists rows + drains synchronously; on failure (DB error,
@@ -2182,14 +2144,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       for (final handle in pendingSends) {
         recoverFailedChatSend(ref, e, handle);
       }
+      if (pendingSend == null && pendingSends.isEmpty) return null;
     }
     return didDispatch;
+  }
+
+  void _noteFirstSend(ChatSendOwner owner, ChatSendPlaceholderHandle handle) {
+    if (owner.chat.conversation != null) return;
+    _firstSend = (draft: owner.chat.draft, handle: handle);
   }
 
   void _releaseMessageSendAdmission(Object sendOwner) {
     if (!_messageSendAdmission.release(sendOwner)) return;
     if (mounted) setState(() {});
-    _scheduleScreenContextSubmission();
+    _scheduleScreenRequest();
   }
 
   // Inline voice input now handled directly inside ModernChatInput.
@@ -5449,7 +5417,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         startDictation: () => link.composer?.startDictation(),
         stopDictation: () => link.composer?.stopDictation(),
         cancelDictation: () => unawaited(link.composer?.cancelDictation()),
-        sendStarted: (send) => link.composer?.sendStarted(send),
+        sendStarted: (send, chatId, {required queued}) =>
+            link.composer?.sendStarted(send, chatId, queued: queued),
         sendSettled: (send, accepted) =>
             link.composer?.sendSettled(send, accepted),
         runAttachAction: (id) => link.composer?.runAttachAction(id),
@@ -5662,6 +5631,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       held: holdsNewChatActions,
       temporary: isTemporary,
       temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
+      temporaryChatAllowed: mayStartTemporaryChat(ref.watch, selectedModel),
       hermes: isHermes,
       libreChat:
           (selectedModel != null && isLibreChatModel(selectedModel)) ||
@@ -6894,46 +6864,6 @@ bool debugCanUsePersistedOpenWebUiPromptForTesting({
   ownerConversationId: ownerConversationId,
   activeConversationId: activeConversationId,
 );
-
-@visibleForTesting
-bool debugShouldConsumeScreenContextForTesting({
-  required bool sendDispatched,
-  required String submittedContext,
-  required String? currentContext,
-}) {
-  return sendDispatched && currentContext == submittedContext;
-}
-
-@visibleForTesting
-bool debugShouldRetryScreenContextForTesting({
-  required bool sendDispatched,
-  required String submittedContext,
-  required String? currentContext,
-  required bool sendAdmissionHeld,
-  required bool isSavingTemporary,
-  required bool isLoadingConversation,
-}) {
-  return !debugShouldConsumeScreenContextForTesting(
-        sendDispatched: sendDispatched,
-        submittedContext: submittedContext,
-        currentContext: currentContext,
-      ) &&
-      !sendAdmissionHeld &&
-      !isSavingTemporary &&
-      !isLoadingConversation;
-}
-
-@visibleForTesting
-Duration? debugScreenContextRetryDelayForTesting({
-  required int completedRetries,
-}) {
-  return switch (completedRetries) {
-    0 => const Duration(milliseconds: 250),
-    1 => const Duration(milliseconds: 500),
-    2 => const Duration(seconds: 1),
-    _ => null,
-  };
-}
 
 /// Owns the short admission window before a durable send has captured its
 /// composer attachments. Releases are identity-fenced so completion of an

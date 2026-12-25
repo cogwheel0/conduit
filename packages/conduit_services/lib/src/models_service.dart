@@ -37,7 +37,11 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directConnectionProfilesProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
-    show directBindingOf, isAppleFoundationModel, isLocallyMintedDirectModel;
+    show
+        DirectModelSource,
+        directBindingOf,
+        isAppleFoundationModel,
+        isLocallyMintedDirectModel;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'

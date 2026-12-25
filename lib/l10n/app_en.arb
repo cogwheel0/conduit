@@ -5360,6 +5360,10 @@
   "@assistantSummarizePage": {
     "description": "Button on the Android assistant panel, shown over another app: sends the text on the screen to a new chat to summarize."
   },
+  "assistantScreenNotSent": "Your screen wasn't sent. Open the chat you want and ask again.",
+  "@assistantScreenNotSent": {
+    "description": "Notice in the chat after 'Summarize page' on the Android assistant panel, when another chat or account was opened before the text on the screen could be sent: it goes to no other chat."
+  },
   "assistantAskAboutPage": "Ask about page",
   "@assistantAskAboutPage": {
     "description": "Button on the Android assistant panel, shown over another app: starts a chat with a screenshot of the screen to ask about."
@@ -10844,6 +10848,14 @@
   "@computerSend": {"description": "Computer viewer: Send."},
   "computerZoom": "Zoom In",
   "@computerZoom": {"description": "Computer viewer: Zoom."},
+  "temporaryChatsTurnedOff": "Your server has turned off temporary chats for your account.",
+  "@temporaryChatsTurnedOff": {
+    "description": "Settings, under Start Temporary Chats, which is off and greyed: the Open WebUI server's administrator has switched off temporary chats for this account."
+  },
+  "temporaryChatNotAllowed": "Your server has turned off temporary chats for your account. Turn off Temporary Chat to send.",
+  "@temporaryChatNotAllowed": {
+    "description": "Shown when a new temporary chat is not sent, because the Open WebUI server's administrator has switched off temporary chats for this account. The switch is named as in temporaryChat."
+  },
   "libreChatTemporaryChatOff": "LibreChat saves every chat. Turn off Temporary Chat to send.",
   "@libreChatTemporaryChatOff": {
     "description": "Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat."
@@ -13464,6 +13476,14 @@
   "fileRefusalModelReadsNoImages": "This model doesn't read pictures. Remove the picture, or choose a model that reads them.",
   "@fileRefusalModelReadsNoImages": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures."
+  },
+  "fileRefusalImageModelTakesNoImages": "The image generation model makes pictures from words alone. Remove the picture, or choose another image generation model in Settings.",
+  "@fileRefusalImageModelTakesNoImages": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. A picture was asked for with a picture attached, and the model chosen in Settings (Default Image Generation Model) can't take one."
+  },
+  "fileRefusalPictureNeedsWords": "Write what the picture should show. The image generation model can't work from an attached picture alone.",
+  "@fileRefusalPictureNeedsWords": {
+    "description": "Shown as a notice when a message with files is not sent, or as an answer's error. A picture was asked for with a picture attached and no words, and the model that makes pictures needs some."
   },
   "fileRefusalPdfNotTaken": "This Hermes server can't read PDFs. Attach a text or DOCX file instead.",
   "@fileRefusalPdfNotTaken": {

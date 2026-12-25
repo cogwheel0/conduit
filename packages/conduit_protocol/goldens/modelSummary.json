@@ -6,5 +6,6 @@
   "capabilities": [
     "tools",
     "vision"
-  ]
+  ],
+  "fromDevice": false
 }
