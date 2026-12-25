@@ -12,6 +12,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart' show TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/testing.dart';
@@ -32,6 +33,19 @@ class _Client extends FakeSyncApiClient {
   _Client(super.server);
 
   bool rolledBack = false;
+
+  /// Runs once the chat was read for a push whose stop the server has taken.
+  void Function()? onReadAfterStop;
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    final read = await super.getChatRaw(id);
+    if (server.chatStops.isNotEmpty) {
+      onReadAfterStop?.call();
+      onReadAfterStop = null;
+    }
+    return read;
+  }
 
   @override
   Future<Map<String, dynamic>?> updateChat(
@@ -200,7 +214,6 @@ void main() {
   }
 
   for (final (name, done, stopped, here) in [
-    ('stopped here, its stop asked by the save', false, true, ''),
     ('stopped here, finished on the server before', true, true, ''),
     ('cut off here, still written there', false, false, 'Tenmoku'),
   ]) {
@@ -217,6 +230,43 @@ void main() {
       check((await db.messagesDao.getMessage(_chatId, 'a1'))!.content)
           .equals('Tenmoku, reduced.');
     });
+  }
+
+  // Open WebUI with Redis lists no run any more, and has answered the Stop,
+  // before it saves the stopped answer. That save comes at any later moment.
+  for (final stopped in [true, false]) {
+    for (final keepsLeftOut in [true, false]) {
+      for (final late in [
+        'as this push reads the chat after its own stop',
+        'once this push is over',
+        'never',
+      ]) {
+        test('an answer ${stopped ? 'stopped' : 'cut off'} here, which the '
+            'push\'s stop finishes with less, keeps the most of it when the '
+            'server saves the rest $late'
+            '${keepsLeftOut ? '' : ', of an older server'}', () async {
+          client.keepsLeftOut = keepsLeftOut;
+          const rest = 'Tenmoku, reduced.';
+          await seed(done: false);
+          await finishHere('Tenmoku', stopped: stopped);
+          client.onReadAfterStop = () {
+            if (late.startsWith('as')) serverWrites(rest);
+          };
+
+          await push
+              .pushUpdateChat(_chatId)
+              .onError<TimedOutboxDeferral>((_, _) {});
+          if (late.startsWith('once')) serverWrites(rest);
+          await push.pushUpdateChat(_chatId);
+
+          final kept = late == 'never' ? 'Tenmoku' : rest;
+          checkKept(kept);
+          await pull.pullChat(_chatId);
+          check((await db.messagesDao.getMessage(_chatId, 'a1'))!.content)
+              .equals(kept);
+        });
+      }
+    }
   }
 
   test(

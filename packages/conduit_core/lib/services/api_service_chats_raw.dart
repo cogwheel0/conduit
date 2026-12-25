@@ -6,11 +6,6 @@ mixin _ChatsRawApi on _ApiServiceBase {
   // and discards the blob/epoch ints the sync engine needs. All three are
   // read-only GETs through the existing Dio instance, so ApiAuthInterceptor
   // bearer/custom-header behavior applies unchanged.
-  //
-  // TODO(CDT-RFC-001 §7.2, §3.iii): Phase 2 push needs a generic
-  // `updateChat(id, blob)` that always sends the complete `rowsToBlob`
-  // reconstruction, never a partial dict (the server shallow-merges
-  // top-level keys).
 
   /// GET `/api/v1/chats/?page={page}&include_pinned={..}&include_folders={..}`
   ///

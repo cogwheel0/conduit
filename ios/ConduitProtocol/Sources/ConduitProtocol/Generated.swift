@@ -43428,7 +43428,8 @@ public enum UiRequestKind: Codable, Hashable, Sendable {
   /// A tool wants to run and the user must allow or deny it. Bound to
   /// `Cmd/Ctrl+Alt+Enter` / `Backspace`.
   case toolApproval
-  /// Open WebUI asked the user a free-text question mid-turn.
+  /// Open WebUI asked the user a free-text question mid-turn. With
+  /// `detail.chatId` it is shown and answered with that chat only.
   case inputPrompt
   /// An MCP server is requesting authorization for a capability.
   case mcpApproval

@@ -289,6 +289,12 @@ final class ProtocolByteRoutes {
     // Which try this is, for the core's retry rules (1 for the first).
     final attempt =
         int.tryParse(request.headers['x-conduit-attempt'] ?? '') ?? 1;
+    // The window hears of a switch after this side made it: a file it began
+    // to send for the last account goes nowhere.
+    final account = _accountNamedIn(request);
+    if (account != null && !files.goesTo(account)) {
+      return _forAnotherAccount();
+    }
     // The account the request began under: a body still arriving when
     // another signs in never goes to the next account's server.
     final session = files.session();
@@ -302,6 +308,7 @@ final class ProtocolByteRoutes {
         // A channel's attachment: filed under the channel so its members
         // may read it.
         channelId: request.headers['x-conduit-channel'],
+        account: account,
       );
       return ByteResponse(
         200,
@@ -328,6 +335,24 @@ final class ProtocolByteRoutes {
       );
     }
   }
+
+  /// The account a file is for (`x-conduit-account`), when the request says.
+  static String? _accountNamedIn(ByteRequest request) {
+    final raw = request.headers['x-conduit-account'];
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return Uri.decodeComponent(raw);
+    } on Object {
+      // No account's id: refused as any other's.
+      return raw;
+    }
+  }
+
+  ByteResponse _forAnotherAccount() => _problem(
+    401,
+    ConduitErrorCodes.sessionExpired,
+    'the file is for another account',
+  );
 
   /// `POST /direct-files` -- a file for a message to a Direct (or Apple)
   /// model, held on this computer until the message goes
@@ -633,6 +658,8 @@ final class ProtocolByteRoutes {
     // The account the request began under: a body still arriving when
     // another is in use never goes to that account's server.
     final account = files.accountNow();
+    final named = _accountNamedIn(request);
+    if (named != null && named != account) return _forAnotherAccount();
     try {
       final (:api, :target) = await files.targetFor(modelId, account: account);
       // Past the server's own limit: refused before the body is read.
