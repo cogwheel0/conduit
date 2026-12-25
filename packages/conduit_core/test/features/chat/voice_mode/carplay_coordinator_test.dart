@@ -257,6 +257,26 @@ void main() {
       },
     );
 
+    test('a start ended on the phone or with its account is no failure, one '
+        'that could not begin is', () async {
+      for (final (startResult, succeeds) in [
+        (ChatVoiceModeStartResult.cancelled, true),
+        (ChatVoiceModeStartResult.failed, false),
+      ]) {
+        final bridge = _FakeBridge();
+        final container = _buildContainer(
+          bridge: bridge,
+          voice: _FakeVoiceCallController(startResult: startResult),
+        );
+        addTearDown(container.dispose);
+
+        final result = await bridge.call('startVoiceConversation');
+
+        expect(result['success'], succeeds);
+        expect((result['state']! as Map)['isActive'], isFalse);
+      }
+    });
+
     test('does not take ownership of an already-active phone call', () async {
       final voice = _FakeVoiceCallController(
         startResult: ChatVoiceModeStartResult.alreadyActive,
@@ -451,6 +471,7 @@ final class _FakeVoiceCallController extends ChatVoiceModeController {
     bool Function()? shouldStart,
     Model? admittedModel,
     ChatAccounts? accounts,
+    bool? temporary,
   }) async {
     final callIndex = startCalls;
     startCalls += 1;

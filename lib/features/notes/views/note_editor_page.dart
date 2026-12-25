@@ -289,11 +289,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   // replaces the previous one without disturbing the rest of the document.
   NoteDictationRun? _dictationRun;
 
-  /// The stored markdown of the page the editor shows, as last loaded or
-  /// saved. A file link the stored page gains beyond it (a recording attached,
-  /// or files a sync moved into the content on an Open WebUI 0.12.5 server)
-  /// is merged into the next save and put in the editor; a link the user
-  /// removed since stays removed.
+  /// The stored markdown of the page the editor is on, as last read: its file
+  /// links are known here, its text may not be shown. A link the stored page
+  /// gains beyond it (a recording attached, or files a sync moved into the
+  /// content on an Open WebUI 0.12.5 server) is merged into the next save and
+  /// put in the editor; a link the user removed since stays removed.
   String _linkBase = '';
 
   /// The page the editor shows and saves to. Open WebUI 0.12.5 notes can have
@@ -402,12 +402,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           }) {
             setState(() {
               _note = note;
-              _persistence.recovered(
-                savedMarkdown,
-                edited: changedDuringRecovery,
-              );
               _pageId = kNoteMainPageId;
               _linkBase = _pageMarkdown(note);
+              _persistence.recovered(
+                savedMarkdown,
+                title: note.title,
+                stored: _linkBase,
+                edited: changedDuringRecovery,
+              );
             });
           },
       onFailure: () => _showError(AppLocalizations.of(context)!.errorMessage),
@@ -563,7 +565,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _settlePage(note);
     _dropDictation();
     _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-    _persistence.savedMarkdown = _contentMarkdown;
+    _persistence.tookStored(_contentMarkdown, stored: _pageMarkdown(note));
     _linkBase = _pageMarkdown(note);
     // The title belongs to the note, not the page: one typed meanwhile is
     // still to be saved.
@@ -680,7 +682,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _pageId = pageId;
       _settlePage(note);
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-      _persistence.tookStored(_contentMarkdown, title: note.title);
+      _persistence.tookStored(
+        _contentMarkdown,
+        title: note.title,
+        stored: _pageMarkdown(note),
+      );
       _linkBase = _pageMarkdown(note);
       _persistence.dirty = false;
       _updateWordCount();
@@ -780,7 +786,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _installContentDocument(
             noteDocumentFromMarkdown(_pageMarkdown(note)),
           );
-          _persistence.tookStored(_contentMarkdown, title: note.title);
+          _persistence.tookStored(
+            _contentMarkdown,
+            title: note.title,
+            stored: _pageMarkdown(note),
+          );
           _linkBase = _pageMarkdown(note);
           _updateWordCount();
           _isLoading = false;
@@ -943,6 +953,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             data: edit.data,
             dataFrom: edit.merge,
             pageId: edit.pageId,
+            seen: edit.seen,
             authEpoch: _openAuthEpoch,
             accountId: _openUserId,
             isStillOpen: () => mounted,
@@ -2529,6 +2540,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             _persistence.tookStored(
               _contentMarkdown,
               title: stored?.title ?? '',
+              stored: text,
             );
             _linkBase = text;
             _persistence.dirty = false;
@@ -2941,8 +2953,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _installContentDocument(
         noteDocumentFromMarkdown(_note == null ? '' : _pageMarkdown(_note!)),
       );
-      _persistence.savedMarkdown = _contentMarkdown;
       _linkBase = _note == null ? '' : _pageMarkdown(_note!);
+      _persistence.tookStored(
+        _contentMarkdown,
+        title: _note?.title ?? '',
+        stored: _linkBase,
+      );
       _updateWordCount();
     });
   }

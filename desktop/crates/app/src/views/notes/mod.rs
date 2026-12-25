@@ -285,6 +285,7 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
         markdown: None,
         page_id: None,
         base_ops: None,
+        base_title: None,
         // Made under the account shown, or refused (a switch in flight).
         account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
     });

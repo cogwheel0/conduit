@@ -437,12 +437,11 @@ void main() {
         // As the core marks it for a Direct message.
         chat: chat.copyWith(metadata: const {'backend': kDirectTransport}),
       );
-      final read = await settings.get(
-        ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model'),
-      );
-      check(read.entry).equals(ChatSettingsEntry.editor);
+      final query = ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model');
+      check((await settings.get(query)).entry).equals(ChatSettingsEntry.editor);
       await settings.save(prompt(chatId, 'Answer in Danish.'));
-      check((await sentWith(chatId)).$1).equals('Answer in Danish.');
+      check((await settings.get(query)).systemPrompt.text)
+          .equals('Answer in Danish.');
     });
 
     /// A change to [chatId]'s settings under way, until [gate] completes. As
@@ -476,13 +475,12 @@ void main() {
       scope
           .read(activeConversationProvider.notifier)
           .set(open.copyWith(metadata: const {'backend': kDirectTransport}));
-      final read = await settings.get(
-        ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model'),
-      );
-      check(read.entry).equals(ChatSettingsEntry.editor);
+      final query = ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model');
+      check((await settings.get(query)).entry).equals(ChatSettingsEntry.editor);
       await settings.save(prompt(chatId, 'Answer in Danish.'));
       turns.releaseScope(chatId);
-      check((await sentWith(chatId)).$1).equals('Answer in Danish.');
+      check((await settings.get(query)).systemPrompt.text)
+          .equals('Answer in Danish.');
     });
 
     test('a temporary chat is read as one from its first reply on', () async {

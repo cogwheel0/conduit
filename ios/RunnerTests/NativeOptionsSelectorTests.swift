@@ -137,3 +137,63 @@ final class NativeOptionsSelectorTests: XCTestCase {
     XCTAssertEqual(shown, [true, false])
   }
 }
+
+/// The model list keeps its pictures (#687): the ones the app had fetched
+/// before arrive while the sheet is still on its way, and a list drawn again
+/// does not show initials in between.
+@MainActor
+final class NativeModelPicturesTests: XCTestCase {
+  func testAnUpdateForASheetOnItsWayIsAppliedOnceItIsUp() {
+    let held = NativeSheetHeldUpdates()
+    var shown: String?
+    var applied: [String] = []
+    func update(_ name: String, for sheet: String) {
+      applyNativeSheetModelUpdateSynchronouslyOnMain(
+        presentationId: sheet, activePresentationId: { shown }, held: held,
+        update: { applied.append(name) })
+    }
+    let up = expectation(description: "presented")
+    held.begin("second")
+    nativeWhenModalChainIdle(from: { nil }) {
+      shown = "second"
+      held.end("second", isUp: true)
+      up.fulfill()
+    }
+    update("kite", for: "second")
+    update("gull", for: "second")
+    update("old", for: "first")
+    XCTAssertEqual(applied, [], "the sheet is not up yet")
+    wait(for: [up], timeout: 1)
+    XCTAssertEqual(applied, ["kite", "gull"])
+    update("tern", for: "second")
+    XCTAssertEqual(applied, ["kite", "gull", "tern"])
+
+    held.begin("refused")
+    update("lost", for: "refused")
+    held.end("refused", isUp: false)
+    XCTAssertEqual(applied, ["kite", "gull", "tern"])
+  }
+
+  func testAPictureShownBeforeIsThereAtOnce() throws {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image {
+      $0.cgContext.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+    }
+    let data = try XCTUnwrap(image.pngData())
+    let row = "sheet:\(UUID().uuidString)"
+    func load(_ data: Data, _ done: @escaping (UIImage) -> Void) {
+      NativeSheetImageLoader.load(
+        data: data, cacheIdentifier: row, targetPixelSize: 16, completion: done)
+    }
+    let decoded = expectation(description: "decoded")
+    load(data) { _ in decoded.fulfill() }
+    wait(for: [decoded], timeout: 2)
+
+    var atOnce = false
+    load(data) { _ in atOnce = true }
+    XCTAssertTrue(atOnce, "the row would show its initial first")
+    // Another picture for the same row is not the old one.
+    var other = false
+    load(Data([0, 1, 2, 3])) { _ in other = true }
+    XCTAssertFalse(other)
+  }
+}

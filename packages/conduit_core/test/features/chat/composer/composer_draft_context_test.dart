@@ -765,6 +765,33 @@ void main() {
       });
     }
 
+    for (final (typed, left) in [
+      (['Shared, and more'], ', and more'),
+      (['', 'Shared, and more'], 'Shared, and more'),
+      (['Other', 'Shared, and more'], 'Shared, and more'),
+      (['', 'Shared'], 'Shared'),
+    ]) {
+      for (final away in [false, true]) {
+        test('is posted while $typed is typed${away ? ', then another chat '
+                  'shows' : ''}: "$left" stays', () async {
+          await binding.bind(newChat());
+          await binding.applyPrefill(newChat(), 'Shared');
+          String without(String draft) => draft.replaceFirst('Shared', '');
+          binding.postBegins(newChat(), without);
+          for (final text in typed) {
+            input.replacePlainText(text);
+            await pumpEventQueue();
+          }
+          if (away) await binding.bind(at('chat', 'other'));
+          await binding.takeOutSent(newChat(), without);
+          if (away) await binding.bind(newChat());
+          expect(input.text, left);
+          await binding.flush();
+          expect(await drafts.read('new:', ''), snapshot(left));
+        });
+      }
+    }
+
     test('goes along when the chat turns temporary, and the draft under it is '
         'never seen there', () async {
       await drafts.save('new:', '', snapshot('My draft'));

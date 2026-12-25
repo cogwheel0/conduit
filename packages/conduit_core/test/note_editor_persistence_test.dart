@@ -85,7 +85,12 @@ void main() {
         );
         if (state.writeRefused || state.pageMissing) {
           expect(state.readOnly(NoteWriteAccess.allowed), isTrue);
-          state.recovered(edit.draft.markdown, edited: true);
+          state.recovered(
+            edit.draft.markdown,
+            title: title,
+            stored: edit.draft.markdown,
+            edited: true,
+          );
           expect(state.readOnly(NoteWriteAccess.allowed), isFalse);
           expect(state.dirty, isTrue);
         }
@@ -735,7 +740,7 @@ void main() {
 
     expect(await autoSave(storedTitle: title), NoteSaveResult.saved);
     // Renamed elsewhere; the editor takes the stored note.
-    state.tookStored('bud', title: 'Kite festival');
+    state.tookStored('bud', title: 'Kite festival', stored: 'bud');
     draft = (title: 'Kite festival', markdown: 'leaf');
     final failed = autoSave(storedTitle: 'Kite festival');
     draft = (title: 'Kite festival', markdown: 'bud');

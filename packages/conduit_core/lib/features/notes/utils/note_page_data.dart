@@ -250,6 +250,32 @@ Map<String, dynamic> noteDataForConflictCopy(Map<String, dynamic> data) {
   };
 }
 
+/// What an open editor shows of its note: the title and the page's Markdown as
+/// it was given them last, or has saved them itself since. What is stored in
+/// their place now was put there by somebody else.
+class NoteSeen {
+  const NoteSeen({required this.title, required this.text, this.shown});
+
+  final String title;
+  final String text;
+
+  /// How the editor writes Markdown it was given, when that is all it can
+  /// say of [text].
+  final String Function(String markdown)? shown;
+
+  /// Whether stored page text [stored] is not the one shown. File links don't
+  /// count: a save takes over those the page gained.
+  bool isNews(String stored) => _comparable(stored) != _comparable(text);
+
+  String _comparable(String markdown) {
+    var text = shown?.call(markdown) ?? markdown;
+    for (final link in noteFileLinksInMarkdown(text)) {
+      text = removeNoteFileLinks(text, link.id);
+    }
+    return text.trim();
+  }
+}
+
 /// The page of [data] named [pageId], or the main page when it has no such
 /// page (it was removed meanwhile) or [pageId] is null.
 String notePageIdIn(Map<String, dynamic> data, String? pageId) {

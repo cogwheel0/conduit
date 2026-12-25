@@ -686,7 +686,7 @@ class NoteAttachmentsController {
 
     final noteLocks = _container.read(noteLocksProvider);
     var noteAvailable = false;
-    await noteLocks.runExclusive(resolvedId, () async {
+    Future<void> attach() => db.transaction(() async {
       if (!canCommit()) return;
       final NoteRow? existingRow = await db.notesDao.getNote(resolvedId);
       if (existingRow == null || existingRow.deleted || !canCommit()) return;
@@ -742,6 +742,7 @@ class NoteAttachmentsController {
         enqueue: true,
       );
     });
+    await noteLocks.runExclusive(resolvedId, attach);
     if (!noteAvailable || !canCommit()) return null;
 
     final NoteRow? row = await db.notesDao.getNote(resolvedId);

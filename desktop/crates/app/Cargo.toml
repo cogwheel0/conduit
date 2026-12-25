@@ -83,6 +83,8 @@ roxmltree = "0.21"
 # manager picks one (shell::notices): the version wry's GTK already links;
 # 2.60 for the launch that reports a failed D-Bus activation.
 gio = { version = "0.18", features = ["v2_60"] }
+# The size GNOME gives X11 apps on XWayland (xwayland): the version GPUI uses.
+x11rb = "0.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

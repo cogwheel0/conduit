@@ -139,6 +139,9 @@ pub type Writer = Box<dyn Fn(&[u8]) + Send + Sync>;
 #[derive(Default)]
 struct Shared {
     writer: Mutex<Option<Writer>>,
+    /// What is parsed now was said before the window joined: what it asks
+    /// is not answered again, nor copied.
+    replay: AtomicBool,
     notes: Mutex<Vec<Note>>,
     /// A note came since the feeder last looked: the UI needs waking even
     /// when the screen is already waiting for its paint.
@@ -168,6 +171,10 @@ impl Listener {
 
 impl EventListener for Listener {
     fn send_event(&self, event: TermEvent) {
+        let names = matches!(event, TermEvent::Title(_) | TermEvent::ResetTitle);
+        if self.0.replay.load(Ordering::Relaxed) && !names {
+            return;
+        }
         match event {
             TermEvent::PtyWrite(text) => self.write(&text),
             TermEvent::ColorRequest(index, format) => {
@@ -308,6 +315,14 @@ impl Feeder {
         drop(term);
         let noted = self.listener.0.noted.swap(false, Ordering::AcqRel);
         !self.dirty.swap(true, Ordering::AcqRel) || noted
+    }
+
+    /// [`Self::feed`] for what a joined shell said before.
+    pub fn replay(&mut self, bytes: &[u8]) -> bool {
+        self.listener.0.replay.store(true, Ordering::Relaxed);
+        let wakes = self.feed(bytes);
+        self.listener.0.replay.store(false, Ordering::Relaxed);
+        wakes
     }
 }
 
@@ -789,6 +804,30 @@ mod tests {
         e.set_writer(None);
         e.feed(b"\x1b[6n");
         assert_eq!(&*sent.lock().unwrap(), b"\x1b[1;3R");
+    }
+
+    /// A joined shell's replay fills the screen, and what a program asked or
+    /// copied in it stays where it was: no answer is typed into the shell.
+    #[test]
+    fn a_replay_is_shown_and_not_answered() {
+        let e = Emulator::new(GridSize { cols: 20, rows: 4 });
+        e.set_palette(palette());
+        let sent = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let sink = sent.clone();
+        e.set_writer(Some(Box::new(move |b: &[u8]| {
+            sink.lock().unwrap().extend_from_slice(b)
+        })));
+        let mut feeder = e.feeder();
+        let asks = b"\x1b]0;build\x07ab\x1b[6n\x1b[c\x1b[18t\x1b]10;?\x07\x1b]52;c;aGk=\x07";
+        feeder.replay(asks);
+        assert!(sent.lock().unwrap().is_empty());
+        assert_eq!(e.take_notes(), [Note::Title(Some("build".into()))]);
+        // The same said now.
+        feeder.feed(asks);
+        let sent = String::from_utf8(sent.lock().unwrap().clone()).unwrap();
+        assert!(sent.starts_with("\x1b[1;5R"), "{sent:?}");
+        assert!(sent.contains("\x1b]10;"), "{sent:?}");
+        assert!(e.take_notes().contains(&Note::Copy("hi".into())));
     }
 
     #[test]
