@@ -3905,6 +3905,14 @@
   "proxySignInEnded": "Сеанс входа в прокси завершён.",
   "readOnly": "Только чтение",
   "readOnlySharedChat": "Этим чатом поделились с вами. Отправлять сообщения может только владелец.",
+  "sharedChatFrom": "Этим чатом делится {name}. Отправлять сообщения может только владелец.",
+  "@sharedChatFrom": {"description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
+  "sharedChatIsYours": "Это ваш чат в том виде, в каком вы им поделились. Отправлять сообщения здесь нельзя.",
+  "cloneChat": "Клонировать чат",
+  "sharedLinkUnavailable": "Не удаётся открыть этот чат. Возможно, он удалён или им не поделились с вами.",
+  "sharedLinkOtherAccountTitle": "Общий чат в другой учётной записи",
+  "sharedLinkOtherAccountMessage": "Этот чат находится на {server}, где вы используете другую учётную запись. Переключитесь на неё в разделе Настройки › Учётные записи, чтобы открыть чат здесь, или откройте его в браузере.",
+  "@sharedLinkOtherAccountMessage": {"description": "Message of that question, beside Open in Browser. {server} is the link's server.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
   "sharedBadge": "Общий",
   "sharedFolderOwner": "Поделился {name}",
   "@sharedFolderOwner": {"description": "Owner label on a folder another user shared with this account.", "placeholders": {"name": {"type": "String", "example": "Alex"}}},
@@ -5641,6 +5649,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Эта модель не может отвечать в этом чате. Выберите другую модель и повторите попытку.",
   "chatStaysOnDeviceNeedsDirectModel": "Этот чат остаётся на вашем устройстве. Выберите модель прямого подключения.",
   "chatBackendHermesTurnedOff": "Агент Hermes выключен. Включите его в разделе Настройки → Агент Hermes и повторите попытку.",
   "@chatBackendHermesTurnedOff": {

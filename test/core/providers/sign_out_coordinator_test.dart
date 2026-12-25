@@ -226,14 +226,19 @@ void main() {
   test('full-data sign-out purges the direct-local chat database', () async {
     var purgeCalls = 0;
     var callsEnded = 0;
+    var callsMayBegin = false;
     final container = ProviderContainer(
       overrides: [
-        endVoiceCallsProvider.overrideWithValue(() => callsEnded++),
+        endVoiceCallsProvider.overrideWithValue(({over}) {
+          callsEnded++;
+          over!.whenComplete(() => callsMayBegin = true).ignore();
+        }),
         authStateManagerProvider.overrideWith(_ClearedAuthStateManager.new),
         directConnectionProfilesProvider.overrideWith(_EmptyDirectProfiles.new),
         hermesConfigProvider.overrideWith(_EmptyHermesConfig.new),
         directLocalDatabasePurgeProvider.overrideWithValue(() async {
           purgeCalls++;
+          check(callsMayBegin).isFalse();
         }),
         openWebUiDatabaseSweepProvider.overrideWithValue(() async {}),
       ],
@@ -249,6 +254,8 @@ void main() {
     // At the press, not once the servers have answered.
     check(callsEnded).equals(1);
     final result = await signingOut;
+    await pumpEventQueue();
+    check(callsMayBegin).isTrue();
 
     check(result).equals(SignOutRequestResult.completed);
     check(purgeCalls).equals(1);

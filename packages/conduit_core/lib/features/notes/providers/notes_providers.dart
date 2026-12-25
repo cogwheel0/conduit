@@ -373,9 +373,11 @@ Future<Note?> durableUpdateNote(
     // else (versions, etc.) is preserved. The read+merge runs INSIDE the lock so
     // a concurrent pull/merge (which takes the same note lock) can't change the
     // row between the read and the write and invalidate the merge baseline.
+    // Editors name the title and the text with every save: what is stored
+    // already is no edit, and must not go over a change made elsewhere.
+    final existingRow = await db.notesDao.getNote(resolvedId);
     Map<String, dynamic>? mergedData;
     if (data != null || dataFrom != null) {
-      final existingRow = await db.notesDao.getNote(resolvedId);
       final existing = existingRow == null
           ? const <String, dynamic>{}
           : decodeNoteData(existingRow.data);
@@ -384,19 +386,21 @@ Future<Note?> durableUpdateNote(
       // is part of what the patch is built from. On a paged note (Open WebUI
       // 0.12.5+) the content goes to page [pageId], or the only page; a note
       // with several pages refuses content that names none.
-      mergedData = applyNoteContentEdit(existing, <String, dynamic>{
-        ...?data,
-        ...?dataFrom?.call(existing),
-      }, pageId: pageId);
+      final patch = <String, dynamic>{...?data, ...?dataFrom?.call(existing)};
+      if (patch.isNotEmpty) {
+        mergedData = applyNoteContentEdit(existing, patch, pageId: pageId);
+      }
     }
 
     // The awaits above can span an account switch: look once more, with no
     // await between this check and the write.
     if (!session.isCurrent(ref)) return;
     written = true;
+    final renamed = title != null && title != existingRow?.title;
+    if (!renamed && mergedData == null) return;
     await db.notesDao.updateNoteWithOutbox(
       resolvedId,
-      title: title == null ? const Value<String>.absent() : Value(title),
+      title: renamed ? Value(title) : const Value<String>.absent(),
       data: mergedData == null
           ? const Value<String>.absent()
           : Value(jsonEncode(mergedData)),

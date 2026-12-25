@@ -1432,6 +1432,32 @@
   "@readOnlySharedChat": {
     "description": "Composer replacement shown when viewing another user's chat from a shared folder."
   },
+  "sharedChatFrom": "{name} shared this chat. Only its owner can send messages.",
+  "@sharedChatFrom": {
+    "description": "In place of the message box on a shared chat opened from its link. {name} is who shared it.",
+    "placeholders": {"name": {"type": "String", "example": "Alex"}}
+  },
+  "sharedChatIsYours": "This is your chat as you shared it. No messages can be sent here.",
+  "@sharedChatIsYours": {
+    "description": "In place of the message box on a shared chat opened from its link, when the user shared it: a copy from the time it was shared."
+  },
+  "cloneChat": "Clone Chat",
+  "@cloneChat": {
+    "description": "Button on a shared chat opened from its link: copies it into the user's own chats (Open WebUI's Clone Chat)."
+  },
+  "sharedLinkUnavailable": "This shared chat can't be opened. It may have been deleted, or it isn't shared with you.",
+  "@sharedLinkUnavailable": {
+    "description": "Message when the server refuses a shared chat's link: deleted, or not shared with this account."
+  },
+  "sharedLinkOtherAccountTitle": "Shared Chat on Another Account",
+  "@sharedLinkOtherAccountTitle": {
+    "description": "Title of the question shown when a shared chat's link is on a server the user has another account on, not the one in use."
+  },
+  "sharedLinkOtherAccountMessage": "This chat is on {server}, where you use another account. Switch to it in Settings › Accounts to open the chat here, or open it in your browser.",
+  "@sharedLinkOtherAccountMessage": {
+    "description": "Message of that question, beside Open in Browser. {server} is the link's server.",
+    "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}
+  },
   "sharedBadge": "Shared",
   "@sharedBadge": {
     "description": "Short badge on a folder another user shared with this account."
@@ -13218,6 +13244,10 @@
   "chatBackendModelUnavailable": "This model is no longer available. Pick another model, then try again.",
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatModelCannotAnswer": "This model can't answer in this chat. Choose another model, then try again.",
+  "@chatModelCannotAnswer": {
+    "description": "Shown when a message or Regenerate is refused because the chosen model belongs to another service than the chat (for example a Hermes model for Regenerate in an Open WebUI chat, or any other service's in a LibreChat chat); nothing in the chat changes."
   },
   "chatStaysOnDeviceNeedsDirectModel": "This chat stays on your device. Choose a model of a direct connection.",
   "@chatStaysOnDeviceNeedsDirectModel": {

@@ -598,14 +598,12 @@ fn a_held_file_is_never_compared_nor_queued(cx: &mut TestAppContext) {
     let seen = events(&store, cx);
     open_chat(&store, "c-owui", cx);
     store.update(cx, |s, cx| {
+        assert!(s.queueable(), "a plain message");
         s.toggle_compare_with(model("owl", "Owl"), cx);
+        assert!(!s.queueable(), "a queued comparison");
         s.set_mention(Some(model(DIRECT, "Direct")), cx);
     });
     cx.run_until_parked();
-    assert!(
-        store.read_with(cx, |s, _| s.queueable()),
-        "nothing held yet"
-    );
     let notes = a_file("Tide table.txt");
     store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
     cx.run_until_parked();
