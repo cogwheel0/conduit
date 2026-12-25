@@ -6,10 +6,10 @@
 //! deleted. Reset… empties the base; failed files can be cleared away. A
 //! connected (external) base is read-only, as on the phone.
 
+mod upload;
+
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
@@ -29,6 +29,7 @@ use gpui_kit::{
     WeakEntity, Window, div, px,
 };
 
+use self::upload::{FileUpload, daemon_file_upload};
 use super::WorkspacePane;
 use super::editor::{self, EditorEvent, Frame, ItemEditor};
 use super::sheets::{SheetField, SheetRun, open_form};
@@ -108,48 +109,6 @@ pub struct KnowledgeEditor {
 }
 
 impl EventEmitter<EditorEvent> for KnowledgeEditor {}
-
-/// One file up through the daemon's `/upload`: its answer (the uploaded
-/// file, by id), or why not.
-pub type FileUpload = Arc<
-    dyn Fn(
-            String,
-            PathBuf,
-        ) -> Pin<
-            Box<dyn Future<Output = Result<serde_json::Value, conduit_daemon::RpcError>> + Send>,
-        > + Send
-        + Sync,
->;
-
-/// [`FileUpload`] through the daemon's HTTP client: the file read and sent
-/// on the client's runtime, off the main thread.
-fn daemon_file_upload(http: conduit_daemon::http::HttpClient) -> FileUpload {
-    Arc::new(move |name: String, path: PathBuf| {
-        let http = http.clone();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        conduit_daemon::runtime::shared().spawn(async move {
-            let result = match std::fs::read(&path) {
-                Ok(bytes) => {
-                    http.upload(&name, None, bytes::Bytes::from(bytes), None, 1)
-                        .await
-                }
-                Err(e) => Err(conduit_daemon::protocol::error(
-                    conduit_daemon::protocol::codes::INVALID_PARAMS,
-                    e.to_string(),
-                )),
-            };
-            let _ = tx.send(result);
-        });
-        Box::pin(async move {
-            rx.await.map_err(|_| {
-                conduit_daemon::protocol::error(
-                    conduit_daemon::protocol::codes::INTERNAL,
-                    "upload dropped",
-                )
-            })?
-        })
-    })
-}
 
 impl KnowledgeEditor {
     pub fn new(
@@ -375,7 +334,7 @@ impl KnowledgeEditor {
         let upload = match self.upload.clone() {
             Some(upload) => upload,
             None => match self.stores.connection.read(cx).http().cloned() {
-                Some(http) => daemon_file_upload(http),
+                Some(http) => daemon_file_upload(http, super::active_account(&self.stores, cx)),
                 None => return,
             },
         };
@@ -1718,6 +1677,8 @@ impl Render for ServerFileSheet {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     /// A batch of files begun under one account: once another signs in,

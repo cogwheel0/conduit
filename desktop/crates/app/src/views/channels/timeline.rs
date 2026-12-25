@@ -310,7 +310,7 @@ impl ChannelTimeline {
     }
 
     /// The edit field for message `id`, made on first draw with its text.
-    fn edit_field(
+    pub(super) fn edit_field(
         &mut self,
         id: &str,
         text: &str,
@@ -332,6 +332,10 @@ impl ChannelTimeline {
             &field,
             window,
             move |this, state, e: &InputEvent, window, cx| {
+                if let InputEvent::Change = e {
+                    let text = state.read(cx).value().to_string();
+                    this.store.update(cx, |s, _| s.edits(&message_id, text));
+                }
                 if let InputEvent::PressEnter {
                     shift: false,
                     secondary: false,

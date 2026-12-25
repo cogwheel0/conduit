@@ -7,6 +7,8 @@ import 'package:meta/meta.dart';
 import '../../../models/chat_message.dart';
 import '../../../utils/source_reference_helper.dart';
 import '../../artifacts/made_artifact.dart';
+import '../../direct_connections/services/direct_left_out_attachments.dart'
+    show splitAttachmentsLeftOut;
 import '../../hermes/models/hermes_error_surface.dart';
 import '../../hermes/models/hermes_inline_diff.dart';
 import '../../hermes/services/hermes_run_transport.dart'
@@ -564,8 +566,9 @@ List<AssistantBlock> _assemble({
   final shownEmbeds = assistantEmbeds(embeds);
   if (shownEmbeds.isNotEmpty) blocks.add(AssistantEmbedsBlock(shownEmbeds));
 
+  final (:timeline, :leftOut) = splitAttachmentsLeftOut(statusHistory);
   final statuses = filterVisibleStatusUpdates(
-    statusHistory,
+    timeline,
     isStreaming: streaming,
   );
   if (statuses.isNotEmpty) {
@@ -582,6 +585,14 @@ List<AssistantBlock> _assemble({
         toolSummary: grouped
             ? hermesToolGroupSummary(hermesTools, unnamedTool: unnamedTool)
             : null,
+      ),
+    );
+  }
+  if (leftOut != null) {
+    blocks.add(
+      AssistantStatusBlock(
+        lines: [AssistantStatusLine.of(leftOut)],
+        pending: false,
       ),
     );
   }

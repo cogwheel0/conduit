@@ -673,7 +673,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         );
       }
     }
-    if (!seenImages.add(value)) {
+    if (seenImages.contains(value)) {
       carry();
       return null;
     }
@@ -703,6 +703,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     }
     imageCount++;
     decodedImageBytes += bytes;
+    seenImages.add(value);
     carry();
     return value;
   }
@@ -950,10 +951,15 @@ List<DirectAttachment> directAttachmentsOf(ChatMessage message) {
     }
   }
   return [
-    for (final MapEntry(:key, :value) in names.entries)
-      (reference: key, name: value),
+    for (final it in names.entries) (reference: it.key, name: it.value),
   ];
 }
+
+/// The attachment [file], an entry of a message's files, is of.
+DirectAttachment directAttachmentOf(Map<String, dynamic> file) => (
+  reference: _directFileReference(file),
+  name: directShownFileName(file['name']) ?? '',
+);
 
 String _directFileReference(Map<String, dynamic> file) =>
     _normalizeDirectFileReference(_firstDirectFileReference(file));
