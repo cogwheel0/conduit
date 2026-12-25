@@ -96,6 +96,39 @@ NoteTextThere noteTextThere(NoteRow note, Object? serverData) {
   return same ? NoteTextThere.same : NoteTextThere.kept;
 }
 
+final _word = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+List<String> _wordsOf(Map<String, dynamic> data) {
+  final Object? raw = data['content'];
+  final content = raw is Map
+      ? Map<String, dynamic>.from(raw)
+      : const <String, dynamic>{};
+  final Object? files = data['files'];
+  return [
+    if (content['md'] case final String md)
+      for (final match in _word.allMatches(md)) match[0]!,
+    ...noteContentFileIds(content).toList()..sort(),
+    if (files is List)
+      for (final file in files)
+        if (file is Map) '${file['id'] ?? file['url']}',
+  ];
+}
+
+/// Whether note [text] has every word of note [part], in that order, so that
+/// nothing is lost with [part]. Its last word may have been written on.
+bool noteTextHolds(Map<String, dynamic> text, Map<String, dynamic> part) {
+  final words = _wordsOf(part);
+  var at = 0;
+  for (final word in _wordsOf(text)) {
+    if (at == words.length) break;
+    if (word == words[at] ||
+        at == words.length - 1 && word.startsWith(words[at])) {
+      at++;
+    }
+  }
+  return at == words.length;
+}
+
 /// [there], the server's note data, with the text edited here in [here] and
 /// the files still beside its pages.
 Map<String, dynamic> noteDataWithEditsOf(

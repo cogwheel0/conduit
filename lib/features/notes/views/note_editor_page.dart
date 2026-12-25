@@ -943,6 +943,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             data: edit.data,
             dataFrom: edit.merge,
             pageId: edit.pageId,
+            seen: edit.seen,
             authEpoch: _openAuthEpoch,
             accountId: _openUserId,
             isStillOpen: () => mounted,

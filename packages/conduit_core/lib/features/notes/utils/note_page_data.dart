@@ -250,6 +250,32 @@ Map<String, dynamic> noteDataForConflictCopy(Map<String, dynamic> data) {
   };
 }
 
+/// What an editor last knew to be stored of the page it shows: what differs
+/// now was put there by somebody else.
+class NoteSeen {
+  const NoteSeen({required this.title, required this.texts, this.shown});
+
+  final String title;
+
+  /// The page's Markdown as it was loaded, and as it was saved since.
+  final Set<String> texts;
+
+  /// How the editor writes Markdown it was given, when that is all it can
+  /// say of [texts].
+  final String Function(String markdown)? shown;
+
+  /// Whether stored page text [stored] is none that the editor knew, but for
+  /// file links it gained.
+  bool isNews(String stored) {
+    final now = shown == null ? stored : shown!(stored);
+    return !texts.any(
+      (text) =>
+          now == text ||
+          now == mergeNoteFileLinks(base: text, stored: now, mine: text),
+    );
+  }
+}
+
 /// The page of [data] named [pageId], or the main page when it has no such
 /// page (it was removed meanwhile) or [pageId] is null.
 String notePageIdIn(Map<String, dynamic> data, String? pageId) {

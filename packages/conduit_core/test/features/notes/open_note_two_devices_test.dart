@@ -23,6 +23,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/testing/fake_open_webui_server.dart';
 import 'package:conduit_core/testing/fake_sync_api_client.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -160,6 +161,7 @@ class _Editor {
         data: edit.data,
         dataFrom: edit.merge,
         pageId: edit.pageId,
+        seen: edit.seen,
       ),
       accept: (stored) {
         note = stored;
@@ -177,6 +179,8 @@ class _Editor {
 }
 
 void main() {
+  // Two devices, each with a store of its own.
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late FakeOpenWebUiServer server;
   late _Device here;
 
@@ -222,6 +226,175 @@ void main() {
     return '${note['title']}: '
         '${notePageMarkdown(note['data'] as Map<String, dynamic>, kNoteMainPageId)}';
   }
+
+  /// The note edited here and, before that is sent, there; then sent.
+  Future<_Editor> overlap() async {
+    final editor = await here.open('n1');
+    await editor.write('Two here');
+    editThere(md: 'Two there');
+    await here.send();
+    return editor;
+  }
+
+  test('writing on after an overlap leaves one copy, with the text from there, '
+      'and what is in the editor in the note', () async {
+    await start(paged: true);
+    final editor = await overlap();
+    check(editor.text).equals('Two here');
+    check(await here.notes()).unorderedEquals([
+      'Herons: Two there',
+      'Herons (conflict copy): Two here',
+    ]);
+
+    for (final text in ['Two here, three', 'Two here, three, four']) {
+      await editor.write(text);
+      await here.send();
+      check(editor.text).equals(text);
+      check(
+        await here.notes(),
+      ).unorderedEquals(['Herons: $text', 'Herons (conflict copy): Two there']);
+      check(onServer('n1')).equals('Herons: $text');
+    }
+    final copy = (await here.db.select(here.db.notes).get()).firstWhere(
+      (note) => note.isConflictCopy,
+    );
+    check(onServer(copy.id)).equals('Herons (conflict copy): Two there');
+  });
+
+  test('a text that a sync put under the open editor is kept once', () async {
+    await start(paged: false);
+    final editor = await here.open('n1');
+    editThere(md: 'Two there', title: 'Grey herons');
+    await here.pull();
+
+    await editor.write('One and two');
+    await editor.write('One, two and three');
+    await here.send();
+
+    check(await here.notes()).unorderedEquals([
+      'Grey herons: One, two and three',
+      'Grey herons (conflict copy): Two there',
+    ]);
+    // Nothing is left to save, so the editor can be left.
+    check(
+      editor.persistence.changed((
+        title: editor.title,
+        markdown: editor.text,
+      ), editor.note.title),
+    ).isFalse();
+  });
+
+  test(
+    'leaving after an overlap owes nothing, nor does taking it back',
+    () async {
+      await start(paged: true);
+      final editor = await overlap();
+      check(await editor.save()).equals(NoteSaveResult.unchanged);
+
+      // Written on, and undone.
+      await editor.write('Two here, three');
+      await editor.write('Two here');
+      await here.send();
+
+      check(await editor.save()).equals(NoteSaveResult.unchanged);
+      check(
+        await here.db.outboxDao.claimNextRunnable(
+          busyChatIds: const {},
+          nowEpochSeconds: 1 << 40,
+        ),
+      ).isNull();
+      check(await here.notes()).unorderedEquals([
+        'Herons: Two here',
+        'Herons (conflict copy): Two there',
+      ]);
+    },
+  );
+
+  test('a rename in between does not make the text from there seen', () async {
+    await start(paged: true);
+    final editor = await overlap();
+    editor.title = 'Egrets';
+    await editor.save();
+    await here.send();
+    check(await here.notes()).unorderedEquals([
+      'Egrets: Two there',
+      'Herons (conflict copy): Two here',
+    ]);
+
+    await editor.write('Two here, three');
+    check(await here.notes()).unorderedEquals([
+      'Egrets: Two here, three',
+      'Herons (conflict copy): Two there',
+    ]);
+  });
+
+  test('a save that waited for another one makes no copy of it', () async {
+    await start(paged: true);
+    final editor = await here.open('n1');
+    editor.text = 'Two';
+    final first = editor.save();
+    editor.text = 'Something else';
+    await Future.wait([first, editor.save()]);
+    check(await here.notes()).deepEquals(['Herons: Something else']);
+  });
+
+  test('ten saves in turn on two devices leave one copy', () async {
+    await start(paged: true);
+    final there = _Device(server);
+    addTearDown(there.close);
+    await there.pull();
+    final editors = [await here.open('n1'), await there.open('n1')];
+    final texts = ['Here', 'There'];
+    for (var turn = 0; turn < 10; turn++) {
+      final at = turn % 2;
+      texts[at] += ' word$turn';
+      await editors[at].write(texts[at]);
+      await [here, there][at].send();
+      check(editors[at].text).equals(texts[at]);
+    }
+
+    final copies = [
+      for (final device in [here, there])
+        for (final note in await device.db.select(device.db.notes).get())
+          if (note.isConflictCopy) note.id,
+    ];
+    check(copies).length.equals(1);
+    // Every word is on the server.
+    final all = [
+      for (final id in ['n1', ...copies]) onServer(id),
+    ].join(' ');
+    for (var turn = 0; turn < 10; turn++) {
+      check(all).contains('word$turn');
+    }
+  });
+
+  test('a conflict copy edited here and there has both texts, once', () async {
+    await start(paged: true);
+    await overlap();
+    final copy = (await here.db.select(here.db.notes).get()).firstWhere(
+      (note) => note.isConflictCopy,
+    );
+    final editor = await here.open(copy.id);
+    await editor.write('Two here, mine');
+    server
+      ..tickNoteNs()
+      ..updateNote(copy.id, {
+        'title': copy.title,
+        'data': {
+          'content': {'json': null, 'html': '', 'md': 'Two here, theirs'},
+        },
+        'page_id': kNoteMainPageId,
+      });
+    await here.send();
+    await here.pull();
+    await here.send();
+
+    check(await here.notes()).unorderedEquals([
+      'Herons: Two there',
+      'Herons (conflict copy): Two here, theirs',
+      'Herons (conflict copy): Two here, mine',
+    ]);
+  });
 
   test('a text saved here leaves a title changed there', () async {
     await start(paged: true);

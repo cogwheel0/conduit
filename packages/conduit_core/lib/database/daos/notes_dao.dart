@@ -256,7 +256,6 @@ LIMIT 1
                 // Nothing is owed where both sides say the same.
                 dirtyData: existing.dirtyData && text != NoteTextThere.same,
                 dirtyPinned: existing.dirtyPinned,
-                isConflictCopy: existing.isConflictCopy,
                 textKept: text == NoteTextThere.kept,
               ),
       );
@@ -364,6 +363,7 @@ LIMIT 1
     required List<String> readAccounts,
     required bool textKept,
   }) async {
+    final serverRow = serverToNoteRow(serverRaw, readAccounts: readAccounts);
     // Spawn the conflict copy BEFORE overwriting the canonical row's local
     // data, so the LOCAL data is captured intact.
     if (decision.spawnConflictCopy) {
@@ -376,12 +376,14 @@ LIMIT 1
           noteCombinedContentEdited(local)) {
         await spawnConflictCopy(existing, data: _combinedEditCopyData(local));
       }
-      await spawnConflictCopy(existing);
+      await keepInConflictCopy(
+        existing,
+        noteDataForConflictCopy(local),
+        beside: noteDataForConflictCopy(decodeJsonMap(serverRow.data.value)),
+      );
     }
 
-    // Canonical row: title/data each follow the field-LWW decision. Conflict
-    // copies with dirty data keep their local body instead of forking again.
-    final serverRow = serverToNoteRow(serverRaw, readAccounts: readAccounts);
+    // Canonical row: title/data each follow the field-LWW decision.
     final mergedUpdatedAt = decision.advanceServerUpdatedAt
         ? serverUpdatedAt
         : existing.updatedAt;
@@ -416,6 +418,54 @@ LIMIT 1
     );
   }
 
+  /// Keeps [text] of [note], which [beside] takes the place of, in a conflict
+  /// copy: in the one this note has already, if all that says is in either of
+  /// them, else in a new one. So two devices writing on in one note have one
+  /// copy, not one for each save. Runs in the caller's transaction, or its own.
+  Future<void> keepInConflictCopy(
+    NoteRow note,
+    Map<String, dynamic> text, {
+    required Map<String, dynamic> beside,
+  }) {
+    return transaction(() async {
+      final copies =
+          await (select(notes)
+                ..where(
+                  (t) =>
+                      t.conflictOf.equals(note.id) &
+                      t.isConflictCopy.equals(true) &
+                      t.deleted.equals(false),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+              .get();
+      for (final copy in copies) {
+        final data = decodeJsonMap(copy.data);
+        if (noteDataIsMultiPage(data)) continue;
+        final said = noteDataForConflictCopy(data);
+        if (!noteTextHolds(text, said) && !noteTextHolds(beside, said)) {
+          continue;
+        }
+        // One on its way to the server would lose what is written now.
+        final ops = await _outboxDao.activeForChat(copy.id);
+        if (ops.any((op) => op.status == OutboxStatus.inFlight)) continue;
+        return updateNoteWithOutbox(
+          copy.id,
+          data: Value(
+            jsonEncode(
+              noteDataHasPages(data)
+                  ? applyNoteContentEdit(data, {'content': text['content']})
+                  : text,
+            ),
+          ),
+          // The copy keeps its place in the list.
+          localUpdatedAtNs: copy.updatedAt,
+          enqueue: true,
+        );
+      }
+      await spawnConflictCopy(note, data: text);
+    });
+  }
+
   /// Keeps the local edit of [existing] as a note of its own: a `local:` row
   /// marked as its conflict copy, with a `noteCreate` op. A paged note's copy
   /// holds the text edited here ([noteDataForConflictCopy]) without the
@@ -431,7 +481,9 @@ LIMIT 1
         NotesCompanion.insert(
           id: copyId,
           // Local title (+ suffix) preserved on the copy.
-          title: existing.title + kNoteConflictCopySuffix,
+          title: existing.title.endsWith(kNoteConflictCopySuffix)
+              ? existing.title
+              : existing.title + kNoteConflictCopySuffix,
           data: Value(
             jsonEncode(
               data ?? noteDataForConflictCopy(decodeJsonMap(existing.data)),

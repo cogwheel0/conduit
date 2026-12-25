@@ -335,6 +335,10 @@ Future<void> _refreshUnknownNoteAccess(
 /// Throws [NoteWriteDeniedException] when the account may not edit the note;
 /// the row and any draft already in it are left as they were.
 ///
+/// [seen] is what an open editor knows of the stored note: a text put there
+/// since is kept in a conflict copy, and a new title stays unless the editor's
+/// was changed too.
+///
 /// [owner] is the session the caller opened the note under; without one the
 /// session active at the call is used. Either way it is held for the whole
 /// mutation, so a replacement account never supplies the permission read or
@@ -347,6 +351,7 @@ Future<Note?> durableUpdateNote(
   Map<String, dynamic>? data,
   Map<String, dynamic> Function(Map<String, dynamic> existing)? dataFrom,
   String? pageId,
+  NoteSeen? seen,
   NoteMutationOwner? owner,
 }) async {
   final session = owner ?? NoteMutationOwner.capture(ref);
@@ -377,6 +382,7 @@ Future<Note?> durableUpdateNote(
     // already is no edit, and must not go over a change made elsewhere.
     final existingRow = await db.notesDao.getNote(resolvedId);
     Map<String, dynamic>? mergedData;
+    ({Map<String, dynamic> text, Map<String, dynamic> beside})? kept;
     if (data != null || dataFrom != null) {
       final existing = existingRow == null
           ? const <String, dynamic>{}
@@ -390,14 +396,32 @@ Future<Note?> durableUpdateNote(
       if (patch.isNotEmpty) {
         mergedData = applyNoteContentEdit(existing, patch, pageId: pageId);
       }
+      // A sync put another text under the open editor: it is kept, as the
+      // editor's takes its place.
+      if (mergedData != null && existingRow != null && seen != null) {
+        final page = notePageIdIn(existing, pageId);
+        final stored = notePageMarkdown(existing, page);
+        if (seen.isNews(stored) &&
+            stored != notePageMarkdown(mergedData, page)) {
+          Map<String, dynamic> textOf(Map<String, dynamic> data) =>
+              noteDataIsMultiPage(data)
+              ? {'content': notePageContent(data, page)}
+              : noteDataForConflictCopy(data);
+          kept = (text: textOf(existing), beside: textOf(mergedData));
+        }
+      }
     }
 
     // The awaits above can span an account switch: look once more, with no
     // await between this check and the write.
     if (!session.isCurrent(ref)) return;
     written = true;
-    final renamed = title != null && title != existingRow?.title;
+    final renamed =
+        title != null && title != existingRow?.title && title != seen?.title;
     if (!renamed && mergedData == null) return;
+    if (kept case (:final text, :final beside)?) {
+      await db.notesDao.keepInConflictCopy(existingRow!, text, beside: beside);
+    }
     await db.notesDao.updateNoteWithOutbox(
       resolvedId,
       title: renamed ? Value(title) : const Value<String>.absent(),

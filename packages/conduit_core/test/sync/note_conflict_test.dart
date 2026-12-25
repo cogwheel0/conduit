@@ -13,14 +13,12 @@ NoteMergeLocal local({
   bool dirtyTitle = false,
   bool dirtyData = false,
   bool dirtyPinned = false,
-  bool isConflictCopy = false,
 }) => NoteMergeLocal(
   serverUpdatedAt: base,
   deleted: deleted,
   dirtyTitle: dirtyTitle,
   dirtyData: dirtyData,
   dirtyPinned: dirtyPinned,
-  isConflictCopy: isConflictCopy,
 );
 
 void main() {
@@ -123,21 +121,6 @@ void main() {
         check(second.spawnConflictCopy).isFalse();
       },
     );
-
-    test('conflict-copy dirty data wins locally instead of forking again', () {
-      final d = resolveNoteMerge(
-        serverUpdatedAt: 200,
-        local: local(base: 100, dirtyData: true, isConflictCopy: true),
-      );
-      check(d.kind).equals(NoteMergeKind.fieldLww);
-      check(d.spawnConflictCopy).isFalse();
-      check(d.takeServerData).isFalse();
-      check(d.canonicalDirtyData).isTrue();
-      // The dirty conflict-copy data still wins locally, but the remote bump is
-      // acknowledged so future overlap pulls do not repeat the same write.
-      check(d.advanceServerUpdatedAt).isTrue();
-      check(d.mustPush).isTrue();
-    });
 
     test('field-LWW independence: title-dirty and data-dirty resolve on their '
         'own axes (title kept locally AND a data copy spawned)', () {
