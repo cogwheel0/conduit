@@ -427,12 +427,13 @@ final class NotesService {
     );
     _container.invalidate(noteByIdProvider(id));
     final (row, copy) = await db.notesDao.getNoteWithCopy(id);
+    final access = await _access();
     account.require('note attachments were changed');
     return _naming(
       copy,
       _detail(
         Note.fromJson(noteRowToServer(row!)),
-        await _access(),
+        access,
         pageId: pageId,
         scope: account.preferenceAccount,
       ),

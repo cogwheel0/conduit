@@ -503,6 +503,51 @@ void main() {
       },
     );
 
+    test('a file attached as the account changes answers nobody', () async {
+      await first
+          .into(first.notes)
+          .insert(
+            serverToNoteRow(<String, dynamic>{
+              'id': 'ridge-notes',
+              'title': 'Ridge notes',
+              'data': <String, dynamic>{
+                'content': <String, dynamic>{'md': 'Cairns'},
+              },
+              'created_at': 1,
+              'updated_at': 1,
+            }),
+          );
+      final notes = NotesService(container);
+      final refused = throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      );
+      const file = NoteFile(id: 'f1', name: 'ridge.pdf');
+      for (final change in [
+        () => notes.attach(const NoteAttach(noteId: 'ridge-notes', file: file)),
+        () =>
+            notes.detach(const NoteDetach(noteId: 'ridge-notes', fileId: 'f1')),
+      ]) {
+        await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+        active = first;
+        container.invalidate(appDatabaseProvider);
+        rights = Completer<void>();
+        rightsAsked = Completer<void>();
+        container.invalidate(workspaceCapabilitiesProvider);
+        final changing = change();
+        await rightsAsked!.future;
+        await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
+        active = second;
+        container.invalidate(appDatabaseProvider);
+        final said = expectLater(changing, refused);
+        rights!.complete();
+        await said;
+      }
+    });
+
     test('a note comes with the last fill of the moment it was read', () async {
       final gate = _ReadGate();
       final gated = AppDatabase(NativeDatabase.memory().interceptWith(gate));
@@ -837,9 +882,7 @@ void main() {
       'created_at': 1,
       'updated_at': at,
     };
-    await db
-        .into(db.notes)
-        .insert(serverToNoteRow(says('Ridge at dawn', 1)));
+    await db.into(db.notes).insert(serverToNoteRow(says('Ridge at dawn', 1)));
     final held = gate.hold(of: 'outbox_ops');
     final saving = notes.save(
       const NoteSave(
@@ -858,11 +901,10 @@ void main() {
     held.complete();
     final saved = await saving;
     await merged;
-    expect((saved.markdown, saved.conflictCopyId, saved.conflictFills), (
-      'Ridge at noon',
-      null,
-      0,
-    ));
+    expect(
+      (saved.markdown, saved.conflictCopyId, saved.conflictFills),
+      ('Ridge at noon', null, 0),
+    );
     expect((await db.notesDao.conflictCopyOf('trail-log')).fill, 1);
   });
 

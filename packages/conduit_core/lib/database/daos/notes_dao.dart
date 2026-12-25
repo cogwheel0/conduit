@@ -378,11 +378,7 @@ LIMIT 1
       // page, and the copy of the edited pages leaves it out: it is kept in
       // a copy of its own.
       final Map<String, dynamic> local = decodeJsonMap(existing.data);
-      if (noteDataIsMultiPage(local) &&
-          noteDirtyPageIds(local).isNotEmpty &&
-          noteCombinedContentEdited(local)) {
-        await spawnConflictCopy(existing, data: _combinedEditCopyData(local));
-      }
+      await _keepCombinedEditBesidePages(existing, local);
       await keepInConflictCopy(
         existing,
         noteDataForConflictCopy(local),
@@ -556,8 +552,8 @@ LIMIT 1
   /// marked as its conflict copy, with a `noteCreate` op. A paged note's copy
   /// holds the text edited here ([noteDataForConflictCopy]) without the
   /// pages, which belong to the original. Runs in the caller's transaction,
-  /// or its own.
-  Future<void> spawnConflictCopy(
+  /// or its own. Returns the copy's id.
+  Future<String> spawnConflictCopy(
     NoteRow existing, {
     Map<String, dynamic>? data,
   }) {
@@ -596,6 +592,7 @@ LIMIT 1
         chatId: copyId,
         contentHash: noteCreateContentHashFromRow(copy!),
       );
+      return copyId;
     });
   }
 
@@ -621,6 +618,19 @@ LIMIT 1
       );
       return restored;
     });
+  }
+
+  /// A copy of its own for the combined view of [note], whose stored data is
+  /// [data], where pages were edited beside it: theirs leaves it out.
+  Future<void> _keepCombinedEditBesidePages(
+    NoteRow note,
+    Map<String, dynamic> data,
+  ) async {
+    if (noteDataIsMultiPage(data) &&
+        noteDirtyPageIds(data).isNotEmpty &&
+        noteCombinedContentEdited(data)) {
+      await spawnConflictCopy(note, data: _combinedEditCopyData(data));
+    }
   }
 
   /// The data of a conflict copy holding the combined view of [data], a note
@@ -863,15 +873,34 @@ LIMIT 1
 
   /// The note is gone from the server. A text written here that never got there
   /// stays as a conflict copy, as where it meets another text; the rest goes
-  /// ([purgeReconciledNote]). One deleted here goes whole. Caller holds the
-  /// note lock.
+  /// ([purgeReconciledNote]). One deleted here goes whole. Recordings that wait
+  /// for the note are the copy's from then on ([noteOfRecording]). Caller holds
+  /// the note lock.
   Future<void> letGoneNoteGo(String id) => transaction(() async {
     final row = await getNote(id);
-    if (row != null && !row.deleted && row.dirtyData) {
-      await spawnConflictCopy(row);
+    if (row == null || row.deleted || !row.dirtyData) {
+      return purgeReconciledNote(id);
     }
+    await _keepCombinedEditBesidePages(row, decodeJsonMap(row.data));
+    final copy = await spawnConflictCopy(row);
+    final meta = attachedDatabase.syncMetaDao;
+    final ids = [id, ...await meta.noteIdsRemappedTo(id)];
     await purgeReconciledNote(id);
+    for (final gone in ids) {
+      await meta.setValue(SyncMetaDao.noteCopyKey(gone), copy);
+    }
   });
+
+  /// The note a recording made in note [id] goes to: that one, by the id it has
+  /// now, or the copy that is left of it ([letGoneNoteGo]).
+  Future<String> noteOfRecording(String id) async {
+    final noteId = await _resolveLocalRemapTarget(id);
+    if (await getNote(noteId) != null) return noteId;
+    final copy = await attachedDatabase.syncMetaDao.getValue(
+      SyncMetaDao.noteCopyKey(noteId),
+    );
+    return copy == null ? noteId : _resolveLocalRemapTarget(copy);
+  }
 
   /// The server refused to delete the note: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the
