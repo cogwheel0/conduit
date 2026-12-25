@@ -215,8 +215,10 @@ void main() {
     await tester.tap(find.text('Gift card'));
     await tester.pumpAndSettle();
     // Its own alert would stay.
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
     addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+    expect(PlatformUiCapabilities.usesNativeIOS26, isTrue);
     tester.widget<WebContentFrame>(find.byType(WebContentFrame))
       ..onLink!(
         Uri.parse('https://chat.example.com/view/opened-now/about.html'),
