@@ -4,7 +4,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_in
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart'
-    show kDirectChatOtherModelMessage;
+    show kDirectChatOtherModelMessage, kTemporaryChatNotAllowedMessage;
 
 /// What a [file] in the message box that failed says, beside its name: a
 /// refusal leaves the name out.
@@ -18,6 +18,7 @@ String failedFileText(AppLocalizations l10n, FileUploadState file) {
     kHermesFilesOnlyInHermesChatsMessage => l10n.hermesFilesOnlyInHermesChats,
     kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
     kDirectChatOtherModelMessage => l10n.chatStaysOnDeviceNeedsDirectModel,
+    kTemporaryChatNotAllowedMessage => l10n.temporaryChatNotAllowed,
     '' => 'Upload failed',
     _ => error,
   };
@@ -30,6 +31,9 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
   return switch (refusal.reason) {
     FileRefusalReason.imagesNotTaken => l10n.fileRefusalImagesNotTaken,
     FileRefusalReason.modelReadsNoImages => l10n.fileRefusalModelReadsNoImages,
+    FileRefusalReason.imageModelTakesNoImages =>
+      l10n.fileRefusalImageModelTakesNoImages,
+    FileRefusalReason.pictureNeedsWords => l10n.fileRefusalPictureNeedsWords,
     FileRefusalReason.pdfNotTaken => l10n.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => l10n.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => l10n.fileRefusalTooManyFiles(limit),

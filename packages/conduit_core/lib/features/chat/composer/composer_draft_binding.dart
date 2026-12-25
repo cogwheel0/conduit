@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:riverpod/riverpod.dart';
 
 import 'composer_draft_context.dart';
 import 'composer_draft_store.dart'
@@ -109,6 +110,16 @@ class _Draft {
   }
 }
 
+final messageBoxesProvider = Provider((ref) => MessageBoxes());
+
+/// The message boxes there are, each while its composer is.
+class MessageBoxes {
+  final _bindings = <ComposerDraftBinding>{};
+
+  /// Whether a new chat is begun in one: words are in it, or it listens.
+  bool get beginNewChat => _bindings.any((binding) => binding._beginsNewChat);
+}
+
 /// Binds one input to its account/chat without letting a late read replace an
 /// edit, prefill, or another chat's input. Temporary inputs stay in memory.
 class ComposerDraftBinding {
@@ -116,8 +127,11 @@ class ComposerDraftBinding {
     this._controller, {
     required this.onFailure,
     this.onBound,
+    this.boxes,
+    this.listening,
     this.onFailureOver,
   }) {
+    boxes?._bindings.add(this);
     _observed = _controller.snapshotDraft();
     _controller.addListener(_changed);
   }
@@ -128,6 +142,18 @@ class ComposerDraftBinding {
   /// After each bind that lands, the input holding the chat it was bound
   /// to, whether or not its text changed.
   final void Function()? onBound;
+
+  /// Where the input is asked about while it is there.
+  final MessageBoxes? boxes;
+
+  /// Whether the input hears words that are not in it yet.
+  final bool Function()? listening;
+
+  /// Of the chat it is bound to: on the way to another, it still holds that
+  /// one's words.
+  bool get _beginsNewChat =>
+      (_context?.chatId ?? '').isEmpty &&
+      (_controller.snapshotDraft().isNotEmpty || (listening?.call() ?? false));
 
   /// What [onFailure] told last no longer holds: the draft is saved now, or
   /// the input moved on.
@@ -781,6 +807,7 @@ class ComposerDraftBinding {
 
   Future<void> dispose() async {
     if (_disposed) return;
+    boxes?._bindings.remove(this);
     final write = flush();
     _disposed = true;
     _failureSaid?.cancel();

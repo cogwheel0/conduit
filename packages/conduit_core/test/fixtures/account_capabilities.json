@@ -32,6 +32,18 @@
       "libreEnabled":["prompts","memories","createMemories","updateMemories","optOutMemories","mcpServers","temporaryChat"]
     },
     {
+      "case":"an account that may not have temporary chats",
+      "inputs":["openWebUi","temporaryOff"],
+      "enabled":["temporaryChatsOff"]
+    },
+    {
+      "case":"nor is that LibreChat's",
+      "inputs":["openWebUi","temporaryOff"],
+      "libreChat":{},
+      "enabled":[],
+      "libreEnabled":["prompts","memories","createMemories","updateMemories","optOutMemories","mcpServers","temporaryChat"]
+    },
+    {
       "case":"different server config ignored after switch",
       "inputs":["openWebUi","advanced","notes"],
       "config":{"server_id":"previous","enable_direct_connections":true},
