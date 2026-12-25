@@ -14760,6 +14760,9 @@ pub struct NoteDetach {
 /// `baseOps` is that page as the editor last loaded or saved it. A file
 /// the stored page gained since (a recording attached meanwhile) is kept,
 /// and a file link the user took out stays out, as the phone merges them.
+/// It and `baseTitle` are what the editor shows, not only what an answer
+/// brought: a text stored there since is kept in a conflict copy, and a new
+/// title stays unless `title` differs from `baseTitle` too.
 ///
 /// Refusals, as errors: `resource.conflict` with `reason: readOnly` when
 /// the account may no longer edit the note (the text stays in the
@@ -14791,6 +14794,8 @@ pub struct NoteSave {
     pub page_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_ops: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
 }
@@ -33694,7 +33699,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2f4b4a29dbae, // dto NoteRecordings
     0xf1df1ce7f5b0, // dto NoteRef
     0xabbdfc42705b, // dto NoteResult
-    0xba15c7b1277f, // dto NoteSave
+    0x72d6a75cc9ee, // dto NoteSave
     0xd63b95e96949, // dto NoteSummary
     0x7a9d3fdd8f87, // dto NoteTitle
     0x4ef4844b8ec7, // dto NotesChanged

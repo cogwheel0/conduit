@@ -290,6 +290,12 @@ class FakeSyncApiClient implements SyncApiClient {
   /// Chat ids whose stop fails, as when the connection drops.
   final Set<String> failChatStopIds = <String>{};
 
+  /// Whether the server is one that keeps what a save leaves out.
+  bool keepsLeftOut = true;
+
+  @override
+  Future<bool> keepsAnswersLeftOut() async => keepsLeftOut;
+
   @override
   Future<List<String>> getChatTaskIds(String chatId) async {
     await Future<void>.delayed(Duration.zero);
