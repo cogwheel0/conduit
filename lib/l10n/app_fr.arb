@@ -5783,6 +5783,7 @@
   "fileRefusalAttachedForAnotherModel": "{name} a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau.",
   "fileRefusalNotSentWithEdit": "{name} ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint.",
   "fileRefusalNotRegenerated": "Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.",
+  "artifactNoChanges": "Les modifications faites ici ne sont pas enregistrées et la page ne peut pas utiliser vos outils. Pour cela, ouvrez-la dans un navigateur.",
   "answerErrorUnreachable": "Impossible de joindre {name}. Vérifiez votre connexion, puis réessayez.",
   "answerErrorTimedOut": "{name} a mis trop de temps à répondre. Réessayez.",
   "answerErrorCutOff": "La réponse s'est arrêtée avant la fin. Réessayez.",

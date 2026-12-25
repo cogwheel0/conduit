@@ -1332,6 +1332,11 @@
       "result": "EmbedDocument"
     },
     {
+      "name": "embeds.artifact",
+      "params": "ArtifactDocumentQuery",
+      "result": "ArtifactDocument"
+    },
+    {
       "name": "diagrams.render",
       "params": "DiagramQuery",
       "result": "DiagramSceneDto"

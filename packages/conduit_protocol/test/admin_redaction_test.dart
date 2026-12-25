@@ -76,4 +76,18 @@ void main() {
       expect(source, contains('@redactedOutsideDart\nabstract class $type '));
     }
   });
+
+  // An opened artifact holds the address it was opened at, and what it saved.
+  test("an opened artifact's page prints nothing, and carries the marker", () {
+    const page = ArtifactDocument(
+      html: '<base href="https://chat.example.com/made-up-opening/">',
+      baseUrl: 'https://embed.example/',
+      webAddress: 'https://chat.example.com/artifacts/made-up',
+    );
+    expect('$page', 'ArtifactDocument(<redacted>)');
+    expect(
+      File('lib/src/embeds.dart').readAsStringSync(),
+      contains('@redactedOutsideDart\nabstract class ArtifactDocument '),
+    );
+  });
 }
