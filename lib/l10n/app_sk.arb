@@ -3052,6 +3052,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Shelly",
+  "terminalShellsNote": "Shell beží na serveri, kým ho neukončíte, aj keď je jeho stránka zatvorená.",
+  "terminalShellsNone": "Pre túto stránku nebeží žiadny shell.",
+  "terminalShellsFailed": "Spustené shelly sa nepodarilo zobraziť.",
+  "terminalShellUnnamed": "Shell",
+  "terminalShellStarted": "Spustený: {when}",
+  "terminalShellShown": "Práve zobrazený",
+  "terminalEndShell": "Ukončiť shell",
+  "terminalEndShellTitle": "Ukončiť tento shell?",
+  "terminalEndShellMessage": "Všetko, čo v ňom beží, sa zastaví. Túto akciu nie je možné vrátiť späť.",
+  "terminalEndShellFailed": "Shell sa nepodarilo ukončiť.",
+  "terminalOpenShellFailed": "Tento shell sa nedá otvoriť. Možno už skončil.",
+  "terminalShellStillRuns": "Shell na serveri stále beží.",
   "terminalUploadAction": "Nahrať",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

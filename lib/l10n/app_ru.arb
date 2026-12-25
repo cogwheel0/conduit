@@ -1350,6 +1350,19 @@
   "@terminalConnectingStatus": {
     "description": "Status label shown while the terminal connection is being established."
   },
+  "terminalShells": "Оболочки",
+  "terminalShellsNote": "Оболочка работает на сервере, пока вы её не завершите, даже если её страница закрыта.",
+  "terminalShellsNone": "Для этой страницы нет запущенных оболочек.",
+  "terminalShellsFailed": "Не удалось получить список запущенных оболочек.",
+  "terminalShellUnnamed": "Оболочка",
+  "terminalShellStarted": "Запущена: {when}",
+  "terminalShellShown": "Показана сейчас",
+  "terminalEndShell": "Завершить оболочку",
+  "terminalEndShellTitle": "Завершить эту оболочку?",
+  "terminalEndShellMessage": "Всё, что в ней выполняется, остановится. Это действие нельзя отменить.",
+  "terminalEndShellFailed": "Не удалось завершить оболочку.",
+  "terminalOpenShellFailed": "Не удаётся открыть эту оболочку. Возможно, она уже завершилась.",
+  "terminalShellStillRuns": "Оболочка продолжает работать на сервере.",
   "terminalUploadAction": "Загрузить",
   "@terminalUploadAction": {
     "description": "Action label for uploading a file into the terminal workspace."

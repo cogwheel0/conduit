@@ -2512,6 +2512,16 @@
       "result": "TerminalWatching"
     },
     {
+      "name": "terminal.shells",
+      "params": "TerminalHandleRef",
+      "result": "TerminalShells"
+    },
+    {
+      "name": "terminal.endShell",
+      "params": "TerminalShellRef",
+      "result": "OkResult"
+    },
+    {
       "name": "terminal.detach",
       "params": "TerminalHandleRef",
       "result": "OkResult"
