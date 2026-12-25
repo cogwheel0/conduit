@@ -523,10 +523,17 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
             .read(modelsProvider.notifier)
             .serverModelsJustRead();
         if (!ref.mounted) return null;
-        final models = [
-          for (final model in justRead ?? await api.getModels())
-            if (!model.isHidden) model,
-        ];
+        // Unread, the account's own setting can still name a Direct model.
+        var models = const <Model>[];
+        (Object, StackTrace)? unread;
+        try {
+          models = [
+            for (final model in justRead ?? await api.getModels())
+              if (!model.isHidden) model,
+          ];
+        } catch (error, stackTrace) {
+          unread = (error, stackTrace);
+        }
         if (!ref.mounted) return null;
         if (reviewerRedirectAfterAwait() != null) return null;
         if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
@@ -539,6 +546,9 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
             .read(directModelRegistryProvider)
             .resolveOpenWebUiWireModel(availableModels, serverDefault);
         if (directResolved != null) return directResolved;
+        if (unread case (final error, final stackTrace)?) {
+          Error.throwWithStackTrace(error, stackTrace);
+        }
         return resolveSafeRemoteDefaultModel(models, serverDefault);
       }
 
