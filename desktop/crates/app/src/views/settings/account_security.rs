@@ -101,6 +101,10 @@ pub struct AccountSecurityPane {
     /// The newest read of the key's status: only its answer ends the check,
     /// and an older one of the key alone is dropped.
     key_read: u64,
+    /// The newest of those that was answered, and the newest answered of all
+    /// the pane shows: an older answer puts nothing back.
+    key_answered: u64,
+    all_answered: u64,
     /// The API key's value, or its hint, only while it is shown.
     pub key: Option<String>,
     /// What `key` holds.
@@ -347,6 +351,8 @@ impl AccountSecurityPane {
             key_note: None,
             key_actions: 0,
             key_read: 0,
+            key_answered: 0,
+            all_answered: 0,
             key: None,
             key_is: Shown::Key,
             key_checking: false,
@@ -1001,6 +1007,23 @@ impl AccountSecurityPane {
                     }
                     if newest {
                         s.key_checking = false;
+                    }
+                    if key_read < s.key_answered {
+                        // A read of all the pane shows, slower than a newer
+                        // one: of the key it says nothing any more, and of
+                        // two-step verification only where that one read the
+                        // key alone.
+                        if key_read > s.all_answered
+                            && let Ok(security) = result
+                        {
+                            s.adopt_two_step(security);
+                            cx.notify();
+                        }
+                        return;
+                    }
+                    s.key_answered = key_read;
+                    if part == Part::All {
+                        s.all_answered = key_read;
                     }
                     match result {
                         Ok(security) => s.adopt(security, part, cx),
