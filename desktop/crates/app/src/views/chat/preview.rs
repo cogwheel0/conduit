@@ -164,6 +164,28 @@ fn page(theme: &PreviewTheme, head: &str, body: &str) -> String {
     )
 }
 
+/// Follows a link to a part of a page in a `srcdoc` frame. The browser reads
+/// `#end` there as an address of the page around it. Last of all handlers, so
+/// that one of the page's own can take the click. The address alone would not
+/// scroll there a second time.
+const PART_LINKS_SCRIPT: &str = "addEventListener('click',(e)=>{\
+if(e.defaultPrevented||e.button||e.metaKey)return;\
+const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
+const part=a.getAttribute('href').trim();if(!part.startsWith('#'))return;\
+e.preventDefault();\
+location.hash=part;const at=part.slice(1);let id=at;\
+try{id=decodeURIComponent(at);}catch(_){}\
+const to=document.getElementById(at)||document.getElementById(id)||document.getElementsByName(id)[0]\
+||(/^(top)?$/i.test(at)?document.documentElement:null);\
+if(to)to.scrollIntoView();});";
+
+/// Whether a page made here may go to `url`: its own document and its frame's.
+/// Not a part of the blank page around the frame, which would take the
+/// frame's place.
+pub fn own_document(url: &str) -> bool {
+    (url.starts_with("about:") && !url.starts_with("about:blank#")) || url.starts_with("data:")
+}
+
 /// `snippet` placed at the start of `html`'s head: after `<head>` when it
 /// has one, else after `<html>`, else after a doctype, else first.
 fn into_head(html: &str, snippet: &str) -> String {
@@ -207,6 +229,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
                 bg = theme.background,
                 fg = theme.text,
             );
+            head.push_str(&format!("<script>{PART_LINKS_SCRIPT}</script>"));
             // Chart.js is offered to pages that use it (its CDN is blocked).
             if code.contains("Chart") || code.contains("chart.js") {
                 head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
@@ -328,6 +351,7 @@ else{go();}}\
 setTimeout(report,0);setTimeout(report,250);setTimeout(report,1000);\
 addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
+if(a.getAttribute('href').trim().startsWith('#'))return;\
 const url=a.href;if(!/^https?:/i.test(url))return;e.preventDefault();\
 parent.postMessage({type:'conduit-open-link',url},'*');},true);})();";
 
@@ -365,7 +389,9 @@ pub fn embed_document(source: &str, args_text: &str, theme: &PreviewTheme) -> St
             js_string(args_text)
         ));
     }
-    head.push_str(&format!("<script>{EMBED_FRAME_SCRIPT}</script>"));
+    head.push_str(&format!(
+        "<script>{EMBED_FRAME_SCRIPT}{PART_LINKS_SCRIPT}</script>"
+    ));
     if source.contains("Chart") || source.contains("chart.js") {
         head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
     }
@@ -979,9 +1005,7 @@ mod macos {
                 .with_background_color(bg)
                 .with_html(html)
                 // Only the document itself (and its about:srcdoc frame).
-                .with_navigation_handler(|url: String| {
-                    url.starts_with("about:") || url.starts_with("data:")
-                })
+                .with_navigation_handler(|url: String| super::own_document(&url))
                 .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
@@ -1145,6 +1169,31 @@ mod tests {
             &PreviewTheme::plain(true),
         );
         assert!(chart.contains("Chart.js v4"));
+    }
+
+    /// `#end` in a `srcdoc` frame leads to the blank page around it: the
+    /// page follows such a link itself, and the frame may not go there.
+    #[test]
+    fn a_link_to_a_part_of_a_page_never_takes_the_pages_place() {
+        for (url, may) in [
+            ("about:blank", true),
+            ("about:srcdoc", true),
+            ("about:srcdoc#end", true),
+            ("data:text/html,x", true),
+            ("about:blank#end", false),
+            ("about:blank#", false),
+            ("https://tides.example/#end", false),
+        ] {
+            assert_eq!(own_document(url), may, "{url}");
+        }
+        let theme = PreviewTheme::plain(false);
+        let source = "<a href=\"#end\">End</a>";
+        for page in [
+            preview_document(PreviewKind::Html, source, &theme),
+            embed_document(source, "", &theme),
+        ] {
+            assert!(page.contains(&escape_html(PART_LINKS_SCRIPT)));
+        }
     }
 
     #[test]
