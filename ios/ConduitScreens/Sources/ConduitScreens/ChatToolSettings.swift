@@ -169,7 +169,7 @@ public final class ToolSettingsModel {
   public var onAccountChanged: (() -> Void)?
 
   private let client: ScreenHostClient
-  private var watching: AnyObject?
+  private var accounts: AccountChanges?
   private var account: String?
   private var loads = 0
 
@@ -181,10 +181,7 @@ public final class ToolSettingsModel {
 
   /// Notes the account in use and follows it; loads a lone target.
   public func start() async {
-    watching = client.watch { [weak self] event in
-      guard case .event(_, .success(.accountsChanged(let accounts))) = event else { return }
-      self?.accountsChanged(accounts.activeAccountId)
-    }
+    accounts = AccountChanges(client) { [weak self] in self?.accountChanged() }
     let requested = loads
     await lookUpAccount()
     // A target opened meanwhile loaded itself.
@@ -193,14 +190,13 @@ public final class ToolSettingsModel {
 
   /// The account in use, if it can be read and none is noted yet.
   private func lookUpAccount() async {
-    let found = try? await client.call(Methods.AccountsList.self).activeAccountId
+    let found = await accounts?.activeAccountId()
     if account == nil, !ended { account = found }
   }
 
-  /// Another account, or any change while the one in use is not known:
-  /// nothing of this one's may be shown or saved any more.
-  private func accountsChanged(_ active: String?) {
-    guard !ended, account == nil || active != account else { return }
+  /// Nothing of this one's may be shown or saved any more.
+  private func accountChanged() {
+    guard !ended else { return }
     ended = true
     account = nil
     loads += 1

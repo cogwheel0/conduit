@@ -35,7 +35,8 @@ public final class ChatRecordingsModel {
   /// Whether the app's open chat is temporary, which keeps no recordings.
   private let temporary: () -> Bool
   private var token: AnyObject?
-  private var accounts = 0
+  private var changes: AccountChanges?
+  private var accounts: Int { changes?.count ?? 0 }
   /// The draft's list, for the account and chat it was read for. The
   /// draft is the chat's whatever the transcript's conversation counter
   /// (it moves when the page first opens the chat it already names), so
@@ -68,6 +69,7 @@ public final class ChatRecordingsModel {
     self.client = client
     self.current = current
     self.temporary = temporary
+    changes = AccountChanges(client) { [weak self] in self?.accountChanged() }
     token = client.watch { [weak self] event in self?.take(event) }
   }
 
@@ -263,18 +265,19 @@ public final class ChatRecordingsModel {
     onChange?()
   }
 
+  private func accountChanged() {
+    held = nil
+    local = nil
+    onChange?()
+    Task { [weak self] in await self?.refresh() }
+  }
+
   private func take(_ event: HostConnectionEvent) {
     switch event {
     case .connected:
       // A new session: what the last one said is read again (the core
       // tells no change of a draft's recordings itself).
       held = nil
-      onChange?()
-      Task { [weak self] in await self?.refresh() }
-    case .event(_, .success(.accountsChanged)):
-      accounts += 1
-      held = nil
-      local = nil
       onChange?()
       Task { [weak self] in await self?.refresh() }
     default:
