@@ -748,13 +748,6 @@ final class AccountsService {
           'the switch to ${request.accountId} was asked over another '
           'account than the one in charge',
     );
-    void requireBound() {
-      if (bound != null && !bound.isCurrent) throw refused;
-    }
-
-    final bool Function()? stillFrom = bound == null
-        ? null
-        : () => bound.isCurrent;
     if (bound != null && bound.primary?.id != askedOver) throw refused;
     try {
       if (LibreChatAccount.isLibreChatAccountId(request.accountId)) {
@@ -764,44 +757,26 @@ final class AccountsService {
           scope: bound,
         );
       }
-      if (_primary() == PrimaryAccount.libreChat) {
-        // Open WebUI comes back out of its park, through the core's switch.
-        final addition = _libreChatAddition;
-        final result = await _container
-            .read(primaryAccountSwitcherProvider)
-            .useOpenWebUi(
-              request.accountId,
-              force: true,
-              mayLeave: () => _mayLeave(force: request.force),
-              stillFrom: stillFrom,
-            );
-        switch (result) {
-          case PrimarySwitchResult.unknownAccount:
-            throw _noSuchAccount(request.accountId);
-          case PrimarySwitchResult.blockedByActiveReply:
-            return await _result(AccountChangeOutcome.blockedByActiveReply);
-          case PrimarySwitchResult.done:
-        }
-        if (addition?.accountId != request.accountId) _ended(addition);
-        return await _result(
-          await _settled(AccountChangeOutcome.needsSignIn),
-          announce: true,
-        );
-      }
-      await _requireAccount(request.accountId);
-      requireBound();
-      final activeId = _container.read(settledActiveAccountIdProvider);
-      if (activeId != request.accountId &&
-          !await _mayLeave(force: request.force)) {
+      final addition = _libreChatAddition;
+      final result = await _container
+          .read(primaryAccountSwitcherProvider)
+          .switchOpenWebUi(
+            request.accountId,
+            force: request.force,
+            mayLeave: () async =>
+                _primary() == PrimaryAccount.openWebUi &&
+                    _container.read(settledActiveAccountIdProvider) ==
+                        request.accountId ||
+                await _mayLeave(force: request.force),
+            stillFrom: bound == null ? null : () => bound.isCurrent,
+          );
+      if (result == OpenWebUiAccountChangeResult.blockedByActiveReply) {
         return await _result(AccountChangeOutcome.blockedByActiveReply);
       }
-      requireBound();
-      final outcome = await _controller.switchTo(
-        request.accountId,
-        force: request.force,
-        stillFrom: stillFrom,
-      );
-      return await _result(await _settled(_outcome(outcome)), announce: true);
+      if (addition?.accountId != request.accountId) _ended(addition);
+      return await _result(await _settled(_outcome(result)), announce: true);
+    } on AccountNotSaved {
+      throw _noSuchAccount(request.accountId);
     } on AccountChangeSuperseded {
       // Another account took charge while it waited its turn.
       throw refused;
