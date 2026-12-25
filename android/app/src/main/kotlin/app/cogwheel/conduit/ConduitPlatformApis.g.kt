@@ -606,14 +606,13 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
    */
   CANCEL_DICTATION(12),
   /**
-   * The page is about to send the draft as message `revision`: the
-   * draft's saved recordings are noted.
+   * The page sends the draft of `chatId` as message `revision` and empties
+   * its field: the draft's saved recordings are noted, unless it is `queued`.
    */
   SEND_STARTED(13),
   /**
    * The send `revision` was taken (`accepted`), or refused: taken, the
-   * recordings noted for it are discarded, as the composer's own send
-   * discards them.
+   * recordings noted for it go, and a draft under what was sent is back.
    */
   SEND_SETTLED(14),
   /**
@@ -4829,25 +4828,20 @@ data class PlatformNativeChatPageHandOff (
   val anchorMessageId: String? = null,
   val anchorOffset: Double? = null,
   /**
-   * Instead of [anchorOffset], when the list's top is inside one message
-   * whose top is above it: how far through the message's height the list's
-   * top is (0 at its top). The two pages draw it at different heights.
+   * Instead of [anchorOffset], when the list's top is inside a message: how
+   * far through its height (0 at its top), which the two pages draw apart.
    */
   val anchorFraction: Double? = null,
-  /**
-   * The person was at the latest message: Flutter's page opens there too,
-   * wherever its own list was left.
-   */
+  /** The person was at the latest message: Flutter's page opens there too. */
   val anchorAtEnd: Boolean? = null,
   /** The messages a `readAloud` reads. */
   val messageIds: List<String>? = null,
-  /**
-   * The version a `readAloud` reads in place of the one answer it names,
-   * as an index into the answer's versions.
-   */
+  /** The answer's version a `readAloud` reads instead, as an index. */
   val version: Long? = null,
   /** Whether the send a `sendSettled` names was taken. */
   val accepted: Boolean? = null,
+  /** A `sendStarted` for the queue or a running turn: the recordings stay. */
+  val queued: Boolean? = null,
   /** The files an `attachFiles` or `pasteImages` attaches, and their names. */
   val paths: List<String>? = null,
   val names: List<String>? = null,
@@ -4868,10 +4862,11 @@ data class PlatformNativeChatPageHandOff (
       val messageIds = pigeonVar_list[8] as List<String>?
       val version = pigeonVar_list[9] as Long?
       val accepted = pigeonVar_list[10] as Boolean?
-      val paths = pigeonVar_list[11] as List<String>?
-      val names = pigeonVar_list[12] as List<String>?
-      val images = pigeonVar_list[13] as Boolean?
-      return PlatformNativeChatPageHandOff(kind, revision, text, chatId, anchorMessageId, anchorOffset, anchorFraction, anchorAtEnd, messageIds, version, accepted, paths, names, images)
+      val queued = pigeonVar_list[11] as Boolean?
+      val paths = pigeonVar_list[12] as List<String>?
+      val names = pigeonVar_list[13] as List<String>?
+      val images = pigeonVar_list[14] as Boolean?
+      return PlatformNativeChatPageHandOff(kind, revision, text, chatId, anchorMessageId, anchorOffset, anchorFraction, anchorAtEnd, messageIds, version, accepted, queued, paths, names, images)
     }
   }
   fun toList(): List<Any?> {
@@ -4887,6 +4882,7 @@ data class PlatformNativeChatPageHandOff (
       messageIds,
       version,
       accepted,
+      queued,
       paths,
       names,
       images,
@@ -4900,7 +4896,7 @@ data class PlatformNativeChatPageHandOff (
       return true
     }
     val other = other as PlatformNativeChatPageHandOff
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorFraction, other.anchorFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd) && ConduitPlatformApisPigeonUtils.deepEquals(this.messageIds, other.messageIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.version, other.version) && ConduitPlatformApisPigeonUtils.deepEquals(this.accepted, other.accepted) && ConduitPlatformApisPigeonUtils.deepEquals(this.paths, other.paths) && ConduitPlatformApisPigeonUtils.deepEquals(this.names, other.names) && ConduitPlatformApisPigeonUtils.deepEquals(this.images, other.images)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorFraction, other.anchorFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd) && ConduitPlatformApisPigeonUtils.deepEquals(this.messageIds, other.messageIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.version, other.version) && ConduitPlatformApisPigeonUtils.deepEquals(this.accepted, other.accepted) && ConduitPlatformApisPigeonUtils.deepEquals(this.queued, other.queued) && ConduitPlatformApisPigeonUtils.deepEquals(this.paths, other.paths) && ConduitPlatformApisPigeonUtils.deepEquals(this.names, other.names) && ConduitPlatformApisPigeonUtils.deepEquals(this.images, other.images)
   }
 
   override fun hashCode(): Int {
@@ -4916,13 +4912,14 @@ data class PlatformNativeChatPageHandOff (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.messageIds)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.version)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.accepted)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.queued)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.paths)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.names)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.images)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageHandOff(kind=$kind, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorFraction=$anchorFraction, anchorAtEnd=$anchorAtEnd, messageIds=$messageIds, version=$version, accepted=$accepted, paths=$paths, names=$names, images=$images)"
+    return "PlatformNativeChatPageHandOff(kind=$kind, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorFraction=$anchorFraction, anchorAtEnd=$anchorAtEnd, messageIds=$messageIds, version=$version, accepted=$accepted, queued=$queued, paths=$paths, names=$names, images=$images)"
   }
 }
 
