@@ -61,6 +61,7 @@ void main() {
   late List<(Uri, TerminalService, FakeEventsChannel)> opened;
 
   /// The terminal open with the settings of [before].
+  late TerminalCoordinator<FakeTerminalScreen> terminal;
   ProviderContainer openTerminal() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
@@ -94,13 +95,87 @@ void main() {
       screen: FakeTerminalScreen(),
       isActive: () => true,
       disconnectedLabel: () => 'Disconnected',
+      shellGoesOnLabel: () => 'Still running',
       onBrowserFailure: (_) {},
       onContextFailure: (_) {},
       platformGateway: _Platform(),
     )..start();
     addTearDown(coordinator.dispose);
+    terminal = coordinator;
     return container;
   }
+
+  test('a shell of another page is neither opened nor ended', () async {
+    final container = openTerminal();
+    when(
+      () =>
+          before.liveShells(box, sessionScopeId: any(named: 'sessionScopeId')),
+    ).thenAnswer((_) async => const [TerminalLiveShell(id: 's-1')]);
+    when(
+      () => before.endShell(
+        box,
+        any(),
+        sessionScopeId: any(named: 'sessionScopeId'),
+      ),
+    ).thenAnswer((_) async {});
+    Future<void> end(String id) =>
+        before.endShell(box, id, sessionScopeId: any(named: 'sessionScopeId'));
+    await pumpEventQueue();
+    final page = terminal.shellsPage!;
+
+    await terminal.endShell(page, "somebody else's");
+    verifyNever(() => end(any()));
+    await terminal.endShell(page, 's-1');
+    verify(() => end('s-1')).called(1);
+
+    // The one chosen is shown, or none; Disconnect says that this very one
+    // goes on, where the server keeps it.
+    when(() => before.buildWebSocketUri(box, any())).thenAnswer(
+      (call) => Uri.parse('wss://before.test/${call.positionalArguments[1]}'),
+    );
+    check(await terminal.openShell(page, 'ended')).isFalse();
+    verifyNever(() => before.buildWebSocketUri(box, any()));
+    for (final (runs, keeps, says) in [
+      ('s-1', true, true),
+      ('s-2', true, false),
+      ('s-1', false, false),
+    ]) {
+      List<TerminalLiveShell> live = const [TerminalLiveShell(id: 's-1')];
+      when(
+        () => before.liveShells(
+          box,
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).thenAnswer((_) async => live);
+      final shown = terminal.openShell(page, 's-1');
+      await pumpEventQueue();
+      final (uri, _, channel) = opened.last;
+      check(uri.path).equals('/s-1');
+      if (keeps) {
+        channel
+          ..receive('{"type":"output","start":0,"end":2}')
+          ..receive('hi');
+      } else {
+        channel.closeFromServer(4009);
+      }
+      check(await shown).equals(keeps);
+      live = [TerminalLiveShell(id: runs)];
+      terminal.screen.clear();
+      await terminal.disconnect();
+      check(terminal.screen.written.toString().contains('[Still running]'))
+          .equals(says);
+    }
+    clearInteractions(before);
+
+    // Another account's service: the page is another.
+    container.read(_current.notifier).set(after);
+    await pumpEventQueue();
+    check(terminal.shellsPage).not((it) => it.equals(page));
+    await terminal.endShell(page, 's-1');
+    await terminal.openShell(page, 's-1');
+    verifyNever(() => end(any()));
+    verifyNever(() => before.buildWebSocketUri(box, any()));
+  });
 
   test(
     'live updates go on with the server\'s settings as they are now',

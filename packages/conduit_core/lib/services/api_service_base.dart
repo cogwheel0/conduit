@@ -315,6 +315,9 @@ abstract class _ApiServiceBase {
   /// Changes whenever the bearer/cookie transport identity changes.
   int get authenticationEpoch => _authInterceptor.authenticationEpoch;
 
+  /// [ApiAuthInterceptor.renewalMayTellMore].
+  bool get renewalMayTellMore => _authInterceptor.renewalMayTellMore;
+
   /// Freezes the current bearer token for an already-authorized unit of work.
   /// Passing this snapshot to supported request methods prevents a queued
   /// request from silently adopting a later account's token on the same
