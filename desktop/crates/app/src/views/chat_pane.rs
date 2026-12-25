@@ -1801,8 +1801,7 @@ impl ChatPane {
                 // A new daemon session: the order of model answers starts
                 // again (the open chat, draft and attachments stay).
                 self.composer_store.update(cx, |c, cx| c.reconnected(cx));
-                // A new daemon session: handles and the Computer offer anew.
-                crate::views::terminal::chat::forget_handles(cx);
+                // A new daemon session: the Computer offer anew.
                 self.computer_revision += 1;
                 cx.notify();
             }
@@ -1814,9 +1813,6 @@ impl ChatPane {
             ConnectionEvent::Daemon(event) => {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
-                        if matches!(event.as_ref(), Event::AccountsChanged(_)) {
-                            crate::views::terminal::chat::forget_handles(cx);
-                        }
                         self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
@@ -1844,8 +1840,13 @@ impl ChatPane {
                             .and_then(|s| s.main_window)
                         {
                             let mut request = request.clone();
-                            let picked = self.composer_store.read(cx).selected_model();
-                            request.model_id = request.model_id.or(picked.map(|m| m.id.clone()));
+                            // The daemon knows a saved chat's own model, not
+                            // the one picked in a temporary chat.
+                            if !crate::views::terminal::chat::is_saved_chat(&request.chat_id) {
+                                let picked = self.composer_store.read(cx).selected_model();
+                                request.model_id =
+                                    request.model_id.or(picked.map(|m| m.id.clone()));
+                            }
                             crate::views::terminal::chat::display_file(
                                 self.stores.clone(),
                                 window,

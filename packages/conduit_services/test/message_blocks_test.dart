@@ -1004,6 +1004,7 @@ void main() {
               contentType: 'image/png',
             ),
           ],
+          model: '',
         ),
       ]);
       expect(blocks.single.files, const <ChatFileDto>[

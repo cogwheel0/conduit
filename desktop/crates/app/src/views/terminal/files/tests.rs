@@ -1,0 +1,303 @@
+use super::*;
+
+#[test]
+fn a_disguised_file_is_renamed_to_the_name_offered_when_submitted() {
+    let entry = |name: &str, path: &str| TerminalEntry {
+        name: name.into(),
+        path: path.into(),
+        directory: path.ends_with('/'),
+        size: None,
+        modified_at_ms: None,
+    };
+    let disguised = entry("report_gnp.exe", "/srv/report\u{202e}gnp.exe");
+    let clean = "/srv/report_gnp.exe";
+    assert!(renames(&disguised, "report_gnp.exe", clean, true));
+    assert!(!renames(&disguised, "report_gnp.exe", clean, false));
+    assert!(renames(&disguised, "a.exe", "/srv/a.exe", false));
+    let plain = entry("notes", "/srv/notes/");
+    assert!(!renames(&plain, "notes", "/srv/notes", true));
+    assert_eq!(last_of("/srv/notes/"), "notes");
+}
+
+#[test]
+fn paths_split_into_crumbs_and_parents() {
+    assert_eq!(as_dir("/home/demo"), "/home/demo/");
+    assert_eq!(as_dir("/"), "/");
+    assert_eq!(parent_of("/home/demo/"), "/home/");
+    assert_eq!(parent_of("/home/demo/notes.txt"), "/home/demo/");
+    assert_eq!(parent_of("/home/"), "/");
+    assert_eq!(parent_of("/"), "/");
+    assert_eq!(
+        crumbs("/home/demo/"),
+        vec![
+            ("/".to_string(), "/".to_string()),
+            ("home".to_string(), "/home/".to_string()),
+            ("demo".to_string(), "/home/demo/".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn names_must_name_one_entry() {
+    assert!(valid_name("notes.txt"));
+    assert!(valid_name(" spaced "));
+    assert!(!valid_name(""));
+    assert!(!valid_name("   "));
+    assert!(!valid_name("a/b"));
+    assert!(!valid_name(".."));
+}
+
+#[test]
+fn sizes_read_as_finder_writes_them() {
+    assert_eq!(human_size(12), "12 bytes");
+    assert_eq!(human_size(1_500), "1.5 KB");
+    assert_eq!(human_size(48_213), "48 KB");
+    assert_eq!(human_size(3_200_000), "3.2 MB");
+}
+
+/// A download ends with the account session it began in: nothing is asked
+/// and nothing said after a switch, and what a save panel open by then
+/// answers isn't written.
+#[gpui_kit::test]
+fn a_download_ends_with_the_session_it_began_in(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{other, two};
+    use crate::stores::rpc::fake::FakeDaemon;
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::TerminalDownload>(|_| {
+        Ok(serde_json::json!({
+            "name": "tides.txt", "contentType": "text/plain", "text": "High water"
+        }))
+    });
+    daemon.returns::<methods::AccountsList>(two());
+    let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+    let temp = crate::temp_dir_for_test();
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Switch {
+        Never,
+        BeforeTheAnswer,
+        BeforeARefusal,
+        WithThePanelOpen,
+        /// No switch: the socket dropped and is back, to the same daemon.
+        ReconnectedWithThePanelOpen,
+        RestartedWithThePanelOpen,
+    }
+    for switch in [
+        Switch::Never,
+        Switch::BeforeTheAnswer,
+        Switch::BeforeARefusal,
+        Switch::WithThePanelOpen,
+        Switch::ReconnectedWithThePanelOpen,
+        Switch::RestartedWithThePanelOpen,
+    ] {
+        // To the other account and back: the same id again.
+        let away = |vcx: &mut gpui_kit::VisualTestContext| {
+            for list in [other(), two()] {
+                stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
+            }
+        };
+        let connected = |pid: u32, vcx: &mut gpui_kit::VisualTestContext| {
+            use crate::stores::connection::{ConnectionEvent, DaemonPhase};
+            use crate::stores::session::tests::{handshake, request};
+            stores.connection.update(vcx, |c, _| {
+                c.daemon = DaemonPhase::Running { pid, port: 1 };
+            });
+            let event = ConnectionEvent::Connected {
+                handshake: Box::new(handshake(Some(false))),
+                request: request(),
+            };
+            vcx.update(|_, cx| stores.on_connection(&event, cx));
+            vcx.run_until_parked();
+        };
+        connected(7, vcx);
+        stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+        let slow = daemon.hold_one::<methods::TerminalDownload>(0);
+        if switch == Switch::BeforeARefusal {
+            let error = conduit_daemon::protocol::error("server.error", "away");
+            daemon.once::<methods::TerminalDownload>(Err(error));
+        }
+        vcx.update(|_, cx| {
+            let began = InSession::now(&stores.accounts, cx);
+            download(
+                stores.clone(),
+                "0.h1".into(),
+                "/srv/tides.txt".into(),
+                began,
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        if matches!(switch, Switch::BeforeTheAnswer | Switch::BeforeARefusal) {
+            away(vcx);
+        }
+        slow.release();
+        vcx.run_until_parked();
+        let asks = !matches!(switch, Switch::BeforeTheAnswer | Switch::BeforeARefusal);
+        assert_eq!(vcx.did_prompt_for_new_path(), asks, "{switch:?}");
+        let target = temp.path().join(format!("{switch:?}.txt"));
+        if asks {
+            match switch {
+                Switch::WithThePanelOpen => away(vcx),
+                Switch::ReconnectedWithThePanelOpen => connected(7, vcx),
+                Switch::RestartedWithThePanelOpen => connected(8, vcx),
+                _ => {}
+            }
+            let chosen = target.clone();
+            vcx.simulate_new_path_selection(move |_| Some(chosen));
+            vcx.run_until_parked();
+        }
+        let saved = matches!(switch, Switch::Never | Switch::ReconnectedWithThePanelOpen);
+        assert_eq!(target.exists(), saved, "{switch:?}");
+        let said = vcx.update(|_, cx| {
+            let failed = cx.l10n().terminal_download_failed();
+            let toasts = &stores.toasts.read(cx).toasts;
+            toasts.iter().any(|t| failed == t.message)
+        });
+        assert!(!said, "{switch:?}");
+    }
+}
+
+/// What the page has out ends quietly with the account session it began
+/// in, by this window's word or the daemon's, and a change isn't followed
+/// by a read. In a session that lasts, each says that it failed.
+#[gpui_kit::test]
+fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{other, two};
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::terminal::viewer::SESSION_ENDED;
+    let daemon = FakeDaemon::new();
+    let listing = || conduit_protocol::TerminalListing {
+        path: "/srv/".into(),
+        entries: vec![],
+    };
+    daemon.returns::<methods::TerminalList>(listing());
+    let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+    let files = vcx.update(|window, cx| {
+        let stores = stores.clone();
+        cx.new(|cx| FilesView::new(stores, window, cx))
+    });
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Asked {
+        List,
+        Change(TerminalFileOp),
+        Upload,
+    }
+    let changes = [
+        TerminalFileOp::Mkdir,
+        TerminalFileOp::Move,
+        TerminalFileOp::Delete,
+    ];
+    let asked = [Asked::List, Asked::Upload]
+        .into_iter()
+        .chain(changes.map(Asked::Change));
+    for asked in asked {
+        // The daemon's error, and whether this window knows of a switch.
+        for (code, switched) in [
+            ("server.error", false),
+            ("server.error", true),
+            (SESSION_ENDED, false),
+        ] {
+            let what = format!("{asked:?}, {code}, switched {switched}");
+            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
+            vcx.run_until_parked();
+            let began = vcx.update(|_, cx| InSession::now(&stores.accounts, cx));
+            let error = conduit_daemon::protocol::error(code, "away");
+            let refused = error.clone();
+            let slow = match asked {
+                Asked::List => {
+                    daemon.once::<methods::TerminalList>(Err(error));
+                    Some(daemon.hold_one::<methods::TerminalList>(0))
+                }
+                Asked::Change(_) => {
+                    daemon.once::<methods::TerminalFileAction>(Err(error));
+                    Some(daemon.hold_one::<methods::TerminalFileAction>(0))
+                }
+                Asked::Upload => None,
+            };
+            files.update(vcx, |f, cx| match asked {
+                Asked::List => f.refresh(cx),
+                Asked::Change(op) => f.file_action(op, "/srv/a".into(), None, "refused".into(), cx),
+                Asked::Upload => f.busy = true,
+            });
+            vcx.run_until_parked();
+            let lists = daemon.calls::<methods::TerminalList>().len();
+            if switched {
+                // Away and back: the same account is another session.
+                for list in [other(), two()] {
+                    stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
+                }
+            }
+            match slow {
+                Some(slow) => slow.release(),
+                None => files.update(vcx, |f, cx| {
+                    let failed = !over(&began, &refused, cx);
+                    f.changed(&began, failed.then(|| "refused".into()), cx)
+                }),
+            }
+            vcx.run_until_parked();
+            let said = vcx.update(|_, cx| {
+                let list = cx.l10n().terminal_failed_to_load_files();
+                stores.toasts.update(cx, |t, _| {
+                    let said = t.toasts.iter();
+                    let said = said.filter(|t| t.message == list || t.message == "refused");
+                    let said = said.count();
+                    t.toasts.clear();
+                    said
+                })
+            });
+            let lasts = code != SESSION_ENDED && !switched;
+            assert_eq!(said, usize::from(lasts), "{what}");
+            files.read_with(vcx, |f, _| assert!(!f.busy && !f.loading, "{what}"));
+            if switched && asked != Asked::List {
+                let now = daemon.calls::<methods::TerminalList>().len();
+                assert_eq!(now, lists, "{what}: the folder was read again");
+            }
+        }
+    }
+}
+
+/// The sheet that asks about a file is of one session: answered in
+/// another, it deletes nothing there.
+#[gpui_kit::test]
+fn delete_is_answered_in_the_session_it_was_asked_in(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::{other, two};
+    use crate::stores::rpc::fake::FakeDaemon;
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+        path: "/srv/".into(),
+        entries: vec![TerminalEntry {
+            name: "a.txt".into(),
+            path: "/srv/a.txt".into(),
+            directory: false,
+            size: None,
+            modified_at_ms: None,
+        }],
+    });
+    let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+    let files = vcx.update(|window, cx| {
+        let stores = stores.clone();
+        cx.new(|cx| FilesView::new(stores, window, cx))
+    });
+    for switched in [false, true] {
+        stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+        files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
+        vcx.run_until_parked();
+        let before = daemon.calls::<methods::TerminalFileAction>().len();
+        vcx.update(|window, cx| {
+            cx.set_global(crate::shell::sheet::HeldAnswers::default());
+            files.update(cx, |f, cx| f.confirm_delete("/srv/a.txt", window, cx))
+        });
+        vcx.run_until_parked();
+        if switched {
+            stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+        }
+        let asked = vcx.update(|_, cx| {
+            let held = cx.default_global::<crate::shell::sheet::HeldAnswers>();
+            held.0.remove(0)
+        });
+        asked.send(true).unwrap();
+        vcx.run_until_parked();
+        let deleted = daemon.calls::<methods::TerminalFileAction>().len() - before;
+        assert_eq!(deleted, usize::from(!switched), "switched: {switched}");
+    }
+}
