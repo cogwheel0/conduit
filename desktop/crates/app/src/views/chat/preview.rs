@@ -165,19 +165,30 @@ fn page(theme: &PreviewTheme, head: &str, body: &str) -> String {
 }
 
 /// Follows a link to a part of a page in a `srcdoc` frame. The browser reads
-/// `#end` there as an address of the page around it. Last of all handlers, so
-/// that one of the page's own can take the click. The address alone would not
-/// scroll there a second time.
+/// `#end` there as an address of the page around it, which is blank. A link to
+/// nothing (`href=""`) leads to the top, one to a blank page nowhere: either
+/// would put an empty page in this one's place. The page's own handlers
+/// come first, and one that cancels the click has handled it: so this decides
+/// in a listener added for that click, after all of theirs, or right after one
+/// that keeps the click from getting there. The address alone would not scroll
+/// to the part a second time.
 const PART_LINKS_SCRIPT: &str = "addEventListener('click',(e)=>{\
-if(e.defaultPrevented||e.button||e.metaKey)return;\
+if(e.button||e.metaKey)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
-const part=a.getAttribute('href').trim();if(!part.startsWith('#'))return;\
-e.preventDefault();\
+const part=a.getAttribute('href').trim();\
+const blank=/^about:blank/i.test(part);if(part&&!blank&&!part.startsWith('#'))return;\
+let over=false;\
+const end=(seen)=>{if(seen!==e||over)return;over=true;removeEventListener('click',end);\
+if(e.defaultPrevented)return;e.preventDefault();if(blank)return;\
 location.hash=part;const at=part.slice(1);let id=at;\
 try{id=decodeURIComponent(at);}catch(_){}\
 const to=document.getElementById(at)||document.getElementById(id)||document.getElementsByName(id)[0]\
 ||(/^(top)?$/i.test(at)?document.documentElement:null);\
-if(to)to.scrollIntoView();});";
+if(to)to.scrollIntoView();};\
+addEventListener('click',end);\
+for(const name of ['stopPropagation','stopImmediatePropagation']){const stop=e[name];\
+e[name]=()=>{stop.call(e);queueMicrotask(()=>end(e));};}\
+},true);";
 
 /// Whether a page made here may go to `url`: its own document and its frame's.
 /// Not a part of the blank page around the frame, which would take the
