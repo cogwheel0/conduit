@@ -3200,6 +3200,7 @@
   "backgroundServiceChannelName": "Service en arrière-plan",
   "backgroundServiceChannelDescription": "Service en arrière-plan de Conduit",
   "assistantSummarizePage": "Résumer la page",
+  "assistantScreenNotSent": "Le contenu de votre écran n’a pas été envoyé. Ouvrez la discussion voulue et redemandez.",
   "assistantAskAboutPage": "Poser une question sur la page",
   "shareImportInterrupted": "L’importation du contenu partagé a été interrompue. Veuillez partager à nouveau les fichiers.",
   "shareImportTimedOut": "Conduit n’attend plus les fichiers partagés. Ils peuvent encore arriver : vérifiez votre conversation avant de les partager à nouveau.",

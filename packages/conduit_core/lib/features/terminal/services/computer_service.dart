@@ -376,7 +376,7 @@ class ComputerService {
     ComputerBrowserSession session,
   ) async {
     if (!session.chromeAvailable) {
-      throw const ComputerBrowserUnavailable();
+      throw const ComputerBrowserUnavailable(installed: false);
     }
     final selected = ComputerBrowserSession.fromJson(
       await _json(
@@ -393,7 +393,9 @@ class ComputerService {
   }
 
   ComputerConnection _browserConnection(ComputerBrowserSession selected) {
-    if (!selected.chromeAvailable) throw const ComputerBrowserUnavailable();
+    if (!selected.chromeAvailable) {
+      throw const ComputerBrowserUnavailable(installed: false);
+    }
     return ComputerConnection(
       surface: ComputerSurface.browser,
       streamUri: _socketUri(
@@ -474,8 +476,13 @@ class ComputerService {
   }
 }
 
+/// The machine's browser shows no live view: it did not start, or, where
+/// [installed] is false, there is none. Only a session's answer tells the two
+/// apart; the machine's config names the feature either way.
 class ComputerBrowserUnavailable implements Exception {
-  const ComputerBrowserUnavailable();
+  const ComputerBrowserUnavailable({this.installed = true});
+
+  final bool installed;
 }
 
 /// A port's tab, watched by [ComputerService.openBrowserAt]: [made] when

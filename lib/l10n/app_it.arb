@@ -3200,6 +3200,7 @@
   "backgroundServiceChannelName": "Servizio in background",
   "backgroundServiceChannelDescription": "Servizio in background di Conduit",
   "assistantSummarizePage": "Riassumi la pagina",
+  "assistantScreenNotSent": "Il contenuto dello schermo non è stato inviato. Apri la chat che vuoi e chiedi di nuovo.",
   "assistantAskAboutPage": "Chiedi informazioni sulla pagina",
   "shareImportInterrupted": "L’importazione dei contenuti condivisi è stata interrotta. Condividi di nuovo i file.",
   "shareImportTimedOut": "Conduit ha smesso di attendere i file condivisi. Potrebbero ancora arrivare: controlla la chat prima di condividerli di nuovo.",
