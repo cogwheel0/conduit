@@ -334,6 +334,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'accountsChanged': const AccountsChanged(
     activeAccountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    inCharge: 'c3d4',
   ),
   'authSnapshotSignedOut': const AuthSnapshot(phase: AuthPhase.unauthenticated),
   'authSnapshotSignedOutNotice': const AuthSnapshot(
@@ -483,6 +484,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'sendTurnCompare': const SendTurn(
     text: 'Which is faster?',
     compareModels: <String>['gpt-4o', 'llama3.2:1b'],
+  ),
+  'sendTurnAgreed': const SendTurn(
+    chatId: 'local:harbour',
+    text: 'And the tide?',
+    earlierMessages: 'account local:harbour msg-1',
   ),
   'sendTurnInOpenChat': const SendTurn(
     text: 'What changed since yesterday?',
@@ -1326,6 +1332,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'terminalPreview': const TerminalPreview(
     url: 'http://127.0.0.1:41234/k1',
     scripts: <String>['addEventListener(1)'],
+    server: 'https://terminal.example.com',
   ),
   'hermesSettings': const HermesSettings(
     enabled: true,
@@ -5127,6 +5134,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     answeredByVoice: true,
     canPause: true,
   ),
+  'callStateModelMissedWords': const CallState(
+    phase: CallPhase.sending,
+    call: 4,
+    mode: CallMode.realtime,
+    chatId: 'chat-harbour',
+    modelId: 'fake-model',
+    modelName: 'Kestrel 8B',
+    transcript: 'No, stop',
+    modelMissedWords: true,
+    canStopWork: true,
+    canPause: true,
+  ),
   'callStateError': const CallState(
     phase: CallPhase.error,
     call: 3,
@@ -5142,6 +5161,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'callStateIdle': const CallState(),
   'callStart': const CallStart(chatId: 'chat-harbour'),
+  'queueRetryAgreed': const QueueRetry(
+    id: 'local:harbour',
+    earlierMessages: 'account local:harbour msg-1',
+  ),
+  'callStartAgreed': const CallStart(
+    chatId: 'local:harbour',
+    earlierMessages: 'account local:harbour msg-1',
+  ),
   'callStartNew': const CallStart(
     model: 'fake-model',
     folderId: 'folder-tides',

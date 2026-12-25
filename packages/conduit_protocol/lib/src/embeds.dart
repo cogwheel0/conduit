@@ -29,6 +29,10 @@ abstract class EmbedDocument with _$EmbedDocument {
 
     /// The address to load [html] at.
     required String baseUrl,
+
+    /// Runs in every frame before the page's own scripts
+    /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
+    @Default('') String pageScript,
   }) = _EmbedDocument;
 
   factory EmbedDocument.fromJson(Map<String, dynamic> json) =>

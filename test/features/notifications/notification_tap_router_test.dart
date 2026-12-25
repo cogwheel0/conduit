@@ -25,11 +25,13 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_time.dart';
+import '../../support/saved_accounts.dart';
 import 'support/chat_stubs.dart';
 
 OpenWebUiAccountEntry _entry(
@@ -226,8 +228,11 @@ class _RecordingNavigator implements NotificationTapNavigator {
   Future<PrimarySwitchResult> useOpenWebUiForChats(
     String accountId, {
     required bool force,
+    bool Function()? stillFrom,
   }) async {
     primarySwitches.add((accountId, force));
+    if (force) await forcedTurn?.future;
+    if (!(stillFrom?.call() ?? true)) throw const AccountChangeSuperseded();
     final result = primaryResults.removeAt(0);
     if (result == PrimarySwitchResult.done) onPrimaryDone(accountId);
     return result;
@@ -404,6 +409,9 @@ void main() {
         ),
         openWebUiAccountsControllerProvider.overrideWithValue(
           controller ?? accounts,
+        ),
+        optimizedStorageServiceProvider.overrideWithValue(
+          SavedAccounts(const ['acct-1', 'acct-2']),
         ),
         hermesConnectionsProvider.overrideWithValue([_hermesHome, _hermesWork]),
         hermesActiveConnectionIdProvider.overrideWithValue(activeHermesId),
@@ -661,6 +669,49 @@ void main() {
       check(accounts.switches)
           .deepEquals([('acct-2', false), ('acct-2', true)]);
       check(navigator.calls).deepEquals(['confirm', 'chat:c2']);
+    });
+
+    for (final libreChat in [false, true]) {
+      test('another account in charge by the time the reply may be stopped: '
+          'the yes stops nothing${libreChat ? ', from LibreChat' : ''}',
+          () async {
+        final router = build(
+          libreChat: libreChat,
+          activeLibreChatId: libreChat ? 'lc-1' : null,
+          results: [OpenWebUiAccountChangeResult.blockedByActiveReply],
+          primaryResults: [PrimarySwitchResult.blockedByActiveReply],
+        );
+        navigator.confirmGate = Completer<bool>();
+        final opening = router.openTap(
+          tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+        );
+        await pumpEventQueue();
+        check(navigator.calls).deepEquals(['confirm']);
+        container.read(_primaryKind.notifier).set(PrimaryAccountKind.libreChat);
+        container.read(_libreChatAccount.notifier).use('lc-2');
+        navigator.confirmGate!.complete(true);
+        await opening;
+
+        // The forced pick is not taken up, and nothing more is said.
+        check(accounts.switches.where((change) => change.$2)).isEmpty();
+        check(navigator.calls).deepEquals(['confirm']);
+      });
+    }
+
+    test('an account picked after the tap has the chats', () async {
+      final router = build(
+        results: List.filled(2, OpenWebUiAccountChangeResult.done),
+      );
+      final opening = router.openTap(
+        tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+      );
+      final picked = container
+          .read(primaryAccountSwitcherProvider)
+          .switchOpenWebUi('acct-1');
+      await Future.wait([opening, picked]);
+      check(accounts.switches)
+          .deepEquals([('acct-2', false), ('acct-1', false)]);
+      check(settledAccount()).equals('acct-1');
     });
 
     // On fake time: the overtaken switch waits out the settlement timeout.

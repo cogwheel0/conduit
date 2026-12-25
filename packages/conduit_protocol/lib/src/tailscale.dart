@@ -135,6 +135,11 @@ abstract class TailscaleWebViewProxyDto with _$TailscaleWebViewProxyDto {
     @Default('') String password,
     @Default(<String>[]) List<String> matchDomains,
     @Default(<String>[]) List<String> excludedDomains,
+
+    /// Runs in every frame before the page's own scripts: it keeps a page of
+    /// a server set to Always off WebRTC, which the proxy doesn't carry.
+    /// Empty when no server is.
+    @Default('') String pageScript,
   }) = _TailscaleWebViewProxyDto;
 
   factory TailscaleWebViewProxyDto.fromJson(Map<String, dynamic> json) =>

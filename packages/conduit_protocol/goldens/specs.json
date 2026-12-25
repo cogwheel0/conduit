@@ -988,7 +988,7 @@
     },
     {
       "name": "queue.retry",
-      "params": "ChatRef",
+      "params": "QueueRetry",
       "result": "QueueState"
     },
     {
@@ -1423,6 +1423,11 @@
     },
     {
       "name": "calls.skip",
+      "params": null,
+      "result": "CallState"
+    },
+    {
+      "name": "calls.stopWork",
       "params": null,
       "result": "CallState"
     },

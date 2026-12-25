@@ -138,6 +138,12 @@ final class ChatDraftQueue {
 
   ChatDraftQueue _copyWith({
     String? chatId,
+    ({
+      ChatDraftQueueChat kind,
+      Object? account,
+      ChatMutationOwnerToken token,
+    })?
+    owner,
     List<QueuedChatDraft>? drafts,
     ChatDraftQueuePhase? phase,
     List<String>? frozenDraftIds,
@@ -152,12 +158,14 @@ final class ChatDraftQueue {
   }) => ChatDraftQueue._(
     id: id,
     chatId: chatId ?? this.chatId,
-    database: database,
-    api: api,
-    authSessionEpoch: authSessionEpoch,
+    database: owner == null ? database : owner.token.openWebUiDatabase,
+    api: owner == null ? api : owner.token.openWebUiApi,
+    authSessionEpoch: owner == null
+        ? authSessionEpoch
+        : owner.token.openWebUiAuthSessionEpoch,
     drafts: drafts ?? this.drafts,
-    kind: kind,
-    account: account,
+    kind: owner?.kind ?? kind,
+    account: owner == null ? account : owner.account,
     temporary: temporary,
     phase: phase ?? this.phase,
     frozenDraftIds: frozenDraftIds ?? this.frozenDraftIds,

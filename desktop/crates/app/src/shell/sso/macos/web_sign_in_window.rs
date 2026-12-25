@@ -230,6 +230,7 @@ mod tests {
     fn a_tool_sign_in_ended_during_the_tailscale_look_up_opens_no_window(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::TailscaleWebviewProxy>(TailscaleWebViewProxyDto {
+            page_script: String::new(),
             enabled: false,
             host: "127.0.0.1".into(),
             port: 0,

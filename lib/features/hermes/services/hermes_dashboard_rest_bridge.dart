@@ -158,7 +158,10 @@ final class _HeadlessDashboardPage implements HermesDashboardPage {
         );
         return NavigationActionPolicy.CANCEL;
       },
-      initialUserScripts: UnmodifiableListView(_policy.userScripts),
+      initialUserScripts: UnmodifiableListView([
+        ...tailscalePageScripts(root),
+        ..._policy.userScripts,
+      ]),
       shouldInterceptRequest: (_, request) =>
           _policy.interceptSubresource(request),
       onWebViewCreated: (controller) => _controller = controller,

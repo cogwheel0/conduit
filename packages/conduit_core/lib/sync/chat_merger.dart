@@ -487,13 +487,19 @@ MessageRowData _withOrderIndex(MessageRowData message, int orderIndex) {
 }
 
 /// Returns [message] with `payload['childrenIds']` rewritten to the derived
-/// child id list among [all] (§7.4). The payload map is copied so the input
-/// rows are never mutated (purity).
+/// child id list among [all] (§7.4): those it lists in their order there, the
+/// server's own in its copy, and then any others. The payload map is copied so
+/// the input rows are never mutated (purity).
 MessageRowData withDerivedChildren(
   MessageRowData message,
   List<MessageRowData> all,
 ) {
-  final childrenIds = ChatBlobMapper.deriveChildrenIds(message.id, all);
+  final derived = ChatBlobMapper.deriveChildrenIds(message.id, all);
+  final listed = message.payload['childrenIds'];
+  final childrenIds = {
+    if (listed is List) ...listed.whereType<String>().where(derived.contains),
+    ...derived,
+  }.toList();
   final payload = <String, dynamic>{
     ...message.payload,
     'childrenIds': childrenIds,
