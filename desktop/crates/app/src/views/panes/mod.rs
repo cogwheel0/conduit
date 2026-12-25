@@ -40,6 +40,7 @@ use gpui_kit::{
 use crate::actions::ToggleSidebar;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
+use crate::stores::accounts::InSession;
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::AreaItem;
 use crate::stores::session::CapabilitiesRead;
@@ -70,6 +71,9 @@ pub struct AreaPane {
     terminals: HashMap<String, Entity<crate::views::terminal::pane::TerminalPane>>,
     /// The account the terminal panes belong to.
     terminals_account: Option<String>,
+    /// The account session [`Self::terminals_account`] was last known in: it
+    /// outlasts a reconnect to the same daemon, not another daemon.
+    terminals_session: InSession,
     /// The Group Chat shown, while one is (its timeline and composer).
     pub room: Option<Entity<crate::views::hermes_room::HermesRoomPane>>,
     /// Hermes's Capabilities page, kept while it shows (its tab, search
@@ -137,6 +141,7 @@ impl AreaPane {
             cx.observe(&notes, |_, _, cx| cx.notify()),
         ];
         let terminals_account = stores.accounts.read(cx).active().map(|a| a.id.clone());
+        let terminals_session = InSession::now(&stores.accounts, cx);
         Self {
             stores,
             layout,
@@ -148,6 +153,7 @@ impl AreaPane {
             last_item: None,
             terminals: HashMap::new(),
             terminals_account,
+            terminals_session,
             room: None,
             capabilities: None,
             _subscriptions: subscriptions,
@@ -177,17 +183,27 @@ impl AreaPane {
 
     /// When the account in use is another than the terminals', lets every
     /// terminal pane's handle go and closes the Computer viewer and the port
-    /// previews: all of them hold the last account's terminal.
+    /// previews: all of them hold the last account's terminal. While the
+    /// account isn't known, as after a reconnect, they stay as long as the
+    /// daemon is the one that has them: the shell's commands go on meanwhile.
     fn follow_account(&mut self, cx: &mut Context<Self>) {
-        let account = self.stores.accounts.read(cx).active().map(|a| a.id.clone());
+        let accounts = self.stores.accounts.read(cx);
+        if accounts.list.is_none() && self.terminals_session.lasts(cx) {
+            return;
+        }
+        let account = accounts.active().map(|a| a.id.clone());
+        self.terminals_session = InSession::now(&self.stores.accounts, cx);
         if account == self.terminals_account {
             return;
         }
-        self.terminals_account = account;
-        for (_, pane) in self.terminals.drain() {
-            pane.update(cx, |p, cx| p.release(cx));
+        // Panes opened while no account was known are of none yet.
+        let had = std::mem::replace(&mut self.terminals_account, account).is_some();
+        if had {
+            for (_, pane) in self.terminals.drain() {
+                pane.update(cx, |p, cx| p.release(cx));
+            }
+            crate::views::terminal::close_account_windows(cx);
         }
-        crate::views::terminal::close_account_windows(cx);
         cx.notify();
     }
 
@@ -849,6 +865,156 @@ mod tests {
             pane.read_with(vcx, |p, _| p.handle().map(str::to_string)),
             Some("handle-second".into())
         );
+    }
+
+    /// The window's socket to the daemon drops and is back: the daemon that
+    /// has the terminal keeps it, with the shell and what runs in it, and its
+    /// windows stay. A new daemon, or another account by then, has another.
+    #[gpui_kit::test]
+    fn a_terminal_outlives_the_sockets_drop(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{other, two};
+        use crate::stores::connection::{ConnectionEvent, DaemonPhase};
+        use crate::stores::session::tests::{handshake, request};
+        for (pid, accounts, stays) in [(7, two(), true), (8, two(), false), (7, other(), false)] {
+            let what = format!("daemon {pid}, stays {stays}");
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::AccountsList>(two());
+            daemon.returns::<methods::TerminalAttach>(TerminalAttached {
+                handle: "0.h1".into(),
+                cwd: "/".into(),
+                supported: true,
+                ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
+            });
+            let scratch = crate::temp_dir_kept_for_test();
+            let stores = cx.update(|cx| {
+                crate::views::test_globals(cx);
+                Stores::for_test(daemon.rpc(), &scratch, cx)
+            });
+            let runs = |pid: u32, cx: &mut TestAppContext| {
+                stores.connection.update(cx, |c, _| {
+                    c.daemon = DaemonPhase::Running { pid, port: 1 };
+                });
+            };
+            let event = || ConnectionEvent::Connected {
+                handshake: Box::new(handshake(Some(false))),
+                request: request(),
+            };
+            runs(7, cx);
+            cx.update(|cx| stores.on_connection(&event(), cx));
+            cx.run_until_parked();
+            let layout = cx.new(|_| LayoutStore::load(scratch.join("layout.json")));
+            let of = stores.clone();
+            let (area, vcx) =
+                cx.add_window_view(move |window, cx| AreaPane::new(of, layout, window, cx));
+            let pane =
+                vcx.update(|window, cx| area.update(cx, |a, cx| a.terminal("box", window, cx)));
+            vcx.run_until_parked();
+            let (attached, windows) = vcx.update(|_, cx| {
+                let windows = cx
+                    .default_global::<crate::views::terminal::AccountWindows>()
+                    .0;
+                (daemon.calls::<methods::TerminalAttach>().len(), windows)
+            });
+            let lists = daemon.calls::<methods::TerminalList>().len();
+
+            daemon.returns::<methods::AccountsList>(accounts);
+            runs(pid, vcx);
+            vcx.update(|_, cx| stores.on_connection(&event(), cx));
+            stores.connection.update(vcx, |_, cx| cx.emit(event()));
+            vcx.run_until_parked();
+
+            let kept = area.read_with(vcx, |a, _| a.terminals.get("box") == Some(&pane));
+            assert_eq!(kept, stays, "{what}: the page");
+            let closed = vcx.update(|_, cx| {
+                cx.default_global::<crate::views::terminal::AccountWindows>()
+                    .0
+                    != windows
+            });
+            assert_eq!(closed, !stays, "{what}: its windows");
+            let detached = !daemon.calls::<methods::TerminalDetach>().is_empty();
+            assert_eq!(detached, !stays, "{what}: the handle");
+            if stays {
+                let now = daemon.calls::<methods::TerminalAttach>().len();
+                assert_eq!(now, attached, "{what}: attached again");
+                // What changed meanwhile is read.
+                assert!(daemon.calls::<methods::TerminalList>().len() > lists);
+            }
+        }
+    }
+
+    /// Which daemon has the windows is the connection's to say, not a terminal
+    /// page's: none has to be open, also after the daemon was another one, and
+    /// a page opened before the account list is back stays.
+    #[gpui_kit::test]
+    fn the_account_windows_outlive_a_drop_with_no_terminal_page(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::two;
+        use crate::stores::connection::{ConnectionEvent, DaemonPhase};
+        use crate::stores::session::tests::{handshake, request};
+        for (restarts, opened) in [(false, false), (true, false), (false, true), (true, true)] {
+            let what = format!("restarted before {restarts}, opened meanwhile {opened}");
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::AccountsList>(two());
+            daemon.returns::<methods::TerminalAttach>(TerminalAttached {
+                handle: "0.h1".into(),
+                cwd: "/".into(),
+                supported: true,
+                ports_open_in: conduit_protocol::TerminalPortsOpen::Computer,
+            });
+            let scratch = crate::temp_dir_kept_for_test();
+            let stores = cx.update(|cx| {
+                crate::views::test_globals(cx);
+                Stores::for_test(daemon.rpc(), &scratch, cx)
+            });
+            let connects = |pid: u32, cx: &mut gpui_kit::App| {
+                stores.connection.update(cx, |c, _| {
+                    c.daemon = DaemonPhase::Running { pid, port: 1 };
+                });
+                let event = ConnectionEvent::Connected {
+                    handshake: Box::new(handshake(Some(false))),
+                    request: request(),
+                };
+                stores.on_connection(&event, cx);
+            };
+            cx.update(|cx| connects(7, cx));
+            cx.run_until_parked();
+            let layout = cx.new(|_| LayoutStore::load(scratch.join("layout.json")));
+            let of = stores.clone();
+            let (area, vcx) =
+                cx.add_window_view(move |window, cx| AreaPane::new(of, layout, window, cx));
+            let mut pid = 7;
+            if restarts {
+                vcx.update(|window, cx| area.update(cx, |a, cx| a.terminal("box", window, cx)));
+                vcx.run_until_parked();
+                pid = 8;
+                vcx.update(|_, cx| connects(pid, cx));
+                vcx.run_until_parked();
+                let gone = area.read_with(vcx, |a, _| a.terminals.is_empty());
+                assert!(gone, "{what}: the last daemon's page");
+            }
+            let count = |vcx: &mut gpui_kit::VisualTestContext| {
+                vcx.update(|_, cx| {
+                    cx.default_global::<crate::views::terminal::AccountWindows>()
+                        .0
+                })
+            };
+            let windows = count(vcx);
+            let list = daemon.hold_one::<methods::AccountsList>(0);
+            vcx.update(|_, cx| connects(pid, cx));
+            vcx.run_until_parked();
+            let page = opened.then(|| {
+                vcx.update(|window, cx| area.update(cx, |a, cx| a.terminal("box", window, cx)))
+            });
+            vcx.run_until_parked();
+            list.release();
+            vcx.run_until_parked();
+            assert_eq!(count(vcx), windows, "{what}: the windows");
+            let shown = area.read_with(vcx, |a, _| a.terminals.get("box").cloned());
+            assert_eq!(shown, page, "{what}: the page");
+            if let Some(page) = page {
+                let handle = page.read_with(vcx, |p, _| p.handle().map(str::to_string));
+                assert_eq!(handle.as_deref(), Some("0.h1"), "{what}");
+            }
+        }
     }
 
     /// A port row opens what the daemon says: a preview where the server has
