@@ -228,16 +228,27 @@ impl Declared {
     }
 }
 
+/// Whether `url` has a user's place with something in it. A lone `:` there is
+/// gone once parsed, and the core refuses it.
+fn has_user_place(url: &str) -> bool {
+    let after = url.split_once("://").map_or("", |(_, after)| after);
+    let authority = after.split(['/', '\\', '?', '#']).next().unwrap_or("");
+    authority
+        .rsplit_once('@')
+        .is_some_and(|(user, _)| !user.is_empty())
+}
+
 /// Whether a frame of a page may show `url`: its own documents, and the sites
 /// of `frame_hosts`.
 pub fn frame_may_show(url: &str, frame_hosts: &[String]) -> bool {
     url.starts_with("about:")
-        || url::Url::parse(url).is_ok_and(|url| {
-            frame_hosts
-                .iter()
-                .filter_map(|host| Declared::read(host))
-                .any(|host| host.names(&url))
-        })
+        || !has_user_place(url)
+            && url::Url::parse(url).is_ok_and(|url| {
+                frame_hosts
+                    .iter()
+                    .filter_map(|host| Declared::read(host))
+                    .any(|host| host.names(&url))
+            })
 }
 
 /// A web view's side of [`HeldPage`].

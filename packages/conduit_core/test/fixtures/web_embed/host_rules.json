@@ -914,6 +914,14 @@
         "allowed": false
       },
       {
+        "address": "https://:@map.example/",
+        "allowed": false
+      },
+      {
+        "address": "https://@map.example/",
+        "allowed": true
+      },
+      {
         "address": "https://harbour@a.chart.example:8443/",
         "allowed": false
       },
