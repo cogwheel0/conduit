@@ -26,6 +26,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::ModelNotSelected(_) => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
         ComposerEvent::DraftSwitched
+        | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded
         | ComposerEvent::DraftBack(..)
@@ -73,6 +74,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
         ComposerEvent::DraftSwitched
+        | ComposerEvent::OutsideLeft
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded
         | ComposerEvent::DraftBack(..)

@@ -19,8 +19,6 @@ pub(super) struct Aside {
     /// What is stored for it.
     saved: String,
     unknown: bool,
-    /// The first round it was sent from ([`ComposerStore::draft_since`]).
-    since: u64,
 }
 
 impl Aside {
@@ -35,8 +33,17 @@ pub(super) struct Outside {
     /// The words and what is beside them, as they came in. None: not all in,
     /// or it has an earlier one's words too.
     came: Option<(String, Vec<String>)>,
-    /// Its words while another chat is shown.
-    left: String,
+    /// Its words, their mentions and its model while another chat is shown.
+    left: (String, Vec<ComposerMentionDto>),
+    model: Option<String>,
+}
+
+/// What a request brings belongs to the new chat it opened: to its draft, or to
+/// what came in over it since, while no fresh request came after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestTicket {
+    draft: CompositionTicket,
+    fresh: u64,
 }
 
 impl ComposerStore {
@@ -77,7 +84,7 @@ impl ComposerStore {
                 self.outside = Some(Outside::default());
                 return false;
             }
-            self.discard_message(cx);
+            self.start_over(cx);
         } else {
             let read = self.draft_reading.is_none();
             if let Some(key) = self.draft.clone()
@@ -97,8 +104,7 @@ impl ComposerStore {
                     .map(|m| m.id.clone()),
                 saved: std::mem::take(&mut self.draft_saved),
                 unknown: self.draft_unknown || self.draft.is_none(),
-                since: self.draft_since,
-                used: self.set_aside(cx).with_mentions(mentions),
+                used: self.take_draft(cx).with_mentions(mentions),
             });
             self._draft = None;
             self._draft_read = None;
@@ -236,7 +242,7 @@ impl ComposerStore {
     }
 
     /// Another chat is shown instead: what is left of it stays, for New Chat.
-    pub(super) fn leave_outside(&mut self, text: &str) {
+    pub(super) fn leave_outside(&mut self, text: &str, cx: &mut Context<Self>) {
         if !self.from_outside() {
             return;
         }
@@ -244,7 +250,21 @@ impl ComposerStore {
         if self.outside_ends(false, text) {
             self.outside = None;
         } else if let Some(outside) = &mut self.outside {
-            outside.left = text.to_string();
+            outside.left.0 = text.to_string();
+            outside.model = self.draft_model.clone();
+            cx.emit(ComposerEvent::OutsideLeft);
+        }
+    }
+
+    /// The mentions in the words from outside, as they were left.
+    pub fn left_mentions(&self) -> Option<Vec<ComposerMentionDto>> {
+        let outside = self.outside.as_ref().filter(|_| self.from_outside());
+        outside.map(|outside| outside.left.1.clone())
+    }
+
+    pub fn leave_mentions(&mut self, mentions: Vec<ComposerMentionDto>) {
+        if let Some(outside) = &mut self.outside {
+            outside.left.1 = mentions;
         }
     }
 
@@ -256,13 +276,17 @@ impl ComposerStore {
         }
         if let Some(outside) = &self.outside {
             self.draft_unknown = true;
-            cx.emit(ComposerEvent::DraftBack(outside.left.clone(), vec![]));
+            self.draft_model = outside.model.clone();
+            cx.emit(ComposerEvent::DraftBack(outside.left.0.clone(), vec![]));
+            if self.aside.as_ref().is_some_and(Aside::unread) {
+                self.read_aside(cx);
+            }
             return true;
         }
         let Some(mut aside) = self.aside.take() else {
             return false;
         };
-        self.draft_since = aside.since;
+        self.draft_round = aside.used.draft;
         self.draft_saved = aside.saved;
         self.draft_unknown = aside.unknown;
         self.draft_model = aside.model;
@@ -282,17 +306,39 @@ impl ComposerStore {
         true
     }
 
-    /// A message sent from the draft before it was put aside was refused:
-    /// what it held is the draft's again.
-    pub fn give_back_aside(&mut self, text: &str, used: OneShot) {
-        let Some(aside) = &mut self.aside else {
-            return;
-        };
-        let its_own = (aside.since..=aside.used.draft).contains(&used.draft);
-        if let Some(words) = aside.text.take_if(|_| its_own && used.scope == self.scope) {
-            let later = std::mem::take(&mut aside.used);
-            let (words, used) = OneShot::merge(text, used, &words, later);
-            (aside.text, aside.used) = (Some(words), used);
+    /// The draft's own ticket, while something from outside has the box too.
+    fn draft_ticket(&self) -> CompositionTicket {
+        let aside = self.aside.as_ref().filter(|_| self.from_outside());
+        CompositionTicket {
+            round: aside.map_or(self.draft_round, |aside| aside.used.draft),
+            ..self.ticket()
+        }
+    }
+
+    pub fn request_ticket(&self) -> RequestTicket {
+        RequestTicket {
+            draft: self.draft_ticket(),
+            fresh: self.fresh_requests,
+        }
+    }
+
+    /// Whether `ticket`'s composition is shown, or put aside for now.
+    pub fn keeps(&self, ticket: CompositionTicket) -> bool {
+        let aside = self.aside.as_ref().map(|aside| aside.used.draft);
+        self.holds(ticket) || ticket.scope == self.scope && aside == Some(ticket.round)
+    }
+
+    /// The composition a refused message goes back to: its own, or the draft
+    /// when what came from outside has gone.
+    pub fn goes_back_to(&self, used: &OneShot) -> CompositionTicket {
+        CompositionTicket {
+            scope: used.scope,
+            round: match &self.aside {
+                Some(aside) if used.from_outside && used.draft != self.draft_round => {
+                    aside.used.draft
+                }
+                _ => used.draft,
+            },
         }
     }
 }

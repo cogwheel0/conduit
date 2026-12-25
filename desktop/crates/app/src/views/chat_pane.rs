@@ -60,7 +60,7 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::Selection;
 use crate::stores::router::RouterEvent;
 use crate::views::approvals::ApprovalsView;
-use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, send_blocked_why};
+use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
@@ -81,7 +81,7 @@ pub struct OpenChat {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewChatTicket {
     selection: crate::stores::navigation::Selection,
-    composition: crate::stores::composer::CompositionTicket,
+    content: crate::stores::composer::RequestTicket,
     /// The request set Send waiting for its content: only it ends the wait,
     /// never a plain request that shares its composition.
     awaits: bool,
@@ -934,7 +934,6 @@ impl ChatPane {
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
                     return;
                 };
-                this.part_from_first_send(cx);
                 let alone = this
                     .composer
                     .update(cx, |c, cx| c.start_outside(&prompt, window, cx));
@@ -950,14 +949,6 @@ impl ChatPane {
             });
         })
         .detach();
-    }
-
-    /// Something from outside comes in while a new chat's first message is on
-    /// its way: the two are no longer one composition.
-    fn part_from_first_send(&mut self, cx: &mut Context<Self>) {
-        if self.first_send_pending(cx) {
-            self.composer_store.update(cx, |c, _| c.new_round());
-        }
     }
 
     /// What came from outside gives way to the draft: it was emptied, or New
@@ -2962,11 +2953,9 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.composer_store.read(cx).holds(ticket) {
-            return;
-        }
+        let given = Given::AtCaret(text.to_string());
         self.composer
-            .update(cx, |c, cx| c.give_text(text, window, cx));
+            .update(cx, |c, cx| c.give_for(ticket, given, window, cx));
     }
 
     /// A coding agent answers the open chat (`ComposerOptions.agentChat`):
@@ -3083,14 +3072,14 @@ impl ChatPane {
         // Landed or dropped, the request that set Send waiting is done with.
         if ticket.awaits {
             self.composer_store
-                .update(cx, |c, cx| c.stop_awaiting(ticket.composition, cx));
+                .update(cx, |c, cx| c.stop_awaiting(ticket.content, cx));
         }
         // The new chat its request opened, still shown, and its draft, in
         // that account: another chat or area (Notes), another draft, a
         // fresh one over it, another account, or a send since, and the
         // content belongs nowhere here.
         if self.stores.navigation.read(cx).selection() != &ticket.selection
-            || !self.composer_store.read(cx).holds(ticket.composition)
+            || self.composer_store.read(cx).request_ticket() != ticket.content
         {
             log::info!("new chat: the draft it was for is gone; dropped");
             return false;
@@ -3122,7 +3111,6 @@ impl ChatPane {
             self.focus_composer(window, cx);
             return true;
         }
-        self.part_from_first_send(cx);
         let alone = self
             .composer
             .update(cx, |c, cx| c.start_outside(&text, window, cx));
@@ -3155,7 +3143,7 @@ impl ChatPane {
     pub fn new_chat_ticket(&self, cx: &App) -> NewChatTicket {
         NewChatTicket {
             selection: self.stores.navigation.read(cx).selection().clone(),
-            composition: self.composer_store.read(cx).ticket(),
+            content: self.composer_store.read(cx).request_ticket(),
             awaits: false,
         }
     }
@@ -3176,7 +3164,6 @@ impl ChatPane {
         cx: &mut Context<Self>,
     ) -> NewChatTicket {
         self.sync_selection(cx);
-        self.part_from_first_send(cx);
         let awaits = fresh && self.read_here(owner, cx);
         if awaits {
             self.composer_store.update(cx, |c, cx| {

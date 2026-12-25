@@ -62,8 +62,9 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
-    Attachment, ComposerEvent, ComposerStore, MentionTarget, Trigger, TriggerKind, UploadState,
-    match_models, match_prompts, mentions_in, model_description, model_label, trigger_at,
+    Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, Trigger,
+    TriggerKind, UploadState, match_models, match_prompts, mentions_in, model_description,
+    model_label, trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
 
@@ -243,9 +244,11 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod given;
 mod outside;
 mod picker;
 mod round_button;
+pub(crate) use given::Given;
 use round_button::RoundButton;
 
 /// The model picker's width.
@@ -339,7 +342,7 @@ pub struct ChatComposer {
     /// Text given while the chat's draft was read ([`Self::give_text`]),
     /// for the composition it was given in: it goes in, in order, after the
     /// draft once the read has ended.
-    waiting: Vec<(crate::stores::composer::CompositionTicket, Given)>,
+    waiting: Vec<(CompositionTicket, Given)>,
     /// The field's placeholder, put back after "Listening…".
     placeholder: String,
     /// A host chose the placeholder (Quick Ask's "Ask Conduit…"): the
@@ -383,15 +386,6 @@ impl Focusable for ChatComposer {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
-}
-
-/// Text given to the field ([`ChatComposer::give_text`]).
-#[derive(Clone, Debug)]
-pub(crate) enum Given {
-    /// At the caret.
-    AtCaret(String),
-    /// A saved recording's words, after what the field holds.
-    Dictated(String),
 }
 
 /// What a quick pill turns on (the daemon's `QuickPillOption::kind`).
@@ -451,9 +445,14 @@ impl ChatComposer {
                 &composer,
                 window,
                 |this, store, e: &ComposerEvent, window, cx| match e {
+                    ComposerEvent::OutsideLeft => {
+                        let mentions = this.mentions(cx);
+                        store.update(cx, |s, _| s.leave_mentions(mentions));
+                    }
                     ComposerEvent::DraftSwitched => {
-                        // What waited for the last draft's read was its.
-                        this.waiting.clear();
+                        // What waits is the draft's it was given for.
+                        let store = store.read(cx);
+                        this.waiting.retain(|(ticket, _)| store.keeps(*ticket));
                         this.input.update(cx, |s, cx| s.set_value("", window, cx));
                         this.menu = None;
                         // The last draft's prompt form and panel go with it:
@@ -484,8 +483,11 @@ impl ChatComposer {
                     ComposerEvent::DraftReadEnded => this.give_waiting(window, cx),
                     ComposerEvent::DraftBack(text, mentions) => {
                         this.input.update(cx, |s, cx| s.set_value("", window, cx));
+                        let left = store.read(cx).left_mentions();
+                        let mentions = left.as_ref().unwrap_or(mentions);
                         this.restore_with(text, mentions, window, cx);
                         this.text_changed(cx);
+                        this.give_waiting(window, cx);
                     }
                     ComposerEvent::ItemRemoved => this.outside_emptied(cx),
                     _ => {}
@@ -826,8 +828,8 @@ impl ChatComposer {
             DictationEvent::Transcribed(text) => {
                 // Only into the composition it was asked for in.
                 match self.transcribing.take() {
-                    Some(ticket) if self.composer.read(cx).holds(ticket) => {
-                        self.give(Given::Dictated(text.clone()), window, cx);
+                    Some(ticket) if self.composer.read(cx).keeps(ticket) => {
+                        self.give_for(ticket, Given::Dictated(text.clone()), window, cx);
                     }
                     _ => log::info!("dictation: a transcription for another composition; dropped"),
                 }
@@ -1231,18 +1233,17 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mentions = used.mentions.clone();
         // Not sent: the draft's recordings stay, whoever's draft it is now.
         if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
-        let its = used.clone();
-        if self.composer.update(cx, |c, cx| c.give_back(used, cx)) {
-            self.restore_with(text, &mentions, window, cx);
-        } else {
-            self.composer
-                .update(cx, |c, _| c.give_back_aside(text, its));
-        }
+        let ticket = self.composer.read(cx).goes_back_to(&used);
+        self.give_for(
+            ticket,
+            Given::Refused(text.into(), Box::new(used)),
+            window,
+            cx,
+        );
     }
 
     /// A turn's send that failed with `error`: [`Self::give_back`], and a
@@ -3192,48 +3193,6 @@ impl ChatComposer {
         self.text_changed(cx);
     }
 
-    /// Text the app gives the field, at the caret: the one way in besides
-    /// typing (Ask Conduit, a prefill, a handoff's prompt, MCP Content's
-    /// Insert). While the chat's draft is read it waits, in order, and goes
-    /// in after the draft once the read has ended.
-    pub fn give_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if text.is_empty() {
-            return;
-        }
-        self.give(Given::AtCaret(text.to_string()), window, cx);
-    }
-
-    /// [`Self::give_text`] for any [`Given`].
-    pub(crate) fn give(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
-        let store = self.composer.read(cx);
-        if store.draft_reading() {
-            self.waiting.push((store.ticket(), given));
-            return;
-        }
-        self.put_given(given, window, cx);
-    }
-
-    fn put_given(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
-        match given {
-            Given::AtCaret(text) => self.insert_at_caret(&text, window, cx),
-            Given::Dictated(text) => {
-                let current = self.text(cx);
-                self.set_text(&join_dictated(&current, &text), window, cx);
-                self.focus_input(window, cx);
-            }
-        }
-    }
-
-    /// What was given while the draft was read, for the composition shown.
-    fn give_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ticket = self.composer.read(cx).ticket();
-        for (given_for, given) in std::mem::take(&mut self.waiting) {
-            if given_for == ticket {
-                self.put_given(given, window, cx);
-            }
-        }
-    }
-
     /// MCP Content › Insert: the prompt's or resource's text, at the caret.
     pub(crate) fn insert_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.panel = None;
@@ -3265,15 +3224,12 @@ impl ChatComposer {
             multiple: true,
             prompt: Some(prompt.into()),
         });
-        let composer = self.composer.clone();
         // Chosen for this composition: not attached to one that replaced it.
-        let ticket = composer.read(cx).ticket();
-        cx.spawn_in(window, async move |_, cx| {
+        let ticket = self.composer.read(cx).ticket();
+        cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
-                composer.update(cx, |c, cx| {
-                    if c.holds(ticket) {
-                        c.add_paths(&paths, cx);
-                    }
+                let _ = this.update_in(cx, |c, window, cx| {
+                    c.give_for(ticket, Given::Files(paths), window, cx)
                 });
             }
         })
