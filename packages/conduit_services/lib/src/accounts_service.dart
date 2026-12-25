@@ -124,17 +124,15 @@ final class AccountsService {
             previous != next) {
           _container.read(contextAttachmentsProvider.notifier).clear();
         }
-        final owner = _owner;
-        if (owner != null &&
-            next.id != null &&
-            (next.id != owner.id || next.kind.name != owner.primary.name)) {
-          _tookOver = true;
-        }
         _announceSoon();
       }),
       // Where a change ended: on its way it names nobody new.
       _container.listen<bool>(accountChangeUnderWayProvider, (_, underWay) {
-        if (!underWay) _announceSoon();
+        if (underWay) return;
+        _nameChange();
+        _changeOver?.complete();
+        _changeOver = null;
+        _announceSoon();
       }),
       // LibreChat accounts saved, removed, signed in or out.
       _container.listen<Object?>(
@@ -171,10 +169,10 @@ final class AccountsService {
   /// ([AccountList.inCharge]).
   _InCharge? _owner;
 
-  /// Whether another account than [_owner] was in charge since, also if it is
-  /// not any more: there and back is two changes.
-  bool _tookOver = false;
   String _inCharge = '';
+
+  /// Done once the change under way is, for a list that waits for it.
+  Completer<void>? _changeOver;
 
   /// Whether the services share an app's container. Its own listeners then
   /// reset the departing account's state, in the order the app needs,
@@ -298,6 +296,20 @@ final class AccountsService {
     // would be another change of who is in charge, and the next list one more.
     if (_movesWithOwner() != owner) return list();
     final primary = _primary();
+    // Another has the chats, but the change can still be undone: who it is,
+    // and what windows know it under, are told once it is over.
+    if (_container.read(accountChangeUnderWayProvider)) {
+      final before = _owner;
+      final id = primary == PrimaryAccount.openWebUi
+          ? activeId
+          : libreChat.activeId;
+      if (before != null &&
+          id != null &&
+          (primary != before.primary || id != before.id)) {
+        await (_changeOver ??= Completer<void>()).future;
+        return list();
+      }
+    }
     return AccountList(
       accounts: accounts,
       // An Open WebUI account parked for a LibreChat one in charge is not
@@ -332,35 +344,41 @@ final class AccountsService {
     );
   }
 
+  /// Names who a change put in charge as it ends: the next one can begin, and
+  /// go back, before a window asks, and there and back is two changes.
+  void _nameChange() {
+    final before = _owner;
+    final id = _container.read(primaryAccountProvider).id;
+    final primary = _primary();
+    if (before == null ||
+        id == null ||
+        (id == before.id && primary == before.primary)) {
+      return;
+    }
+    _inCharge = _uuid.v4();
+    // Whether it is signed in, and since when, the next list says.
+    _owner = (primary: primary, id: id, hasSession: null, session: null);
+  }
+
   /// The windows' word for [now], null where it can't be told. The word stays
-  /// over what can't be told, and over an account that is being left: nobody in
-  /// charge on the way is part of the one change, or of none.
+  /// over what can't be told, and while a change is under way: nobody in charge
+  /// on the way is part of the one change, or of none.
   String _nameInCharge(_InCharge? now) {
     final before = _owner;
-    final changing = _container.read(accountChangeUnderWayProvider);
     if (before != null &&
-        (now == null ||
-            changing &&
-                (now.id == null ||
-                    now.primary == before.primary && now.id == before.id))) {
+        (now == null || _container.read(accountChangeUnderWayProvider))) {
       return _inCharge;
     }
     if (now == null) return '';
-    if (changing) {
-      // Its sign-in is still being taken up.
-      now = (primary: now.primary, id: now.id, hasSession: null, session: null);
-    }
     bool stays(Object? was, Object? isNow) =>
         was == null || isNow == null || was == isNow;
     final same =
-        !_tookOver &&
         before != null &&
         before.primary == now.primary &&
         before.id == now.id &&
         stays(before.hasSession, now.hasSession) &&
         stays(before.session, now.session);
     if (!same) _inCharge = _uuid.v4();
-    _tookOver = false;
     _owner = (
       primary: now.primary,
       id: now.id,
@@ -568,7 +586,9 @@ final class AccountsService {
     if (inCharge && !await _mayLeave(force: force)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
-    await signOutOfLibreChatAndHandOver(_container, accountId);
+    await _container
+        .read(primaryAccountSwitcherProvider)
+        .signOutOfLibreChat(accountId);
     return _result(AccountChangeOutcome.done, announce: true);
   }
 
@@ -657,8 +677,8 @@ final class AccountsService {
     final bool selected;
     try {
       selected = await _container
-          .read(authStateManagerProvider.notifier)
-          .selectUnauthenticatedServerConfig(
+          .read(primaryAccountSwitcherProvider)
+          .selectUnauthenticatedOpenWebUi(
             config,
             canCommit: stillAdding,
             joins: joined == null ? null : joins,
@@ -756,7 +776,9 @@ final class AccountsService {
     }
     final origin = _container.read(accountAdditionOriginProvider);
     if (origin == null) return _result(AccountChangeOutcome.unchanged);
-    final left = await _controller.abandonPendingSignIn();
+    final left = await _container
+        .read(primaryAccountSwitcherProvider)
+        .abandonPendingSignIn();
     if (!left) {
       // Nothing to drop -- the sign-in finished, or the account added from
       // is still the active one -- so the addition just ends.
@@ -843,10 +865,9 @@ final class AccountsService {
         !await _mayLeave(force: request.force)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
-    final outcome = await _controller.signOut(
-      request.accountId,
-      force: request.force,
-    );
+    final outcome = await _container
+        .read(primaryAccountSwitcherProvider)
+        .signOutOfOpenWebUi(request.accountId, force: request.force);
     return _result(await _settled(_outcome(outcome)), announce: true);
   }
 
@@ -909,7 +930,7 @@ final class AccountsService {
     try {
       await _container
           .read(primaryAccountSwitcherProvider)
-          .openWebUiAdditionSignedIn(addition.accountId);
+          .openWebUiSignedIn(addition.accountId);
     } on Object catch (error) {
       DebugLogger.warning(
         'librechat-addition-prefer-failed',

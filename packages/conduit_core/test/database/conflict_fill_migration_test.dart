@@ -34,10 +34,10 @@ void main() {
         final copy = (await database.notesDao.getNote('c1'))!;
         check(copy.conflictOf).equals('n1');
         check(copy.conflictFill).isNull();
-        check(await database.notesDao.conflictCopyOf('n1')).isNull();
+        check((await database.notesDao.conflictCopyOf('n1')).id).isNull();
         final note = (await database.notesDao.getNote('n1'))!;
         await database.notesDao.spawnConflictCopy(note);
-        check(await database.notesDao.conflictCopyOf('n1'))
+        check((await database.notesDao.conflictCopyOf('n1')).id)
             .isNotNull()
             .not((it) => it.equals('c1'));
       } finally {

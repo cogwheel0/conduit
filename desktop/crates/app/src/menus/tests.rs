@@ -94,6 +94,7 @@ fn open_chat(folder: Option<&str>) -> MenuState {
                 generate_title: true,
                 export: true,
                 tags: true,
+                delete: true,
             },
             branches: true,
         }),

@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "Generowanie tytułu…",
   "desktopNoteLoadFailed": "Nie udało się otworzyć tej notatki.",
   "desktopNoteMissingMessage": "Mogła zostać usunięta na innym urządzeniu.",
+  "desktopNoteCopyKept": "Ta notatka została zmieniona w dwóch miejscach. Druga wersja jest w kopii konfliktowej.",
+  "desktopNoteOpenCopy": "Otwórz kopię",
   "desktopNoteRecovered": "Ta notatka została usunięta na innym urządzeniu. Twoje zmiany zachowano jako nową notatkę.",
   "desktopNoteUnsavedTitle": "Zachować zmiany w „{title}”?",
   "desktopNoteUnsavedMessage": "Nie można ich już zapisać w tej notatce. Możesz zachować je jako własną notatkę.",

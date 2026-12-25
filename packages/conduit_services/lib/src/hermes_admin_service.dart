@@ -46,6 +46,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
     show TailscaleRouteRefused, alwaysRefusalIn, refusingAlways;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
@@ -516,10 +517,9 @@ final class HermesAdminService {
     }
     if (hadActive == null && edit.id == null) {
       await _config.setEnabled(true);
-      final preferred = _container.read(preferredBackendProvider.notifier);
-      if (_container.read(preferredBackendProvider) == PreferredBackend.unset) {
-        await preferred.set(PreferredBackend.hermes);
-      }
+      await _container
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.hermes, from: PreferredBackend.unset);
     }
     _announce();
     return connections(savedId: id);
@@ -602,11 +602,10 @@ final class HermesAdminService {
   /// Hermes-only setup goes back to choosing a backend, as on a phone.
   Future<HermesConnections> deleteConnection(String id) => _guard(() async {
     await _config.deleteConnection(id);
-    if (_container.read(hermesConnectionsProvider).isEmpty &&
-        _container.read(preferredBackendProvider) == PreferredBackend.hermes) {
+    if (_container.read(hermesConnectionsProvider).isEmpty) {
       await _container
-          .read(preferredBackendProvider.notifier)
-          .set(PreferredBackend.unset);
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.unset, from: PreferredBackend.hermes);
     }
     _announce();
     return connections();
@@ -616,11 +615,10 @@ final class HermesAdminService {
   /// a backend, as on a phone.
   Future<HermesConnections> setEnabled(bool enabled) => _guard(() async {
     await _config.setEnabled(enabled);
-    if (!enabled &&
-        _container.read(preferredBackendProvider) == PreferredBackend.hermes) {
+    if (!enabled) {
       await _container
-          .read(preferredBackendProvider.notifier)
-          .set(PreferredBackend.unset);
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.unset, from: PreferredBackend.hermes);
     }
     _announce();
     return connections();

@@ -224,6 +224,58 @@ void main() {
     }
   });
 
+  group('chats and their messages', () {
+    // By the name each permission has on the server.
+    Map<String, bool> named(OpenWebUiChatPermissions p) => {
+      'delete': p.delete,
+      'delete_message': p.deleteMessage,
+      'edit': p.edit,
+      'rate_response': p.rate,
+      'regenerate_response': p.regenerate,
+      'share': p.share,
+      'tts': p.readAloud,
+    };
+    final every = named(kEveryChatPermission);
+
+    test('each permission switches off its own', () async {
+      for (final permission in every.keys) {
+        final chat = {
+          'chat': {permission: false},
+        };
+        final c = await account(permissions: chat);
+        check(because: permission, named(c.read(openWebUiChatPermissionsProvider)))
+            .deepEquals({...every, permission: false});
+        final admin = await account(user: _admin, permissions: chat);
+        check(
+          because: '$permission, for an admin',
+          named(admin.read(openWebUiChatPermissionsProvider)),
+        ).deepEquals(every);
+      }
+    });
+
+    test('what the server has not said is permitted', () async {
+      for (final permissions in <Map<String, dynamic>?>[
+        null,
+        const {},
+        const {'chat': <String, dynamic>{}},
+      ]) {
+        final c = await account(permissions: permissions);
+        check(named(c.read(openWebUiChatPermissionsProvider)))
+            .deepEquals(every);
+      }
+    });
+
+    test('a server that takes no ratings takes none from an admin', () async {
+      for (final (serverId, rate) in [('harbour', false), ('other', true)]) {
+        final c = await account(
+          user: _admin,
+          config: BackendConfig(serverId: serverId, enableMessageRating: false),
+        );
+        check(c.read(openWebUiChatPermissionsProvider).rate).equals(rate);
+      }
+    });
+  });
+
   group('a call from outside the app', () {
     ProviderContainer cold(
       Future<Map<String, dynamic>> Function() read, {
