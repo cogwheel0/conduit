@@ -403,9 +403,14 @@ extension TurnsQueue on TurnsService {
       },
       admissionFailed: queue.admissionFailed,
       refusal: queue.admissionFailed ? queue.refusal : null,
-      refusalArgs: switch (queue.fileRefusal) {
-        final refusal? when queue.admissionFailed => OpenChatSend.fileRefused(
+      refusalArgs: switch (queue) {
+        ChatDraftQueue(admissionFailed: false) => null,
+        ChatDraftQueue(fileRefusal: final refusal?) => OpenChatSend.fileRefused(
           refusal,
+        ).args,
+        ChatDraftQueue(refusal: kDirectChatOtherModelMessage) => backendRefusal(
+          ChatBackendNotReady.directChatOtherModel,
+          model: '',
         ).args,
         _ => null,
       },

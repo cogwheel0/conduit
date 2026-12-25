@@ -190,6 +190,7 @@ final class DirectTestOnboardingDirectProfiles
     DirectConnectionProfile profile, {
     DirectConnectionProfile? expectedPrevious,
     bool secretsConfirmedForNewOrigin = false,
+    bool certificateConfirmedForNewOrigin = false,
   }) async {
     upsertCalls++;
     lastUpsert = profile;

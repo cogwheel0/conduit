@@ -218,10 +218,12 @@ bool directConnectionOriginChanged({
   required String baseUrl,
 }) =>
     savedProfile != null &&
-    DirectConnectionProfile.originOf(savedProfile.baseUrl) !=
-        DirectConnectionProfile.originOf(
-          normalizeDirectBaseUrl(baseUrl, savedProfile),
-        );
+    !sameNetworkOrigin(
+      savedProfile.origin,
+      DirectConnectionProfile.originOf(
+        normalizeDirectBaseUrl(baseUrl, savedProfile),
+      ),
+    );
 
 bool requiresDirectApiKey({
   required DirectAuthenticationMode authentication,
