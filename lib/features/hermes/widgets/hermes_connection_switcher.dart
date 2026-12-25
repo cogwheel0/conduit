@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -45,15 +46,30 @@ String hermesConnectionSummary(
 }
 
 /// The app's [HermesConnectionSwitchPrompt]: asks, through the UI request
-/// port, whether to switch to [connectionName] to continue a chat's session.
+/// port, whether to switch to [connectionName] to continue a chat's session,
+/// or with [removed] whether to go on there without the chat's own connection.
 Future<bool> confirmHermesConnectionSwitch(
   UiRequestPort requests,
   String connectionName, {
+  required bool removed,
   required bool withoutHistory,
 }) async {
   final context = NavigationService.context;
   final l10n = context == null ? null : AppLocalizations.of(context);
   if (l10n == null) return false;
+  if (removed) {
+    return requests.confirm(
+      title: l10n.hermesConnectionRemovedPromptTitle(connectionName),
+      message: [
+        l10n.hermesConnectionRemovedPromptMessage,
+        withoutHistory
+            ? l10n.hermesKeepCurrentWithoutHistory
+            : l10n.hermesConnectionRemovedSendsHistory(connectionName),
+      ].join('\n\n'),
+      confirmLabel: l10n.continueAction,
+      cancelLabel: l10n.cancel,
+    );
+  }
   return requests.confirm(
     title: l10n.hermesSwitchConnectionPromptTitle(connectionName),
     message: [

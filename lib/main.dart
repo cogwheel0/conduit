@@ -163,6 +163,7 @@ import 'features/direct_connections/services/apple_pcc_adapter.dart'
 
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 
@@ -600,10 +601,11 @@ void main() {
           uiRequestPortProvider.overrideWithValue(const FlutterUiRequests()),
           hermesConnectionSwitchPromptProvider.overrideWith(
             (ref) =>
-                (name, {required withoutHistory}) =>
+                (name, {required removed, required withoutHistory}) =>
                     confirmHermesConnectionSwitch(
                       ref.read(uiRequestPortProvider),
                       name,
+                      removed: removed,
                       withoutHistory: withoutHistory,
                     ),
           ),

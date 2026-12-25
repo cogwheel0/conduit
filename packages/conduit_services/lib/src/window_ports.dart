@@ -4,10 +4,11 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
     show realtimePcmAudioFactoryProvider, realtimeWebRtcMediaFactoryProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart'
     show voiceModeInputProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart'
+    show hermesConnectionSwitchPromptProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         hermesConfigProvider,
-        hermesConnectionSwitchPromptProvider,
         hermesModelSwitchPromptProvider,
         hostHermesDashboardBridgeFactoryProvider,
         hostHermesDashboardSignOutProvider;
@@ -117,8 +118,21 @@ final class WindowPorts {
       // A message, or a call's first words, in a chat whose Hermes session is
       // on another saved connection offers to switch, as a phone does.
       hermesConnectionSwitchPromptProvider.overrideWith(
-        (ref) => (name, {required withoutHistory}) {
+        (ref) => (name, {required removed, required withoutHistory}) {
           final strings = ref.read(coreStringsProvider);
+          if (removed) {
+            return uiRequests.confirm(
+              title: strings.hermesConnectionRemovedPromptTitle(name),
+              message: [
+                strings.hermesConnectionRemovedPromptMessage,
+                withoutHistory
+                    ? strings.hermesKeepCurrentWithoutHistory
+                    : strings.hermesConnectionRemovedSendsHistory(name),
+              ].join('\n\n'),
+              confirmLabel: strings.continueAction,
+              cancelLabel: strings.cancel,
+            );
+          }
           return uiRequests.confirm(
             title: strings.hermesSwitchConnectionPromptTitle(name),
             message: [

@@ -25,6 +25,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -829,6 +830,7 @@ void main() {
           ),
           hermesConnectionSwitchPromptProvider.overrideWithValue((
             name, {
+            required removed,
             required withoutHistory,
           }) async {
             asked.add(name);

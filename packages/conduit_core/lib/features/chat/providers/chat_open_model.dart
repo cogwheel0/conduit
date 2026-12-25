@@ -726,7 +726,8 @@ bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
       (model == null
           ? ModelService.saved(savedId, chat).isHermes
           : isHermesModel(model));
-  return onHermes && _hermesSessionIsElsewhere(ref);
+  return onHermes &&
+      (_hermesSessionIsElsewhere(ref) || _hermesConnectionRemoved(ref, chat));
 }
 
 /// Whether the session of [chat] (the open chat when not given) is on another
@@ -770,6 +771,16 @@ bool openChatIsOnAnotherHermesConnection(dynamic ref) {
   }
 }
 
+/// Whether [chat], a Hermes session's own, is on a connection that is no longer
+/// saved, or was moved to another server, while another can go on with it.
+bool _hermesConnectionRemoved(dynamic ref, Conversation? chat) {
+  if (chat == null || !isNativeHermesConversation(chat)) return false;
+  final identity = chat.metadata[kHermesConnectionIdentityMetadataKey];
+  return identity is String &&
+      _nativeHermesOwner(ref, identity) == null &&
+      (ref.read(hermesConfigProvider) as HermesConfig).connectionId != null;
+}
+
 /// Whether [chat]'s Hermes session is on another connection than the one in
 /// use, saved or not any more; false when it can't be told.
 bool _leavesHermesConnection(dynamic ref, Conversation? chat) {
@@ -802,8 +813,10 @@ List<Map<String, String>> _hermesHistoryAsText(
 
 /// Before a Hermes send, offers to switch to the saved connection that owns
 /// the chat's session. Declining, or an unknown connection, leaves the send to
-/// start a new session on the active connection. Nothing is sent
-/// ([ChatSendNotSent]) when the switch agreed to can't be made.
+/// start a new session on the active connection. Where its connection was
+/// removed, it asks before the chat goes on with another. Nothing is sent
+/// ([ChatSendNotSent]) on a no to that, or when a switch agreed to can't be
+/// made.
 ///
 /// Must run before the send registers its run: switching cancels every live
 /// Hermes run. Completes synchronously when there is nothing to offer.
@@ -812,7 +825,14 @@ FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
   bool Function()? wanted,
 }) {
   final target = _hermesConnectionToOffer(ref);
-  if (target == null || !(wanted?.call() ?? true)) return null;
+  if (target == null &&
+          !_hermesConnectionRemoved(
+            ref,
+            ref.read(activeConversationProvider) as Conversation?,
+          ) ||
+      !(wanted?.call() ?? true)) {
+    return null;
+  }
   return _promptHermesConnectionSwitch(ref, target, wanted: wanted);
 }
 
@@ -831,12 +851,13 @@ Future<void> offerHermesConnectionSwitchForMixedChatForTest(
   dynamic ref,
 ) async => _offerHermesConnectionSwitchForMixedChat(ref);
 
-/// Asks, and switches on a yes. The answer is about the two connections as
-/// they were when it was asked: one edited, or another one in use since, is
-/// asked about again.
+/// Asks, and switches on a yes; with no [target], the chat's own connection
+/// was removed, and it asks whether to go on with the one in use. The answer
+/// is about the connections as they were when it was asked: one edited, or
+/// another one in use since, is asked about again.
 Future<void> _promptHermesConnectionSwitch(
   dynamic ref,
-  HermesConnectionProfile target, {
+  HermesConnectionProfile? target, {
   bool Function()? wanted,
 }) async {
   final conversationId =
@@ -863,25 +884,34 @@ Future<void> _promptHermesConnectionSwitch(
 
   const changed = 'The Hermes connection could not be switched. Try again.';
   while (true) {
-    final asked = target;
+    final offered = target;
     final from = inUse();
-    final (to, kept) = (named(asked.id), named(from));
+    final (to, kept) = (named(offered?.id), named(from));
     bool asNamed() =>
-        inUse() == from && named(from) == kept && named(asked.id) == to;
+        inUse() == from &&
+        named(from) == kept &&
+        named(offered?.id) == to;
     final withoutHistory = await _newHermesSessionStartsBare(ref);
     if (!stillAsked()) return;
     bool accepted;
     try {
-      accepted = await prompt(asked.name, withoutHistory: withoutHistory);
+      accepted = await prompt(
+        offered?.name ?? kept.$1 ?? '',
+        removed: offered == null,
+        withoutHistory: withoutHistory,
+      );
     } catch (_) {
       accepted = false;
     }
     if (!stillAsked()) return;
+    if (offered == null && !accepted) {
+      throw ChatSendNotSent('Not sent: the chat stays where it was.');
+    }
     if (asNamed()) {
-      if (!accepted) return;
+      if (!accepted || offered == null) return;
       try {
         await controller.setActiveConnection(
-          asked.id,
+          offered.id,
           wanted: () => stillAsked() && asNamed(),
         );
       } catch (error) {
@@ -892,17 +922,21 @@ Future<void> _promptHermesConnectionSwitch(
         );
         throw ChatSendNotSent(changed);
       }
-      if (!stillAsked() || inUse() == asked.id) return;
+      if (!stillAsked() || inUse() == offered.id) return;
       if (asNamed()) throw ChatSendNotSent(changed);
     }
     final again = _hermesConnectionToOffer(ref);
-    if (again != null) {
+    if (again != null ||
+        _hermesConnectionRemoved(
+          ref,
+          ref.read(activeConversationProvider) as Conversation?,
+        )) {
       target = again;
       continue;
     }
     // In use by now, or gone with a no: the send goes on where it is. Gone
     // with a yes, there is nothing left of what was agreed to.
-    if (accepted && inUse() != asked.id) throw ChatSendNotSent(changed);
+    if (accepted && offered != null && inUse() != offered.id) throw ChatSendNotSent(changed);
     return;
   }
 }

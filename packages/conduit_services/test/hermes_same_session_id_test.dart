@@ -193,6 +193,9 @@ final class _Bench {
     return bench;
   }
 
+  Future<void> remove(_Gateway gateway) =>
+      admin.deleteConnection(_ids[gateway]!);
+
   Future<void> use(_Gateway gateway) => admin.activate(_ids[gateway]!);
 
   Future<List<String>> shown() async => [
@@ -289,17 +292,26 @@ void main() {
     expect(bench.orchard.mentions(bench.harbour).join(), isNot(contains('Harbour')));
   });
 
-  for (final (authority, how) in [
-    (false, 'the messages so far go to the new session'),
-    (true, 'the question says that the messages so far do not go along'),
+  for (final (removed, authority, how) in [
+    for (final removed in [false, true]) ...[
+      (removed, false, 'the messages so far go to the new session'),
+      (
+        removed,
+        true,
+        'the question says that the messages so far do not go along',
+      ),
+    ],
   ]) {
-    test('kept on a gateway ${authority ? 'with' : 'without'} a session '
+    test('${removed ? 'its connection removed, going on with' : 'kept on'} a '
+        'gateway ${authority ? 'with' : 'without'} a session '
         'authority, $how', () async {
       final bench = await _Bench.start(
         orchardReady: {if (authority) 'session_authority': true},
       );
-      bench.accept = false;
+      // A no to the switch, a yes to going on without the connection.
+      bench.accept = removed;
       await bench.use(bench.orchard);
+      if (removed) await bench.remove(bench.harbour);
       if (authority) {
         // Only what was asked and made is of interest here.
         bench.orchard.fake.answers['session.create'] = (_) =>
@@ -308,6 +320,7 @@ void main() {
       await bench.send('And tomorrow');
       final message = bench.asked.single['message']!;
       expect(message.contains('without the chat'), authority);
+      expect(message.contains('is sent to Orchard'), removed && !authority);
       final created = bench.orchard.fake.paramsOf('session.create').single;
       expect(
         created['messages'],

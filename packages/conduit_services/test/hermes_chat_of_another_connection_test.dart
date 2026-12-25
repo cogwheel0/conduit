@@ -284,30 +284,36 @@ void main() {
     bench.expectOnHarbour();
   });
 
-  test('its connection moved to another server: a new session', () async {
-    final bench = await _Bench.start();
-    await bench.admin.deleteConnection(bench.orchardId);
-    await bench.admin.activate(bench.harbourId);
-    bench.orchard.key = 'renewed-key';
-    await bench.renewHarbour(baseUrl: bench.orchard.baseUrl);
-    expect(
-      await bench.run(actions['a typed message']!),
-      isA<SendTurnAccepted>(),
-    );
-    await bench.answered;
-    expect(bench.asked, isEmpty);
-    bench.expectOnOrchard();
-  });
-
-  test('its connection deleted: a new session, without an offer', () async {
-    final bench = await _Bench.start();
-    await bench.admin.deleteConnection(bench.harbourId);
-    expect(
-      await bench.run(actions['a typed message']!),
-      isA<SendTurnAccepted>(),
-    );
-    await bench.answered;
-    expect(bench.asked, isEmpty);
-    bench.expectOnOrchard();
-  });
+  for (final (moved, name) in [(false, 'Orchard'), (true, 'Harbour')]) {
+    for (final MapEntry(key: what, value: action) in actions.entries) {
+      for (final accept in [true, false]) {
+        test('$what, its connection ${moved ? 'moved' : 'removed'}: '
+            '${accept ? 'a new session on a yes' : 'nothing on a no'}',
+            () async {
+          final bench = await _Bench.start();
+          bench.accept = accept;
+          if (moved) {
+            await bench.admin.deleteConnection(bench.orchardId);
+            await bench.admin.activate(bench.harbourId);
+            bench.orchard.key = 'renewed-key';
+            await bench.renewHarbour(baseUrl: bench.orchard.baseUrl);
+          } else {
+            await bench.admin.deleteConnection(bench.harbourId);
+          }
+          final result = await bench.run(action);
+          expect(bench.asked, ['Continue with $name?']);
+          if (accept) {
+            expect(result, isA<SendTurnAccepted>());
+            await bench.answered;
+            bench.expectOnOrchard();
+          } else {
+            bench.answered.ignore();
+            expect(result, isA<RpcError>());
+            expect(bench.orchard.sessions, isEmpty);
+            expect(bench.orchard.runRequests, isEmpty);
+          }
+        });
+      }
+    }
+  }
 }

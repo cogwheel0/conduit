@@ -8581,6 +8581,27 @@
     }
   },
   "hermesKeepCurrentWithoutHistory": "Nowa sesja zacznie się bez wcześniejszych wiadomości czatu, ponieważ nie można ich przekazać temu połączeniu.",
+  "hermesConnectionRemovedPromptTitle": "Kontynuować z połączeniem „{name}”?",
+  "@hermesConnectionRemovedPromptTitle": {
+    "description": "Title of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
+  "hermesConnectionRemovedPromptMessage": "Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.",
+  "hermesConnectionRemovedSendsHistory": "Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „{name}”, które rozpocznie z tym nową sesję.",
+  "@hermesConnectionRemovedSendsHistory": {
+    "description": "Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
   "hermesSwitchConnectionConfirm": "Przełącz",
   "hermesKeepCurrentConnection": "Zostań przy obecnym",
   "hermesModelSwitchConfirmTitle": "Przełączyć na „{model}”?",
