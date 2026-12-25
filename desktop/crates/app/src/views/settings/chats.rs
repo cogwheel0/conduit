@@ -63,6 +63,7 @@ impl ChatsPane {
             .detach();
         cx.observe(&stores.interface, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&stores.session, |_, _, cx| cx.notify()).detach();
         // A change made on the web or the phone since the last fetch.
         stores.interface.update(cx, |s, cx| s.refresh(cx));
         let sizes = super::interface::SizeFields::new(stores.interface.clone(), &l10n, window, cx);
@@ -137,6 +138,32 @@ impl ChatsPane {
             cx,
         )
         .into_any_element()
+    }
+
+    /// Start Temporary Chats: on and fixed, as on the phone, for an account
+    /// that may have no other chats.
+    fn temporary_row(&self, s: &AppSettingsDto, l10n: &L10n, cx: &mut Context<Self>) -> AnyElement {
+        let id = "temporary-by-default";
+        let title = l10n.temporary_chat_by_default();
+        let subtitle = l10n.temporary_chat_by_default_description();
+        let session = self.stores.session.read(cx);
+        if session.capabilities().temporary_chats_only {
+            let switch = Switch::new(id, title.clone(), true).disabled(true);
+            return settings_row(chat_icon(id), title, Some(subtitle.into()), switch, cx)
+                .into_any_element();
+        }
+        let patch = |v| AppSettingsPatch {
+            temporary_chat_by_default: Some(v),
+            ..Default::default()
+        };
+        self.switch_row(
+            id,
+            title,
+            Some(subtitle),
+            s.temporary_chat_by_default,
+            patch,
+            cx,
+        )
     }
 
     /// Turns a quick pill on or off, keeping the order they were chosen in.
@@ -347,17 +374,7 @@ impl ChatsPane {
                 },
                 cx,
             ),
-            self.switch_row(
-                "temporary-by-default",
-                l10n.temporary_chat_by_default(),
-                Some(l10n.temporary_chat_by_default_description()),
-                s.temporary_chat_by_default,
-                |v| AppSettingsPatch {
-                    temporary_chat_by_default: Some(v),
-                    ..Default::default()
-                },
-                cx,
-            ),
+            self.temporary_row(s, l10n, cx),
         ];
         settings_section(SharedString::default(), None, rows, cx).into_any_element()
     }
