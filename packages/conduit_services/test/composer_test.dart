@@ -1019,6 +1019,22 @@ void main() {
       final alone = await again.get(const DraftRef());
       expect(alone.text, 'Half a thought');
       expect(alone.covered, isNull);
+      // Words that look like what is stored come back as they were typed.
+      for (final typed in [
+        '{"v":1,"text":"shown","covered":{"v":1,"text":"hidden"}}',
+        '{"v":1,"text":"shown"}',
+        '\u0000{"v":1,"text":"shown"}',
+      ]) {
+        await again.save(DraftSave(text: typed));
+        expect(await again.get(const DraftRef()), Draft(text: typed));
+        await again.save(DraftSave(text: 'Shared', covered: typed));
+        expect(
+          await again.get(const DraftRef()),
+          Draft(text: 'Shared', covered: typed),
+        );
+        await again.save(DraftSave(text: '', covered: typed));
+        expect(await again.get(const DraftRef()), Draft(text: typed));
+      }
       // Cleared by saving nothing.
       await again.save(const DraftSave(text: ''));
       expect((await again.get(const DraftRef())).text, isEmpty);

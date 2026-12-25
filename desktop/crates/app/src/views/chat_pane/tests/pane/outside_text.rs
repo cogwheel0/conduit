@@ -90,7 +90,7 @@ fn send(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
 
 fn empty_by_hand(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
     pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
-    vcx.simulate_keystrokes("cmd-a backspace");
+    vcx.simulate_keystrokes("secondary-a backspace");
     wait_past_saves(vcx);
 }
 
@@ -277,5 +277,198 @@ fn a_stored_draft_is_back_whenever_it_was_read(cx: &mut TestAppContext) {
         );
         empty_by_hand(&pane, vcx);
         assert_eq!(text_of(&pane, vcx), DRAFT);
+    }
+}
+
+/// Away to another chat and back, the text from outside is still over the
+/// draft, whatever either holds: words, a file, or both.
+#[gpui_kit::test]
+fn the_draft_stays_covered_over_a_visit_to_another_chat(cx: &mut TestAppContext) {
+    for (draft, words) in [("", SHARED), (DRAFT, SHARED), (DRAFT, ""), ("", "")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| c.set_text(draft, window, cx));
+            p.composer_store.update(cx, |s, cx| {
+                s.adopt_attachments(vec![uploaded("notes.md")], cx)
+            });
+        });
+        wait_past_saves(vcx);
+        let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(true, None, cx));
+        let content = NewChatContent {
+            text: Some(words.into()),
+            fresh: true,
+            carried: if words.is_empty() {
+                vec![uploaded("photo.jpg")]
+            } else {
+                vec![]
+            },
+            ..NewChatContent::default()
+        };
+        assert!(pane.update_in(vcx, |p, window, cx| {
+            p.compose_new_chat(&ticket, content, window, cx)
+        }));
+        wait_past_saves(vcx);
+        let files: &[&str] = if words.is_empty() {
+            &["photo.jpg"]
+        } else {
+            &[]
+        };
+        assert_eq!(attachment_names(&pane, vcx), files);
+
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        wait_past_saves(vcx);
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), words, "over {draft:?}");
+        assert_eq!(attachment_names(&pane, vcx), files, "over {draft:?}");
+
+        if words.is_empty() {
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |s, cx| {
+                    let id = s.attachments[0].local_id;
+                    s.remove_attachment(id, cx)
+                })
+            });
+            wait_past_saves(vcx);
+        } else {
+            empty_by_hand(&pane, vcx);
+        }
+        assert_eq!(text_of(&pane, vcx), draft);
+        assert_eq!(attachment_names(&pane, vcx), ["notes.md"]);
+    }
+}
+
+fn attach(name: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update(vcx, |p, cx| {
+        p.composer_store
+            .update(cx, |s, cx| s.adopt_attachments(vec![uploaded(name)], cx))
+    });
+    vcx.run_until_parked();
+}
+
+fn remove_last_file(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, cx| {
+            let id = s.attachments.last().unwrap().local_id;
+            s.remove_attachment(id, cx)
+        })
+    });
+    wait_past_saves(vcx);
+}
+
+/// A model named with `@`, and one to compare with.
+fn choose_models(id: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    let model: conduit_protocol::ModelSummary =
+        serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, cx| {
+            s.set_mention(Some(model.clone()), cx);
+            s.compare_with = vec![model];
+        })
+    });
+    vcx.run_until_parked();
+}
+
+fn models_chosen(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> Vec<String> {
+    pane.read_with(vcx, |p, cx| {
+        let s = p.composer_store.read(cx);
+        s.mention
+            .iter()
+            .chain(&s.compare_with)
+            .map(|m| m.id.clone())
+            .collect()
+    })
+}
+
+/// What was added to a text from outside is kept with it when a second one
+/// comes; what only came with it goes with it.
+#[gpui_kit::test]
+fn what_was_added_to_the_first_text_outlives_the_second(cx: &mut TestAppContext) {
+    for (added, models) in [(true, false), (false, true), (false, false)] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(true, None, cx));
+        let content = NewChatContent {
+            text: Some(SHARED.into()),
+            fresh: true,
+            carried: vec![uploaded("photo.jpg")],
+            ..NewChatContent::default()
+        };
+        assert!(pane.update_in(vcx, |p, window, cx| {
+            p.compose_new_chat(&ticket, content, window, cx)
+        }));
+        wait_past_saves(vcx);
+        if added {
+            attach("plan.md", &pane, vcx);
+        }
+        if models {
+            choose_models("owl", &pane, vcx);
+        }
+        share("A second note", true, &pane, vcx);
+        assert_eq!(attachment_names(&pane, vcx), Vec::<String>::new());
+        assert_eq!(models_chosen(&pane, vcx), Vec::<String>::new());
+        empty_by_hand(&pane, vcx);
+        if !added && !models {
+            assert_draft_is_back(&pane, vcx);
+            continue;
+        }
+        assert_eq!(text_of(&pane, vcx), format!("{DRAFT}\n\n{SHARED}"));
+        let mut files = vec!["notes.md", "photo.jpg"];
+        files.extend(added.then_some("plan.md"));
+        assert_eq!(attachment_names(&pane, vcx), files);
+        let chosen: &[&str] = if models { &["owl", "owl"] } else { &[] };
+        assert_eq!(models_chosen(&pane, vcx), chosen);
+    }
+}
+
+/// A note that could not be saved is back in the box with the file that was
+/// added to it, and none of it in the draft under it.
+#[gpui_kit::test]
+fn a_failed_note_keeps_its_file_to_itself(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::NotesSave>(|_| {
+        Err(conduit_daemon::RpcError::new(
+            conduit_protocol::ErrorCode::ServerError,
+        ))
+    });
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    attach("plan.md", &pane, vcx);
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer
+            .update(cx, |c, cx| c.on_menu(&ComposerMenu::SaveAsNote, window, cx))
+    });
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    assert_eq!(attachment_names(&pane, vcx), ["plan.md"]);
+    empty_by_hand(&pane, vcx);
+    remove_last_file(&pane, vcx);
+    assert_draft_is_back(&pane, vcx);
+}
+
+/// Models chosen for a text from outside go with it; the draft's come back.
+#[gpui_kit::test]
+fn models_chosen_for_one_text_are_not_the_others(cx: &mut TestAppContext) {
+    for own in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        shared_over_a_draft(true, false, &stores, &pane, vcx);
+        empty_by_hand(&pane, vcx);
+        if own {
+            choose_models("wren", &pane, vcx);
+        }
+        share(SHARED, true, &pane, vcx);
+        assert_eq!(models_chosen(&pane, vcx), Vec::<String>::new());
+        choose_models("owl", &pane, vcx);
+        empty_by_hand(&pane, vcx);
+        assert_draft_is_back(&pane, vcx);
+        let chosen: &[&str] = if own { &["wren", "wren"] } else { &[] };
+        assert_eq!(models_chosen(&pane, vcx), chosen);
     }
 }

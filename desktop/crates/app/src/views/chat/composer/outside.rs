@@ -31,6 +31,17 @@ impl ChatComposer {
         self.set_text(text, window, cx);
     }
 
+    /// `text`, which came from outside, was not sent: it is to be back over the
+    /// draft, not in it, also where the draft was back already.
+    pub(super) fn cover_again(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composer.read(cx).covers_draft() {
+            self.composer.update(cx, |c, _| c.outside_shown(true));
+            return;
+        }
+        self.cover(text, window, cx);
+        self.input.update(cx, |s, cx| s.set_value("", window, cx));
+    }
+
     /// The message taken from the box goes out. Whoever sends it takes what
     /// it uses as it hears of it, before the draft under it is back.
     pub(super) fn send_out(

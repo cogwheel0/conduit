@@ -2990,7 +2990,8 @@ impl ChatPane {
             owner: _,
         } = content;
         let text = text.unwrap_or_default();
-        if fresh || !text.is_empty() {
+        let covers = fresh || !text.is_empty();
+        if covers {
             self.composer
                 .update(cx, |c, cx| c.start_fresh(&text, window, cx));
         }
@@ -3009,6 +3010,9 @@ impl ChatPane {
         if !carried.is_empty() {
             self.composer_store
                 .update(cx, |c, cx| c.adopt_attachments(carried, cx));
+        }
+        if covers {
+            self.composer_store.update(cx, |c, _| c.outside_landed());
         }
         self.focus_composer(window, cx);
         true
@@ -7224,6 +7228,7 @@ mod tests {
                             "Tide table.txt",
                             "direct-local:held-7",
                         ));
+                    s.outside_landed();
                 });
                 p.composer
                     .update(cx, |c, cx| c.start_fresh("Fresh words", window, cx));

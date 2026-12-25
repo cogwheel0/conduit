@@ -57,21 +57,32 @@ final class DraftsService {
     return kept;
   }
 
+  /// Begins a row that is not a draft's text as it is.
+  static const _joined = '\u0000';
+
   /// A draft is stored as its text alone, and one that covers another as the
-  /// core joins the two.
+  /// core joins the two, behind [_joined]. So is a text that begins like it.
   static String _row(Draft draft) {
     final covered = draft.covered ?? '';
-    if (covered.isEmpty) return draft.text;
-    if (draft.text.isEmpty) return covered;
+    final text = draft.text.isEmpty ? covered : draft.text;
+    final under = draft.text.isEmpty ? '' : covered;
+    if (under.isEmpty && !text.startsWith(_joined)) return text;
     String stored(String text) => jsonEncode({'v': 1, 'text': text});
-    return coverDraft(stored(draft.text), stored(covered));
+    final joined = coverDraft(
+      stored(text),
+      under.isEmpty ? null : stored(under),
+    );
+    return '$_joined$joined';
   }
 
   static Draft _draft(String row) {
-    final (:shown, :covered) = uncoverDraft(row);
-    if (covered == null) return Draft(text: row);
+    if (!row.startsWith(_joined)) return Draft(text: row);
+    final (:shown, :covered) = uncoverDraft(row.substring(_joined.length));
     String text(String stored) => '${(jsonDecode(stored) as Map)['text']}';
-    return Draft(text: text(shown), covered: text(covered));
+    return Draft(
+      text: text(shown),
+      covered: covered == null ? null : text(covered),
+    );
   }
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what

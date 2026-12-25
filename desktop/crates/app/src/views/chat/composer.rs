@@ -1233,10 +1233,8 @@ impl ChatComposer {
         if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
-        // It came from outside: back over the draft, not into it.
         if used.over_draft && self.composer.read(cx).takes_back(&used) {
-            self.cover(text, window, cx);
-            self.input.update(cx, |s, cx| s.set_value("", window, cx));
+            self.cover_again(text, window, cx);
         }
         if self.composer.update(cx, |c, cx| c.give_back(used, cx)) {
             self.restore_with(text, &mentions, window, cx);
