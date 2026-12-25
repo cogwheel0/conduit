@@ -73,6 +73,8 @@ class Models extends _$Models {
   /// minute ago or is being read now: nobody needs to ask for it again. Null
   /// where it was not.
   Future<List<Model>?> serverModelsJustRead() async {
+    // The read behind the device's list begins just after that is shown.
+    await null;
     if (_loads.started > _loads.ended && _loadSession == _listSession) {
       await _loads.settled();
     }
@@ -83,6 +85,9 @@ class Models extends _$Models {
         ? last.models
         : null;
   }
+
+  /// When the server last gave its list: a newer one has another time.
+  DateTime? get serverListReadAt => _answered?.at;
 
   /// What the server had said ([openWebUiHasAnswered], [openWebUiHasNone])
   /// when the list was last shown: the default hangs on that too.

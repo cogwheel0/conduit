@@ -7,7 +7,8 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatTurnModel;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -549,6 +550,76 @@ void main() {
         check(because: 'a hidden model', api.calls).equals(4);
       });
     });
+
+    for (final cached in [true, false]) {
+      test('a chat\'s model that is not in the list just read is asked for '
+          'once${cached ? ', behind the list kept on the device too' : ''}', () {
+        onFakeTime(() async {
+          final (container, api, _) = await _setup(
+            hermes: false,
+            cached: [if (cached) _cached],
+          );
+          api
+            ..response = const [_cached]
+            ..dio.httpClientAdapter = _Settings();
+          container.read(hermesSecretsLoadingProvider.notifier).set(false);
+          Future<Model?> modelOf(String chatId, String model) async {
+            container
+                .read(activeConversationProvider.notifier)
+                .set(
+                  withChatStorageProvenance(
+                    Conversation(
+                      id: chatId,
+                      title: 'Chat',
+                      model: model,
+                      createdAt: DateTime.utc(2026),
+                      updatedAt: DateTime.utc(2026),
+                    ),
+                    ChatStorageKind.openWebUi,
+                  ),
+                );
+            final chat = container.read(activeConversationProvider);
+            final found = chatTurnModel(container, chat);
+            return found is Future<Model?> ? await found : found;
+          }
+
+          // Asked for while the first list is on its way, then again and again.
+          container
+            ..listen(modelsProvider, (_, _) {})
+            ..listen(defaultModelProvider, (_, _) {});
+          for (var time = 0; time < 3; time++) {
+            check(await modelOf('chat', 'gone')).equals(_cached);
+            await Future<void>.delayed(const Duration(seconds: 5));
+          }
+          check(because: 'the list, and the gone model', api.calls).equals(2);
+
+          // Added to the server a moment ago: the list does not have it yet.
+          api.response = const [_cached, fresh];
+          check(await modelOf('other', fresh.id)).equals(fresh);
+          check(because: 'the new model', api.calls).equals(3);
+          check(await modelOf('chat', 'gone')).equals(_cached);
+          check(await modelOf('other', fresh.id)).equals(fresh);
+          check(because: 'both known', api.calls).equals(3);
+
+          // A list read again, though it is the same, asks for the gone once.
+          api.response = const [_cached];
+          await Future<void>.delayed(const Duration(minutes: 2));
+          await container.read(modelsProvider.notifier).readAgain();
+          for (var time = 0; time < 2; time++) {
+            check(await modelOf('chat', 'gone')).equals(_cached);
+          }
+          check(because: 'a newer list', api.calls).equals(5);
+
+          // Out of reach by the time it is opened again, what was known stands.
+          check(await modelOf('third', _cached.id)).equals(_cached);
+          await Future<void>.delayed(const Duration(minutes: 2));
+          await container.read(modelsProvider.notifier).readAgain();
+          await Future<void>.delayed(const Duration(minutes: 2));
+          api.response = null;
+          check(await modelOf('chat', 'gone')).equals(_cached);
+        });
+      });
+    }
 
     test('LibreChat\'s and a Hermes gateway\'s lists too, each kept when its '
         'read fails', () {

@@ -265,16 +265,31 @@ ChatModel? offeredNow(
     id,
     () async {
       Model? among(List<Model> all) => all.where((m) => m.id == id).firstOrNull;
-      final justRead = await read(modelsProvider.notifier)
-          .serverModelsJustRead();
+      final models = read(modelsProvider.notifier);
+      final justRead = await models.serverModelsJustRead();
       if (justRead != null) {
         final model = among(justRead);
         // One shown there but not listed: the list is newer than that answer.
-        if (model == null || model.isHidden) return model;
+        if (model != null && model.isHidden) return model;
       }
-      return among(await api.getModels(includeHidden: true));
+      // It may have been added since. Asked once for each list just read.
+      final answers = read(_modelAnswersProvider);
+      final past = (id, 'past the list');
+      final readAt = justRead == null ? null : models.serverListReadAt;
+      if (answers[past] case (:final listed?, answer: final Future<Model?> told)
+          when listed == readAt) {
+        return told;
+      }
+      final asked = api.getModels(includeHidden: true).then(among);
+      answers[past] = (listed: readAt, answer: asked);
+      try {
+        return await asked;
+      } catch (_) {
+        if (identical(answers[past]?.answer, asked)) answers.remove(past);
+        rethrow;
+      }
     },
-    listed: listed,
+    listed: (listed, read(modelsProvider.notifier).serverListReadAt),
     shown: shown,
   );
 }
@@ -317,10 +332,10 @@ final _directConnectionsReadProvider = Provider<Future<void> Function()>((ref) {
 });
 
 /// What backends answered, by the question put to them: a [Model], null for
-/// none, or a future while they are asked. It stands while the list it was
-/// asked past ([_answer]) does. Another server or account starts over.
+/// none, or a future while they are asked. It stands while the lists it was
+/// asked past ([_answer]) do. Another server or account starts over.
 final _modelAnswersProvider =
-    Provider<Map<Object, ({List<Model>? listed, Object? answer})>>((ref) {
+    Provider<Map<Object, ({Object? listed, Object? answer})>>((ref) {
       ref.watch(apiServiceProvider);
       return {};
     });
@@ -329,12 +344,12 @@ ChatModel? _answer(
   ChatModelRead read,
   Object question,
   Future<Model?> Function() ask, {
-  List<Model>? listed,
+  Object? listed,
   Model? shown,
 }) {
   final answers = read(_modelAnswersProvider);
   final last = answers[question];
-  final known = last != null && identical(last.listed, listed) ? last : null;
+  final known = last != null && last.listed == listed ? last : null;
   if (known != null && known.answer == null) return null;
   if (known?.answer case final Model model) return UsesModel(model);
   return FindingModel(() {
@@ -343,7 +358,12 @@ ChatModel? _answer(
       try {
         answers[question] = (listed: listed, answer: await ask());
       } catch (_) {
-        answers.remove(question);
+        // Nobody can say: what was known past an older list still stands.
+        if (last == null || last.answer is Future) {
+          answers.remove(question);
+        } else {
+          answers[question] = (listed: listed, answer: last.answer);
+        }
         rethrow;
       }
     }();
