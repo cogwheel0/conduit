@@ -27,6 +27,8 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
@@ -1196,6 +1198,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
                 ? ChatDraftRefusalReason.contextNotTaken
                 : null,
             fileRefusal: fileRefusalOf(error),
+            backendRefusal: error is ChatBackendNotReadyException
+                ? error.reason
+                : null,
           ),
         );
       }
