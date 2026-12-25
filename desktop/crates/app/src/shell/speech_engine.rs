@@ -413,6 +413,33 @@ mod mac {
         }
     );
 
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements and the delegate
+        // does not implement Drop.
+        #[unsafe(super(NSObject))]
+        #[ivars = Arc<CallWriter>]
+        struct WriteDelegate;
+
+        unsafe impl NSObjectProtocol for WriteDelegate {}
+
+        // AVSpeechSynthesizerDelegate, of a synthesizer that writes one
+        // utterance.
+        impl WriteDelegate {
+            #[unsafe(method(speechSynthesizer:didFinishSpeechUtterance:))]
+            fn did_finish(&self, _synth: &AnyObject, _utterance: &AnyObject) {
+                self.ivars().finished();
+            }
+        }
+    );
+
+    impl WriteDelegate {
+        fn new(writer: Arc<CallWriter>) -> Retained<Self> {
+            let this = Self::alloc().set_ivars(writer);
+            // SAFETY: NSObject's designated initializer.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
     impl SpeechDelegate {
         fn new(events: UnboundedSender<VoiceEvent>) -> Retained<Self> {
             let this = Self::alloc().set_ivars(DelegateIvars {
@@ -588,20 +615,26 @@ mod mac {
     /// One utterance said on a call's engine: the voice writes it to
     /// samples, which play on the call's player as they come.
     struct CallSpeech {
-        audio: Arc<CallAudio>,
         synth: Retained<AnyObject>,
-        number: i64,
-        state: Arc<Mutex<Utterance>>,
-        events: UnboundedSender<VoiceEvent>,
+        /// The synthesizer does not keep it.
+        _delegate: Retained<WriteDelegate>,
+        writer: Arc<CallWriter>,
     }
 
     /// How long a voice may take to write a sentence's first audio.
     const SILENT: Duration = Duration::from_secs(4);
 
     /// How long the voice may go quiet, everything written so far heard,
-    /// before its utterance counts as said: the Mac ends a written one with
-    /// an empty buffer, which is not promised.
+    /// before its utterance counts as said, when neither an empty buffer nor
+    /// the system's word that it has finished ends it.
     const QUIET: Duration = Duration::from_millis(800);
+
+    /// How long after the last buffer an utterance the system has finished
+    /// counts as written: a buffer may still come after that word.
+    const LATE: Duration = Duration::from_millis(100);
+
+    /// The same while no buffer has come at all.
+    const NOTHING: Duration = Duration::from_secs(1);
 
     fn tell(events: &UnboundedSender<VoiceEvent>, kind: SpeechReportKind, utterance: i64) {
         let _ = events.unbounded_send(VoiceEvent {
@@ -667,6 +700,129 @@ mod mac {
         }
     }
 
+    /// Puts what the voice writes of one utterance on the call's player.
+    /// macOS ended it with an empty buffer until 27.3, which only says that
+    /// it has finished; both may come, in either order.
+    struct CallWriter {
+        audio: Arc<CallAudio>,
+        /// The player's generation the utterance plays in: a stop ends it.
+        generation: u64,
+        number: i64,
+        state: Arc<Mutex<Utterance>>,
+        events: UnboundedSender<VoiceEvent>,
+        /// Held while a buffer or the end is put on the player, and by
+        /// [`Self::stop`], so nothing of it lands after the stop.
+        writing: Mutex<Writing>,
+    }
+
+    #[derive(Default)]
+    struct Writing {
+        resampler: Option<Resampler>,
+        buffers: usize,
+    }
+
+    impl CallWriter {
+        fn new(audio: Arc<CallAudio>, number: i64, events: UnboundedSender<VoiceEvent>) -> Self {
+            Self {
+                generation: audio.generation(),
+                audio,
+                number,
+                state: Arc::default(),
+                events,
+                writing: Mutex::default(),
+            }
+        }
+
+        fn stopped(&self) -> bool {
+            self.audio.generation() != self.generation
+        }
+
+        fn chunk(&self, samples: &[f32]) {
+            chunk(&self.audio, samples, &self.state, &self.events, self.number);
+        }
+
+        /// A buffer the voice wrote; one without samples ends the utterance.
+        fn buffer(&self, samples: &[f32], rate: u32) {
+            let Ok(mut writing) = self.writing.lock() else {
+                return;
+            };
+            if self.stopped() {
+                return;
+            }
+            if samples.is_empty() {
+                self.end(&mut writing);
+                return;
+            }
+            writing.buffers += 1;
+            let samples = writing
+                .resampler
+                .get_or_insert_with(|| Resampler::to(rate, call_audio::RATE))
+                .push(samples);
+            self.chunk(&samples);
+        }
+
+        /// The system says the utterance has finished: it ends once no
+        /// buffer has come for a moment.
+        fn finished(self: &Arc<Self>) {
+            let writer = self.clone();
+            let mut seen = self.writing.lock().map_or(0, |w| w.buffers);
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(if seen == 0 { NOTHING } else { LATE });
+                    match writer.end_unless_more(seen) {
+                        Some(more) => seen = more,
+                        None => break,
+                    }
+                }
+            });
+        }
+
+        /// Ends the utterance, unless other than `seen` buffers have come:
+        /// then how many.
+        fn end_unless_more(&self, seen: usize) -> Option<usize> {
+            let mut writing = self.writing.lock().ok()?;
+            if self.stopped() {
+                return None;
+            }
+            if writing.buffers != seen {
+                return Some(writing.buffers);
+            }
+            self.end(&mut writing);
+            None
+        }
+
+        /// The voice has written it all. A second end changes nothing.
+        fn end(&self, writing: &mut Writing) {
+            if let Some(mut resampler) = writing.resampler.take() {
+                let rest = 64.max(resampler.input_rate() as usize / 50);
+                self.chunk(&resampler.push(&vec![0.0; rest]));
+            }
+            let (start, complete) = match self.state.lock() {
+                Ok(mut u) => {
+                    log::debug!(
+                        "call speech {}: written ({} chunks)",
+                        self.number,
+                        u.scheduled_count()
+                    );
+                    let complete = u.ended();
+                    (complete && u.take_start(), complete)
+                }
+                Err(_) => (false, false),
+            };
+            if start {
+                tell(&self.events, SpeechReportKind::Start, self.number);
+            }
+            if complete {
+                tell(&self.events, SpeechReportKind::Complete, self.number);
+            }
+        }
+
+        fn stop(&self) {
+            let _writing = self.writing.lock();
+            self.audio.stop();
+        }
+    }
+
     impl CallSpeech {
         fn start(
             audio: Arc<CallAudio>,
@@ -677,65 +833,23 @@ mod mac {
         ) -> Option<Self> {
             audio.stop();
             audio.set_rate(1.0);
-            let generation = audio.generation();
-            let state = Arc::new(Mutex::new(Utterance::default()));
-            let resampler: Mutex<Option<Resampler>> = Mutex::new(None);
+            let writer = Arc::new(CallWriter::new(audio.clone(), number, events.clone()));
             let written = {
-                let audio = audio.clone();
-                let state = state.clone();
-                let events = events.clone();
+                let writer = writer.clone();
                 RcBlock::new(move |buffer: *mut AnyObject| {
-                    if audio.generation() != generation {
-                        return;
-                    }
                     // SAFETY: the buffer the voice hands over, alive for
                     // this call.
-                    let written = unsafe { call_audio_mac::buffer_samples(buffer) };
-                    let Ok(mut resampler) = resampler.lock() else {
-                        return;
-                    };
-                    match written {
-                        Some((samples, rate)) if !samples.is_empty() => {
-                            let resampler = resampler
-                                .get_or_insert_with(|| Resampler::to(rate, call_audio::RATE));
-                            let samples = resampler.push(&samples);
-                            chunk(&audio, &samples, &state, &events, number);
-                        }
-                        // An empty buffer: the voice has written it all.
-                        _ => {
-                            if let Some(mut resampler) = resampler.take() {
-                                let tail = resampler.push(&vec![
-                                    0.0;
-                                    64.max(
-                                        resampler.input_rate() as usize / 50
-                                    )
-                                ]);
-                                chunk(&audio, &tail, &state, &events, number);
-                            }
-                            let (start, complete) = match state.lock() {
-                                Ok(mut u) => {
-                                    log::debug!(
-                                        "call speech {number}: written ({} chunks)",
-                                        u.scheduled_count()
-                                    );
-                                    let complete = u.ended();
-                                    (complete && u.take_start(), complete)
-                                }
-                                Err(_) => (false, false),
-                            };
-                            if start {
-                                tell(&events, SpeechReportKind::Start, number);
-                            }
-                            if complete {
-                                tell(&events, SpeechReportKind::Complete, number);
-                            }
-                        }
-                    }
+                    let (samples, rate) =
+                        unsafe { call_audio_mac::buffer_samples(buffer) }.unwrap_or_default();
+                    writer.buffer(&samples, rate);
                 })
             };
+            let delegate = WriteDelegate::new(writer.clone());
             // SAFETY: AVFoundation; the synthesizer is kept by the
-            // `CallSpeech` and copies the block.
+            // `CallSpeech`, as is its delegate, and copies the block.
             unsafe {
+                let to: &AnyObject = &delegate;
+                let _: () = msg_send![&*synth, setDelegate: to];
                 let _: () = msg_send![
                     &*synth,
                     writeUtterance: &*utterance,
@@ -750,7 +864,8 @@ mod mac {
             // this sentence: it counts as said, and the call goes on.
             {
                 let weak = Arc::downgrade(&audio);
-                let state = state.clone();
+                let generation = writer.generation;
+                let state = writer.state.clone();
                 let events = events.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(SILENT);
@@ -771,31 +886,37 @@ mod mac {
                 });
             }
             Some(Self {
-                audio,
                 synth,
-                number,
-                state,
-                events: events.clone(),
+                _delegate: delegate,
+                writer,
             })
         }
 
         fn pause(&self) -> bool {
-            self.audio.pause();
-            tell(&self.events, SpeechReportKind::Pause, self.number);
+            self.writer.audio.pause();
+            tell(
+                &self.writer.events,
+                SpeechReportKind::Pause,
+                self.writer.number,
+            );
             true
         }
 
         fn resume(&self) -> bool {
-            self.audio.play();
-            tell(&self.events, SpeechReportKind::Resume, self.number);
+            self.writer.audio.play();
+            tell(
+                &self.writer.events,
+                SpeechReportKind::Resume,
+                self.writer.number,
+            );
             true
         }
 
         fn stop(self) -> bool {
-            log::debug!("call speech {}: stopped", self.number);
+            log::debug!("call speech {}: stopped", self.writer.number);
             // The player first: a last buffer the voice hands over as it
             // stops is then the stopped utterance's, and reports nothing.
-            self.audio.stop();
+            self.writer.stop();
             // SAFETY: the synthesizer this utterance is written by.
             unsafe {
                 let _: bool = msg_send![&*self.synth, stopSpeakingAtBoundary: 0isize];
@@ -806,7 +927,7 @@ mod mac {
             // that answer's first sentence, would end the next answer too.
             // (The Mac's own voice is released as it stops, and says
             // nothing either.)
-            let _ = self.state.lock().map(|mut u| u.cancel());
+            let _ = self.writer.state.lock().map(|mut u| u.cancel());
             true
         }
     }
@@ -992,6 +1113,89 @@ mod mac {
                 }
                 Some(Box::new(AvClip { player }) as Box<dyn ClipOutput>)
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+
+        use super::*;
+
+        /// A writer on a call without an engine, where a chunk counts as
+        /// heard at once: what is left to wait for is the end.
+        fn writer() -> (CallWriter, UnboundedReceiver<VoiceEvent>) {
+            let (tx, rx) = unbounded();
+            (CallWriter::new(CallAudio::without_engine(), 7, tx), rx)
+        }
+
+        fn told(rx: &mut UnboundedReceiver<VoiceEvent>) -> Vec<SpeechReportKind> {
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .map(|e| {
+                    assert_eq!(e.utterance, 7);
+                    e.kind
+                })
+                .collect()
+        }
+
+        fn chunks(writer: &CallWriter) -> usize {
+            writer.state.lock().unwrap().scheduled_count()
+        }
+
+        const RATE: u32 = 22_050;
+
+        #[test]
+        fn a_written_sentence_ends_once_the_system_has_finished_and_no_more_comes() {
+            let (w, mut rx) = writer();
+            w.buffer(&[0.1; 1_000], RATE);
+            // One came since the last look: it waits for another round.
+            assert_eq!(w.end_unless_more(0), Some(1));
+            w.buffer(&[0.1; 1_000], RATE);
+            assert_eq!(w.end_unless_more(1), Some(2));
+            assert_eq!(told(&mut rx), [SpeechReportKind::Start]);
+            assert_eq!(w.end_unless_more(2), None);
+            assert_eq!(told(&mut rx), [SpeechReportKind::Complete]);
+            assert_eq!(chunks(&w), 3, "both buffers and the resampler's rest");
+        }
+
+        #[test]
+        fn an_empty_buffer_and_the_systems_word_end_a_sentence_once() {
+            for empty_first in [true, false] {
+                let (w, mut rx) = writer();
+                w.buffer(&[0.1; 1_000], RATE);
+                if empty_first {
+                    w.buffer(&[], 0);
+                }
+                assert_eq!(w.end_unless_more(1), None);
+                if !empty_first {
+                    w.buffer(&[], 0);
+                }
+                assert_eq!(
+                    told(&mut rx),
+                    [SpeechReportKind::Start, SpeechReportKind::Complete]
+                );
+                assert_eq!(chunks(&w), 2, "one rest");
+            }
+        }
+
+        #[test]
+        fn a_sentence_without_sound_ends_and_a_stopped_one_reports_nothing() {
+            let (w, mut rx) = writer();
+            assert_eq!(w.end_unless_more(0), None);
+            assert_eq!(
+                told(&mut rx),
+                [SpeechReportKind::Start, SpeechReportKind::Complete]
+            );
+
+            let (w, mut rx) = writer();
+            w.buffer(&[0.1; 1_000], RATE);
+            assert_eq!(told(&mut rx), [SpeechReportKind::Start]);
+            w.stop();
+            w.buffer(&[0.1; 1_000], RATE);
+            w.buffer(&[], 0);
+            assert_eq!(w.end_unless_more(1), None);
+            assert_eq!(told(&mut rx), []);
+            assert_eq!(chunks(&w), 1);
         }
     }
 }
