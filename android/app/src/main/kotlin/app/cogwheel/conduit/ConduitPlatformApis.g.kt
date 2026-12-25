@@ -3188,14 +3188,14 @@ data class PlatformWebSignInRequest (
   /** Names this sign-in in the questions the web view asks Dart. */
   val sessionId: String,
   val title: String,
-  /** The page it opens on. */
+  /** The page it opens on, where [pageScript] runs first in every frame. */
   val url: String,
+  val pageScript: String,
   /**
-   * Body of an async JavaScript function (argument `url`) answering
-   * whether the user is signed in; run on a page Dart agrees to.
+   * Body of an async JavaScript function (argument `url`: [checkUrl]): is
+   * the user signed in? Run on a page Dart agrees to.
    */
   val checkScript: String,
-  /** The `url` argument of [checkScript]. */
   val checkUrl: String,
   val cancelLabel: String,
   val reloadLabel: String,
@@ -3207,12 +3207,13 @@ data class PlatformWebSignInRequest (
       val sessionId = pigeonVar_list[0] as String
       val title = pigeonVar_list[1] as String
       val url = pigeonVar_list[2] as String
-      val checkScript = pigeonVar_list[3] as String
-      val checkUrl = pigeonVar_list[4] as String
-      val cancelLabel = pigeonVar_list[5] as String
-      val reloadLabel = pigeonVar_list[6] as String
-      val loadFailedMessage = pigeonVar_list[7] as String
-      return PlatformWebSignInRequest(sessionId, title, url, checkScript, checkUrl, cancelLabel, reloadLabel, loadFailedMessage)
+      val pageScript = pigeonVar_list[3] as String
+      val checkScript = pigeonVar_list[4] as String
+      val checkUrl = pigeonVar_list[5] as String
+      val cancelLabel = pigeonVar_list[6] as String
+      val reloadLabel = pigeonVar_list[7] as String
+      val loadFailedMessage = pigeonVar_list[8] as String
+      return PlatformWebSignInRequest(sessionId, title, url, pageScript, checkScript, checkUrl, cancelLabel, reloadLabel, loadFailedMessage)
     }
   }
   fun toList(): List<Any?> {
@@ -3220,6 +3221,7 @@ data class PlatformWebSignInRequest (
       sessionId,
       title,
       url,
+      pageScript,
       checkScript,
       checkUrl,
       cancelLabel,
@@ -3235,7 +3237,7 @@ data class PlatformWebSignInRequest (
       return true
     }
     val other = other as PlatformWebSignInRequest
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.sessionId, other.sessionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.url, other.url) && ConduitPlatformApisPigeonUtils.deepEquals(this.checkScript, other.checkScript) && ConduitPlatformApisPigeonUtils.deepEquals(this.checkUrl, other.checkUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.cancelLabel, other.cancelLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.reloadLabel, other.reloadLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.loadFailedMessage, other.loadFailedMessage)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.sessionId, other.sessionId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.url, other.url) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageScript, other.pageScript) && ConduitPlatformApisPigeonUtils.deepEquals(this.checkScript, other.checkScript) && ConduitPlatformApisPigeonUtils.deepEquals(this.checkUrl, other.checkUrl) && ConduitPlatformApisPigeonUtils.deepEquals(this.cancelLabel, other.cancelLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.reloadLabel, other.reloadLabel) && ConduitPlatformApisPigeonUtils.deepEquals(this.loadFailedMessage, other.loadFailedMessage)
   }
 
   override fun hashCode(): Int {
@@ -3243,6 +3245,7 @@ data class PlatformWebSignInRequest (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.sessionId)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.title)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.url)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageScript)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.checkScript)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.checkUrl)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.cancelLabel)
@@ -3251,7 +3254,7 @@ data class PlatformWebSignInRequest (
     return result
   }
   override fun toString(): String {
-    return "PlatformWebSignInRequest(sessionId=$sessionId, title=$title, url=$url, checkScript=$checkScript, checkUrl=$checkUrl, cancelLabel=$cancelLabel, reloadLabel=$reloadLabel, loadFailedMessage=$loadFailedMessage)"
+    return "PlatformWebSignInRequest(sessionId=$sessionId, title=$title, url=$url, pageScript=$pageScript, checkScript=$checkScript, checkUrl=$checkUrl, cancelLabel=$cancelLabel, reloadLabel=$reloadLabel, loadFailedMessage=$loadFailedMessage)"
   }
 }
 

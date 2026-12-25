@@ -215,12 +215,11 @@ pub fn is_unauthorized(error: &RpcError) -> bool {
     )
 }
 
-/// Why a server the user entered cannot be used, if it cannot.
+/// Why a server the user entered cannot be used, if it cannot. One newer than
+/// this app knows can be: the main window says so
+/// ([`crate::views::status::server_version_banner`]).
 pub fn server_problem(status: &ServerStatus, l10n: &L10n) -> Option<String> {
     match status.reachability {
-        ServerReachability::Reachable if !status.is_version_supported => {
-            Some(l10n.server_incompatible_connect_blocked(&status.max_supported_version))
-        }
         ServerReachability::Reachable => None,
         ServerReachability::NotOpenWebUi => Some(l10n.desktop_not_open_web_ui()),
         ServerReachability::Unreachable => {

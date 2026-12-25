@@ -40,6 +40,7 @@ import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/search_index_build.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/sync/server_print.dart' show messagePrintsOn;
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
@@ -694,7 +695,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         debugLabel: 'pull.assembleConversation',
       ),
       rowsParseOffload: (response) => workerManager.schedule(
-        parseChatRowsWorker,
+        parsePulledChatWorker,
         response,
         debugLabel: 'pull.normalizeChatRows',
       ),
@@ -745,6 +746,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       clock: clock,
       remapper: remapper,
       folderIdNow: folderIdNow,
+      printsOffload: messagePrintsOn(() => ref.read(workerManagerProvider)),
     );
   }
 
@@ -811,17 +813,6 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         if (title != null) ref.read(hostNoteDeleteRefusedProvider)(title);
       },
     );
-  }
-
-  /// Engine-internal: a [NoteAdapter] for the generic note PULL driver
-  /// (`runPullFor`). A fresh instance per cycle is fine — the adapter is
-  /// stateless over its injected pull/push/locks; the locks + remapper that
-  /// carry cross-cycle state are the shared engine-owned singletons.
-  NoteAdapter? _buildNoteAdapterForPull(int sessionEpoch) {
-    final notePull = _buildNotePullSync(sessionEpoch: sessionEpoch);
-    final notePush = _buildNotePushSync();
-    if (notePull == null || notePush == null) return null;
-    return NoteAdapter(pull: notePull, push: notePush);
   }
 
   /// Engine-internal: the entity adapters that partition the outbox kinds: the

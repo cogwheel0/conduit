@@ -293,7 +293,7 @@ class _RetainedOpenWebUiApi extends ApiService {
   final WorkerManager workerManager;
 
   @override
-  Future<String?> getDefaultModel() async =>
+  Future<String?> getDefaultModel({List<Model>? listed}) async =>
       _CachedOpenWebUiStorage.staleModel.id;
 
   @override

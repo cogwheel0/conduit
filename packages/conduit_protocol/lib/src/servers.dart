@@ -114,10 +114,9 @@ enum ServerReachability {
 
 /// The live state of the active server, as opposed to its stored config.
 ///
-/// One call serves two screens that otherwise duplicate each other: the
-/// version gate needs [version] and [isVersionSupported], the connection-issue
-/// page needs [reachability] and [errorCode], and both need to know whether
-/// there is an active server at all.
+/// One call serves the notice about a newer server ([versionNotice]) and the
+/// connection-issue page ([reachability] and [errorCode]); both need to know
+/// whether there is an active server at all.
 @freezed
 abstract class ServerStatus with _$ServerStatus {
   const factory ServerStatus({
@@ -133,6 +132,12 @@ abstract class ServerStatus with _$ServerStatus {
     /// because blocking a user over a version string nobody can read is worse
     /// than letting them through.
     @Default(true) bool isVersionSupported,
+
+    /// Whether to say that this server is newer than [maxSupportedVersion]:
+    /// it is, and the notice was not put away for this server and version
+    /// (`servers.dismissVersionNotice`). A notice only: the server is used all
+    /// the same.
+    @Default(false) bool versionNotice,
 
     /// The newest server version this build is known to work with, so the
     /// warning can name it rather than saying "too new".
@@ -154,6 +159,17 @@ abstract class ServerStatus with _$ServerStatus {
 
   factory ServerStatus.fromJson(Map<String, dynamic> json) =>
       _$ServerStatusFromJson(json);
+}
+
+/// Params for `servers.dismissVersionNotice`: [ServerStatus.activeServerId]
+/// and [ServerStatus.version] of the status whose notice was put away.
+@freezed
+abstract class ServerVersionRef with _$ServerVersionRef {
+  const factory ServerVersionRef({required String serverId, String? version}) =
+      _ServerVersionRef;
+
+  factory ServerVersionRef.fromJson(Map<String, dynamic> json) =>
+      _$ServerVersionRefFromJson(json);
 }
 
 /// Why an address of a saved server cannot be used, or why it was not

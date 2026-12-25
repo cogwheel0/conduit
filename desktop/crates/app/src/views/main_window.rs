@@ -65,7 +65,9 @@ use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
 use crate::views::sidebar_model::{History, TopRow};
-use crate::views::status::{offline_banner, reconnect_banner, status_screen};
+use crate::views::status::{
+    offline_banner, reconnect_banner, server_version_banner, status_screen,
+};
 use crate::views::toasts::{toast_dock, toast_overlay};
 
 pub mod material_hold;
@@ -1060,8 +1062,10 @@ impl Render for MainWindow {
             _ if shows_main && self.stores.session.read(cx).server_unreachable(cx) => {
                 Some(offline_banner(cx.l10n().desktop_offline().into(), cx))
             }
-            // After an update: What's New, until it is read or closed.
-            _ if shows_main => crate::views::release_notes::banner(window, cx),
+            // A server newer than this app knows; after an update, What's
+            // New. Each until it is put away.
+            _ if shows_main => server_version_banner(&self.stores.session, cx)
+                .or_else(|| crate::views::release_notes::banner(window, cx)),
             _ => None,
         };
         // On the main frame the chat pane docks the card above its composer;
