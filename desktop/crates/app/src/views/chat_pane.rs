@@ -2006,8 +2006,8 @@ impl ChatPane {
             let unsent = self.composer_store.read(cx).text_only();
             self.composer.update(cx, |c, cx| {
                 // Not sent: its recordings stay with the draft too.
-                let held = c.take_sent_recordings();
-                c.message_kept(&unsent.with_recordings(held), cx);
+                let held = c.take_along();
+                c.message_kept(&unsent.with_along(held), cx);
                 c.restore_with(&text, &mentions, window, cx)
             });
             return;
@@ -2019,13 +2019,13 @@ impl ChatPane {
             .next_model()
             .map(|m| m.name.clone());
         // Given back with the text if the send fails.
-        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self
             .composer_store
             .read(cx)
             .one_shot()
             .with_mentions(mentions.clone())
-            .with_recordings(held);
+            .with_along(held);
         let Some(options) = self
             .composer_store
             .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
@@ -2208,13 +2208,13 @@ impl ChatPane {
         };
         let chat_id = chat.store.read(cx).chat_id().to_string();
         // Given back with the text if the queue refuses it.
-        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self
             .composer_store
             .read(cx)
             .one_shot()
             .with_mentions(mentions.clone())
-            .with_recordings(held);
+            .with_along(held);
         let Some(options) = self
             .composer_store
             .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
@@ -2315,12 +2315,8 @@ impl ChatPane {
                 chat.store.update(cx, |s, cx| s.fetch(cx));
             }
             self.held_command = Some((text.to_string(), window.window_handle()));
-            let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
-            let used = self
-                .composer_store
-                .read(cx)
-                .text_only()
-                .with_recordings(held);
+            let held = self.composer.update(cx, |c, _| c.take_along());
+            let used = self.composer_store.read(cx).text_only().with_along(held);
             self.composer
                 .update(cx, |c, cx| c.give_back(text, used, window, cx));
             return true;
@@ -2347,12 +2343,8 @@ impl ChatPane {
         }
         // The command's text goes back only to the draft it came from, with
         // its recordings; done, they go with it.
-        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
-        let used = self
-            .composer_store
-            .read(cx)
-            .text_only()
-            .with_recordings(held);
+        let held = self.composer.update(cx, |c, _| c.take_along());
+        let used = self.composer_store.read(cx).text_only().with_along(held);
         let wants_words = matches!(action.as_str(), "btw" | "background" | "steer" | "queue");
         if wants_words && arg.is_empty() {
             self.composer
@@ -2501,13 +2493,13 @@ impl ChatPane {
         let Some(chat) = &self.chat else {
             return;
         };
-        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
+        let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self
             .composer_store
             .read(cx)
             .text_only()
             .with_mentions(mentions.clone())
-            .with_recordings(held);
+            .with_along(held);
         let task = chat
             .store
             .update(cx, |s, cx| s.steer(text.clone(), mentions, mode, cx));
@@ -2589,8 +2581,8 @@ impl ChatPane {
         let text = if taken.is_empty() { text } else { taken };
         let used = used.with_mentions(mentions);
         // Dictated words' recordings go with them, as a send's do.
-        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
-        let used = used.with_recordings(held);
+        let held = self.composer.update(cx, |c, _| c.take_along());
+        let used = used.with_along(held);
         cx.spawn_in(window, async move |this, cx| {
             let added = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -2666,8 +2658,8 @@ impl ChatPane {
             .call::<methods::NotesSave>(&note);
         let used = self.composer_store.read(cx).text_only();
         self.composer.update(cx, |c, cx| c.clear_text(window, cx));
-        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
-        let used = used.with_recordings(held);
+        let held = self.composer.update(cx, |c, _| c.take_along());
+        let used = used.with_along(held);
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -3628,12 +3620,8 @@ impl ChatPane {
         if text.trim() != "/compact" || !self.can_compact(cx) {
             return false;
         }
-        let held = self.composer.update(cx, |c, _| c.take_sent_recordings());
-        let used = self
-            .composer_store
-            .read(cx)
-            .text_only()
-            .with_recordings(held);
+        let held = self.composer.update(cx, |c, _| c.take_along());
+        let used = self.composer_store.read(cx).text_only().with_along(held);
         self.compact_chat(window, cx);
         self.composer.update(cx, |c, cx| c.message_taken(&used, cx));
         true

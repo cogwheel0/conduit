@@ -329,6 +329,16 @@ pub struct ParamsOwner {
     rev: u64,
 }
 
+/// What of the draft's a message took with it.
+#[derive(Clone, Debug, Default)]
+pub struct Along {
+    /// Its recordings (a dictation hold).
+    pub recordings: Option<u64>,
+    /// A temporary chat's stored draft: its words, back in the box, are stored
+    /// no more.
+    pub draft: Option<(DraftKey, String)>,
+}
+
 /// What one message uses up ([`ComposerStore::one_shot`]).
 #[derive(Clone, Debug, Default)]
 pub struct OneShot {
@@ -345,9 +355,8 @@ pub struct OneShot {
     pub mentions: Vec<ComposerMentionDto>,
     /// Compare Models' other models.
     pub compare_with: Vec<ModelSummary>,
-    /// The draft's recordings the message took with it (a dictation hold):
-    /// kept if it is refused.
-    pub recordings: Option<u64>,
+    /// Kept if it is refused.
+    pub along: Along,
     /// It came from outside ([`ComposerStore::from_outside`]).
     from_outside: bool,
 }
@@ -407,9 +416,9 @@ impl OneShot {
         self
     }
 
-    /// The same, with the recordings the message took.
-    pub fn with_recordings(mut self, recordings: Option<u64>) -> Self {
-        self.recordings = recordings;
+    /// The same, with what the message took along.
+    pub fn with_along(mut self, along: Along) -> Self {
+        self.along = along;
         self
     }
 
@@ -472,7 +481,10 @@ impl OneShot {
             } else {
                 later.compare_with
             },
-            recordings: later.recordings.or(first.recordings),
+            along: Along {
+                recordings: later.along.recordings.or(first.along.recordings),
+                draft: later.along.draft.or(first.along.draft),
+            },
             from_outside: later.from_outside,
         };
         (text, merged)
@@ -4921,6 +4933,7 @@ impl ComposerStore {
             return;
         }
         let Some(key) = self.draft.clone().filter(|_| self.may_store(text)) else {
+            self._draft = None;
             return;
         };
         // The field takes no input while the draft is read: nothing it
@@ -4954,25 +4967,20 @@ impl ComposerStore {
         );
     }
 
-    /// The message went out: its draft goes at once. A temporary chat's only
-    /// once the message was taken ([`Self::draft_sent`]): refused, its words
-    /// come back, but are stored no more.
-    pub fn clear_draft(&mut self, cx: &mut Context<Self>) {
+    /// The message went out: its draft goes at once. Answers a temporary
+    /// chat's, for [`Self::put_draft_back`].
+    pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Option<(DraftKey, String)> {
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
+        let stored = std::mem::take(&mut self.draft_saved);
         // Unknown, the stored draft is left as it is: never cleared unseen.
-        if let Some(key) = self.draft.clone()
-            && !self.draft_saved.is_empty()
-            && !self.draft_unknown
-        {
-            if self.temporary {
-                self.leave_draft(key);
-            } else {
-                self.save_now(&key, "", cx);
-            }
+        let key = self.draft.clone()?;
+        if stored.is_empty() || self.draft_unknown {
+            return None;
         }
-        self.draft_saved = String::new();
+        self.save_now(&key, "", cx);
+        self.temporary.then_some((key, stored))
     }
 
     /// Takes attachments another window's composer hands over (Quick Ask's
@@ -5026,7 +5034,7 @@ impl ComposerStore {
             mention: self.mention.clone(),
             mentions: vec![],
             compare_with: self.compare_with.clone(),
-            recordings: None,
+            along: Along::default(),
             from_outside: self.from_outside(),
         }
     }

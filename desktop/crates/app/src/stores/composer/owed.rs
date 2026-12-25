@@ -2,7 +2,7 @@
 //! until the daemon has confirmed it: asked again after a reconnect and before
 //! that draft is read, and shown instead of an older stored copy.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 
@@ -11,22 +11,15 @@ use super::*;
 pub(super) struct Owed {
     drafts: HashMap<DraftKey, (u64, String)>,
     saves: u64,
-    leaving: Option<Leaving>,
-}
-
-/// A stored draft whose words are on their way in a message: which it is, what
-/// is stored, and the composition they were sent from.
-struct Leaving {
-    key: DraftKey,
-    text: String,
-    from: CompositionTicket,
+    /// The drafts last stored as none.
+    emptied: HashSet<DraftKey>,
 }
 
 impl Owed {
     /// Another account: nothing of the last one's is saved there.
     pub(super) fn forget(&mut self) {
         self.drafts.clear();
-        self.leaving = None;
+        self.emptied.clear();
     }
 
     /// A chat's id moved: what is owed for it goes to its new one.
@@ -40,8 +33,11 @@ impl Owed {
 impl ComposerStore {
     /// `key`'s draft is `text` from now on (empty: none).
     pub(super) fn save_now(&mut self, key: &DraftKey, text: &str, cx: &mut Context<Self>) {
-        // Something newer is stored: the message on its way no longer ends it.
-        self.owed.leaving.take_if(|l| l.key == *key);
+        if text.is_empty() {
+            self.owed.emptied.insert(key.clone());
+        } else {
+            self.owed.emptied.remove(key);
+        }
         self.owed.saves += 1;
         let save = self.owed.saves;
         self.owed
@@ -62,30 +58,26 @@ impl ComposerStore {
         .detach();
     }
 
-    /// The words of `key`'s stored draft are sent now. It stays stored until
-    /// [`Self::draft_sent`], and is not shown meanwhile.
-    pub(super) fn leave_draft(&mut self, key: DraftKey) {
-        self.owed.leaving = Some(Leaving {
-            key,
-            text: self.draft_saved.clone(),
-            from: self.ticket(),
-        });
-    }
-
-    /// The message `used` went with was taken: the draft its words were stored
-    /// as goes.
-    pub(crate) fn draft_sent(&mut self, used: &OneShot, cx: &mut Context<Self>) {
-        if let Some(left) = self.owed.leaving.take_if(|l| l.from == used.ticket()) {
-            self.save_now(&left.key, "", cx);
+    /// The message `used` went with was not sent: the stored draft it took is
+    /// stored again, unless a newer one is by now, and shown where it is open.
+    pub(crate) fn put_draft_back(&mut self, used: &OneShot, cx: &mut Context<Self>) {
+        let Some((key, text)) = used.along.draft.clone() else {
+            return;
+        };
+        let from = used.ticket();
+        if from.scope != self.scope || !self.owed.emptied.contains(&key) {
+            return;
         }
-    }
-
-    /// It was not sent: that draft stays, as it was.
-    pub(crate) fn draft_kept(&mut self, used: &OneShot) {
-        if let Some(left) = self.owed.leaving.take_if(|l| l.from == used.ticket())
-            && self.holds(left.from)
+        self.save_now(&key, &text, cx);
+        // Its own composition gets the words back from the message.
+        if self.holds(from) {
+            self.draft_saved = text;
+        } else if !self.stored_aside(from, &text)
+            && self.draft.as_ref() == Some(&key)
+            && !self.from_outside()
         {
-            self.draft_saved = left.text;
+            self._draft = None;
+            self.read_draft(key, cx);
         }
     }
 
@@ -116,14 +108,11 @@ impl ComposerStore {
         let key = key.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let stored = call.await.map(|draft| draft.text);
-            this.read_with(cx, |s, _| match s.owed.drafts.get(&key) {
-                Some((_, text)) => Ok(text.clone()),
-                None if s.owed.leaving.as_ref().is_some_and(|l| l.key == key) => {
-                    stored.clone().map(|_| String::new())
-                }
-                None => stored.clone(),
-            })
-            .unwrap_or(stored)
+            let owed = this.read_with(cx, |s, _| s.owed.drafts.get(&key).cloned());
+            match owed {
+                Ok(Some((_, text))) => Ok(text),
+                _ => stored,
+            }
         })
     }
 }

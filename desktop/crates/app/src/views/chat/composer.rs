@@ -327,8 +327,8 @@ pub struct ChatComposer {
     pub(crate) panel: Option<Panel>,
     /// Dictation into this field (the chat pane gives it one).
     pub dictation: Option<Entity<DictationStore>>,
-    /// The recordings the last message took ([`Self::take_sent_recordings`]).
-    sent_recordings: Option<u64>,
+    /// What the last message took along ([`Self::take_along`]).
+    along: crate::stores::composer::Along,
     /// The text before the dictation under way; its words follow it.
     dictation_base: Option<String>,
     /// The dictation under way ended with its final words (not a failure
@@ -652,7 +652,7 @@ impl ChatComposer {
             edit_last: true,
             panel: None,
             dictation: None,
-            sent_recordings: None,
+            along: Default::default(),
             dictation_base: None,
             dictation_done: false,
             rendering: None,
@@ -1146,11 +1146,11 @@ impl ChatComposer {
         self.prompt_request += 1;
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.menu = None;
-        self.composer.update(cx, |c, cx| c.clear_draft(cx));
+        self.along.draft = self.composer.update(cx, |c, cx| c.clear_draft(cx));
         // The draft's recordings go with it, as on the phone, once it is
-        // taken ([`Self::take_sent_recordings`]).
+        // taken ([`Self::take_along`]).
         if let Some(store) = self.dictation.clone() {
-            self.sent_recordings = store.update(cx, |s, cx| s.sent(cx));
+            self.along.recordings = store.update(cx, |s, cx| s.sent(cx));
         }
         (text, mentions)
     }
@@ -1268,32 +1268,31 @@ impl ChatComposer {
             .update(cx, |c, cx| c.refused_at_send(error, cx))
     }
 
-    /// The recordings the last message took from the draft, held until its
-    /// send says how it went (into its [`OneShot`], for [`Self::give_back`]).
-    pub fn take_sent_recordings(&mut self) -> Option<u64> {
-        self.sent_recordings.take()
+    /// What the last message took along from the draft, held until its send
+    /// says how it went (into its [`OneShot`], for [`Self::give_back`]).
+    pub fn take_along(&mut self) -> crate::stores::composer::Along {
+        std::mem::take(&mut self.along)
     }
 
-    /// The message `used` went with was taken: its recordings and its draft go.
+    /// The message `used` went with was taken: its recordings go.
     pub fn message_taken(
         &mut self,
         used: &crate::stores::composer::OneShot,
         cx: &mut Context<Self>,
     ) {
-        self.composer.update(cx, |c, cx| c.draft_sent(used, cx));
-        if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
+        if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, true, cx));
         }
     }
 
-    /// It was not sent: they stay.
+    /// It was not sent: they stay, and its draft.
     pub fn message_kept(
         &mut self,
         used: &crate::stores::composer::OneShot,
         cx: &mut Context<Self>,
     ) {
-        self.composer.update(cx, |c, _| c.draft_kept(used));
-        if let (Some(held), Some(store)) = (used.recordings, self.dictation.clone()) {
+        self.composer.update(cx, |c, cx| c.put_draft_back(used, cx));
+        if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
     }
