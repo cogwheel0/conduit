@@ -655,9 +655,11 @@ fn a_new_chat_that_changes_its_kind_keeps_the_two_apart(cx: &mut TestAppContext)
                 on
             );
             assert_eq!(text_of(&pane, vcx), text);
-            if on {
-                assert_eq!(kept.lock().unwrap()[""], DRAFT);
-            }
+            let stored = match changed {
+                true => format!("{text}\n\n{DRAFT}"),
+                false => DRAFT.to_string(),
+            };
+            assert_eq!(kept.lock().unwrap()[""], stored);
         }
         empty_by_hand(&pane, vcx);
         assert_draft_is_back(&pane, vcx);
@@ -830,6 +832,56 @@ fn given_words_wait_for_a_draft_not_read_yet(cx: &mut TestAppContext) {
     }
 }
 
+/// A text from outside came into a new chat that was temporary then, by the
+/// account's rule or as it was opened. Once it no longer is and the text is
+/// gone, New Chat's words are stored as ever, behind a draft stored before.
+#[gpui_kit::test]
+fn a_draft_is_stored_again_after_a_text_in_a_temporary_chat(cx: &mut TestAppContext) {
+    for by_rule in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        kept.lock().unwrap().insert(String::new(), DRAFT.into());
+        let only_temporary = |on: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    temporary_chats_only: on,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            wait_past_saves(vcx);
+        };
+        only_temporary(by_rule, vcx);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.new_chat(!by_rule, cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input("Typed there");
+        share(SHARED, false, &pane, vcx);
+        assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
+        if by_rule {
+            only_temporary(false, vcx);
+        } else {
+            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            wait_past_saves(vcx);
+        }
+        empty_by_hand(&pane, vcx);
+        let words = match by_rule {
+            true => format!("{DRAFT}Typed there"),
+            false => format!("{DRAFT}\n\nTyped there"),
+        };
+        assert_eq!(text_of(&pane, vcx), words);
+        assert_eq!(kept.lock().unwrap()[""], words);
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input(", and more");
+        wait_past_saves(vcx);
+        assert_eq!(kept.lock().unwrap()[""], format!("{words}, and more"));
+    }
+}
+
 /// A handoff's model answers for its message alone: once it goes, the files
 /// and Send of the draft go by the draft's model again, and a plain text that
 /// takes its place has New Chat's.
@@ -984,4 +1036,101 @@ fn a_refused_message_leaves_the_drafts_models_alone(cx: &mut TestAppContext) {
     });
     assert_eq!(known, ["Garden", "Harbour"]);
     assert_eq!(models_chosen(&pane, vcx), Vec::<String>::new());
+}
+
+/// Chat Settings saved on the draft are the draft's: a message from outside goes
+/// without them, and they are there with the draft, sent or not.
+#[gpui_kit::test]
+fn the_drafts_settings_stay_with_it(cx: &mut TestAppContext) {
+    for sent in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keep_drafts(&daemon);
+        daemon.on::<methods::TurnsSend>(|_| {
+            Ok(serde_json::json!({
+                "chatId": "chat-new", "userMessageId": "m", "assistantMessageId": "a"
+            }))
+        });
+        shared_over_a_draft(false, false, &stores, &pane, vcx);
+        empty_by_hand(&pane, vcx);
+        let settings = serde_json::json!({"temperature": 0.3});
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |s, cx| s.set_draft_params(settings.clone(), cx))
+        });
+        share(SHARED, false, &pane, vcx);
+        if sent {
+            send(&daemon, &pane, vcx);
+            let sent = daemon.calls::<methods::TurnsSend>();
+            assert!(sent[0]["chatParams"].is_null(), "{:?}", sent[0]);
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            wait_past_saves(vcx);
+        } else {
+            empty_by_hand(&pane, vcx);
+        }
+        assert_draft_is_back(&pane, vcx);
+        let back = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params.clone());
+        assert_eq!(back, settings);
+    }
+}
+
+/// The draft put aside goes with its account, and the daemon lets go of the
+/// files it holds for it.
+#[gpui_kit::test]
+fn a_draft_put_aside_lets_go_of_its_files_with_its_account(cx: &mut TestAppContext) {
+    let (daemon, _stores, pane, vcx) = bench(cx);
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, _| {
+            s.attachments
+                .push(crate::stores::composer::Attachment::held_for_test(
+                    7,
+                    "Tide table.txt",
+                    "direct-local:held-7",
+                ))
+        })
+    });
+    share(SHARED, false, &pane, vcx);
+    assert!(daemon.calls::<methods::FilesReleaseHeld>().is_empty());
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |s, cx| s.reset(cx))
+    });
+    vcx.run_until_parked();
+    let released = daemon.calls::<methods::FilesReleaseHeld>();
+    assert!(!released.is_empty(), "the file stays held");
+    assert!(released[0].to_string().contains("direct-local:held-7"));
+}
+
+/// A shared file is still looked at as a link comes in. The link's text stays
+/// when the older share lands after it, and the file is beside it; the draft
+/// is under both.
+#[gpui_kit::test]
+fn a_share_that_lands_late_leaves_the_newer_text(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    empty_by_hand(&pane, vcx);
+    let mut request = || {
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        pane.update(vcx, |p, cx| p.take_new_chat_ticket(false, None, cx))
+    };
+    let (share_ticket, link_ticket) = (request(), request());
+    let link = NewChatContent {
+        text: Some("From the link".into()),
+        ..NewChatContent::default()
+    };
+    let shared = NewChatContent {
+        text: Some(SHARED.into()),
+        ..late_files("Photo.txt")
+    };
+    for (ticket, content) in [(link_ticket, link), (share_ticket, shared)] {
+        assert!(pane.update_in(vcx, |p, window, cx| {
+            p.compose_new_chat(&ticket, content, window, cx)
+        }));
+        wait_past_saves(vcx);
+    }
+    let both = format!("From the link\n\n{SHARED}");
+    assert_eq!(text_of(&pane, vcx), both);
+    assert_eq!(attachment_names(&pane, vcx), ["Photo.txt"]);
+    empty_by_hand(&pane, vcx);
+    remove_last_file(&pane, vcx);
+    assert_draft_is_back(&pane, vcx);
 }
