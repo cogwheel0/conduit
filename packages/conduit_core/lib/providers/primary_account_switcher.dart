@@ -122,7 +122,7 @@ final class PrimaryAccountSwitcher {
       if (next.libreChatId case final id?) {
         result = await _useLibreChat(id, force: true);
       } else if (next.openWebUiId case final id?) {
-        result = await _useOpenWebUi(id, force: true);
+        result = _primaryResult(await _useOpenWebUi(id, force: true));
       } else {
         break;
       }
@@ -193,7 +193,15 @@ final class PrimaryAccountSwitcher {
     await _ref
         .read(openWebUiAccountsControllerProvider)
         .signOut(accountId, force: true);
-    return _useLibreChat(backTo, force: true);
+    // The sign-out hands over to the next Open WebUI account: parked again,
+    // as it was before the addition.
+    return _useLibreChat(
+      backTo,
+      force: true,
+      leaving: await _ref
+          .read(optimizedStorageServiceProvider)
+          .getEffectiveActiveServerId(),
+    );
   });
 
   /// [accountId], added while LibreChat had the chats, signed in: Open WebUI
@@ -340,6 +348,33 @@ final class PrimaryAccountSwitcher {
     bool force = false,
     Future<bool> Function()? mayLeave,
     bool Function()? stillFrom,
+  }) async => _primaryResult(
+    await switchOpenWebUi(
+      accountId,
+      force: force,
+      mayLeave: mayLeave,
+      stillFrom: stillFrom,
+    ),
+  );
+
+  static PrimarySwitchResult _primaryResult(
+    OpenWebUiAccountChangeResult? result,
+  ) => switch (result) {
+    null => PrimarySwitchResult.unknownAccount,
+    OpenWebUiAccountChangeResult.blockedByActiveReply =>
+      PrimarySwitchResult.blockedByActiveReply,
+    _ => PrimarySwitchResult.done,
+  };
+
+  /// [useOpenWebUi], with how the account itself came into use; null when it
+  /// is not saved here. Every pick of an Open WebUI account goes through
+  /// here, whoever has the chats as it is made: a switch asked for before it
+  /// can still change that.
+  Future<OpenWebUiAccountChangeResult?> switchOpenWebUi(
+    String accountId, {
+    bool force = false,
+    Future<bool> Function()? mayLeave,
+    bool Function()? stillFrom,
   }) => _afterLastSwitch(
     () => _useOpenWebUi(
       accountId,
@@ -349,7 +384,7 @@ final class PrimaryAccountSwitcher {
     ),
   );
 
-  Future<PrimarySwitchResult> _useOpenWebUi(
+  Future<OpenWebUiAccountChangeResult?> _useOpenWebUi(
     String accountId, {
     required bool force,
     Future<bool> Function()? mayLeave,
@@ -367,41 +402,38 @@ final class PrimaryAccountSwitcher {
         .read(optimizedStorageServiceProvider)
         .getServerConfigsStrict();
     requireFrom();
-    if (!saved.any((account) => account.id == accountId)) {
-      return PrimarySwitchResult.unknownAccount;
-    }
+    if (!saved.any((account) => account.id == accountId)) return null;
     if (mayLeave != null) {
-      if (!await mayLeave()) return PrimarySwitchResult.blockedByActiveReply;
+      if (!await mayLeave()) {
+        return OpenWebUiAccountChangeResult.blockedByActiveReply;
+      }
       requireFrom();
     }
     final from = _ref.read(primaryAccountProvider);
     final to = PrimaryAccountRef(PrimaryAccountKind.openWebUi, accountId);
     if (from.kind == PrimaryAccountKind.openWebUi) {
-      final result = await _ref
+      return _ref
           .read(openWebUiAccountsControllerProvider)
           .switchTo(accountId, force: force, stillFrom: stillFrom);
-      return result == OpenWebUiAccountChangeResult.blockedByActiveReply
-          ? PrimarySwitchResult.blockedByActiveReply
-          : PrimarySwitchResult.done;
     }
     if (!force && _ref.read(accountChangeReplyGuardProvider)()) {
-      return PrimarySwitchResult.blockedByActiveReply;
+      return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await PrimarySwitchIntent(from: from, to: to).write();
     if (stillWanted != null && !stillWanted()) {
       await PrimarySwitchIntent.clear();
-      return PrimarySwitchResult.done;
+      return OpenWebUiAccountChangeResult.done;
     }
     // Open WebUI owns the tab before its account switch runs, so that
     // switch's own fallbacks see Open WebUI in charge.
     await _preferBackend(PreferredBackend.owui);
-    await _ref
+    final result = await _ref
         .read(openWebUiAccountsControllerProvider)
         .switchTo(accountId, force: true);
     await PrimarySwitchIntent.clear();
-    return PrimarySwitchResult.done;
+    return result;
   }
 
   /// Finishes or undoes a switch a previous run left unfinished, and takes
@@ -487,7 +519,7 @@ final class PrimaryAccountSwitcher {
         openWebUiId,
         force: true,
         stillWanted: stillWanted,
-      ),
+      ).then(_primaryResult),
       _ => Future<PrimarySwitchResult>.value(PrimarySwitchResult.done),
     };
   }

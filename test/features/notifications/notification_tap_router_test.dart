@@ -25,11 +25,13 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_time.dart';
+import '../../support/saved_accounts.dart';
 import 'support/chat_stubs.dart';
 
 OpenWebUiAccountEntry _entry(
@@ -404,6 +406,9 @@ void main() {
         ),
         openWebUiAccountsControllerProvider.overrideWithValue(
           controller ?? accounts,
+        ),
+        optimizedStorageServiceProvider.overrideWithValue(
+          SavedAccounts(const ['acct-1', 'acct-2']),
         ),
         hermesConnectionsProvider.overrideWithValue([_hermesHome, _hermesWork]),
         hermesActiveConnectionIdProvider.overrideWithValue(activeHermesId),

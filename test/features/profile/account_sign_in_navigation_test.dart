@@ -17,11 +17,14 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../support/saved_accounts.dart';
 
 const _home = ServerConfig(
   id: 'home',
@@ -87,6 +90,9 @@ void main() {
       overrides: [
         activeServerProvider.overrideWith((ref) async => active),
         openWebUiAccountsControllerProvider.overrideWithValue(accounts),
+        optimizedStorageServiceProvider.overrideWithValue(
+          SavedAccounts([_home.id, _work.id]),
+        ),
       ],
     );
     addTearDown(container.dispose);

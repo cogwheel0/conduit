@@ -140,10 +140,10 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
     // The account was not in use while LibreChat was.
     return used ? OpenWebUiAccountChangeResult.done : null;
   }
-  final controller = ref.read(openWebUiAccountsControllerProvider);
+  final switcher = ref.read(primaryAccountSwitcherProvider);
   try {
     final result = await switchOpenWebUiAccountConfirming(
-      controller,
+      switcher.switchOpenWebUi,
       accountId,
       confirmStopReply: () async =>
           context.mounted && await confirmSwitchStopsReply(context),

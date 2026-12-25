@@ -93,7 +93,7 @@ void main() {
         (row['results'] as List).cast<String>().iterator,
       );
       final result = await switchOpenWebUiAccountConfirming(
-        accounts,
+        accounts.switchTo,
         'a',
         confirmStopReply: () async {
           accounts.events.add('confirm');

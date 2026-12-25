@@ -405,7 +405,7 @@ class NotificationTapRouter {
     final OpenWebUiAccountChangeResult? result;
     try {
       result = await switchOpenWebUiAccountConfirming(
-        _ref.read(openWebUiAccountsControllerProvider),
+        _ref.read(primaryAccountSwitcherProvider).switchOpenWebUi,
         accountId,
         confirmStopReply: _navigator.confirmSwitchStopsReply,
       );

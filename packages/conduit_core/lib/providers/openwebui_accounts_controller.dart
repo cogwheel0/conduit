@@ -739,22 +739,24 @@ final openWebUiDuplicateAccountReconcilerProvider = Provider<void>((ref) {
   });
 });
 
-/// Makes [accountId] the active account through [controller], asking
+/// Makes [accountId] the active account through [switchTo]
+/// (`PrimaryAccountSwitcher.switchOpenWebUi`), asking
 /// [confirmStopReply] first when that would stop a reply still being
 /// written. Returns how the change went, or null when the user kept the
-/// reply.
+/// reply. Throws when the account is no longer saved.
 ///
 /// The account picker and a tapped notification both switch through this,
 /// so they ask, and stop the reply, alike.
 Future<OpenWebUiAccountChangeResult?> switchOpenWebUiAccountConfirming(
-  OpenWebUiAccountsController controller,
+  Future<OpenWebUiAccountChangeResult?> Function(String accountId, {bool force})
+  switchTo,
   String accountId, {
   required Future<bool> Function() confirmStopReply,
 }) async {
-  final result = await controller.switchTo(accountId);
-  if (result != OpenWebUiAccountChangeResult.blockedByActiveReply) {
-    return result;
+  var result = await switchTo(accountId);
+  if (result == OpenWebUiAccountChangeResult.blockedByActiveReply) {
+    if (!await confirmStopReply()) return null;
+    result = await switchTo(accountId, force: true);
   }
-  if (!await confirmStopReply()) return null;
-  return controller.switchTo(accountId, force: true);
+  return result ?? (throw StateError('That account is no longer saved.'));
 }

@@ -248,6 +248,70 @@ void main() {
     );
   });
 
+  // Open WebUI has the chats as both are picked. The first is held at the
+  // first thing it changes in the credential store.
+  for (final (first, second) in [
+    ('LibreChat', 'dora'),
+    ('LibreChat', 'cleo'),
+    ('dora', 'LibreChat'),
+  ]) {
+    test('from Open WebUI, $first picked and then $second: the last one has '
+        'the chats', () async {
+      final bench = await _Bench.start(openWebUi: _signedOut);
+      await bench.storage.saveServerConfigs([
+        _signedOut,
+        const ServerConfig(
+          id: 'dora',
+          name: 'Kiln',
+          url: 'http://127.0.0.1:10',
+        ),
+      ]);
+      await bench.pick('cleo');
+      expect((await bench.settled()).primary, PrimaryAccount.openWebUi);
+      String idOf(String name) =>
+          name == 'LibreChat' ? bench.libreChat[1] : name;
+
+      final (changing, change) = bench.secrets.hold();
+      final picks = [bench.pick(idOf(first))];
+      await changing;
+      picks.add(bench.pick(idOf(second)));
+      await pumpEventQueue(times: 200);
+      change();
+      expect(await Future.wait(picks), everyElement(isA<AccountChangeResult>()));
+
+      final list = await bench.settled();
+      final active = await bench.storage.getEffectiveActiveServerId();
+      if (second == 'LibreChat') {
+        expect(list.primary, PrimaryAccount.libreChat);
+        expect(list.activeLibreChatAccountId, bench.libreChat[1]);
+        expect(active, isNull);
+      } else {
+        expect(list.primary, PrimaryAccount.openWebUi);
+        expect(active, second);
+      }
+    });
+  }
+
+  test('Cancel leaves no other signed-in Open WebUI account in use', () async {
+    final bench = await _Bench.start();
+    final ada = await bench.add(bench.owui.url);
+    final (answer, signingIn) = await bench.signingIn();
+    answer();
+    await signingIn;
+    await bench.settled();
+    await bench.pick(bench.libreChat.first);
+    expect(await bench.storage.getEffectiveActiveServerId(), isNull);
+
+    await bench.add(bench.owui.url);
+    await bench.accounts.cancelAdd();
+
+    final list = await bench.settled();
+    expect(list.primary, PrimaryAccount.libreChat);
+    expect(list.activeLibreChatAccountId, bench.libreChat.first);
+    expect(list.accounts.map((a) => (a.id, a.hasSession)), [(ada, true)]);
+    expect(await bench.storage.getEffectiveActiveServerId(), isNull);
+  });
+
   test('a signed-out Open WebUI account picked instead ends the addition: '
       'Cancel then takes no account away', () async {
     final bench = await _Bench.start(
