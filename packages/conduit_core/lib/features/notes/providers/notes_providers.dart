@@ -704,6 +704,12 @@ class NotesList extends _$NotesList {
           stackTrace: stackTrace,
         );
       }
+      // A list that failed is read anew: with no row changed, its watch says
+      // nothing more.
+      if (ref.mounted && state.hasError) {
+        ref.invalidateSelf();
+        await future;
+      }
       return;
     }
 
