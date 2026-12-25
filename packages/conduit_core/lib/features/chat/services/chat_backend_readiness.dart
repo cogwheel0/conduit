@@ -8,7 +8,9 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSendNotSent;
+    show ChatSendNotSent, isModelCompatibleWithConversation;
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -46,6 +48,10 @@ enum ChatBackendNotReady {
   /// the transcript.
   modelUnavailable,
 
+  /// The chat is kept on this device by a Direct connection, and the model is
+  /// not one that runs from here ([ChatSendRefusal.directChatOtherModel]).
+  directChatOtherModel,
+
   /// The list of the chat's models could not be read, so nobody can say
   /// whether its model is gone: trying again may do.
   modelsUnread,
@@ -76,6 +82,18 @@ ChatBackendNotReady? chatBackendNotReady(
   Conversation? conversation,
   bool openChatDecides = false,
 }) {
+  final binding = (ref.read(directModelRegistryProvider) as DirectModelRegistry)
+      .resolve(model);
+  // Minted for a connection this device holds, but no longer bound to one:
+  // not an Open WebUI model, and nothing can answer it.
+  final gone = binding == null && hasReservedDirectIdentity(model);
+  if (!gone &&
+      !isModelCompatibleWithConversation(
+        conversation: conversation,
+        hasTrustedDirectBinding: binding?.source == DirectModelSource.device,
+      )) {
+    return ChatBackendNotReady.directChatOtherModel;
+  }
   final byChat = openChatDecides && conversation != null;
   if (_answersOnHermes(model, conversation, byChat: byChat)) {
     final config = ref.read(hermesConfigProvider) as HermesConfig;
@@ -96,14 +114,8 @@ ChatBackendNotReady? chatBackendNotReady(
         ? ChatBackendNotReady.libreChatSignedOut
         : null;
   }
-  final binding = (ref.read(directModelRegistryProvider) as DirectModelRegistry)
-      .resolve(model);
   if (binding?.source == DirectModelSource.device) return null;
-  // Minted for a connection this device holds, but no longer bound to one:
-  // not an Open WebUI model, and nothing can answer it.
-  if (binding == null && hasReservedDirectIdentity(model)) {
-    return ChatBackendNotReady.modelUnavailable;
-  }
+  if (gone) return ChatBackendNotReady.modelUnavailable;
   if (ref.read(reviewerModeProvider) == true) return null;
   return openWebUiSignedIn(ref) ? null : ChatBackendNotReady.openWebUiSignedOut;
 }
