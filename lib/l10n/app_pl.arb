@@ -69,16 +69,6 @@
       }
     }
   },
-  "serverIncompatibleConnectBlocked": "Ten serwer jest nowszy niż wersja obsługiwana przez tę aplikację (do {maxVersion} włącznie).",
-  "@serverIncompatibleConnectBlocked": {
-    "description": "Inline error on the connection form when the probed server version is too new",
-    "placeholders": {
-      "maxVersion": {
-        "type": "String",
-        "example": "0.10.2"
-      }
-    }
-  },
   "serverIncompatibleRecheck": "Sprawdź ponownie serwer",
   "@serverIncompatibleRecheck": {
     "description": "Button that re-fetches the server version after a downgrade"

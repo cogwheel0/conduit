@@ -453,6 +453,10 @@ class RpcSession {
       (r) => _requireServers().reorder(r),
     );
     _on(ConduitMethodSpecs.serversStatus, (_) => _requireServers().status());
+    _on(
+      ConduitMethodSpecs.serversDismissVersionNotice,
+      (r) => _requireServers().dismissVersionNotice(r),
+    );
   }
 
   void _registerAuth() {

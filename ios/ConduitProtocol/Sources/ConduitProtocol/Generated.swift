@@ -38919,10 +38919,9 @@ public enum ServerReachability: Codable, Hashable, Sendable {
 
 /// The live state of the active server, as opposed to its stored config.
 ///
-/// One call serves two screens that otherwise duplicate each other: the
-/// version gate needs [version] and [isVersionSupported], the connection-issue
-/// page needs [reachability] and [errorCode], and both need to know whether
-/// there is an active server at all.
+/// One call serves the notice about a newer server ([versionNotice]) and the
+/// connection-issue page ([reachability] and [errorCode]); both need to know
+/// whether there is an active server at all.
 public struct ServerStatus: Codable, Equatable, Sendable {
   public var activeServerId: String?
   public var capabilities: Capabilities
@@ -38934,6 +38933,11 @@ public struct ServerStatus: Codable, Equatable, Sendable {
   /// because blocking a user over a version string nobody can read is worse
   /// than letting them through.
   public var isVersionSupported: Bool
+  /// Whether to say that this server is newer than [maxSupportedVersion]:
+  /// it is, and the notice was not put away for this server and version
+  /// (`servers.dismissVersionNotice`). A notice only: the server is used all
+  /// the same.
+  public var versionNotice: Bool
   /// The newest server version this build is known to work with, so the
   /// warning can name it rather than saying "too new".
   public var maxSupportedVersion: String
@@ -38954,6 +38958,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     reachability: ServerReachability = .unknown("unknown"),
     version: String? = nil,
     isVersionSupported: Bool = true,
+    versionNotice: Bool = false,
     maxSupportedVersion: String,
     takesPastedToken: Bool = true,
     errorCode: String? = nil,
@@ -38964,6 +38969,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.reachability = reachability
     self.version = version
     self.isVersionSupported = isVersionSupported
+    self.versionNotice = versionNotice
     self.maxSupportedVersion = maxSupportedVersion
     self.takesPastedToken = takesPastedToken
     self.errorCode = errorCode
@@ -38976,6 +38982,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     case reachability
     case version
     case isVersionSupported
+    case versionNotice
     case maxSupportedVersion
     case takesPastedToken
     case errorCode
@@ -38989,6 +38996,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.reachability = try container.decodeIfPresent(ServerReachability.self, forKey: .reachability) ?? .unknown("unknown")
     self.version = try container.decodeIfPresent(String.self, forKey: .version)
     self.isVersionSupported = try container.decodeIfPresent(Bool.self, forKey: .isVersionSupported) ?? true
+    self.versionNotice = try container.decodeIfPresent(Bool.self, forKey: .versionNotice) ?? false
     self.maxSupportedVersion = try container.decode(String.self, forKey: .maxSupportedVersion)
     self.takesPastedToken = try container.decodeIfPresent(Bool.self, forKey: .takesPastedToken) ?? true
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
@@ -39002,10 +39010,43 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     try container.encode(self.reachability, forKey: .reachability)
     try container.encodeIfPresent(self.version, forKey: .version)
     try container.encode(self.isVersionSupported, forKey: .isVersionSupported)
+    try container.encode(self.versionNotice, forKey: .versionNotice)
     try container.encode(self.maxSupportedVersion, forKey: .maxSupportedVersion)
     try container.encode(self.takesPastedToken, forKey: .takesPastedToken)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.errorArgs, forKey: .errorArgs)
+  }
+}
+
+/// Params for `servers.dismissVersionNotice`: [ServerStatus.activeServerId]
+/// and [ServerStatus.version] of the status whose notice was put away.
+public struct ServerVersionRef: Codable, Equatable, Sendable {
+  public var serverId: String
+  public var version: String?
+
+  public init(
+    serverId: String,
+    version: String? = nil
+  ) {
+    self.serverId = serverId
+    self.version = version
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case serverId
+    case version
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.serverId = try container.decode(String.self, forKey: .serverId)
+    self.version = try container.decodeIfPresent(String.self, forKey: .version)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.serverId, forKey: .serverId)
+    try container.encodeIfPresent(self.version, forKey: .version)
   }
 }
 
@@ -50562,16 +50603,22 @@ public enum Methods {
   }
 
   /// Live state of the active server: capabilities, version, reachability.
-  ///
-  /// Distinct from `accounts.list`, which reports stored configuration. This
-  /// one is about what the server is doing right now, and is what the version
-  /// gate and the connection-issue page both read.
+  /// `accounts.list` reports what is stored; this asks the server.
   ///
   /// `servers.status`: no params -> ServerStatus.
   public enum ServersStatus: ConduitMethod {
     public static let name = "servers.status"
     public typealias Params = EmptyParams
     public typealias Result = ConduitProtocol.ServerStatus
+  }
+
+  /// Puts `ServerStatus.versionNotice` away for one server and version.
+  ///
+  /// `servers.dismissVersionNotice`: ServerVersionRef -> OkResult.
+  public enum ServersDismissVersionNotice: ConduitMethod {
+    public static let name = "servers.dismissVersionNotice"
+    public typealias Params = ConduitProtocol.ServerVersionRef
+    public typealias Result = ConduitProtocol.OkResult
   }
 
   /// The current session, without a token.
@@ -55322,6 +55369,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "servers.addresses.remove", params: "ServerAddressRemoveRequest", result: "ServerAddressEditResult"),
   MethodSpec(name: "servers.addresses.reorder", params: "ServerAddressReorderRequest", result: "ServerAddressEditResult"),
   MethodSpec(name: "servers.status", params: nil, result: "ServerStatus"),
+  MethodSpec(name: "servers.dismissVersionNotice", params: "ServerVersionRef", result: "OkResult"),
   MethodSpec(name: "auth.status", params: nil, result: "AuthSnapshot"),
   MethodSpec(name: "auth.loginWithPassword", params: "PasswordLogin", result: "AuthSnapshot"),
   MethodSpec(name: "auth.loginWithLdap", params: "PasswordLogin", result: "AuthSnapshot"),
@@ -57259,6 +57307,7 @@ public enum Conformance {
     "ServerRef",
     "ServerStatus",
     "ServerSummary",
+    "ServerVersionRef",
     "ServerWrittenRowDto",
     "ServersChanged",
     "SetChatFlag",
@@ -58119,6 +58168,7 @@ public enum Conformance {
     case "ServerRef": return try json.roundTrip(ServerRef.self)
     case "ServerStatus": return try json.roundTrip(ServerStatus.self)
     case "ServerSummary": return try json.roundTrip(ServerSummary.self)
+    case "ServerVersionRef": return try json.roundTrip(ServerVersionRef.self)
     case "ServerWrittenRowDto": return try json.roundTrip(ServerWrittenRowDto.self)
     case "ServersChanged": return try json.roundTrip(ServersChanged.self)
     case "SetChatFlag": return try json.roundTrip(SetChatFlag.self)
@@ -58314,6 +58364,7 @@ let wireEntries: [UInt64] = [
   0x61047fdbc0c6, // constant kMinUiFontSize
   0x2985ed73dc40, // constant negotiatedSubprotocol
   0xf3c6cae3e470, // constant redactedOutsideDart
+  0xf87a215298e1, // constant reservedMethodPrefixes
   0x68f8dc2cad75, // dto AboutInfo
   0xe5cf6c16a7e9, // dto AcceptedResult
   0x11e0c5c77d99, // dto AccessEdit
@@ -58988,8 +59039,9 @@ let wireEntries: [UInt64] = [
   0xa73633c7fcf6, // dto ServerFile
   0x3523c80c2e85, // dto ServerFileList
   0x4dd05af60b7d, // dto ServerRef
-  0xdc9b38a40bcf, // dto ServerStatus
+  0xc658b646802c, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
+  0x52d8c5a35582, // dto ServerVersionRef
   0x9055f5085510, // dto ServerWrittenRowDto
   0x13b7186f2aad, // dto ServersChanged
   0xabcb9579a28d, // dto SetChatFlag
@@ -59790,6 +59842,7 @@ let wireEntries: [UInt64] = [
   0xac3bf658bd32, // method servers.addresses.remove
   0x94bf731cf962, // method servers.addresses.reorder
   0x779aada036e4, // method servers.addresses.save
+  0xd8c0dcd7d2c8, // method servers.dismissVersionNotice
   0xf368fa557358, // method servers.status
   0x25a4cf5ffff0, // method servers.update
   0x29b65fe3cf6c, // method settings.about
@@ -60469,6 +60522,7 @@ let wireEntries: [UInt64] = [
   0xed593c321ff8, // name ConduitMethods.serversAddressesRemove
   0x7032e6af0bc8, // name ConduitMethods.serversAddressesReorder
   0x6c463157a5e6, // name ConduitMethods.serversAddressesSave
+  0xb1cf5939989c, // name ConduitMethods.serversDismissVersionNotice
   0x2a78c5321a1c, // name ConduitMethods.serversPrefix
   0x752dae552af1, // name ConduitMethods.serversStatus
   0x561e046f7da2, // name ConduitMethods.serversUpdate

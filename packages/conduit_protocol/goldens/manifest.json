@@ -881,6 +881,7 @@
   "serverStatusUnreachable": "ServerStatus",
   "serverSummaryFull": "ServerSummary",
   "serverSummaryMinimal": "ServerSummary",
+  "serverVersionRef": "ServerVersionRef",
   "serverWrittenRowDto": "ServerWrittenRowDto",
   "serversChanged": "ServersChanged",
   "setChatFlag": "SetChatFlag",
