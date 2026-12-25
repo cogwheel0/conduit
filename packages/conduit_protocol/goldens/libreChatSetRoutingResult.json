@@ -5,6 +5,7 @@
     "addingAccount": false,
     "libreChatAccounts": [],
     "primary": "openWebUi",
-    "libreChatSession": "none"
+    "libreChatSession": "none",
+    "inCharge": ""
   }
 }

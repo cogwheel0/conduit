@@ -9,6 +9,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show uiRequestPortProvider;
+import 'package:conduit_core/services/openwebui_input_question.dart';
 import 'package:conduit_core/services/socket_service.dart';
 
 @visibleForTesting
@@ -97,6 +100,10 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   Map<String, dynamic>? _heldData;
   SocketService? _heldSocket;
 
+  /// The text questions the host is asking. They are its dialogs, not the
+  /// prompt held, and end as that does.
+  final Set<_TextQuestion> _textQuestions = <_TextQuestion>{};
+
   @override
   OpenWebUiLivePromptState? build() {
     ref.onDispose(() {
@@ -104,6 +111,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       _reconnectWait?.cancel();
       _unwatchEnd();
       _respondToAbandonedPrompt();
+      _cancelTextQuestions();
     });
     // A form that waited behind the prompt held takes its place once it has
     // gone (the app's own chat only: a window's chat keeps no forms).
@@ -130,7 +138,16 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   }) {
     if (type == 'request:interaction:done') {
       final id = data['interaction_id'];
-      if (id is String) _ended(id);
+      if (id is String) {
+        _ended(id);
+        for (final question in [..._textQuestions]) {
+          if (question.interaction == id) question.end();
+        }
+      }
+      return;
+    }
+    if (type == 'input') {
+      unawaited(_askText(conversationId, data, acknowledge, socket));
       return;
     }
     // A form for a chat whose kept form Open WebUI has stopped waiting on
@@ -308,6 +325,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       _safeAcknowledge(acknowledge, switch (type) {
         'confirmation' => false,
         'request:elicitation' => OpenWebUiElicitation.cancelled,
+        'input' => null,
         _ => const <String, dynamic>{'status': 'cancelled', 'answers': {}},
       });
       return;
@@ -327,6 +345,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// back, until it is answered or the server stops waiting (its deadline,
   /// or its connection gone).
   void leftConversation(String? conversationId) {
+    _cancelTextQuestions(conversationId);
     final current = state;
     if (conversationId == null ||
         current?.conversationId != conversationId ||
@@ -340,8 +359,53 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// note or a channel in its place). A question or confirmation is
   /// cancelled; an MCP server's form waits on, as when they leave its chat.
   void pageClosed() {
+    _cancelTextQuestions();
     if (state?.prompt.kind == OpenWebUiComposerPromptKind.elicitation) return;
     cancel();
+  }
+
+  Future<void> _askText(
+    String conversationId,
+    Map<String, dynamic> data,
+    void Function(dynamic response) acknowledge,
+    SocketService? socket,
+  ) async {
+    final question = _TextQuestion(
+      conversationId,
+      openWebUiInteractionKey(
+        data,
+        'input:${clock.now().microsecondsSinceEpoch}:${_textQuestions.length}',
+      ),
+      acknowledge,
+    );
+    _textQuestions.add(question);
+    final unwatch = socket?.onInteractionDone(
+      question.interaction,
+      (_) => question.end(),
+    );
+    String? answer;
+    try {
+      answer = await askOpenWebUiInput(
+        ref.read(uiRequestPortProvider),
+        data,
+        chatId: conversationId,
+        until: question.ended,
+      );
+    } finally {
+      unwatch?.call();
+      _textQuestions.remove(question);
+    }
+    if (question.waits) _safeAcknowledge(acknowledge, answer);
+  }
+
+  /// Answers the text questions asked in [conversationId], or all of them, as
+  /// nobody answering, and takes them away.
+  void _cancelTextQuestions([String? conversationId]) {
+    for (final question in [..._textQuestions]) {
+      if (conversationId != null && question.chat != conversationId) continue;
+      if (question.waits) _safeAcknowledge(question.acknowledge, null);
+      question.end();
+    }
   }
 
   void cancel() {
@@ -633,5 +697,22 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     try {
       acknowledge(response);
     } catch (_) {}
+  }
+}
+
+/// A text question the host is asking for [chat], while the server [waits].
+final class _TextQuestion {
+  _TextQuestion(this.chat, this.interaction, this.acknowledge);
+
+  final String chat;
+  final String interaction;
+  final void Function(dynamic response) acknowledge;
+  final Completer<void> _ended = Completer<void>();
+
+  Future<void> get ended => _ended.future;
+  bool get waits => !_ended.isCompleted;
+
+  void end() {
+    if (waits) _ended.complete();
   }
 }

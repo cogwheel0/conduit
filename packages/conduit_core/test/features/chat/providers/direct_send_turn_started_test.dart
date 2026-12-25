@@ -25,6 +25,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_provide
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -948,6 +950,48 @@ void main() {
     );
     check(turnStarted).isFalse();
     check(adapter.runs).equals(0);
+  });
+
+  test('a picture asked for on OpenRouter names the earlier one that its '
+      'request, words alone, does not carry', () async {
+    final adapter = _WaitingAdapter(key: kOpenAiCompatibleAdapterKey);
+    final container = _directContainer(adapter, drawsOnOpenRouter: true);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'shown',
+        role: 'user',
+        content: 'Which bird?',
+        timestamp: DateTime.utc(2026),
+        files: const [
+          {
+            'type': 'image',
+            'url': 'data:image/png;base64,AAAA',
+            'name': 'heron.png',
+          },
+        ],
+      ),
+      ChatMessage(
+        id: 'seen',
+        role: 'assistant',
+        content: 'A heron.',
+        timestamp: DateTime.utc(2026),
+      ),
+    ]);
+    final send = durableSend(container, 'Draw it in snow', null);
+    await adapter.asked.future;
+    check(adapter.requests.single.enableImageGeneration).isTrue();
+    adapter.events
+      ..add(const DirectContentDelta('Here it is.'))
+      ..add(const DirectStreamDone());
+    await adapter.finish();
+    await send;
+    check(
+      container
+          .read(chatMessagesProvider)
+          .last
+          .statusHistory
+          .map((status) => status.description),
+    ).deepEquals([CoreStrings.of('en').attachmentLeftOut('heron.png')]);
   });
 
   test(

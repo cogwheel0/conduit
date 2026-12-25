@@ -79,6 +79,15 @@ Conversation keepAccountAnswered(Conversation previous, Conversation next) =>
     ? next.copyWith(metadata: {...next.metadata, _kAccountAnswered: true})
     : next;
 
+/// The temporary chat [conversation] as the account's from here on, whoever
+/// answered in it.
+Conversation asTheAccounts(Conversation conversation) =>
+    conversation.copyWith(
+      metadata: {...conversation.metadata, _kAccountAnswered: true}
+        ..remove('backend')
+        ..remove('directProfileId'),
+    );
+
 /// [conversation] for what belongs to its owner, as its settings do: a
 /// temporary chat of an account's without the mark that a Direct connection
 /// answered last.

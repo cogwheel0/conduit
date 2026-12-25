@@ -112,6 +112,7 @@ void main() {
     List<int> bytes, {
     String model = FakeLibreChatChat.model,
     String? contentType,
+    String? account,
     void Function()? onRead,
   }) => routes.handle(
     ByteRequest(
@@ -122,6 +123,7 @@ void main() {
         'x-conduit-model': Uri.encodeComponent(model),
         'content-length': '${bytes.length}',
         'content-type': ?contentType,
+        if (account != null) 'x-conduit-account': Uri.encodeComponent(account),
       },
       read: () {
         onRead?.call();
@@ -196,6 +198,27 @@ void main() {
     check(sent.path).equals('/api/files/images');
     check('${sent.data}').contains('name="width"\r\n\r\n3');
     check('${sent.data}').contains('name="height"\r\n\r\n2');
+  });
+
+  test('a file for another LibreChat account than the one in use is refused, '
+      'unread', () async {
+    var read = false;
+    final refused = await send(
+      'tide-notes.txt',
+      utf8.encode('Low tide at dusk.'),
+      account: 'librechat:another',
+      onRead: () => read = true,
+    );
+    check(refused.status).equals(401);
+    check(json(refused)['code']).equals(ConduitErrorCodes.sessionExpired);
+    check(read).isFalse();
+    check(uploads()).isEmpty();
+    final taken = await send(
+      'tide-notes.txt',
+      utf8.encode('Low tide at dusk.'),
+      account: services.libreChatFiles.accountNow(),
+    );
+    check(taken.status).equals(200);
   });
 
   test('a file whose LibreChat account is signed out before it goes up is '

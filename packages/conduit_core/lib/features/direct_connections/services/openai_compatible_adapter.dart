@@ -1418,6 +1418,15 @@ final class OpenAiCompatibleAdapter
   }
 }
 
+/// What OpenRouter's image route sends of [messages]: the latest words, and of
+/// the attachments only the question's.
+List<DirectChatMessage> openRouterImageRouteMessages(
+  List<DirectChatMessage> messages,
+) => [
+  if (_latestOpenRouterImagePrompt(messages) case final prompt?)
+    DirectChatMessage.text(role: 'user', text: prompt),
+];
+
 String? _latestOpenRouterImagePrompt(List<DirectChatMessage> messages) {
   for (final message in messages.reversed) {
     if (message.role.trim().toLowerCase() != 'user') continue;

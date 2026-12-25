@@ -43,6 +43,8 @@ final class DaemonUiRequestPort implements UiRequestPort {
     List<UiSelectOption> options = const <UiSelectOption>[],
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
+    Future<void>? until,
   }) => _target.promptForText(
     title: title,
     message: message,
@@ -52,6 +54,8 @@ final class DaemonUiRequestPort implements UiRequestPort {
     options: options,
     confirmLabel: confirmLabel,
     cancelLabel: cancelLabel,
+    chatId: chatId,
+    until: until,
   );
 
   @override

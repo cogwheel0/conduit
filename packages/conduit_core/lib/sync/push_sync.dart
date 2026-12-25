@@ -351,6 +351,8 @@ class PushSync {
           settled.isNotEmpty && await client.keepsAnswersLeftOut();
       // What the last save left out.
       var leftOut = const <String>{};
+      // Whether only the chat's own settings go, and none of its messages.
+      var namesNone = false;
       rows = (await _withSettledAnswers(
         client,
         chatId,
@@ -358,6 +360,11 @@ class PushSync {
         settled,
         stop,
       )).withHistoryFromMessagesList();
+      namesNone =
+          settled.isEmpty &&
+          !edit.legacy &&
+          _saysNothingNew(rows, messages, prints) &&
+          await client.keepsAnswersLeftOut();
 
       // With [repair] the save before took all but those of its answers: they
       // go alone, and what else was changed on the server since stays.
@@ -365,6 +372,8 @@ class PushSync {
         final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
         final alone = keepsLeftOut ? repair : null;
         leftOut = {
+          if (namesNone)
+            for (final m in rows.messages) m.id,
           if (keepsLeftOut)
             ..._addingNothing(rows, repair ?? settled, stop.copies),
           if (alone != null)
@@ -372,26 +381,34 @@ class PushSync {
               if (!alone.contains(m.id)) m.id,
         };
         final messages = _leaveOut(blob, leftOut);
+        if (namesNone) _nameNoMessage(blob, edit);
         if (alone != null) {
           return {
             'history': {'messages': messages},
           };
         }
         if (renamed) blob['title'] = chat.title;
-        if (!edit.legacy) {
-          if (!edit.title) blob.remove('title');
-          if (!edit.params) blob.remove('params');
-          if (!edit.models) blob.remove('models');
-        }
-        return blob;
+        // No other field is ever changed here: the server keeps its own.
+        return blob..removeWhere(
+          (field, _) => switch (field) {
+            'history' || 'messages' => false,
+            'title' => !edit.title,
+            'params' => !edit.legacy && !edit.params,
+            'models' => !edit.legacy && !edit.models,
+            _ => true,
+          },
+        );
       }
 
-      await _beforeSave(chatId, messages, prints, {
-        ...settled,
-        ...heldAnswers,
-        for (final message in stored.messages)
-          if (isRefusedHere(message)) message.id,
-      });
+      // A save that names no message changes none.
+      if (!namesNone) {
+        await _beforeSave(chatId, messages, prints, {
+          ...settled,
+          ...heldAnswers,
+          for (final message in stored.messages)
+            if (isRefusedHere(message)) message.id,
+        });
+      }
       final first = await client.updateChat(chatId, updateBlob());
       if (first == null) {
         // 404: chat gone server-side. Phase 2 treats this as terminal (log +
@@ -422,12 +439,19 @@ class PushSync {
       // is chat-wide ([_ChatStop]); until it may be asked the push stays
       // owed.
       var resp = first;
-      var kept = _answersKeptUnfinished(rows, resp);
+      // One it was not sent is no business of this save.
+      var kept = namesNone
+          ? const <String>{}
+          : _answersKeptUnfinished(rows, resp);
       final recovered = {...settled, ...kept};
       for (var saves = 1; saves < _mostSaves; saves++) {
         final stopNow = kept.isNotEmpty && !stop.asked;
         final missing = _missingFrom(resp, rows, leftOut, recovered);
         if (!stopNow && missing == _Missing.nothing) break;
+        if (namesNone) {
+          namesNone = false;
+          await _db.messagesDao.forgetServerCopy(chatId);
+        }
         keepsLeftOut =
             missing != _Missing.all && await client.keepsAnswersLeftOut();
         if (stopNow) {
@@ -626,7 +650,9 @@ class PushSync {
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
-        await _afterSave(chatId, stored, prints, landed, sent: rows.messages);
+        if (!namesNone) {
+          await _afterSave(chatId, stored, prints, landed, sent: rows.messages);
+        }
         // One left out is weighed again by each later save, until a pull has
         // stored the server's copy, which has no mark.
         final named = recovered.difference(leftOut);
@@ -641,7 +667,8 @@ class PushSync {
           messageIds: sent,
           // New work can queue after claim but before this lock was taken. With
           // a part refused the chat keeps its mark and its date, so that the
-          // next pull reads it.
+          // next pull reads it. The date alone, when the server's messages
+          // are others than here and this save sent none.
           chatRow:
               refused == null &&
               (opSeq == null ||
@@ -649,7 +676,10 @@ class PushSync {
                     chatId,
                     exceptSeq: opSeq,
                   )),
-          serverUpdatedAt: refused == null ? serverUpdatedAt : null,
+          serverUpdatedAt:
+              refused == null && (!namesNone || _isAsHere(rows, landed, resp))
+              ? serverUpdatedAt
+              : null,
         );
         // Text it took from the server's copy (marked, so a failed attempt's
         // take still counts) is news while the chat is still held unread
@@ -757,157 +787,6 @@ class PushSync {
       throw _OutboxDeferred('no session owns the account of $id');
     }
     return client;
-  }
-
-  /// [rows] with each answer this device finished itself ([settled]: stopped
-  /// or cut off, [kStoppedHereMetadataKey], [kSettledHereMetadataKey]) as it
-  /// is to go to the server, against the server's copy of the chat read now
-  /// with the [client] this push sends with.
-  ///
-  /// The push replaces the chat's whole history, and the server holds a
-  /// finished answer as the client sends it. So an answer settled here goes
-  /// as the fuller of the two copies ([_finishedOver]), never one that holds
-  /// less than the server's. One the server does not have yet goes as it is.
-  ///
-  /// One stopped here whose Stop the server never took: while the server
-  /// holds it not done, that stop is asked again ([stop]), and the chat is
-  /// read again once it is taken ([_afterStop]). Until then the answer goes
-  /// as the server holds it, its finish kept on this device alone and the
-  /// push left owed; one the server does not have stays out.
-  ///
-  /// Every other answer goes as the server holds it when the server holds it
-  /// finished and this device does not ([_caughtUp]).
-  Future<ChatRows> _withSettledAnswers(
-    SyncApiClient client,
-    String chatId,
-    ChatRows rows,
-    Set<String> settled,
-    _ChatStop stop,
-  ) async {
-    if (settled.isEmpty) return rows;
-    final raw = await client.getChatRaw(chatId);
-    final server = stop.copies = _serverMessages(chatId, raw?['chat']);
-    // One the server holds not finished, `done: false` or a copy saved
-    // while it streamed: its Stop is still owed.
-    final stopOwed = rows.messages.any((message) {
-      final copy = server[message.id];
-      return _isStoppedHere(message) &&
-          copy != null &&
-          copy.payload['done'] != true;
-    });
-    if (stopOwed) {
-      if (await stop.ask(raw) == _StopOutcome.taken) {
-        return _afterStop(
-          client,
-          chatId,
-          rows,
-          stop,
-          before: server,
-          ours: settled,
-        );
-      }
-      stop.owed = true;
-    }
-    final absent = <String>{};
-    final messages = <MessageRowData>[];
-    for (final message in rows.messages) {
-      final copy = server[message.id];
-      if (!settled.contains(message.id)) {
-        messages.add(await _caughtUp(message, copy, rows.messages));
-      } else if (copy == null) {
-        if (_isStoppedHere(message)) {
-          absent.add(message.id);
-          stop.unsent.add(message.id);
-        }
-        messages.add(message);
-      } else if (_isStoppedHere(message) && copy.payload['done'] != true) {
-        stop.unsent.add(message.id);
-        messages.add(
-          withDerivedChildren(answerAt(copy, message), rows.messages),
-        );
-      } else {
-        messages.add(await _settledOver(message, copy, rows.messages));
-      }
-    }
-    return rows.withMessages(messages).withoutMessages(absent);
-  }
-
-  /// [rows] for the update that follows a stop the server took, built on the
-  /// chat as the server holds it once that stop is done, read again now:
-  /// [before], the copy the stop was asked over, may have moved since.
-  ///
-  /// The answers this device finished ([ours]) go as the fuller copy
-  /// ([_finishedOver]). Every other answer goes as the server holds it now
-  /// when the server holds it finished and this device does not
-  /// ([_caughtUp]), whether this stop finished it or it was finished before.
-  Future<ChatRows> _afterStop(
-    SyncApiClient client,
-    String chatId,
-    ChatRows rows,
-    _ChatStop stop, {
-    required Map<String, MessageRowData> before,
-    required Set<String> ours,
-  }) async {
-    final after = stop.copies = _serverMessages(
-      chatId,
-      (await client.getChatRaw(chatId))?['chat'],
-    );
-    final absent = <String>{};
-    final messages = <MessageRowData>[];
-    for (final message in rows.messages) {
-      final copy = after[message.id];
-      if (copy == null) {
-        if (_isStoppedHere(message)) {
-          absent.add(message.id);
-          stop.unsent.add(message.id);
-        }
-        messages.add(message);
-      } else if (ours.contains(message.id)) {
-        final held = before[message.id];
-        // Finished by this stop alone, with the text it held: still the
-        // unfinished copy a settle finishes, and not another device's answer.
-        final finishedByStop =
-            held != null &&
-            held.payload['done'] == false &&
-            held.content == copy.content &&
-            _deepEquality.equals(
-              held.payload['output'],
-              copy.payload['output'],
-            );
-        messages.add(
-          await _settledOver(
-            message,
-            copy,
-            rows.messages,
-            serverFinished: !finishedByStop,
-          ),
-        );
-      } else {
-        messages.add(await _caughtUp(message, copy, rows.messages));
-      }
-    }
-    return rows.withMessages(messages).withoutMessages(absent);
-  }
-
-  /// [local], an answer this device finished, as it goes over [server]
-  /// ([_finishedOver]), where it sits in [all]; stored here when that is not
-  /// the row it was, so a later push sends it again until one lands.
-  Future<MessageRowData> _settledOver(
-    MessageRowData local,
-    MessageRowData server,
-    List<MessageRowData> all, {
-    bool serverFinished = true,
-  }) async {
-    var finished = withDerivedChildren(
-      _finishedOver(local, server, serverFinished: serverFinished),
-      all,
-    );
-    final news = _showsOther(finished, local);
-    if (news || _isTakenFromServer(local)) {
-      finished = _marked(finished, kTakenFromServerMetadataKey);
-    }
-    if (_differs(finished, local)) await _storeFinished(finished, news: news);
-    return finished;
   }
 
   /// [rows] as the server is sent them: without the marks this device keeps

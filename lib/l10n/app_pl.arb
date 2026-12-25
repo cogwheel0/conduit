@@ -59,28 +59,6 @@
       }
     }
   },
-  "serverIncompatibleResolution": "Aby kontynuować, obniż wersję serwera do {maxVersion} lub starszej albo poczekaj na aktualizację aplikacji obsługującą nowszą wersję.",
-  "@serverIncompatibleResolution": {
-    "description": "Tells the user how to resolve an unsupported server version",
-    "placeholders": {
-      "maxVersion": {
-        "type": "String",
-        "example": "0.10.2"
-      }
-    }
-  },
-  "serverIncompatibleRecheck": "Sprawdź ponownie serwer",
-  "@serverIncompatibleRecheck": {
-    "description": "Button that re-fetches the server version after a downgrade"
-  },
-  "serverIncompatibleSwitchServer": "Użyj innego serwera",
-  "@serverIncompatibleSwitchServer": {
-    "description": "Button that lets the user connect to a different server from the incompatibility gate"
-  },
-  "serverIncompatibleStillUnsupported": "Ten serwer jest nadal nowszy niż wersja obsługiwana przez tę aplikację.",
-  "@serverIncompatibleStillUnsupported": {
-    "description": "Status shown after a recheck when the server version is still too new"
-  },
   "settingsCategoryApp": "Aplikacja",
   "@settingsCategoryApp": {
     "description": "Settings category for app appearance, chat, voice, and notifications."
@@ -10684,6 +10662,16 @@
     }
   },
   "artifactNoChanges": "Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.",
+  "artifactMissingFiles": "Nie udało się tu wczytać niektórych plików tej strony, więc może brakować niektórych części.",
+  "artifactLeft": "Ta strona próbowała przejść pod inny adres, co tutaj nie jest możliwe. W tym celu otwórz ją w przeglądarce.",
+  "artifactUntitled": "Strona bez tytułu",
+  "artifactOffline": "Ta strona jest na Twoim serwerze, który jest teraz nieosiągalny.",
+  "artifactSignedOut": "Zaloguj się ponownie, aby otworzyć tę stronę.",
+  "artifactNotAllowed": "To konto nie ma uprawnień do otwarcia tej strony.",
+  "artifactGone": "Tej strony nie ma już na Twoim serwerze.",
+  "artifactTooLarge": "Ta strona jest zbyt duża, aby ją tu pokazać.",
+  "artifactNotOpened": "Nie udało się otworzyć tej strony.",
+  "artifactWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę. Może pomóc aktualizacja Android System WebView.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
