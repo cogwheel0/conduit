@@ -223,6 +223,13 @@ impl ServerSheet {
         this
     }
 
+    /// The server as the lists name it; the field below edits the saved name.
+    fn title(&self, cx: &App) -> Option<String> {
+        let listed = self.stores.accounts.read(cx).server_name(&self.server_id);
+        let name = listed.or(self.addresses.as_ref().map(|a| a.name.as_str()))?;
+        Some(privacy::host(name, cx))
+    }
+
     /// Reads the addresses, and the name into its field (once).
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rpc = self.stores.connection.read(cx).rpc();
@@ -976,9 +983,8 @@ impl SheetBody for ServerSheet {
         if let Some(editor) = &self.editor {
             return editor.read(cx).title(cx).into();
         }
-        self.addresses
-            .as_ref()
-            .map(|a| privacy::host(&a.name, cx).into())
+        self.title(cx)
+            .map(Into::into)
             .unwrap_or_else(|| cx.l10n().desktop_server_settings_ellipsis().into())
     }
 
@@ -1016,11 +1022,7 @@ impl Render for ServerSheet {
         }
         let l10n = cx.l10n().clone();
         let t = cx.conduit().clone();
-        let title = self
-            .addresses
-            .as_ref()
-            .map(|a| privacy::host(&a.name, cx))
-            .unwrap_or_default();
+        let title = self.title(cx).unwrap_or_default();
         root.flex()
             .flex_col()
             .gap(px(16.))

@@ -10,6 +10,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_app.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_mcp_apps_protocol.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 
 typedef DirectMcpAppMessageHandler = FutureOr<void> Function(
   DirectMcpAppInboundMessage message,
@@ -348,22 +349,8 @@ String directMcpAppContainedHtml(
 String _cspDirective(String name, List<String> domains) =>
     domains.isEmpty ? "$name 'none'" : '$name ${domains.join(' ')}';
 
-bool directMcpAppNetworkRequestAllowed(Uri? target, List<String> allowlist) {
-  if (target == null || target.userInfo.isNotEmpty) return false;
-  return allowlist.any((allowed) {
-    final wildcard = allowed.contains('://*.');
-    final parsed = Uri.tryParse(
-      wildcard ? allowed.replaceFirst('://*.', '://wildcard.') : allowed,
-    );
-    if (parsed == null) return false;
-    if (target.scheme != parsed.scheme || target.port != parsed.port) {
-      return false;
-    }
-    if (!wildcard) return target.host == parsed.host;
-    final suffix = parsed.host.substring('wildcard'.length);
-    return target.host.endsWith(suffix) && target.host.length > suffix.length;
-  });
-}
+bool directMcpAppNetworkRequestAllowed(Uri? target, List<String> allowlist) =>
+    target != null && declaredHostsAllow(allowlist, target);
 
 bool directMcpAppBridgeMessageAllowed(
   JavaScriptHandlerFunctionData data, {

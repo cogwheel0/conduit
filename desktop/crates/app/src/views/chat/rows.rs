@@ -373,7 +373,11 @@ impl AnswerActions {
         if error.is_none() {
             available.push(A::Copy);
             // The main window's: its bar follows the reading.
-            if pane && !item.streaming && !whole_markdown(item).trim().is_empty() {
+            if pane
+                && crate::shell::speech_engine::speaks()
+                && !item.streaming
+                && !whole_markdown(item).trim().is_empty()
+            {
                 available.push(A::ReadAloud);
             }
             if again {

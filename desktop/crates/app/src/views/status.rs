@@ -12,6 +12,7 @@ use conduit_components::assets::{IconName, brand_tile, icon};
 use conduit_components::theme::{mono_font, with_alpha};
 use conduit_components::views::kit::{Button, ClickHandler, heading};
 use conduit_components::views::onboarding::first_run_frame;
+use conduit_components::views::overlays::card_marker;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Div, Entity, FontWeight, Role, SharedString, div, px, relative};
 
@@ -406,6 +407,7 @@ pub fn reconnect_banner(text: SharedString, cx: &App) -> Div {
                 .shadow(conduit_components::views::kit::pill_shadow(t))
                 .text_size(px(t.metrics.small))
                 .text_color(r.text)
+                .child(card_marker(px(14.)))
                 .child(gpui_kit::component::spinner::Spinner::new().color(r.text_subtle))
                 .child(text),
         )
@@ -447,6 +449,7 @@ pub fn offline_banner(text: SharedString, cx: &App) -> Div {
                 .shadow(conduit_components::views::kit::pill_shadow(t))
                 .text_size(px(t.metrics.small))
                 .text_color(r.text)
+                .child(card_marker(px(14.)))
                 .child(icon(IconName::CloudOff, 14., r.danger).flex_none())
                 // A status alone is silent: going offline is heard.
                 .child(live_text("live", Some(text.clone()), Priority::Medium))

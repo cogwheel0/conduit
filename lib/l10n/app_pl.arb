@@ -10384,6 +10384,7 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatModelCannotAnswer": "Ten model nie może odpowiadać w tym czacie. Wybierz inny model, a potem spróbuj ponownie.",
   "chatStaysOnDeviceNeedsDirectModel": "Ten czat pozostaje na Twoim urządzeniu. Wybierz model z połączenia bezpośredniego.",
   "chatBackendHermesTurnedOff": "Hermes Agent jest wyłączony. Włącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie.",
   "@chatBackendHermesTurnedOff": {
@@ -10637,6 +10638,15 @@
   "fileRefusalTooMuchText": "Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.",
   "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
+  "queuedFileForAnotherModel": "Plik {name} załączono dla innego modelu. Wybierz ponownie ten model lub usuń plik.",
+  "@queuedFileForAnotherModel": {
+    "description": "Shown on a file of a queued message, and as why the queued messages were not sent. The file was attached while a model of another service was chosen and goes only there. It can't be attached again to a queued message. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalAttachedForAnotherModel": "Plik {name} załączono dla innego modelu. Usuń go, a następnie załącz ponownie.",
   "@fileRefusalAttachedForAnotherModel": {
     "placeholders": {
