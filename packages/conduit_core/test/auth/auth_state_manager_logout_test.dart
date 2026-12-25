@@ -191,7 +191,11 @@ void main() {
       final asked = RequestOptions(path: '/api/v1/auths/');
       throw DioException(
         requestOptions: asked,
-        response: Response(requestOptions: asked, statusCode: 401),
+        response: Response(
+          requestOptions: asked,
+          statusCode: 401,
+          data: const {'detail': '401 Unauthorized'},
+        ),
       );
     };
     unawaited(process.auth.refresh());
@@ -482,6 +486,106 @@ void main() {
     final next = await device.start();
     check(device.webView.pendingPurgesFinished).equals(1);
     check(next.current.status).equals(AuthStatus.unauthenticated);
+  });
+
+  test('a WebView purge that fails, with the next sign-in page left to clear '
+      'the WebViews: only A goes, and B stays through a refresh and a '
+      'restart', () async {
+    await device.twoAccounts();
+    device.webView
+      ..purgeSucceeds = false
+      ..keepsMark = true;
+    final process = await device.start();
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    check(process.current.error).isNull();
+    check(device.markerSet).isFalse();
+    await device.checkSignedOut('a', tokenA);
+    await device.checkKept('b', tokenB);
+
+    await process.auth.refresh();
+    await device.checkKept('b', tokenB);
+    await device.restart();
+    await device.start();
+    await device.checkSignedOut('a', tokenA);
+    await device.checkKept('b', tokenB);
+  });
+
+  for (final (which, id, next, token) in [
+    ('the account in use', 'a', 'b', tokenA),
+    ('another account', 'b', null, tokenB),
+    ('the account in use, with nothing after it', 'a', null, tokenA),
+  ]) {
+    test('signing out of $which: the next sign-in page is to clear the '
+        'WebViews, kept before the account goes, and nothing is cleared '
+        'now', () async {
+      await device.twoAccounts();
+      device.server.answer.complete();
+      device.webView
+        ..keepsMark = true
+        ..heldAtMark = device.secure.readAll;
+      final process = await device.start();
+
+      await process.auth.signOutAccount(id, thenActivate: next);
+
+      check(device.webView.marks).length.equals(1);
+      check(device.webView.marks.single.values).contains(token);
+      check(device.webView.purgeAsked.isCompleted).isFalse();
+      await device.checkSignedOut(id, token);
+    });
+  }
+
+  for (final (which, id, leave) in [
+    ('signing out of an account', 'a', false),
+    ('leaving an added account that never signed in', 'c', true),
+  ]) {
+    test('$which while the device cannot keep the mark: the WebViews are '
+        'cleared now, and it goes on whatever comes of that', () async {
+      await device.twoAccounts();
+      if (leave) {
+        await device.storage.switchActiveServer(
+          fromServerId: 'a',
+          toServerId: id,
+        );
+      }
+      device.server.answer.complete();
+      device.webView.purgeSucceeds = false;
+      final process = await device.start();
+
+      if (leave) {
+        await process.auth.abandonPendingAccount(id, thenActivate: 'b');
+      } else {
+        await process.auth.signOutAccount(id, thenActivate: 'b');
+      }
+
+      check(device.webView.purgeAsked.isCompleted).isTrue();
+      check(await device.storage.getActiveServerId()).equals('b');
+      await device.checkKept('b', tokenB);
+    });
+  }
+
+  test('leaving an added account that never signed in: the next sign-in page '
+      'is to clear the WebViews its own may have used', () async {
+    await device.twoAccounts();
+    await device.storage.switchActiveServer(
+      fromServerId: 'a',
+      toServerId: 'c',
+    );
+    final process = await device.start();
+
+    final left = await process.auth.abandonPendingAccount(
+      'c',
+      thenActivate: 'a',
+    );
+
+    check(left).isTrue();
+    check(device.webView.marks).length.equals(1);
+    await device.checkKept('a', tokenA);
+    await device.checkKept('b', tokenB);
   });
 
   test('the process ends inside the sign-out\'s hold, its marker set: the '

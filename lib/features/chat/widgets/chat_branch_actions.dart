@@ -39,6 +39,8 @@ String chatBranchFailureMessage(
     case ChatBranchFailure.responseRunning:
     case ChatBranchFailure.forkConflict:
       return l10n.chatBranchWaitForResponse;
+    case ChatBranchFailure.responseWaiting:
+      return l10n.chatBranchWaitForSend;
     case ChatBranchFailure.unavailable:
       return l10n.chatBranchUnavailable;
     case ChatBranchFailure.ownerChanged:

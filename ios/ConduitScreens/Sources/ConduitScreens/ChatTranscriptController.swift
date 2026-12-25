@@ -419,10 +419,11 @@
     /// inserted after it, nothing else is touched.
     private func updateLive(_ row: TranscriptRow, _ change: LivePace.Change) {
       var added: [String] = []
+      var resized = false
       for (offset, text) in change.chunks.enumerated() {
         let k = change.from + offset
         let item = TranscriptItem(
-          id: TranscriptItems.chunkId(row.id, part: change.part, chunk: k), row: row.id,
+          id: TranscriptItems.chunkId(row, part: change.part, chunk: k), row: row.id,
           content: .chunk(
             text,
             settled: TranscriptItems.settled(
@@ -438,11 +439,14 @@
           let cell = collectionView.cellForItem(at: path) as? PageItemCell
         {
           configure(cell, item.id)
+          UIView.performWithoutAnimation { resized = cell.resizesForText() || resized }
         }
       }
+      // The rows below move in the frame that draws the new line.
+      if resized { UIView.performWithoutAnimation { collectionView.layoutIfNeeded() } }
       guard !added.isEmpty else { return }
       let old = rowItems[row.id] ?? []
-      let prefix = "\(row.id)/p\(change.part)/c"
+      let prefix = "\(row.id)/\(row.piece(change.part))/c"
       var snapshot = dataSource.snapshot()
       guard let after = old.last(where: { $0.hasPrefix(prefix) && snapshot.indexOfItem($0) != nil })
       else {

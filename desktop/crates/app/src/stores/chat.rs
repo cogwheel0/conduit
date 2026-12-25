@@ -136,6 +136,8 @@ pub struct LiveTurn {
     pub text: String,
     /// The last `turn.blocks` snapshot, unknown kinds removed.
     pub blocks: Vec<MessageBlockDto>,
+    /// As [`RowItem::open_web_ui_links`].
+    pub open_web_ui_links: bool,
     /// That snapshot's artifacts.
     pub artifacts: Vec<ArtifactDto>,
     pub phase: LivePhase,
@@ -178,6 +180,7 @@ impl LiveTurn {
             model: None,
             text: String::new(),
             blocks: vec![],
+            open_web_ui_links: false,
             artifacts: vec![],
             phase: LivePhase::Streaming,
             replaces: None,
@@ -285,6 +288,8 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         error: None,
         is_error: None,
         r#type: None,
+        error_name: None,
+        server_words: None,
         statuses: None,
         files: None,
         sources: None,
@@ -391,6 +396,9 @@ pub struct RowItem {
     pub blocks: Vec<MessageBlockDto>,
     pub files: Vec<ChatFileDto>,
     pub sources: Vec<ChatSourceDto>,
+    /// Its links are its Open WebUI server's, as the core says of the
+    /// answer shown.
+    pub open_web_ui_links: bool,
     pub model: Option<String>,
     /// The name the answer's model went by when it answered, as the stored
     /// copy keeps it: the header's fallback for a model not on offer.
@@ -457,6 +465,9 @@ pub struct RowItem {
     /// A message Open WebUI's server wrote, rows or none: never the
     /// person's, and it offers no action.
     pub server_written: bool,
+    /// The answer may be run again, as the core decides for it (Regenerate,
+    /// Regenerate With, Retry).
+    pub runs_again: bool,
 }
 
 impl RowItem {
@@ -477,6 +488,8 @@ pub struct CompareColumn {
     pub model: Option<String>,
     pub text: String,
     pub blocks: Vec<MessageBlockDto>,
+    /// As [`RowItem::open_web_ui_links`].
+    pub open_web_ui_links: bool,
     pub streaming: bool,
     /// The answer the chat goes on from (the transcript's own message).
     pub current: bool,
@@ -1341,11 +1354,10 @@ impl ChatStore {
 
     // ── Queue ───────────────────────────────────────────────────────────
 
-    /// A message typed now would be queued behind the running answer, or
-    /// behind an answer that waits in the outbox (sent while offline): the
-    /// daemon still writes that one, and a turn sent beside it is refused
-    /// as the chat is busy. Queued, it goes out once that answer has (as
-    /// on the phone).
+    /// A message typed now would be queued behind the running answer. Behind
+    /// one that waits in the outbox (sent while offline) it is sent, and waits
+    /// there too, unless the daemon offers the queue then: to a Direct model it
+    /// would go at once.
     pub fn queue_offered(&self) -> bool {
         self.queue.offer && (self.is_streaming() || self.answer_queued() || self.question_held())
     }
@@ -1359,12 +1371,10 @@ impl ChatStore {
             .is_some_and(|m| m.role == "user" && m.held)
     }
 
-    /// The newest answer waits in the outbox: its stored row shows it
-    /// queued.
+    /// An answer waits in the outbox, the newest or one a message follows: its
+    /// stored row shows it queued.
     pub fn answer_queued(&self) -> bool {
-        self.messages()
-            .last()
-            .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
+        self.messages().iter().any(|m| m.queued.is_some())
     }
 
     /// Runs a `queue.*` call and shows the queue it answers with; a refusal
@@ -2040,6 +2050,7 @@ impl ChatStore {
                 let live = self.live_for(&e.message_id);
                 live.heard = true;
                 live.blocks = blocks;
+                live.open_web_ui_links = e.open_web_ui_links.unwrap_or(live.open_web_ui_links);
                 let changed = live.artifacts != e.artifacts;
                 if changed {
                     live.artifacts = e.artifacts.clone();
@@ -2124,6 +2135,8 @@ impl ChatStore {
                             kind: None,
                         }
                     };
+                    // Why it failed is not known until the stored copy says.
+                    live.missed |= !e.ok;
                     let error = live.error_block();
                     let text = live.text.clone();
                     self.fetch(cx);
@@ -2188,6 +2201,7 @@ impl ChatStore {
             Event::TurnDelta(e) if c.streaming() => c.text = e.text.clone(),
             Event::TurnBlocks(e) => {
                 c.blocks = known_blocks(&e.blocks);
+                c.open_web_ui_links = e.open_web_ui_links.unwrap_or(c.open_web_ui_links);
                 if c.artifacts != e.artifacts {
                     c.artifacts = e.artifacts.clone();
                     self.artifacts_rev += 1;
@@ -2263,6 +2277,7 @@ impl ChatStore {
                 let stored = &self.messages()[at];
                 live.text = stored.content.clone();
                 live.blocks = known_blocks(&stored.blocks);
+                live.open_web_ui_links = stored.open_web_ui_links;
                 live.artifacts = stored.artifacts.clone();
                 // Its row keeps the pager it has: going on makes no new
                 // version (Continue Response, in a window that didn't ask).
@@ -2717,6 +2732,7 @@ impl ChatStore {
         item.group = self.answer_group(row);
         item.group_hovered = self.answer_hovered(&item.key);
         item.turn_running = self.in_running_turn(row);
+        item.runs_again = self.runs_again(row);
         item.server_written = item.role == Role::User
             && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
@@ -2847,6 +2863,7 @@ impl ChatStore {
                     blocks,
                     files: m.files.clone(),
                     sources: if assistant { sources } else { vec![] },
+                    open_web_ui_links: shown.map_or(m.open_web_ui_links, |v| v.open_web_ui_links),
                     model,
                     model_name: model_name.filter(|_| assistant),
                     timestamp_ms: Some(m.timestamp_ms),
@@ -2883,6 +2900,7 @@ impl ChatStore {
                     group_hovered: false,
                     turn_running: false,
                     server_written: false,
+                    runs_again: false,
                 })
             }
             Row::Pending => {
@@ -2950,6 +2968,7 @@ impl ChatStore {
                             .collect(),
                         files: vec![],
                         sources: vec![],
+                        open_web_ui_links: old.open_web_ui_links,
                         model: l.model.clone().or_else(|| old.model.clone()),
                         timestamp_ms: None,
                         streaming: true,
@@ -2991,6 +3010,7 @@ impl ChatStore {
                                     answer_id: l.message_id.clone(),
                                     text: l.text.clone(),
                                     blocks: blocks.clone(),
+                                    open_web_ui_links: l.open_web_ui_links,
                                     streaming: l.streaming(),
                                     current: true,
                                     ..c
@@ -3009,6 +3029,7 @@ impl ChatStore {
                         model,
                         text: l.text.clone(),
                         blocks: blocks.clone(),
+                        open_web_ui_links: l.open_web_ui_links,
                         streaming: l.streaming(),
                         current: true,
                         ..Default::default()
@@ -3018,6 +3039,7 @@ impl ChatStore {
                         model: c.model.clone(),
                         text: c.text.clone(),
                         blocks: c.display_blocks(),
+                        open_web_ui_links: c.open_web_ui_links,
                         streaming: c.streaming(),
                         current: false,
                         ..Default::default()
@@ -3031,6 +3053,7 @@ impl ChatStore {
                     blocks,
                     files: vec![],
                     sources,
+                    open_web_ui_links: l.open_web_ui_links,
                     model: l.model.clone().or_else(|| self.model_hint.clone()),
                     timestamp_ms: None,
                     streaming: l.streaming() || self.companions.iter().any(LiveTurn::streaming),
@@ -3064,9 +3087,13 @@ impl ChatStore {
     /// An answer is being written, or one is on its way (Stop shows
     /// instead of Send, unless [`Self::answer_waits`]).
     pub fn is_streaming(&self) -> bool {
-        self.writes()
-            || (self.messages().last())
-                .is_some_and(|m| m.streaming && (m.queued.is_some() || !self.known_over()))
+        self.writes() || (self.stored_reply_runs() && !self.known_over())
+    }
+
+    /// A stored answer is being written, wherever it stands: the core says
+    /// which one is (`answersBeingWritten`).
+    fn stored_reply_runs(&self) -> bool {
+        self.messages().iter().any(|m| m.streaming)
     }
 
     /// A turn followed here is on its way or being written.
@@ -3103,7 +3130,11 @@ impl ChatStore {
     /// Edit, regenerate and rate apply: a stored chat of this account with
     /// nothing streaming (and not a Hermes session another Hermes app owns).
     pub fn can_branch(&self) -> bool {
-        !self.temporary && !self.read_only() && !self.hermes_read_only() && !self.is_streaming()
+        !self.temporary
+            && !self.read_only()
+            && !self.hermes_read_only()
+            && !self.is_streaming()
+            && !self.answer_queued()
     }
 
     /// A Hermes session's chat: its session, and whether this app may
@@ -3324,7 +3355,7 @@ impl ChatStore {
         if target != message_id && local.is_none() {
             return;
         }
-        let branch = self.abilities().branch && !self.is_streaming();
+        let branch = self.abilities().branch && self.can_branch();
         if branch && self.switching {
             self.queued_version = Some(target.to_string());
         }
@@ -3378,7 +3409,7 @@ impl ChatStore {
                 return None;
             }
             let target = m.sibling_ids[next].clone();
-            let branch = self.abilities().branch && !self.is_streaming();
+            let branch = self.abilities().branch && self.can_branch();
             self.choose_version(message_id, &target, cx);
             return Some(VersionStep {
                 index: next + 1,
@@ -3665,6 +3696,7 @@ impl ChatStore {
             continued: Some(kept),
             text: answer.content.clone(),
             blocks: answer.blocks.clone(),
+            open_web_ui_links: answer.open_web_ui_links,
             artifacts: answer.artifacts.clone(),
             model: answer.model.clone(),
             replaces: Some(id.clone()),
@@ -4555,6 +4587,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
                     model: m.model.clone().or(slot.model.clone()),
                     text: m.content.clone(),
                     blocks: known_blocks(&m.blocks),
+                    open_web_ui_links: m.open_web_ui_links,
                     streaming: m.streaming,
                     current: true,
                     versions: answers.clone(),
@@ -4567,6 +4600,7 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
                 model: v.model.clone().or(slot.model.clone()),
                 text: v.content.clone(),
                 blocks: known_blocks(&v.blocks),
+                open_web_ui_links: v.open_web_ui_links,
                 streaming: v.streaming,
                 current: false,
                 versions: answers.clone(),
@@ -4595,6 +4629,7 @@ mod tests {
     /// A version of a comparison answer, in column `slot`.
     fn column_version(id: &str, slot: i64, model: &str) -> ChatMessageVersionDto {
         ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             id: id.into(),
             content: format!("{id} text"),
@@ -4656,6 +4691,7 @@ mod tests {
 
     pub(super) fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            open_web_ui_links: false,
             context_summary: None,
             artifacts: vec![],
             sibling_ids: vec![],
@@ -4737,6 +4773,7 @@ mod tests {
 
     fn blocks(chat: &str, message: &str, blocks: Vec<MessageBlockDto>) -> Event {
         Event::TurnBlocks(TurnBlocks {
+            open_web_ui_links: None,
             artifacts: vec![],
             chat_id: chat.into(),
             message_id: message.into(),
@@ -6896,6 +6933,7 @@ mod tests {
     }
 
     mod answer_group;
+    mod answer_links;
     mod comparison_ends;
     mod queue_read;
     mod queued_comparison;
@@ -7354,6 +7392,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let version = |id: &str, text: &str| ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -7532,6 +7571,7 @@ mod tests {
             ..message("a1", "assistant", "A day.")
         };
         answer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -7757,6 +7797,7 @@ mod tests {
         answer.model = Some("hermes:agent:desktop:7f3a9c".into());
         answer.model_name = Some("Demo Model Large".into());
         let version = |id: &str, model: Option<&str>, name: Option<&str>| ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -7963,6 +8004,7 @@ mod tests {
         // Stored: the new answer carries the old one as a version.
         let mut answer = message("a2", "assistant", "new");
         answer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -8077,6 +8119,7 @@ mod tests {
             ..message("a2", "assistant", "new")
         };
         new.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -8350,6 +8393,7 @@ mod tests {
             // longer the old one waiting to be replaced.
             s.on_event(
                 &Event::TurnBlocks(TurnBlocks {
+                    open_web_ui_links: None,
                     artifacts: vec![],
                     chat_id: "c1".into(),
                     message_id: "a0".into(),
@@ -8615,6 +8659,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let mut answer = message("a1", "assistant", "This time it went through.");
         answer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -8661,6 +8706,7 @@ mod tests {
         assert!(stored_has_answer(&[failed], "a1", None));
         let mut newer = message("a2", "assistant", "new");
         newer.versions = vec![ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -8994,42 +9040,46 @@ mod tests {
         });
     }
 
+    /// An answer that waits in the outbox is not one being written: a message
+    /// is sent behind it. The one before it may be.
     #[gpui_kit::test]
-    fn behind_a_queued_answer_a_new_message_is_queued(cx: &mut TestAppContext) {
-        // The answer waits in the outbox and nothing streams here; the
-        // daemon still offers the queue for it (its core writes that
-        // answer, and a turn sent beside it would be refused as busy).
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(queued_answer());
-        let (store, _) = open(&daemon, "c1", cx);
-        cx.run_until_parked();
-        let offered = |offer: bool, cx: &mut TestAppContext| {
-            store.update(cx, |s, cx| {
-                let mut queue = empty_queue("c1".into());
-                queue.offer = offer;
-                s.on_event(&Event::QueueChanged(queue), cx);
-            });
-            cx.run_until_parked();
-            store.read_with(cx, |s, _| s.queue_offered())
-        };
-        store.read_with(cx, |s, _| {
-            assert!(s.answer_queued());
-            assert!(!s.is_streaming());
-        });
-        assert!(offered(true, cx), "queued behind it, as on the phone");
-        // Without the daemon's offer (its request failed for good, say),
-        // Send sends.
-        assert!(!offered(false, cx));
-    }
-
-    /// An answer in the outbox still counts as one being written, but there is
-    /// nothing to stop until the daemon says it goes out (`queue.stop`),
-    /// whether or not the answer shows as queued yet.
-    #[gpui_kit::test]
-    fn an_answer_waits_until_the_daemon_can_stop_it(cx: &mut TestAppContext) {
-        let waits = |stored: ChatResult, told: Option<bool>, cx: &mut TestAppContext| {
+    fn a_waiting_answer_is_not_the_one_being_written(cx: &mut TestAppContext) {
+        // The daemon offers the queue behind one that only waits for a message
+        // that would go at once, to a Direct model.
+        for (written, offer) in [(false, false), (true, true), (false, true)] {
+            let mut stored = queued_answer();
+            let messages = &mut stored.chat.as_mut().unwrap().messages;
+            messages[1].streaming = written;
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::ChatsGet>(stored);
+            let (store, _) = open(&daemon, "c1", cx);
+            cx.run_until_parked();
+            store.update(cx, |s, cx| {
+                let mut queue = empty_queue("c1".into());
+                (queue.offer, queue.answering, queue.stop) = (offer, offer, written);
+                s.on_event(&Event::QueueChanged(queue), cx);
+            });
+            store.read_with(cx, |s, _| {
+                assert!(s.answer_queued() && !s.can_branch());
+                assert_eq!(s.is_streaming(), written);
+                assert_eq!(s.queue_offered(), offer);
+                assert!(!s.answer_waits());
+            });
+        }
+    }
+
+    /// A stored reply still running has its Stop until the daemon says it is
+    /// none of this account's (`queue.stop`).
+    #[gpui_kit::test]
+    fn a_reply_is_stopped_unless_the_daemon_says_it_is_not_ours(cx: &mut TestAppContext) {
+        for (told, waits) in [(Some(false), true), (Some(true), false), (None, false)] {
+            let mut answer = message("a1", "assistant", "");
+            answer.streaming = true;
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChatsGet>(chat(
+                "c1",
+                vec![message("u1", "user", "hi"), answer],
+            ));
             let (store, _) = open(&daemon, "c1", cx);
             cx.run_until_parked();
             store.update(cx, |s, cx| {
@@ -9039,33 +9089,11 @@ mod tests {
                 }
                 s.on_event(&Event::QueueChanged(queue), cx);
             });
-            cx.run_until_parked();
             store.read_with(cx, |s, _| {
                 assert!(s.is_streaming());
-                s.answer_waits()
-            })
-        };
-        let answer = |queued: bool| {
-            let mut answer = message("a1", "assistant", "");
-            answer.streaming = true;
-            answer.queued = queued.then(QueuedCompletionDto::default);
-            chat("c1", vec![message("u1", "user", "hi"), answer])
-        };
-        assert!(waits(answer(true), Some(false), cx), "in the outbox");
-        assert!(
-            waits(answer(true), None, cx),
-            "in the outbox, after a restart"
-        );
-        assert!(!waits(answer(true), Some(true), cx), "going out");
-        assert!(!waits(answer(false), Some(true), cx), "being written");
-        assert!(
-            !waits(answer(false), None, cx),
-            "left streaming by a crash: nothing else ends it"
-        );
-        assert!(
-            waits(answer(false), Some(false), cx),
-            "not shown queued, but nothing to stop: another person's"
-        );
+                assert_eq!(s.answer_waits(), waits, "{told:?}");
+            });
+        }
     }
 
     #[gpui_kit::test]

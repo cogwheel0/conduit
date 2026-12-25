@@ -25,6 +25,27 @@ import 'package:test/test.dart';
 
 import 'support/thread_cpu_time.dart';
 
+/// What Open WebUI stores of a file shown from a terminal.
+final List<Map<String, dynamic>> _shownFile = [
+  {
+    'type': 'function_call',
+    'call_id': 'c1',
+    'name': 'display_file',
+    'arguments': '{}',
+  },
+  {
+    'type': 'function_call_output',
+    'call_id': 'c1',
+    'output': jsonEncode({
+      'type': 'file',
+      'source': 'open_terminal',
+      'displayed': true,
+      'machine_selector': 'template:model',
+      'path': '/srv/tides.html',
+    }),
+  },
+];
+
 /// Stored answers' blocks on the wire: how they map, when the cache answers,
 /// and what one streaming frame of a long answer costs.
 void main() {
@@ -998,6 +1019,43 @@ void main() {
       ]);
     });
 
+    test("a terminal's file says whose terminal it is on, its own answer's: "
+        'one made again with another model, its earlier version, and two '
+        'compared', () {
+      ChatMessage answer(String id, String model) => ChatMessage(
+        id: id,
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime.utc(2026),
+        model: model,
+        output: _shownFile,
+      );
+      String? modelOf(List<MessageBlockDto> blocks) =>
+          blocks.single.files!.single.terminal!.modelId;
+      final blocks = MessageBlocks();
+      expect(modelOf(blocks.forMessage(answer('a1', 'nova'))), 'nova');
+
+      final again = answer('a1', 'otter').copyWith(
+        versions: [
+          ChatMessageVersion(
+            id: 'a1-1',
+            content: '',
+            timestamp: DateTime.utc(2026),
+            model: 'nova',
+            output: _shownFile,
+          ),
+        ],
+      );
+      expect(modelOf(blocks.forMessage(again)), 'otter');
+      expect(
+        modelOf(blocks.forVersion(again, again.versions.single)),
+        'nova',
+      );
+
+      expect(modelOf(blocks.forMessage(answer('left', 'nova'))), 'nova');
+      expect(modelOf(blocks.forMessage(answer('right', 'heron'))), 'heron');
+    });
+
     test('a file keeps its name, under whichever key it was saved', () {
       // As Conduit saved a reply's video before, and as tools name one.
       final file = chatFileDto(<String, dynamic>{
@@ -1089,6 +1147,12 @@ void main() {
             'size': 900,
             'content_type': 'application/pdf',
           },
+          // An old copy, which says it by its id alone.
+          <String, dynamic>{
+            'type': 'file',
+            'url': 'hermes-local:heron-notes',
+            'name': 'heron-notes.txt',
+          },
         ]),
         const <ChatFileDto>[
           ChatFileDto(name: 'tides.txt', contentType: 'text/plain'),
@@ -1098,6 +1162,7 @@ void main() {
           ChatFileDto(name: 'heron.png', contentType: 'image/png'),
           ChatFileDto(name: 'tide-table.csv', contentType: 'text/csv'),
           ChatFileDto(name: 'ferry-times.pdf', contentType: 'application/pdf'),
+          ChatFileDto(name: 'heron-notes.txt'),
         ],
       );
     });

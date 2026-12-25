@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -63,18 +64,25 @@ void main() {
     return app;
   }
 
-  Future<List<String>> asked(String chatId) async => [
-    for (final row in await db.messagesDao.getForChat(chatId))
-      if (row.role == 'user') row.content,
-  ];
+  Future<List<String>> asked(String chatId) async => questionsTo(
+    (await db.chatsDao.getChat(chatId))!.currentMessageId,
+    {
+      for (final row in await db.messagesDao.getForChat(chatId))
+        row.id: (parent: row.parentId, role: row.role, content: row.content),
+    },
+  );
 
   List<String> onServer(String chatId) {
     final chat = server.getChatById(chatId)!['chat'] as Map;
-    final messages = (chat['history'] as Map)['messages'] as Map;
-    return [
-      for (final message in messages.values.cast<Map>())
-        if (message['role'] == 'user') message['content'] as String,
-    ];
+    final history = chat['history'] as Map;
+    return questionsTo(history['currentId'], {
+      for (final MapEntry(:key, :value) in (history['messages'] as Map).entries)
+        key: (
+          parent: (value as Map)['parentId'],
+          role: value['role'] as String?,
+          content: '${value['content']}',
+        ),
+    });
   }
 
   test(
@@ -156,6 +164,7 @@ void main() {
                 'childrenIds': ['a1'],
                 'role': 'user',
                 'content': 'Any herons?',
+                'timestamp': 7000,
               },
               'a1': {
                 'id': 'a1',
@@ -164,6 +173,7 @@ void main() {
                 'role': 'assistant',
                 'content': 'Two.',
                 'model': 'model-1',
+                'timestamp': 7000,
               },
             },
           },
@@ -571,37 +581,23 @@ void main() {
       return (app, localId);
     }
 
-    for (final wholeChat in [true, false]) {
-      test('a copy the server made in a try that lost its reply comes with the '
-          'next sync, a ${wholeChat ? 'chat' : 'message'} deleted here since',
-          () async {
-        final (app, localId) = await triedAndLost([
-          'Any herons?',
-          'And egrets?',
-        ]);
-        final copy = server.getChatList().single['id'] as String;
-        if (wholeChat) {
-          await deleteConversation(app.container, localId);
-        } else {
-          await deleteQuestion(app, 'Any herons?');
-        }
-        await app.pull();
-        await app.engine.drainNow();
+    test('a copy the server made in a try that lost its reply comes with the '
+        'next sync, the chat deleted here since', () async {
+      final (app, localId) = await triedAndLost(['Any herons?']);
+      final copy = server.getChatList().single['id'] as String;
+      await deleteConversation(app.container, localId);
+      await app.pull();
+      await app.engine.drainNow();
 
-        check(await db.chatsDao.getChat(copy)).isNotNull();
-        check(client.createChatCalls).equals(wholeChat ? 1 : 2);
-        final chatId = await db.syncMetaDao.getChatRemapTarget(localId);
-        if (wholeChat) {
-          check(chatId).isNull();
-        } else {
-          check(chatId).isNotNull().not((it) => it.equals(copy));
-          check(onServer(chatId!)).deepEquals(['And egrets?']);
-        }
-      });
-    }
+      check(await db.chatsDao.getChat(copy)).isNotNull();
+      check(client.createChatCalls).equals(1);
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
+    });
 
-    test('a message deleted while a pull waits to take the copy sent before '
-        'does not come back with it', () async {
+    // The server has the chat already, so the delete goes there. A second chat
+    // without the message would leave the first behind with it.
+    test('a message deleted while a pull waits to take the copy sent before is '
+        'deleted in that copy', () async {
       final (app, localId) = await triedAndLost(['Any herons?']);
       final copy = server.getChatList().single['id'] as String;
       final turn = Completer<void>();
@@ -619,14 +615,14 @@ void main() {
       turn.complete();
       await Future.wait([before, deleting, pulling]);
 
-      check(await db.syncMetaDao.getChatRemapTarget(localId)).isNull();
-      check(await db.messagesDao.getForChat(localId)).isEmpty();
-      check(await waiting()).deepEquals(['createChat']);
-      check(await asked(copy)).deepEquals(['Any herons?']);
+      check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(copy);
+      check(await db.messagesDao.getForChat(copy)).isEmpty();
+      check(await waiting()).deepEquals(['deleteMessages']);
 
       await app.engine.drainNow();
-      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
-      check(onServer(chatId)).isEmpty();
+      check(client.createChatCalls).equals(1);
+      check(onServer(copy)).isEmpty();
+      check(await waiting()).isEmpty();
     });
 
     test('a chat emptied here is not taken for another empty chat', () async {
@@ -966,6 +962,398 @@ void main() {
           .deepEquals(['And egrets?', 'Two.']);
       check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
       check(await waiting()).isEmpty();
+    });
+
+    /// Names, files, pins and archives [chatId] of [app].
+    Future<void> arrange(ChatApp app, String chatId, {bool archive = true}) async {
+      await renameOpenWebUiConversation(app.container, chatId, 'Wading birds');
+      await moveOpenWebUiConversation(app.container, chatId, 'birds');
+      await pinConversation(app.container, chatId, true);
+      if (archive) await archiveConversation(app.container, chatId, true);
+    }
+
+    /// The one chat [server] has, and what [arrange] changes in it, there and
+    /// here.
+    Future<void> checkArranged(String localId) async {
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final chat = server.getChatById(chatId)!;
+      check(
+        (
+          (chat['chat'] as Map)['title'],
+          chat['folder_id'],
+          chat['pinned'],
+          chat['archived'],
+        ),
+      ).equals(('Wading birds', 'birds', true, true));
+      final row = (await db.select(db.chats).get()).single;
+      check((row.id, row.title, row.folderId, row.pinned, row.archived))
+          .equals((chatId, 'Wading birds', 'birds', true, true));
+      check(client.createChatCalls).equals(1);
+      check(await waiting()).isEmpty();
+    }
+
+    test('a new name, a folder, a pin and the archive are kept offline and '
+        'reach the server once it has the chat', () async {
+      server.seedFolder('birds');
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      app.web.asked.clear();
+
+      await arrange(app, localId, archive: false);
+      final open = app.container.read(activeConversationProvider)!;
+      check((open.title, open.folderId, open.pinned))
+          .equals(('Wading birds', 'birds', true));
+      await archiveConversation(app.container, localId, true);
+      check(app.container.read(activeConversationProvider)).isNull();
+      check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await checkArranged(localId);
+      await app.pull();
+      await checkArranged(localId);
+    });
+
+    test('the first answer still asks for a title when nobody named the chat, '
+        'an update of it sent before', () async {
+      final app = start(online: false, answering: server);
+      final localId = await written(app, ['Any herons?', 'And egrets?']);
+      await pinConversation(app.container, localId, true);
+      await deleteQuestion(app, 'Any herons?');
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await pumpEventQueue();
+      check(app.web.tasksAsked.single)
+          .isA<Map<String, dynamic>>()
+          .containsKey('title_generation');
+    });
+
+    test('a name given stays when a message is deleted after it, which sends '
+        'the answers left behind it', () async {
+      final app = start(online: false, answering: server);
+      final localId = await written(app, ['Any herons?', 'And egrets?']);
+      await renameOpenWebUiConversation(app.container, localId, 'Birds');
+      await deleteQuestion(app, 'Any herons?');
+      check((await db.chatsDao.getChat(localId))!.title).equals('Birds');
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await pumpEventQueue();
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      check((server.getChatById(chatId)!['chat'] as Map)['title'])
+          .equals('Birds');
+      check(client.sent.single).not((it) => it.contains('herons'));
+      check(held()).not((it) => it.contains('herons'));
+      check(app.web.tasksAsked).length.equals(1);
+      check(app.web.tasksAsked.single)
+          .isA<Map<String, dynamic>>()
+          .deepEquals({'tags_generation': true, 'follow_up_generation': true});
+    });
+
+    /// An update queued before edits were named, as an upgrade leaves it.
+    Future<void> oldUpdate(String chatId) => db
+        .into(db.outboxOps)
+        .insert(
+          OutboxOpsCompanion.insert(
+            kind: OutboxKind.updateChat.name,
+            chatId: Value(chatId),
+            payload: const Value('{}'),
+          ),
+        );
+
+    Future<void> rename(ChatApp app, String title) => renameOpenWebUiConversation(
+      app.container,
+      app.container.read(activeConversationProvider)!.id,
+      title,
+    );
+
+    for (final (how, title, name)
+        in <(String, String, Future<void> Function(ChatApp app))>[
+          (
+            'given, its first question deleted after',
+            'Birds',
+            (app) async {
+              await durableSend(app.container, 'And egrets?', null);
+              await rename(app, 'Birds');
+              await deleteQuestion(app, 'Any herons?');
+            },
+          ),
+          (
+            'given before the question that is left was sent',
+            'Birds',
+            (app) async {
+              await rename(app, 'Birds');
+              await deleteQuestion(app, 'Any herons?');
+              await durableSend(app.container, 'And egrets?', null);
+            },
+          ),
+          (
+            'the chat has, confirmed',
+            'Any herons?',
+            (app) => rename(app, 'Any herons?'),
+          ),
+          (
+            'the chat has, confirmed, its first question deleted after',
+            'Any herons?',
+            (app) async {
+              await durableSend(app.container, 'And egrets?', null);
+              await rename(app, 'Any herons?');
+              await deleteQuestion(app, 'Any herons?');
+            },
+          ),
+          (
+            'given to a chat with an old update waiting',
+            'Birds',
+            (app) async {
+              await oldUpdate(app.container.read(activeConversationProvider)!.id);
+              await rename(app, 'Birds');
+            },
+          ),
+        ]) {
+      test('a name $how, stays after a restart', () async {
+        var app = start(online: false);
+        final localId = await written(app, ['Any herons?']);
+        await name(app);
+        app.container.dispose();
+
+        app = start(online: true, answering: server);
+        await app.engine.drainNow();
+        await pumpEventQueue();
+        final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+        check((await db.chatsDao.getChat(chatId))!.title).equals(title);
+        check((server.getChatById(chatId)!['chat'] as Map)['title'])
+            .equals(title);
+        check(app.web.tasksAsked).length.equals(1);
+        check(app.web.tasksAsked.single)
+            .isA<Map<String, dynamic>>()
+            .not((it) => it.containsKey('title_generation'));
+      });
+    }
+
+    for (final (how, title) in [
+      ('given', 'Birds'),
+      ('the chat has, confirmed', 'Any herons?'),
+    ]) {
+      test('a name $how, while the request for the first answer is prepared '
+          'stays', () async {
+        final app = start(online: false, answering: server);
+        await written(app, ['Any herons?']);
+        final hold = app.web.holdSettings = Completer<void>();
+        app.goOnline();
+        final draining = app.engine.drainNow();
+        await app.web.settingsAsked.future;
+        final renaming = rename(app, title);
+        await pumpEventQueue();
+        hold.complete();
+        await Future.wait([draining, renaming]);
+        await pumpEventQueue();
+        check(app.web.tasksAsked.single)
+            .isA<Map<String, dynamic>>()
+            .not((it) => it.containsKey('title_generation'));
+      });
+    }
+
+    test('an old update waiting does not keep a deleted question as the name '
+        'of the chat', () async {
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?', 'And egrets?']);
+      await oldUpdate(localId);
+      await deleteQuestion(app, 'Any herons?');
+      check((await db.chatsDao.getChat(localId))!.title).equals('And egrets?');
+    });
+
+    test('a pin set on another device stays when a chat with an old update '
+        'waiting gets its id', () async {
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      await oldUpdate(localId);
+      client.holdReply = Completer<void>();
+      app.goOnline();
+      final draining = app.engine.drainNow();
+      await client.made.future;
+      final chatId = server.getChatList().single['id'] as String;
+      server.togglePin(chatId);
+      await app.pull();
+      client.holdReply!.complete();
+      await draining;
+      await app.engine.drainNow();
+
+      check(server.getChatById(chatId)!['pinned']).equals(true);
+      check((await db.select(db.chats).get()).single)
+        ..has((row) => row.id, 'id').equals(chatId)
+        ..has((row) => row.pinned, 'pinned').isTrue();
+    });
+
+    for (final refused in [false, true]) {
+    test('changes of a chat go past an answer ${refused ? 'the app refused to '
+        'ask for' : 'given up on'}, which stays as it was there and can be '
+        'retried', () async {
+      server.seedFolder('birds');
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      final op = (await db.select(db.outboxOps).get())
+          .singleWhere((op) => op.kind == OutboxKind.requestCompletion.name);
+      await db.outboxDao.markParked(op.seq, error: 'no such model');
+      app.goOnline();
+      await app.engine.drainNow();
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final answerId = requestCompletionAnswerIds(op.payload).single;
+      Object? answer() => (((server.getChatById(chatId)!['chat']
+          as Map)['history'] as Map)['messages'] as Map)[answerId];
+      final asCreated = jsonEncode(answer());
+      if (refused) {
+        await db.messagesDao.markAssistantCompletionRefused(
+          chatId: chatId,
+          messageId: answerId,
+          error: const ChatMessageError(content: 'No such model.'),
+        );
+      }
+
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        chatId,
+        title: const Value('Wading birds'),
+        enqueue: true,
+      );
+      final clock = db.chatsDao.localTitleClock;
+      await app.engine.drainNow();
+      check((server.getChatById(chatId)!['chat'] as Map)['title'])
+          .equals('Wading birds');
+      // A list read before this keeps the name.
+      check(db.chatsDao.titleWrittenSince(chatId, clock)).isTrue();
+      check(jsonEncode(answer())).equals(asCreated);
+      check((await db.outboxDao.opBySeq(op.seq))!.status)
+          .equals(OutboxStatus.failed);
+      check(app.runner.asked).isEmpty();
+      // Here it still says why, also once the server's copy was read: as it
+      // is, and changed by another device.
+      Future<bool> saysWhy() async =>
+          (await db.messagesDao.getMessage(chatId, answerId))!
+              .payload
+              .contains('No such model.');
+      check(await saysWhy()).equals(refused);
+      await app.engine.pullChatNow(chatId);
+      check(await saysWhy()).equals(refused);
+      server
+        ..tick(60)
+        ..togglePin(chatId);
+      await app.pull();
+      check(await saysWhy()).equals(refused);
+
+      await db.outboxDao.requeueParked(op.seq, nowEpochSeconds: 0);
+      await app.engine.drainNow();
+      check(app.runner.asked)
+          .deepEquals([(chat: chatId, answer: answerId)]);
+      check(await waiting()).isEmpty();
+    });
+    }
+
+    test('a change past a refused answer the server holds unfinished stops no '
+        'reply that runs in the chat', () async {
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      final op = (await db.select(db.outboxOps).get())
+          .singleWhere((op) => op.kind == OutboxKind.requestCompletion.name);
+      await db.outboxDao.markParked(op.seq, error: 'no such model');
+      app.goOnline();
+      await app.engine.drainNow();
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final answerId = requestCompletionAnswerIds(op.payload).single;
+      final history = Map<String, dynamic>.from(
+        (server.getChatById(chatId)!['chat'] as Map)['history'] as Map,
+      );
+      final messages = Map<String, dynamic>.from(history['messages'] as Map);
+      messages[answerId] = {...messages[answerId] as Map, 'done': false};
+      server
+        ..saveFromTask(chatId, {
+          'history': {...history, 'messages': messages},
+        })
+        // Another device's reply.
+        ..runTask(chatId, 'task-elsewhere');
+      await db.messagesDao.markAssistantCompletionRefused(
+        chatId: chatId,
+        messageId: answerId,
+        error: null,
+      );
+
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        chatId,
+        title: const Value('Wading birds'),
+        enqueue: true,
+      );
+      await app.engine.drainNow();
+      check((server.getChatById(chatId)!['chat'] as Map)['title'])
+          .equals('Wading birds');
+      check(server.chatStops).isEmpty();
+      check(server.getTaskIdsByChat(chatId)).deepEquals(['task-elsewhere']);
+    });
+
+    for (final early in [true, false]) {
+      test('they reach the copy the server made in a try whose reply was lost, '
+          '${early ? 'made before' : 'made after'} it', () async {
+        server.seedFolder('birds');
+        final app = start(online: false);
+        final localId = await written(app, ['Any herons?']);
+        if (early) await arrange(app, localId);
+        client.loseReply = true;
+        app.goOnline();
+        await app.engine.drainNow();
+        client.loseReply = false;
+        if (!early) await arrange(app, localId);
+
+        await app.pull();
+        await app.engine.drainNow();
+        await checkArranged(localId);
+      });
+    }
+
+    test('they are kept when a pull stores the chat the server just made '
+        'before its reply arrives', () async {
+      server.seedFolder('birds');
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      await arrange(app, localId);
+      client.holdReply = Completer<void>();
+      app.goOnline();
+      final draining = app.engine.drainNow();
+      await client.made.future;
+      await app.pull();
+      check(await db.select(db.chats).get()).length.equals(2);
+      client.holdReply!.complete();
+      await draining;
+      await app.engine.drainNow();
+
+      await checkArranged(localId);
+    });
+
+    test('they are made on the server when it is making the chat meanwhile',
+        () async {
+      server.seedFolder('birds');
+      client.holdCreate = Completer<void>();
+      final app = start(online: true);
+      final sending = durableSend(app.container, 'Any herons?', null);
+      await client.creating.future;
+      await pumpEventQueue();
+      final localId = app.container.read(activeConversationProvider)!.id;
+      app.web.server = server;
+      final arranging = arrange(app, localId);
+      await pumpEventQueue();
+      client.holdCreate!.complete();
+      await Future.wait([sending, arranging]);
+
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final made = server.getChatById(chatId)!;
+      check(
+        (
+          (made['chat'] as Map)['title'],
+          made['folder_id'],
+          made['pinned'],
+          made['archived'],
+        ),
+      ).equals(('Wading birds', 'birds', true, true));
+      final chat = '/api/v1/chats/$chatId';
+      check(app.web.asked)..contains(chat)..contains('$chat/folder');
+      check(app.web.asked.where((path) => path.contains('local:'))).isEmpty();
     });
 
     test('a message deleted between two others leaves the later one after the '

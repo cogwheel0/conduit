@@ -14,6 +14,7 @@ import '../../../core/utils/model_logos.dart'
 
 import 'package:share_plus/share_plus.dart';
 
+import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/streaming_markdown_widget.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
@@ -88,7 +89,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatComposerTextInsertionTargetId,
         chatForkAvailabilityProvider,
         comparisonAnswerStopPermittedProvider,
-        isChatStreamingProvider,
+        isChatAnswerOwedProvider,
         sendMessageWithContainer,
         streamingContentProvider,
         chatMessagesProvider;
@@ -292,6 +293,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   String? _cachedAvatarIconUrl;
   // The label as shown, in the app's language: a voice reply's names it.
   String? _cachedAvatarLabel;
+  Color? _cachedAvatarColor;
   // Hysteresis for the action row: a message that has streamed in this widget's
   // lifetime must reach a settled completion before the action row appears, so
   // a transient in-progress state can never flash the row mid-stream. Settled
@@ -1146,7 +1148,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (_cachedAvatar != null &&
         _cachedAvatarModelName == modelName &&
         _cachedAvatarIconUrl == iconUrl &&
-        _cachedAvatarLabel == label) {
+        _cachedAvatarLabel == label &&
+        _cachedAvatarColor == theme.textSecondary) {
       return;
     }
     final hasIcon = iconUrl != null && iconUrl.isNotEmpty;
@@ -1189,6 +1192,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     _cachedAvatarModelName = modelName;
     _cachedAvatarIconUrl = iconUrl;
     _cachedAvatarLabel = label;
+    _cachedAvatarColor = theme.textSecondary;
   }
 
   String _resolveActiveModelName() {
@@ -1704,6 +1708,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       parentGone: info.parentGone,
       offline: info.isOffline,
       settingsUnread: info.settingsUnread,
+      httpsOnly: info.httpsOnly,
       alwaysRefused: info.showsFailed
           ? null
           : ref.watch(queuedAlwaysRefusalProvider),
@@ -1720,6 +1725,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
       QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
       QueuedCardLine.settingsUnread => l10n.settingsUnread,
+      QueuedCardLine.httpsOnly => l10n.serverTakesHttpsOnly,
       QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
       QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,
       QueuedCardLine.pending => l10n.chatQueuedPendingMessage,
@@ -1925,7 +1931,13 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   /// Shows error content in a red-tinted container with an info icon.
   Widget _buildErrorBanner(ChatMessageError error) {
     final theme = Theme.of(context);
-    final errorColor = theme.colorScheme.error;
+    final fill = theme.colorScheme.error.withValues(alpha: 0.1);
+    // The error colour reads on the page, but not on its own tint over it.
+    final errorColor = withMinContrast(
+      theme.colorScheme.error,
+      Color.alphaBlend(fill, context.conduitTheme.surfaceBackground),
+      4.5,
+    );
     final displayText = assistantErrorText(
       AppLocalizations.of(context)!,
       error,
@@ -1934,8 +1946,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     return Container(
       padding: const EdgeInsets.all(Spacing.md),
       decoration: BoxDecoration(
-        color: errorColor.withValues(alpha: 0.1),
-        border: Border.all(color: errorColor.withValues(alpha: 0.2)),
+        color: fill,
+        border: Border.all(
+          color: theme.colorScheme.error.withValues(alpha: 0.2),
+        ),
         borderRadius: BorderRadius.circular(Spacing.sm),
       ),
       child: Row(
@@ -2402,6 +2416,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         return EnhancedAttachment(
           key: ValueKey('file_attachment_$attachmentId'),
           attachmentId: attachmentId,
+          file: file,
           isMarkdownFormat: true,
           constraints: const BoxConstraints(maxWidth: 300, maxHeight: 100),
           disableAnimation: _uiTreatsAsStreaming,
@@ -2801,7 +2816,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ),
       ),
     );
-    final isChatStreaming = ref.read(isChatStreamingProvider);
+    final answerOwed = ref.watch(isChatAnswerOwedProvider);
     final activeUsage = _resolveActiveUsage();
     final messageId = _messageId;
     final activeError = _getActiveError();
@@ -2861,8 +2876,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       (
         responseCompleted: _responseCompleted,
         uiStreaming: _uiTreatsAsStreaming,
-        rowStreaming: widget.isStreaming,
-        chatStreaming: isChatStreaming,
+        chatStreaming: answerOwed,
         readOnly: widget.readOnly,
         voiceReply: _isVoiceReply,
         allowsRegenerate: widget.allowsRegenerate,

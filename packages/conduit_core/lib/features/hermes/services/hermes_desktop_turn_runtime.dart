@@ -40,9 +40,6 @@ Map<String, Object?> hermesPromptSubmitParams({
 
 /// A turn whose admission a restart cut off (receipt `unknown`): Hermes does
 /// not resume it.
-const String _kHermesUnknownAdmissionMessage =
-    'Hermes restarted while this message ran and does not know how far it '
-    'got. Check the chat for its reply.';
 
 /// Whether Hermes refused a submit only for `confirm_deep_truncate`, which
 /// gateways before v0.23 do not know.
@@ -72,10 +69,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     if (!freshSession &&
         (sessionState == null ||
             sessionState == HermesDesktopTurnState.unsupportedGateway)) {
-      throw StateError(
-        'This Hermes Desktop Gateway is too old for safe chat recovery. '
-        'Upgrade Hermes and try again.',
-      );
+      throw HermesGatewayTooOld();
     }
     if (!_sessionProfiles.containsKey(binding.storedId)) {
       await _applySessionOptions(binding, options, cancelToken: cancelToken);
@@ -172,11 +166,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           state != HermesDesktopTurnState.unsupportedGateway;
     }
 
-    void finish({
-      String? error,
-      HermesErrorSurface? surface,
-      bool authoritativeIdle = false,
-    }) {
+    void finish({HermesRunError? error, bool authoritativeIdle = false}) {
       if (terminal) return;
       terminal = true;
       _eventBuffer.deactivate(activeRuntimeId);
@@ -188,9 +178,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           runtimeId: binding.runtimeId,
         );
       }
-      if (error != null) {
-        controller.add(HermesRunError(error, surface: surface));
-      }
+      if (error != null) controller.add(error);
       controller.add(const HermesRunDone());
       unawaited(subscription.cancel());
       unawaited(disconnectSubscription.cancel());
@@ -296,7 +284,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final surface = failed
               ? HermesErrorSurface.fromCompletion(
                   payload,
-                  sensitiveValues: config.sensitiveValues,
+                  sensitiveValues: hermesSentSecrets(this),
                 )
               : null;
           // A classified failure's text is its error copy, not an answer,
@@ -319,17 +307,23 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
                   outcome == 'steered')) {
             finish(
               error: outcome == 'cancelled'
-                  ? 'Hermes cancelled this message before running it.'
+                  ? const HermesRunError(
+                      'Hermes cancelled this message before running it.',
+                      code: AnswerErrorCode.cutOff,
+                    )
                   : null,
             );
           } else if (failed) {
             finish(
-              error: value('error').isNotEmpty
-                  ? value('error')
-                  : errorCopy && content.isNotEmpty
-                  ? content
-                  : 'Hermes failed to complete the response.',
-              surface: surface,
+              error: interrupted
+                  ? HermesRunError.interrupted(surface: surface)
+                  : HermesRunError.said(
+                      value('error').isEmpty && errorCopy
+                          ? content
+                          : value('error'),
+                      fallback: 'Hermes failed to complete the response.',
+                      surface: surface,
+                    ),
             );
           } else if (forwarded) {
             // The owner wrote the reply to the stored transcript; read it.
@@ -465,12 +459,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         case 'error':
           if (promptAcknowledged) {
             finish(
-              error: value('message').isEmpty
-                  ? 'Hermes failed.'
-                  : value('message'),
-              surface: HermesErrorSurface.fromCompletion(
-                payload,
-                sensitiveValues: config.sensitiveValues,
+              error: HermesRunError.said(
+                value('message'),
+                fallback: 'Hermes failed.',
+                surface: HermesErrorSurface.fromCompletion(
+                  payload,
+                  sensitiveValues: hermesSentSecrets(this),
+                ),
               ),
             );
           }
@@ -568,18 +563,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             // A drop while it was asked: the next pass asks again.
             if (status == null && droppedAgain) return;
             if (status == null) {
-              finish(
-                error:
-                    'Hermes could not say whether this message ran. '
-                    'Check the chat for its reply.',
-              );
+              finish(error: kHermesAdmissionUnanswered);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
             }
             // `unknown`: a restart cut the run off, and Hermes does not know
             // how far it got.
             if (status == 'unknown') {
-              finish(error: _kHermesUnknownAdmissionMessage);
+              finish(error: kHermesUnknownAdmission);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
             }
@@ -596,7 +587,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           if (error is HermesDesktopRpcException && error.disconnected) {
             droppedAgain = true;
           } else if (!terminal) {
-            finish(error: error.toString());
+            // The turn goes on without this window, or is over already.
+            finish(
+              error: HermesRunError(
+                error.toString(),
+                code: AnswerErrorCode.hermesUnsure,
+              ),
+            );
           }
         } finally {
           disconnectReconciliationRunning = false;
@@ -735,7 +732,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           data: {'errorType': error.runtimeType.toString()},
         );
         await _detachStaged(binding.runtimeId, stagedPaths);
-        finish(error: error.toString());
+        finish(error: HermesRunError(error.toString(), cause: error));
         return response();
       }
     }
@@ -777,7 +774,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           data: {'errorType': error.runtimeType.toString()},
         );
         await _detachStaged(binding.runtimeId, stagedPaths);
-        finish(error: error is StateError ? error.message : error.toString());
+        finish(
+          error: HermesRunError(
+            error is StateError ? error.message : error.toString(),
+            cause: error,
+          ),
+        );
         return response();
       }
     }
@@ -849,6 +851,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         scope: 'hermes/desktop/ws',
         data: {'errorType': error.runtimeType.toString()},
       );
+      // Sent, with no answer that refuses it: whatever is found out below
+      // without finding the prompt does not say that Hermes hasn't got it.
+      final unsure =
+          submitting &&
+          !(error is HermesDesktopRpcException && !error.deliveryAmbiguous);
       // Only a lost `prompt.submit` is sent again: a slash edit that lost
       // its answer must not reach the agent as a prompt. Its kept request
       // makes repeating the command apply it once.
@@ -880,7 +887,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             _emitTranscriptChange(storedId);
           } else if (submitted is Map && submitted['status'] == 'unknown') {
             // A restart cut it off; Hermes will not resume it.
-            finish(error: _kHermesUnknownAdmissionMessage);
+            finish(error: kHermesUnknownAdmission);
             _emitTranscriptChange(storedId);
           } else {
             if (hasAuthoritativeState()) {
@@ -950,7 +957,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
       await _detachStaged(binding.runtimeId, stagedPaths);
       if (freshSession) _freshSessionIds.add(storedId);
-      finish(error: error.toString());
+      finish(
+        error: HermesRunError(
+          error.toString(),
+          cause: unsure ? null : error,
+          code: unsure ? AnswerErrorCode.hermesUnsure : null,
+        ),
+      );
     }
     return response();
   }
@@ -1076,7 +1089,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     final runtimeId = validateHermesOpaqueIdentifier(event.sessionId);
     final requestId = validateHermesOpaqueIdentifier(
       event.payload['request_id'] ?? event.payload['id'],
-      sensitiveValues: config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(this),
     );
     if (storedId == null || runtimeId == null || requestId == null) return false;
     final kind = switch (event.type) {
@@ -1113,7 +1126,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
               redact: _redactClarifyText,
             )
           : const [],
-      sensitiveValues: config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(this),
       profile: _sessionProfiles[storedId],
       approval: hermesApprovalTarget(event.payload),
     );
@@ -1122,7 +1135,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
   /// A clarify question's text, or a locked answer, redacted whole before
   /// the form is parsed, which shortens it.
   String? _redactClarifyText(String text) =>
-      hermesRedactPendingDecisionText(text, config.sensitiveValues);
+      hermesRedactPendingDecisionText(text, hermesSentSecrets(this));
 
   Future<void> _rememberPendingDecision(
     HermesSessionBinding binding, {
@@ -1148,7 +1161,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     choices: choices,
     multiSelect: multiSelect,
     questions: questions,
-    sensitiveValues: config.sensitiveValues,
+    sensitiveValues: hermesSentSecrets(this),
     profile: _sessionProfiles[binding.storedId],
     approval: approval,
   );

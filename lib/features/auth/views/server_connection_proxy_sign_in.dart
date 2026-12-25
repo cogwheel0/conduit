@@ -104,7 +104,9 @@ extension _ProxySignIn on _ServerConnectionPageState {
         RouteNames.proxyAuth,
         extra: ProxyAuthConfig(
           serverConfig: tempConfig,
-          freshSession: widget.addingAccount,
+          // Whoever signed in at this proxy last is not known to be who
+          // connects now. An address edited is an account's own.
+          freshSession: !_editingRoutes,
           onFinished: (result) {
             routeEditing?.end();
             unawaited(

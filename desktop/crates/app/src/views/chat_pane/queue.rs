@@ -1,0 +1,409 @@
+//! The messages waiting in the open chat: editing, removing and sending one,
+//! and the same for a Hermes chat's queue, which its gateway holds.
+
+use conduit_protocol::NoticeLevel;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{App, Context, Entity, Window};
+
+use super::ChatPane;
+use crate::l10n::ActiveL10n as _;
+use crate::views::chat::queue::{HermesQueueEditing, QueueEditing};
+
+impl ChatPane {
+    // ── The queue ───────────────────────────────────────────────────────
+
+    pub fn edit_queued(
+        &mut self,
+        draft_id: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = text.to_string();
+        let input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx);
+            s.set_value(text, window, cx);
+            s
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
+        self._subscriptions.push(cx.subscribe_in(
+            &input,
+            window,
+            |this, _, e: &InputEvent, window, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    this.save_queue_edit(window, cx);
+                }
+            },
+        ));
+        self.queue_edit = Some(QueueEditing {
+            draft_id: draft_id.to_string(),
+            input,
+        });
+        cx.notify();
+    }
+
+    /// Saves the inline edit. The editor, with what was typed, stays until
+    /// `queue.edit` takes it; a refusal (a message already going out) is
+    /// said by the chat's failure notice and leaves the text to try again.
+    pub fn save_queue_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(edit), Some(chat)) = (&self.queue_edit, &self.chat) else {
+            return;
+        };
+        let text = edit.input.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            self.queue_edit = None;
+            self.focus_composer(window, cx);
+            cx.notify();
+            return;
+        }
+        let draft_id = edit.draft_id.clone();
+        let input = edit.input.entity_id();
+        let task = chat
+            .store
+            .update(cx, |s, cx| s.queue_edit(&draft_id, &text, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // The editor that asked, still holding what was saved: text
+                // typed while the save was out stays to be saved again.
+                let same = this.queue_edit.as_ref().is_some_and(|e| {
+                    e.draft_id == draft_id
+                        && e.input.entity_id() == input
+                        && e.input.read(cx).value().trim() == text
+                });
+                if saved && same {
+                    this.queue_edit = None;
+                    this.focus_composer(window, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn cancel_queue_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_edit = None;
+        self.focus_composer(window, cx);
+        cx.notify();
+    }
+
+    pub fn remove_queued(&mut self, draft_id: &str, cx: &mut Context<Self>) {
+        if let Some(chat) = &self.chat {
+            chat.store
+                .update(cx, |s, cx| s.queue_remove(draft_id, cx))
+                .detach();
+            let text = cx.l10n().queued_draft_removed();
+            self.toast(NoticeLevel::Info, text, cx);
+        }
+    }
+
+    /// Stop & Send: the answer stops and this message goes now.
+    pub fn send_queued_now(&mut self, draft_id: &str, cx: &mut Context<Self>) {
+        let Some(chat) = &self.chat else {
+            return;
+        };
+        let task = chat
+            .store
+            .update(cx, |s, cx| s.queue_send_now(draft_id, cx));
+        cx.spawn(async move |this, cx| {
+            let outcome = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let l10n = cx.l10n().clone();
+                let message = match outcome.as_deref() {
+                    Some("admitted") | None => return,
+                    Some("stopFailed") => l10n.queued_draft_stop_failed(),
+                    Some("blockedByUpload") => l10n.queued_draft_uploading(),
+                    _ => l10n.queued_drafts_send_failed(),
+                };
+                this.toast(NoticeLevel::Warning, message, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub fn retry_queue(&mut self, cx: &mut Context<Self>) {
+        if let Some(chat) = &self.chat {
+            chat.store.update(cx, |s, cx| s.queue_retry(cx)).detach();
+        }
+    }
+
+    // ── A Hermes chat's queue (the gateway's) ───────────────────────────
+
+    /// The Hermes chat shown, with its work: its queue comes with it.
+    pub(super) fn hermes_shown(
+        &self,
+        cx: &App,
+    ) -> Option<(String, Entity<crate::stores::hermes_work::HermesWorkStore>)> {
+        let hermes = self.chat.as_ref()?.store.read(cx).hermes.clone();
+        let chat_id = hermes.read(cx).chat_id().to_string();
+        Some((chat_id, hermes))
+    }
+
+    /// Drops `chat_id`'s edit when it was begun on another Hermes connection
+    /// than the one whose queue is shown: its turn is that connection's.
+    fn drop_stale_hermes_edit(&mut self, chat_id: &str, cx: &App) {
+        let Some((shown, hermes)) = self.hermes_shown(cx) else {
+            return;
+        };
+        let now = hermes.read(cx).queue_connection();
+        if shown == chat_id
+            && self
+                .hermes_queue_edits
+                .get(chat_id)
+                .is_some_and(|e| now.is_some() && e.connection.is_some() && e.connection != now)
+        {
+            self.hermes_queue_edits.remove(chat_id);
+        }
+    }
+
+    /// A queued turn's editor field holding `text`, focused; Return saves
+    /// it.
+    fn hermes_editor(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let text = text.to_string();
+        let input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx);
+            s.set_value(text, window, cx);
+            s
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
+        self._subscriptions.push(cx.subscribe_in(
+            &input,
+            window,
+            |this, _, e: &InputEvent, window, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    this.save_hermes_queue_edit(window, cx);
+                }
+            },
+        ));
+        input
+    }
+
+    /// Edits queued turn `turn_id` in place. Only one edit at a time per
+    /// chat: one already open stays.
+    pub fn edit_hermes_queued(
+        &mut self,
+        turn_id: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((chat_id, hermes)) = self.hermes_shown(cx) else {
+            return;
+        };
+        self.drop_stale_hermes_edit(&chat_id, cx);
+        if self.hermes_queue_edits.contains_key(&chat_id) {
+            return;
+        }
+        let input = self.hermes_editor(text, window, cx);
+        let connection = hermes.read(cx).queue_connection();
+        self.hermes_queue_edits.insert(
+            chat_id,
+            HermesQueueEditing {
+                turn_id: turn_id.to_string(),
+                input,
+                connection,
+                edit_id: None,
+                edit_text: None,
+                saving: false,
+            },
+        );
+        cx.notify();
+    }
+
+    /// Sends the shown chat's edit to the gateway. The editor stays, and
+    /// cannot be saved again, until the gateway answers.
+    pub fn save_hermes_queue_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((chat_id, hermes)) = self.hermes_shown(cx) else {
+            return;
+        };
+        self.drop_stale_hermes_edit(&chat_id, cx);
+        let Some(edit) = self.hermes_queue_edits.get_mut(&chat_id) else {
+            cx.notify();
+            return;
+        };
+        if edit.saving {
+            return;
+        }
+        let text = edit.input.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            self.hermes_queue_edits.remove(&chat_id);
+            self.focus_composer(window, cx);
+            cx.notify();
+            return;
+        }
+        edit.saving = true;
+        // An earlier try's id goes only with the words sent under it: the
+        // gateway answers that id with the edit it made of those words.
+        let edit_id = edit
+            .edit_id
+            .clone()
+            .filter(|_| edit.edit_text.as_deref() == Some(text.as_str()));
+        let call = hermes.read(cx).edit_queued(
+            &chat_id,
+            &edit.turn_id,
+            &text,
+            edit_id,
+            edit.connection.clone(),
+        );
+        let input = edit.input.entity_id();
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = call.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.hermes_edit_answered(&chat_id, input, &text, result, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// What the gateway did with an edit of `chat_id`'s queue. The words
+    /// are never dropped: a saved edit closes (anything typed while it was
+    /// out goes to the message box); one the gateway could not use goes to
+    /// the message box, with why, once its chat is shown; one whose outcome
+    /// is not known stays to be saved again under the same id. Only another
+    /// Hermes connection drops it, as it does the queue.
+    fn hermes_edit_answered(
+        &mut self,
+        chat_id: &str,
+        input: gpui_kit::EntityId,
+        saved: &str,
+        result: Result<conduit_protocol::HermesQueueResult, conduit_daemon::RpcError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use conduit_protocol::HermesQueueOutcome as Outcome;
+        // On screen: not while another chat is shown, nor while this one is
+        // kept loaded behind another area's item or in a hidden window.
+        let shown =
+            self.chat_on_screen && self.hermes_shown(cx).is_some_and(|(id, _)| id == chat_id);
+        // Cancelled while it was out: the user set it aside.
+        let Some(edit) = self
+            .hermes_queue_edits
+            .get_mut(chat_id)
+            .filter(|e| e.input.entity_id() == input)
+        else {
+            return;
+        };
+        edit.saving = false;
+        let typed = edit.input.read(cx).value().trim().to_string();
+        let l10n = cx.l10n().clone();
+        let words_back =
+            |this: &mut Self, message: String, window: &mut Window, cx: &mut Context<Self>| {
+                this.hermes_queue_edits.remove(chat_id);
+                this.composer
+                    .update(cx, |c, cx| c.restore(&typed, window, cx));
+                this.focus_composer(window, cx);
+                this.toast(NoticeLevel::Warning, message, cx);
+            };
+        match result {
+            Ok(answer) => match answer.outcome {
+                // Words typed while the save was out were not sent: they go
+                // to the message box, or wait in this editor (its turn now
+                // replaced) while another chat is shown.
+                Outcome::Done if !shown && typed != saved => {
+                    edit.edit_id = None;
+                    edit.edit_text = None;
+                }
+                Outcome::Done => {
+                    self.hermes_queue_edits.remove(chat_id);
+                    // Shown (an answer for a chat not on screen moves nothing
+                    // the user is doing in the one that is).
+                    if shown {
+                        if typed != saved {
+                            self.composer
+                                .update(cx, |c, cx| c.restore(&typed, window, cx));
+                        }
+                        self.focus_composer(window, cx);
+                    }
+                }
+                Outcome::Unknown => {
+                    edit.edit_id = answer.edit_id;
+                    edit.edit_text = Some(saved.to_string());
+                    self.toast(
+                        NoticeLevel::Warning,
+                        l10n.desktop_hermes_queue_edit_unknown(),
+                        cx,
+                    );
+                }
+                outcome if shown => {
+                    let message = match outcome {
+                        Outcome::Started => l10n.desktop_hermes_queue_edit_started(),
+                        Outcome::Unsupported => l10n.desktop_hermes_queue_edit_unsupported(),
+                        _ => l10n.desktop_hermes_queue_edit_gone(),
+                    };
+                    words_back(self, message, window, cx);
+                }
+                // Another chat is shown: the editor waits for it, saying the
+                // turn is no longer queued.
+                _ => {}
+            },
+            // The daemon's answer once another Hermes connection is in use
+            // (it refuses the call with this code): the edit was of that
+            // connection's turn, and goes with its queue.
+            Err(e) if e.code == conduit_protocol::ErrorCode::SessionExpired => {
+                self.hermes_queue_edits.remove(chat_id);
+            }
+            Err(e) => {
+                log::warn!("hermes.work.editQueued: {e}");
+                self.toast(NoticeLevel::Warning, l10n.desktop_action_failed(), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn cancel_hermes_queue_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((chat_id, _)) = self.hermes_shown(cx) {
+            self.hermes_queue_edits.remove(&chat_id);
+        }
+        self.focus_composer(window, cx);
+        cx.notify();
+    }
+
+    /// Takes a queued turn out at the gateway, as an Open WebUI chat's
+    /// queue does: the notice says what the gateway did.
+    pub fn remove_hermes_queued(&mut self, turn_id: &str, cx: &mut Context<Self>) {
+        let Some((chat_id, hermes)) = self.hermes_shown(cx) else {
+            return;
+        };
+        let connection = hermes.read(cx).queue_connection();
+        let call = hermes.read(cx).remove_queued(&chat_id, turn_id, connection);
+        cx.spawn(async move |this, cx| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| this.hermes_removal_answered(result, cx));
+        })
+        .detach();
+    }
+
+    fn hermes_removal_answered(
+        &mut self,
+        result: Result<conduit_protocol::HermesQueueResult, conduit_daemon::RpcError>,
+        cx: &mut Context<Self>,
+    ) {
+        use conduit_protocol::HermesQueueOutcome as Outcome;
+        let l10n = cx.l10n().clone();
+        let (level, message) = match result.map(|answer| answer.outcome) {
+            Ok(Outcome::Done) => (NoticeLevel::Info, l10n.queued_draft_removed()),
+            Ok(Outcome::Started) => (
+                NoticeLevel::Warning,
+                l10n.desktop_hermes_queue_remove_started(),
+            ),
+            Ok(Outcome::Gone) => (NoticeLevel::Info, l10n.desktop_hermes_queue_remove_gone()),
+            Ok(Outcome::Unknown) => (
+                NoticeLevel::Warning,
+                l10n.desktop_hermes_queue_remove_unknown(),
+            ),
+            Ok(Outcome::Unsupported) => (NoticeLevel::Warning, l10n.desktop_action_failed()),
+            Err(e) => {
+                log::warn!("hermes.work.removeQueued: {e}");
+                (NoticeLevel::Warning, l10n.desktop_action_failed())
+            }
+        };
+        self.toast(level, message, cx);
+    }
+}

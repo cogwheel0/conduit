@@ -167,10 +167,13 @@ ApiService _api() => ApiService(
   workerManager: WorkerManager(),
 );
 
-Conversation _chat({ChatStorageKind storage = ChatStorageKind.openWebUi}) =>
+Conversation _chat({
+  ChatStorageKind storage = ChatStorageKind.openWebUi,
+  String id = 'stored-chat',
+}) =>
     withChatStorageProvenance(
       Conversation(
-        id: 'stored-chat',
+        id: id,
         title: 'A chat',
         createdAt: DateTime.utc(2026, 7, 13),
         updatedAt: DateTime.utc(2026, 7, 13),
@@ -283,6 +286,7 @@ void main() {
         conversationsProvider.overrideWith(_Conversations.new),
         modelsProvider.overrideWith(_Models.new),
         foldersProvider.overrideWith(_Folders.new),
+        foldersAvailableProvider.overrideWithValue(true),
         toolsListProvider.overrideWith(_Tools.new),
         currentUserProvider2.overrideWithValue(
           const User(
@@ -351,6 +355,46 @@ void main() {
     // The transcript says what it is, so it cannot be mistaken for a backup.
     expect(find.text(_en.chatExportMarkdownDescription), findsOneWidget);
   });
+
+  for (final (name, stored) in [
+    ('a chat its server does not have yet offers what can be done with it here',
+        true),
+    ('a temporary chat offers none of a chat\'s own actions', false),
+  ]) {
+    testWidgets(name, (tester) async {
+      final chat = _chat(id: 'local:draft');
+      await mountPage(
+        tester,
+        active: stored ? chat : chat.copyWith(metadata: const {}),
+      );
+
+      final more = find.byIcon(Icons.more_vert);
+      if (more.evaluate().isNotEmpty) await openOverflow(tester);
+      final own = [
+        _en.pin,
+        _en.archive,
+        _en.shareChat,
+        _en.rename,
+        _en.move,
+        _en.delete,
+      ];
+      expect(
+        [
+          for (final label in own)
+            if (find.text(label).evaluate().isNotEmpty) label,
+        ],
+        stored ? own : isEmpty,
+      );
+      for (final label in [
+        _en.generateTitle,
+        _en.libreChatDuplicateChat,
+        _en.markAsUnread,
+        _en.chatExportAction,
+      ]) {
+        expect(find.text(label), findsNothing);
+      }
+    });
+  }
 
   testWidgets('the backup is the whole chat with every branch and the unsent '
       'edit, as a JSON file', (tester) async {

@@ -25,6 +25,15 @@ Future<void> moveOpenWebUiConversation(
       );
       if (rows == 0) missing = rawId;
     },
+    unsent: (db, rawId) async {
+      stored = db.foldersDao.folderToStore(folderId);
+      db.chatsDao.noteFolderSetHere(rawId, stored);
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        rawId,
+        folderId: Value(stored),
+        enqueue: true,
+      );
+    },
     show: (chat, _) => chat.copyWith(folderId: stored),
     // One only the server holds, as its search finds, is fetched to be shown
     // in the folder: no pull looks at it again for a move.
@@ -209,6 +218,7 @@ Future<T> _changeOpenWebUiChat<T>(
   required Future<T> Function(ApiService api, String rawId) request,
   required Future<void> Function(AppDatabase db, String rawId, T answer) store,
   required Conversation Function(Conversation chat, T answer) show,
+  Future<T> Function(AppDatabase db, String rawId)? unsent,
   Future<void> Function()? afterwards,
 }) async {
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
@@ -221,6 +231,7 @@ Future<T> _changeOpenWebUiChat<T>(
       conversationId,
       request,
       store: store,
+      unsent: unsent,
       show: (rawId, answer) {
         // A chat of another store can have the same id.
         final scopedId = ChatStorageIdentity(

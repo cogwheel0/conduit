@@ -1,56 +1,5 @@
 part of 'api_service.dart';
 
-/// Reports [response] when it is a proxy in front of [server] turning the
-/// request away, its session there having expired.
-///
-/// Open WebUI answers its API with JSON, its refusals included. A proxy
-/// asking for a sign-in answers with a redirect the client does not follow,
-/// with a page it redirected to elsewhere on the same address, or with a
-/// page refusing access -- as [ApiService.checkHealthWithProxyDetection]
-/// tells one. A page answered without a redirect is left out: Open WebUI's
-/// web app answers an address it does not know, as an older server does a
-/// newer endpoint. So is one after a redirect that kept its path, up to
-/// HTTPS say: that is the same address, and a file's content can be a page.
-void _reportProxyRefusal(
-  Response<dynamic> response,
-  Uri? server,
-  ServerConfig connection,
-) {
-  final options = response.requestOptions;
-  // A replay's refusal passes here inside the replay and again on the way
-  // out of the request it replays; it is one refusal.
-  if (options.extra[_proxyRefusalReportedKey] == true) return;
-  // A replay is judged by where it started: an upgrade to HTTPS on the same
-  // host is still the server's own address.
-  if (!requestUsesServerConnectivityOrigin(
-    sameOriginRedirectStart(options),
-    server,
-  )) {
-    return;
-  }
-  final status = response.statusCode ?? 0;
-  final page = answeredWithWebPage(response.headers);
-  final refused =
-      // Unless the request takes a redirect as its answer: Open WebUI
-      // redirects an image it has no copy of to its default image. Accepting
-      // a redirect's status is not enough -- some requests accept every
-      // status only to read an error's body.
-      (publicHealthRedirectStatusCodes.contains(status) &&
-          options.extra[_redirectIsAnswerKey] != true) ||
-      (page && (status == 401 || status == 403)) ||
-      // Taken elsewhere, to a sign-in.
-      (page &&
-          status >= 200 &&
-          status < 300 &&
-          isSameOriginRedirectReplay(options) &&
-          !sameUrlPath(sameOriginRedirectStart(options), options.uri));
-  if (!refused) return;
-  options.extra[_proxyRefusalReportedKey] = true;
-  ConnectivityService.reportRouteRejected(server, connection: connection);
-}
-
-const _proxyRefusalReportedKey = 'conduit.proxyRefusalReported';
-
 /// Reports [response] when it is a gateway error for [server]: a proxy in
 /// front of it that could not reach it.
 void _reportGatewayFailure(Response<dynamic> response, Uri? server) {
@@ -80,6 +29,15 @@ const _transportFailureReportedKey = 'conduit.transportFailureReported';
 
 /// Set on a request whose answer can be a redirect Open WebUI sends itself.
 const _redirectIsAnswerKey = 'conduit.redirectIsAnswer';
+
+/// Set on a request that takes its JSON as bytes: a page in its place is no
+/// answer, as it can be for a file's content.
+const _jsonInBytesKey = 'conduit.jsonInBytes';
+
+Options _jsonInBytesOptions() => Options(
+  responseType: ResponseType.bytes,
+  extra: const {_jsonInBytesKey: true},
+);
 
 abstract class _ApiServiceBase {
   // Declared here, implemented by the family mixins applied over this base.
@@ -170,6 +128,9 @@ abstract class _ApiServiceBase {
   String get baseUrl => serverConfig.url;
   // Callback to notify when auth token becomes invalid
   void Function(AuthFailureKind kind)? onAuthTokenInvalid;
+  /// Told of each answer to this client, while it is the account in use's,
+  /// and whether it can be a proxy's in front of the server.
+  void Function({required bool byProxy})? onAnswered;
   // New callback for the unified auth state manager
   Future<void> Function()? onTokenInvalidated;
   _ApiServiceBase({
@@ -264,6 +225,14 @@ abstract class _ApiServiceBase {
     final connectivityOrigin = Uri.tryParse(serverConfig.url);
     _dio.interceptors.add(
       InterceptorsWrapper(
+        // Where no request can pass it by: a message's stored error may name
+        // the user's own connections, which no server is told, and its files
+        // may hold text read here for a model that is not the server's. Not in
+        // an interceptor of its own, which would hold every request back a step.
+        onRequest: (options, handler) {
+          options.data = withoutDeviceText(withoutAnswerFailures(options.data));
+          handler.next(options);
+        },
         onResponse: (response, handler) {
           try {
             if ((response.statusCode ?? 0) >= 200 &&
@@ -282,7 +251,7 @@ abstract class _ApiServiceBase {
             // Here too for a request that takes every status as an answer,
             // a chat completion among them.
             if (_reportsRouteRefusals && !_disposed) {
-              _reportProxyRefusal(response, connectivityOrigin, serverConfig);
+              _noteWhoAnswered(this, response, connectivityOrigin);
               _reportGatewayFailure(response, connectivityOrigin);
             }
           } catch (_) {}
@@ -293,7 +262,7 @@ abstract class _ApiServiceBase {
           if (response != null && _reportsRouteRefusals && !_disposed) {
             // Reporting must not replace the request's own error.
             try {
-              _reportProxyRefusal(response, connectivityOrigin, serverConfig);
+              _noteWhoAnswered(this, response, connectivityOrigin);
               _reportGatewayFailure(response, connectivityOrigin);
             } catch (_) {}
           }
@@ -2220,6 +2189,7 @@ abstract class _ApiServiceBase {
     String? sessionId,
     String? conversationId,
     required Future<void> Function() abort,
+    ChatMessageError? refusal,
   }) {
     final persistedChatId = conversationId?.trim();
     if (persistedChatId == null ||
@@ -2241,6 +2211,7 @@ abstract class _ApiServiceBase {
       conversationId: conversationId,
       byteStream: const Stream<List<int>>.empty(),
       abort: abort,
+      refusal: refusal,
     );
   }
 
@@ -2256,7 +2227,7 @@ abstract class _ApiServiceBase {
   /// A failure that saved nothing, such as an unknown model, still throws.
   Future<ChatCompletionSession> _recoverSavedReplyOrThrow({
     required int status,
-    required String error,
+    required _CompletionRefusal refusal,
     required String messageId,
     String? sessionId,
     String? conversationId,
@@ -2294,6 +2265,14 @@ abstract class _ApiServiceBase {
           sessionId: sessionId,
           conversationId: conversationId,
           abort: abort,
+          refusal: ChatMessageError(
+            content: refusal.detail,
+            failure: _refusedCompletion(
+              status,
+              refusal,
+              viaTether: viaTether,
+            ).failure,
+          ),
         );
       }
     }
@@ -2303,10 +2282,10 @@ abstract class _ApiServiceBase {
         sessionId == null &&
         chatId != null &&
         chatId.startsWith('local:') &&
-        error.trim() == TemporaryChatUnavailable.serverDetail) {
+        refusal.detail.trim() == TemporaryChatUnavailable.serverDetail) {
       throw const TemporaryChatNeedsConnectionException();
     }
-    throw ChatCompletionHttpException(status, error, viaTether: viaTether);
+    throw _refusedCompletion(status, refusal, viaTether: viaTether);
   }
 
   /// Classifies a fully-parsed JSON body as taskSocket or jsonCompletion.
@@ -2373,37 +2352,11 @@ abstract class _ApiServiceBase {
   // Internal helpers for response classification
   // -----------------------------------------------------------------------
 
-  /// The words of an error answer to a completion request: its `error`, or
-  /// FastAPI's `detail`. A provider's error that Open WebUI passes through
-  /// keeps its words under `error.message`; any other object is kept as JSON.
-  ///
-  /// The refusal's relay to one of the user's devices is read from what this
-  /// returns ([ChatCompletionHttpException.relay]), so a body whose code
-  /// (`tether_interrupted`) names a relay failure its words do not, or names
-  /// another than its words do, stays whole: the code decides.
-  Future<String> _decodeChatCompletionError(Response<ResponseBody> resp) async {
-    try {
-      final bytes = await _collectBytes(resp.data!.stream);
-      final text = utf8.decode(bytes, allowMalformed: true);
-      final json = _tryParseJsonMap(text);
-      if (json == null) return text;
-      final reason = json['error'] ?? json['detail'];
-      final words = switch (reason) {
-        null => text,
-        String() => reason,
-        {'message': final String message} when message.trim().isNotEmpty =>
-          message,
-        Map() || List() => jsonEncode(reason),
-        _ => reason.toString(),
-      };
-      if (tetherRelayFailureOf(json) != tetherRelayFailureOf(words)) {
-        return text;
-      }
-      return words;
-    } catch (_) {
-      return 'status ${resp.statusCode}';
-    }
-  }
+  /// What requests carry that a refusal must not leave in a saved answer.
+  Iterable<String> get sentSecrets => {
+    ?authToken,
+    ...headerSecrets(serverConfig.customHeaders.values),
+  };
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

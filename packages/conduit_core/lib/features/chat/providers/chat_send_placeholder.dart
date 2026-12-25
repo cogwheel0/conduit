@@ -585,8 +585,8 @@ Future<void> durableSend(
     conversation: activeAtSendStart,
     hasTrustedDirectBinding: hasDeviceDirectBinding,
   )) {
-    throw StateError(
-      'On-device direct chats can only continue with a direct connection model.',
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.directChatOtherModel,
     );
   }
 
@@ -594,7 +594,7 @@ Future<void> durableSend(
       activeAtSendStart == null &&
       !asked.temporary &&
       !(selectedModel != null && isLibreChatModel(selectedModel)) &&
-      _chatsAreKeptTemporary(ref);
+      _chatsAreKeptTemporary(ref, session: asked.authSessionEpoch);
   enforcedLate = becomesTemporary();
   final route = chatSendRoute(
     chatSendRouteFactsFor(
@@ -614,6 +614,7 @@ Future<void> durableSend(
   if (selectedModel != null && hasReservedDirectIdentity(selectedModel)) {
     throw StateError('The selected direct connection is no longer available.');
   }
+  _refuseDeviceDocuments(attachments, sentStates);
 
   // No durable backend (reviewer mode, no active server, no model) OR a
   // temporary chat (never persisted): the inline send path.
@@ -769,6 +770,10 @@ Future<void> durableSend(
       owner: sendMutationOwner,
       ownerKey: settingsOwnerKey,
     );
+    final rights = activeAtSendStart == null && !asked.temporary
+        ? accountRightsForNewChat(ref, selectedModel, asked.authSessionEpoch)
+        : null;
+    if (rights != null) await rights;
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {
       required String? legacyChatSystem,
@@ -1135,7 +1140,9 @@ final class _AttachmentFacts {
   final int? size;
 
   bool get complete =>
-      (contentType?.isNotEmpty ?? false) && (name?.isNotEmpty ?? false);
+      (contentType?.isNotEmpty ?? false) &&
+      (name?.isNotEmpty ?? false) &&
+      size != null;
 
   /// These facts, with what they lack taken from [other].
   _AttachmentFacts fill(_AttachmentFacts other) => _AttachmentFacts(
@@ -1250,7 +1257,8 @@ _AttachmentFactsMap _durableAttachmentFactsFromState(
   } catch (_) {}
 
   try {
-    final cachedFiles = ref.read(userFilesProvider).asData?.value;
+    final cachedFiles =
+        (ref.read(userFilesProvider) as AsyncValue<List<FileInfo>>).asData?.value;
     if (cachedFiles != null) {
       for (final FileInfo file in cachedFiles) {
         if (!ids.contains(file.id)) continue;
@@ -1465,4 +1473,17 @@ void _refuseHermesFilesOutsideHermesChats(
     attachmentIds: attachments,
     states: states,
   );
+  // Every model compared is the Open WebUI server's.
+  if (comparison) _refuseDeviceDocuments(attachments, states);
 }
+
+/// Refuses a message to an Open WebUI server that names a document only
+/// this device has, before anything of it is stored or sent.
+void _refuseDeviceDocuments(
+  List<String>? attachments,
+  List<FileUploadState> states,
+) => refuseOtherModelFiles(
+  attachments,
+  taken: (id) => !isDeviceDocumentId(id),
+  states: states,
+);

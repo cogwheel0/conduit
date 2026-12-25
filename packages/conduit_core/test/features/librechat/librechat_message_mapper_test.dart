@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
@@ -234,7 +235,9 @@ void main() {
       'created_at': rows.chat.createdAt,
       'updated_at': rows.chat.updatedAt,
     });
-    check(parsed.messages.single.error?.content).equals(readable);
+    final error = parsed.messages.single.error!;
+    check(error.failure!.known).equals(AnswerErrorCode.refused);
+    check(error.failure!.words).equals(readable.replaceAll('\n', ' '));
   });
 
   test('a running reply keeps its last step open', () {
@@ -261,7 +264,11 @@ void main() {
 
   test('a question is no step while it is open, and one once it is answered',
       () {
-    List<Map<String, dynamic>> items({String? output, bool running = true}) =>
+    List<Map<String, dynamic>> items({
+      String? output,
+      int? progress,
+      bool running = true,
+    }) =>
         LibreChatMessageMapper.outputItems([
           {
             'type': 'tool_call',
@@ -271,11 +278,17 @@ void main() {
               'args': '{"questions":[{"id":"city","question":"Which city?"}]}',
               'type': 'tool_call',
               'output': ?output,
+              'progress': ?progress,
             },
           },
         ], inProgress: running);
 
     check(items()).isEmpty();
+    // The server's note that it is done came without the answer.
+    check(parseOpenWebUIStructuredOutput(items(progress: 1))).single
+        .isA<StructuredOutputToolCallBlock>()
+      ..has((it) => it.done, 'done').isTrue()
+      ..has((it) => it.result, 'result').isNull();
     check(
       items(output: '{"answers":{"city":"port"}}').map((it) => it['type']),
     ).deepEquals(['function_call', 'function_call_output']);

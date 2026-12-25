@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
+    show isFileOnNoServer;
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
     show isLibraryAttachment, libraryAttachmentOf;
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
@@ -18,6 +20,10 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
         serverWrittenKindOfMessage,
         serverWrittenProcessesOf,
         serverWrittenRowsOf;
+import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart'
+    show isDirectToolLoopNoAnswerError;
+import 'package:conduit_core/features/direct_connections/services/direct_refusal_words.dart'
+    show isDirectTooManyImagesError;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -31,6 +37,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
+        isReplyStillRunningError,
         isSettingsUnreadError,
         isSavedServersUnreadError,
         isTailscaleNotConnectedError,
@@ -250,13 +257,14 @@ final class MessageBlocks {
       List<MessageBlockDto>.unmodifiable(blocks.map(_toDto));
 
   static MessageBlockDto _toDto(AssistantBlock block) => switch (block) {
-    AssistantFilesBlock(:final files, :final terminalFiles) => MessageBlockDto(
-      kind: MessageBlockKind.files,
-      files: <ChatFileDto>[
-        ...chatFileDtos(files),
-        ...terminalFiles.map(_terminalFileDto),
-      ],
-    ),
+    AssistantFilesBlock(:final files, :final terminalFiles, :final model) =>
+      MessageBlockDto(
+        kind: MessageBlockKind.files,
+        files: <ChatFileDto>[
+          ...chatFileDtos(files),
+          for (final file in terminalFiles) _terminalFileDto(file, model),
+        ],
+      ),
     AssistantEmbedsBlock(:final embeds) => MessageBlockDto(
       kind: MessageBlockKind.embeds,
       embeds: embedDtos(embeds),
@@ -276,6 +284,8 @@ final class MessageBlocks {
               ChatStatusPhrase.querying => StatusPhrase.querying,
               ChatStatusPhrase.sourcesRetrieved =>
                 StatusPhrase.sourcesRetrieved,
+              ChatStatusPhrase.hermesSavedMessage =>
+                StatusPhrase.hermesSavedMessage,
               ChatStatusPhrase.processing => StatusPhrase.processing,
             },
             count: line.count,
@@ -309,8 +319,24 @@ final class MessageBlocks {
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
+      errorName: switch (block.failure) {
+        null => null,
+        // Read from a server's copy, its account not at hand.
+        final failure => failure.name ?? 'Open WebUI',
+      },
+      serverWords: block.failure?.words,
       type: block.toolsUnsupported
           ? 'directToolsUnsupported'
+          : block.failure?.known == core.AnswerErrorCode.tooManyImages ||
+                (block.failure == null &&
+                    isDirectTooManyImagesError(block.text))
+          ? 'directTooManyImages'
+          : block.failure != null
+          ? 'failure.${block.failure!.code}'
+          : isDirectToolLoopNoAnswerError(block.text)
+          ? 'directToolLoopNoAnswer'
+          : isReplyStillRunningError(block.text)
+          ? 'replyStillRunning'
           : isHeldReplyUnresolvedError(block.text)
           // A polling-only server's reply Conduit stopped waiting for: the
           // core keeps its words in English; the window says it its way.
@@ -533,7 +559,7 @@ int _structuredHash(Object? value) =>
     isBoundedJson(value) ? _deep.hash(value) : identityHashCode(value);
 
 /// A hash of everything besides the content that [message]'s blocks are
-/// made from: whether it is still streaming, its files, status timeline,
+/// made from: whether it is still streaming, its model, files, status timeline,
 /// error, code executions, sources, follow-ups and the visualizations its
 /// output records. Two messages with the same content and the same hash
 /// have the same blocks.
@@ -545,6 +571,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   _structuredHash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
   _deep.hash(displayedTerminalFiles(message.output)),
+  message.model,
   _compactionInputsHash(message.output),
   _deep.hash(recordedVisualizations(message.output)),
   _deep.hash(message.attachmentIds),
@@ -569,6 +596,7 @@ int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _structuredHash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
   _deep.hash(displayedTerminalFiles(version.output)),
+  version.model,
   _compactionInputsHash(version.output),
   _deep.hash(recordedVisualizations(version.output)),
   version.error,
@@ -716,13 +744,17 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
         ?chatFileDto(file),
     ];
 
-ChatFileDto _terminalFileDto(ShownTerminalFile file) => ChatFileDto(
+ChatFileDto _terminalFileDto(
+  ShownTerminalFile file,
+  String? model,
+) => ChatFileDto(
   name: file.name,
   contentType: file.contentType,
   terminal: ChatFileTerminalDto(
     serverId: file.serverId,
     path: file.path,
     page: file.page,
+    modelId: model,
   ),
 );
 
@@ -738,14 +770,7 @@ ChatFileDto? chatFileDto(Map<String, dynamic> file) {
         ? null
         : ChatFileDto(name: item.name, libraryKind: item.kind.name);
   }
-  if (file.containsKey('libreChatFileId') ||
-      const {
-        'hermes_local',
-        'hermes_desktop_file',
-        'hermes_responses_file',
-        'direct_local',
-        'direct_openrouter_pdf',
-      }.contains(file['source'])) {
+  if (file.containsKey('libreChatFileId') || isFileOnNoServer(file)) {
     final name = (file['name'] ?? file['filename'])?.toString() ?? '';
     return ChatFileDto(
       name: name.isEmpty ? 'file' : name,

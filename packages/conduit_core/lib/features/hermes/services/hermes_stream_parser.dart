@@ -3,10 +3,13 @@ import 'dart:convert';
 
 import 'package:openai_dart/openai_dart.dart' as openai;
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/services/openai_responses_codec.dart';
 import 'package:conduit_core/services/sse_frame_scanner.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart'
+    show hermesEndedRunCode;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 
@@ -18,10 +21,19 @@ const String kHermesBudgetExhaustedNotice =
 const String kHermesIncompleteNotice =
     'Hermes stopped before finishing, so this answer may be incomplete.';
 
-/// Shown when a Hermes restart interrupted a run (`run.interrupted`, or a run
-/// whose outcome Conduit had to acknowledge as unknown).
-const String kHermesRunInterruptedMessage =
-    'Hermes restarted, so this run was interrupted.';
+/// A restart cut the run off, and Hermes does not know how far it got.
+const HermesRunError kHermesUnknownAdmission = HermesRunError(
+  'Hermes restarted while this message ran and does not know how far it '
+  'got. Check the chat for its reply.',
+  code: AnswerErrorCode.hermesUnsure,
+);
+
+/// Hermes was asked whether it took the message and did not say.
+const HermesRunError kHermesAdmissionUnanswered = HermesRunError(
+  'Hermes could not say whether this message ran. Check the chat for its '
+  'reply.',
+  code: AnswerErrorCode.hermesUnsure,
+);
 
 // Keep the lexical decoder ceiling above the typed-output traversal ceiling so
 // a moderately over-nested terminal output can still become a useful typed
@@ -185,12 +197,9 @@ Iterable<HermesRunEvent> _mapOpenAiResponseEvent(
 
     case openai.ResponseFailedEvent(:final response):
       yield HermesResponseCreated(response.id);
-      yield HermesRunError(
-        OpenAiResponsesCodec.statusError(
-              response,
-              subject: 'Hermes response',
-            ) ??
-            'Hermes response failed.',
+      yield _failure(
+        response.error?.message,
+        fallback: 'Hermes response failed.',
       );
       yield const HermesRunDone();
 
@@ -224,11 +233,9 @@ Iterable<HermesRunEvent> _mapOpenAiResponseEvent(
 Iterable<HermesRunEvent> _mapTerminalResponse(openai.Response response) sync* {
   yield HermesResponseCreated(response.id);
   final incomplete = response.status == openai.ResponseStatus.incomplete;
-  final statusError = incomplete
-      ? null
-      : OpenAiResponsesCodec.statusError(response, subject: 'Hermes response');
+  final statusError = incomplete ? null : _typedResponseError(response);
   if (statusError != null) {
-    yield HermesRunError(statusError);
+    yield statusError;
     yield const HermesRunDone();
     return;
   }
@@ -397,7 +404,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
       responseMap ?? data,
     );
     if (statusError != null) {
-      yield HermesRunError(statusError);
+      yield statusError;
       yield const HermesRunDone();
       return;
     }
@@ -405,9 +412,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
       responseMap?['output'] ?? data['output'],
     );
     if (output == null) {
-      yield const HermesRunError(
-        'The Hermes response output exceeded Conduit\'s size or shape limit.',
-      );
+      yield _unreadableOutput;
       return;
     }
     if (output.isNotEmpty) yield HermesFinalOutput(output);
@@ -422,9 +427,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
     if (responseId != null && responseId.isNotEmpty) {
       yield HermesResponseCreated(responseId);
     }
-    yield HermesRunError(
-      _failureMessage(responseMap?['error'] ?? data['error']),
-    );
+    yield _failure(responseMap?['error'] ?? data['error']);
     yield const HermesRunDone();
     return;
   }
@@ -440,9 +443,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
       responseMap?['output'] ?? data['output'],
     );
     if (output == null) {
-      yield const HermesRunError(
-        'The Hermes response output exceeded Conduit\'s size or shape limit.',
-      );
+      yield _unreadableOutput;
       return;
     }
     if (output.isNotEmpty) yield HermesFinalOutput(output);
@@ -458,9 +459,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
   // their code/message at the top level rather than under an `error` field.
   if (eventType == 'error') {
     final error = data['error'] ?? data['message'] ?? data['detail'];
-    yield HermesRunError(
-      _isTruthyError(error) ? _errorMessage(error) : 'Hermes run failed.',
-    );
+    yield _failure(error);
     return;
   }
 
@@ -471,9 +470,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
       (data.containsKey('output') || data.containsKey('turn_exit_reason'))) {
     final output = _extractHermesTerminalOutput(data['output']);
     if (output == null) {
-      yield const HermesRunError(
-        'The Hermes response output exceeded Conduit\'s size or shape limit.',
-      );
+      yield _unreadableOutput;
       return;
     }
     if (output.isNotEmpty) yield HermesFinalOutput(output);
@@ -483,7 +480,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
             exitReason.startsWith('max_iterations_reached('))) {
       yield const HermesRunNotice(kHermesBudgetExhaustedNotice);
     } else {
-      yield HermesRunError(_failureMessage(data['error']));
+      yield _failure(data['error']);
     }
     yield const HermesRunDone();
     return;
@@ -491,8 +488,10 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
 
   // A Hermes restart interrupted the run (v0.23+). Its `error` field is a
   // fixed server sentence; show Conduit's own explanation instead.
-  if (eventType == 'run.interrupted') {
-    yield const HermesRunError(kHermesRunInterruptedMessage);
+  final isToolLifecycle = eventType?.contains('tool') ?? false;
+  if (eventType == 'run.interrupted' ||
+      !isToolLifecycle && _lifecycleStatus(eventType, data) == 'interrupted') {
+    yield const HermesRunError.interrupted();
     yield const HermesRunDone();
     return;
   }
@@ -501,9 +500,8 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
   // non-error events (e.g. `tool.completed` carries `error: "False"`). Tool
   // failures remain scoped to their tool row; they do not fail the whole run.
   final error = data['error'];
-  final isToolLifecycle = eventType?.contains('tool') ?? false;
   if (_isTruthyError(error) && !isToolLifecycle) {
-    yield HermesRunError(_errorMessage(error));
+    yield _failure(error);
     return;
   }
 
@@ -618,9 +616,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
       if (status != 'failed') {
         final output = _extractHermesTerminalOutput(data['output']);
         if (output == null) {
-          yield const HermesRunError(
-            'The Hermes response output exceeded Conduit\'s size or shape limit.',
-          );
+          yield _unreadableOutput;
           return;
         }
         if (output.isNotEmpty) {
@@ -628,7 +624,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
         }
       }
       final statusError = _terminalRunStatusError(status, data['error']);
-      if (statusError != null) yield HermesRunError(statusError);
+      if (statusError != null) yield statusError;
       yield const HermesRunDone();
       return;
     }
@@ -660,7 +656,7 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
     // and would otherwise make a cancelled run look successfully completed.
     final statusError = _terminalRunStatusError(status, data['error']);
     if (statusError != null) {
-      yield HermesRunError(statusError);
+      yield statusError;
     } else {
       yield HermesLifecycle(status);
     }
@@ -820,7 +816,9 @@ HermesToolProgress? _maybeToolProgress(
         _str(data['summary']) ??
         _str(data['message']) ??
         _str(data['arguments']) ??
-        (_isTruthyError(data['error']) ? _errorMessage(data['error']) : null),
+        (_isTruthyError(data['error'])
+            ? _failure(data['error']).message
+            : null),
   );
 }
 
@@ -945,64 +943,70 @@ bool _isTruthyError(dynamic error) {
   return true;
 }
 
-String _errorMessage(dynamic error) {
-  if (error is Map) {
-    return _str(error['message']) ??
-        _str(error['detail']) ??
-        'Hermes run failed.';
-  }
-  return _str(error) ?? 'Hermes run failed.';
+/// The failure [error] tells; a falsy marker (`"False"`, `0`, null) says
+/// nothing.
+HermesRunError _failure(
+  dynamic error, {
+  String fallback = 'Hermes run failed.',
+}) => HermesRunError.said(
+  !_isTruthyError(error)
+      ? null
+      : error is Map
+      ? _str(error['message']) ?? _str(error['detail'])
+      : _str(error),
+  fallback: fallback,
+);
+
+/// The turn is over, but not what came of it: Conduit can't read its output.
+const HermesRunError _unreadableOutput = HermesRunError(
+  'The Hermes response output exceeded Conduit\'s size or shape limit.',
+  code: AnswerErrorCode.hermesUnsure,
+);
+
+HermesRunError? _terminalRunStatusError(String status, dynamic error) {
+  final message = switch (status) {
+    'failed' => null,
+    'incomplete' => 'The Hermes response was incomplete.',
+    'cancelled' || 'canceled' => 'Hermes run was cancelled.',
+    'stopped' => 'Hermes run was stopped.',
+    'interrupted' => kHermesRunInterruptedMessage,
+    _ => '',
+  };
+  if (message == null) return _failure(error);
+  return message.isEmpty
+      ? null
+      : HermesRunError(message, code: hermesEndedRunCode(status));
 }
 
-/// Failure message for a terminal error event, falling back to a generic
-/// message when the `error` field is a falsy marker (`"False"` / `0` / null)
-/// rather than a real description.
-String _failureMessage(dynamic error) =>
-    _isTruthyError(error) ? _errorMessage(error) : 'Hermes run failed.';
-
-String? _terminalRunStatusError(String status, dynamic error) {
-  switch (status) {
-    case 'failed':
-      return _failureMessage(error);
-    case 'incomplete':
-      return 'The Hermes response was incomplete.';
-    case 'cancelled':
-    case 'canceled':
-      return 'Hermes run was cancelled.';
-    case 'stopped':
-      return 'Hermes run was stopped.';
-    case 'interrupted':
-      return kHermesRunInterruptedMessage;
-    default:
-      return null;
+HermesRunError? _typedResponseError(openai.Response response) {
+  final said = response.error?.message;
+  if (response.status == openai.ResponseStatus.failed && said != null) {
+    return HermesRunError(said);
   }
+  final message = OpenAiResponsesCodec.statusError(
+    response,
+    subject: 'Hermes response',
+  );
+  return message == null
+      ? null
+      : HermesRunError(message, code: hermesEndedRunCode(response.status.name));
 }
 
-String? _fallbackResponseStatusError(String? status, Map response) {
-  switch (status) {
-    case null:
-    case 'completed':
-      return null;
-    case 'failed':
-      final error = response['error'];
-      return _isTruthyError(error)
-          ? _errorMessage(error)
-          : 'Hermes response failed.';
-    case 'incomplete':
-      final details = response['incomplete_details'];
-      final reason = details is Map ? _str(details['reason']) : null;
-      return reason == null || reason.isEmpty
-          ? 'The Hermes response was incomplete.'
-          : 'The Hermes response was incomplete: $reason.';
-    case 'cancelled':
-    case 'canceled':
-      return 'The Hermes response was cancelled.';
-    case 'queued':
-    case 'in_progress':
-      return 'The Hermes response is not complete.';
-    default:
-      return 'The Hermes response has an unsupported status.';
+HermesRunError? _fallbackResponseStatusError(String? status, Map response) {
+  if (status == null || status == 'completed') return null;
+  if (status == 'failed') {
+    return _failure(response['error'], fallback: 'Hermes response failed.');
   }
+  final details = response['incomplete_details'];
+  final reason = details is Map ? _str(details['reason']) : null;
+  return HermesRunError(switch (status) {
+    'incomplete' when reason == null || reason.isEmpty =>
+      'The Hermes response was incomplete.',
+    'incomplete' => 'The Hermes response was incomplete: $reason.',
+    'cancelled' || 'canceled' => 'The Hermes response was cancelled.',
+    'queued' || 'in_progress' => 'The Hermes response is not complete.',
+    _ => 'The Hermes response has an unsupported status.',
+  }, code: hermesEndedRunCode(status));
 }
 
 String? _str(dynamic value) {

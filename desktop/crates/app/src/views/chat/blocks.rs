@@ -42,7 +42,7 @@ use gpui_kit::{
 use super::code_runs::run_part;
 use super::lazy_chunk::LazyChunk;
 use super::markdown::{
-    chat_answer_text, chat_text, decode_data_image, stable_chunks, streaming_cut,
+    chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
 use super::pace::Pace;
 use super::rows::AssistantRow;
@@ -550,6 +550,7 @@ impl AssistantRow {
         l10n: &L10n,
         cx: &App,
     ) -> Option<(String, super::hermes_blocks::Run)> {
+        let again = super::actions::runs_again(&self.flags, &self.item) && !self.item.streaming;
         let idle = !self.item.streaming;
         let store = self.host.store.clone();
         let pane = self.host.pane.clone();
@@ -559,13 +560,13 @@ impl AssistantRow {
                 continue;
             };
             let run: super::hermes_blocks::Run = match action.as_str() {
-                "retry" if idle && self.flags.can_branch => {
+                "retry" if again => {
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
                         let _ = store.update(cx, |s, cx| s.regenerate(&key, None, cx));
                     })
                 }
-                "switchModel" if idle && self.flags.can_branch => {
+                "switchModel" if again => {
                     let model = error.switch_to.as_ref()?.model_id.clone();
                     let (store, key) = (store.clone(), key.clone());
                     std::rc::Rc::new(move |_, cx| {
@@ -840,6 +841,7 @@ impl AssistantRow {
         let r = t.roles;
         let m = t.metrics;
         let key = self.item.key.clone();
+        let server = self.item.open_web_ui_links;
         // Run on its code blocks goes to this row's chat store (the pane's).
         let host = self.host.store.entity_id();
         Some(match block.kind {
@@ -871,7 +873,7 @@ impl AssistantRow {
                     let md = if held { self.held(&state_key, md) } else { md };
                     let state = self.text_state(&state_key, md, window, cx);
                     vec![
-                        chat_answer_text(&state, key.clone().into(), part(state_key), live)
+                        chat_answer_text(&state, key.clone().into(), server, part(state_key), live)
                             .into_any_element(),
                     ]
                 } else {
@@ -892,6 +894,7 @@ impl AssistantRow {
                                 return chat_answer_text(
                                     &state,
                                     key.clone().into(),
+                                    server,
                                     part(state_key),
                                     tail,
                                 )
@@ -902,7 +905,7 @@ impl AssistantRow {
                                 let (state, key, part) =
                                     (state.clone(), key.clone(), part(state_key));
                                 move || {
-                                    chat_answer_text(&state, key.into(), part, tail)
+                                    chat_answer_text(&state, key.into(), server, part, tail)
                                         .into_any_element()
                                 }
                             };
@@ -934,7 +937,7 @@ impl AssistantRow {
                     .flatten()
                     .map(|b| {
                         let state = self.text_state(&format!("reasoning{ordinal}"), &b, window, cx);
-                        chat_text(&state, key.clone().into())
+                        chat_text_of(&state, key.clone().into(), server)
                     });
                 // No gap: the space above the body opens with it (reveal).
                 div()
@@ -1063,7 +1066,7 @@ impl AssistantRow {
                         .text_size(px(m.body))
                         .line_height(relative(m.leading))
                         .text_color(r.text)
-                        .child(chat_text(&state, key.clone().into()))
+                        .child(chat_text_of(&state, key.clone().into(), server))
                 });
                 div()
                     .id(ElementId::Name(format!("alert-{key}-{i}").into()))
@@ -1176,7 +1179,7 @@ impl AssistantRow {
                     .flatten()
                     .map(|o| {
                         let state = self.text_state(&format!("output{ordinal}"), &o, window, cx);
-                        chat_text(&state, key.clone().into())
+                        chat_text_of(&state, key.clone().into(), server)
                     });
                 let title = code_title(block, &l10n);
                 let body = div()
@@ -1341,7 +1344,7 @@ impl AssistantRow {
                         let state = self.text_state(&format!("details{ordinal}"), &b, window, cx);
                         div()
                             .text_size(px(m.control))
-                            .child(chat_text(&state, key.clone().into()))
+                            .child(chat_text_of(&state, key.clone().into(), server))
                             .into_any_element()
                     });
                 let pending = block.pending == Some(true);
@@ -1443,9 +1446,7 @@ impl AssistantRow {
                     )
                     // The way out: ask for the answer again, in place (the
                     // failed one stays as an earlier version).
-                    .when(self.flags.can_regenerate() && !self.item.streaming, |d| {
-                        let store = self.host.store.clone();
-                        let regen = key.clone();
+                    .when_some(self.run_again(), |d, run| {
                         d.child(
                             div().flex_none().mt(px(-3.)).mb(px(-3.)).child(
                                 Button::new(
@@ -1453,12 +1454,7 @@ impl AssistantRow {
                                     l10n.retry(),
                                 )
                                 .icon(IconName::RotateCcw)
-                                .on_click(std::rc::Rc::new(
-                                    move |_, _, cx| {
-                                        let _ = store
-                                            .update(cx, |s, cx| s.regenerate(&regen, None, cx));
-                                    },
-                                )),
+                                .on_click(std::rc::Rc::new(move |_, window, cx| run(window, cx))),
                             ),
                         )
                     })

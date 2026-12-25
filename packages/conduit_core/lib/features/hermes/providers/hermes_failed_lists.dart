@@ -21,19 +21,7 @@ import 'package:conduit_core/services/connectivity_service.dart'
 /// these happens, the person's Retry or pull reads them.
 final hermesFailedListReadsProvider = Provider.autoDispose<void>((ref) {
   void readAgain() {
-    if (!ref.mounted) return;
-    for (final list in <ProviderBase<AsyncValue<Object?>>>[
-      hermesSessionsProvider,
-      hermesArchivedSessionsProvider,
-      hermesBotsProvider,
-      hermesRoomCapabilitiesProvider,
-      hermesRoomsProvider,
-    ]) {
-      // The rooms of a gateway that has none are never asked for.
-      if (!ref.read(list.exists)) continue;
-      final state = ref.read(list);
-      if (state.hasError && !state.isLoading) ref.invalidate(list);
-    }
+    if (ref.mounted) readFailedHermesListsAgain(ref.container);
   }
 
   // Providers can't change while one is built.
@@ -60,12 +48,30 @@ final hermesFailedListReadsProvider = Provider.autoDispose<void>((ref) {
   });
 });
 
+/// Reads those of [lists] (all the Hermes tab has, without it) again whose
+/// last read failed. One already being read again is left to finish.
+void readFailedHermesListsAgain(
+  ProviderContainer container, [
+  List<ProviderBase<AsyncValue<Object?>>>? lists,
+]) {
+  for (final list
+      in lists ??
+          <ProviderBase<AsyncValue<Object?>>>[
+            hermesSessionsProvider,
+            hermesArchivedSessionsProvider,
+            hermesBotsProvider,
+            hermesRoomCapabilitiesProvider,
+            hermesRoomsProvider,
+          ]) {
+    // The rooms of a gateway that has none are never asked for.
+    if (!container.read(list.exists)) continue;
+    final state = container.read(list);
+    if (state.hasError && !state.isLoading) container.invalidate(list);
+  }
+}
+
 /// Has the roster read anew where the last read of it failed, for opening a
 /// bot by its name: a list that shows it may be older than the failure.
 /// One already read again is waited for.
-void readFailedHermesRosterAgain(ProviderContainer container) {
-  final roster = container.read(hermesBotsProvider);
-  if (roster.hasError && !roster.isLoading) {
-    container.invalidate(hermesBotsProvider);
-  }
-}
+void readFailedHermesRosterAgain(ProviderContainer container) =>
+    readFailedHermesListsAgain(container, [hermesBotsProvider]);

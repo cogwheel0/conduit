@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -15,6 +17,7 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show QueryExecutor;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -80,6 +83,8 @@ void main() {
       String? folderId,
       bool empty = false,
       _CreatingApi? withApi,
+      ApiService? realApi,
+      List<ChatMessage>? messages,
       Map<String, dynamic> chatParams = const {},
       bool listed = true,
     }) {
@@ -88,15 +93,18 @@ void main() {
         overrides: [
           ...openWebUiStorageOpenOverrides(),
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
-          apiServiceProvider.overrideWithValue(api),
+          apiServiceProvider.overrideWithValue(realApi ?? api),
           foldersProvider.overrideWith(() => _Folders(listed)),
+          temporaryChatEnforcedProvider.overrideWith(
+            (ref) => ref.watch(_ruledOut),
+          ),
           chatMessagesProvider.overrideWith(_SeededMessages.new),
           activeConversationProvider.overrideWith(
             () => _SeededActive(
               temporary(
                 id,
                 folderId: folderId,
-                messages: empty ? const <ChatMessage>[] : null,
+                messages: empty ? const <ChatMessage>[] : messages,
                 chatParams: chatParams,
               ),
             ),
@@ -106,12 +114,93 @@ void main() {
       addTearDown(container.dispose);
       container
           .read(chatMessagesProvider.notifier)
-          .setMessages(empty ? const <ChatMessage>[] : transcript);
+          .setMessages(
+            empty ? const <ChatMessage>[] : messages ?? transcript,
+          );
       // Auto-dispose: without a listener the toggle would reset between reads.
       container.listen(temporaryChatEnabledProvider, (_, _) {});
       container.read(temporaryChatEnabledProvider.notifier).set(true);
       return container;
     }
+
+    test('a failed answer is saved without the name of its server', () async {
+      final wire = _Wire();
+      final realApi = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'save-test',
+          name: 'Harbour home',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'synthetic-token',
+      )..dio.httpClientAdapter = wire;
+      final failure = AnswerFailure(
+        AnswerErrorCode.refused,
+        name: 'Harbour home',
+        words: 'No.',
+      );
+      final ref = container(
+        realApi: realApi,
+        messages: [
+          _message('user', 'Plan my week'),
+          _message('assistant', '').copyWith(
+            error: ChatMessageError(content: 'Refused.', failure: failure),
+          ),
+        ],
+      );
+
+      final outcome = await saveTemporaryChat(ref);
+
+      check(outcome).equals(TemporaryChatSaveOutcome.saved);
+      check(wire.sent.single)
+        ..contains('Refused.')
+        ..not((it) => it.contains('Harbour home'))
+        ..not((it) => it.contains(kAnswerFailureKey));
+      // This device still knows why.
+      check(ref.read(activeConversationProvider)!.messages.last.error?.failure)
+          .equals(failure);
+    });
+
+    test('the text of a document stays on this device', () async {
+      final wire = _Wire();
+      final realApi = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'save-test',
+          name: 'Harbour home',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'synthetic-token',
+      )..dio.httpClientAdapter = wire;
+      final ref = container(
+        realApi: realApi,
+        messages: [
+          _message('user', 'Read this').copyWith(
+            files: const [
+              {
+                'source': 'direct_local',
+                'name': 'tides.txt',
+                'direct_extracted_text': 'High tide at six.',
+              },
+            ],
+          ),
+          _message('assistant', 'Sure'),
+        ],
+      );
+
+      final outcome = await saveTemporaryChat(ref);
+
+      check(outcome).equals(TemporaryChatSaveOutcome.saved);
+      check(wire.sent.single)
+        ..contains('tides.txt')
+        ..not((it) => it.contains('High tide at six.'));
+      // The chat's first pull finds it here.
+      final kept = await ref
+          .read(appDatabaseProvider)!
+          .messagesDao
+          .getForChat(ref.read(activeConversationProvider)!.id);
+      check(kept.single.payload).contains('High tide at six.');
+    });
 
     test('a successful save makes the chat a server conversation', () async {
       final ref = container(folderId: 'folder-1');
@@ -226,6 +315,15 @@ void main() {
       check(ref.read(temporaryChatEnabledProvider)).isTrue();
     });
 
+    test('a rule against it that arrives during the save stops it', () async {
+      final ref = container();
+      final saving = saveTemporaryChat(ref);
+      ref.read(_ruledOut.notifier).arrive();
+      check(await saving).equals(TemporaryChatSaveOutcome.failed);
+      check(api.created).isEmpty();
+      check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
+    });
+
     test('the page can drop the save while it is in flight', () async {
       final gate = Completer<void>();
       final ref = container(withApi: _CreatingApi(gate: gate.future));
@@ -256,6 +354,15 @@ void main() {
       },
     );
   });
+}
+
+final _ruledOut = NotifierProvider<_RuledOut, bool>(_RuledOut.new);
+
+class _RuledOut extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void arrive() => state = true;
 }
 
 class _Folders extends Folders {
@@ -330,6 +437,36 @@ class _CreatingApi extends ApiService {
       folderId: folderId,
     );
   }
+}
+
+/// A server that creates every chat, and what it was sent.
+class _Wire implements HttpClientAdapter {
+  final sent = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    sent.add(await utf8.decodeStream(requestStream!));
+    return ResponseBody.fromString(
+      jsonEncode({
+        'id': 'server-chat',
+        'title': 'Plan my week',
+        'chat': <String, dynamic>{},
+        'created_at': 1767225600,
+        'updated_at': 1767225600,
+      }),
+      200,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _MemoryDatabaseOpener implements DatabaseOpenerPort {

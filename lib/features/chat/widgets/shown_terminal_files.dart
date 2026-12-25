@@ -16,8 +16,15 @@ import '../../terminal/models/terminal_models.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_files_section.dart';
 
-/// Where a chip is: the answer and its version, and the file it names.
-typedef _Chip = ({String answer, int version, String server, String path});
+/// Where a chip is: the answer, its version and its model, and the file it
+/// names. A terminal made per model has another file at the same path.
+typedef _Chip = ({
+  String answer,
+  int version,
+  String? model,
+  String server,
+  String path,
+});
 
 /// One tap on a chip. Another tap is another opening, also on the same chip,
 /// and one from a reply that has gone is nobody's.
@@ -108,6 +115,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   _Chip _chipOf(ShownTerminalFile file) => (
     answer: widget.message.id,
     version: widget.versionIndex,
+    model: _shown.model,
     server: file.serverId,
     path: file.path,
   );
@@ -116,7 +124,8 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   _Chip? _openingHere(_Opening? opening) =>
       identical(opening?.reply, this) &&
           opening?.chip.answer == widget.message.id &&
-          opening?.chip.version == widget.versionIndex
+          opening?.chip.version == widget.versionIndex &&
+          opening?.chip.model == _shown.model
       ? opening?.chip
       : null;
 
@@ -145,7 +154,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         service,
         file,
         sessionScopeId: scope,
-        modelId: _shown.model,
+        modelId: chip.model,
       );
       if (!current()) return;
       if (server == null) {
@@ -157,6 +166,8 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         sessionScopeId: scope,
       );
       if (!current() || !mounted) return;
+      // The answer may have named another page while this was read.
+      file = _files.firstWhere((file) => _chipOf(file) == chip);
       openings.end(opening);
       await showTerminalFileDialog(
         context,

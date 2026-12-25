@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
@@ -235,12 +236,16 @@ final class SignOutDevice {
     TailscaleRuntimePort? tailscale,
     HttpClientAdapter? openWebUi,
     bool settle = true,
+    bool proxySignInShownInPlace = false,
   }) async {
     HttpClientAdapter transport() => openWebUi ?? _ServerTransport(server);
     final container = ProviderContainer(
       overrides: [
         if (tailscale != null)
           tailscaleRuntimePortProvider.overrideWithValue(tailscale),
+        proxySignInShownInPlaceProvider.overrideWithValue(
+          proxySignInShownInPlace,
+        ),
         optimizedStorageServiceProvider.overrideWithValue(storage),
         secureStorageProvider.overrideWithValue(secure),
         if (openWebUi == null)
@@ -278,6 +283,9 @@ final class SignOutDevice {
       container.listen<ApiService?>(apiServiceProvider, (_, api) {
         api?.dio.httpClientAdapter = openWebUi;
       }, fireImmediately: true);
+    }
+    if (proxySignInShownInPlace) {
+      container.listen(proxySignInNeededProvider, (_, _) {});
     }
     container.read(openWebUiAccountStorageIsolationProvider);
     final process = SignOutProcess(container);
@@ -842,6 +850,18 @@ final class FakeWebView implements CookieJarPort {
   var supported = true;
   var pendingPurgesFinished = 0;
 
+  /// Whether the device keeps that the next sign-in page clears the store.
+  /// Not unless a test says so: a sign-out then has only its purge, and one
+  /// that fails leaves it unfinished, as many tests need it.
+  var keepsMark = false;
+
+  /// How often a sign-out asked for that, and what the device then held.
+  final marks = <Map<String, String>>[];
+  Future<Map<String, String>> Function()? heldAtMark;
+
+  /// While set, that write does not answer until it completes.
+  Completer<void>? holdMark;
+
   /// While set, a full purge does not answer until it completes.
   Completer<void>? holdPurges;
 
@@ -866,6 +886,13 @@ final class FakeWebView implements CookieJarPort {
     final hold = holdPurges;
     if (hold != null) await hold.future;
     return purgeSucceeds;
+  }
+
+  @override
+  Future<bool> clearBeforeNextSignIn() async {
+    marks.add(await heldAtMark?.call() ?? const {});
+    if (holdMark case final hold?) await hold.future;
+    return keepsMark;
   }
 
   @override

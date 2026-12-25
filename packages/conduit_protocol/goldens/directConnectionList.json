@@ -40,9 +40,11 @@
     }
   ],
   "localHistory": true,
+  "historyOffered": true,
   "openWebUiAvailable": true,
   "openWebUiMovedToTether": true,
   "preferred": true,
   "usable": true,
-  "openWebUiLoadFailed": true
+  "openWebUiLoadFailed": true,
+  "savedId": "ollama"
 }

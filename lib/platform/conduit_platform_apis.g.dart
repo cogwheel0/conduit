@@ -1627,6 +1627,7 @@ class PlatformNativeSheetOption {
     this.filterGroup,
     this.swatchesArgb,
     this.darkSwatchesArgb,
+    this.sampleLabel,
   });
 
   String id;
@@ -1649,11 +1650,13 @@ class PlatformNativeSheetOption {
 
   String? filterGroup;
 
-  /// Colours (ARGB) that preview the option, such as a palette's, in light
-  /// and dark appearance. Null for an ordinary option.
+  /// Colours (ARGB) that preview a palette, in light and dark appearance.
   List<int>? swatchesArgb;
 
   List<int>? darkSwatchesArgb;
+
+  /// Names the play button at the row's end; null for a row without one.
+  String? sampleLabel;
 
   List<Object?> _toList() {
     return <Object?>[
@@ -1669,6 +1672,7 @@ class PlatformNativeSheetOption {
       filterGroup,
       swatchesArgb,
       darkSwatchesArgb,
+      sampleLabel,
     ];
   }
 
@@ -1691,6 +1695,7 @@ class PlatformNativeSheetOption {
       filterGroup: result[9] as String?,
       swatchesArgb: (result[10] as List<Object?>?)?.cast<int>(),
       darkSwatchesArgb: (result[11] as List<Object?>?)?.cast<int>(),
+      sampleLabel: result[12] as String?,
     );
   }
 
@@ -1715,7 +1720,8 @@ class PlatformNativeSheetOption {
         _deepEquals(hasMoreSiblings, other.hasMoreSiblings) &&
         _deepEquals(filterGroup, other.filterGroup) &&
         _deepEquals(swatchesArgb, other.swatchesArgb) &&
-        _deepEquals(darkSwatchesArgb, other.darkSwatchesArgb);
+        _deepEquals(darkSwatchesArgb, other.darkSwatchesArgb) &&
+        _deepEquals(sampleLabel, other.sampleLabel);
   }
 
   @override
@@ -1724,7 +1730,7 @@ class PlatformNativeSheetOption {
 
   @override
   String toString() {
-    return 'PlatformNativeSheetOption(id: $id, label: $label, subtitle: $subtitle, sfSymbol: $sfSymbol, enabled: $enabled, destructive: $destructive, ancestorHasMoreSiblings: $ancestorHasMoreSiblings, showBranch: $showBranch, hasMoreSiblings: $hasMoreSiblings, filterGroup: $filterGroup, swatchesArgb: $swatchesArgb, darkSwatchesArgb: $darkSwatchesArgb)';
+    return 'PlatformNativeSheetOption(id: $id, label: $label, subtitle: $subtitle, sfSymbol: $sfSymbol, enabled: $enabled, destructive: $destructive, ancestorHasMoreSiblings: $ancestorHasMoreSiblings, showBranch: $showBranch, hasMoreSiblings: $hasMoreSiblings, filterGroup: $filterGroup, swatchesArgb: $swatchesArgb, darkSwatchesArgb: $darkSwatchesArgb, sampleLabel: $sampleLabel)';
   }
 }
 
@@ -6120,8 +6126,7 @@ class PlatformPushConfig {
   }
 }
 
-/// A decrypted push, handed to Dart while the app is in the foreground so the
-/// notification router decides between a banner and nothing.
+/// A decrypted push, handed to Dart while the app is in the foreground.
 class PlatformPushMessage {
   PlatformPushMessage({
     required this.sid,
@@ -8398,8 +8403,7 @@ class NativeChatPageHostApi {
     );
   }
 
-  /// How loud the dictation hears the person now, 0 to 10, while it
-  /// listens; sent apart from the state, at most a few times a second.
+  /// How loud the dictation hears the person, 0 to 10, a few times a second.
   Future<void> dictationLevel(int level) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.conduit.NativeChatPageHostApi.dictationLevel$pigeonVar_messageChannelSuffix';
@@ -8420,12 +8424,31 @@ class NativeChatPageHostApi {
     );
   }
 
-  /// Presents [picker] from the page, for the composer, which has checked
-  /// the chat takes what it picks: what is picked comes back as an
-  /// `attachFiles` hand-off with [token] as its `revision`, a web page's
-  /// address through `attachWebPage` with [token]. The composer takes it
-  /// only while the chat, account and model it was asked for still show.
-  /// [fileExtensions] limits the Files picker; null: any file.
+  /// Sends [text], what a dictation left in the draft, as Return would.
+  Future<void> sendDictation(String text) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeChatPageHostApi.sendDictation$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[text],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Presents [picker] for the composer, which has checked that the chat takes
+  /// it: what is picked comes back with [token], as an `attachFiles` hand-off's
+  /// `revision` or through `attachWebPage`, and is taken only while its chat,
+  /// account and model still show. [fileExtensions], for Files; null: any.
   Future<void> presentPicker(
     PlatformNativeChatPicker picker,
     List<String>? fileExtensions,
@@ -9009,6 +9032,33 @@ class NativeSheetHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as bool;
+  }
+
+  /// What the play buttons of the open list [itemId] show; [notice]: why none plays.
+  Future<void> updateOptionSamples(
+    String itemId,
+    String? playingId,
+    bool enabled,
+    String stopLabel,
+    String? notice,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.updateOptionSamples$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[itemId, playingId, enabled, stopLabel, notice],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   /// Closes the open page [detailId] of the native Settings sheet, going
@@ -9637,8 +9687,7 @@ class PushHostApi {
     return pigeonVar_replyValue! as bool;
   }
 
-  /// The current device token, registering for remote notifications first if
-  /// needed. Null when the transport is unavailable.
+  /// The device token, registering first if needed; null without the transport.
   Future<PlatformPushToken?> currentToken(
     PlatformPushTransport transport,
   ) async {
@@ -9859,6 +9908,26 @@ class PushHostApi {
     );
     return (pigeonVar_replyValue! as Map<Object?, Object?>)
         .cast<String, String>();
+  }
+
+  /// When the server built each reply push among them (Unix seconds), by its id.
+  Future<Map<String, int>> deliveredReplyTimes() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.conduit.PushHostApi.deliveredReplyTimes$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as Map<Object?, Object?>).cast<String, int>();
   }
 
   /// Removes those [deliveredNotifications] named [ids], and no other.

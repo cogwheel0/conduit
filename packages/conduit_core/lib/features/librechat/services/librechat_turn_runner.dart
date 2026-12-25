@@ -10,6 +10,7 @@ import 'package:conduit_core/features/librechat/services/librechat_silence_watch
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_reducer.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/connectivity_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// What a LibreChat turn reports as it runs.
@@ -96,11 +97,17 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
   final bool lostTrack;
 }
 
-/// The turn failed with what the server said.
+/// The turn failed: with [message], what the server put in its stream (null
+/// for nothing), or with the [refusal] of a request that followed it.
 final class LibreChatTurnFailed extends LibreChatTurnUpdate {
-  const LibreChatTurnFailed(this.message, {this.illegalRequest = false});
+  const LibreChatTurnFailed(
+    this.message, {
+    this.refusal,
+    this.illegalRequest = false,
+  });
 
-  final String message;
+  final String? message;
+  final LibreChatApiException? refusal;
 
   /// The server refused this client's User-Agent. A bug, and a ban risk.
   final bool illegalRequest;
@@ -123,7 +130,7 @@ typedef _Asked = ({Map<String, dynamic>? status, LibreChatTurnFailed? refused});
 /// A stream that says nothing for a minute is asked about the same way while
 /// it stays open ([LibreChatSilenceWatch]): its connection may be dead. What
 /// the server then says counts at once: that the reply is over, or how far
-/// it is.
+/// it is. After the device joined a network, a silent stream is opened anew.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
@@ -131,6 +138,7 @@ final class LibreChatTurnRunner {
     Future<void> Function(Duration delay)? sleep,
     CancelToken? cancelToken,
     this.lifecycle = const StaticAppLifecycle(),
+    this.network = const AlwaysOnlineConnectivityPort(),
   }) : assert(maxReconnects > 0),
        _sleep = sleep ?? Future<void>.delayed,
        _cancelToken = cancelToken {
@@ -150,6 +158,7 @@ final class LibreChatTurnRunner {
   final CancelToken? _cancelToken;
 
   final AppLifecyclePort lifecycle;
+  final ConnectivityPort network;
 
   /// Closes the stream being followed, alone.
   CancelToken? _stream;
@@ -262,7 +271,13 @@ final class LibreChatTurnRunner {
 
     final watch = LibreChatSilenceWatch(
       lifecycle,
+      network,
       () => unawaited(askAboutSilence()),
+      // Goes on as after a lost connection, the first on this network.
+      () {
+        failures = 0;
+        _stream?.cancel();
+      },
     );
     try {
       while (true) {
@@ -469,7 +484,7 @@ final class LibreChatTurnRunner {
   static LibreChatTurnFailed? _refusal(LibreChatApiException error) {
     if (error is LibreChatSessionExpiredException) throw error;
     return _isRefusal(error.statusCode)
-        ? LibreChatTurnFailed(error.message)
+        ? LibreChatTurnFailed(error.message, refusal: error)
         : null;
   }
 

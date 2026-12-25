@@ -43,6 +43,7 @@ ChatRows rowsFor({
       if (spec.containsKey('done')) 'done': spec['done'],
       if (spec['contextSummary'] != null)
         'contextSummary': spec['contextSummary'],
+      ...?spec['more'] as Map<String, dynamic>?,
     };
   }
 
@@ -290,6 +291,80 @@ void main() {
 
       check(answer(result).content).equals('The middle one');
     });
+
+    for (final (what, more, taken) in [
+      ('empty', const <String, dynamic>{}, false),
+      (
+        'with structured output',
+        const {
+          'output': [
+            {
+              'type': 'message',
+              'content': [
+                {'type': 'output_text', 'text': 'The middle one'},
+              ],
+            },
+          ],
+        },
+        true,
+      ),
+      (
+        'with a file',
+        const {
+          'files': [
+            {'type': 'image', 'url': '/api/v1/files/shelf/content'},
+          ],
+        },
+        true,
+      ),
+      (
+        'with an error',
+        const {
+          'error': {'content': 'No such shelf.'},
+        },
+        true,
+      ),
+    ]) {
+      test('one refused here ${taken ? 'gives way to' : 'is kept over'} an '
+          'unfinished copy without text, $what', () {
+        final result = mergeChat(
+          server: rowsFor(
+            chatId: 'c',
+            messages: {
+              'a': {
+                'role': 'assistant',
+                'content': '',
+                'done': false,
+                'more': more,
+              },
+            },
+            currentId: 'a',
+            updatedAt: 300,
+          ),
+          local: rowsFor(
+            chatId: 'c',
+            messages: {
+              'a': {
+                'role': 'assistant',
+                'content': '',
+                'done': true,
+                'more': {
+                  'metadata': {'completionRefused': true},
+                },
+              },
+            },
+            currentId: 'a',
+            updatedAt: 200,
+          ),
+          base: 200,
+          chatEnvelopeDirty: false,
+          dirtyMessageIds: const {},
+        );
+
+        check(answer(result).payload['done']).equals(!taken);
+        check(answer(result).payload.containsKey('metadata')).equals(!taken);
+      });
+    }
 
     // Macroscope 4651764897.
     test('sits where the server has it, a parent the server no longer names '

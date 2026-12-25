@@ -11,9 +11,8 @@ import 'package:uuid/uuid.dart';
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/connectivity_service.dart'
-    show answeredWithWebPage;
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -129,15 +128,14 @@ final class OpenWebUiSessionEnded implements Exception {
 
 /// Whether [error], from a session route, refuses the session for good:
 /// null for anything a later try may answer (no answer, a timeout, 429, a
-/// server error, a sign-in proxy's page).
+/// server error, a sign-in proxy's answer).
 OpenWebUiSessionEnded? openWebUiSessionEndedBy(Object error) {
   if (error is! DioException) return null;
   final response = error.response;
   final status = response?.statusCode;
   if (response == null || status == null) return null;
-  if (answeredWithWebPage(response.headers)) return null;
-  final data = response.data;
-  final detail = data is Map ? data['detail'] : null;
+  if (!isOpenWebUiError(response)) return null;
+  final detail = (response.data as Map)['detail'];
   return switch (status) {
     403 when detail == 'Bearer sessions are disabled.' =>
       const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.disabled),

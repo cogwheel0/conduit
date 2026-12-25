@@ -341,7 +341,7 @@ void main() {
       await pumpEventQueue();
       expect(
         (facts.read().answering, facts.read().stop),
-        (true, stop),
+        (stop, stop),
       );
     }
   });

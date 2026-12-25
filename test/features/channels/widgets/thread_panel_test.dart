@@ -15,6 +15,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../channel_connection.dart';
+
 const _picture =
     'https://example.com/api/v1/channels/webhooks/hook-1/profile/image';
 
@@ -92,7 +94,7 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWithValue(_Api()),
         currentUserProvider.overrideWith((ref) async => null),
-        socketServiceProvider.overrideWithValue(null),
+        ...channelConnection(),
         userPermissionsProvider.overrideWith(
           (ref) async => const <String, dynamic>{},
         ),

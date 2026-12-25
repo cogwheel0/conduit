@@ -561,29 +561,85 @@ void main() {
           .selectBranch(chatId: 'c1', messageId: 'a1');
     });
 
-    test('is refused while a completion is queued for the chat', () async {
-      await seed(_branchedBlob());
-      await db.outboxDao.enqueue(
-        kind: OutboxKind.requestCompletion,
-        chatId: 'c1',
-        payload: <String, dynamic>{
-          'assistantMessageId': 'a3',
-          'model': 'm',
-          'toolIds': <String>[],
-        },
-      );
+    for (final (name, submitted, status, reason) in [
+      ('waits to be sent', false, null, ChatBranchFailure.responseWaiting),
+      (
+        'was given up on, and can be sent again',
+        false,
+        OutboxStatus.failed,
+        ChatBranchFailure.responseWaiting,
+      ),
+      (
+        'is being sent',
+        false,
+        OutboxStatus.inFlight,
+        ChatBranchFailure.responseRunning,
+      ),
+      ('was accepted', true, null, ChatBranchFailure.responseRunning),
+    ]) {
+      test('is refused while a request of the chat $name', () async {
+        await seed(_branchedBlob());
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: <String, dynamic>{
+            'assistantMessageId': 'a3',
+            'model': 'm',
+            'toolIds': <String>[],
+            if (submitted) 'submitted': true,
+          },
+        );
+        if (status == OutboxStatus.inFlight) {
+          await db.outboxDao.claimNextRunnable(
+            nowEpochSeconds: 100,
+            busyChatIds: {},
+          );
+        }
+        if (status == OutboxStatus.failed) {
+          final op = (await db.outboxDao.pendingForChat('c1')).single;
+          await db.outboxDao.markParked(op.seq, error: 'refused');
+        }
 
+        await expectLater(
+          service().selectBranch(chatId: 'c1', messageId: 'a1'),
+          throwsA(
+            isA<ChatBranchException>().having(
+              (e) => e.reason,
+              'reason',
+              reason,
+            ),
+          ),
+        );
+        check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a3');
+      });
+    }
+
+    test('names the message that waits, not the answer that runs before it',
+        () async {
+      await seed(_branchedBlob());
+      for (final (answer, submitted) in [('a3', true), ('a4', false)]) {
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: <String, dynamic>{
+            'assistantMessageId': answer,
+            'model': 'm',
+            'toolIds': <String>[],
+            if (submitted) 'submitted': true,
+          },
+        );
+      }
       await expectLater(
-        service().selectBranch(chatId: 'c1', messageId: 'a1'),
+        service(running: (_) => true)
+            .selectBranch(chatId: 'c1', messageId: 'a1'),
         throwsA(
           isA<ChatBranchException>().having(
             (e) => e.reason,
             'reason',
-            ChatBranchFailure.responseRunning,
+            ChatBranchFailure.responseWaiting,
           ),
         ),
       );
-      check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a3');
     });
 
     test('rejects an unknown message and a non-alternative', () async {

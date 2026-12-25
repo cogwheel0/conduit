@@ -4,6 +4,8 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/providers/apple_pcc_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/apple_pcc_adapter.dart';
@@ -20,6 +22,7 @@ import 'package:intl/intl.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/account_display.dart' show directProviderName;
 import '../../../core/utils/native_sheet_utils.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../direct_connections/controllers/direct_connection_editor_form.dart';
 import '../../direct_connections/controllers/direct_connection_editor_messages.dart';
 import '../../direct_connections/controllers/direct_connection_editor_workflow.dart';
@@ -54,6 +57,7 @@ final class DirectSettingsView {
     this.mcpServers = const AsyncData(<DirectMcpServer>[]),
     this.openWebUi = const AsyncData(null),
     this.showOpenWebUi = false,
+    this.showHistorySync = false,
     this.movedToTether = false,
     this.syncWithOpenWebUi = false,
     this.appleOnDevice,
@@ -86,6 +90,7 @@ final class DirectSettingsView {
           ? read(openWebUiDirectConnectionsProvider)
           : const AsyncData(null),
       showOpenWebUi: showOpenWebUi,
+      showHistorySync: read(directChatsReachOpenWebUiProvider),
       movedToTether: read(openWebUiDirectConnectionsMovedToTetherProvider),
       syncWithOpenWebUi:
           read(directHistoryPolicyProvider) ==
@@ -116,6 +121,9 @@ final class DirectSettingsView {
 
   /// Whether an Open WebUI account keeps providers of its own.
   final bool showOpenWebUi;
+
+  /// Whether new Direct chats could be saved to an Open WebUI account.
+  final bool showHistorySync;
 
   /// Whether the account's server moved those providers to Tether.
   final bool movedToTether;
@@ -385,7 +393,7 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
                     _contextLimitRow(l10n, model, view.contextLengthOverrides),
                 ],
         ),
-      if (view.showOpenWebUi) ...[
+      if (view.showHistorySync)
         NativeSheetSectionConfig(
           footer: view.syncWithOpenWebUi
               ? l10n.syncDirectHistorySubtitle
@@ -400,6 +408,7 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
             ),
           ],
         ),
+      if (view.showOpenWebUi)
         NativeSheetSectionConfig(
           title: l10n.openWebUiDirectConnectionsSectionTitle,
           footer: records.isEmpty && snapshot != null
@@ -433,7 +442,6 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
             ),
           ],
         ),
-      ],
       if (!view.showOpenWebUi && view.movedToTether)
         NativeSheetSectionConfig(
           title: l10n.openWebUiDirectConnectionsSectionTitle,
@@ -1033,9 +1041,13 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
           NativeSheetItemConfig(
             id: '$directConnectionAdvancedPagePrefix$editorKey',
             title: l10n.advancedSettings,
-            subtitle: form.customHeaders.isEmpty
-                ? null
-                : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+            subtitle: headersNotSent(
+              l10n,
+              form.headers.notSent,
+              form.customHeaders.isEmpty
+                  ? null
+                  : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+            ),
             sfSymbol: 'gearshape',
             disabled: locked,
           ),

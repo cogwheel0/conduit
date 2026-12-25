@@ -394,8 +394,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
           recordedChatId: committedOwner,
           assistantMessage: assistantMessage,
           updatedAt: now,
-          failureContent:
-              'Hermes did not start because the OpenWebUI backend changed.',
+          failureContent: kMessageNotSentMessage,
         );
       } catch (_) {
         DebugLogger.error(
@@ -999,7 +998,7 @@ captureHermesApprovalProjectionStateUpdater(
 
 Iterable<String> _hermesIdentifierSensitiveValues(
   HermesBackendService service,
-) => service.config.sensitiveValues;
+) => hermesSentSecrets(service);
 
 String? _validatedHermesHistoryMessageId(
   Object? value,
@@ -1978,7 +1977,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     if (!registry.complete(currentRunKey(), cancelToken: cancelToken)) return;
     ChatMessage updater(ChatMessage message) => hermesFailedMessage(
       message,
-      chatErrorContentForException(error),
+      chatMessageErrorFor(error, _hermesSource(ref)),
       surface: error is HermesGatewaySignInRequired
           ? hermesApiErrorSurface(error)
           : null,
@@ -2262,6 +2261,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     noteRunStart(sessionId);
     onRunStarting?.call();
     await dispatchHermesTurn(
+      source: _hermesSource(ref),
+      // The Desktop gateway's connects and opens the session; its prompt is
+      // sent under its stream.
+      startThrows: service is HermesDesktopTurnService
+          ? HermesTurnStart.notSent
+          : HermesTurnStart.sent,
       startTurn: (turnCancelToken) => switch (service) {
         HermesDesktopTurnService() => service.streamDesktopResponse(
           responseInput ?? HermesChatInput.text(input),
@@ -2282,7 +2287,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         ),
         _ => throw StateError('Hermes turn transport is unavailable.'),
       },
-      sensitiveValues: service.config.sensitiveValues,
+      sensitiveValues: hermesSentSecrets(service),
       recoverResponse: service is HermesApiService
           ? hermesResponseRecoverer(service)
           : null,
@@ -2716,7 +2721,7 @@ Future<void> _followQueuedHermesAnswer(
       final reply = hermesMessagesToChatMessages(
         rows,
         modelId: placeholder?.model,
-        sensitiveValues: service.config.sensitiveValues,
+        sensitiveValues: hermesSentSecrets(service),
       ).lastWhere((message) => message.role == 'assistant');
       update(
         (message) => message.copyWith(

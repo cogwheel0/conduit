@@ -29,6 +29,7 @@
   "nativeOwners": [
     {"model": "openWebUi", "owner": "durableQueue"},
     {"model": "direct", "owner": "composer"},
+    {"model": "direct", "directSource": "openWebUi", "owner": "durableQueue"},
     {"model": "hermes", "owner": "composer"},
     {"model": "libreChat", "owner": "unavailable"}
   ],

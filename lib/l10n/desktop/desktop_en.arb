@@ -3714,6 +3714,10 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Your connections changed elsewhere. Try again.",
+  "@desktopConnectionsChangedElsewhere": {
+    "description": "Shown when a new connection could not be saved because the account's connections were changed on another device meanwhile. Saving again works."
+  },
   "desktopAccountChangeFailed": "The account couldn't be changed. Try again.",
   "@desktopAccountChangeFailed": {
     "description": "Toast when an account switch, sign-out or removal failed."

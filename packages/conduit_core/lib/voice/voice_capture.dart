@@ -131,6 +131,15 @@ abstract class VoiceCapture implements VoiceModeInput {
   bool _heardWords = false;
   bool _receivedFinalResult = false;
   bool _completedTranscriptIsSendable = false;
+
+  /// Whether the last words of this listen came as final ones.
+  bool _endsFinal = false;
+
+  /// Whether this listen ran into its time limit, perhaps in mid-sentence.
+  bool _cutOff = false;
+
+  /// Whether a stop ended this listen: its recognizer finishes no more words.
+  bool _stopAsked = false;
   StreamController<int>? _intensityController;
   final StreamController<Object> _responseCaptureFailureController =
       StreamController<Object>.broadcast();
@@ -306,6 +315,13 @@ abstract class VoiceCapture implements VoiceModeInput {
       _serverVadRecorderSession?.isHoldingForResponse == true;
   @override
   bool get lastCompletedTranscriptSendable => _completedTranscriptIsSendable;
+
+  /// Whether the last listen ended with all of its words: by a stop asked for,
+  /// or with none still being recognized, and no time limit cut it off.
+  bool get heardToTheEnd =>
+      !_cutOff &&
+      (_stopAsked && !_discardOnStop && _currentText.trim().isNotEmpty ||
+          _completedTranscriptIsSendable && _endsFinal);
   bool get localeMetadataIncomplete => _usingFallbackLocales;
 
   /// Checks if on-device STT is properly supported.
@@ -656,6 +672,7 @@ abstract class VoiceCapture implements VoiceModeInput {
     _isListening = true;
     _receivedFinalResult = false;
     _completedTranscriptIsSendable = false;
+    _endsFinal = _cutOff = _stopAsked = false;
     _cancelNativeDictationSettle();
     _intensityController = StreamController<int>.broadcast();
     _lastIntensity = 0;
@@ -681,7 +698,9 @@ abstract class VoiceCapture implements VoiceModeInput {
     if (shouldUseLocal) {
       _autoStopTimer?.cancel();
       _autoStopTimer = Timer(_localRecognitionMaxDuration, () {
-        if (_isListening) unawaited(_stopListening());
+        if (!_isListening) return;
+        _cutOff = true;
+        unawaited(_stopListening());
       });
       try {
         await _startLocalRecognition(
@@ -704,6 +723,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       // call holds its recorder, as it does when a pause ends speech.
       _autoStopTimer = Timer(_serverRecordingMaxDuration, () {
         if (_isListening) {
+          _cutOff = true;
           unawaited(
             _stopListening(
               holdServerRecorderForResponseWait:
@@ -825,6 +845,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   @override
   Future<void> stopListening() async {
     ++_stopRequests;
+    if (_isListening && _stopsInFlight.isEmpty) _stopAsked = true;
     await _stopListening();
     _releaseIfIdle();
   }
@@ -961,7 +982,8 @@ abstract class VoiceCapture implements VoiceModeInput {
           _currentText.trim().isNotEmpty &&
           _receivedFinalResult;
       _isListening = false;
-      if (!_discardOnStop &&
+      if (!(_textStreamController?.isClosed ?? true) &&
+          !_discardOnStop &&
           _currentText.isNotEmpty &&
           (!wasUsingNativeLocalStt || !_receivedFinalResult)) {
         _textStreamController?.add(_currentText);
@@ -1323,7 +1345,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       if (_discardOnStop) return;
       if (transcript.trim().isNotEmpty) {
         _currentText = transcript.trim();
-        _completedTranscriptIsSendable = true;
+        _completedTranscriptIsSendable = _endsFinal = true;
         _textStreamController?.add(_currentText);
         _transcriptEventController?.add(
           VoiceTranscriptEvent(text: _currentText, isFinal: true),

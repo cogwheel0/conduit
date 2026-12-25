@@ -45,6 +45,8 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../../support/chat_app.dart' show questionRows;
+
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
 
@@ -506,10 +508,8 @@ class _Session {
   /// Gives anything that was going to happen the chance to.
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 80));
 
-  Future<List<MessageRow>> sentUserRows([String chat = chatId]) async =>
-      (await db.messagesDao.getForChat(
-        chat,
-      )).where((row) => row.role == 'user').toList();
+  Future<List<MessageRow>> sentUserRows([String chat = chatId]) =>
+      questionRows(db, chat);
 
   Future<List<OutboxOp>> completions([String chat = chatId]) async =>
       (await db.outboxDao.pendingForChat(
@@ -2460,8 +2460,8 @@ void main() {
       hold.complete();
       await pumpEventQueue();
 
-      // While it is out, a message is sent and stopped; the server has not
-      // taken that Stop yet.
+      // Meanwhile one is sent and stopped; the server has not taken that yet.
+      s.container.listen(openChatAnswersProvider, (_, _) {});
       await s.container.read(_sendOrdinaryMessage)('sent meanwhile');
       final stop = s.api.stopGate = Completer<void>();
       addTearDown(() {

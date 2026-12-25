@@ -12,6 +12,8 @@ import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/webview_origin.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show optimizedStorageServiceProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -628,6 +630,21 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     _historyUpdateQueue.reset();
   }
 
+  /// Whether one Open WebUI account is saved, so that nobody else's session
+  /// at the proxy can be the one the web views hold: a sign-out has them
+  /// cleared. With several, or when that can't be read, whose it is is not
+  /// known.
+  Future<bool> _isOnlyAccount() async {
+    try {
+      final saved = await ref
+          .read(optimizedStorageServiceProvider)
+          .getOpenWebUiRegistryStrict();
+      return saved.accounts.length == 1;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _initializeWebView() async {
     if (!isWebViewSupported) {
       return stop((l10n) => l10n.proxyAuthPlatformNotSupported);
@@ -642,23 +659,29 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
       scope: 'auth/proxy',
     );
 
-    // Keeps a proxy session, unless this is for another account.
     bool wanted() => mounted;
     var cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared(
       wanted: wanted,
     );
-    if (cleared && widget.config.freshSession) {
+    // What the opener emptied is its own.
+    if (cleared &&
+        !widget.config.storeIsOpeners &&
+        (widget.config.freshSession || !await _isOnlyAccount())) {
       cleared =
           await WebViewCookieHelper.clearCookies(wanted: wanted) &&
           await WebViewCookieHelper.clearWebsiteData(wanted: wanted);
     }
+    // Left before its account is saved, nothing would tell that the session
+    // is somebody else's: the next sign-in page clears it either way.
+    if (cleared && widget.config.freshSession) {
+      cleared = await WebViewCookieHelper.clearBeforeNextSignIn();
+    }
     final webViewDataReady = cleared && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
+      if (cleared) return stop(gate.why((l10n) => l10n.pleaseCheckConnection));
       return stop(
-        (l10n) => cleared
-            ? l10n.pleaseCheckConnection
-            : widget.config.storeIsOpeners
+        (l10n) => widget.config.storeIsOpeners
             ? l10n.webSignInNotFinished
             : l10n.earlierSignInNotCleared,
       );
@@ -1448,7 +1471,9 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
       return setState(() => _isLoading = false);
     }
     if (!webViewLoadFailed(request, error)) return;
-    stop((l10n) => signInFailureMessage(l10n, error)!);
+    stop(
+      _gate!.why((l10n) => signInFailureMessage(l10n, error)!, at: request.url),
+    );
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(
@@ -1462,7 +1487,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     );
     final stopped = await _gate?.stops(
       request,
-      (host) => stop((l10n) => l10n.signInNeedsTailscale(host)),
+      stop,
     );
     return stopped != false || !mounted
         ? NavigationActionPolicy.CANCEL

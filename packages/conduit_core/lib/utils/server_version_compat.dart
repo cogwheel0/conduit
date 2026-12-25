@@ -153,6 +153,16 @@ class ServerVersionCompat {
   /// folder (`refresh_group_sessions`, `unassign_tasks_without_access`).
   static const String groupChangeUnassignsTasksVersion = '0.14.0';
 
+  /// Whether a server that said [version] is known to keep the messages an
+  /// update of a chat leaves out, and the fields a message in it leaves out:
+  /// Open WebUI from 0.13.5 on. An older one loses them, so a version with
+  /// anything beside its three numbers (a fork's, a pre-release) is not taken
+  /// for one that does.
+  static bool mergesMessageFields(String? version) =>
+      version != null &&
+      RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version) &&
+      isAtLeast(version, '0.13.5');
+
   /// Whether [rawVersion] is [minimum] or newer, or null when [rawVersion]
   /// cannot be read. For a choice that must not guess either way.
   static bool? knownAtLeast(String? rawVersion, String minimum) {

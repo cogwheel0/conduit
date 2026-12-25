@@ -5424,7 +5424,8 @@ class OptimizedStorageService {
   ///
   /// - a step fails (a delete, a vault read, the marker, the purge, or the
   ///   purge outlasting [signOutWebViewPurgeLimit]): every saved sign-in is
-  ///   cleared in this hold and the marker kept;
+  ///   cleared in this hold and the marker kept. A purge left to the next
+  ///   sign-in page ([CookieJarPort.clearBeforeNextSignIn]) counts as done;
   /// - whose the live slots are cannot be told (the saved servers or the
   ///   live token unread, the server unknown): they are deleted, as a
   ///   sign-out of the account in use deletes them, and so is [accountId]'s

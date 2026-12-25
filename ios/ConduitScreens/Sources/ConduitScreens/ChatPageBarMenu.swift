@@ -311,6 +311,7 @@
           case .temporary: strings.chatShareUnavailableTemporary
           case .hermes: strings.chatShareUnavailableHermes
           case .readOnly: strings.chatShareUnavailableReadOnly
+          case .unsent: strings.chatShareUnavailableUnsent
           case .unknown: strings.chatShareFailed
           }
         say(words)

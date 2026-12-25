@@ -221,17 +221,16 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       }
       return models;
     } catch (error) {
-      final normalized = normalizeDirectProviderError(error);
-      final safeMessage = sanitizeDirectProviderErrorMessage(
-        normalized.message,
+      final safe = safeDirectProviderError(
+        error,
         sensitiveValues: directProfileSensitiveValues(profile),
       );
       DebugLogger.error(
         'models-failed',
         scope: 'direct-connections/openai',
-        error: safeMessage,
+        error: safe.message,
       );
-      throw normalized;
+      throw safe;
     } finally {
       client.release();
     }
@@ -368,7 +367,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
               profile.supportsOpenRouterImageGeneration &&
               request.enableImageGeneration;
           if (useOpenRouterImageApi && request.tools != null) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.optionsConflict(
               'Local tools cannot be combined with image generation.',
             );
           }
@@ -448,7 +447,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             } else {
               await _consumeChatStream(body, emitter);
               if (!emitter.terminalSent && !cancelToken.isCancelled) {
-                throw const DirectProviderException(
+                throw const DirectProviderException.cutOff(
                   'The provider stream ended before its completion marker.',
                 );
               }
@@ -462,21 +461,20 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           if (!expectedDrainFailure &&
               !cancelToken.isCancelled &&
               !controller.isClosed) {
-            final normalized = await normalizeDirectProviderErrorWithBody(
-              error,
-              sensitiveValues: sensitiveValues,
-            );
-            final safeMessage = sanitizeDirectProviderErrorMessage(
-              normalized.message,
+            final safe = safeDirectProviderError(
+              await normalizeDirectProviderErrorWithBody(
+                error,
+                sensitiveValues: sensitiveValues,
+              ),
               sensitiveValues: sensitiveValues,
             );
             // The run may have been cancelled while the error body was read.
             if (!cancelToken.isCancelled && !controller.isClosed) {
-              emitter.error(safeMessage, statusCode: normalized.statusCode);
+              emitter.error(safe);
               DebugLogger.error(
                 'completion-failed',
                 scope: 'direct-connections/openai',
-                error: safeMessage,
+                error: safe.message,
                 data: <String, Object?>{
                   'errorType': error.runtimeType.toString(),
                 },
@@ -596,7 +594,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     );
     emitter.protocolEvent();
     if (payload['error'] != null) {
-      throw DirectProviderException(directErrorMessage(payload['error']));
+      throw directReportedError(payload['error']);
     }
     final images = _openRouterImageApiResults(payload['data']);
     if (images.isEmpty) {
@@ -714,11 +712,11 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     );
     if (useResponsesApi) {
       if (payload['error'] != null && payload['id'] == null) {
-        throw DirectProviderException(directErrorMessage(payload['error']));
+        throw directReportedError(payload['error']);
       }
       final decoded = OpenAiResponsesCodec.decodeResponse(payload);
       final statusError = _responseStatusError(decoded);
-      if (statusError != null) throw DirectProviderException(statusError);
+      if (statusError != null) throw directResponseError(decoded, statusError);
       return (
         text: _nonEmpty(OpenAiResponsesCodec.content(decoded).text),
         usage: decoded.usage?.toJson(),
@@ -726,7 +724,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     } else {
       final protocolError = _chatPayloadError(payload);
       if (protocolError != null) {
-        throw DirectProviderException(directErrorMessage(protocolError));
+        throw directReportedError(protocolError);
       }
       final choices = payload['choices'];
       final firstChoice = choices is List && choices.isNotEmpty
@@ -1014,9 +1012,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         _emitOpenRouterPayloadExtensions(payload, emitter);
         final protocolError = _chatPayloadError(payload);
         if (raw.event == 'error' || protocolError != null) {
-          throw DirectProviderException(
-            directErrorMessage(protocolError ?? payload),
-          );
+          throw directReportedError(protocolError ?? payload);
         }
         final choices = payload['choices'];
         final choice = choices is List && choices.isNotEmpty
@@ -1056,7 +1052,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           }
           _appendChatToolCallFragments(calls, delta['tool_calls']);
           if (delta['function_call'] != null) {
-            throw const DirectProviderException(
+            throw const DirectProviderException.unreadable(
               'Legacy function calls are not supported.',
             );
           }
@@ -1069,7 +1065,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       requiresTransportCancel = true;
     }
     if (!sawDone) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.cutOff(
         'The provider stream ended before its completion marker.',
       );
     }
@@ -1259,7 +1255,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     emitter.protocolEvent();
     _emitOpenRouterPayloadExtensions(payload, emitter);
     if (payload['error'] != null && payload['id'] == null) {
-      throw DirectProviderException(directErrorMessage(payload['error']));
+      throw directReportedError(payload['error']);
     }
     _requireSupportedResponsesTools(payload, runtime);
     final response = OpenAiResponsesCodec.decodeResponse(payload);
@@ -1307,9 +1303,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         if (raw.event == 'error' ||
             payload['type'] == 'error' ||
             (payload['type'] == null && payload['error'] != null)) {
-          throw DirectProviderException(
-            directErrorMessage(payload['error'] ?? payload),
-          );
+          throw directReportedError(payload['error'] ?? payload);
         }
         if (payload['type'] == null && raw.event != null) {
           payload['type'] = raw.event;
@@ -1357,18 +1351,20 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             result = _finishResponsesRound(response, emitter, runtime, calls);
             sawCompleted = true;
           case openai.ResponseFailedEvent(:final response):
-            throw DirectProviderException(
+            throw directResponseError(
+              response,
               response.error?.message ?? 'The provider response failed.',
             );
           case openai.ResponseIncompleteEvent(:final response):
             final reason = response.incompleteDetails?.reason;
-            throw DirectProviderException(
+            throw directResponseError(
+              response,
               reason == null || reason.isEmpty
                   ? 'The provider response was incomplete.'
                   : 'The provider response was incomplete: $reason.',
             );
-          case openai.ErrorEvent(:final message):
-            throw DirectProviderException(message);
+          case openai.ErrorEvent():
+            throw directReportedError(payload);
           case openai.UnknownEvent(:final type, :final rawJson)
               when type == 'response.reasoning.delta' ||
                   type == 'response.reasoning_summary.delta':
@@ -1394,7 +1390,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       requiresTransportCancel = true;
     }
     if (result == null) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.cutOff(
         'The provider stream ended before its response.completed marker.',
       );
     }
@@ -1693,7 +1689,7 @@ Map<String, dynamic> _chatRequestBody(
   final runtime = request.tools;
   if (runtime != null) {
     if (request.enableWebSearch) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.optionsConflict(
         'OpenRouter web search cannot be combined with local MCP tools.',
       );
     }
@@ -2206,7 +2202,7 @@ _ChatToolRound _chatToolRoundFromPayload(
   _emitOpenRouterPayloadExtensions(payload, emitter);
   final protocolError = _chatPayloadError(payload);
   if (protocolError != null) {
-    throw DirectProviderException(directErrorMessage(protocolError));
+    throw directReportedError(protocolError);
   }
   final choices = payload['choices'];
   final choice = choices is List && choices.isNotEmpty ? choices.first : null;
@@ -2217,7 +2213,7 @@ _ChatToolRound _chatToolRoundFromPayload(
     );
   }
   if (message['function_call'] != null) {
-    throw const DirectProviderException(
+    throw const DirectProviderException.unreadable(
       'Legacy function calls are not supported.',
     );
   }
@@ -2283,7 +2279,7 @@ void _appendChatToolCallFragments(
     }
     final builder = calls.putIfAbsent(index, () {
       if (calls.length >= kDirectMaxToolCalls) {
-        throw const DirectProviderException(
+        throw const DirectProviderException.unreadable(
           'The provider requested too many tool calls in one response.',
         );
       }
@@ -2322,7 +2318,7 @@ void _appendChatToolCallFragments(
             : jsonEncode(rawArguments);
         builder.argumentBytes += utf8.encode(arguments).length;
         if (builder.argumentBytes > kDirectMaxToolArgumentBytes) {
-          throw const DirectProviderException(
+          throw const DirectProviderException.unreadable(
             'Provider tool arguments are too large.',
           );
         }
@@ -2539,7 +2535,7 @@ final class _ResponsesToolCallCollector {
     }
     return _builders.putIfAbsent(outputIndex, () {
       if (_builders.length >= kDirectMaxToolCalls) {
-        throw const DirectProviderException(
+        throw const DirectProviderException.unreadable(
           'The provider requested too many tool calls in one response.',
         );
       }
@@ -2581,7 +2577,7 @@ final class _ResponsesToolCallBuilder {
     final bytes = utf8.encode(value).length;
     _argumentBytes += bytes;
     if (_argumentBytes > kDirectMaxToolArgumentBytes) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'Provider tool arguments are too large.',
       );
     }
@@ -2623,13 +2619,13 @@ final class _ResponsesReplayBudget {
   void add(Map<String, dynamic> item) {
     _items += 1;
     if (_items > _kMaxResponsesReplayItems) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'The provider exceeded Conduit\'s response replay limit.',
       );
     }
     _bytes += utf8.encode(jsonEncode(item)).length;
     if (_bytes > _kMaxResponsesReplayBytes) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'The provider exceeded Conduit\'s response replay limit.',
       );
     }
@@ -2643,7 +2639,7 @@ _ResponsesToolRound _finishResponsesRound(
   _ResponsesToolCallCollector collector,
 ) {
   final statusError = _responseStatusError(response);
-  if (statusError != null) throw DirectProviderException(statusError);
+  if (statusError != null) throw directResponseError(response, statusError);
   _reconcileCompletedResponseOutput(response, emitter);
   for (var index = 0; index < response.output.length; index++) {
     final item = response.output[index];
@@ -2848,7 +2844,7 @@ void _emitAuthoritativeSuffix({
     // [category] is selected only from adapter-owned constants. Preserve this
     // actionable protocol error through normalization without reflecting any
     // provider-controlled output bytes into UI/logs.
-    throw DirectProviderException(
+    throw DirectProviderException.unreadable(
       'Responses API $category deltas do not match the completed response.',
     );
   }
@@ -3332,26 +3328,17 @@ final class _DirectEmitter {
     }
   }
 
-  void error(String message, {int? statusCode}) {
-    _emitError(
-      sanitizeDirectProviderErrorMessage(
-        message,
-        sensitiveValues: _sensitiveValues,
-      ),
-      statusCode: statusCode,
-    );
-  }
+  void protocolError(Object? payload) => error(
+    safeDirectProviderError(
+      directReportedError(payload),
+      sensitiveValues: _sensitiveValues,
+    ),
+  );
 
-  void protocolError(Object? payload, {int? statusCode}) {
-    _emitError(
-      directErrorMessage(payload, sensitiveValues: _sensitiveValues),
-      statusCode: statusCode,
-    );
-  }
-
-  void _emitError(String message, {int? statusCode}) {
+  /// Ends the run with [safe], a [safeDirectProviderError].
+  void error(DirectProviderException safe) {
     if (terminalSent || controller.isClosed) return;
     terminalSent = true;
-    _add(DirectStreamError(message, statusCode: statusCode));
+    _add(DirectStreamError.of(safe));
   }
 }

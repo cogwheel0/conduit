@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart'
+    show OutboxKind, OutboxStatus;
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart'
     show isTailscaleHeld;
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart'
@@ -88,8 +91,13 @@ final class QueuedCompletionsService {
   bool isQueued(String chatId, String messageId) =>
       _queued[chatId]?.contains(messageId) ?? false;
 
-  /// [chatId]'s answers that wait to go out.
-  Set<String> queuedAnswers(String chatId) => {...?_queued[chatId]};
+  /// [chatId]'s answers with a request in the outbox ([answerStates]).
+  Map<String, AnswerState> answersOf(String chatId) =>
+      answerStates(
+        _lastOps.where((op) => op.chatId == chatId),
+        isOnline: _container.read(isOnlineProvider),
+      )[chatId] ??
+      const {};
 
   /// Whether [messageId] in [chatId] was waiting to go out, and has not
   /// been followed since ([followed]).
@@ -103,15 +111,22 @@ final class QueuedCompletionsService {
     if (seen != null && seen.isEmpty) _seen.remove(chatId);
   }
 
-  /// What each queued answer of [chatId] shows, by its message id.
-  Future<Map<String, QueuedCompletionDto>> forChat(String chatId) async {
+  /// What each queued answer of [chatId] shows, by its message id, and the
+  /// [answerStates] of the chat, from one read of the outbox: what one says of
+  /// an answer, Cancel or Stop, the other does too.
+  Future<
+    ({Map<String, QueuedCompletionDto> queued, Map<String, AnswerState> states})
+  >
+  forChat(String chatId) async {
+    const none = (
+      queued: <String, QueuedCompletionDto>{},
+      states: <String, AnswerState>{},
+    );
     final db = _container.read(appDatabaseProvider);
-    if (db == null) return const <String, QueuedCompletionDto>{};
+    if (db == null) return none;
     final List<OutboxOp> ops;
     try {
-      ops = await db.outboxDao
-          .watchChatQueuesWithCompletions(chatId: chatId)
-          .first;
+      ops = await db.outboxDao.chatQueueWithCompletions(chatId);
     } on Object catch (error, stackTrace) {
       DebugLogger.error(
         'queued-completions-read-failed',
@@ -119,10 +134,11 @@ final class QueuedCompletionsService {
         error: error,
         stackTrace: stackTrace,
       );
-      return const <String, QueuedCompletionDto>{};
+      return none;
     }
     final online = _container.read(isOnlineProvider);
-    return <String, QueuedCompletionDto>{
+    final states = answerStates(ops, isOnline: online)[chatId] ?? const {};
+    final queued = <String, QueuedCompletionDto>{
       for (final MapEntry(:key, :value) in queuedCompletionDisplaysOf(
         ops,
         isOnline: online,
@@ -133,6 +149,7 @@ final class QueuedCompletionsService {
           alwaysRefused: _container.read(queuedAlwaysRefusalProvider)?.name,
         ),
     };
+    return (queued: queued, states: states);
   }
 
   /// [queuedCompletionRejectsReasoningEffort] for [shown], through the model
@@ -206,9 +223,18 @@ final class QueuedCompletionsService {
     final online = _container.read(isOnlineProvider);
     final next = <String, StringBuffer>{};
     final byChat = <String, List<OutboxOp>>{};
+    // A chat whose only request is being sent has nothing queued to show.
+    final waiting = {
+      for (final op in _lastOps)
+        if (op.kind == OutboxKind.requestCompletion.name &&
+            op.status != OutboxStatus.inFlight)
+          op.chatId,
+    };
     for (final op in _lastOps) {
       final chatId = op.chatId;
-      if (chatId == null || chatId.isEmpty) continue;
+      if (chatId == null || chatId.isEmpty || !waiting.contains(chatId)) {
+        continue;
+      }
       next
           .putIfAbsent(chatId, StringBuffer.new)
           .write(
@@ -276,14 +302,19 @@ QueuedCompletionDto queuedCompletionDto(
           raw == 'offline' ||
           raw == kTimedDeferral ||
           (raw?.startsWith(kUntimedDeferral) ?? false) ||
-          isTailscaleHeld(raw)
+          isTailscaleHeld(raw) ||
+          raw == kHttpsOnlyError
       ? null
       : display.lastError?.trimLeft().replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
     error: error == null || error.isEmpty ? null : error,
-    errorType: display.settingsUnread ? 'settingsUnread' : null,
+    errorType: display.settingsUnread
+        ? 'settingsUnread'
+        : display.httpsOnly
+        ? 'httpsOnly'
+        : null,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
     alwaysRefused: display.showsFailed ? null : alwaysRefused,

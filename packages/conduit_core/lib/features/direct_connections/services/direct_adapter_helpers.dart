@@ -5,6 +5,9 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 
+import 'package:openai_dart/openai_dart.dart' as openai;
+
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
@@ -282,6 +285,7 @@ DirectProviderException directStreamTimeout({
 }) => DirectProviderException(
   exceedsMax ? _kDirectStreamLimitMessage : _kDirectStreamWaitMessage,
   cause: cause,
+  failure: const DirectFailure(AnswerErrorCode.timedOut),
 );
 
 const int kMaxDirectUsageDepth = 8;
@@ -418,7 +422,7 @@ Stream<List<int>> directStreamingResponseBytes(
         if (drainingSuccess) {
           throw const DirectStreamDrainException();
         }
-        throw const DirectProviderException(
+        throw const DirectProviderException.unreadable(
           'The provider stream exceeded Conduit\'s transfer limit.',
         );
       }
@@ -509,7 +513,7 @@ final class DirectStreamBudget {
   void addEvent() {
     _events += 1;
     if (_events > maxEvents) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'The provider response exceeded Conduit\'s resource limit.',
       );
     }
@@ -521,7 +525,7 @@ final class DirectStreamBudget {
     if (characters < 0) throw RangeError.value(characters, 'characters');
     _characters += characters;
     if (_characters > maxCharacters) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'The provider response exceeded Conduit\'s size limit.',
       );
     }
@@ -533,7 +537,7 @@ final class DirectStreamBudget {
     if (units < 0) throw RangeError.value(units, 'units');
     _workUnits += units;
     if (_workUnits > maxWorkUnits) {
-      throw const DirectProviderException(
+      throw const DirectProviderException.unreadable(
         'The provider response exceeded Conduit\'s resource limit.',
       );
     }
@@ -602,7 +606,7 @@ DirectNormalizedUsageMetadata normalizeDirectUsageMetadataWithCost(
     _DirectUsageVisit(usage, 0, (value) => normalized = value),
   ];
 
-  Never reject() => throw const DirectProviderException(
+  Never reject() => throw const DirectProviderException.unreadable(
     'The provider returned invalid or excessive usage metadata.',
   );
 
@@ -785,8 +789,9 @@ DirectProviderException normalizeDirectProviderError(Object error) {
   if (error is DirectProviderException) return error;
   if (error is TimeoutException) {
     return DirectProviderException(
-      'The provider stream timed out while waiting for data.',
+      _kDirectStreamWaitMessage,
       cause: error,
+      failure: const DirectFailure(AnswerErrorCode.timedOut),
     );
   }
   if (error is DioException) {
@@ -796,6 +801,7 @@ DirectProviderException normalizeDirectProviderError(Object error) {
         'The provider returned HTTP $status.',
         statusCode: status,
         cause: error,
+        failure: DirectFailure(answerErrorCodeOf(status: status, ownKey: true)),
       );
     }
     return DirectProviderException(switch (error.type) {
@@ -804,10 +810,16 @@ DirectProviderException normalizeDirectProviderError(Object error) {
       DioExceptionType.receiveTimeout => 'The provider request timed out.',
       DioExceptionType.cancel => 'The provider request was cancelled.',
       _ => 'Could not connect to the provider.',
-    }, cause: error);
+    }, cause: error, failure: DirectFailure(switch (error.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout => AnswerErrorCode.timedOut,
+      DioExceptionType.cancel => AnswerErrorCode.unknown,
+      _ => AnswerErrorCode.unreachable,
+    }));
   }
   if (error is FormatException) {
-    return DirectProviderException(
+    return DirectProviderException.unreadable(
       'The provider returned an invalid response.',
       cause: error,
     );
@@ -837,22 +849,112 @@ Future<DirectProviderException> normalizeDirectProviderErrorWithBody(
   if (error is! DioException || status == null || status < 400) {
     return normalized;
   }
-  final detail = await _directErrorBodyDetail(
-    error.response?.data,
-    sensitiveValues: sensitiveValues,
-  );
-  if (detail == null) return normalized;
+  final body = await _directErrorBody(error.response?.data);
+  if (body == null) return normalized;
+  final detail = directErrorMessage(body, sensitiveValues: sensitiveValues);
   return DirectProviderException(
-    'The provider returned HTTP $status: $detail',
+    detail == _kDirectUnreportedError
+        ? normalized.message
+        : 'The provider returned HTTP $status: $detail',
     statusCode: status,
     cause: error,
+    failure: directFailureOf(body, status: status),
   );
 }
 
-Future<String?> _directErrorBodyDetail(
-  Object? data, {
+/// What an error [body] a provider sent means for the answer. Its words are
+/// the provider's whole text: cut before the connection's secrets are out
+/// ([safeDirectFailure]), one could survive as a fragment.
+DirectFailure directFailureOf(Object? body, {int? status}) {
+  final words = _directErrorText(body);
+  final found = providerErrorCodeIn(body);
+  return DirectFailure(
+    answerErrorCodeOf(
+      // OpenRouter answers 200 and names the status in the body.
+      status: status ?? found.status,
+      providerCode: found.code,
+      words: words,
+      ownKey: true,
+      limitsImages: true,
+    ),
+    words: words,
+  );
+}
+
+/// The failure a provider reported in [payload], in a stream or an answer
+/// that came with a successful status, in its whole text
+/// ([safeDirectProviderError] filters and cuts it).
+DirectProviderException directReportedError(Object? payload) =>
+    DirectProviderException(
+      _directErrorText(payload) ?? _kDirectUnreportedError,
+      failure: directFailureOf(payload),
+    );
+
+/// The failure a Responses API [response] ended with, [message] being its
+/// words or Conduit's own.
+DirectProviderException directResponseError(
+  openai.Response response,
+  String message,
+) {
+  final error = response.error;
+  return DirectProviderException(
+    message,
+    failure: error != null
+        ? DirectFailure(
+            answerErrorCodeOf(
+              providerCode: error.code,
+              words: error.message,
+              ownKey: true,
+              limitsImages: true,
+            ),
+            words: error.message,
+          )
+        : DirectFailure(switch (response.incompleteDetails?.reason) {
+            'content_filter' => AnswerErrorCode.declined,
+            _ when response.status == openai.ResponseStatus.failed =>
+              AnswerErrorCode.serverProblem,
+            _ => AnswerErrorCode.cutOff,
+          }),
+  );
+}
+
+/// [error] as it may leave an adapter, be logged or be stored: the one place
+/// that makes it so. The connection's secrets go out of the whole text, the
+/// message's and the words', before either is cut.
+DirectProviderException safeDirectProviderError(
+  Object error, {
   required Iterable<String> sensitiveValues,
-}) async {
+}) {
+  final normalized = normalizeDirectProviderError(error);
+  return DirectProviderException(
+    sanitizeDirectProviderErrorMessage(
+      normalized.message,
+      sensitiveValues: sensitiveValues,
+    ),
+    statusCode: normalized.statusCode,
+    cause: normalized.cause,
+    reason: normalized.reason,
+    failure: safeDirectFailure(normalized.failure, sensitiveValues),
+  );
+}
+
+/// [failure] with its words fit to leave the adapter: without the
+/// connection's secrets ([answerServerWords]).
+DirectFailure? safeDirectFailure(
+  DirectFailure? failure,
+  Iterable<String> sensitiveValues,
+) => failure == null
+    ? null
+    : DirectFailure(
+        failure.code,
+        words: answerServerWords(
+          failure.words,
+          sensitiveValues: sensitiveValues,
+        ),
+        toolServer: failure.toolServer,
+      );
+
+Future<Map<dynamic, dynamic>?> _directErrorBody(Object? data) async {
   try {
     // Error documents arrive with the headers; keep the wait short so an
     // open body cannot hold back a failure the status code already reports.
@@ -865,12 +967,7 @@ Future<String?> _directErrorBodyDetail(
             maxTransferBytes: _kMaxDirectErrorBodyBytes,
           )
         : data;
-    if (decoded is! Map) return null;
-    final message = directErrorMessage(
-      decoded,
-      sensitiveValues: sensitiveValues,
-    );
-    return message == _kDirectUnreportedError ? null : message;
+    return decoded is Map ? decoded : null;
   } catch (_) {
     // An unreadable body is not worth masking the status code over.
     return null;
@@ -1017,34 +1114,26 @@ String directErrorMessage(
   Object? raw, {
   Iterable<String> sensitiveValues = const <String>[],
   int maxCharacters = kMaxDirectProviderErrorCharacters,
-}) {
+}) => sanitizeDirectProviderErrorMessage(
+  _directErrorText(raw) ?? _kDirectUnreportedError,
+  sensitiveValues: sensitiveValues,
+  maxCharacters: maxCharacters,
+);
+
+/// The words in an error [raw] of any shape a provider uses, as it sent
+/// them; null without any.
+String? _directErrorText(Object? raw) {
   var current = raw;
   final visited = <Object>{};
   for (var depth = 0; depth < 8; depth++) {
-    if (current is String && current.trim().isNotEmpty) {
-      return sanitizeDirectProviderErrorMessage(
-        current,
-        sensitiveValues: sensitiveValues,
-        maxCharacters: maxCharacters,
-      );
-    }
-    if (current is List) {
-      final formatted = _formatDirectErrorList(current);
-      if (formatted != null) {
-        return sanitizeDirectProviderErrorMessage(
-          formatted,
-          sensitiveValues: sensitiveValues,
-          maxCharacters: maxCharacters,
-        );
-      }
-      break;
-    }
+    if (current is String && current.trim().isNotEmpty) return current;
+    if (current is List) return _formatDirectErrorList(current);
     if (current is! Map || !visited.add(current)) break;
     final nested = current['message'] ?? current['detail'] ?? current['error'];
     if (nested == null || identical(nested, current)) break;
     current = nested;
   }
-  return _kDirectUnreportedError;
+  return null;
 }
 
 String? _formatDirectErrorList(List<dynamic> items) {

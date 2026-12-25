@@ -47,14 +47,24 @@ extension _ChatsServiceOnServer on ChatsService {
     return AccountScope.capture(_container);
   }
 
+  /// Archives, or brings back, a chat the server does not have yet.
+  Future<void> _archiveUnsent(AppDatabase database, String id, bool archived) =>
+      database.chatsDao.updateEnvelopeWithOutbox(
+        id,
+        archived: Value(archived),
+        enqueue: true,
+      );
+
   /// [changeOpenWebUiChatOnServer], with its refusals as the windows read
   /// them. [before] ends the log line of one refused; [store] writes what the
-  /// server took to the account's database.
+  /// server took to the account's database; [unsent] changes a chat the server
+  /// does not have yet there alone.
   Future<({String id, T answer})> _onServer<T>(
     String id,
     String before,
     Future<T> Function(ApiService api, String id) change, {
     Future<void> Function(AppDatabase database, String id)? store,
+    Future<T> Function(AppDatabase database, String id)? unsent,
   }) async {
     if (ChatsService._isDirectLocal(id)) {
       throw const RpcError(
@@ -70,6 +80,7 @@ extension _ChatsServiceOnServer on ChatsService {
         id,
         change,
         store: store == null ? null : (database, id, _) => store(database, id),
+        unsent: unsent,
       ),
     );
   }
@@ -92,6 +103,11 @@ extension _ChatsServiceOnServer on ChatsService {
           rethrow;
         }
       },
+      unsent: (database, id) => database.chatsDao.updateEnvelopeWithOutbox(
+        id,
+        pinned: Value(pinned),
+        enqueue: true,
+      ),
     );
     if (notStored case final error?) throw error;
     return sent.id;

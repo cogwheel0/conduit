@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -722,6 +724,50 @@ void main() {
     }
   });
 
+  test('the name a chat has, given again, is sent nowhere, and its waiting '
+      'request asks for no other', () async {
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: _chatId,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'm2',
+        model: 'llama3',
+      ).toJson(),
+    );
+
+    await renameOpenWebUiConversation(container, _chatId, _title);
+
+    expect(api.sent, isEmpty);
+    expect(await db.outboxDao.completionNamed(_chatId, 'm2'), isTrue);
+  });
+
+  for (final (made, title) in [
+    (ConversationTitleOutcome.saved, _renamed),
+    (ConversationTitleOutcome.unchanged, _title),
+  ]) {
+  test('a title asked for by hand is a choice, ${made.name}: a waiting request '
+      'asks for no other', () async {
+    api.generatedTitle = title;
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: _chatId,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'm2',
+        model: 'llama3',
+      ).toJson(),
+    );
+
+    final answer = await generateConversationTitle(
+      container,
+      _chatId,
+      selectedModelId: 'llama3',
+    );
+
+    expect(answer.outcome, made);
+    expect(await db.outboxDao.completionNamed(_chatId, 'm2'), isTrue);
+  });
+  }
+
   test('a rename the server refuses leaves the chat its title', () async {
     api.failure = Exception('refused');
 
@@ -917,6 +963,34 @@ void main() {
       expect(await renaming, isTrue);
       expect(rebuilt.asked.isCompleted, isTrue);
       expect(serverTitle(), _renamed);
+    });
+
+    test('a rename of a chat the server does not have that waited while the '
+        'session changed is not stored', () async {
+      const unsent = 'local:drawer';
+      final account = signedIn.read(appDatabaseProvider)!;
+      await account.chatsDao.upsertEnvelopeStub(
+        id: unsent,
+        title: _title,
+        createdAt: 100,
+        updatedAt: 100,
+      );
+      final busy = Completer<void>();
+      final save = signedIn
+          .read(chatLocksProvider)
+          .runExclusive(unsent, () => busy.future);
+
+      final refused = expectLater(
+        renameOpenWebUiConversation(signedIn, unsent, _renamed),
+        throwsA(isA<OpenWebUiAccountChangedException>()),
+      );
+      signedIn.read(session.notifier).change();
+      busy.complete();
+      await save;
+      await refused;
+
+      expect((await account.chatsDao.getChat(unsent))!.title, _title);
+      expect(await account.outboxDao.activeForChat(unsent), isEmpty);
     });
 
     test('a rename that waited for the chat while the session changed is not '

@@ -306,6 +306,19 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertFalse(ComposerRules.sends(.shift, sendOnEnter: true, composing: false))
   }
 
+  func testDictatedWordsGoOutOnceTheDictationIsOverAndTheFieldHoldsJustThem() {
+    func sends(_ dictation: ChatPageFacts.Dictation, field: String, editing: Bool = false) -> Bool? {
+      ComposerRules.sendsDictated("Low tide?", dictation: dictation, field: field, editing: editing)
+    }
+    XCTAssertEqual(sends(.idle, field: "Low tide?"), true)
+    for running in [ChatPageFacts.Dictation.starting, .listening, .transcribing] {
+      XCTAssertNil(sends(running, field: "Low tide?"), "they wait")
+    }
+    XCTAssertEqual(sends(.idle, field: ""), false, "another chat's field")
+    XCTAssertEqual(sends(.idle, field: "Low tide? And high?"), false)
+    XCTAssertEqual(sends(.idle, field: "Low tide?", editing: true), false)
+  }
+
   func testReturnConfirmsMarkedTextAndNeverSendsWhileComposing() {
     for key in [ComposerRules.Key.plain, .shift, .command] {
       XCTAssertFalse(ComposerRules.sends(key, sendOnEnter: true, composing: true))
@@ -356,6 +369,8 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(
       reason(.unsupported, ["reason": "libreChatTemporaryChat"]), .libreChatTemporary,
       "not a missing model")
+    XCTAssertEqual(
+      reason(.unsupported, ["reason": "directChatOtherModel"]), .failed, "not a missing model")
     XCTAssertEqual(reason(.unsupported), .noModels)
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)
@@ -549,7 +564,7 @@ final class ChatComposerRulesTests: XCTestCase {
     let file = try sharedCases("footer_actions.json")
     let base = file["base"] as! [String: Any]
     let cases = file["cases"] as! [[String: Any]]
-    XCTAssertEqual(cases.count, 28)
+    XCTAssertEqual(cases.count, 27)
     for testCase in cases {
       let name = testCase["name"] as! String
       let facts = base.merging(testCase["facts"] as! [String: Any]) { $1 }
@@ -557,7 +572,7 @@ final class ChatComposerRulesTests: XCTestCase {
       let chosen = FooterActions.choose(
         FooterFacts(
           responseCompleted: fact("responseCompleted"), uiStreaming: fact("uiStreaming"),
-          rowStreaming: fact("rowStreaming"), chatStreaming: fact("chatStreaming"),
+          chatStreaming: fact("chatStreaming"),
           readOnly: fact("readOnly"), voiceReply: fact("voiceReply"),
           allowsRegenerate: fact("allowsRegenerate"), regenerateAvailable: fact("regenerateAvailable"),
           copyAvailable: fact("copyAvailable"), deleteAvailable: fact("deleteAvailable"),

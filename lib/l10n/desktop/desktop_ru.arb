@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Ваши подключения были изменены в другом месте. Попробуйте ещё раз.",
   "desktopAccountChangeFailed": "Не удалось сменить аккаунт. Попробуйте ещё раз.",
   "desktopAccountNothingToCancel": "Этот вход уже завершён, отменять нечего.",
   "desktopAccountSignedOut": "Выполнен выход из аккаунта {name}.",

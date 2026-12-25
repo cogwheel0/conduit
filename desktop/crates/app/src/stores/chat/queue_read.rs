@@ -32,16 +32,11 @@ impl ChatStore {
         missed
     }
 
-    /// The newest answer is streaming still, and is known to be none to stop:
-    /// it only waits to be sent (it shows as queued), or the daemon follows a
-    /// reply here that is not this account's (`queue.stop`). Where nothing is
-    /// known, a reply keeps its Stop, the only way out of one a crash left
-    /// streaming.
+    /// A reply runs that is known not to be this account's to stop
+    /// (`queue.stop`). Where nothing is known, a reply keeps its Stop, the only
+    /// way out of one a crash left streaming.
     pub fn answer_waits(&self) -> bool {
-        self.is_streaming()
-            && !self.writes()
-            && !self.queue.stop
-            && (self.queue.answering || self.answer_queued())
+        self.is_streaming() && !self.writes() && !self.queue.stop && self.queue.answering
     }
 
     pub(super) fn set_queue(&mut self, queue: QueueState, cx: &mut Context<Self>) {
@@ -121,7 +116,7 @@ impl ChatStore {
     }
 
     fn ask_about_stored_reply(&mut self) {
-        let about = self.stored_reply();
+        let about = self.reply_in_question();
         if self.queue_about != about {
             (self.queue_about, self.queue_idle) = (about, false);
         }
@@ -129,19 +124,28 @@ impl ChatStore {
 
     /// The stored reply shown is over, by the daemon's last word on it.
     pub(super) fn known_over(&self) -> bool {
-        self.queue_idle && self.queue_about == self.stored_reply()
+        self.queue_idle && self.queue_about == self.reply_in_question()
     }
 
     /// Asks again once the stored copy shows another reply than the last
     /// question was about, or the same one in another state.
     pub(super) fn follow_stored_reply(&mut self, cx: &mut Context<Self>) {
-        if self.queue_about != self.stored_reply() {
+        if self.queue_about != self.reply_in_question() {
             self.refresh_queue(cx);
         }
     }
 
-    /// The stored reply that has not ended, and whether it waits in the
-    /// outbox.
+    /// The stored reply that `queue.get` is asked about: the one that runs,
+    /// which others may wait behind, or else the last.
+    fn reply_in_question(&self) -> Option<(String, bool)> {
+        (self.messages().iter())
+            .find(|m| m.streaming && m.queued.is_none())
+            .map(|m| (m.id.clone(), false))
+            .or_else(|| self.stored_reply())
+    }
+
+    /// The last stored reply where it has not ended, and whether it waits in
+    /// the outbox.
     fn stored_reply(&self) -> Option<(String, bool)> {
         let last = self.messages().last()?;
         (last.streaming || last.queued.is_some()).then(|| (last.id.clone(), last.queued.is_some()))

@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart' show AnswerTextSave;
-import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart'
@@ -18,6 +18,9 @@ enum ChatBranchFailure {
 
   /// A response is still running on this chat. Branches never change under it.
   responseRunning,
+
+  /// A message of this chat waits to be sent, and its answer with it.
+  responseWaiting,
 
   /// The server, account or sign-in session changed mid-operation.
   ownerChanged,
@@ -283,6 +286,26 @@ final class ChatForkOutcome {
   final String chatId;
 }
 
+/// Refuses a change to chat [chatId], or a copy of it, while an answer is still
+/// to come: with [ChatBranchFailure.responseWaiting] while a message waits to be
+/// sent, one given up on included, and with
+/// [ChatBranchFailure.responseRunning] while only one is being answered, by the
+/// outbox or by the host's own word ([answering]). The message that waits is
+/// named first: once it was sent and answered, so was the one before it.
+Future<void> refuseWithAnswerToCome(
+  AppDatabase database,
+  String chatId, {
+  required bool Function() answering,
+}) async {
+  final owed = await database.outboxDao.answersOwed(chatId);
+  if (owed.waits) {
+    throw const ChatBranchException(ChatBranchFailure.responseWaiting);
+  }
+  if (owed.answering || answering()) {
+    throw const ChatBranchException(ChatBranchFailure.responseRunning);
+  }
+}
+
 /// Branch operations on one Open WebUI chat, bound to the owner that began
 /// them.
 ///
@@ -373,9 +396,7 @@ final class ChatBranchService {
     if (await _needsBody(chatId)) await _materialize(chatId);
     return locks.runExclusive(chatId, () async {
       _requireOwner();
-      if (await _responseIsRunning(chatId)) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
+      await requireNothingOwed(chatId);
       final graph = await _readStoredGraph(chatId);
       if (graph == null) {
         throw const ChatBranchException(ChatBranchFailure.unavailable);
@@ -553,9 +574,7 @@ final class ChatBranchService {
     if (await _needsBody(chatId)) await _materialize(chatId);
     return locks.runExclusive(chatId, () async {
       _requireOwner();
-      if (await _responseIsRunning(chatId)) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
+      await requireNothingOwed(chatId);
       _requireOwner();
       final now = nowEpochSeconds();
       final saved = copyId == null
@@ -601,9 +620,7 @@ final class ChatBranchService {
     if (await _needsBody(chatId)) await _materialize(chatId);
     await locks.runExclusive(chatId, () async {
       _requireOwner();
-      if (await _responseIsRunning(chatId)) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
+      await requireNothingOwed(chatId);
       _requireOwner();
       final added = await database.chatsDao.insertMessagePairWithOutbox(
         chatId,
@@ -619,16 +636,13 @@ final class ChatBranchService {
     });
   }
 
-  Future<bool> _responseIsRunning(String chatId) async {
-    if (responseIsRunning?.call(chatId) == true) return true;
-    final active = await database.outboxDao.activeForChat(
-      chatId,
-      domainKind: OutboxKind.requestCompletion,
-    );
-    return active.any(
-      (op) => OutboxKind.fromName(op.kind) == OutboxKind.requestCompletion,
-    );
-  }
+  /// [refuseWithAnswerToCome] for [chatId].
+  Future<void> requireNothingOwed(String chatId) =>
+      refuseWithAnswerToCome(
+        database,
+        chatId,
+        answering: () => responseIsRunning?.call(chatId) == true,
+      );
 
   Future<bool> _needsBody(String chatId) async {
     final row = await database.chatsDao.getChat(chatId);

@@ -5,10 +5,10 @@ import 'package:conduit_core/network/openwebui_channel_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/connectivity_service.dart'
-    show answeredWithWebPage;
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
+
+import 'channel_refusal.dart';
 
 /// The channel or the message a link names is not there for this account:
 /// deleted, or not open to it.
@@ -53,8 +53,8 @@ ServerConfig? _serverInCharge(dynamic ref) {
 /// names, and changes nothing there. Throws [ChannelLinkUnavailableException]
 /// when the server says no, and [OpenWebUiAccountChangedException] when
 /// another account took charge meanwhile, or this one is being signed in or
-/// out. When the server can't say, such as offline, the channel is given all
-/// the same: its page shows its own state.
+/// out. When the server can't say, such as offline or once the sign-in ran out,
+/// the channel is given all the same: its page shows its own state.
 Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat ||
       !url.contains('/channels/')) {
@@ -107,13 +107,14 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   } on OpenWebUiAccountChangedException {
     rethrow;
   } on DioException catch (error) {
-    // 400: the message is another channel's. 401: no permission for channels.
-    // A web page is a proxy's in front of the server, which was not asked.
-    final response = error.response;
-    there =
-        response == null ||
-        !const {400, 401, 403, 404}.contains(response.statusCode) ||
-        answeredWithWebPage(response.headers);
+    requireAccount();
+    if (refusesChannel(error) && error.response?.statusCode == 401) {
+      // Only the account's permissions tell why, and they may be on their way.
+      await (ref.read(userPermissionsProvider.future) as Future<Object?>)
+          .timeout(const Duration(seconds: 5))
+          .then((_) {}, onError: (_) {});
+    }
+    there = !channelRefused(<T>(p) => ref.read(p) as T, error);
   } on Object {
     // No client, or an answer that is not Open WebUI's.
   }

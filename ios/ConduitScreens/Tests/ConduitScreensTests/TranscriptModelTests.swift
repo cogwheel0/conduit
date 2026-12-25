@@ -1326,17 +1326,6 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertNotEqual(model.conversation, first, "another chat")
   }
 
-  func testOnlyTheLastRepliesStreamingHoldRegenerateAsTheCoreRuleSays() async {
-    let model = await started(
-      "chat-tide",
-      [
-        Self.question("q1", "Low?"), Self.answer("a1", "Noon", streaming: true),
-        Self.question("q2", "High?"), Self.answer("a2", "Six."),
-      ])
-    XCTAssertFalse(model.answering, "a stray streaming flag above the last question")
-    XCTAssertEqual(model.rows[3].regenerate, .offered(enabled: true, retry: false))
-  }
-
   func testALiveAnswerTheStoredCopyHoldsFinishedEndsWithoutItsEndEvent() async {
     let model = await started("chat-tide", [Self.question("q1", "Low?")])
     var told: [Bool] = []

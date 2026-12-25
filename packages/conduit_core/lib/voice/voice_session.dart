@@ -72,6 +72,12 @@ enum ChatVoiceModeError {
   /// speech instead.
   onDeviceSttPowerSaveUseServer,
 
+  /// The call was cut off: its connection was lost or its time was up.
+  callCutOff,
+
+  /// The voice provider set up in the app did not take the call.
+  callRefused,
+
   /// `errorMessage` is text meant for the user (the server's reply error, or
   /// why a call cannot start): show it as it is.
   message,
@@ -120,6 +126,9 @@ enum VoiceCallRefusal {
 
   /// The model's backend has no voice calls (LibreChat).
   backendUnsupported,
+
+  /// The Open WebUI server has calls switched off for the account.
+  notAllowed,
 }
 
 /// Something worth telling the user mid-call that does not end it.

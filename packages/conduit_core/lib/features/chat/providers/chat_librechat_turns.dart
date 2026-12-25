@@ -601,6 +601,7 @@ Future<void> _sendLibreChatMessage(
   onAssistantPlaceholderCreated,
   ChatMessage? replacing,
   required bool temporary,
+  List<FileUploadState> states = const [],
 }) async {
   if (voice?.reply != null) {
     throw StateError('LibreChat chats do not keep spoken answers.');
@@ -632,6 +633,7 @@ Future<void> _sendLibreChatMessage(
     libreChatUploadedFilesProvider.notifier,
   ) as LibreChatUploadedFiles;
   final fileIds = attachments ?? const <String>[];
+  refuseOtherModelFiles(fileIds, taken: uploads.has, states: states);
   final files = uploads.recordsFor(fileIds);
   // The send's own tools: a follow-up that leaves the composer alone does
   // not take the tools picked for the unsent draft.
@@ -815,6 +817,7 @@ Future<void> _runLibreChatTurn(
     sleep: sleep,
     cancelToken: run._requests,
     lifecycle: runRef.read(appLifecycleProvider),
+    network: runRef.read(connectivityPortProvider),
   );
   run._endWait = runner.endWait;
   registry._add(run);
@@ -1111,8 +1114,9 @@ Future<void> _runLibreChatTurn(
     run.assistant = run.assistant!.copyWith(content: content);
   }
 
+  final source = _libreChatSource(runRef);
   var settled = false;
-  void settle({String? error, bool announce = true}) {
+  void settle({ChatMessageError? error, bool announce = true}) {
     if (settled) return;
     settled = true;
     final parts = lastParts;
@@ -1129,9 +1133,7 @@ Future<void> _runLibreChatTurn(
       content: parts == null ? run.assistant!.content : content,
       output: endedItems ?? run.assistant!.output,
       isStreaming: false,
-      error: error == null
-          ? run.assistant!.error
-          : ChatMessageError(content: error),
+      error: error ?? run.assistant!.error,
     );
     if (ownerActive()) {
       final visible = notifier();
@@ -1142,9 +1144,7 @@ Future<void> _runLibreChatTurn(
         run.assistantMessageId,
         (message) => _withoutPendingAction(message).copyWith(
           output: endedItems ?? message.output,
-          error: error == null
-              ? message.error
-              : ChatMessageError(content: error),
+          error: error ?? message.error,
         ),
       );
       visible.finishStreamingMessage(
@@ -1178,7 +1178,14 @@ Future<void> _runLibreChatTurn(
         runRef.read(activeLibreChatAccountProvider)?.id == run.accountId) {
       unawaited(_pullLibreChatConversation(runRef, conversationId));
     }
-    if (error != null) refuseAdmission(LibreChatApiException(message: error));
+    if (error != null) {
+      refuseAdmission(
+        LibreChatApiException(
+          message:
+              error.content ?? 'The LibreChat server did not take the message.',
+        ),
+      );
+    }
   }
 
   run._settleLocally = () => settle();
@@ -1244,10 +1251,10 @@ Future<void> _runLibreChatTurn(
                 if (part is Map) Map<String, dynamic>.from(part),
             ];
           }
-          settle(announce: !lostTrack);
-        case LibreChatTurnFailed(:final message):
+          settle(error: _libreChatFrameError(frame, source), announce: !lostTrack);
+        case LibreChatTurnFailed():
           materialize();
-          settle(error: message);
+          settle(error: libreChatTurnError(update, source));
       }
     },
     onError: (Object error, StackTrace stackTrace) {
@@ -1259,7 +1266,7 @@ Future<void> _runLibreChatTurn(
       );
       materialize();
       refuseAdmission(error, stackTrace);
-      settle(error: _libreChatTurnError(error));
+      settle(error: chatMessageErrorFor(error, source));
     },
     onDone: () {
       // A runner ends with Finished or Failed; anything else ended it early.

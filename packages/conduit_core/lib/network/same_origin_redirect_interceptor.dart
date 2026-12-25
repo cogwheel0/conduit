@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:meta/meta.dart';
 
 const _redirectStatusCodes = {
   HttpStatus.movedPermanently,
@@ -36,7 +35,8 @@ bool isCredentialSafeRedirectTarget(Uri from, Uri to) {
       _effectiveHttpPort(to) == 443;
 }
 
-@visibleForTesting
+/// The request that follows [response], a redirect of [options], with what it
+/// carried; null when it is none, or not one that may keep credentials.
 RequestOptions? nextSameOriginRedirectRequest({
   required RequestOptions options,
   required Response<dynamic> response,
@@ -48,8 +48,10 @@ RequestOptions? nextSameOriginRedirectRequest({
   final convertsToGet = status == HttpStatus.seeOther && method != 'HEAD';
   if (method != 'GET' && method != 'HEAD' && !convertsToGet) return null;
 
-  final locationValue = response.headers.value(HttpHeaders.locationHeader);
-  final location = locationValue == null ? null : Uri.tryParse(locationValue);
+  final locations = response.headers[HttpHeaders.locationHeader];
+  final location = locations?.length == 1
+      ? Uri.tryParse(locations!.single)
+      : null;
   if (location == null) return null;
   final target = options.uri.resolveUri(location);
   final hops = (options.extra[_hopExtraKey] as int?) ?? 0;
@@ -76,6 +78,31 @@ RequestOptions? nextSameOriginRedirectRequest({
     });
   }
   return redirected;
+}
+
+/// Whether [response] sends an http address on to its https one: the same
+/// host, path and query, both ports the default. Only a read follows that
+/// ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
+/// never arrives. A redirect elsewhere, to a sign-in page say, is none.
+bool redirectsToHttps(Response<dynamic>? response) {
+  if (response == null ||
+      !const {
+        HttpStatus.movedPermanently,
+        HttpStatus.found,
+        HttpStatus.temporaryRedirect,
+        HttpStatus.permanentRedirect,
+      }.contains(response.statusCode)) {
+    return false;
+  }
+  final from = response.requestOptions.uri;
+  final locations = response.headers[HttpHeaders.locationHeader];
+  final to = locations?.length == 1 ? Uri.tryParse(locations!.single) : null;
+  return to != null &&
+      to.isScheme('https') &&
+      from.isScheme('http') &&
+      isCredentialSafeRedirectTarget(from, to) &&
+      to.path == from.path &&
+      to.query == from.query;
 }
 
 /// Whether [options] replays a redirect [SameOriginRedirectInterceptor]

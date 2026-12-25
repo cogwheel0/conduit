@@ -24,11 +24,16 @@ bool chatMessagesEditable({required bool terminalAgentChat}) =>
     !terminalAgentChat;
 
 /// Whether an answer by [answerModel] can be regenerated: not in a coding
-/// agent's chat, nor an answer a coding agent wrote.
+/// agent's chat, nor an answer a coding agent wrote, nor one whose [error]
+/// leaves open whether its turn did the work.
 bool assistantAllowsRegenerate({
   required bool terminalAgentChat,
   required String? answerModel,
-}) => !terminalAgentChat && !isTerminalAgentModelId(answerModel);
+  required ChatMessageError? error,
+}) =>
+    !terminalAgentChat &&
+    !isTerminalAgentModelId(answerModel) &&
+    !(error?.turnMayHaveRun ?? false);
 
 /// A grouped response's rows as one answer, in order: each row's text
 /// trimmed, empty rows left out, a blank line between.
@@ -164,9 +169,9 @@ List<UserMessageAction>? questionActionsForTurn(
 ///
 /// - [responseCompleted]: the shown answer is finished (an earlier version
 ///   always is).
-/// - [uiStreaming]: the row is drawn as still streaming; [rowStreaming]: the
-///   message's own streaming flag; [chatStreaming]: a reply runs in the
-///   chat.
+/// - [uiStreaming]: the row is drawn as still streaming; [chatStreaming]: a
+///   reply runs in the chat, or one waits to be sent, when Regenerate is
+///   refused (`isChatAnswerOwedProvider`).
 /// - [readOnly]: a chat shared by another user, or a Hermes session another
 ///   app owns. [voiceReply]: a voice call's reply.
 /// - [allowsRegenerate]: [assistantAllowsRegenerate]. [regenerateAvailable],
@@ -189,7 +194,6 @@ List<UserMessageAction>? questionActionsForTurn(
 typedef AssistantFooterFacts = ({
   bool responseCompleted,
   bool uiStreaming,
-  bool rowStreaming,
   bool chatStreaming,
   bool readOnly,
   bool voiceReply,
@@ -251,12 +255,10 @@ List<AssistantFooterActionState> assistantFooterActions(
       ttsUsable &&
       !facts.preparingTts;
 
-  final currentStreamingMessageCompleted =
-      facts.rowStreaming && facts.responseCompleted;
   final canRegenerate =
       facts.allowsRegenerate &&
       facts.regenerateAvailable &&
-      (!facts.chatStreaming || currentStreamingMessageCompleted);
+      !facts.chatStreaming;
   final canRetryWithoutEffort =
       isErrorMessage && canRegenerate && rejectsReasoningEffort();
 

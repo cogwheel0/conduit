@@ -165,7 +165,10 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         ConduitHaptics.lightImpact();
         if (showJobs) ref.invalidate(hermesJobsProvider);
         ref.invalidate(hermesArchivedSessionsProvider);
-        _readAgain();
+        ref.invalidate(hermesBotsProvider);
+        ref.invalidate(hermesRoomCapabilitiesProvider);
+        ref.invalidate(hermesRoomsProvider);
+        ref.invalidate(hermesSessionsProvider);
         await ref.read(hermesSessionsProvider.future);
       },
       child: scroll,
@@ -183,15 +186,6 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         child: primary,
       ),
     );
-  }
-
-  /// Reads the chats again, and the bots and rooms above them, for which
-  /// their message speaks too.
-  void _readAgain() {
-    ref.invalidate(hermesBotsProvider);
-    ref.invalidate(hermesRoomCapabilitiesProvider);
-    ref.invalidate(hermesRoomsProvider);
-    ref.invalidate(hermesSessionsProvider);
   }
 
   /// The Bot Mode roster, above everything else. Absent entirely on gateways
@@ -221,7 +215,8 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           child: HermesListLoadError(
             key: const ValueKey<String>('hermes-bots-error'),
             message: AppLocalizations.of(context)!.hermesBotsLoadError,
-            onRetry: () => ref.invalidate(hermesBotsProvider),
+            onRetry: () =>
+                readFailedHermesRosterAgain(ProviderScope.containerOf(context)),
           ),
         ),
       if (expanded)
@@ -347,17 +342,19 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-archived-sessions-error'),
               message: l10n.hermesArchivedLoadError,
-              onRetry: () => ref.invalidate(hermesArchivedSessionsProvider),
+              onRetry: () => readFailedHermesListsAgain(
+                ProviderScope.containerOf(context),
+                [hermesArchivedSessionsProvider],
+              ),
             ),
           ),
         ],
       ];
     }
 
-    void readAgain() {
-      _readAgain();
-      if (archivedFailed) ref.invalidate(hermesArchivedSessionsProvider);
-    }
+    // The chats' message speaks for the bots and rooms too.
+    void readAgain() =>
+        readFailedHermesListsAgain(ProviderScope.containerOf(context));
 
     // A list that fails to reload keeps the chats of the connection in use,
     // and the archived ones, which are read on their own.

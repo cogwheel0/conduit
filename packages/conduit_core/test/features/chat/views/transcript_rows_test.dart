@@ -143,6 +143,42 @@ void main() {
         ).equals(testCase['expected'] as String);
       });
     }
+    // A sentence no case holds is one a UI may lack words for.
+    final failures = _list(file['failures']);
+    test('has a case for each code an answer can store', () {
+      const elsewhere = {
+        // Said with the sentences above.
+        AnswerErrorCode.toolsUnsupported,
+        AnswerErrorCode.tooManyImages,
+      };
+      check([for (final failure in failures) failure['code']]).deepEquals([
+        for (final code in AnswerErrorCode.values)
+          if (!elsewhere.contains(code)) code.name,
+      ]);
+    });
+    for (final testCase in failures) {
+      test('failure: ${testCase['code']}', () {
+        final code = AnswerErrorCode.parse(testCase['code'])!;
+        check(code.showsWords).equals(testCase.containsKey('words'));
+        check(
+          assistantErrorWording(
+            ChatMessageError(content: 'Stored.', failure: AnswerFailure(code)),
+          ),
+        ).equals(AssistantErrorWording.failure);
+      });
+    }
+    test('a code of a newer version shows its content', () {
+      final newer = file['unknownFailure'] as Map<String, dynamic>;
+      final failure = AnswerFailure.fromJson({'code': newer['code']});
+      check(
+        assistantErrorWording(
+          ChatMessageError(
+            content: newer['content'] as String,
+            failure: failure,
+          ),
+        ),
+      ).equals(AssistantErrorWording.serverText);
+    });
     for (final testCase in _list(file['looksLikeError'])) {
       test('looks like an error: ${testCase['name']}', () {
         check(assistantContentLooksLikeError(testCase['content'] as String))
@@ -152,7 +188,10 @@ void main() {
   });
 
   group('queued card', () {
-    for (final testCase in _cases('queued_card.json')) {
+    for (final testCase in [
+      ..._cases('queued_card.json'),
+      ..._list(_file('queued_card.json')['httpsOnlyCases']),
+    ]) {
       test(testCase['name'] as String, () {
         final waits = testCase['waits'] as Map<String, dynamic>;
         final card = queuedCard(
@@ -160,6 +199,7 @@ void main() {
           parentGone: waits['parentGone'] == true,
           offline: waits['offline'] == true,
           settingsUnread: waits['settingsUnread'] == true,
+          httpsOnly: waits['httpsOnly'] == true,
           alwaysRefused: switch (waits['alwaysRefused']) {
             final String reason => TailscaleRefusalReason.values.byName(reason),
             _ => null,

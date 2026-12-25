@@ -8,7 +8,11 @@ library;
 
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show keptAnswerError;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/openwebui_answer_error.dart'
+    show savedAnswerError;
 
 export 'package:conduit_core/models/chat_message.dart' show TetherRelayFailure;
 
@@ -112,7 +116,11 @@ ChatMessage withTetherRecord(ChatMessage answer) {
       ...?answer.metadata,
       kCompletionViaTetherKey: true,
     },
-    error: error?.copyWith(relay: relay),
+    // The relay is the exact reason, and has its own advice.
+    error: error?.copyWith(
+      relay: relay,
+      failure: relay == null ? error.failure : null,
+    ),
   );
 }
 
@@ -125,7 +133,7 @@ ChatMessage withTetherRecordOf(
   ChatMessageError? localError,
   bool viaTether = false,
 }) {
-  final error = _withRelayOf(incoming.error, localError);
+  final error = _keptOf(incoming.error, localError);
   final kept = identical(error, incoming.error)
       ? incoming
       : incoming.copyWith(error: error);
@@ -141,29 +149,18 @@ ChatMessageVersion withTetherRecordOfVersion(
   ChatMessageError? localError,
   bool viaTether = false,
 }) {
-  var error = _withRelayOf(incoming.error, localError);
+  var error = _keptOf(incoming.error, localError);
   if (viaTether && error != null && error.relay == null) {
     final relay = tetherRelayFailureOf(error.content, viaTether: true);
-    if (relay != null) error = error.copyWith(relay: relay);
+    if (relay != null) error = error.copyWith(relay: relay, failure: null);
   }
   return identical(error, incoming.error)
       ? incoming
       : incoming.copyWith(error: error);
 }
 
-/// [incoming] with the relay failure [local], this device's copy of the same
-/// error, was read as, when [incoming] records none. Another error, though
-/// it replaced that one, does not take it.
-ChatMessageError? _withRelayOf(
-  ChatMessageError? incoming,
-  ChatMessageError? local,
-) =>
-    incoming != null &&
-        incoming.relay == null &&
-        local?.relay != null &&
-        local!.content == incoming.content
-    ? incoming.copyWith(relay: local.relay)
-    : incoming;
+ChatMessageError? _keptOf(ChatMessageError? read, ChatMessageError? local) =>
+    read == null ? null : keptAnswerError(read, local);
 
 /// [payload], a stored answer, as [withTetherRecord] makes it, its error
 /// read from the whole of what the server saved.
@@ -205,11 +202,12 @@ Map<String, dynamic> withStoredTetherRecord(
       : payload;
 
   final error = incoming['error'];
-  final unread = error is Map && error[kTetherRelayErrorKey] == null;
   // Most rows record neither; those are not decoded.
   if (stored == null ||
       !(stored.contains('"$kCompletionViaTetherKey"') ||
-          (unread && stored.contains('"$kTetherRelayErrorKey"')))) {
+          (error is Map &&
+              (stored.contains('"$kTetherRelayErrorKey"') ||
+                  stored.contains('"$kAnswerFailureKey"'))))) {
     return recorded(incoming, false);
   }
   final Object? earlier;
@@ -219,23 +217,24 @@ Map<String, dynamic> withStoredTetherRecord(
     return recorded(incoming, false);
   }
   if (earlier is! Map) return recorded(incoming, false);
-  final earlierError = earlier['error'];
-  final earlierRelay = earlierError is Map
-      ? tetherRelayFailureFromJson(earlierError[kTetherRelayErrorKey])
-      : null;
-  final kept =
-      unread &&
-          earlierRelay != null &&
-          earlierError['content'] == error['content']
-      ? <String, dynamic>{
-          ...incoming,
-          'error': <String, dynamic>{
-            for (final entry in error.entries)
+  var kept = incoming;
+  if (error is Map) {
+    final read = savedAnswerError(error)!;
+    final known = keptAnswerError(read, savedAnswerError(earlier['error']));
+    if (!identical(known, read)) {
+      kept = <String, dynamic>{
+        ...incoming,
+        'error': <String, dynamic>{
+          for (final entry in error.entries)
+            if (entry.key != kTetherRelayErrorKey &&
+                entry.key != kAnswerFailureKey)
               entry.key.toString(): entry.value,
-            kTetherRelayErrorKey: earlierRelay.name,
-          },
-        }
-      : incoming;
+          kTetherRelayErrorKey: ?known.relay?.name,
+          kAnswerFailureKey: ?known.failure?.toJson(),
+        },
+      };
+    }
+  }
   return recorded(kept, _payloadViaTether(earlier));
 }
 

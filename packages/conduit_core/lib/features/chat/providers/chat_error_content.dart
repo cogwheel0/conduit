@@ -1,11 +1,48 @@
 part of 'chat_providers.dart';
 
-/// The error an answer that failed with [e] keeps: its words, and the failed
-/// relay to one of the user's devices the refusal reported.
-ChatMessageError chatMessageErrorFor(Object e) => ChatMessageError(
-  content: chatErrorContentForException(e),
-  relay: e is ChatCompletionHttpException ? e.relay : null,
-);
+/// The error an answer of [source] that failed with [e] keeps: why
+/// ([AnswerFailure]) and the same in English, or the failed relay to one of
+/// the user's devices the refusal reported.
+ChatMessageError chatMessageErrorFor(
+  Object e, [
+  AnswerSource source = const AnswerSource(AnswerSource.genericKind),
+]) {
+  if (_ownErrorText(e) case final text?) return ChatMessageError(content: text);
+  if (e is DirectProviderException) {
+    return _directAnswerErrorOf(e.message, e.failure, source);
+  }
+  if (e is LibreChatApiException) return libreChatAnswerError(e, source);
+  if (e is ChatCompletionHttpException) {
+    if (e.relay case final relay?) {
+      return ChatMessageError(
+        content: e.words ?? answerServerWords(e.detail) ?? '',
+        relay: relay,
+      );
+    }
+    // Read where the refusal arrived: the server in use may be another now.
+    final failure =
+        e.failure ??
+        openWebUiAnswerError(
+          e.detail,
+          status: e.statusCode,
+          viaTether: false,
+          serverName: source.name,
+        ).failure!;
+    return ChatMessageError(
+      content: answerErrorEnglish(
+        failure.known!,
+        kind: 'Open WebUI',
+        words: failure.words,
+      ),
+      failure: failure,
+    );
+  }
+  if (hermesAnswerErrorOf(e, source, sensitiveValues: source.secrets)
+      case final error?) {
+    return error;
+  }
+  return answerErrorFor(answerErrorCodeOfException(e), source);
+}
 
 /// A send refused while it was prepared, before anything went to a server:
 /// the chat, account or connection it was asked for changed meanwhile, or
@@ -25,10 +62,18 @@ final class ChatSettingsUnread implements Exception {
   String toString() => kSettingsUnreadMessage;
 }
 
-/// Returns a user-friendly error description based on the exception.
-String chatErrorContentForException(Object e) {
+/// What a failure says as text alone, in English ([chatMessageErrorFor]).
+String chatErrorContentForException(Object e) =>
+    chatMessageErrorFor(e).content ?? '';
+
+/// The failures that keep a sentence of their own.
+String? _ownErrorText(Object e) {
   if (e is ChatSendNotSent) return kMessageNotSentMessage;
   if (e is ChatSettingsUnread) return kSettingsUnreadMessage;
+  if (e is ChatBackendNotReadyException &&
+      e.reason == ChatBackendNotReady.directChatOtherModel) {
+    return kDirectChatOtherModelMessage;
+  }
   if (tailscaleAlwaysRefusalMessage(e) case final refused?) return refused;
   if (e is _DirectConversationOwnerUnavailable) {
     return 'This conversation is no longer available.';
@@ -44,66 +89,101 @@ String chatErrorContentForException(Object e) {
       e.detail.trim() == TemporaryChatUnavailable.serverDetail) {
     return TemporaryChatUnavailable.userMessage;
   }
-  // Any other refusal in the server's own words ("Model not found", a
-  // provider's "Incorrect API key provided"), as Open WebUI's client shows
-  // it: only the server knows why it said no.
-  if (e is ChatCompletionHttpException) {
-    final words = _serverRefusalWords(e.detail);
-    if (words != null) return words;
-  }
   // Only a regeneration whose question has an answer gets here: anything
   // else the server holds waits for its answer.
   if (e is ChatCompletionHeld) return kReplyStillRunningMessage;
   if (fileRefusalOf(e) case final refusal?) return fileRefusalStoredText(refusal);
-  if (e is HermesDesktopGatewayStartingException) return e.message;
-  if (e is HermesGatewaySignInRequired) return e.message;
   if (e is DirectChatInputException) return e.message;
   if (e is ChatContextNotTakenException) return e.message;
-  if (e is DirectProviderException) return e.message;
   if (e is CodeInterpreterUnavailableException) {
     return '${e.message} Send the message again without it.';
   }
-
-  final msg = e.toString();
-  if (msg.contains('400')) {
-    return 'There was an issue with the message format. This might be '
-        'because the image attachment couldn\'t be processed, the request '
-        'format is incompatible with the selected model, or the message '
-        'contains unsupported content. Please try sending the message '
-        'again, or try without attachments.';
-  } else if (msg.contains('500')) {
-    return 'Unable to connect to the AI model. The server returned an '
-        'error (500). This is typically a server-side issue. Please try '
-        'again or contact your administrator.';
-  } else if (msg.contains('404')) {
-    DebugLogger.log(
-      'Model or endpoint not found (404)',
-      scope: 'chat/providers',
-    );
-    return 'The selected AI model doesn\'t seem to be available. '
-        'Please try selecting a different model or check with your '
-        'administrator.';
-  } else {
-    return 'An unexpected error occurred while processing your request. '
-        'Please try again or check your connection.';
-  }
+  return null;
 }
 
-/// The text of a refused completion request when it reads as words to a
-/// person: not empty, not a page of HTML from a proxy, not a JSON body (a
-/// validation error's field list) and not a wall of text.
-String? _serverRefusalWords(String detail) {
-  final words = detail.trim();
-  if (words.isEmpty || words.length > 600) return null;
-  if (words.startsWith('<') || words.startsWith('{') || words.startsWith('[')) {
-    return null;
+/// The error a Direct answer that ended with [event] keeps.
+ChatMessageError _directAnswerError(
+  DirectStreamError event,
+  DirectConnectionProfile profile,
+) => _directAnswerErrorOf(
+  event.message,
+  event.failure,
+  AnswerSource.direct(profile),
+);
+
+ChatMessageError _directAnswerErrorOf(
+  String message,
+  DirectFailure? failure,
+  AnswerSource source,
+) {
+  // Without a reason the words are Conduit's own and say what to do. Apple's
+  // are too, and the Mac app knows them by their text.
+  if (failure == null ||
+      source.kind.startsWith('Apple ') ||
+      isDirectToolLoopNoAnswerError(message)) {
+    return ChatMessageError(content: message);
   }
-  return words;
+  final toolServer = failure.toolServer;
+  return answerErrorFor(
+    failure.code,
+    toolServer == null ? source : AnswerSource('MCP', name: toolServer),
+    words: failure.words,
+  );
 }
 
-/// What a LibreChat turn that failed with [error] says.
-String _libreChatTurnError(Object error) =>
-    tailscaleAlwaysRefusalMessage(error) ??
-    (error is LibreChatApiException
-        ? error.message
-        : 'The LibreChat server could not answer.');
+/// Who [answer] was asked of, whichever server is in use. A Direct run names
+/// its connection itself.
+AnswerSource _sourceOf(dynamic ref, ChatMessage answer) =>
+    switch (answer.metadata?['transport']) {
+      kDirectTransport => const AnswerSource(AnswerSource.genericKind),
+      kHermesTransport => _hermesSource(ref),
+      kLibreChatTransport => _libreChatSource(ref),
+      _ => _openWebUiSource(ref),
+    };
+
+/// The Open WebUI server in use, as an answer's error names it.
+AnswerSource _openWebUiSource(dynamic ref) {
+  String? name;
+  try {
+    name = (ref.read(activeServerProvider) as AsyncValue<ServerConfig?>)
+        .value
+        ?.name;
+  } catch (_) {
+    // No server to name: its kind does.
+  }
+  return AnswerSource('Open WebUI', name: name);
+}
+
+/// The Hermes connection in use, as an answer's error names it.
+AnswerSource _hermesSource(dynamic ref) {
+  final config = ref.read(hermesConfigProvider) as HermesConfig;
+  final service =
+      ref.read(hermesApiServiceProvider) as HermesBackendService?;
+  return AnswerSource(
+    'Hermes',
+    name: config.name,
+    secrets: service == null
+        ? config.sensitiveValues
+        : hermesSentSecrets(service),
+  );
+}
+
+/// The LibreChat server in use, as an answer's error names it.
+AnswerSource _libreChatSource(dynamic ref) {
+  final account =
+      ref.read(activeLibreChatAccountProvider) as LibreChatAccount?;
+  return libreChatSource(
+    ref.read(libreChatApiServiceProvider) as LibreChatApiService?,
+    name: account?.serverTitle,
+  );
+}
+
+/// What a LibreChat reply that ended with [frame] failed with: a provider's
+/// refusal comes in an ordinary final frame, as the reply's one part.
+ChatMessageError? _libreChatFrameError(
+  LibreChatStreamFinal? frame,
+  AnswerSource source,
+) {
+  final reply = LibreChatMessage.fromJson(frame?.responseMessage);
+  return reply == null ? null : LibreChatMessageMapper.errorOf(reply, source);
+}

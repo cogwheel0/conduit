@@ -55,7 +55,7 @@ enum ServerWrittenRows {
   static func openedMarkdown(_ row: TranscriptRow, open: (String) -> Bool) -> [String] {
     row.parts.enumerated().compactMap { index, part in
       guard case .block(let block) = part, block.type?.hasPrefix(typePrefix) == true, !isTimer(block),
-        !isCommand(block), open("\(row.id)/p\(index)")
+        !isCommand(block), open("\(row.id)/\(row.piece(index))")
       else { return nil }
       return block.body
     }

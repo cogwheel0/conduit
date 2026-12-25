@@ -100,6 +100,7 @@ final class AnswerPresentations {
        _busy =
            answering ||
            mergeTarget != null ||
+           queuedIds.isNotEmpty ||
            messages.any(_messageHasRunningAnswer),
        _firstQuestion = messages.indexWhere((m) => m.role == 'user'),
        _last = includesLatest ? messages.length - 1 : -1;
@@ -178,13 +179,13 @@ final class AnswerPresentations {
     final actions = assistantFooterActions((
       responseCompleted: chatTurnPhaseShowsCompletedFooter(phase),
       uiStreaming: chatTurnPhaseShowsRunningFooter(phase),
-      rowStreaming: message.isStreaming,
       chatStreaming: _busy,
       readOnly: readOnly,
       voiceReply: voice,
       allowsRegenerate: assistantAllowsRegenerate(
         terminalAgentChat: terminalAgentChat || _terminal,
         answerModel: message.model,
+        error: message.error,
       ),
       regenerateAvailable: writable && !voice && !temporary,
       copyAvailable: identified && !held,

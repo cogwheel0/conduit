@@ -19,6 +19,7 @@ const Map<String, Object> chatFileFixtures = <String, Object>{
       serverId: 'box',
       path: '/home/demo/tides.pdf',
       page: 2,
+      modelId: 'nova-reply',
     ),
   ),
   'chatFileTerminalRef': ChatFileTerminalDto(

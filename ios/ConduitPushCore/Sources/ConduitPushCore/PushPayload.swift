@@ -80,6 +80,17 @@ public struct PushPayload: Equatable {
     )
   }
 
+  /// When the server built the push for a finished or failed reply, or for a
+  /// channel's message outside its threads, in Unix seconds; nil for any other,
+  /// or without a time.
+  public var replyTime: Int? {
+    let isMessage = kind == .channel && ids["thread"] == nil
+    guard kind == .reply || kind == .replyFailed || isMessage,
+      let timestamp, timestamp > 0
+    else { return nil }
+    return timestamp
+  }
+
   /// The app-wide dedup key shared with socket-driven notifications.
   public func appDedupKey(scope: String) -> String {
     "\(scope)|\(dedupKey)"

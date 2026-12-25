@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -15,6 +17,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -35,7 +38,7 @@ import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -154,6 +157,11 @@ class _Socket extends SocketService {
 /// Says when a turn asks for the location, its last question before the
 /// request.
 class _Location extends LocationService {
+  _Location([this.meanwhile]);
+
+  /// Runs while a turn waits for the answer.
+  final Future<void> Function()? meanwhile;
+
   final asked = Completer<void>();
 
   /// How often the device was asked where it is.
@@ -172,6 +180,7 @@ class _Location extends LocationService {
     Iterable<String?> prompts = const <String?>[],
   }) async {
     asked.complete();
+    await meanwhile?.call();
     return super.resolveLocationForRequest(
       userSettings,
       api: api,
@@ -456,6 +465,8 @@ void main() {
   tearDown(() => db.close());
 
   /// The app with [messages] open, on [server].
+  Future<void> Function()? whileLocated;
+
   Future<ProviderContainer> open(
     List<ChatMessage> messages,
     _Server server, {
@@ -465,6 +476,7 @@ void main() {
     TailscaleRouter? router,
     void Function()? connecting,
     ProviderListenable<bool>? personalConnections,
+    List<Override> overrides = const [],
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -488,7 +500,7 @@ void main() {
         selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(_Socket(connecting)),
-        locationServiceProvider.overrideWithValue(_Location()),
+        locationServiceProvider.overrideWithValue(_Location(whileLocated)),
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
         selectedTerminalIdProvider.overrideWithValue(terminal),
         syncEngineProvider.overrideWith(_Quiet.new),
@@ -498,6 +510,7 @@ void main() {
           personalConnectionsOfferedProvider.overrideWith(
             (ref) => ref.watch(personalConnections),
           ),
+        ...overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -506,6 +519,89 @@ void main() {
     await container.read(activeServerProvider.future);
     container.read(chatMessagesProvider.notifier).setMessages(messages);
     return container;
+  }
+
+  // The composer's model is the first column's, the answer regenerated the
+  // second's.
+  for (final columnCan in [false, true]) {
+    test('Regenerate of a comparison\'s column asks for the features its own '
+        'model ${columnCan ? 'has' : 'lacks'}, not the composer\'s', () async {
+      Model model(String id, {required bool can}) => Model(
+        id: id,
+        name: id,
+        metadata: {
+          'info': {
+            'meta': {
+              'capabilities': {
+                'web_search': can,
+                'image_generation': can,
+                'code_interpreter': can,
+              },
+            },
+          },
+        },
+      );
+      final composer = model('model-1', can: !columnCan);
+      final column = model('model-2', can: columnCan);
+      final server = _Server([() async => _plain]);
+      final container = await open(
+        [
+          _question.copyWith(
+            metadata: const {
+              'models': ['model-1', 'model-2'],
+            },
+          ),
+          _message(_answerId, 'assistant', 'Seventeen').copyWith(
+            model: 'model-2',
+            metadata: const {kMessageModelIdxMetadataKey: 1},
+          ),
+        ],
+        server,
+        model: composer,
+        overrides: [
+          modelsProvider.overrideWithBuild((_, _) => [composer, column]),
+          webSearchEnabledProvider.overrideWithBuild((_, _) => true),
+          imageGenerationEnabledProvider.overrideWithBuild((_, _) => true),
+          codeInterpreterEnabledProvider.overrideWithBuild((_, _) => true),
+          backendConfigProvider.overrideWithBuild(
+            (_, _) => BackendConfig(
+              serverId: _server.id,
+              enableCodeInterpreter: true,
+              codeInterpreterEngine: 'jupyter',
+            ),
+          ),
+          userPermissionsProvider.overrideWith(
+            (ref) async => const {
+              'features': {'code_interpreter': true},
+            },
+          ),
+        ],
+      );
+      await container.read(modelsProvider.future);
+      await container.read(backendConfigProvider.future);
+      await container.read(userPermissionsProvider.future);
+
+      await Future.any([
+        server.asked.future,
+        container.read(regenerateLastMessageProvider)(),
+      ]);
+      await pumpEventQueue();
+      final request = server.completions.single;
+      check(request['model']).equals('model-2');
+      final features = request['features'] as Map<String, dynamic>;
+      check({
+        for (final feature in [
+          'web_search',
+          'image_generation',
+          'code_interpreter',
+        ])
+          feature: features[feature] == true,
+      }).deepEquals({
+        'web_search': columnCan,
+        'image_generation': columnCan,
+        'code_interpreter': columnCan,
+      });
+    });
   }
 
   /// The tasks [turn] asks for on [server].
@@ -1085,6 +1181,28 @@ void main() {
     });
   }
 
+  // The turns that can wait for their request.
+  for (final turn in _turns.take(3)) {
+    test('${turn.name} asks for no title in a chat named while its request was '
+        'prepared, and for the other tasks still', () async {
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: _chatId,
+        payload: const RequestCompletionPayload(
+          assistantMessageId: _answerId,
+          model: 'model-1',
+        ).toJson(),
+      );
+      whileLocated = () => db.outboxDao.nameCompletions(_chatId);
+      addTearDown(() => whileLocated = null);
+      final server = _Server([() async => choices(true)]);
+
+      check(await tasksOf(turn, server))
+          .isA<Map<String, dynamic>>()
+          .deepEquals({...turn.tasks}..remove('title_generation'));
+    });
+  }
+
   test('settings with the tasks off ask for none', () async {
     final server = _Server([() async => choices(false)]);
 
@@ -1137,6 +1255,58 @@ void main() {
   }
 
   for (final turn in _turns.take(3)) {
+    test('${turn.name} that waited two minutes waits on, and spends no try, '
+        'when the connection goes while its settings are read', () {
+      onFakeTime(() async {
+        late final ProviderContainer container;
+        Future<Object?> read() async {
+          container.read(_online.notifier).drop();
+          return Completer<Object?>().future;
+        }
+
+        final server = _Server([read]);
+        container = await open(turn.messages, server);
+        keep(container);
+        await Future<void>.delayed(const Duration(minutes: 2));
+
+        await check(
+          turn.run(container, const []),
+        ).throws<OutboxDeferralException>();
+        check(server.completions).isEmpty();
+      });
+    });
+
+    test('${turn.name} waits 3 seconds in all for a read it joins and then one '
+        'of its own', () {
+      onFakeTime(() async {
+        final server = _Server([
+          () => Future.delayed(const Duration(milliseconds: 2900), () => _sharing),
+          () => Completer<Object?>().future,
+        ]);
+        final container = await open(turn.messages, server);
+        keep(container);
+        await Future<void>.delayed(const Duration(minutes: 2));
+
+        // Another message's read, which this one joins.
+        final cache = container.read(openWebUiUserSettingsCacheProvider);
+        final api = container.read(apiServiceProvider)!;
+        unawaited(
+          cache.read(
+            openWebUiSettingsOwnerKey(container, api),
+            first: () => api.getUserSettings(),
+            again: () => api.getUserSettings(),
+            current: () => true,
+            stored: true,
+          ),
+        );
+        final waited = clock.stopwatch()..start();
+        await Future.any([server.asked.future, turn.run(container, const [])]);
+        check(server.settingsReads).equals(2);
+        check(server.completions).length.equals(1);
+        check(waited.elapsed).isLessThan(const Duration(milliseconds: 3500));
+      });
+    });
+
     test('${turn.name} with a copy of the settings waits, and spends no try, '
         'when the connection goes while they are read', () async {
       late final ProviderContainer container;

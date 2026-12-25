@@ -124,11 +124,44 @@ void hermesFileTests() {
       _buildHarnessFromContainer(container, branches: branches),
     );
     await tester.pumpAndSettle();
-    // Attached once the folder's fresh draft is open, as a pick would be.
+    // Picked, and attached, once the folder's fresh draft is open, which
+    // starts without the last chat's model.
+    if (toHermes) {
+      container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel());
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+    }
     (container.read(attachedFilesProvider.notifier) as _Tray).put(file);
     await tester.pump();
     return container;
   }
+
+  testWidgets("a model picked in the folder's picker stays when the default is "
+      'worked out again', (tester) async {
+    final container = await open(
+      tester,
+      _file('tides.txt', 'server-file'),
+      db: AppDatabase(NativeDatabase.memory()),
+      toHermes: false,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('folder-page-model-selector')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    tester
+        .widget<ModelSelectorSheet>(find.byType(ModelSelectorSheet))
+        .onPick!(hermesSyntheticModel());
+    container.invalidate(defaultModelProvider);
+    unawaited(container.read(defaultModelProvider.future));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      container.read(selectedModelProvider)?.id,
+      hermesSyntheticModel().id,
+    );
+  });
 
   for (final (name, toHermes, file, reason) in [
     (
@@ -136,6 +169,12 @@ void hermesFileTests() {
       false,
       markHermesFile(_file('chart.png', 'data:image/png;base64,AQID')),
       kHermesFilesOnlyForHermesModelsMessage,
+    ),
+    (
+      'one this device keeps for a Direct model, to a server\'s model',
+      false,
+      _file('tides.txt', 'direct-local:tides'),
+      l10n.fileRefusalAttachedForAnotherModel('tides.txt'),
     ),
     (
       'one on another server',
@@ -180,6 +219,38 @@ void hermesFileTests() {
       expect(chats!.where((chat) => chat.id.startsWith('local:')), isEmpty);
     });
   }
+
+  testWidgets('a comparison refused for its file says why in the folder', (
+    tester,
+  ) async {
+    final file = _file('tides.txt', 'direct-local:tides');
+    final container = await open(
+      tester,
+      file,
+      db: AppDatabase(NativeDatabase.memory()),
+      toHermes: false,
+    );
+    final composer = tester.widget<ModernChatInput>(
+      find.byType(ModernChatInput),
+    );
+    final files = container
+        .read(mediaUploadControllerProvider)
+        .captureSentAttachments();
+    await tester.runAsync(
+      () async => composer.onCompareSend!('When is high tide?', const [
+        Model(id: 'one', name: 'One'),
+        Model(id: 'two', name: 'Two'),
+      ], files, (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(path(), '/folder/work');
+    expect(
+      find.text(l10n.fileRefusalAttachedForAnotherModel('tides.txt')),
+      findsOneWidget,
+    );
+    expect(container.read(attachedFilesProvider), [same(file)]);
+  });
 
   /// Sends a file whose reading waits for the result's [finish].
   Future<

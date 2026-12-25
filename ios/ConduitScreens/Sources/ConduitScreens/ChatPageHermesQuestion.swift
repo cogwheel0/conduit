@@ -53,7 +53,7 @@
     private let hint = UILabel()
     private let problem = UILabel()
     private let sentLine = UILabel()
-    private let secure = UITextField()
+    private let secure = SecretTextField()
     private let skip = UIButton(configuration: .plain())
     private let send = UIButton(configuration: .plain())
     private let notNow = UIButton(configuration: .plain())
@@ -496,7 +496,7 @@
         // No Skip on a LibreChat question: nothing to say about it.
         if shown.question.libreChat != nil { hint.isHidden = true }
       case .sudo, .secret:
-        ready = !(secure.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ready = !secure.secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         progress.isHidden = true
         hint.isHidden = true
       case .mcpSetup:
@@ -578,7 +578,7 @@
         }
         onAnswer?(shown.question.requestId, HermesClarifyDraft.answers(questions, drafts), nil)
       case .sudo, .secret:
-        let value = secure.text ?? ""
+        let value = secure.secret
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         endTyping()
         pressed = shown.question.requestId

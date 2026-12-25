@@ -241,7 +241,8 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
 
     if (!mounted) return;
     if (!ready) {
-      return stop((l10n) => l10n.ssoAuthFailed);
+      String failed(AppLocalizations l10n) => l10n.ssoAuthFailed;
+      return stop(cookiesCleared ? gate.why(failed) : failed);
     }
 
     setState(() => _showing = true);
@@ -695,7 +696,7 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
       return setState(() => _isLoading = false);
     }
     if (!webViewLoadFailed(request, error)) return;
-    stop((l10n) => l10n.pleaseCheckConnection);
+    stop(_gate!.why((l10n) => l10n.pleaseCheckConnection, at: request.url));
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(
@@ -709,7 +710,7 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
     );
     final stopped = await _gate?.stops(
       request,
-      (host) => stop((l10n) => l10n.signInNeedsTailscale(host)),
+      stop,
     );
     if (stopped != false || !mounted) return NavigationActionPolicy.CANCEL;
 

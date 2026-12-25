@@ -43,7 +43,9 @@ final codeExecutionAvailableProvider = Provider<bool>((ref) {
     return false;
   }
   return codeExecutionAvailableFor(
-    config: ref.watch(backendConfigProvider).asData?.value,
+    config: settledServerAnswer<BackendConfig?>(
+      ref.watch(backendConfigProvider),
+    ),
     serverId: api.serverConfig.id,
   );
 });

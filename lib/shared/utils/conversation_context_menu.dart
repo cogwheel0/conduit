@@ -443,9 +443,11 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       if (!context.mounted) return;
       await _showConversationError(
         context,
-        error.reason == ChatBranchFailure.responseRunning
-            ? l10n.chatBranchWaitForResponse
-            : failed,
+        switch (error.reason) {
+          ChatBranchFailure.responseRunning => l10n.chatBranchWaitForResponse,
+          ChatBranchFailure.responseWaiting => l10n.chatBranchWaitForSend,
+          _ => failed,
+        },
       );
     } catch (_) {
       if (!context.mounted) return;
@@ -837,11 +839,13 @@ Future<void> _renameConversation(
     initialValue: currentTitle,
     confirmText: l10n.save,
     cancelText: l10n.cancel,
+    // The name an Open WebUI chat has, confirmed, is a choice: its server
+    // makes up no other.
+    takesUnchanged: !isOnDevice && !isLibreChat,
   );
 
   if (!context.mounted) return;
   if (newName == null) return;
-  if (newName.isEmpty || newName == currentTitle) return;
   // The page can close while the rename waits for the chat: the app's
   // container and root navigator outlive it.
   final container = ProviderScope.containerOf(context, listen: false);

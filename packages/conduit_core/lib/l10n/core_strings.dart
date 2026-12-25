@@ -1039,6 +1039,16 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it.
   String get fileRefusalAttachedElsewhere;
 
+  /// {name} was attached for another model. Remove it, then attach it again.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.
+  String fileRefusalAttachedForAnotherModel(Object name);
+
+  /// {name} can't go with an edit to this model. Send a new message with the file attached.
+  ///
+  /// Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.
+  String fileRefusalNotSentWithEdit(Object name);
+
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
@@ -1073,6 +1083,151 @@ abstract base class CoreStrings {
   ///
   /// Button/title for signing out of the app.
   String get signOut;
+
+  /// {name} couldn't be reached. Check your connection, then try again.
+  ///
+  /// Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorUnreachable(Object name);
+
+  /// {name} took too long to answer. Try again.
+  ///
+  /// Shown under an answer that failed. The server took too long. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorTimedOut(Object name);
+
+  /// The answer stopped before it was finished. Try again.
+  ///
+  /// Shown under an answer that failed. The connection ended before the answer was finished.
+  String get answerErrorCutOff;
+
+  /// {name} didn't accept the API key. Check it in Settings.
+  ///
+  /// Shown under an answer that failed. The server refused the saved API key. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorKeyRejected(Object name);
+
+  /// You're signed out of {name}. Sign in, then try again.
+  ///
+  /// Shown under an answer that failed. The sign-in to the server has ended. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorSignedOut(Object name);
+
+  /// There's no credit left for this model. Add credit, or pick another model.
+  ///
+  /// Shown under an answer that failed. The money for this model is used up: at its provider, or the balance the server keeps for the person.
+  String get answerErrorNoCredit;
+
+  /// {name} is getting too many requests. Wait a moment, then try again.
+  ///
+  /// Shown under an answer that failed. A rate limit, or the server is busy. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorTooManyRequests(Object name);
+
+  /// The daily limit for {name} is used up. Try again later, or pick another model.
+  ///
+  /// Shown under an answer that failed. Apple's daily limit is used up. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorDailyLimit(Object name);
+
+  /// {name} has a problem right now. Try again later.
+  ///
+  /// Shown under an answer that failed. The server itself failed. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorServerProblem(Object name);
+
+  /// {name} didn't take this message. Try again, or pick another model.
+  ///
+  /// Shown under an answer that failed. The server refused the message; its own words may follow on a second line. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorRefused(Object name);
+
+  /// This model isn't available on {name}. Pick another model.
+  ///
+  /// Shown under an answer that failed. The server does not have the chosen model. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorModelUnavailable(Object name);
+
+  /// This chat is too long for the model. Start a new chat, or pick another model.
+  ///
+  /// Shown under an answer that failed. The chat holds more text than the model can read.
+  String get answerErrorChatTooLong;
+
+  /// {name} declined to answer this. Change your message, then try again.
+  ///
+  /// Shown under an answer that failed. The model or a safety filter would not answer. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorDeclined(Object name);
+
+  /// The answer from {name} couldn't be read. Try again, or pick another model.
+  ///
+  /// Shown under an answer that failed. The answer was broken, empty or too large. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorUnreadable(Object name);
+
+  /// The tool server {name} couldn't be used. Check it in Settings, or turn it off for this chat.
+  ///
+  /// Shown under an answer that failed. {name} is the name of a tool server (MCP) the person added in Settings.
+  String answerErrorToolServer(Object name);
+
+  /// There are too many tools for one message. Turn some off, then try again.
+  ///
+  /// Shown under an answer that failed. More tools are turned on than one message can carry.
+  String get answerErrorTooManyTools;
+
+  /// These options can't be used together. Turn off tools, web search or image generation, then try again.
+  ///
+  /// Shown under an answer that failed. Tools, web search and image generation were turned on in a combination that does not work.
+  String get answerErrorOptionsConflict;
+
+  /// {name} has blocked your account for now. Ask the person who runs it.
+  ///
+  /// Shown under an answer that failed. The server banned the person's account for a while. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.
+  String answerErrorAccountBlocked(Object name);
+
+  /// This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.
+  ///
+  /// Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case.
+  String get serverTakesHttpsOnly;
+
+  /// This chat belongs to another Hermes app, so you can only read it here. Choose Continue in a Copy to go on.
+  ///
+  /// Shown under an answer that failed. The chat was started in another app that uses Hermes. 'Hermes' is a product name; keep it. Use the app's own words for Continue in a Copy (key: hermesContinueInCopy).
+  String get answerErrorHermesReadOnly;
+
+  /// Hermes no longer has this chat. Start a new chat to go on.
+  ///
+  /// Shown under an answer that failed. The chat was deleted on the Hermes server. 'Hermes' is a product name; keep it.
+  String get answerErrorHermesChatGone;
+
+  /// Hermes may have finished this anyway. Check the chat before you send it again.
+  ///
+  /// Shown under an answer that failed. It is not known whether Hermes finished the work, so sending it again could do it twice. 'Hermes' is a product name; keep it.
+  String get answerErrorHermesUnsure;
+
+  /// This Hermes is too old for this. Update Hermes, then try again.
+  ///
+  /// Shown under an answer that failed. The Hermes server needs an update. 'Hermes' is a product name; keep it.
+  String get answerErrorHermesTooOld;
+
+  /// Hermes saved your message and will run it when it is back. Don't send it again.
+  ///
+  /// Shown under an answer that failed. Hermes is restarting and answers the saved message later, so it must not be sent twice. 'Hermes' is a product name; keep it.
+  String get answerErrorHermesSavedMessage;
+
+  /// Something went wrong with this answer. Try again.
+  ///
+  /// Shown under an answer that failed. Nothing more is known about why.
+  String get answerErrorUnknown;
+
+  /// {name} says: "{words}"
+  ///
+  /// A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.
+  String answerErrorServerSays(Object name, Object words);
+
+  /// This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again.
+  ///
+  /// Error shown when a Direct model rejects tool definitions, which web search needs.
+  String get directModelToolsUnsupported;
+
+  /// This model accepts fewer images per request than this chat sent. Lower Images per request in Direct Connections settings, then try again. If this message alone has more images than the model accepts, send it again with fewer.
+  ///
+  /// Error shown when a Direct model rejects a request for having too many images.
+  String get directModelTooManyImages;
+
+  /// Your account can't make voice calls on this server.
+  ///
+  /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
+  String get voiceCallNotAllowed;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1685,6 +1840,12 @@ final class _CoreStringsEn extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes can\'t use these files. Remove them, then attach them again from this device.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name was attached for another model. Remove it, then attach it again.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name can\'t go with an edit to this model. Send a new message with the file attached.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Files can\'t be sent again with Regenerate. Send your message again with the files attached.';
 
   @override
@@ -1704,6 +1865,93 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get signOut => 'Sign Out';
+
+  @override
+  String answerErrorUnreachable(Object name) => '$name couldn\'t be reached. Check your connection, then try again.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name took too long to answer. Try again.';
+
+  @override
+  String get answerErrorCutOff => 'The answer stopped before it was finished. Try again.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name didn\'t accept the API key. Check it in Settings.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'You\'re signed out of $name. Sign in, then try again.';
+
+  @override
+  String get answerErrorNoCredit => 'There\'s no credit left for this model. Add credit, or pick another model.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name is getting too many requests. Wait a moment, then try again.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'The daily limit for $name is used up. Try again later, or pick another model.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name has a problem right now. Try again later.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name didn\'t take this message. Try again, or pick another model.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'This model isn\'t available on $name. Pick another model.';
+
+  @override
+  String get answerErrorChatTooLong => 'This chat is too long for the model. Start a new chat, or pick another model.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name declined to answer this. Change your message, then try again.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'The answer from $name couldn\'t be read. Try again, or pick another model.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'The tool server $name couldn\'t be used. Check it in Settings, or turn it off for this chat.';
+
+  @override
+  String get answerErrorTooManyTools => 'There are too many tools for one message. Turn some off, then try again.';
+
+  @override
+  String get answerErrorOptionsConflict => 'These options can\'t be used together. Turn off tools, web search or image generation, then try again.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name has blocked your account for now. Ask the person who runs it.';
+
+  @override
+  String get serverTakesHttpsOnly => 'This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'This chat belongs to another Hermes app, so you can only read it here. Choose Continue in a Copy to go on.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes no longer has this chat. Start a new chat to go on.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes may have finished this anyway. Check the chat before you send it again.';
+
+  @override
+  String get answerErrorHermesTooOld => 'This Hermes is too old for this. Update Hermes, then try again.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes saved your message and will run it when it is back. Don\'t send it again.';
+
+  @override
+  String get answerErrorUnknown => 'Something went wrong with this answer. Try again.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name says: "$words"';
+
+  @override
+  String get directModelToolsUnsupported => 'This model can\'t use tools, so it can\'t search the web. Turn off web search and any tools, then try again.';
+
+  @override
+  String get directModelTooManyImages => 'This model accepts fewer images per request than this chat sent. Lower Images per request in Direct Connections settings, then try again. If this message alone has more images than the model accepts, send it again with fewer.';
+
+  @override
+  String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2316,6 +2564,12 @@ final class _CoreStringsCs extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Soubor $name byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Soubor $name nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.';
 
   @override
@@ -2335,6 +2589,93 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get signOut => 'Odhlásit se';
+
+  @override
+  String answerErrorUnreachable(Object name) => '$name není dostupný. Zkontrolujte připojení a zkuste to znovu.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name odpovídal příliš dlouho. Zkuste to znovu.';
+
+  @override
+  String get answerErrorCutOff => 'Odpověď se zastavila dřív, než byla hotová. Zkuste to znovu.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name nepřijal klíč API. Zkontrolujte ho v nastavení.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Jste odhlášeni ze serveru $name. Přihlaste se a zkuste to znovu.';
+
+  @override
+  String get answerErrorNoCredit => 'Pro tento model už nezbývá žádný kredit. Dobijte kredit, nebo vyberte jiný model.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name dostává příliš mnoho požadavků. Chvíli počkejte a zkuste to znovu.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'Denní limit pro $name je vyčerpán. Zkuste to později nebo vyberte jiný model.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name má právě potíže. Zkuste to později.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name tuto zprávu nepřijal. Zkuste to znovu nebo vyberte jiný model.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Tento model není na $name dostupný. Vyberte jiný model.';
+
+  @override
+  String get answerErrorChatTooLong => 'Tento chat je pro model příliš dlouhý. Začněte nový chat nebo vyberte jiný model.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name na to odmítl odpovědět. Změňte zprávu a zkuste to znovu.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'Odpověď od $name se nepodařilo přečíst. Zkuste to znovu nebo vyberte jiný model.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'Server nástrojů $name nelze použít. Zkontrolujte ho v nastavení nebo ho pro tento chat vypněte.';
+
+  @override
+  String get answerErrorTooManyTools => 'Na jednu zprávu je zapnuto příliš mnoho nástrojů. Některé vypněte a zkuste to znovu.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Tyto možnosti nelze použít společně. Vypněte nástroje, vyhledávání na webu nebo generování obrázků a zkuste to znovu.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name váš účet prozatím zablokoval. Obraťte se na toho, kdo server provozuje.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Tento server přijímá zprávy jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Tento chat patří jiné aplikaci Hermes, takže ho tu můžete jen číst. Chcete-li pokračovat, zvolte Pokračovat v kopii.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes už tento chat nemá. Chcete-li pokračovat, začněte nový chat.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes to možná přesto dokončil. Než to pošlete znovu, podívejte se do chatu.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Tento Hermes je na to příliš starý. Aktualizujte Hermes a zkuste to znovu.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes vaši zprávu uložil a zpracuje ji, až bude zpět. Neposílejte ji znovu.';
+
+  @override
+  String get answerErrorUnknown => 'U této odpovědi se něco pokazilo. Zkuste to znovu.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name hlásí: „$words“';
+
+  @override
+  String get directModelToolsUnsupported => 'Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu.';
+
+  @override
+  String get directModelTooManyImages => 'Tento model přijímá v jednom požadavku méně obrázků, než tento chat odeslal. Snižte Obrázky na požadavek v nastavení Přímá připojení a zkuste to znovu. Pokud samotná tato zpráva obsahuje více obrázků, než model přijímá, odešlete ji znovu s menším počtem obrázků.';
+
+  @override
+  String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -2947,6 +3288,12 @@ final class _CoreStringsDe extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.';
 
   @override
@@ -2966,6 +3313,93 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get signOut => 'Abmelden';
+
+  @override
+  String answerErrorUnreachable(Object name) => '$name ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name hat zu lange für die Antwort gebraucht. Versuche es erneut.';
+
+  @override
+  String get answerErrorCutOff => 'Die Antwort ist abgebrochen, bevor sie fertig war. Versuche es erneut.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name hat den API-Schlüssel nicht akzeptiert. Prüfe ihn in den Einstellungen.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Du bist bei $name abgemeldet. Melde dich an und versuche es erneut.';
+
+  @override
+  String get answerErrorNoCredit => 'Für dieses Modell ist kein Guthaben mehr übrig. Lade Guthaben auf oder wähle ein anderes Modell.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name erhält gerade zu viele Anfragen. Warte einen Moment und versuche es erneut.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'Das Tageslimit für $name ist aufgebraucht. Versuche es später erneut oder wähle ein anderes Modell.';
+
+  @override
+  String answerErrorServerProblem(Object name) => 'Bei $name gibt es gerade ein Problem. Versuche es später erneut.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name hat diese Nachricht nicht angenommen. Versuche es erneut oder wähle ein anderes Modell.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Dieses Modell ist bei $name nicht verfügbar. Wähle ein anderes Modell.';
+
+  @override
+  String get answerErrorChatTooLong => 'Dieser Chat ist zu lang für das Modell. Beginne einen neuen Chat oder wähle ein anderes Modell.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name hat die Antwort darauf abgelehnt. Ändere deine Nachricht und versuche es erneut.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'Die Antwort von $name konnte nicht gelesen werden. Versuche es erneut oder wähle ein anderes Modell.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'Der Werkzeugserver $name konnte nicht verwendet werden. Prüfe ihn in den Einstellungen oder schalte ihn für diesen Chat aus.';
+
+  @override
+  String get answerErrorTooManyTools => 'Das sind zu viele Werkzeuge für eine Nachricht. Schalte einige aus und versuche es erneut.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Diese Optionen lassen sich nicht zusammen verwenden. Schalte Werkzeuge, Websuche oder Bildgenerierung aus und versuche es erneut.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name hat dein Konto vorerst gesperrt. Frag die Person, die den Server betreibt.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Dieser Chat gehört zu einer anderen Hermes-App, du kannst ihn hier nur lesen. Wähle „In einer Kopie fortsetzen“, um weiterzumachen.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes hat diesen Chat nicht mehr. Beginne einen neuen Chat, um weiterzumachen.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes hat das vielleicht trotzdem erledigt. Sieh im Chat nach, bevor du es noch einmal sendest.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Dieses Hermes ist dafür zu alt. Aktualisiere Hermes und versuche es erneut.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes hat deine Nachricht gespeichert und führt sie aus, sobald es wieder da ist. Sende sie nicht noch einmal.';
+
+  @override
+  String get answerErrorUnknown => 'Bei dieser Antwort ist etwas schiefgegangen. Versuche es erneut.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name meldet: „$words“';
+
+  @override
+  String get directModelToolsUnsupported => 'Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut.';
+
+  @override
+  String get directModelTooManyImages => 'Dieses Modell akzeptiert pro Anfrage weniger Bilder, als dieser Chat gesendet hat. Verringere „Bilder pro Anfrage“ in den Einstellungen für Direktverbindungen und versuche es erneut. Wenn schon diese Nachricht mehr Bilder enthält, als das Modell akzeptiert, sende sie erneut mit weniger Bildern.';
+
+  @override
+  String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -3578,6 +4012,12 @@ final class _CoreStringsEs extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.';
 
   @override
@@ -3597,6 +4037,93 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get signOut => 'Cerrar sesión';
+
+  @override
+  String answerErrorUnreachable(Object name) => 'No se pudo conectar con $name. Comprueba tu conexión e inténtalo de nuevo.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name tardó demasiado en responder. Inténtalo de nuevo.';
+
+  @override
+  String get answerErrorCutOff => 'La respuesta se detuvo antes de terminar. Inténtalo de nuevo.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name no aceptó la clave de API. Compruébala en Ajustes.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Tu sesión en $name está cerrada. Inicia sesión e inténtalo de nuevo.';
+
+  @override
+  String get answerErrorNoCredit => 'No queda saldo para este modelo. Añade saldo o elige otro modelo.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name está recibiendo demasiadas solicitudes. Espera un momento e inténtalo de nuevo.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'Se ha agotado el límite diario de $name. Inténtalo más tarde o elige otro modelo.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name tiene un problema en este momento. Inténtalo más tarde.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name no aceptó este mensaje. Inténtalo de nuevo o elige otro modelo.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Este modelo no está disponible en $name. Elige otro modelo.';
+
+  @override
+  String get answerErrorChatTooLong => 'Este chat es demasiado largo para el modelo. Empieza un chat nuevo o elige otro modelo.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name no quiso responder a esto. Cambia tu mensaje e inténtalo de nuevo.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'No se pudo leer la respuesta de $name. Inténtalo de nuevo o elige otro modelo.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'No se pudo usar el servidor de herramientas $name. Compruébalo en Ajustes o desactívalo para este chat.';
+
+  @override
+  String get answerErrorTooManyTools => 'Hay demasiadas herramientas para un solo mensaje. Desactiva algunas e inténtalo de nuevo.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Estas opciones no se pueden usar juntas. Desactiva las herramientas, la búsqueda web o la generación de imágenes e inténtalo de nuevo.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name ha bloqueado tu cuenta por ahora. Pregunta a quien administra el servidor.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Este chat pertenece a otra app de Hermes, así que aquí solo puedes leerlo. Elige Continuar en una copia para seguir.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes ya no tiene este chat. Empieza un chat nuevo para seguir.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Puede que Hermes lo haya terminado de todos modos. Revisa el chat antes de volver a enviarlo.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Este Hermes es demasiado antiguo para esto. Actualiza Hermes e inténtalo de nuevo.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes guardó tu mensaje y lo ejecutará cuando vuelva. No lo envíes de nuevo.';
+
+  @override
+  String get answerErrorUnknown => 'Algo salió mal con esta respuesta. Inténtalo de nuevo.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
+
+  @override
+  String get directModelToolsUnsupported => 'Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo.';
+
+  @override
+  String get directModelTooManyImages => 'Este modelo acepta menos imágenes por solicitud de las que envió este chat. Reduce Imágenes por solicitud en los ajustes de Conexiones directas y vuelve a intentarlo. Si este mensaje por sí solo tiene más imágenes de las que acepta el modelo, envíalo de nuevo con menos.';
+
+  @override
+  String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4209,6 +4736,12 @@ final class _CoreStringsFr extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.';
 
   @override
@@ -4228,6 +4761,93 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get signOut => 'Se déconnecter';
+
+  @override
+  String answerErrorUnreachable(Object name) => 'Impossible de joindre $name. Vérifiez votre connexion, puis réessayez.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name a mis trop de temps à répondre. Réessayez.';
+
+  @override
+  String get answerErrorCutOff => 'La réponse s\'est arrêtée avant la fin. Réessayez.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name n\'a pas accepté la clé API. Vérifiez-la dans les réglages.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Vous êtes déconnecté de $name. Connectez-vous, puis réessayez.';
+
+  @override
+  String get answerErrorNoCredit => 'Il ne reste plus de crédit pour ce modèle. Ajoutez du crédit ou choisissez un autre modèle.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name reçoit trop de requêtes. Attendez un instant, puis réessayez.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'La limite quotidienne de $name est atteinte. Réessayez plus tard ou choisissez un autre modèle.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name rencontre un problème en ce moment. Réessayez plus tard.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name n\'a pas accepté ce message. Réessayez ou choisissez un autre modèle.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Ce modèle n\'est pas disponible sur $name. Choisissez un autre modèle.';
+
+  @override
+  String get answerErrorChatTooLong => 'Cette discussion est trop longue pour le modèle. Commencez une nouvelle discussion ou choisissez un autre modèle.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name a refusé de répondre à cela. Modifiez votre message, puis réessayez.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'La réponse de $name n\'a pas pu être lue. Réessayez ou choisissez un autre modèle.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'Le serveur d\'outils $name n\'a pas pu être utilisé. Vérifiez-le dans les réglages ou désactivez-le pour cette discussion.';
+
+  @override
+  String get answerErrorTooManyTools => 'Il y a trop d\'outils pour un seul message. Désactivez-en quelques-uns, puis réessayez.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Ces options ne peuvent pas être utilisées ensemble. Désactivez les outils, la recherche web ou la génération d\'images, puis réessayez.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name a bloqué votre compte pour l\'instant. Adressez-vous à la personne qui gère le serveur.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Ce serveur n\'accepte les messages qu\'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Cette discussion appartient à une autre app Hermes : ici, vous pouvez seulement la lire. Choisissez Continuer dans une copie pour poursuivre.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes n\'a plus cette discussion. Commencez une nouvelle discussion pour poursuivre.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes a peut-être tout de même terminé. Vérifiez la discussion avant de renvoyer votre message.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Cette version de Hermes est trop ancienne pour cela. Mettez Hermes à jour, puis réessayez.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes a enregistré votre message et le traitera à son retour. Ne le renvoyez pas.';
+
+  @override
+  String get answerErrorUnknown => 'Un problème est survenu avec cette réponse. Réessayez.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name indique : « $words »';
+
+  @override
+  String get directModelToolsUnsupported => 'Ce modèle ne peut pas utiliser d\'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez.';
+
+  @override
+  String get directModelTooManyImages => 'Ce modèle accepte moins d\'images par requête que cette discussion n\'en a envoyé. Réduisez Images par requête dans les réglages Connexions directes, puis réessayez. Si ce message contient à lui seul plus d\'images que le modèle n\'en accepte, renvoyez-le avec moins d\'images.';
+
+  @override
+  String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -4840,6 +5460,12 @@ final class _CoreStringsIt extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.';
 
   @override
@@ -4859,6 +5485,93 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get signOut => 'Esci';
+
+  @override
+  String answerErrorUnreachable(Object name) => 'Impossibile raggiungere $name. Controlla la connessione, poi riprova.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name ha impiegato troppo tempo a rispondere. Riprova.';
+
+  @override
+  String get answerErrorCutOff => 'La risposta si è interrotta prima di essere completa. Riprova.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name non ha accettato la chiave API. Controllala nelle impostazioni.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'La tua sessione su $name è terminata. Accedi, poi riprova.';
+
+  @override
+  String get answerErrorNoCredit => 'Non c\'è più credito per questo modello. Aggiungi credito o scegli un altro modello.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name sta ricevendo troppe richieste. Attendi un momento, poi riprova.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'Il limite giornaliero di $name è esaurito. Riprova più tardi o scegli un altro modello.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name ha un problema in questo momento. Riprova più tardi.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name non ha accettato questo messaggio. Riprova o scegli un altro modello.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Questo modello non è disponibile su $name. Scegli un altro modello.';
+
+  @override
+  String get answerErrorChatTooLong => 'Questa chat è troppo lunga per il modello. Inizia una nuova chat o scegli un altro modello.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name si è rifiutato di rispondere. Modifica il messaggio, poi riprova.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'Impossibile leggere la risposta di $name. Riprova o scegli un altro modello.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'Impossibile usare il server di strumenti $name. Controllalo nelle impostazioni o disattivalo per questa chat.';
+
+  @override
+  String get answerErrorTooManyTools => 'Ci sono troppi strumenti per un solo messaggio. Disattivane alcuni, poi riprova.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Queste opzioni non si possono usare insieme. Disattiva gli strumenti, la ricerca web o la generazione di immagini, poi riprova.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name ha bloccato il tuo account per ora. Chiedi a chi gestisce il server.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Questa chat appartiene a un\'altra app Hermes, quindi qui puoi solo leggerla. Scegli Continua in una copia per proseguire.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes non ha più questa chat. Inizia una nuova chat per proseguire.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes potrebbe averlo completato comunque. Controlla la chat prima di inviarlo di nuovo.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Questo Hermes è troppo vecchio per questo. Aggiorna Hermes, poi riprova.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes ha salvato il tuo messaggio e lo eseguirà quando sarà di nuovo attivo. Non inviarlo di nuovo.';
+
+  @override
+  String get answerErrorUnknown => 'Qualcosa è andato storto con questa risposta. Riprova.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
+
+  @override
+  String get directModelToolsUnsupported => 'Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova.';
+
+  @override
+  String get directModelTooManyImages => 'Questo modello accetta meno immagini per richiesta di quante ne abbia inviate questa chat. Riduci Immagini per richiesta nelle impostazioni di Connessioni dirette, poi riprova. Se questo messaggio da solo contiene più immagini di quante il modello ne accetti, invialo di nuovo con meno immagini.';
+
+  @override
+  String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -5471,6 +6184,12 @@ final class _CoreStringsJa extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '編集したメッセージでは $name をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。';
+
+  @override
   String get fileRefusalNotRegenerated => '「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。';
 
   @override
@@ -5490,6 +6209,93 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get signOut => 'サインアウト';
+
+  @override
+  String answerErrorUnreachable(Object name) => '$name に接続できませんでした。接続を確認してから、もう一度お試しください。';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name の応答に時間がかかりすぎました。もう一度お試しください。';
+
+  @override
+  String get answerErrorCutOff => '回答が途中で止まりました。もう一度お試しください。';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name が API キーを受け付けませんでした。設定で確認してください。';
+
+  @override
+  String answerErrorSignedOut(Object name) => '$name からサインアウトしています。サインインしてから、もう一度お試しください。';
+
+  @override
+  String get answerErrorNoCredit => 'このモデルの残高がありません。残高を追加するか、別のモデルを選んでください。';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name へのリクエストが多すぎます。少し待ってから、もう一度お試しください。';
+
+  @override
+  String answerErrorDailyLimit(Object name) => '$name の 1 日の上限に達しました。後でもう一度試すか、別のモデルを選んでください。';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name で現在問題が発生しています。後でもう一度お試しください。';
+
+  @override
+  String answerErrorRefused(Object name) => '$name がこのメッセージを受け付けませんでした。もう一度試すか、別のモデルを選んでください。';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'このモデルは $name では利用できません。別のモデルを選んでください。';
+
+  @override
+  String get answerErrorChatTooLong => 'このチャットはモデルには長すぎます。新しいチャットを始めるか、別のモデルを選んでください。';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name はこれに回答しませんでした。メッセージを変えてから、もう一度お試しください。';
+
+  @override
+  String answerErrorUnreadable(Object name) => '$name の回答を読み取れませんでした。もう一度試すか、別のモデルを選んでください。';
+
+  @override
+  String answerErrorToolServer(Object name) => 'ツールサーバー $name を使用できませんでした。設定で確認するか、このチャットではオフにしてください。';
+
+  @override
+  String get answerErrorTooManyTools => '1 件のメッセージに対してツールが多すぎます。いくつかオフにしてから、もう一度お試しください。';
+
+  @override
+  String get answerErrorOptionsConflict => 'これらのオプションは同時に使用できません。ツール、ウェブ検索、画像生成のいずれかをオフにしてから、もう一度お試しください。';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name があなたのアカウントを一時的に停止しています。サーバーの管理者にお問い合わせください。';
+
+  @override
+  String get serverTakesHttpsOnly => 'このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。';
+
+  @override
+  String get answerErrorHermesReadOnly => 'このチャットは別の Hermes アプリのものなので、ここでは閲覧しかできません。続けるには「コピーで続ける」を選んでください。';
+
+  @override
+  String get answerErrorHermesChatGone => 'このチャットは Hermes に残っていません。続けるには新しいチャットを始めてください。';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes では完了している可能性があります。もう一度送信する前にチャットを確認してください。';
+
+  @override
+  String get answerErrorHermesTooOld => 'この Hermes は古すぎるため対応していません。Hermes を更新してから、もう一度お試しください。';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes はメッセージを保存しました。復帰後に実行します。もう一度送信しないでください。';
+
+  @override
+  String get answerErrorUnknown => 'この回答で問題が発生しました。もう一度お試しください。';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name からのメッセージ：「$words」';
+
+  @override
+  String get directModelToolsUnsupported => 'このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。';
+
+  @override
+  String get directModelTooManyImages => 'このモデルが 1 回のリクエストで受け付ける画像は、このチャットが送信した数より少なくなっています。ダイレクト接続の設定で「リクエストあたりの画像数」を減らしてから、もう一度お試しください。このメッセージだけでモデルが受け付ける数より多くの画像が含まれている場合は、画像を減らして送信し直してください。';
+
+  @override
+  String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -6102,6 +6908,12 @@ final class _CoreStringsKo extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '수정한 메시지로는 $name 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.';
+
+  @override
   String get fileRefusalNotRegenerated => '재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.';
 
   @override
@@ -6121,6 +6933,93 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get signOut => '로그아웃';
+
+  @override
+  String answerErrorUnreachable(Object name) => '$name에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name의 응답이 너무 오래 걸렸습니다. 다시 시도하세요.';
+
+  @override
+  String get answerErrorCutOff => '답변이 완료되기 전에 중단되었습니다. 다시 시도하세요.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name에서 API 키를 받아들이지 않았습니다. 설정에서 확인하세요.';
+
+  @override
+  String answerErrorSignedOut(Object name) => '$name에서 로그아웃되었습니다. 로그인한 후 다시 시도하세요.';
+
+  @override
+  String get answerErrorNoCredit => '이 모델에 남은 크레딧이 없습니다. 크레딧을 충전하거나 다른 모델을 선택하세요.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name에 요청이 너무 많습니다. 잠시 기다린 후 다시 시도하세요.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => '$name의 일일 한도를 모두 사용했습니다. 나중에 다시 시도하거나 다른 모델을 선택하세요.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name에 현재 문제가 있습니다. 나중에 다시 시도하세요.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name에서 이 메시지를 받아들이지 않았습니다. 다시 시도하거나 다른 모델을 선택하세요.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => '이 모델은 $name에서 사용할 수 없습니다. 다른 모델을 선택하세요.';
+
+  @override
+  String get answerErrorChatTooLong => '이 채팅은 모델이 처리하기에 너무 깁니다. 새 채팅을 시작하거나 다른 모델을 선택하세요.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name에서 이에 대한 답변을 거부했습니다. 메시지를 바꾼 후 다시 시도하세요.';
+
+  @override
+  String answerErrorUnreadable(Object name) => '$name의 답변을 읽을 수 없습니다. 다시 시도하거나 다른 모델을 선택하세요.';
+
+  @override
+  String answerErrorToolServer(Object name) => '도구 서버 $name을(를) 사용할 수 없습니다. 설정에서 확인하거나 이 채팅에서 끄세요.';
+
+  @override
+  String get answerErrorTooManyTools => '메시지 하나에 도구가 너무 많습니다. 일부를 끈 후 다시 시도하세요.';
+
+  @override
+  String get answerErrorOptionsConflict => '이 옵션들은 함께 사용할 수 없습니다. 도구, 웹 검색 또는 이미지 생성을 끈 후 다시 시도하세요.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name에서 현재 계정을 차단했습니다. 서버를 운영하는 사람에게 문의하세요.';
+
+  @override
+  String get serverTakesHttpsOnly => '이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.';
+
+  @override
+  String get answerErrorHermesReadOnly => '이 채팅은 다른 Hermes 앱의 채팅이므로 여기서는 읽기만 할 수 있습니다. 계속하려면 ‘사본에서 계속하기’를 선택하세요.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes에 이 채팅이 더 이상 없습니다. 계속하려면 새 채팅을 시작하세요.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes가 이미 완료했을 수도 있습니다. 다시 보내기 전에 채팅을 확인하세요.';
+
+  @override
+  String get answerErrorHermesTooOld => '이 Hermes는 너무 오래되어 지원하지 않습니다. Hermes를 업데이트한 후 다시 시도하세요.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes가 메시지를 저장했으며 다시 작동하면 실행합니다. 다시 보내지 마세요.';
+
+  @override
+  String get answerErrorUnknown => '이 답변에 문제가 발생했습니다. 다시 시도하세요.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name의 메시지: “$words”';
+
+  @override
+  String get directModelToolsUnsupported => '이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요.';
+
+  @override
+  String get directModelTooManyImages => '이 모델은 이 채팅이 보낸 것보다 적은 수의 이미지만 요청당 받습니다. 직접 연결 설정에서 요청당 이미지 수를 낮춘 후 다시 시도하세요. 이 메시지 하나에 모델이 받는 것보다 많은 이미지가 있다면 이미지를 줄여 다시 보내세요.';
+
+  @override
+  String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -6733,6 +7632,12 @@ final class _CoreStringsNl extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '$name kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.';
 
   @override
@@ -6752,6 +7657,93 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get signOut => 'Uitloggen';
+
+  @override
+  String answerErrorUnreachable(Object name) => '$name is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name deed te lang over het antwoord. Probeer het opnieuw.';
+
+  @override
+  String get answerErrorCutOff => 'Het antwoord stopte voordat het af was. Probeer het opnieuw.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name accepteerde de API-sleutel niet. Controleer die in Instellingen.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Je bent uitgelogd bij $name. Log in en probeer het opnieuw.';
+
+  @override
+  String get answerErrorNoCredit => 'Er is geen tegoed meer voor dit model. Vul het tegoed aan of kies een ander model.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name krijgt te veel verzoeken. Wacht even en probeer het opnieuw.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'De daglimiet voor $name is bereikt. Probeer het later opnieuw of kies een ander model.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name heeft op dit moment een probleem. Probeer het later opnieuw.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name nam dit bericht niet aan. Probeer het opnieuw of kies een ander model.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Dit model is niet beschikbaar bij $name. Kies een ander model.';
+
+  @override
+  String get answerErrorChatTooLong => 'Deze chat is te lang voor het model. Begin een nieuwe chat of kies een ander model.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name wilde hier niet op antwoorden. Pas je bericht aan en probeer het opnieuw.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'Het antwoord van $name kon niet worden gelezen. Probeer het opnieuw of kies een ander model.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'De toolserver $name kon niet worden gebruikt. Controleer die in Instellingen of zet die uit voor deze chat.';
+
+  @override
+  String get answerErrorTooManyTools => 'Er zijn te veel tools voor één bericht. Zet er een paar uit en probeer het opnieuw.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Deze opties kunnen niet samen worden gebruikt. Zet tools, zoeken op het web of afbeeldingen genereren uit en probeer het opnieuw.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name heeft je account voorlopig geblokkeerd. Vraag het aan degene die de server beheert.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Deze chat hoort bij een andere Hermes-app, dus je kunt hem hier alleen lezen. Kies Doorgaan in een kopie om verder te gaan.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes heeft deze chat niet meer. Begin een nieuwe chat om verder te gaan.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Misschien heeft Hermes dit toch afgemaakt. Kijk in de chat voordat je het opnieuw verstuurt.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Deze Hermes is hier te oud voor. Werk Hermes bij en probeer het opnieuw.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes heeft je bericht bewaard en voert het uit zodra het terug is. Verstuur het niet opnieuw.';
+
+  @override
+  String get answerErrorUnknown => 'Er ging iets mis met dit antwoord. Probeer het opnieuw.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name meldt: ‘$words’';
+
+  @override
+  String get directModelToolsUnsupported => 'Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw.';
+
+  @override
+  String get directModelTooManyImages => 'Dit model accepteert minder afbeeldingen per verzoek dan deze chat heeft verstuurd. Verlaag Afbeeldingen per verzoek in de instellingen voor Directe verbindingen en probeer het opnieuw. Als dit bericht alleen al meer afbeeldingen heeft dan het model accepteert, verstuur het dan opnieuw met minder afbeeldingen.';
+
+  @override
+  String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -7364,6 +8356,12 @@ final class _CoreStringsPl extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Plik $name załączono dla innego modelu. Usuń go, a następnie załącz ponownie.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Pliku $name nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.';
 
   @override
@@ -7383,6 +8381,93 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get signOut => 'Wyloguj się';
+
+  @override
+  String answerErrorUnreachable(Object name) => 'Nie można połączyć się z $name. Sprawdź połączenie i spróbuj ponownie.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name zbyt długo nie odpowiada. Spróbuj ponownie.';
+
+  @override
+  String get answerErrorCutOff => 'Odpowiedź została przerwana przed końcem. Spróbuj ponownie.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name nie przyjmuje klucza API. Sprawdź go w Ustawieniach.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Nie jesteś już zalogowany w $name. Zaloguj się i spróbuj ponownie.';
+
+  @override
+  String get answerErrorNoCredit => 'Dla tego modelu nie ma już środków. Doładuj konto lub wybierz inny model.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name otrzymuje zbyt wiele żądań. Poczekaj chwilę i spróbuj ponownie.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'Dzienny limit dla $name został wykorzystany. Spróbuj później lub wybierz inny model.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name ma teraz problem. Spróbuj później.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name nie przyjmuje tej wiadomości. Spróbuj ponownie lub wybierz inny model.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Ten model nie jest dostępny w $name. Wybierz inny model.';
+
+  @override
+  String get answerErrorChatTooLong => 'Ten czat jest za długi dla modelu. Rozpocznij nowy czat lub wybierz inny model.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name odmawia odpowiedzi na to. Zmień wiadomość i spróbuj ponownie.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'Nie udało się odczytać odpowiedzi z $name. Spróbuj ponownie lub wybierz inny model.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'Nie można użyć serwera narzędzi $name. Sprawdź go w Ustawieniach lub wyłącz dla tego czatu.';
+
+  @override
+  String get answerErrorTooManyTools => 'Jest zbyt wiele narzędzi na jedną wiadomość. Wyłącz niektóre i spróbuj ponownie.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Tych opcji nie można używać razem. Wyłącz narzędzia, wyszukiwanie w sieci lub generowanie obrazów i spróbuj ponownie.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name na razie blokuje Twoje konto. Zapytaj osobę, która prowadzi serwer.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Ten czat należy do innej aplikacji Hermes, więc tutaj można go tylko czytać. Aby kontynuować, wybierz Kontynuuj w kopii.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes nie ma już tego czatu. Aby kontynuować, rozpocznij nowy czat.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Możliwe, że Hermes i tak to ukończył. Sprawdź czat, zanim wyślesz to ponownie.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Ten Hermes jest na to za stary. Zaktualizuj Hermes i spróbuj ponownie.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes zapisał Twoją wiadomość i wykona ją, gdy wróci. Nie wysyłaj jej ponownie.';
+
+  @override
+  String get answerErrorUnknown => 'Coś poszło nie tak z tą odpowiedzią. Spróbuj ponownie.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name informuje: „$words”';
+
+  @override
+  String get directModelToolsUnsupported => 'Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie.';
+
+  @override
+  String get directModelTooManyImages => 'Ten model przyjmuje mniej obrazów na żądanie, niż wysłał ten czat. Zmniejsz Obrazy na żądanie w ustawieniach Połączeń bezpośrednich, a następnie spróbuj ponownie. Jeśli już sama ta wiadomość ma więcej obrazów, niż model przyjmuje, wyślij ją ponownie z mniejszą liczbą obrazów.';
+
+  @override
+  String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -7995,6 +9080,12 @@ final class _CoreStringsRu extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Файл $name был приложен для другой модели. Удалите его и приложите ещё раз.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Файл $name нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.';
 
   @override
@@ -8014,6 +9105,93 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get signOut => 'Выйти';
+
+  @override
+  String answerErrorUnreachable(Object name) => 'Не удалось связаться с $name. Проверьте подключение и повторите попытку.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name слишком долго не отвечает. Повторите попытку.';
+
+  @override
+  String get answerErrorCutOff => 'Ответ прервался, не закончившись. Повторите попытку.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name не принимает ключ API. Проверьте его в настройках.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Вы вышли из $name. Войдите и повторите попытку.';
+
+  @override
+  String get answerErrorNoCredit => 'Для этой модели не осталось средств. Пополните счёт или выберите другую модель.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name получает слишком много запросов. Немного подождите и повторите попытку.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'Дневной лимит $name исчерпан. Повторите попытку позже или выберите другую модель.';
+
+  @override
+  String answerErrorServerProblem(Object name) => 'В работе $name сейчас возникла проблема. Повторите попытку позже.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name не принимает это сообщение. Повторите попытку или выберите другую модель.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Эта модель недоступна в $name. Выберите другую модель.';
+
+  @override
+  String get answerErrorChatTooLong => 'Этот чат слишком длинный для модели. Начните новый чат или выберите другую модель.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name отказывается на это отвечать. Измените сообщение и повторите попытку.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'Не удалось прочитать ответ от $name. Повторите попытку или выберите другую модель.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'Не удалось использовать сервер инструментов $name. Проверьте его в настройках или отключите для этого чата.';
+
+  @override
+  String get answerErrorTooManyTools => 'Для одного сообщения слишком много инструментов. Отключите некоторые и повторите попытку.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Эти параметры нельзя использовать вместе. Отключите инструменты, веб-поиск или создание изображений и повторите попытку.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name временно блокирует ваш аккаунт. Обратитесь к тому, кто управляет сервером.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Этот чат принадлежит другому приложению Hermes, поэтому здесь его можно только читать. Чтобы продолжить, выберите «Продолжить в копии».';
+
+  @override
+  String get answerErrorHermesChatGone => 'В Hermes больше нет этого чата. Чтобы продолжить, начните новый чат.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Возможно, Hermes всё же завершил это. Проверьте чат, прежде чем отправлять снова.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Эта версия Hermes слишком старая для этого. Обновите Hermes и повторите попытку.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes сохранил ваше сообщение и выполнит его, когда снова заработает. Не отправляйте его повторно.';
+
+  @override
+  String get answerErrorUnknown => 'С этим ответом что-то пошло не так. Повторите попытку.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name сообщает: «$words»';
+
+  @override
+  String get directModelToolsUnsupported => 'Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку.';
+
+  @override
+  String get directModelTooManyImages => 'Эта модель принимает в одном запросе меньше изображений, чем отправил этот чат. Уменьшите «Изображений в запросе» в настройках прямых подключений и повторите попытку. Если уже в этом сообщении больше изображений, чем принимает модель, отправьте его снова с меньшим числом изображений.';
+
+  @override
+  String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -8626,6 +9804,12 @@ final class _CoreStringsSk extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => 'Súbor $name bol priložený pre iný model. Odstráňte ho a priložte ho znova.';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => 'Súbor $name nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.';
+
+  @override
   String get fileRefusalNotRegenerated => 'Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.';
 
   @override
@@ -8645,6 +9829,93 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get signOut => 'Odhlásiť sa';
+
+  @override
+  String answerErrorUnreachable(Object name) => '$name nie je dostupný. Skontrolujte pripojenie a skúste to znova.';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name odpovedal príliš dlho. Skúste to znova.';
+
+  @override
+  String get answerErrorCutOff => 'Odpoveď sa zastavila skôr, než bola hotová. Skúste to znova.';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name neprijal kľúč API. Skontrolujte ho v nastaveniach.';
+
+  @override
+  String answerErrorSignedOut(Object name) => 'Ste odhlásení zo servera $name. Prihláste sa a skúste to znova.';
+
+  @override
+  String get answerErrorNoCredit => 'Pre tento model už nezostáva žiadny kredit. Dobite kredit alebo vyberte iný model.';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name dostáva príliš veľa požiadaviek. Chvíľu počkajte a skúste to znova.';
+
+  @override
+  String answerErrorDailyLimit(Object name) => 'Denný limit pre $name je vyčerpaný. Skúste to neskôr alebo vyberte iný model.';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name má práve problém. Skúste to neskôr.';
+
+  @override
+  String answerErrorRefused(Object name) => '$name túto správu neprijal. Skúste to znova alebo vyberte iný model.';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => 'Tento model nie je na $name dostupný. Vyberte iný model.';
+
+  @override
+  String get answerErrorChatTooLong => 'Tento chat je pre model príliš dlhý. Začnite nový chat alebo vyberte iný model.';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name na to odmietol odpovedať. Zmeňte správu a skúste to znova.';
+
+  @override
+  String answerErrorUnreadable(Object name) => 'Odpoveď od $name sa nepodarilo prečítať. Skúste to znova alebo vyberte iný model.';
+
+  @override
+  String answerErrorToolServer(Object name) => 'Server nástrojov $name sa nedá použiť. Skontrolujte ho v nastaveniach alebo ho pre tento chat vypnite.';
+
+  @override
+  String get answerErrorTooManyTools => 'Na jednu správu je zapnutých príliš veľa nástrojov. Niektoré vypnite a skúste to znova.';
+
+  @override
+  String get answerErrorOptionsConflict => 'Tieto možnosti sa nedajú použiť spolu. Vypnite nástroje, vyhľadávanie na webe alebo generovanie obrázkov a skúste to znova.';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name váš účet zatiaľ zablokoval. Obráťte sa na toho, kto server prevádzkuje.';
+
+  @override
+  String get serverTakesHttpsOnly => 'Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy.';
+
+  @override
+  String get answerErrorHermesReadOnly => 'Tento chat patrí inej aplikácii Hermes, takže ho tu môžete iba čítať. Ak chcete pokračovať, vyberte Pokračovať v kópii.';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes už tento chat nemá. Ak chcete pokračovať, začnite nový chat.';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes to možno aj tak dokončil. Skôr než to pošlete znova, pozrite sa do chatu.';
+
+  @override
+  String get answerErrorHermesTooOld => 'Tento Hermes je na to príliš starý. Aktualizujte Hermes a skúste to znova.';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes vašu správu uložil a spracuje ju, keď bude späť. Neposielajte ju znova.';
+
+  @override
+  String get answerErrorUnknown => 'Pri tejto odpovedi sa niečo pokazilo. Skúste to znova.';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name hlási: „$words“';
+
+  @override
+  String get directModelToolsUnsupported => 'Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova.';
+
+  @override
+  String get directModelTooManyImages => 'Tento model prijíma v jednej požiadavke menej obrázkov, než tento chat odoslal. Znížte Obrázky na požiadavku v nastaveniach Priame pripojenia a skúste to znova. Ak samotná táto správa obsahuje viac obrázkov, než model prijíma, odošlite ju znova s menším počtom obrázkov.';
+
+  @override
+  String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -9257,6 +10528,12 @@ final class _CoreStringsZh extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 是为其他模型附加的。请将其移除，然后重新附加。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '编辑消息时无法将 $name 发送给此模型。请附加该文件并发送新消息。';
+
+  @override
   String get fileRefusalNotRegenerated => '“重新生成”无法再次发送文件。请附上文件重新发送消息。';
 
   @override
@@ -9276,6 +10553,93 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get signOut => '退出登录';
+
+  @override
+  String answerErrorUnreachable(Object name) => '无法连接到 $name。请检查网络连接，然后重试。';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name 响应时间过长。请重试。';
+
+  @override
+  String get answerErrorCutOff => '回答未完成就中断了。请重试。';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name 未接受 API 密钥。请在设置中检查。';
+
+  @override
+  String answerErrorSignedOut(Object name) => '您已退出 $name。请登录后重试。';
+
+  @override
+  String get answerErrorNoCredit => '此模型的余额已用完。请充值，或选择其他模型。';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name 收到的请求过多。请稍等片刻，然后重试。';
+
+  @override
+  String answerErrorDailyLimit(Object name) => '$name 的每日限额已用完。请稍后重试，或选择其他模型。';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name 目前出现问题。请稍后重试。';
+
+  @override
+  String answerErrorRefused(Object name) => '$name 未接受这条消息。请重试，或选择其他模型。';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => '此模型在 $name 上不可用。请选择其他模型。';
+
+  @override
+  String get answerErrorChatTooLong => '此聊天对该模型来说太长。请开始新聊天，或选择其他模型。';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name 拒绝回答此内容。请修改消息，然后重试。';
+
+  @override
+  String answerErrorUnreadable(Object name) => '无法读取 $name 的回答。请重试，或选择其他模型。';
+
+  @override
+  String answerErrorToolServer(Object name) => '无法使用工具服务器 $name。请在设置中检查，或在此聊天中将其关闭。';
+
+  @override
+  String get answerErrorTooManyTools => '一条消息的工具过多。请关闭一些，然后重试。';
+
+  @override
+  String get answerErrorOptionsConflict => '这些选项不能同时使用。请关闭工具、网页搜索或图片生成，然后重试。';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name 暂时封禁了您的账户。请联系服务器的管理者。';
+
+  @override
+  String get serverTakesHttpsOnly => '此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。';
+
+  @override
+  String get answerErrorHermesReadOnly => '此聊天属于另一个 Hermes 应用，因此在这里只能阅读。要继续，请选择“在副本中继续”。';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes 中已没有此聊天。要继续，请开始新聊天。';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes 可能仍然完成了此操作。再次发送前，请先查看聊天。';
+
+  @override
+  String get answerErrorHermesTooOld => '此 Hermes 版本过旧，不支持此操作。请更新 Hermes，然后重试。';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes 已保存您的消息，恢复后会执行。请勿再次发送。';
+
+  @override
+  String get answerErrorUnknown => '此回答出了点问题。请重试。';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name 提示：“$words”';
+
+  @override
+  String get directModelToolsUnsupported => '此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。';
+
+  @override
+  String get directModelTooManyImages => '此模型每次请求接受的图片少于此聊天发送的数量。请在“直接连接”设置中调低“每次请求的图片数”，然后重试。如果这条消息本身包含的图片就超过模型可接受的数量，请减少图片后重新发送。';
+
+  @override
+  String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -9888,6 +11252,12 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get fileRefusalAttachedElsewhere => 'Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。';
 
   @override
+  String fileRefusalAttachedForAnotherModel(Object name) => '$name 是為其他模型附加的。請將其移除，然後重新附加。';
+
+  @override
+  String fileRefusalNotSentWithEdit(Object name) => '編輯訊息時無法將 $name 傳送給此模型。請附加該檔案並傳送新訊息。';
+
+  @override
   String get fileRefusalNotRegenerated => '「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。';
 
   @override
@@ -9907,4 +11277,91 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get signOut => '退出登錄';
+
+  @override
+  String answerErrorUnreachable(Object name) => '無法連線到 $name。請檢查網路連線，然後再試一次。';
+
+  @override
+  String answerErrorTimedOut(Object name) => '$name 回應時間過長。請再試一次。';
+
+  @override
+  String get answerErrorCutOff => '回答尚未完成就中斷了。請再試一次。';
+
+  @override
+  String answerErrorKeyRejected(Object name) => '$name 未接受 API 金鑰。請在設定中檢查。';
+
+  @override
+  String answerErrorSignedOut(Object name) => '您已登出 $name。請登入後再試一次。';
+
+  @override
+  String get answerErrorNoCredit => '此模型的餘額已用完。請儲值，或選擇其他模型。';
+
+  @override
+  String answerErrorTooManyRequests(Object name) => '$name 收到的請求過多。請稍候片刻，然後再試一次。';
+
+  @override
+  String answerErrorDailyLimit(Object name) => '$name 的每日限額已用完。請稍後再試，或選擇其他模型。';
+
+  @override
+  String answerErrorServerProblem(Object name) => '$name 目前發生問題。請稍後再試。';
+
+  @override
+  String answerErrorRefused(Object name) => '$name 未接受這則訊息。請再試一次，或選擇其他模型。';
+
+  @override
+  String answerErrorModelUnavailable(Object name) => '此模型在 $name 上無法使用。請選擇其他模型。';
+
+  @override
+  String get answerErrorChatTooLong => '此聊天對該模型來說太長。請開始新聊天，或選擇其他模型。';
+
+  @override
+  String answerErrorDeclined(Object name) => '$name 拒絕回答此內容。請修改訊息，然後再試一次。';
+
+  @override
+  String answerErrorUnreadable(Object name) => '無法讀取 $name 的回答。請再試一次，或選擇其他模型。';
+
+  @override
+  String answerErrorToolServer(Object name) => '無法使用工具伺服器 $name。請在設定中檢查，或在此聊天中將其關閉。';
+
+  @override
+  String get answerErrorTooManyTools => '一則訊息的工具過多。請關閉一些，然後再試一次。';
+
+  @override
+  String get answerErrorOptionsConflict => '這些選項無法同時使用。請關閉工具、網頁搜尋或圖片生成，然後再試一次。';
+
+  @override
+  String answerErrorAccountBlocked(Object name) => '$name 暫時封鎖了您的帳號。請洽詢伺服器的管理者。';
+
+  @override
+  String get serverTakesHttpsOnly => '此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。';
+
+  @override
+  String get answerErrorHermesReadOnly => '此聊天屬於另一個 Hermes 應用程式，因此在這裡只能閱讀。若要繼續，請選擇「在副本中繼續」。';
+
+  @override
+  String get answerErrorHermesChatGone => 'Hermes 中已沒有此聊天。若要繼續，請開始新聊天。';
+
+  @override
+  String get answerErrorHermesUnsure => 'Hermes 可能仍然完成了此操作。再次傳送前，請先查看聊天。';
+
+  @override
+  String get answerErrorHermesTooOld => '此 Hermes 版本過舊，不支援此操作。請更新 Hermes，然後再試一次。';
+
+  @override
+  String get answerErrorHermesSavedMessage => 'Hermes 已儲存您的訊息，恢復後會執行。請勿再次傳送。';
+
+  @override
+  String get answerErrorUnknown => '此回答發生問題。請再試一次。';
+
+  @override
+  String answerErrorServerSays(Object name, Object words) => '$name 表示：「$words」';
+
+  @override
+  String get directModelToolsUnsupported => '此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。';
+
+  @override
+  String get directModelTooManyImages => '此模型每次請求接受的圖片少於此聊天傳送的數量。請在「直接連線」設定中調低「每次請求的圖片數」，然後再試一次。如果這則訊息本身包含的圖片就超過模型可接受的數量，請減少圖片後重新傳送。';
+
+  @override
+  String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
 }

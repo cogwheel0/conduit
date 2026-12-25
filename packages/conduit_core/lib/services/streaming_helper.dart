@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
-import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:meta/meta.dart';
 import 'package:html_unescape/html_unescape.dart';
@@ -17,6 +16,9 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart'
 
 import 'package:conduit_core/providers/app_providers.dart' show isTemporaryChat;
 
+import 'package:conduit_core/services/openwebui_answer_error.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show keptAnswerError;
 import 'package:conduit_core/services/socket_service.dart';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
@@ -388,11 +390,7 @@ typedef _ServerMessageSnapshot = ({
   List<Map<String, dynamic>>? output,
   List<String> followUps,
   bool isDone,
-  String? errorContent,
-
-  /// The failed relay to one of the user's devices the saved error records,
-  /// or else its code or words name.
-  TetherRelayFailure? errorRelay,
+  ChatMessageError? error,
 
   /// How many errors the stream had written when the read began.
   int errorRevision,
@@ -446,8 +444,7 @@ Future<void> _handleReconnectRecovery({
     required bool isDone,
     required String source,
     List<Map<String, dynamic>>? output,
-    String? errorContent,
-    TetherRelayFailure? errorRelay,
+    ChatMessageError? error,
     required int errorRevisionAtRead,
   })
   applyServerContent,
@@ -480,8 +477,7 @@ Future<void> _handleReconnectRecovery({
         isDone: result.isDone,
         source: 'Reconnect recovery',
         output: result.output,
-        errorContent: result.errorContent,
-        errorRelay: result.errorRelay,
+        error: result.error,
         errorRevisionAtRead: result.errorRevision,
       );
       if (applied) {
@@ -604,19 +600,18 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   /// Tether, as the request recorded when it was sent.
   bool viaTether = false,
 }) {
-  // A failure is read here, once, and the answer keeps what it was. A saved
-  // error that already records its relay keeps that. [raw] is the error as
-  // it arrived, whose code may say what its words do not.
+  // A failure is read here, once, and the answer keeps what it was.
   ChatMessageError answerError(
     String? content, {
     TetherRelayFailure? recorded,
     Object? raw,
-  }) => ChatMessageError(
-    content: content,
-    relay:
-        recorded ??
-        tetherRelayFailureOf(raw, viaTether: viaTether) ??
-        tetherRelayFailureOf(content, viaTether: viaTether),
+  }) => openWebUiAnswerError(
+    content,
+    viaTether: viaTether,
+    serverName: api.serverConfig.name,
+    recorded: recorded,
+    raw: raw,
+    sensitiveValues: api.sentSecrets,
   );
 
   // Counts the errors this stream wrote. A read of the server's copy notes it
@@ -2097,17 +2092,16 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       final followUps = _parseFollowUpsField(followUpsRaw);
       final errorContent = extractServerErrorContent(serverMsg['error']);
       final rawError = serverMsg['error'];
-      // Read here, from the whole of the saved error: what reaches the
-      // answer is its words.
-      final errorRelay = errorContent == null
+      var error = errorContent == null
           ? null
           : answerError(
-              errorContent,
+              errorContent.isEmpty ? null : errorContent,
               recorded: rawError is Map
                   ? tetherRelayFailureFromJson(rawError[kTetherRelayErrorKey])
                   : null,
               raw: rawError,
-            ).relay;
+            );
+      if (error != null) error = keptAnswerError(error, session.refusal);
 
       // Check completion status
       final isDone =
@@ -2122,8 +2116,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         output: rawOutput is List ? _normalizeJsonMapList(rawOutput) : null,
         followUps: followUps,
         isDone: isDone,
-        errorContent: errorContent,
-        errorRelay: errorRelay,
+        error: error,
         errorRevision: errorRevisionAtRead,
       );
     } catch (e) {
@@ -2185,8 +2178,9 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         output: null,
         followUps: const <String>[],
         isDone: true,
-        errorContent: TemporaryChatUnavailable.userMessage,
-        errorRelay: null,
+        error: const ChatMessageError(
+          content: TemporaryChatUnavailable.userMessage,
+        ),
         errorRevision: errorRevisionAtRead,
       );
     } catch (e) {
@@ -2234,8 +2228,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       output: output,
       followUps: const <String>[],
       isDone: lost,
-      errorContent: lost ? TemporaryChatResume.connectionLostMessage : null,
-      errorRelay: null,
+      error: lost ? TemporaryChatResume.connectionLost : null,
       errorRevision: errorRevisionAtRead,
     );
   }
@@ -2329,8 +2322,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     required bool isDone,
     required String source,
     List<Map<String, dynamic>>? output,
-    String? errorContent,
-    TetherRelayFailure? errorRelay,
+    ChatMessageError? error,
     required int errorRevisionAtRead,
   }) {
     if (isObsoleteStream) {
@@ -2353,7 +2345,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
 
     // An error that arrived while the copy was read is newer than it.
     final adoptsError =
-        errorContent != null && errorRevision == errorRevisionAtRead;
+        error != null && errorRevision == errorRevisionAtRead;
     if (adoptsError) {
       DebugLogger.log(
         '$source: adopting server error',
@@ -2440,19 +2432,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                 ? {'openwebuiRecoverableError': !isDone}
                 : null,
             mergeMetadata: true,
-            // The server saves an error's words, not its code: the same words
-            // keep the relay already recorded here.
-            error: adoptsError
-                ? answerError(
-                    errorContent.isNotEmpty ? errorContent : null,
-                    recorded:
-                        errorRelay ??
-                        (errorContent.isNotEmpty &&
-                                current.error?.content == errorContent
-                            ? current.error?.relay
-                            : null),
-                  )
-                : null,
+            error: adoptsError ? keptAnswerError(error, current.error) : null,
           ),
         ) ||
         applied;
@@ -2612,6 +2592,18 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           // An error that arrived while the copy was read is newer than it.
           final adoptsError =
               recoverAuthoritativeState && errorRevision == errorRevisionAtRead;
+          final savedError = switch (assistant.error) {
+            null => null,
+            ChatMessageError(:final failure?) && final saved => saved.copyWith(
+              failure: ownAnswerFailure(
+                failure,
+                content: saved.content,
+                serverName: api.serverConfig.name,
+                sensitiveValues: api.sentSecrets,
+              ),
+            ),
+            final saved => answerError(saved.content, recorded: saved.relay),
+          };
           return _AssistantServerPatch(
             content: recoverAuthoritativeState && !keepLocalContent
                 ? assistant.content
@@ -2632,17 +2624,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             isStreaming: recoverAuthoritativeState
                 ? recoveredStreamingState
                 : null,
-            // The saved copy carries no relay: its error is read here, and
-            // the same words keep the relay already recorded.
-            error: adoptsError && assistant.error != null
-                ? answerError(
-                    assistant.error!.content,
-                    recorded:
-                        assistant.error!.relay ??
-                        (current.error?.content == assistant.error!.content
-                            ? current.error?.relay
-                            : null),
-                  )
+            error: adoptsError && savedError != null
+                ? keptAnswerError(savedError, current.error)
                 : null,
             clearError: adoptsError && assistant.error == null,
           );
@@ -2752,8 +2735,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         isDone: result.isDone,
         source: source,
         output: result.output,
-        errorContent: result.errorContent,
-        errorRelay: result.errorRelay,
+        error: result.error,
         errorRevisionAtRead: result.errorRevision,
       );
       if (applied) {
@@ -2766,7 +2748,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         stabilitySignature = [
           result.content,
           result.followUps.join('\u001f'),
-          result.errorContent ?? '',
+          result.error?.content ?? '',
           localRecoverySignature(),
         ].join('\u0001');
       }
@@ -3483,8 +3465,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                 isDone: result.isDone,
                 source: 'done recovery',
                 output: result.output,
-                errorContent: result.errorContent,
-                errorRelay: result.errorRelay,
+                error: result.error,
                 errorRevisionAtRead: result.errorRevision,
               );
             }
@@ -3757,23 +3738,24 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               normalizedSources == null || normalizedSources.isEmpty
               ? const <ChatSourceReference>[]
               : parseOpenWebUISourceList(normalizedSources);
-          final metadataPatch =
-              selectedModelId != null && selectedModelId.isNotEmpty
-              ? <String, dynamic>{
-                  'selectedModelId': selectedModelId,
-                  'arena': true,
-                }
-              : null;
+          final metadataPatch = <String, dynamic>{
+            if (selectedModelId != null && selectedModelId.isNotEmpty) ...{
+              'selectedModelId': selectedModelId,
+              'arena': true,
+            },
+            if (payload['done'] == true && normalizedOutputItems.isNotEmpty)
+              'responseDone': true,
+          };
           if ((hasOutputSnapshot ||
-              metadataPatch != null ||
+              metadataPatch.isNotEmpty ||
               usagePatch != null ||
               parsedSources.isNotEmpty)) {
             applyAssistantServerPatch(
               targetId: completionTargetId,
               buildPatch: (current) => _AssistantServerPatch(
                 output: hasOutputSnapshot ? normalizedOutputItems : null,
-                metadata: metadataPatch,
-                mergeMetadata: metadataPatch != null,
+                metadata: metadataPatch.isEmpty ? null : metadataPatch,
+                mergeMetadata: metadataPatch.isNotEmpty,
                 usage: usagePatch,
                 sources: parsedSources.isEmpty
                     ? null
@@ -4640,8 +4622,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                     isDone: result.isDone,
                     source: 'httpStream premature-end recovery',
                     output: result.output,
-                    errorContent: result.errorContent,
-                    errorRelay: result.errorRelay,
+                    error: result.error,
                     errorRevisionAtRead: result.errorRevision,
                   );
                   if (applied) {

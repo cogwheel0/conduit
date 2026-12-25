@@ -756,7 +756,13 @@ void main() {
     open(
       app,
       markNativeHermesConversation(
-        _chat(kHermesDefaultModelId, id: 'local:hermes_x'),
+        Conversation(
+          id: 'local:hermes_x',
+          title: 'Saved',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          model: kHermesDefaultModelId,
+        ),
       ),
     );
     await pumpEventQueue();

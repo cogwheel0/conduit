@@ -75,6 +75,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../services/fake_engine_io_server.dart';
+import '../../../support/seed_turns.dart';
 import '../../../support/answers_read_hook.dart';
 import '../../../support/on_fake_time.dart';
 import '../../../support/read_tap.dart';
@@ -1383,15 +1384,7 @@ Future<void> _seedChat(
           createdAt: 1,
           updatedAt: 1,
           bodySynced: const Value(true),
-          blobMeta: withHistory
-              ? Value(
-                  jsonEncode(<String, dynamic>{
-                    'blobHadHistory': true,
-                    'historyHadMessages': true,
-                    'historyHadCurrentId': true,
-                  }),
-                )
-              : const Value.absent(),
+          blobMeta: Value.absentIfNull(withHistory ? kStoredHistory : null),
           rawExtra: storedParams == null
               ? const Value.absent()
               : Value(jsonEncode(<String, dynamic>{'params': storedParams})),
@@ -1914,7 +1907,7 @@ void main() {
         chatErrorContentForException(
           const ChatCompletionHttpException(404, 'Model not found'),
         ),
-      ).equals('Model not found');
+      ).contains('says: "Model not found"');
       // A body that is not words (a proxy's error page, a validation error's
       // field list) or no body at all falls back to what the status means.
       check(
@@ -1929,7 +1922,7 @@ void main() {
         chatErrorContentForException(
           const ChatCompletionHttpException(400, '[{"loc": ["body"]}]'),
         ),
-      ).contains('message format');
+      ).contains("didn't take this");
       check(
         chatErrorContentForException(
           const ChatCompletionHttpException(404, '  '),
@@ -2721,7 +2714,8 @@ void main() {
       'one sent after it', () async {
     const chatId = 'chained-chat';
     const assistantId = 'first-answer';
-    await _seedChat(db, chatId, assistantId: assistantId);
+    await _seedChat(db, chatId, withHistory: true);
+    await seedFollowedAnswer(db, chatId, assistantId);
     final api = _GatedCompletionApi(Completer<void>()..complete());
     final messages = <ChatMessage>[
       _user('first-question', 'Sow the basil?'),
@@ -3034,7 +3028,7 @@ void main() {
         check(answer.isStreaming).isFalse();
         final shown = answer.error?.content;
         check(shown).isNotNull();
-        if (words != null) check(shown).equals(words);
+        if (words != null) check(shown!).contains(words);
         check(
           assistantMessageBlocks(
             answer,
@@ -3093,7 +3087,7 @@ void main() {
       final answer = container.read(chatMessagesProvider).last;
       check(answer.isStreaming).isFalse();
       check(answer.error).isNull();
-      check((await storedAnswer()).containsKey('error')).isFalse();
+      check((await storedAnswer())['error']).isNull();
       // What the outbox keeps of the failure, and the queued answer shows.
       final parked = OutboxOp(
         seq: 1,
@@ -3300,8 +3294,8 @@ void main() {
 
       final stored = await storedAnswer();
       check(stored['isStreaming']).equals(false);
-      check((stored['error'] as Map<String, dynamic>)['content'])
-          .equals('The model failed on purpose.');
+      check((stored['error'] as Map<String, dynamic>)['content'] as String)
+          .contains('The model failed on purpose.');
       // The chat on screen is someone else's business.
       check(_snapshot(container.read(chatMessagesProvider)))
           .equals(_snapshot(onScreen));
@@ -3477,7 +3471,7 @@ void main() {
       ).throws<SyncTerminalException>();
       await Future<void>.delayed(Duration.zero);
 
-      check(container.read(chatMessagesProvider).last.error?.content)
+      check(container.read(chatMessagesProvider).last.error?.failure?.words)
           .equals('Incorrect API key provided');
       check(api.sessionChecks).equals(1);
     });
@@ -6812,6 +6806,20 @@ void main() {
           check(api.tagged).deepEquals([('server-chat', 'Travel')]);
         });
 
+        test('keeps a name given here the server has not heard of', () async {
+          final api = _VoiceMetadataApi();
+          final engine = _RemappingSyncEngine(db, api, remapOnDrain: false);
+          final app = opened(api, engine: engine);
+          await say(app);
+          final id = app.read(activeConversationProvider)!.id;
+          await renameOpenWebUiConversation(app, id, 'My trip');
+          await engine.landCreation();
+          await made;
+
+          check(api.requests).not((it) => it.containsKey('title'));
+          check(api.renamed).isEmpty();
+        });
+
         test('waits for a rename still reaching the server', () async {
           final api = _VoiceMetadataApi();
           final container = opened(api);
@@ -9902,17 +9910,19 @@ void main() {
           ChatMessage message(String id) => container
               .read(chatMessagesProvider)
               .firstWhere((candidate) => candidate.id == id);
-          final acknowledge = Completer<void>();
-          api.holdStop = acknowledge;
+          final acknowledge = api.holdStop = Completer<void>();
 
           final stopping = container.read(stopComparisonAnswerProvider)(a);
           // The stop is out (its reply held).
           check(api.stoppedTasks).deepEquals(['task-0']);
-          // The end the stop caused reaches the socket before its reply.
+          // Its end comes before that reply, and a refresh drops its task.
           socket.deliver(a, 'chat:completion', {
             'content': 'A partial',
             'done': true,
           });
+          container
+              .read(chatMessagesProvider.notifier)
+              .updateMessageById(a, (m) => m.copyWith(metadata: const {}));
           check(message(a).isStreaming).isFalse();
           if (replyLost) api.stopFailure = StateError('no reply');
           acknowledge.complete();
@@ -10663,6 +10673,9 @@ void main() {
         'request, and no answer shows as streaming again', () async {
       final (:api, :socket, :container) = await open();
       final (:ids, :payload) = await claimed(container);
+      // As the composer does.
+      container.listen(openChatAnswersProvider, (_, _) {});
+      await pumpEventQueue();
       api.holdSettings = Completer<void>();
 
       final running = runnerFor(container)
@@ -10691,6 +10704,9 @@ void main() {
         'its op sends no request, and no answer streams again', () async {
       final (:api, :socket, :container) = await open();
       final (:ids, :payload) = await claimed(container);
+      // As the composer does.
+      container.listen(openChatAnswersProvider, (_, _) {});
+      await pumpEventQueue();
       final wire = _HeldCompletionAdapter();
       api.sendOverWire(wire);
       // Taken as the answers' send is registered, right before the check
@@ -12323,7 +12339,9 @@ void main() {
       check(payload['error']).isNull();
       check(payload['content']).equals(content);
       check(payload['modelIdx']).equals(slot);
-      check(row.parentId).equals((await userTurns(chatId)).first.id);
+      final question = (await userTurns(chatId))
+          .singleWhere((turn) => turn.parentId == null);
+      check(row.parentId).equals(question.id);
       // What the server kept of the answer is kept with it.
       final metadata = payload['metadata'] as Map<String, dynamic>;
       check(metadata['completionSubmitted']).equals(true);

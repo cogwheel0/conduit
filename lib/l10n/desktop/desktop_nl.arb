@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Je verbindingen zijn elders gewijzigd. Probeer het opnieuw.",
   "desktopAccountChangeFailed": "Het account kon niet worden gewijzigd. Probeer het opnieuw.",
   "desktopAccountNothingToCancel": "Die aanmelding was al voltooid, dus er viel niets te annuleren.",
   "desktopAccountSignedOut": "Uitgelogd bij {name}.",

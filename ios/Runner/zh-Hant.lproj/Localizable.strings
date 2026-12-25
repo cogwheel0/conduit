@@ -93,6 +93,7 @@
 "carplay.pausedShort" = "已暫停";
 "carplay.openOnPhone" = "請在 iPhone 上開啟 Conduit";
 "carplay.unavailable" = "Conduit 無法使用";
+"carplay.callNotAllowed" = "你的帳號無法在此伺服器上進行語音通話。";
 "carplay.start" = "開始";
 "carplay.pause" = "暫停";
 "carplay.resume" = "繼續";

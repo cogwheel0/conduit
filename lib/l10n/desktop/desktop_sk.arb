@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Vaše pripojenia boli zmenené inde. Skúste to znova.",
   "desktopAccountChangeFailed": "Účet sa nepodarilo zmeniť. Skúste to znova.",
   "desktopAccountNothingToCancel": "Prihlásenie už bolo dokončené, takže nebolo čo zrušiť.",
   "desktopAccountSignedOut": "Odhlásené z účtu {name}.",

@@ -1560,12 +1560,12 @@ void main() {
         await service.runEventsStarted.future.timeout(
           const Duration(seconds: 1),
         );
-        events.add(const HermesRunError('Hermes run was cancelled.'));
+        events.add(const HermesRunError('', code: AnswerErrorCode.cutOff));
         await dispatch.timeout(const Duration(seconds: 1));
 
         final visible = container.read(chatMessagesProvider).single;
         check(visible.isStreaming).isFalse();
-        check(visible.error?.content).equals('Hermes run was cancelled.');
+        check(visible.error?.failure?.code).equals('cutOff');
 
         final durable = await database.messagesDao.getMessage(
           owner.id,
@@ -1576,7 +1576,7 @@ void main() {
         check(payload['isStreaming']).equals(false);
         check(payload['done']).equals(true);
         check((payload['error'] as Map<String, dynamic>)['content'])
-            .equals('Hermes run was cancelled.');
+            .equals('The answer stopped before it was finished. Try again.');
       },
     );
 
@@ -1908,8 +1908,8 @@ void main() {
         await dispatch.timeout(const Duration(seconds: 1));
 
         const expectedError =
-            'Could not confirm that Hermes stopped this run. It may still '
-            'be running on the server.';
+            'Hermes may have finished this anyway. Check the chat before '
+            'you send it again.';
         Map<String, dynamic>? durablePayload;
         for (var attempt = 0; attempt < 20; attempt++) {
           await pumpEventQueue();
@@ -2034,7 +2034,7 @@ void main() {
         check(assistant.role).equals('assistant');
         check(payload['isStreaming']).equals(false);
         check((payload['error'] as Map<String, dynamic>)['content'] as String)
-            .contains('backend changed');
+            .contains("wasn't sent");
         final pending = await database.outboxDao.pendingForChat(
           conversation.id,
         );
@@ -3907,8 +3907,8 @@ void main() {
         // switching to it settles its orphaned checkpoint without allowing
         // conversation A's dispatch to mutate the copied message identity.
         check(visible.isStreaming).isFalse();
-        check(visible.error?.content)
-            .equals('Hermes checkpoint is missing its recovery identifier.');
+        check(visible.error?.failure?.code)
+            .equals('hermesUnsure');
         container.read(chatMessagesProvider.notifier).clearMessages();
       },
     );
@@ -4414,7 +4414,7 @@ void main() {
       check(restored.id).equals('same-assistant');
       check(restored.content).equals('A:late A');
       check(restored.isStreaming).isFalse();
-      check(restored.error?.content).equals('hidden failure');
+      check(restored.error?.failure?.words).equals('hidden failure');
       check(restored.statusHistory).single
           .has((status) => status.action, 'action')
           .equals('hermes_tool_search');
@@ -4788,15 +4788,15 @@ void main() {
         check(restored.map((message) => message.id))
             .deepEquals(<String>[second.id, first.id, third.id, fourth.id]);
         check(restored[0].content).equals('OK');
-        check(restored[0].error?.content).equals('second turn failed');
+        check(restored[0].error?.failure?.words).equals('second turn failed');
         check(restored[0].metadata?['hermesRunId']).equals('run-second');
         check(restored[1].content).equals('OK');
-        check(restored[1].error?.content).equals('first turn failed');
+        check(restored[1].error?.failure?.words).equals('first turn failed');
         check(restored[1].metadata?['hermesRunId']).equals('run-first');
         check(restored[2].content).equals('Third final');
-        check(restored[2].error?.content).equals('third turn failed');
+        check(restored[2].error?.failure?.words).equals('third turn failed');
         check(restored[3].content).equals('Fourth final');
-        check(restored[3].error?.content).equals('fourth turn failed');
+        check(restored[3].error?.failure?.words).equals('fourth turn failed');
         container.read(chatMessagesProvider.notifier).clearMessages();
       },
     );
@@ -5661,8 +5661,8 @@ void main() {
 
       final reply = container.read(chatMessagesProvider).single;
       check(
-        reply.error?.content,
-      ).equals(const HermesDesktopGatewayStartingException().message);
+        reply.error?.failure?.code,
+      ).equals('serverProblem');
       check(reply.isStreaming).isFalse();
     });
 
@@ -6389,7 +6389,7 @@ void main() {
         );
 
         final recovered = container.read(chatMessagesProvider).single;
-        check(recovered.error?.content).equals(kHermesRunInterruptedMessage);
+        check(recovered.error?.failure?.code).equals('hermesUnsure');
       },
     );
 
@@ -6464,8 +6464,8 @@ void main() {
 
         final settled = container.read(chatMessagesProvider).single;
         check(settled.content).equals('Retained Hermes partial');
-        check(settled.error?.content)
-            .equals('Hermes recovery service is unavailable.');
+        check(settled.error?.failure?.code)
+            .equals('hermesUnsure');
       },
     );
 
@@ -6570,8 +6570,8 @@ void main() {
         final settled = container.read(chatMessagesProvider).single;
         check(service.getRunCalls).equals(0);
         check(settled.content).equals('Retained Hermes partial');
-        check(settled.error?.content)
-            .equals('Hermes checkpoint is missing its recovery identifier.');
+        check(settled.error?.failure?.code)
+            .equals('hermesUnsure');
       },
     );
 
@@ -6982,8 +6982,8 @@ void main() {
             .timeout(const Duration(seconds: 1));
 
         const stopFailure =
-            'Could not confirm that Hermes stopped this run. It may still '
-            'be running on the server.';
+            'Hermes may have finished this anyway. Check the chat before '
+            'you send it again.';
         check(service.stoppedRuns).deepEquals(<String>['recorded-run']);
         var stopped = container.read(chatMessagesProvider).single;
         check(stopped.isStreaming).isFalse();
@@ -7127,8 +7127,8 @@ void main() {
         final payload = jsonDecode(durable!.payload) as Map<String, dynamic>;
         check(payload['isStreaming']).equals(false);
         check((payload['error'] as Map<String, dynamic>)['content']).equals(
-          'Could not confirm that Hermes stopped this run. It may still '
-          'be running on the server.',
+          'Hermes may have finished this anyway. Check the chat before '
+          'you send it again.',
         );
         check(dispatchSettled).isFalse();
 
@@ -7987,8 +7987,9 @@ void main() {
       check(messages.last.id).equals('assistant-1');
       check(messages.last.isStreaming).isFalse();
       check(messages.last.error).isNotNull();
-      check(messages.last.error!.content ?? '')
-          .contains('server returned an error');
+      // The number in its text says nothing about why it failed.
+      check(messages.last.error!.failure?.known)
+          .equals(AnswerErrorCode.unknown);
     });
 
     test(

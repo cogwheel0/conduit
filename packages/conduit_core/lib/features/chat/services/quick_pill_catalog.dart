@@ -57,13 +57,16 @@ final class QuickPillCandidate {
 }
 
 /// The pills on offer, in the order Settings lists them: web, image, the
-/// tools, then the model's toggle filters.
+/// tools, then the model's toggle filters. Without [imageGeneration], the
+/// server has image generation switched off.
 List<QuickPillCandidate> quickPillCandidates({
   Iterable<Tool> tools = const <Tool>[],
   Iterable<ToggleFilter> filters = const <ToggleFilter>[],
+  bool imageGeneration = true,
 }) => <QuickPillCandidate>[
   const QuickPillCandidate(id: quickPillWebId, kind: QuickPillKind.web),
-  const QuickPillCandidate(id: quickPillImageId, kind: QuickPillKind.image),
+  if (imageGeneration)
+    const QuickPillCandidate(id: quickPillImageId, kind: QuickPillKind.image),
   for (final tool in tools) _toolPill(tool),
   for (final filter in filters) _filterPill(filter),
 ];

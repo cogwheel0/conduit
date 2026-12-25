@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show DirectChatInputException, kDirectTransport;
@@ -32,6 +33,9 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show kMessageNotSentMessage;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/media_upload.dart'
+    show kDirectChatOtherModelMessage;
 import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
@@ -199,6 +203,13 @@ void main() {
         const ChatContextNotTakenException(),
         const ChatContextNotTakenException().message,
         ChatDraftRefusalReason.contextNotTaken,
+      ),
+      (
+        const ChatBackendNotReadyException(
+          ChatBackendNotReady.directChatOtherModel,
+        ),
+        kDirectChatOtherModelMessage,
+        null,
       ),
     ]) {
       test('a refusal before the commit keeps the drafts, in its own words '
@@ -611,6 +622,46 @@ void main() {
       check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
     });
   }
+
+  // Stop & Send stopped the answer, and only then was the file refused.
+  test('Send Now of a file only on this device to a server\'s model leaves '
+      'the answer running', () async {
+    final q = _Queue.start(chat('chat-o1'), model: _directModel())
+      ..answerBy(kDirectTransport);
+    final directory = Directory.systemTemp.createTempSync('queue-routes-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/kiln.txt')..writeAsBytesSync([1]);
+    q.read(attachedFilesProvider.notifier)
+      ..addFiles([LocalAttachment(file: file, displayName: 'kiln.txt')])
+      ..updateFileState(
+        file.path,
+        FileUploadState(
+          file: file,
+          fileName: 'kiln.txt',
+          fileSize: 1,
+          progress: 1,
+          status: FileUploadStatus.completed,
+          fileId: 'direct-local:kiln',
+        ),
+      );
+    final draft = q.queue.enqueue('With kiln.txt')!;
+    q
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'model-1', name: 'Model 1'));
+
+    check(await q.queue.sendNow(draft.id))
+        .equals(ChatDraftSendNowOutcome.admissionFailed);
+
+    check(q.stops).equals(0);
+    check(q.read(chatMessagesProvider).last.isStreaming).isTrue();
+    check(q.active!.fileRefusal).equals(
+      const FileRefusal(
+        FileRefusalReason.attachedForAnotherModel,
+        name: 'kiln.txt',
+      ),
+    );
+    check(q.active!.drafts.single.id).equals(draft.id);
+  });
 
   test('a file is tried again where it was going when its draft was '
       'queued', () {

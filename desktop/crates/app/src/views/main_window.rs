@@ -1557,13 +1557,16 @@ impl Render for MainWindow {
                     )
                 }))
             })
-            // Regenerate: not in a chat a coding agent answers, which takes
-            // only new messages at its end.
-            .when(chat_menu && !self.chat_pane.read(cx).agent_chat(cx), |d| {
-                d.on_action(cx.listener(|this, _: &RegenerateLastAnswer, _, cx| {
-                    this.chat_pane.update(cx, |p, cx| p.regenerate_last(cx));
-                }))
-            })
+            // Regenerate: with an answer to run again, and not in a chat a
+            // coding agent answers, which takes only new messages at its end.
+            .when(
+                chat_menu && self.chat_pane.read(cx).can_regenerate_last(cx),
+                |d| {
+                    d.on_action(cx.listener(|this, _: &RegenerateLastAnswer, _, cx| {
+                        this.chat_pane.update(cx, |p, cx| p.regenerate_last(cx));
+                    }))
+                },
+            )
             // Save Chat: a temporary chat with messages is open.
             .when(self.chat_pane.read(cx).can_save_temporary(cx), |d| {
                 d.on_action(cx.listener(|this, _: &SaveTemporaryChat, window, cx| {
@@ -2225,6 +2228,32 @@ pub(crate) mod chat_menu_tests {
             vcx.cx.update(|cx| crate::menus::menu_state(cx).full_screen),
             "the View menu still offers Enter Full Screen"
         );
+    }
+
+    /// A link to a thread, clicked: its channel opens in the main window with
+    /// the thread beside it.
+    #[gpui_kit::test]
+    fn a_clicked_link_to_a_thread_opens_it_in_its_channel(cx: &mut TestAppContext) {
+        use conduit_protocol::{ChannelLinkTarget, methods};
+        let daemon = chats();
+        daemon.returns::<methods::ChannelsResolveLink>(ChannelLinkTarget {
+            channel_id: Some("c1".into()),
+            thread_id: Some("m7".into()),
+        });
+        let (stores, settings, view, vcx) = bench_with_settings(&daemon, cx);
+        crate::install_main_for_test(stores, settings, view.clone(), vcx);
+        vcx.cx
+            .update(|cx| crate::views::channels::link::clicked("/channels/c1?thread=m7", true, cx));
+        vcx.run_until_parked();
+        let threads: Vec<_> = daemon
+            .calls::<methods::ChannelsMessages>()
+            .into_iter()
+            .filter(|c| c["parentId"] == "m7" && c["channelId"] == "c1")
+            .collect();
+        assert_eq!(threads.len(), 1);
+        view.read_with(vcx, |v, cx| {
+            assert!(v.area_pane.read(cx).channel.is_some());
+        });
     }
 
     /// `conduit://clipboard`, then a chat link, in one batch: the chat
@@ -3119,6 +3148,43 @@ pub(crate) mod chat_menu_tests {
             1,
             "Start Voice Call started nothing"
         );
+    }
+
+    /// Chat › Regenerate is greyed while there is no answer to run again: in
+    /// a chat without one, and once the newest may have done its work.
+    #[gpui_kit::test]
+    fn regenerate_is_on_only_with_an_answer_to_run_again(cx: &mut TestAppContext) {
+        use conduit_protocol::{Event, TurnFailed};
+
+        use crate::menus::appkit_enables;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        vcx.cx.update(crate::register_actions);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        // Until its options answer, a chat counts as a coding agent's.
+        offer_everything(&daemon);
+        let pane = main.read_with(vcx, |m, _| m.chat_pane.clone());
+        list_models_online(&pane, vcx);
+        assert!(!appkit_enables(vcx, &RegenerateLastAnswer), "an empty chat");
+        let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        for (id, kind, on) in [
+            ("a1", "failure.serverProblem", true),
+            ("a2", "failure.hermesUnsure", false),
+        ] {
+            store.update(vcx, |s, cx| {
+                let failed = TurnFailed {
+                    chat_id: "chat-a".into(),
+                    message_id: id.into(),
+                    code: "server.error".into(),
+                    args: [("type".to_string(), kind.to_string())].into(),
+                    partial_text: String::new(),
+                };
+                s.on_event(&Event::TurnFailed(failed), cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(appkit_enables(vcx, &RegenerateLastAnswer), on, "{kind}");
+        }
     }
 
     /// ⌘I (Chat › Chat Settings…) with the sidebar's keyboard on a row:

@@ -147,7 +147,8 @@ Future<void> _writeLibreChatEnvelope(
     (conversation) {
       final read = conversation.lastReadAt;
       // Dated and read through as the database keeps it.
-      final dated = title != null && now.isAfter(conversation.updatedAt)
+      final renamed = title != null && title != conversation.title;
+      final dated = renamed && now.isAfter(conversation.updatedAt)
           ? now
           : conversation.updatedAt;
       final readThrough =
@@ -208,7 +209,8 @@ void _drainLibreChat(dynamic ref) {
 /// and a save queued for later reads the new title from the stored copy,
 /// which it sends whole. Throws [OpenWebUiAccountChangedException] when the
 /// account changed while it waited for the chat, and leaves the stored copy
-/// alone when the server refuses the rename.
+/// alone when the server refuses the rename. A stored chat the server does not
+/// have yet is renamed here, and there once it has it.
 ///
 /// Returns whether the account renamed in is still the signed-in one, by its
 /// auth session: a new route or new proxy cookies rebuild the client within
@@ -253,17 +255,40 @@ Future<bool> renameOpenWebUiConversation(
     await titleLocks.runExclusive(
       rawId,
       () => _inLockOfChat(chatLocks, database, rawId, (rawId) async {
+        final stored = await database?.chatsDao.getChat(rawId);
+        if (database != null && stored != null && rawId.startsWith('local:')) {
+          if (!current()) throw const OpenWebUiAccountChangedException();
+          await database.transaction(() async {
+            await database.chatsDao.updateEnvelopeWithOutbox(
+              rawId,
+              title: Value(title),
+              enqueue: true,
+            );
+            await database.outboxDao.nameCompletions(rawId);
+          });
+          if (current()) chats.showTitle(rawId, title);
+          return;
+        }
+        if (stored?.title == title) {
+          // Nothing to send, but a choice all the same.
+          if (!current()) throw const OpenWebUiAccountChangedException();
+          await database?.outboxDao.nameCompletions(rawId);
+          return;
+        }
         await sendInOpenWebUiSession(
           ref,
           session,
           (api) => api.updateConversation(rawId, title: title),
         );
         database?.chatsDao.noteTitleWritten(rawId, title);
-        await database?.chatsDao.updateServerGeneratedTitle(
-          rawId,
-          title,
-          renamedHere: true,
-        );
+        await database?.transaction(() async {
+          await database.chatsDao.updateServerGeneratedTitle(
+            rawId,
+            title,
+            renamedHere: true,
+          );
+          await database.outboxDao.nameCompletions(rawId);
+        });
         // Shown as stored, in the same turn of the chat's lock: what writes
         // the chat next, a pull of another device's title, say, shows its
         // own.
@@ -572,6 +597,10 @@ enum ShareLinkUnavailable {
   /// Another user's chat, reached through a shared folder: its server
   /// refuses every change to it.
   readOnly,
+
+  /// A chat its server does not have yet ([isUnsentChat]): it can be shared
+  /// once the server has made it.
+  unsent,
 }
 
 /// What a share sheet knows of a chat's link before it offers anything.
@@ -622,6 +651,9 @@ Future<ChatShareLinkState> lookUpChatShareLink(
   }
   if (isDirectLocalConversation(conversation)) {
     return none(ShareLinkUnavailable.onDevice);
+  }
+  if (!temporary && isUnsentChat(conversation)) {
+    return none(ShareLinkUnavailable.unsent);
   }
   if (temporary || isTemporaryChat(conversation.id)) {
     return none(ShareLinkUnavailable.temporary);
@@ -1058,6 +1090,11 @@ Future<void> pinConversation(
     request: (api, rawId) => api.pinConversation(rawId, pinned),
     store: (db, rawId, _) =>
         db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
+    unsent: (db, rawId) => db.chatsDao.updateEnvelopeWithOutbox(
+      rawId,
+      pinned: Value(pinned),
+      enqueue: true,
+    ),
     show: (chat, _) => chat.copyWith(pinned: pinned),
   );
 }
@@ -1269,6 +1306,11 @@ Future<void> archiveConversation(
         store: (database, rawId, _) => database.chatsDao.updateEnvelope(
           rawId,
           archived: Value(archived),
+        ),
+        unsent: (database, rawId) => database.chatsDao.updateEnvelopeWithOutbox(
+          rawId,
+          archived: Value(archived),
+          enqueue: true,
         ),
         show: (rawId, _) =>
             _readProvider(ref, conversationsProvider.notifier)

@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Tus conexiones se modificaron en otro lugar. Inténtalo de nuevo.",
   "desktopAccountChangeFailed": "No se pudo cambiar la cuenta. Inténtalo de nuevo.",
   "desktopAccountNothingToCancel": "Ese inicio de sesión ya había terminado, así que no había nada que cancelar.",
   "desktopAccountSignedOut": "Has cerrado sesión en {name}.",

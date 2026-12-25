@@ -8,15 +8,16 @@ import 'transcription_response.dart';
 /// Speech through an Open WebUI server's audio endpoints, with the engines
 /// and voices its admin configured.
 final class OpenWebUiServerSpeech implements ServerSpeechProvider {
-  const OpenWebUiServerSpeech(this._api);
+  const OpenWebUiServerSpeech(this._api, {this.canTranscribe = true});
 
   final ApiService _api;
 
+  /// Not for an account without `chat.stt`: the server refuses its audio.
   @override
-  ServerSpeechSource get source => ServerSpeechSource.openWebUi;
+  final bool canTranscribe;
 
   @override
-  bool get canTranscribe => true;
+  ServerSpeechSource get source => ServerSpeechSource.openWebUi;
 
   @override
   bool get canSynthesize => true;

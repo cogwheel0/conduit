@@ -131,12 +131,10 @@ final class DirectEditorSaveIntent {
   const DirectEditorSaveIntent({
     required this.draft,
     required this.authentication,
-    required this.secretsConfirmedForNewOrigin,
   });
 
   final DirectConnectionProfile draft;
   final DirectAuthenticationMode authentication;
-  final bool secretsConfirmedForNewOrigin;
 }
 
 @immutable
@@ -263,9 +261,6 @@ final class DirectEditorMessages {
       reachFailed;
 }
 
-typedef DirectCredentialTransferConfirmation = Future<bool> Function(
-  DirectConnectionProfile draft,
-);
 typedef DirectDeleteConfirmation = Future<bool> Function(
   DirectConnectionProfile savedProfile,
 );
@@ -275,10 +270,6 @@ abstract interface class DirectEditorFields {
   int get draftRevision;
   DirectConnectionProfile? get savedProfile;
   DirectAuthenticationMode get authentication;
-  bool get originChanged;
-  bool get savedHasOriginBoundSecrets;
-  bool get originSecretsConfirmed;
-  void confirmOriginSecrets();
   void addListener(void Function() listener);
   void removeListener(void Function() listener);
   void hydrate(
@@ -442,9 +433,33 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
         _gateway.ownerIsCurrent(state.owner);
   }
 
+  final _plainHttpAgreed = <String>{};
+
+  /// Whether the draft may be tested or saved: [ask]s before its credentials
+  /// go unencrypted to a server they are not saved for yet, once for each.
+  Future<bool> mayUsePlainHttp(
+    Future<bool> Function() ask, {
+    required DirectEditorMessages messages,
+  }) async {
+    final origin = form
+        .buildDraft(
+          validateFields: true,
+          openWebUiFallbackName: messages.openWebUiFallbackName,
+        )
+        .profile
+        ?.plainHttpOrigin;
+    if (origin == null ||
+        _plainHttpAgreed.contains(origin) ||
+        origin == form.savedProfile?.plainHttpOrigin) {
+      return true;
+    }
+    if (!await ask()) return false;
+    _plainHttpAgreed.add(origin);
+    return true;
+  }
+
   Future<DirectEditorActionResult> save({
     required DirectEditorMessages messages,
-    required DirectCredentialTransferConfirmation confirmCredentialTransfer,
     DirectConnectionProfile? testedDraft,
   }) async {
     if (state.isBusy) {
@@ -472,21 +487,10 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
         DirectEditorActionOutcome.invalidDraft,
       );
     }
-    if (!await _confirmCredentialTransfer(draft, confirmCredentialTransfer)) {
-      if (!_disposed) _finishOperation();
-      return const DirectEditorActionResult(
-        DirectEditorActionOutcome.cancelled,
-      );
-    }
-    if (!_canContinue()) return _unavailable(messages);
 
     final intent = DirectEditorSaveIntent(
       draft: draft,
       authentication: form.authentication,
-      secretsConfirmedForNewOrigin:
-          !form.originChanged ||
-          !form.savedHasOriginBoundSecrets ||
-          form.originSecretsConfirmed,
     );
 
     try {
@@ -533,7 +537,6 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
 
   Future<DirectEditorActionResult> testConnection({
     required DirectEditorMessages messages,
-    required DirectCredentialTransferConfirmation confirmCredentialTransfer,
   }) async {
     if (state.isBusy) {
       return const DirectEditorActionResult(
@@ -558,13 +561,6 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
         DirectEditorActionOutcome.invalidDraft,
       );
     }
-    if (!await _confirmCredentialTransfer(draft, confirmCredentialTransfer)) {
-      if (!_disposed) _finishOperation();
-      return const DirectEditorActionResult(
-        DirectEditorActionOutcome.cancelled,
-      );
-    }
-    if (!_canContinue()) return _unavailable(messages);
     _setAttempt(ConnectionAttemptState.connecting(messages.connecting));
     try {
       final probe = await refusingAlways(() => _gateway.probe(draft));
@@ -596,18 +592,10 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
 
   Future<DirectEditorActionResult> connectAndSave({
     required DirectEditorMessages messages,
-    required DirectCredentialTransferConfirmation confirmCredentialTransfer,
   }) async {
-    final tested = await testConnection(
-      messages: messages,
-      confirmCredentialTransfer: confirmCredentialTransfer,
-    );
+    final tested = await testConnection(messages: messages);
     if (!tested.succeeded || tested.profile == null) return tested;
-    return save(
-      messages: messages,
-      confirmCredentialTransfer: confirmCredentialTransfer,
-      testedDraft: tested.profile,
-    );
+    return save(messages: messages, testedDraft: tested.profile);
   }
 
   Future<DirectEditorActionResult> delete({
@@ -683,22 +671,6 @@ abstract class DirectEditorSession<F extends DirectEditorFields> {
 
   void _setAttempt(ConnectionAttemptState attempt) {
     _publish(state.copyWith(attempt: attempt));
-  }
-
-  Future<bool> _confirmCredentialTransfer(
-    DirectConnectionProfile draft,
-    DirectCredentialTransferConfirmation confirm,
-  ) async {
-    if (form.originSecretsConfirmed ||
-        !requiresDirectOriginCredentialConfirmation(
-          previous: form.savedProfile,
-          draft: draft,
-        )) {
-      return true;
-    }
-    final confirmed = await confirm(draft);
-    if (confirmed && !_disposed) form.confirmOriginSecrets();
-    return confirmed;
   }
 
   DirectEditorActionResult _conflict(

@@ -4,7 +4,6 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
-import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -88,8 +87,7 @@ final libreChatAnsweringPollTimerProvider =
 /// Keeps [libreChatServerAnsweringProvider] current while LibreChat owns the
 /// Chats tab, the app is in front and online. Anything else empties it: a
 /// listing that cannot be refreshed would keep a row spinning after its
-/// reply ended. So does a failed ask. A server without the list (older than
-/// LibreChat 0.8.2) is not asked again until the account or session changes.
+/// reply ended. So does a failed ask.
 ///
 /// Held by the phone app's startup only. The Mac's windows do not draw a
 /// chat's answering, and its daemon reports the turns it runs itself, so
@@ -117,9 +115,8 @@ final class _LibreChatAnsweringPoll {
   /// one more goes once it lands.
   bool _askAgain = false;
 
-  /// The session whose server has no list, and the one a failure was last
-  /// logged for: each is said once, not on every ask.
-  LibreChatStreamClient? _withoutList;
+  /// The session a failure was last logged for: it is said once, not on
+  /// every ask.
   LibreChatStreamClient? _failureLoggedFor;
 
   /// When each chat's reply last ended here, on [_clock]: an answer asked
@@ -177,8 +174,7 @@ final class _LibreChatAnsweringPoll {
     if (_ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
       return false;
     }
-    final client = _ref.read(libreChatStreamClientProvider);
-    return client != null && !identical(client, _withoutList);
+    return _ref.read(libreChatStreamClientProvider) != null;
   }
 
   void _restart() {
@@ -266,13 +262,10 @@ final class _LibreChatAnsweringPoll {
     _clearedByFailure.addAll(_ref.read(libreChatServerAnsweringProvider));
     _listed._replace(const <String>{});
     _cancelWait();
-    final unsupported =
-        error is LibreChatApiException && error.statusCode == 404;
-    if (unsupported) _withoutList = client;
     if (identical(_failureLoggedFor, client)) return;
     _failureLoggedFor = client;
     DebugLogger.warning(
-      unsupported ? 'active-list-unsupported' : 'active-list-failed',
+      'active-list-failed',
       scope: 'librechat/answering',
       data: {'error': error.runtimeType.toString()},
     );

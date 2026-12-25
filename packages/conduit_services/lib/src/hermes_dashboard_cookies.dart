@@ -509,6 +509,11 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
     });
   }
 
+  /// Nothing to keep: an account's sign-in window has a store of its own,
+  /// which goes with it.
+  @override
+  Future<bool> clearBeforeNextSignIn() async => true;
+
   /// Every cookie: the jars hold only dashboard sessions.
   @override
   Future<bool> clearCookies() => clearAll();

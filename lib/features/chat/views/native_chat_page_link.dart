@@ -57,6 +57,12 @@ class NativeChatPageLink {
     if (_owns) _page.composerDictation(dictation);
   }
 
+  /// Has the page send [words], what a dictation left in the draft, asked for
+  /// once it can; null when they are not to be sent any more.
+  void sendDictation(String? Function() words) {
+    if (_owns) _page.sendDictation(words);
+  }
+
   /// How loud the dictation hears the person, 0 to 10.
   void dictationLevel(int level) {
     if (_owns) _page.dictationLevel(level);

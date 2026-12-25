@@ -589,6 +589,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ArtifactDto(kind: ArtifactKindDto.svg, content: '<svg></svg>'),
     ],
     tasks: <ChatTaskDto>[ChatTaskDto(id: '1', content: 'Read the DAO')],
+    openWebUiLinks: true,
   ),
   'artifactDto': const ArtifactDto(
     kind: ArtifactKindDto.html,
@@ -673,11 +674,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ),
     ],
     localHistory: true,
+    historyOffered: true,
     openWebUiAvailable: true,
     openWebUiMovedToTether: true,
     preferred: true,
     usable: true,
     openWebUiLoadFailed: true,
+    savedId: 'ollama',
   ),
   'directPreferred': const DirectPreferred(preferred: true),
   'directConnectionEdit': const DirectConnectionEdit(
@@ -692,6 +695,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     tags: <String>['work'],
     certificatePem: '-----BEGIN CERTIFICATE-----',
     certificateLabel: 'client.pem',
+    filledWith: DirectConnectionSummary(
+      id: 'azure',
+      name: 'Azure',
+      kind: DirectKind.openai,
+      baseUrl: 'https://example.openai.azure.com/openai',
+    ),
   ),
   'directTestResult': const DirectTestResult(reachable: true, modelCount: 12),
   'directRef': const DirectRef(id: 'ollama'),
@@ -2165,6 +2174,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       HermesAccessHeaderEdit(name: 'X-Gate', savedName: 'X-Old-Gate'),
     ],
     memoryKey: 'demo-memory',
+    filledWith: HermesConnectionDto(
+      id: 'c1',
+      name: 'Home',
+      accessHeaderNames: <String>['X-Old-Gate'],
+    ),
   ),
   'hermesAccessHeaderEdit': const HermesAccessHeaderEdit(
     name: 'X-Gate',
@@ -2696,6 +2710,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ...queueFixtures,
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),
+  'chatChangeRefused': const ChatChangeRefused(
+    refusal: ChatRefusalKind.moved,
+    title: 'Tide tables',
+  ),
   'openChat': const OpenChat(chatId: 'chat-7c1f0b2a'),
   'openChatNew': const OpenChat(),
   'routeRemap': const RouteRemap(
@@ -2722,6 +2740,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     timestampMs: 1758412800000,
     model: 'llama3.2:1b',
     modelName: 'Llama 3.2 1B',
+    openWebUiLinks: true,
     blocks: <MessageBlockDto>[
       MessageBlockDto(
         kind: MessageBlockKind.text,
@@ -4205,6 +4224,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     slot: 0,
     merged: 'Two coats, a day apart.',
     retryWithoutEffort: true,
+    openWebUiLinks: true,
     usage: ChatUsageDto(
       totalTokens: 15,
       contextLength: 8192,

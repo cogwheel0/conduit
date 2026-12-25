@@ -192,7 +192,20 @@ final class LibreChatAuthService {
       if (_sessionIsOver(error.response, basePath: basePath)) {
         throw const LibreChatSessionExpiredException();
       }
-      throw libreChatErrorOf(error, fallback: 'Could not renew the session.');
+      final refusal = libreChatErrorOf(
+        error,
+        fallback: 'Could not renew the session.',
+      );
+      if ((refusal.statusCode == 401 || refusal.statusCode == 403) &&
+          refusal is! LibreChatBannedException) {
+        // Not LibreChat's word: a proxy answered, and the server wasn't
+        // reached. Without a status, as for any server that can't be.
+        throw LibreChatApiException(
+          message: refusal.message,
+          sent: refusal.sent,
+        );
+      }
+      throw refusal;
     }
     final data = response.data;
     final token = data is Map ? data['token'] : null;
@@ -290,7 +303,17 @@ final class LibreChatAuthService {
   /// carried no refresh cookie.
   static const String _noRefreshCookieReply = 'Refresh token not provided';
 
-  /// What LibreChat's refresh route sends with a 403 for a session it ended.
+  /// What LibreChat's refresh route sends for a session it ended: this text,
+  /// plain or as a JSON `message`, or for OpenID a 401 with this code.
+  static const String _expiredSessionReply =
+      'Refresh token expired or not found for this user';
+  static const String _openIdSessionGoneCode = 'OPENID_SESSION_MISSING';
+
+  /// The cookie it drops with a 401 that says just "Unauthorized" (after
+  /// 0.8.9), as a proxy's can.
+  static const String _droppedSessionHint = 'session_hint=;';
+
+  /// What else it sends with a 403 for one.
   static const Set<String> _endedSessionRefusals = {
     'Invalid refresh token',
     'Invalid OpenID refresh token',
@@ -299,9 +322,9 @@ final class LibreChatAuthService {
 
   /// Whether a refused renewal means the session is over.
   ///
-  /// LibreChat ends a session with a 401, a 403 naming the token or session,
-  /// or a redirect to its own `/login` (which a proxy may have moved under
-  /// [basePath]). Any other 403 or redirect (a proxy, a ban, an SSO gateway's
+  /// LibreChat ends a session with a 401 or 403 in its own words, or a
+  /// redirect to its own `/login` (which a proxy may have moved under
+  /// [basePath]). Any other refusal or redirect (a proxy, a ban, an SSO gateway's
   /// own sign-in page or a captive portal in front of the server) says
   /// nothing about the session, which is kept for another try.
   static bool _sessionIsOver(
@@ -310,8 +333,14 @@ final class LibreChatAuthService {
   }) {
     final status = response?.statusCode;
     if (response == null || status == null) return false;
-    if (status == 401) return true;
+    final refusal = LibreChatApiException.fromResponse(response);
+    if (status == 401) {
+      return refusal.message == _expiredSessionReply ||
+          refusal.code == _openIdSessionGoneCode ||
+          _setCookies(response).any((it) => it.startsWith(_droppedSessionHint));
+    }
     if (status == 403) {
+      if (refusal.message == _expiredSessionReply) return true;
       final body = response.data;
       return body is String && _endedSessionRefusals.contains(body.trim());
     }

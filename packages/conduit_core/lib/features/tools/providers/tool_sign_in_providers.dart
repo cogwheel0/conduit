@@ -12,6 +12,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tools/tool_sign_in.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Signs the user in to a tool that wants a sign-in of their own. One at a
@@ -34,6 +35,10 @@ class ToolSignIns extends Notifier<String?> {
   /// came is not published over it.
   int _turn = 0;
 
+  /// Waits for the server to answer again, after a sign-in it may have taken
+  /// ended with the tools unread.
+  StreamSubscription<Uri>? _unread;
+
   @override
   String? build() {
     // Another account, or another session of this one: whatever waits was
@@ -44,6 +49,7 @@ class ToolSignIns extends Notifier<String?> {
       ..watch(currentUserProvider2.select((user) => user?.id));
     _waiting = null;
     _turn++;
+    ref.onDispose(() => unawaited(_unread?.cancel()));
     return null;
   }
 
@@ -148,7 +154,10 @@ class ToolSignIns extends Notifier<String?> {
     try {
       tools = await ref.read(toolsListProvider.notifier).readFromServer();
     } catch (_) {
-      if (ref.mounted && openWebUiCacheOwnershipIsCurrent(ref, owner)) rethrow;
+      if (ref.mounted && openWebUiCacheOwnershipIsCurrent(ref, owner)) {
+        _readOnceAnswered(owner);
+        rethrow;
+      }
       throw const ToolSignInException(ToolSignInFailure.superseded);
     }
     if (tools == null ||
@@ -162,6 +171,25 @@ class ToolSignIns extends Notifier<String?> {
     }
     DebugLogger.auth('tool-sign-in-done', scope: 'tools/sign-in');
     return tool;
+  }
+
+  /// Reads the tools as soon as the server answers anything again. Once: a
+  /// proxy's page counts as an answer too, and could go on for ever.
+  void _readOnceAnswered(OpenWebUiCacheOwnershipSnapshot owner) {
+    // With its path: another server can be at the same host.
+    String? address(Uri? uri) => uri == null
+        ? null
+        : '${ConnectivityService.originKey(uri)}'
+              '${uri.path.replaceFirst(RegExp(r'/+$'), '')}';
+    final server = address(Uri.tryParse(owner.api.baseUrl));
+    unawaited(_unread?.cancel());
+    _unread = ConnectivityService.successfulTraffic.listen((uri) {
+      if (address(uri) != server) return;
+      unawaited(_unread?.cancel());
+      _unread = null;
+      if (!openWebUiCacheOwnershipIsCurrent(ref, owner)) return;
+      unawaited(ref.read(toolsListProvider.notifier).refresh());
+    });
   }
 
   /// Ends [attempt]; true when it was the one waiting.

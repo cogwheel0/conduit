@@ -107,10 +107,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     try {
       final response = await _dio.get(
         '/api/v1/chats/$id',
-        options: _withAuthSnapshot(
-          Options(responseType: ResponseType.bytes),
-          authSnapshot,
-        ),
+        options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
       );
       return await _decodeChatEnvelopeResponse(response.data, 'getChatRaw $id');
     } on DioException catch (e) {
@@ -139,10 +136,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     final response = await _dio.post(
       '/api/v1/chats/$id/fork',
       data: <String, dynamic>{'message_id': messageId},
-      options: _withAuthSnapshot(
-        Options(responseType: ResponseType.bytes),
-        authSnapshot,
-      ),
+      options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
     );
     final map = await _decodeChatEnvelopeResponse(
       response.data,
@@ -169,10 +163,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     final response = await _dio.post(
       '/api/v1/chats/$id/clone',
       data: const <String, dynamic>{},
-      options: _withAuthSnapshot(
-        Options(responseType: ResponseType.bytes),
-        authSnapshot,
-      ),
+      options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
     );
     final map = await _decodeChatEnvelopeResponse(
       response.data,
@@ -195,10 +186,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   }) async {
     final response = await _dio.get(
       '/api/v1/chats/share/${Uri.encodeComponent(shareId)}',
-      options: _withAuthSnapshot(
-        Options(responseType: ResponseType.bytes),
-        authSnapshot,
-      ),
+      options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
     );
     return _decodeChatEnvelopeResponse(response.data, 'getSharedChatRaw');
   }
@@ -214,10 +202,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     final response = await _dio.post(
       '/api/v1/chats/${Uri.encodeComponent(shareId)}/clone/shared',
       data: const <String, dynamic>{},
-      options: _withAuthSnapshot(
-        Options(responseType: ResponseType.bytes),
-        authSnapshot,
-      ),
+      options: _withAuthSnapshot(_jsonInBytesOptions(), authSnapshot),
     );
     final map = await _decodeChatEnvelopeResponse(
       response.data,

@@ -273,6 +273,12 @@ bool isUnstoredChat(Conversation? conversation) =>
     isTemporaryChat(conversation?.id) &&
     chatStorageKindOf(conversation) == null;
 
+/// Whether [conversation] is a stored Open WebUI chat its server has not made
+/// yet: its other half, [isUnstoredChat], is never sent there.
+bool isUnsentChat(Conversation? conversation) =>
+    isTemporaryChat(conversation?.id) &&
+    chatStorageKindOf(conversation) == ChatStorageKind.openWebUi;
+
 bool isDirectLocalConversation(Conversation? conversation) =>
     chatStorageKindOf(conversation) == ChatStorageKind.directLocal;
 

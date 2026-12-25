@@ -2240,6 +2240,18 @@ mod tests {
     use crate::views::chat::rows::{self, RowSink};
 
     const VIEWPORT: f32 = 400.;
+    fn blocks_event(id: &str, blocks: Vec<MessageBlockDto>) -> Event {
+        Event::TurnBlocks(TurnBlocks {
+            chat_id: "c1".into(),
+            message_id: id.into(),
+            blocks,
+            artifacts: vec![],
+            tasks: None,
+            open_web_ui_links: None,
+            change: None,
+        })
+    }
+
     /// A message with only what these tests set: every other field as the
     /// wire leaves it out.
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
@@ -2965,19 +2977,7 @@ mod tests {
             markdown: Some("The new answer.".into()),
             ..empty_block(MessageBlockKind::Text)
         }];
-        store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnBlocks(TurnBlocks {
-                    artifacts: vec![],
-                    chat_id: "c1".into(),
-                    message_id: "a2".into(),
-                    blocks,
-                    tasks: None,
-                    change: None,
-                }),
-                cx,
-            )
-        });
+        store.update(cx, |s, cx| s.on_event(&blocks_event("a2", blocks), cx));
         draw(&transcript, cx);
         let mut heights = vec![height(&list, 1)];
         for _ in 0..14 {
@@ -3093,19 +3093,7 @@ mod tests {
         });
         check(cx);
         for n in 1..=3 {
-            store.update(cx, |s, cx| {
-                s.on_event(
-                    &Event::TurnBlocks(TurnBlocks {
-                        artifacts: vec![],
-                        chat_id: "c1".into(),
-                        message_id: "a2".into(),
-                        blocks: snapshot(n),
-                        tasks: None,
-                        change: None,
-                    }),
-                    cx,
-                )
-            });
+            store.update(cx, |s, cx| s.on_event(&blocks_event("a2", snapshot(n)), cx));
             cx.run_until_parked();
             for _ in 0..6 {
                 check(cx);
@@ -3120,6 +3108,7 @@ mod tests {
             ..message("a2", "assistant", "New line 1.")
         };
         new.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: None,
             merged: None,
@@ -3492,19 +3481,7 @@ mod tests {
             markdown: Some(streamed_text(lines)),
             ..empty_block(MessageBlockKind::Text)
         }];
-        store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnBlocks(TurnBlocks {
-                    artifacts: vec![],
-                    chat_id: "c1".into(),
-                    message_id: id.into(),
-                    blocks,
-                    tasks: None,
-                    change: None,
-                }),
-                cx,
-            )
-        });
+        store.update(cx, |s, cx| s.on_event(&blocks_event(id, blocks), cx));
     }
 
     /// The text [`stream`] sends for `lines` paragraphs.
@@ -4134,17 +4111,13 @@ mod tests {
                 .join("\n\n");
             store.update(cx, |s, cx| {
                 s.on_event(
-                    &Event::TurnBlocks(TurnBlocks {
-                        artifacts: vec![],
-                        chat_id: "c1".into(),
-                        message_id: "a2".into(),
-                        blocks: vec![MessageBlockDto {
+                    &blocks_event(
+                        "a2",
+                        vec![MessageBlockDto {
                             markdown: Some(text),
                             ..empty_block(MessageBlockKind::Text)
                         }],
-                        tasks: None,
-                        change: None,
-                    }),
+                    ),
                     cx,
                 )
             });
@@ -4787,6 +4760,7 @@ mod tests {
             },
         ];
         done.versions = vec![conduit_protocol::ChatMessageVersionDto {
+            open_web_ui_links: false,
             artifacts: vec![],
             slot: Some(1),
             merged: None,

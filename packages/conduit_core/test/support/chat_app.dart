@@ -31,6 +31,38 @@ const model1 = Model(id: 'model-1', name: 'Model 1');
 const model2 = Model(id: 'model-2', name: 'Model 2');
 const model3 = Model(id: 'model-3', name: 'Model 3');
 
+/// The questions of a chat on the way to its [end], first to last: those of one
+/// second are in no order of their own on the server.
+List<String> questionsTo(
+  Object? end,
+  Map<Object?, ({Object? parent, String? role, String content})> messages,
+) {
+  final questions = <String>[];
+  for (
+    var message = messages[end];
+    message != null;
+    message = messages[message.parent]
+  ) {
+    if (message.role == 'user') questions.insert(0, message.content);
+  }
+  return questions;
+}
+
+/// The questions stored of chat [chatId], in the order the chat shows them.
+Future<List<MessageRow>> questionRows(AppDatabase db, String chatId) async {
+  final rows = await db.messagesDao.getForChat(chatId);
+  final shown = questionsTo(
+    (await db.chatsDao.getChat(chatId))?.currentMessageId,
+    {
+      for (final row in rows)
+        row.id: (parent: row.parentId, role: row.role, content: row.content),
+    },
+  );
+  return rows.where((row) => row.role == 'user').toList()..sort(
+    (a, b) => shown.indexOf(a.content).compareTo(shown.indexOf(b.content)),
+  );
+}
+
 class ChatModels extends Models {
   @override
   Future<List<Model>> build() async => const [model1, model2, model3];
@@ -51,6 +83,12 @@ class ChatWeb implements HttpClientAdapter {
 
   /// The chat each answer was asked for in.
   final answersAskedIn = <Object?>[];
+
+  /// The question each answer was asked for with.
+  final questionsSent = <Object?>[];
+
+  /// What each answer asked the server to do beside it.
+  final tasksAsked = <Object?>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -83,6 +121,10 @@ class ChatWeb implements HttpClientAdapter {
       final {'chat_id': String chatId, 'id': String answerId} =
           options.data as Map;
       answersAskedIn.add(chatId);
+      questionsSent.add(
+        ((options.data as Map)['user_message'] as Map?)?['content'],
+      );
+      tasksAsked.add((options.data as Map)['background_tasks']);
       final chat = server.getChatById(chatId)!['chat'] as Map;
       final history = Map<String, dynamic>.from(chat['history'] as Map);
       final messages = Map<String, dynamic>.from(history['messages'] as Map);
@@ -108,7 +150,20 @@ class ChatWeb implements HttpClientAdapter {
     } else if (options.method == 'DELETE') {
       body = server.deleteChat(options.path.split('/').last);
     } else if (options.path.startsWith('/api/v1/chats/')) {
-      body = server.getChatById(options.path.split('/').last) ?? body;
+      final [id, ...change] = options.path.split('/').sublist(4);
+      final sent = options.method == 'POST' ? options.data : null;
+      body = switch (change) {
+        [] when sent is Map => server.updateChat(id, {
+          ...sent['chat'] as Map,
+        }),
+        ['folder'] when sent is Map => server.moveChatToFolder(
+          id,
+          sent['folder_id'] as String?,
+        ),
+        ['pin'] => server.togglePin(id),
+        ['archive'] => server.toggleArchive(id),
+        _ => server.getChatById(id),
+      } ?? body;
     }
     return _json(body);
   }
@@ -147,6 +202,16 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   Future<ChatOwnership> chatOwnership(String chatId) async =>
       ChatOwnership.owns;
 
+  /// Told as a chat was read.
+  void Function(String id)? onRead;
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(String id) async {
+    final chat = await super.getChatRaw(id);
+    onRead?.call(id);
+    return chat;
+  }
+
   /// Holds back a chat's creation while set; [creating] says it was asked.
   Completer<void>? holdCreate;
   final creating = Completer<void>();
@@ -158,11 +223,15 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   Completer<void>? holdReply;
   final made = Completer<void>();
 
+  /// What each creation sent.
+  final sent = <String>[];
+
   @override
   Future<Map<String, dynamic>> createChat(
     Map<String, dynamic> chatBlob, {
     String? folderId,
   }) async {
+    sent.add(jsonEncode(chatBlob));
     if (!creating.isCompleted) creating.complete();
     await holdCreate?.future;
     final chat = await super.createChat(chatBlob, folderId: folderId);
@@ -173,6 +242,24 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
     }
     return chat;
   }
+
+  /// Why the server makes no folder, while it does not.
+  Object? folderError;
+
+  @override
+  Future<Map<String, dynamic>> createFolder({
+    required String name,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    String? parentId,
+  }) async => folderError == null
+      ? super.createFolder(
+          name: name,
+          data: data,
+          meta: meta,
+          parentId: parentId,
+        )
+      : throw folderError!;
 
   /// Why the server does not delete messages, while it does not.
   Object? deleteError;

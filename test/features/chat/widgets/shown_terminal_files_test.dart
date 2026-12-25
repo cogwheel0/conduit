@@ -10,6 +10,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -17,10 +18,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 const _page = '/srv/harbour/tides.html';
 
-List<Map<String, dynamic>> _output(Map<String, String> files) => [
+List<Map<String, dynamic>> _output(Map<String, String> files, {int? page}) => [
   for (final (index, MapEntry(key: path, value: machine))
       in files.entries.indexed) ...[
     {
@@ -38,6 +40,7 @@ List<Map<String, dynamic>> _output(Map<String, String> files) => [
         'displayed': true,
         'machine_selector': machine,
         'path': path,
+        'page': ?page,
         'content_type': path.endsWith('.png') ? 'image/png' : 'text/html',
       }),
     },
@@ -81,6 +84,7 @@ void main() {
     String? model,
     Map<String, String>? earlier,
     int versionIndex = -1,
+    int? page,
   }) => ShownTerminalFiles(
     message: ChatMessage(
       id: id,
@@ -88,7 +92,7 @@ void main() {
       content: '',
       timestamp: DateTime(2026),
       model: model,
-      output: _output(files),
+      output: _output(files, page: page),
       versions: [
         if (earlier != null)
           ChatMessageVersion(
@@ -120,10 +124,30 @@ void main() {
 
     expect(terminals.asked, ['list', 'read box $_page in chat-1']);
     expect(container.read(selectedTerminalIdProvider), 'other');
-    // Where it is, and the page as its source.
+    // Where it is, and the page drawn, with its source a tap away.
     expect(find.text(_page), findsOneWidget);
+    expect(find.byType(WebContentFrame), findsOneWidget);
+    expect(find.text('<h1>Tides</h1>'), findsNothing);
+    await tester.tap(find.text('Source'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WebContentFrame), findsNothing);
     expect(find.text('<h1>Tides</h1>'), findsOneWidget);
-  });
+
+    // Opened again, it is the file as it is by then.
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    terminals.read = const TerminalFileReadResult(
+      fileName: 'tides.html',
+      contentType: 'text/plain',
+      text: '<h1>Low water</h1>',
+    );
+    await tester.tap(find.text('tides.html'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<WebContentFrame>(find.byType(WebContentFrame)).source,
+      contains('Low water'),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('a path cannot pass for another one where it is shown', (
     tester,
@@ -291,11 +315,17 @@ void main() {
     const later = '/srv/later.html';
     final other = reply({later: 'box'}, id: 'a2');
     final gone = terminals.held[_page] = Completer<void>();
-    await pumpReplies(tester, [other, reply({_page: 'box'})]);
+    await pumpReplies(tester, [
+      other,
+      reply({_page: 'box'}),
+    ]);
     await tester.tap(find.text('tides.html'));
     await tester.pump();
     await pumpReplies(tester, [other]);
-    await pumpReplies(tester, [other, reply({_page: 'box'})]);
+    await pumpReplies(tester, [
+      other,
+      reply({_page: 'box'}),
+    ]);
     expect(find.byType(AdaptiveProgressIndicator), findsNothing);
 
     terminals.held.remove(_page);
@@ -328,6 +358,53 @@ void main() {
     await tester.tap(find.text('other.html'));
     await tester.pumpAndSettle();
     expect(find.text(other), findsOneWidget);
+  });
+
+  testWidgets("a file does not open for another model's answer in the reply's "
+      'place, whose chip is free to tap', (tester) async {
+    final held = terminals.held[_page] = Completer<void>();
+    await pump(tester, {_page: 'per-model'}, model: 'nova-reply');
+    await tester.tap(find.text('tides.html'));
+    await tester.pump();
+    expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
+
+    await pump(tester, {_page: 'per-model'}, model: 'luma-reply');
+    expect(find.byType(AdaptiveProgressIndicator), findsNothing);
+    held.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.tap(find.text('tides.html'));
+    await tester.pumpAndSettle();
+    expect(terminals.asked.last, 'read per-model:luma-reply $_page in chat-1');
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('a PDF opens at the page named last, also while it was '
+      'read', (tester) async {
+    const pdf = '/srv/tides.pdf';
+    terminals.read = TerminalFileReadResult(
+      fileName: 'tides.pdf',
+      contentType: 'application/pdf',
+      bytes: utf8.encode('%PDF-1.4'),
+    );
+    final held = terminals.held[pdf] = Completer<void>();
+    await pumpReplies(tester, [
+      reply({pdf: 'box'}, page: 1),
+    ]);
+    await tester.tap(find.text('tides.pdf'));
+    await tester.pump();
+    await pumpReplies(tester, [
+      reply({pdf: 'box'}, page: 3),
+    ]);
+    expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
+    held.complete();
+    await tester.pump();
+    await tester.pump();
+
+    final viewer = tester.widget<PdfViewer>(find.byType(PdfViewer));
+    expect(viewer.initialPageNumber, 3);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a picture that cannot be drawn says so', (tester) async {

@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "연결이 다른 곳에서 변경되었습니다. 다시 시도하세요.",
   "desktopAccountChangeFailed": "계정을 변경하지 못했습니다. 다시 시도하세요.",
   "desktopAccountNothingToCancel": "해당 로그인은 이미 완료되어 취소할 항목이 없습니다.",
   "desktopAccountSignedOut": "{name}에서 로그아웃했습니다.",

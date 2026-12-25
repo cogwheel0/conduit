@@ -20,7 +20,7 @@ import '../../../utils/model_display_name.dart';
 import '../../../services/file_refusal.dart';
 import '../../direct_connections/services/direct_adapter_helpers.dart'
     show isDirectToolLoopNoAnswerError;
-import '../../direct_connections/services/direct_chat_bridge.dart'
+import '../../direct_connections/services/direct_refusal_words.dart'
     show isDirectTooManyImagesError;
 import '../../direct_connections/services/direct_model_registry.dart';
 import '../../direct_connections/services/model_logo_catalog.dart'
@@ -475,9 +475,14 @@ ChatModelPresentation transcriptRowModelPresentation(
   );
 }
 
-/// What an answer's error banner says. Each value but [serverText] and
-/// [generic] is named after the app string (`lib/l10n/app_en.arb`) it shows.
+/// What an answer's error banner says. Each value but [failure],
+/// [serverText] and [generic] is named after the app string
+/// (`lib/l10n/app_en.arb`) it shows.
 enum AssistantErrorWording {
+  /// The sentence of the error's [AnswerFailure] ([AnswerErrorCode]), with
+  /// its words, if any, on a second line.
+  failure,
+
   /// A Direct model refused tool definitions (web search's).
   directModelToolsUnsupported,
 
@@ -536,8 +541,21 @@ enum AssistantErrorWording {
 
 /// What the banner says for [error]: a known failure in the app's words,
 /// else the error's content, else that an error occurred.
+///
+/// Why it failed decides, where that is stored. An older answer, and a reason
+/// a newer version stored, are read from the text.
 AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   final content = error.content;
+  switch (error.failure?.known) {
+    case AnswerErrorCode.toolsUnsupported:
+      return AssistantErrorWording.directModelToolsUnsupported;
+    case AnswerErrorCode.tooManyImages:
+      return AssistantErrorWording.directModelTooManyImages;
+    case _?:
+      return AssistantErrorWording.failure;
+    case null:
+      break;
+  }
   if (isDirectToolsUnsupportedError(content)) {
     return AssistantErrorWording.directModelToolsUnsupported;
   }

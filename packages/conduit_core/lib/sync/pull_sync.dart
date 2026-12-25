@@ -22,7 +22,10 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
 import 'package:conduit_core/models/unlisted_chat.dart';
+import 'package:conduit_core/sync/empty_answers.dart' show answerParts;
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/sent_chat_lookup.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
 import 'package:meta/meta.dart';
@@ -98,7 +101,8 @@ ChatRows _chatRowsFromResponse(Map<String, dynamic> response) {
   final id = response['id'] as String;
   final createdAt = _parseServerEpochSeconds(response['created_at']) ?? 0;
   final updatedAt = _parseServerEpochSeconds(response['updated_at']) ?? 0;
-  final blob = response['chat'];
+  // A server's answer: a reason it claims to have is not this device's.
+  final blob = withoutAnswerFailures(response['chat']);
   return ChatBlobMapper.blobToRows(
     chatId: id,
     blob: blob is Map<String, dynamic>
@@ -235,6 +239,14 @@ class PullFetchMemo {
     }
   }
 
+  /// The chats the last cycle got a 404 for, by their dates. Open WebUI
+  /// answers 401 for a chat it does not have: a 404 can be a proxy's, for a
+  /// moment, so each is asked for once more.
+  Map<String, int> missing = const {};
+
+  /// The same for notes ([runPullFor]).
+  final Map<String, int> missingNotes = {};
+
   ({int server, int local})? _unsettledArchivedCounts;
 
   /// Whether a complete reading of the archived list left the server's
@@ -363,14 +375,7 @@ bool _saysTheSame(MessageRow? row, Object? message) {
     return content == row.content;
   }
   final payload = decodeJsonMap(row.payload);
-  return const [
-    'output',
-    'files',
-    'embeds',
-    'sources',
-    'code_executions',
-    'followUps',
-  ].every(
+  return answerParts.every(
     (part) =>
         const DeepCollectionEquality().equals(payload[part], message[part]),
   );
@@ -408,6 +413,7 @@ class PullSync {
     void Function()? onAnswered,
     PullFetchMemo? fetchMemo,
     String? Function()? readerAccountId,
+    void Function(Map<String, int> lastReadAts)? onListedReads,
   }) : _client = client,
        _db = db,
        _locks = locks,
@@ -417,7 +423,8 @@ class PullSync {
        _onProgress = onProgress,
        _onAnswered = onAnswered,
        _fetchMemo = fetchMemo,
-       _readerAccountId = readerAccountId;
+       _readerAccountId = readerAccountId,
+       _onListedReads = onListedReads;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -432,6 +439,9 @@ class PullSync {
   final void Function()? _onAnswered;
   final PullFetchMemo? _fetchMemo;
   final String? Function()? _readerAccountId;
+
+  /// Told when the server says each chat it listed was last read, by its id.
+  final void Function(Map<String, int> lastReadAts)? _onListedReads;
   final _taskVersionsAtFetch = Expando<int>();
 
   /// [ChatsDao.modelListVersion] when each raw response was requested.
@@ -654,15 +664,18 @@ class PullSync {
       }
     }
 
-    // 3a. A chat held for the server's text that no pull has stored yet is
-    // fetched whatever its date: the watermark may be past it already.
-    for (final held in await _db.chatsDao.chatsAwaitingHeldText()) {
+    final listed = {...changed.keys};
+    final missing = <String, int>{};
+
+    // 3a. A chat whose copy on the server was never stored here is fetched
+    // whatever its date: the watermark may be past it already.
+    for (final chat in await _db.chatsDao.chatsAwaitingRead()) {
       changed.putIfAbsent(
-        held.id,
+        chat.id,
         () => _ChangedItem(
-          id: held.id,
-          updatedAt: held.serverUpdatedAt,
-          lastReadAt: listedReadStates[held.id],
+          id: chat.id,
+          updatedAt: chat.serverUpdatedAt,
+          lastReadAt: listedReadStates[chat.id],
         ),
       );
     }
@@ -720,7 +733,7 @@ class PullSync {
             // provably holds this exact server state already.
             continue;
           }
-          // Server-deleted counts as success; no local change in Phase 1
+          // A chat that is gone counts as success; no local change in Phase 1
           // (deletion reconcile is Phase 3). Neither it nor a chat whose
           // every copy predated a push of it is recorded as fetched: nothing
           // of it was stored.
@@ -734,13 +747,24 @@ class PullSync {
             case _ChatFetch.stored:
               _fetchMemo?.recordFetched(item.id, item.updatedAt);
             case _ChatFetch.stale:
-              staleFetches++;
-            case _ChatFetch.gone:
+              if (listed.contains(item.id)) staleFetches++;
+            case _ChatFetch.missing || _ChatFetch.gone:
+              final memo = _fetchMemo;
+              if (fetched == _ChatFetch.missing) {
+                missing[item.id] = item.updatedAt;
+                if (memo != null && memo.missing[item.id] != item.updatedAt) {
+                  // Once: a date held for good would have every cycle read all
+                  // since. Not for one asked for in every cycle anyway.
+                  if (listed.contains(item.id)) staleFetches++;
+                  continue;
+                }
+              }
               // Or every cycle would ask for it again.
               await _db.chatsDao.forgetHeldText(item.id);
           }
         } catch (error, stackTrace) {
-          failedFetches++;
+          // One read whatever its date is asked for in every cycle anyway.
+          if (listed.contains(item.id)) failedFetches++;
           DebugLogger.error(
             'chat-fetch-failed',
             scope: 'sync/pull',
@@ -759,6 +783,8 @@ class PullSync {
       for (var i = 0; i < kPullFetchConcurrency; i++) worker(),
     ]);
 
+    _fetchMemo?.missing = missing;
+
     // Merged chats already hold their list read state and are skipped; a
     // chat whose download failed still gets it. Best effort: a failure here
     // never holds the watermark back.
@@ -769,6 +795,15 @@ class PullSync {
       since: readStateSince,
       scope: 'sync/pull',
     );
+    if (_onListedReads case final told?) {
+      // As this device ends up with them: a chat marked unread here is not
+      // read, though the server still lists the read before that.
+      final stored = await _db.chatsDao.serverChatLastReadAts();
+      told({
+        for (final MapEntry(key: id, value: listed) in listedReadStates.entries)
+          if (stored[id] case final read?) id: math.min(listed, read),
+      });
+    }
 
     // 6. Watermark advance rule (REQ 5).
     final success = !archivedListFailed && failedFetches == 0;
@@ -822,6 +857,19 @@ class PullSync {
         if (_parseListItem(item) case final p?)
           SyncListItem(id: p.id, updatedAt: p.updatedAt, envelope: item),
     ];
+  }
+
+  /// Reads chat [chatId] when it was joined with no copy of the server's read
+  /// since, to merge what other devices did in it. Whether it did. Throws when
+  /// no copy was stored: a 404 may come from a proxy, as Open WebUI answers 401
+  /// for a chat it doesn't have.
+  Future<bool> readIfUnread(String chatId) async {
+    Future<bool> unread() async =>
+        (await _db.chatsDao.getChat(chatId))?.lacksServerCopy ?? false;
+    if (!await unread()) return false;
+    await pullChat(chatId);
+    if (await unread()) throw StateError('no copy of $chatId was stored');
+    return true;
   }
 
   /// Full `ChatResponse` fetch; null on 404. Adapter seam.
@@ -983,7 +1031,7 @@ class PullSync {
   }) async {
     for (var read = 1; read <= _readsWhenStale; read++) {
       final resp = await fetchChatRaw(id);
-      if (resp == null) return _ChatFetch.gone;
+      if (resp == null) return _ChatFetch.missing;
       final merged = await _mergeChatResponse(
         resp,
         listLastReadAt: listLastReadAt,
@@ -1115,28 +1163,16 @@ class PullSync {
         ? resp['share_id'] as String
         : null;
 
-    // §7.3 createChat crash-heal: if this server chat is the materialization of
-    // a local createChat that crashed between server-create and remap-commit,
-    // its content hash matches a still-pending createChat op carrying a DIFFERENT
-    // (local:) chat id. Complete the remap (folding the local row into this
-    // server id) and drop the op instead of inserting a duplicate row that would
-    // then be re-POSTed on the next drain.
-    if (await _tryHealCreate(
+    // §7.3: this may be the chat a creation here made, whose reply was lost or
+    // is still on its way. Then the chat here takes its id, and the copy is
+    // merged into it below as into any other, rather than stored beside it.
+    await _tryHealCreate(
       rows: rows,
       serverId: id,
       serverCreatedAt: createdAt,
       serverUpdatedAt: updatedAt,
       hasPendingCreateHashes: hasPendingCreateHashes,
-    )) {
-      await _db.chatsDao.refreshServerEnvelope(
-        id,
-        meta: meta,
-        readAt: readAt,
-        shareId: shareId,
-      );
-      _db.chatsDao.clearPendingServerTasks(id);
-      return (mustPush: false, staleRead: false, deletedHere: false);
-    }
+    );
 
     // §7.4 three-way merge runs inside ONE drift transaction in the DAO
     // (REQ §10.1); the dirty read + decision + write are atomic under the chat
@@ -1215,12 +1251,10 @@ class PullSync {
     return _db.messagesDao.upsertLocalEcho(answerAt(copy, place));
   }
 
-  /// Attempts the §7.3 content-hash crash-heal. Returns true when it ran the
-  /// remap (caller must NOT then upsert a separate row). No-op (false) when no
-  /// remapper is wired, the server id already matches the op's chat id (the row
-  /// is already at the server id), or no pending createChat op fingerprint
-  /// matches this server blob.
-  Future<bool> _tryHealCreate({
+  /// Joins the chat here whose creation made [rows], if one waits
+  /// ([isSentChat]), and ends that creation. Not one the drainer has: that one
+  /// joins with the server's reply.
+  Future<void> _tryHealCreate({
     required ChatRows rows,
     required String serverId,
     required int serverCreatedAt,
@@ -1229,35 +1263,29 @@ class PullSync {
   }) async {
     final remapper = _remapper;
     // Every empty chat reads the same: it names no create.
-    if (remapper == null || rows.messages.isEmpty) return false;
-
-    final hasPendingCreate =
-        hasPendingCreateHashes ??
-        await _db.outboxDao.hasPendingCreateContentHashes();
-    if (!hasPendingCreate) return false;
-
-    // Hash the server-arrived rows under the SERVER id; createChatContentHash
-    // excludes the volatile id/timestamp, so this equals the digest recorded on
-    // the local op (the server preserves the client's history/message ids on
-    // create — only the top-level chat id is reminted).
-    final hash = createChatContentHash(rows);
-    final op = await _db.outboxDao.claimPendingCreateForHash(hash);
-    if (op == null) return false;
-    final localId = op.chatId;
-    if (localId == null) {
-      await _db.outboxDao.markDeferred(
-        op.seq,
-        error: 'malformed create crash-heal op',
-        nextAttemptAt: 0,
-      );
-      return false;
+    if (remapper == null || rows.messages.isEmpty) return;
+    if (!(hasPendingCreateHashes ??
+        await _db.outboxDao.hasPendingCreateContentHashes())) {
+      return;
     }
+    OutboxOp? claimed;
+    for (final create in await _db.outboxDao.waitingCreations()) {
+      final local = await chatOfCreation(_db, create);
+      if (isSentChat(rows, create, local: local) &&
+          await _db.outboxDao.claimWaiting(create.seq)) {
+        claimed = create;
+        break;
+      }
+    }
+    if (claimed == null) return;
+    final op = claimed;
+    final localId = op.chatId!;
     if (localId == serverId) {
       // The op was already repointed to this server id by a prior heal/remap.
       // The server chat exists, so satisfy the create and let the normal upsert
       // refresh the row.
       await _db.outboxDao.markDone(op.seq);
-      return false;
+      return;
     }
 
     DebugLogger.log(
@@ -1265,38 +1293,22 @@ class PullSync {
       scope: 'sync/pull',
       data: {'from': localId, 'to': serverId, 'seq': op.seq},
     );
-    var healed = false;
     try {
       // We already hold the SERVER id lock (this merge runs under it). The
       // create op was claimed before this LOCAL lock, so a drain worker cannot
       // concurrently claim it and enter pushCreateChat with the opposite lock
       // order.
       await _locks.runExclusive(localId, () async {
-        // A delete that held the lock made the create another one: this copy
-        // still has what was deleted.
-        final claimed = await _db.outboxDao.opBySeq(op.seq);
-        if (claimed != null && claimed.contentHash != hash) {
-          await _db.outboxDao.markDeferred(
-            op.seq,
-            error: 'create changed before its heal',
-            nextAttemptAt: 0,
-          );
-          return;
-        }
-        final result = await remapper.remapChat(
+        await remapper.remapChat(
           localId: localId,
           serverId: serverId,
           serverCreatedAt: serverCreatedAt,
           serverUpdatedAt: serverUpdatedAt,
+          isReply: false,
         );
-        if (result == ChatRemapResult.sourceMissing) {
-          // The fingerprint matched an orphaned create op, but absence of the
-          // local row is not proof that it became this server chat. Drop the
-          // stale create and let the caller normally upsert the fetched B row.
-          await _db.outboxDao.markDone(op.seq);
-          return;
-        }
-        healed = true;
+        // With no chat here any more there is nothing to join, and nothing to
+        // create either: the op is done all the same.
+        //
         // The remap repointed the claimed createChat op's chat_id to the server
         // id (§7.3). The chat now exists server-side, so the create is
         // satisfied: drop the op so the drainer never re-POSTs it.
@@ -1317,7 +1329,6 @@ class PullSync {
       );
       Error.throwWithStackTrace(error, stackTrace);
     }
-    return healed;
   }
 
   _ChangedItem? _parseListItem(Map<String, dynamic> item) {
@@ -1354,7 +1365,10 @@ enum _ChatFetch {
   /// A copy was stored.
   stored,
 
-  /// The server no longer has the chat, or it was deleted here meanwhile.
+  /// The server answered 404 for the chat.
+  missing,
+
+  /// The chat was deleted here meanwhile.
   gone,
 
   /// Every copy read predated a push of the chat or a turn stored here.

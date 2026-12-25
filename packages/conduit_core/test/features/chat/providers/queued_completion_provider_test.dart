@@ -1135,6 +1135,7 @@ void main() {
   });
 
   group('queuedCompletionDisplaysOf', () {
+    const ask = OutboxKind.requestCompletion;
     var seq = 0;
     final held = tailscaleHeldError(
       const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
@@ -1146,6 +1147,8 @@ void main() {
       String status = OutboxStatus.pending,
       int attempts = 0,
       String? lastError,
+      bool submitted = false,
+      bool stopped = false,
     }) => OutboxOp(
       seq: ++seq,
       kind: kind.name,
@@ -1156,12 +1159,91 @@ void main() {
               RequestCompletionPayload(
                 assistantMessageId: answer,
                 model: 'gpt',
+                submitted: submitted,
+                stopped: stopped,
               ).toJson(),
             ),
       status: status,
       attempts: attempts,
       lastError: lastError,
     );
+
+    // What two answers of one chat are at, by what the first one's request is
+    // at. The second goes out only once the first has ended.
+    for (final (name, first, state) in <(String, OutboxOp, AnswerState?)>[
+      ('on its way', op(ask, answer: 'a1'), AnswerState.written),
+      (
+        'being sent',
+        op(ask, answer: 'a1', status: OutboxStatus.inFlight),
+        AnswerState.written,
+      ),
+      (
+        'taken by the server',
+        op(ask, answer: 'a1', submitted: true, lastError: 'later'),
+        AnswerState.written,
+      ),
+      (
+        'failed once',
+        op(ask, answer: 'a1', attempts: 1, lastError: 'boom'),
+        AnswerState.written,
+      ),
+      (
+        'failed twice',
+        op(ask, answer: 'a1', attempts: 2, lastError: 'boom'),
+        AnswerState.waiting,
+      ),
+      (
+        'offline',
+        op(ask, answer: 'a1', lastError: 'offline'),
+        AnswerState.waiting,
+      ),
+      (
+        'given up on',
+        op(ask, answer: 'a1', status: OutboxStatus.failed, attempts: 5),
+        AnswerState.waiting,
+      ),
+      (
+        'stopped as it was sent',
+        op(ask, answer: 'a1', status: OutboxStatus.inFlight, stopped: true),
+        null,
+      ),
+      (
+        'stopped as it was sent a third time, before a restart',
+        op(ask, answer: 'a1', attempts: 2, lastError: 'boom', stopped: true),
+        null,
+      ),
+    ]) {
+      test('an answer whose request is $name, and one asked behind it', () {
+        final ops = [first, op(ask, answer: 'a2')];
+        check(answerStates(ops, isOnline: true)).deepEquals({
+          'c1': {'a1': ?state, 'a2': AnswerState.waiting},
+        });
+        final offered = queuedCompletionDisplaysOf(ops, isOnline: true);
+        check(offered).containsKey('a2');
+        // Retry and Cancel stand by an answer that waits, and no other.
+        check(offered.containsKey('a1')).equals(state == AnswerState.waiting);
+      });
+    }
+
+    for (final newer in [
+      null,
+      OutboxStatus.failed,
+      OutboxStatus.pending,
+      OutboxStatus.inFlight,
+    ]) {
+      final again = newer != null && newer != OutboxStatus.failed;
+      test('an answer behind a refused change, with '
+          '${newer == null ? 'none' : 'one $newer'} after it, '
+          '${again ? 'is queued' : 'was not sent'}', () {
+        final shown = queuedCompletionDisplaysOf([
+          op(OutboxKind.updateChat, status: OutboxStatus.failed),
+          op(ask, answer: 'a1'),
+          if (newer != null) op(OutboxKind.updateChat, status: newer),
+          op(OutboxKind.updateChat, chatId: 'c2'),
+        ], isOnline: true);
+        check(shown['a1']!.showsFailed).equals(!again);
+      });
+    }
 
     test('an op sending now holds nothing up; a parked one holds up the '
         'answers after it in its chat only', () {

@@ -1,5 +1,6 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/utils/file_refusal_text.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/file_refusal.dart';
@@ -12,6 +13,8 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
   // a model can keep asking for tools after Conduit stopped offering them.
   // So does a failed relay to one of the user's Tether devices.
   return switch (assistantErrorWording(error)) {
+    // Its English until this app words it (docs/parity/flutter.md).
+    AssistantErrorWording.failure => answerErrorText(error),
     AssistantErrorWording.directModelToolsUnsupported =>
       l10n.directModelToolsUnsupported,
     AssistantErrorWording.directModelTooManyImages =>
@@ -35,7 +38,7 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
       l10n,
       fileRefusalOfStoredText(error.content)!,
     ),
-    AssistantErrorWording.serverText => error.content!,
+    AssistantErrorWording.serverText => answerErrorText(error),
     AssistantErrorWording.generic =>
       'An error occurred while generating this response.',
   };

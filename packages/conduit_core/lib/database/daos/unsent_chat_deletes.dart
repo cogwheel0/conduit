@@ -62,9 +62,15 @@ extension UnsentChatDeletes on ChatsDao {
         ),
       );
     }
-    final title = chatId.startsWith('local:')
-        ? _titleAfter(chat.title, rows.messages, removed)
-        : chat.title;
+    final outbox = attachedDatabase.outboxDao;
+    String after(String title) => chatId.startsWith('local:')
+        ? _titleAfter(title, rows.messages, removed)
+        : title;
+    // A name the person gave stays. The chat is created under the one it had,
+    // which is a deleted question's no more than any other.
+    final edits = await outbox.pendingChatEdits(chatId);
+    final named = edits.flags.contains('titleEdit');
+    final title = named ? chat.title : after(chat.title);
     await (update(chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
         currentMessageId: Value(
@@ -74,14 +80,17 @@ extension UnsentChatDeletes on ChatsDao {
         blobMeta: Value(
           jsonEncode({
             ...jsonDecode(chat.blobMeta) as Map<String, dynamic>,
-            if (rows.blobTitleValue == chat.title) 'blobTitleValue': title,
+            'unmappableMessages': kept.unmappableMessages,
+            'unmappableMessageOrder': kept.unmappableMessageOrder,
+            if (rows.blobTitleValue case final String created
+                when named || created == chat.title)
+              'blobTitleValue': after(created),
           }),
         ),
         rawExtra: Value(jsonEncode(kept.chat.rawExtra)),
       ),
     );
 
-    final outbox = attachedDatabase.outboxDao;
     if (!chatId.startsWith('local:')) {
       await outbox.enqueue(
         kind: OutboxKind.deleteMessages,
@@ -91,7 +100,15 @@ extension UnsentChatDeletes on ChatsDao {
         },
       );
     }
-    await outbox.requeueCompletionsWithout(chatId, removed);
+    await outbox.requeueCompletionsWithout(
+      chatId,
+      removed,
+      parents: {
+        for (final row in rows.messages) row.id: row.parentId,
+        for (final MapEntry(:key, :value) in rows.unmappableMessages.entries)
+          if (value case {'parentId': final String parent}) key: parent,
+      },
+    );
     final create =
         await (outbox.select(outbox.outboxOps)..where(
               (t) =>

@@ -156,14 +156,21 @@ bool _newChatIsTemporary(T Function<T>(ProviderListenable<T>) read) {
 }
 
 /// Whether the account's server makes every chat temporary, as its rights say
-/// now: they can arrive while a send waits. Not for a LibreChat send.
-bool _chatsAreKeptTemporary(dynamic ref) =>
+/// now: they can arrive while a send waits. Not for a LibreChat send. With
+/// [session], what another account's say since is nothing to it.
+bool _chatsAreKeptTemporary(dynamic ref, {Object? session}) =>
+    (session == null ||
+        identical(session, _readOpenWebUiAuthSessionEpoch(ref))) &&
     ref.read(temporaryChatEnforcedProvider) as bool;
 
 /// Refuses a comparison that would start a chat ([active] is null) such a
 /// server does not keep.
-void _refuseComparisonKeptTemporary(dynamic ref, Conversation? active) {
-  if (active != null || !_chatsAreKeptTemporary(ref)) return;
+void _refuseComparisonKeptTemporary(
+  dynamic ref,
+  Conversation? active, {
+  required Object? session,
+}) {
+  if (active != null || !_chatsAreKeptTemporary(ref, session: session)) return;
   throw const ComparisonAdmissionException(
     ComparisonAdmissionFailure.unavailable,
   );
@@ -245,21 +252,21 @@ void _requireChatMutationOpenWebUiAuthSession(
   }
 }
 
+/// Whether the account and session [token] was named in are still in charge,
+/// whichever chat is open.
+bool _chatMutationAccountIsCurrent(dynamic ref, ChatMutationOwnerToken token) =>
+    !token.usesOpenWebUiContext ||
+    // One named before the account's store opened holds once it is open.
+    (token.openWebUiDatabase == null ||
+            identical(_readAppDatabaseOrNull(ref), token.openWebUiDatabase)) &&
+        identical(_readApiServiceOrNull(ref), token.openWebUiApi) &&
+        identical(
+          _readOpenWebUiAuthSessionEpoch(ref),
+          token.openWebUiAuthSessionEpoch,
+        );
+
 bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
-  if (token.usesOpenWebUiContext &&
-      // One named before the account's store opened holds once it is open.
-      (token.openWebUiDatabase != null &&
-              !identical(
-                _readAppDatabaseOrNull(ref),
-                token.openWebUiDatabase,
-              ) ||
-          !identical(_readApiServiceOrNull(ref), token.openWebUiApi) ||
-          !identical(
-            _readOpenWebUiAuthSessionEpoch(ref),
-            token.openWebUiAuthSessionEpoch,
-          ))) {
-    return false;
-  }
+  if (!_chatMutationAccountIsCurrent(ref, token)) return false;
   final current = ref.read(activeConversationProvider) as Conversation?;
   final origin = token.conversation;
   if (origin == null || current == null) {

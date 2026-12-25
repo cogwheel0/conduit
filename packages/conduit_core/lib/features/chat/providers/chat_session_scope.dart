@@ -34,8 +34,13 @@ part of 'chat_providers.dart';
 ///   own open chat. The host disposes its scopes then: a chat is another
 ///   account's once the account changes.
 final class ChatSessionScope {
-  ChatSessionScope._(this._parent, this.container, {bool overRoot = false})
-    : _overRoot = overRoot;
+  ChatSessionScope._(
+    this._parent,
+    this.container, {
+    bool overRoot = false,
+    bool Function()? isShown,
+  }) : _overRoot = overRoot,
+       _isShown = isShown;
 
   /// The root's own open chat, seen through a scope's interface: reads and
   /// entry points act on [root] itself. [dispose] only marks it disposed,
@@ -50,15 +55,18 @@ final class ChatSessionScope {
   ///
   /// [overrides] come after the scope's own: what the host adds for this
   /// chat alone, such as how its queue sends ([chatDraftQueueSendProvider]).
+  /// [isShown] tells whether someone has the chat on screen, for a host that
+  /// keeps a scope past that.
   factory ChatSessionScope.open(
     ProviderContainer parent, {
     List<Override> overrides = const <Override>[],
+    bool Function()? isShown,
   }) {
     final container = ProviderContainer(
       parent: parent,
       overrides: <Override>[...chatSessionScopeOverrides(), ...overrides],
     );
-    final scope = ChatSessionScope._(parent, container);
+    final scope = ChatSessionScope._(parent, container, isShown: isShown);
     parent.read(chatSessionRegistryProvider)._add(scope);
     // Held for the scope's life: the remap follower; the one scoped provider
     // that would otherwise dispose between a write and a read; and the
@@ -76,6 +84,10 @@ final class ChatSessionScope {
   }
 
   final ProviderContainer _parent;
+  final bool Function()? _isShown;
+
+  /// Whether someone has the chat on screen, who can answer what it asks.
+  bool get isShown => _isShown?.call() ?? true;
 
   /// The scope's container. Pass it as the `ref` of the chat library's entry
   /// points, and read the scope's state from it.
@@ -93,6 +105,10 @@ final class ChatSessionScope {
 
   /// Whether an answer is streaming in this scope.
   bool get isStreaming => container.read(isChatStreamingProvider);
+
+  /// Whether this scope still has an answer to come, one waiting to be sent
+  /// included.
+  bool get isAnswerOwed => container.read(isChatAnswerOwedProvider);
 
   /// Disposes the container, and with it every stream, socket handler and
   /// database watch the scope's transcript held. Idempotent.
@@ -183,8 +199,12 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   isLoadingConversationProvider.overrideWith(IsLoadingConversation.new),
   streamingContentProvider.overrideWith(StreamingContent.new),
   isChatStreamingProvider.overrideWith(_isChatStreaming),
+  openChatAnswersProvider.overrideWith(_readAnswerStates),
+  _shownChatAnswersProvider.overrideWith(_shownChatAnswers),
   isOwnChatStreamingProvider.overrideWith(_isOwnChatStreaming),
   isChatRespondingProvider.overrideWith(_isChatResponding),
+  isChatAnswerOwedProvider.overrideWith(_isChatAnswerOwed),
+  isNextMessageHeldProvider.overrideWith(_isNextMessageHeld),
   shouldProtectLocalStreamingStateProvider.overrideWith(
     _shouldProtectLocalStreamingState,
   ),
@@ -223,6 +243,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   regenerateLastMessageProvider.overrideWith(_regenerateLastMessage),
   stopGenerationProvider.overrideWith(_stopGenerationAction),
   stopGenerationSettledProvider.overrideWith(_stopGenerationSettledAction),
+  stopAnswerProvider.overrideWith(_stopAnswerAction),
   stopOpenWebUiMainResponseProvider.overrideWith(
     _stopOpenWebUiMainResponseAction,
   ),

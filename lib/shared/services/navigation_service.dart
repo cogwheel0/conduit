@@ -61,11 +61,22 @@ class NavigationService {
     _history.clear();
   }
 
+  static final ValueNotifier<int> _pageChanges = ValueNotifier(0);
+
+  /// Told whenever another page comes on screen: the location changed, or a
+  /// route opened over it or closed on the root navigator, a dialog or a
+  /// sheet too. It can tell while widgets build.
+  static Listenable get pageChanges => _pageChanges;
+
+  /// A route opened or closed on the root navigator, by its observer.
+  static void rootRoutesChanged() => _pageChanges.value++;
+
   static void _handleRouteChanged() {
     final route = _router?.routeInformationProvider.value.uri.toString();
     if (route == _lastRoute) return;
     _lastRoute = route;
     _routeRevision += 1;
+    _pageChanges.value++;
     if (route != null) _recordVisit(route);
   }
 
@@ -190,6 +201,10 @@ class NavigationService {
     }
     return router.state.matchedLocation;
   }
+
+  /// The path open now, under any page pushed over it; null without a router.
+  static String? get locationUnderPushed =>
+      _router?.routerDelegate.currentConfiguration.uri.path;
 
   /// The current folder ID when the active route is `/folder/:id`.
   static String? get currentFolderId {

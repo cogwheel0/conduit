@@ -1,0 +1,29 @@
+{
+  "description": "How a file an Open WebUI server or the chat holds is shown where a viewer would draw a page: one whose name or type says HTML, SVG or XML as its source, a web archive not at all (none), any other itself.",
+  "cases": [
+    {"name": "tides.html", "contentType": "text/html", "shown": "source"},
+    {"name": "tides.html", "contentType": "application/octet-stream", "shown": "source"},
+    {"name": "tides.html", "shown": "source"},
+    {"name": "TIDES.HTM", "contentType": "", "shown": "source"},
+    {"name": "tides.xhtml", "contentType": "application/xhtml+xml", "shown": "source"},
+    {"name": "tides", "contentType": "text/html; charset=utf-8", "shown": "source"},
+    {"name": "tides.pdf", "contentType": "text/html", "shown": "source"},
+    {"name": "tides.html", "contentType": "application/pdf", "shown": "source"},
+    {"name": "chart.svg", "contentType": "image/svg+xml", "shown": "source"},
+    {"name": "chart.svg", "contentType": "application/octet-stream", "shown": "source"},
+    {"name": "chart.png", "contentType": "image/svg+xml", "shown": "source"},
+    {"name": "feed.xml", "contentType": "application/xml", "shown": "source"},
+    {"name": "feed.rss", "contentType": "application/rss+xml", "shown": "source"},
+    {"name": "ferry.webarchive", "contentType": "application/x-webarchive", "shown": "none"},
+    {"name": "ferry.webarchive", "contentType": "application/octet-stream", "shown": "none"},
+    {"name": "ferry.pdf", "contentType": "application/pdf", "shown": "itself"},
+    {"name": "chart.png", "contentType": "image/png", "shown": "itself"},
+    {"name": "shanty.mp3", "contentType": "audio/mpeg", "shown": "itself"},
+    {"name": "harbour.docx", "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "shown": "itself"},
+    {"name": "harbour.xlsx", "contentType": "application/octet-stream", "shown": "itself"},
+    {"name": "notes.txt", "contentType": "text/plain", "shown": "itself"},
+    {"name": "notes.md", "contentType": "text/markdown", "shown": "itself"},
+    {"name": "harbour.zip", "contentType": "application/zip", "shown": "itself"},
+    {"name": "harbour", "shown": "itself"}
+  ]
+}

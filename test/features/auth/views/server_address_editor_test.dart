@@ -2,17 +2,19 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit/core/utils/account_display.dart';
+import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
 import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -26,8 +28,11 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce/hive.dart';
+
+import 'support/in_memory_http.dart';
 
 /// The address editor: opening an address of a saved server, checking it,
 /// and saving it once checked.
@@ -510,6 +515,129 @@ void main() {
     );
   });
 
+  // Settings asks about https, then hands an address that seems to be behind
+  // a proxy to this page, which connects anew.
+  testWidgets('an edited address handed over by Settings goes on as it is, '
+      'without a question about https', (tester) async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _RedirectsToHttps();
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final server = (await tester.runAsync(() async {
+      await storage.saveServerConfigs([
+        const ServerConfig(id: 'a', name: 'Chat', url: 'http://chat.example'),
+      ]);
+      return (await storage.getOpenWebUiRegistryStrict()).servers.single;
+    }))!;
+    ProxyAuthConfig? opened;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => ServerConnectionPage(
+            routesOfServerId: server.id,
+            endpointId: server.endpoints.single.id,
+            routeDraft: ServerAddressDraft.of(server.endpoints.single),
+          ),
+        ),
+        GoRoute(
+          path: Routes.proxyAuth,
+          name: RouteNames.proxyAuth,
+          builder: (_, state) {
+            opened = state.extra! as ProxyAuthConfig;
+            return const SizedBox();
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() async {});
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Use https?'), findsNothing);
+    check(opened)
+        .isNotNull()
+        .has((it) => it.serverConfig.url, 'url')
+        .equals('http://chat.example');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the proxy page an edited address opens keeps the session of '
+      'whoever is signed in there', (tester) async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _Proxied();
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final server = (await tester.runAsync(() async {
+      await storage.saveServerConfigs([
+        const ServerConfig(id: 'a', name: 'Chat', url: 'https://chat.example'),
+      ]);
+      return (await storage.getOpenWebUiRegistryStrict()).servers.single;
+    }))!;
+    ProxyAuthConfig? opened;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => ServerConnectionPage(
+            routesOfServerId: server.id,
+            endpointId: server.endpoints.single.id,
+          ),
+        ),
+        GoRoute(
+          path: Routes.proxyAuth,
+          name: RouteNames.proxyAuth,
+          builder: (_, state) {
+            opened = state.extra! as ProxyAuthConfig;
+            return const SizedBox();
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('server-url-field')),
+        matching: find.byType(EditableText),
+      ),
+      'https://proxied.example',
+    );
+    await tester.tap(find.text('Save Address'));
+    for (var i = 0; i < 20 && opened == null; i++) {
+      await tester.runAsync(() async {});
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    check(opened).isNotNull().has((it) => it.freshSession, 'fresh').isFalse();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   // Connecting names a server after the host it reached; edited to another
   // address, the server was still listed under the host it had left.
   test('an edited address renames the server listed under its old host',
@@ -541,8 +669,31 @@ void main() {
     ).isTrue();
 
     final listed = await container.read(openWebUiAccountsProvider.future);
-    check(serverDisplayName(listed.single.server)).equals('100.64.0.7');
+    check(listed.single.serverName).equals('100.64.0.7');
   });
+}
+
+/// Answers every request with a sign-in proxy's page.
+final class _RedirectsToHttps extends InMemoryHttp {
+  @override
+  String? redirectOf(Uri url) =>
+      url.isScheme('http') ? '${url.replace(scheme: 'https')}' : null;
+
+  @override
+  Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async => (
+    status: HttpStatus.ok,
+    type: 'application/json',
+    body: '{"status":true,"version":"0.14.2","features":{}}',
+  );
+}
+
+final class _Proxied extends InMemoryHttp {
+  @override
+  Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async => (
+    status: HttpStatus.ok,
+    type: 'text/html',
+    body: '<html><body>Sign in</body></html>',
+  );
 }
 
 /// Refuses to read the saved servers while [locked], as a locked Keychain

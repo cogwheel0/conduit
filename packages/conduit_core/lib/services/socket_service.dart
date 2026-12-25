@@ -23,6 +23,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'socket_tls_override.dart';
 
 part 'socket_service_forms.dart';
+part 'socket_service_reconnect.dart';
 
 typedef SocketChatEventHandler = void Function(
   Map<String, dynamic> event,
@@ -522,6 +523,11 @@ class SocketService {
 
   StreamSubscription<AppLifecyclePhase>? _lifecycleSubscription;
 
+  // The server ended the connection ([_reconnectAfterServerClose]).
+  Timer? _serverCloseTimer;
+  int _serverCloses = 0;
+  DateTime? _connectedAt;
+
   void _onLifecyclePhase(AppLifecyclePhase phase) {
     switch (phase) {
       case AppLifecyclePhase.paused:
@@ -550,39 +556,6 @@ class SocketService {
         }
     }
     _publishTransportPolicy();
-  }
-
-  Future<void> _reconnectAfterResume() async {
-    // A background activity lease can legitimately keep the existing
-    // transport connected while the app is paused. Resuming that transport
-    // still requires consumer reconciliation, but replacing it would add a
-    // needless handshake and could interrupt the leased stream.
-    if (isConnected) {
-      _publishPendingResumeReconciliation();
-      return;
-    }
-    if (_resumeReconnectInFlight) return;
-
-    _resumeReconnectInFlight = true;
-    _resumeReconnectWatchdogTimer?.cancel();
-    _resumeReconnectWatchdogTimer = Timer(
-      _resumeReconnectWatchdogTimeout,
-      _releaseResumeReconnectAttempt,
-    );
-    try {
-      await connect(force: true);
-    } catch (_) {
-      // Keep the reconciliation intent. A later explicit/network-triggered
-      // connection can still succeed after a transient factory/transport
-      // failure and must notify consumers exactly once.
-      _releaseResumeReconnectAttempt();
-    }
-  }
-
-  void _releaseResumeReconnectAttempt() {
-    _resumeReconnectWatchdogTimer?.cancel();
-    _resumeReconnectWatchdogTimer = null;
-    _resumeReconnectInFlight = false;
   }
 
   void _publishPendingResumeReconciliation() {
@@ -1310,6 +1283,7 @@ class SocketService {
     _endAllInteractions();
     _retireToolCalls();
     _stopHeartbeat();
+    _serverCloseTimer?.cancel();
     _clearPendingResumeReconnect();
     try {
       final existing = _socket;
@@ -1462,6 +1436,7 @@ class SocketService {
       return;
     }
 
+    _connectedAt = _now();
     DebugLogger.log(
       'Socket connected',
       scope: 'socket',
@@ -1661,6 +1636,7 @@ class SocketService {
     // Emit health update
     _emitHealthUpdate();
     _runPendingForcedConnectBestEffort(reason: 'disconnected');
+    if (reason == 'io server disconnect') _reconnectAfterServerClose();
   }
 
   /// Starts the heartbeat timer to keep the connection alive.

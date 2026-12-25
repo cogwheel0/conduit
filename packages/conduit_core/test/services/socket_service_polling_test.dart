@@ -2,8 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/testing/fake_app_lifecycle.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:test/test.dart';
 
@@ -119,6 +123,118 @@ void main() {
       check(
         server.received.where((packet) => packet.startsWith('40')).last,
       ).contains('"token":"$renewed"');
+    });
+  });
+
+  test('a connection the server ends is made again, and what it missed is '
+      'asked for', () async {
+    final server = await FakeEngineIoServer.start();
+    addTearDown(server.close);
+    final service = SocketService(
+      serverConfig: _config(server),
+      allowWebsocketUpgrade: false,
+    );
+    addTearDown(service.dispose);
+    check(await service.ensureConnected(timeout: const Duration(seconds: 5)))
+        .isTrue();
+    final first = service.sessionId;
+    final announced = service.onReconnect.first;
+
+    server.endSession();
+    await announced.timeout(const Duration(seconds: 5));
+
+    check(service.isConnected).isTrue();
+    check(service.sessionId).isNotNull().not((it) => it.equals(first!));
+  });
+
+  group('a server that ends the connection', () {
+    /// Connects a service whose sockets the test drives, one for each entry
+    /// of the list.
+    (SocketService, List<io.Socket>) connected({
+      AppLifecyclePort? lifecycle,
+      DateTime Function()? now,
+    }) {
+      final sockets = <io.Socket>[];
+      final service = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'ending',
+          name: 'Ending',
+          url: 'https://example.com',
+        ),
+        lifecycle: lifecycle ?? const StaticAppLifecycle(),
+        now: now,
+        socketFactory: (base, builder, _) {
+          final socket = io.io(base, <String, dynamic>{
+            'autoConnect': false,
+            'forceNew': true,
+            'reconnection': false,
+          });
+          sockets.add(socket);
+          return socket;
+        },
+      );
+      unawaited(service.connect());
+      return (service, sockets);
+    }
+
+    void opens(io.Socket socket) => socket
+      ..connected = true
+      ..emitReserved('connect');
+    void ends(io.Socket socket, [String reason = 'io server disconnect']) =>
+        socket
+          ..connected = false
+          ..emitReserved('disconnect', reason);
+
+    test('again and again is asked less and less often, until one lasts', () {
+      fakeAsync((async) {
+        var later = Duration.zero;
+        final (service, sockets) = connected(
+          now: () => clock.now().add(later),
+        );
+        for (final wait in [0, 1, 2, 4, 8, 16, 32, 60, 60]) {
+          final before = sockets.length;
+          opens(sockets.last);
+          ends(sockets.last);
+          if (wait > 0) {
+            async.elapse(Duration(seconds: wait, milliseconds: -1));
+            check(sockets).length.equals(before);
+          }
+          async.elapse(const Duration(milliseconds: 1));
+          check(sockets).length.equals(before + 1);
+        }
+        opens(sockets.last);
+        later = const Duration(minutes: 1);
+        final before = sockets.length;
+        ends(sockets.last);
+        async.elapse(Duration.zero);
+        check(sockets).length.equals(before + 1);
+        service.dispose();
+      });
+    });
+
+    test('is left alone where the app ended it, is away, or is gone', () {
+      fakeAsync((async) {
+        final lifecycle = FakeAppLifecycle();
+        final (service, sockets) = connected(lifecycle: lifecycle);
+        opens(sockets.last);
+        ends(sockets.last, 'io client disconnect');
+        async.elapse(const Duration(minutes: 5));
+        check(sockets).length.equals(1);
+
+        ends(sockets.last);
+        lifecycle.emit(AppLifecyclePhase.paused);
+        async.elapse(const Duration(minutes: 5));
+        check(sockets).length.equals(1);
+
+        lifecycle.emit(AppLifecyclePhase.resumed);
+        check(sockets).length.equals(2);
+        opens(sockets.last);
+        ends(sockets.last);
+        service.dispose();
+        async.elapse(const Duration(minutes: 5));
+        check(sockets).length.equals(2);
+        check(async.pendingTimers).isEmpty();
+      });
     });
   });
 

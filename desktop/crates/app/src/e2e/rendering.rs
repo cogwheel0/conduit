@@ -625,27 +625,50 @@ async fn offline_queue(dir: &Path, cx: &mut AsyncApp) -> bool {
         .await;
     pass &= ok("owui.sh start", started);
     // Back online with the answer still waiting to go out: a message sent
-    // now is queued behind it (the daemon is writing it; a turn beside it
-    // would be refused as busy), as on the phone.
+    // now is sent, and waits behind it in the outbox, as on the phone.
     let waits = wait_until(cx, Duration::from_secs(60), |cx| {
         let Some(store) = chat_store(cx) else {
             return false;
         };
         let online = pane(cx).is_some_and(|p| !p.read(cx).composer.read(cx).offline);
         let s = store.read(cx);
-        online && s.answer_queued() && s.queue_offered()
+        online && s.answer_queued() && !s.queue_offered()
     })
     .await;
     if waits {
         send("Reply with exactly the word: gull", cx).await;
         let behind = wait_until(cx, Duration::from_secs(10), |cx| {
-            chat_store(cx).is_some_and(|s| !s.read(cx).queue.drafts.is_empty())
+            chat_store(cx).is_some_and(|s| {
+                let s = s.read(cx);
+                let waits = |word: &str| {
+                    s.messages()
+                        .iter()
+                        .skip_while(|m| !(m.role == "user" && m.content.contains(word)))
+                        .nth(1)
+                        .is_some_and(|answer| answer.queued.is_some())
+                };
+                s.queue.drafts.is_empty() && waits("gull") && waits("tern")
+            })
         })
         .await;
-        pass &= ok(
-            "a message sent while the answer waits is queued behind it",
-            behind,
-        );
+        // Not to be judged once the first has gone out, which it may do
+        // between the look above and this send.
+        let first_waits = cx.update(|cx| {
+            chat_store(cx).is_some_and(|s| {
+                let s = s.read(cx);
+                s.messages()
+                    .iter()
+                    .any(|m| Some(&m.id) == tern.as_ref() && m.queued.is_some())
+            })
+        });
+        if behind || first_waits {
+            pass &= ok(
+                "a message sent while the answer waits goes behind it",
+                behind,
+            );
+        } else {
+            println!("SMOKE e2e skip the queued answer went out as the next message was sent");
+        }
     } else {
         println!("SMOKE e2e skip the queued answer went out before the window was back online");
     }

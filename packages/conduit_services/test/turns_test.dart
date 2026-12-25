@@ -801,7 +801,11 @@ void main() {
     expect(failed.chatId, accepted.chatId);
     expect(failed.messageId, accepted.assistantMessageId);
     expect(failed.code, ConduitErrorCodes.serverError);
-    expect(failed.args['detail'], contains('scripted refusal'));
+    // As the banner says it, never the stored text.
+    expect(
+      failed.args['detail'],
+      allOf(startsWith('Scripted has a problem'), contains('scripted refusal')),
+    );
     expect(of('fails', ConduitEvents.turnCompleted), isEmpty);
   });
 

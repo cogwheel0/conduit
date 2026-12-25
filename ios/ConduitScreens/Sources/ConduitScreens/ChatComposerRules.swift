@@ -97,6 +97,15 @@ public enum ComposerRules {
     }
   }
 
+  /// Whether `words`, which a dictation left to be sent, go out now, never,
+  /// or (nil) wait for the app to say that the dictation is over. Never in a
+  /// field that holds anything else, such as another chat's draft or an edit.
+  public static func sendsDictated(
+    _ words: String, dictation: ChatPageFacts.Dictation, field: String, editing: Bool
+  ) -> Bool? {
+    dictation == .idle ? !editing && field == words : nil
+  }
+
   static func trimmed(_ text: String) -> String {
     text.trimmingCharacters(in: .whitespacesAndNewlines)
   }
@@ -174,7 +183,7 @@ public enum RefusalLog {
   /// The `reason` words the services refuse turns and messages with.
   static let reasons: Set<String> = [
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
-    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "saving", "stopped",
+    "directChatOtherModel", "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
     "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
   ]
 
@@ -276,6 +285,7 @@ public enum NotSent: Equatable, Sendable {
       switch error.args["reason"] {
       case "libreChatTemporaryChat": self = .libreChatTemporary
       case "contextNotOffered": self = .contextNotOffered
+      case "directChatOtherModel": self = .failed
       default: self = .noModels
       }
     case .notFound where error.args["model"] != nil: self = .modelGone

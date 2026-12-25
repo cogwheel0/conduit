@@ -18,7 +18,9 @@ String libreChatReadableError(String text) {
   } on FormatException {
     return text;
   }
-  final message = details is Map ? details['message'] : null;
+  final message = details is Map
+      ? details['message'] ?? details['text']
+      : null;
   if (message is! String || message.trim().isEmpty) return text;
   final lead = text.substring(0, start).trim();
   return lead.isEmpty ? message.trim() : '$lead\n${message.trim()}';
@@ -67,6 +69,32 @@ final class LibreChatMessage {
       for (final part in value)
         if (part is Map) Map<String, dynamic>.from(part),
     ];
+  }
+
+  /// This message with what it says as [change] gives it: its text, and its
+  /// parts' text, reasoning and error. Ids, types and the rest stay.
+  LibreChatMessage withWords(String Function(String words) change) {
+    Object? said(Object? value) => switch (value) {
+      final String words => change(words),
+      {'value': final String words} => {...value, 'value': change(words)},
+      _ => value,
+    };
+    return LibreChatMessage({
+      ...raw,
+      if (raw['text'] case final text?) 'text': said(text),
+      if (raw['content'] case final List<Object?> parts)
+        'content': [
+          for (final part in parts)
+            if (part is Map)
+              {
+                ...part,
+                for (final key in const ['text', 'think', 'error'])
+                  if (part[key] case final value?) key: said(value),
+              }
+            else
+              part,
+        ],
+    });
   }
 
   String? get sender => _string('sender');

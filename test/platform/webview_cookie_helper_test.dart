@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/platform/flutter_cookie_jar.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -286,6 +287,10 @@ void main() {
           expect(await nextWebView(works: false), (1, false));
         case _Event.signOutPurgeFailed:
           await requestFullWebViewClearForTesting(() async => false);
+        case _Event.signedOut:
+          debugIsWebViewSupportedOverride = true;
+          addTearDown(() => debugIsWebViewSupportedOverride = null);
+          await const FlutterCookieJar().clearBeforeNextSignIn();
         case _Event.writesFail:
           // Where the file would go is a file itself.
           SignInStoreMark.debugDirectory = Directory(
@@ -302,6 +307,23 @@ void main() {
           await resetWebViewCookieHelperForTesting();
       }
     }
+
+    test('an account signed out of while the disk takes no mark: the next '
+        'page of this run still purges', () async {
+      await after(_Event.writesFail);
+      await after(_Event.signedOut);
+      expect(await nextWebView(), (1, true));
+    });
+
+    test('a clean-up that hangs does not hold up the mark of an account '
+        'signed out of', () async {
+      final hung = Completer<bool>();
+      final clearing = requestFullWebViewClearForTesting(() => hung.future);
+      await after(_Event.signedOut);
+      expect(onDisk(), 'window');
+      hung.complete(true);
+      await clearing;
+    });
 
     const failedUnwritten = [
       _Event.opened,
@@ -380,6 +402,25 @@ void main() {
           (
             'a sign-out purge that failed',
             [_Event.signOutPurgeFailed],
+            'full',
+            1,
+          ),
+          ('an account signed out of', [_Event.signedOut], 'window', 1),
+          (
+            'an account signed out of, then a page that starts with a wipe',
+            [_Event.signedOut, _Event.wiped],
+            null,
+            0,
+          ),
+          (
+            'an account signed out of, then a purge',
+            [_Event.signedOut, _Event.purged],
+            null,
+            0,
+          ),
+          (
+            'an account signed out of after a purge that failed',
+            [_Event.signOutPurgeFailed, _Event.signedOut],
             'full',
             1,
           ),
@@ -539,6 +580,7 @@ enum _Event {
   purged,
   purgeFailed,
   signOutPurgeFailed,
+  signedOut,
   writesFail,
   writesWork,
   earlierRecord,

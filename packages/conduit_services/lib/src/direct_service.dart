@@ -6,6 +6,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show directChatsReachOpenWebUiProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
@@ -17,6 +19,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'changed_elsewhere.dart';
 import 'settled.dart';
 
 /// Implements `direct.*`: connections the app talks to itself.
@@ -52,6 +55,7 @@ final class DirectService {
       localHistory:
           _container.read(directHistoryPolicyProvider) ==
           DirectHistoryPolicy.localOnly,
+      historyOffered: _container.read(directChatsReachOpenWebUiProvider),
       openWebUiAvailable: _container.read(
         openWebUiDirectConnectionsAvailableProvider,
       ),
@@ -231,7 +235,7 @@ final class DirectService {
     if (record != null || (edit.id == null && edit.openWebUi)) {
       return _saveToAccount(edit, record);
     }
-    final previous = await _existing(edit.id);
+    final previous = await _existing(edit.id, filledWith: edit.filledWith);
     final profile = apply(edit, previous);
     try {
       await _container
@@ -244,10 +248,7 @@ final class DirectService {
             secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
           );
     } on DirectConnectionProfileConflictException {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        debugMessage: 'the connection changed elsewhere; reopen it',
-      );
+      throw connectionChangedElsewhere;
     } on FormatException catch (error) {
       // The core's validation: a missing name, a URL that is not http(s).
       throw RpcError(
@@ -255,7 +256,7 @@ final class DirectService {
         debugMessage: error.message,
       );
     }
-    return list();
+    return (await list()).copyWith(savedId: profile.id);
   }
 
   /// A connection kept in the Open WebUI account: the core's store writes
@@ -300,13 +301,28 @@ final class DirectService {
           authType: openWebUiAuthType(named, record.authType),
         );
       }
+    } on OpenWebUiDirectConnectionConflictException {
+      throw record == null
+          ? connectionsChangedElsewhere
+          : connectionChangedElsewhere;
     } on StateError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         debugMessage: error.message,
       );
     }
-    return list();
+    // Its id is made of what it holds, so an edit changes it, and another
+    // device may have moved its place: it is the one that holds what was
+    // written, or not known.
+    final written = _container
+        .read(openWebUiDirectConnectionsProvider)
+        .value
+        ?.records
+        .where((r) => _holdsTheSame(r.profile, profile))
+        .toList();
+    return (await list()).copyWith(
+      savedId: written?.length == 1 ? written!.single.profile.id : null,
+    );
   }
 
   Future<DirectConnectionList> remove(String id) async {
@@ -339,7 +355,7 @@ final class DirectService {
 
   /// The connection as edited, tried without being saved.
   Future<DirectTestResult> test(DirectConnectionEdit edit) async {
-    final previous = await _existing(edit.id);
+    final previous = await _existing(edit.id, filledWith: edit.filledWith);
     final profile = apply(edit, previous);
     final invalid = profile.validateOrNull();
     if (invalid != null) {
@@ -511,7 +527,12 @@ final class DirectService {
     return adapter as DirectModelLifecycleAdapter;
   }
 
-  Future<DirectConnectionProfile?> _existing(String? id) async {
+  /// An account's connection is known by its settings: one changed elsewhere
+  /// is not found, which is said to a window that showed it ([filledWith]).
+  Future<DirectConnectionProfile?> _existing(
+    String? id, {
+    DirectConnectionSummary? filledWith,
+  }) async {
     if (id == null) return null;
     if (await _accountRecord(id) case final record?) return record.profile;
     final profiles = await readSettled(
@@ -520,6 +541,7 @@ final class DirectService {
     );
     final found = profiles.where((profile) => profile.id == id).firstOrNull;
     if (found == null) {
+      if (filledWith != null) throw connectionChangedElsewhere;
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no connection $id',
@@ -555,8 +577,9 @@ final class DirectService {
     DirectConnectionEdit edit,
     DirectConnectionProfile? previous,
   ) {
+    if (previous == null) return _apply(edit, null);
+    _refuseIfChanged(edit, previous);
     final applied = _apply(edit, previous);
-    if (previous == null) return applied;
     // Somewhere else, only what was typed again goes along: a header typed
     // again takes no saved key, and a key no saved header.
     final moved = previous.origin != applied.origin
@@ -570,6 +593,19 @@ final class DirectService {
       next: moved,
       secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
     );
+  }
+
+  /// Refuses [edit] once what its form can edit is not as it was filled with.
+  static void _refuseIfChanged(
+    DirectConnectionEdit edit,
+    DirectConnectionProfile saved,
+  ) {
+    DirectConnectionSummary editable(DirectConnectionSummary shown) => shown
+        .copyWith(hasApiKey: false, openWebUi: false, compatible: true);
+    final filled = edit.filledWith;
+    if (filled != null && editable(filled) != editable(_summarize(saved))) {
+      throw connectionChangedElsewhere;
+    }
   }
 
   static DirectConnectionProfile _apply(
@@ -674,6 +710,21 @@ final class DirectService {
         previous.mtlsPrivateKeyPassword,
       ),
     );
+  }
+
+  /// Whether two connections of the account hold the same. Open WebUI keeps
+  /// no name, and no slash at the end of an address.
+  static bool _holdsTheSame(
+    DirectConnectionProfile a,
+    DirectConnectionProfile b,
+  ) {
+    DirectConnectionSummary held(DirectConnectionProfile p) =>
+        _summarize(p).copyWith(
+          id: '',
+          name: '',
+          baseUrl: p.baseUrl.replaceFirst(RegExp(r'/+$'), ''),
+        );
+    return held(a) == held(b) && (a.apiKey ?? '') == (b.apiKey ?? '');
   }
 
   static DirectConnectionSummary _summarize(DirectConnectionProfile profile) =>

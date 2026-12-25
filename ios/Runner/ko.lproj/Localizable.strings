@@ -93,6 +93,7 @@
 "carplay.pausedShort" = "일시 정지됨";
 "carplay.openOnPhone" = "iPhone에서 Conduit을 여세요";
 "carplay.unavailable" = "Conduit을 사용할 수 없음";
+"carplay.callNotAllowed" = "이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.";
 "carplay.start" = "시작";
 "carplay.pause" = "일시 정지";
 "carplay.resume" = "재개";

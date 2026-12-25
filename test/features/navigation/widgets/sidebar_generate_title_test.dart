@@ -6,6 +6,9 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -417,6 +420,39 @@ void main() {
     await tester.tap(find.text(l10n.ok));
     await tester.pumpAndSettle();
     await done;
+  });
+
+  testWidgets('the name a chat has, saved again, is a choice', (tester) async {
+    final server = chat('server');
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        conversations: [server],
+        apiService: _TitlingApi(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final db = ProviderScope.containerOf(
+      tester.element(find.byType(ConduitContextMenu).first),
+    ).read(appDatabaseProvider)!;
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: 'server',
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'm',
+      ).toJson(),
+    );
+
+    final renaming = menuOf(tester, server).actions
+        .singleWhere((action) => action.label == l10n.rename)
+        .onSelected();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.save));
+    await tester.pumpAndSettle();
+    await renaming;
+
+    expect(await db.outboxDao.completionNamed('server', 'a1'), isTrue);
   });
 
   for (final refused in [false, true]) {

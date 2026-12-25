@@ -202,6 +202,13 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// Current assistant rows only. Absent means no footer actions.
     AnswerPresentationDto? answer,
 
+    /// The links in this answer are its Open WebUI server's (the core's
+    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
+    /// `channels.resolveLink`. In any other answer a link is a web link. A
+    /// version, and an answer being written, say it for themselves
+    /// ([ChatMessageVersionDto.openWebUiLinks], [TurnBlocks.openWebUiLinks]).
+    @Default(false) bool openWebUiLinks,
+
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
     /// unknown ids. Absent or empty means no actions.
     List<String>? questionActions,
@@ -472,6 +479,9 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
 
     /// Set when this answer failed.
     String? errorCode,
+
+    /// Its links, as [ChatMessageDto.openWebUiLinks].
+    @Default(false) bool openWebUiLinks,
   }) = _ChatMessageVersionDto;
 
   factory ChatMessageVersionDto.fromJson(Map<String, dynamic> json) =>
@@ -672,8 +682,9 @@ abstract class QueuedCompletionDto with _$QueuedCompletionDto {
 
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
-    /// not know reads as none. Absent otherwise.
+    /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
+    /// the server takes messages at its https address only. A type a screen
+    /// does not know reads as none. Absent otherwise.
     String? errorType,
 
     /// The provider refused the reasoning effort it was sent with: Retry
@@ -1328,6 +1339,10 @@ enum ChatShareUnavailable {
   /// Another user's chat, reached through a shared folder: its server
   /// refuses every change to it.
   readOnly,
+
+  /// A chat its Open WebUI server does not have yet: it can be shared once
+  /// the server has made it.
+  unsent,
 }
 
 /// Params for `chats.share`.

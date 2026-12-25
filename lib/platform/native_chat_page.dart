@@ -264,6 +264,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   Timer? _levelSlot;
   static const _levelInterval = Duration(milliseconds: 50);
 
+  /// What a dictation left to be sent ([sendDictation]), until the page has
+  /// heard that it is over.
+  String? Function()? _dictated;
+
   /// What iOS has the page show: shown with it, or an update it answered.
   PlatformNativeChatPageState? _told;
 
@@ -426,6 +430,29 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _scheduleSync();
   }
 
+  /// Has the page send [words], what a dictation left in the draft, as Return
+  /// would, while it is up. They are asked for once the page has heard that the
+  /// dictation is over, and shows what Flutter shows: null, and nothing goes out,
+  /// when they are not to be sent any more.
+  void sendDictation(String? Function() words) {
+    if (_phase != _Phase.showing) return;
+    _dictated = words;
+    _scheduleSync();
+  }
+
+  void _sendDictated() {
+    final words = _dictated;
+    if (words == null || _dictation != PlatformNativeChatDictation.idle) return;
+    _dictated = null;
+    final text = words();
+    if (text == null) return;
+    unawaited(
+      api.sendDictation(text).catchError((Object error, StackTrace stack) {
+        _logFailure('send-dictation', error, stack);
+      }),
+    );
+  }
+
   /// How loud the dictation hears the person, 0 to 10: to the page while it
   /// is up, a changed level at most every [_levelInterval].
   void dictationLevel(int level) {
@@ -585,6 +612,8 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           _leave(stepAside: false);
         } else if (state != _told && state != _sending) {
           unawaited(_update(state!));
+        } else if (state == _told && _sending == null) {
+          _sendDictated();
         }
       case _Phase.presenting || _Phase.leaving:
         // Settles once iOS answers; then this runs again.
@@ -599,6 +628,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     } on Object catch (error, stackTrace) {
       _logFailure('update', error, stackTrace);
       if (identical(_sending, state)) _sending = null;
+      _dictated = null;
       return;
     }
     if (!identical(_sending, state)) return;
@@ -646,6 +676,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
 
   void _leave({required bool stepAside}) {
     _phase = _Phase.leaving;
+    _dictated = null;
     unawaited(
       api.dismiss(stepAside).catchError((Object error, StackTrace stack) {
         _logFailure('dismiss', error, stack);
@@ -658,6 +689,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
     _phase = _Phase.idle;
     _told = null;
     _sending = null;
+    _dictated = null;
     // The next page shown counts its edits from the start, and has nothing
     // to say yet.
     _draftRevision = 0;

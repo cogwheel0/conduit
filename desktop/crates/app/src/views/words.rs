@@ -183,6 +183,28 @@ pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
     }
 }
 
+/// Whether the daemon refused a connection's form because the connection is
+/// not saved any more as the form was filled.
+pub fn changed_elsewhere(error: &RpcError) -> bool {
+    error
+        .args
+        .get("reason")
+        .is_some_and(|r| r == "changedElsewhere")
+}
+
+/// Why the Test or Save of a connection's form was refused, for every such
+/// form: the daemon says whether the connection changed elsewhere, or those a
+/// new one joins. A conflict with another cause (the account was switched) is
+/// neither.
+pub fn connection_error(error: &RpcError, l10n: &L10n) -> String {
+    match error.args.get("reason").map(String::as_str) {
+        _ if changed_elsewhere(error) => l10n.direct_connection_save_conflict(),
+        Some("othersChangedElsewhere") => l10n.desktop_connections_changed_elsewhere(),
+        _ if error.code == ErrorCode::Conflict => l10n.direct_connection_save_failed(),
+        _ => connect_error(error, l10n),
+    }
+}
+
 /// Whether a failed connect was the credentials' fault (a refused key),
 /// not the address's: the form puts focus on the key then.
 pub fn is_unauthorized(error: &RpcError) -> bool {
@@ -354,6 +376,31 @@ pub fn server_address_refusal(found: &ServerAddressCheckResult, l10n: &L10n) -> 
 mod tests {
     use super::*;
     use conduit_daemon::protocol::error;
+
+    #[test]
+    fn a_refused_connection_says_what_changed() {
+        let l10n = L10n::new("en");
+        for (code, reason, says) in [
+            (
+                ErrorCode::Conflict,
+                Some("changedElsewhere"),
+                "This connection changed elsewhere. Reopen it before saving.",
+            ),
+            (
+                ErrorCode::Conflict,
+                Some("othersChangedElsewhere"),
+                "Your connections changed elsewhere. Try again.",
+            ),
+            (ErrorCode::Conflict, None, "Could not save this connection."),
+            (ErrorCode::Timeout, None, &l10n.connection_timed_out()),
+        ] {
+            let mut e = RpcError::new(code);
+            if let Some(reason) = reason {
+                e.args.insert("reason".into(), reason.into());
+            }
+            assert_eq!(connection_error(&e, &l10n), says, "{reason:?}");
+        }
+    }
 
     #[test]
     fn every_notice_but_a_cancelled_addition_is_worded() {

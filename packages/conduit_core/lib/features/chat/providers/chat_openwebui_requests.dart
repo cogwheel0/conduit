@@ -335,6 +335,7 @@ final class _TurnUserSettings {
     Future<OpenWebUiTurnSettingsRead?> ask({
       bool own = false,
       bool needed = false,
+      Stopwatch? since,
     }) => cache.read(
       ownerKey,
       first: first,
@@ -347,6 +348,7 @@ final class _TurnUserSettings {
       stored: stored,
       own: own,
       needed: needed,
+      since: since,
     );
     bool takesServer(Map<String, dynamic>? settings) =>
         personalConnections &&
@@ -362,13 +364,21 @@ final class _TurnUserSettings {
     var unread = false;
     try {
       var known = cache.copyFor(ownerKey);
+      // With a copy to go by the turn waits its 3 seconds once, though a read
+      // it joined shows that it needs one of its own.
+      final waited = known == null ? null : (cache._clock.stopwatch()..start());
       if (!takesOwn(known)) {
         answer = await ask();
         known = answer?.settings;
       }
       if (answer?.own != true && takesOwn(known)) {
         answer = null;
-        final read = await ask(own: true, needed: takesServer(known));
+        final needed = takesServer(known);
+        final read = await ask(
+          own: true,
+          needed: needed,
+          since: needed ? null : waited,
+        );
         unread = read?.own != true;
         // The copy left at the end may be the first to tell of a terminal.
         if (read != null && (read.own || !takesServer(read.settings))) {
@@ -380,7 +390,7 @@ final class _TurnUserSettings {
     }
     // A queued turn waits for a connection that went meanwhile: sent on the
     // copy, it would spend a try on finding out.
-    final away = answer == null || stored && unread
+    final away = answer == null || stored && (unread || !cache.isFresh(ownerKey))
         ? _outOfReach(account, failure)
         : null;
     if (away != null) answer = null;
@@ -455,9 +465,10 @@ final class _TurnUserSettings {
   /// Whether the last [backgroundTasks] asked for any.
   bool asksForTasks = false;
 
-  /// The tasks to ask for.
+  /// The tasks to ask for. [titleGiven] says the person named the chat already.
   Map<String, dynamic> backgroundTasks({
     required bool shouldGenerateTitle,
+    bool titleGiven = false,
     bool webSearchEnabled = false,
     bool imageGenerationEnabled = false,
   }) {
@@ -467,6 +478,7 @@ final class _TurnUserSettings {
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,
     );
+    if (titleGiven) tasks.remove('title_generation');
     asksForTasks = tasks.isNotEmpty;
     return tasks;
   }

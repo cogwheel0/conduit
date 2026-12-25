@@ -26,6 +26,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../channel_connection.dart';
+
 const _me = User(
   id: 'ash',
   username: 'ash',
@@ -134,7 +136,7 @@ Future<_Api> _pump(
       apiServiceProvider.overrideWithValue(api),
       currentUserProvider.overrideWith((ref) async => _me),
       currentUserProvider2.overrideWithValue(_me),
-      socketServiceProvider.overrideWithValue(null),
+      ...channelConnection(),
       userPermissionsProvider.overrideWith(
         (ref) async => const <String, dynamic>{},
       ),

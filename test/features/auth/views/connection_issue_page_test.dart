@@ -122,6 +122,15 @@ void main() {
     await tester.tap(find.text('Sign In to Proxy Again'));
     await tester.pumpAndSettle();
     expect(find.text('Proxy page'), findsOneWidget);
+    // The same account goes on: the page keeps its session, unless a sign-out
+    // left it to be cleared.
+    expect(
+      tester
+          .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
+          .config!
+          .freshSession,
+      isFalse,
+    );
     router.refresh();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
@@ -285,7 +294,10 @@ void main() {
       expect(routes.renewed, cookie == 'signed' ? 1 : 0);
       expect(auth.adopting.isCompleted, !early);
       expect(find.text('Chat'), findsOneWidget);
-      expect(find.text('Could not connect. Please try again.'), findsNothing);
+      expect(
+        find.text("Couldn't connect. Double-check the address and try again."),
+        findsNothing,
+      );
       await tester.pumpWidget(const SizedBox());
       await settle();
     });

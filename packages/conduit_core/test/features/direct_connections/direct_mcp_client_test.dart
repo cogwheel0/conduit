@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_mcp_client.dart';
@@ -219,6 +220,23 @@ void main() {
     );
   });
 
+  test('one tool that is too large is its server\'s, not one too many',
+      () async {
+    final fixture = await _McpFixture.start(
+      schemaNoteCharacters: kDirectMcpMaxInputSchemaBytes,
+    );
+    addTearDown(fixture.close);
+
+    await expectLater(
+      DirectMcpToolSession.open([_serverFor(fixture)]),
+      throwsA(
+        isA<DirectProviderException>()
+            .having((e) => e.failure?.code, 'code', AnswerErrorCode.toolServer)
+            .having((e) => e.failure?.toolServer, 'server', 'Test server'),
+      ),
+    );
+  });
+
   test('rejects inventories above the fixed tool limit', () async {
     final fixture = await _McpFixture.start(
       toolNames: List.generate(
@@ -365,6 +383,7 @@ final class _McpFixture {
     required this.holdToolCalls,
     required this.toolNames,
     required this.invalidSchema,
+    required this.schemaNoteCharacters,
     required this.resultText,
     required this.includeImage,
     required this.failDiscovery,
@@ -382,6 +401,7 @@ final class _McpFixture {
   final bool holdToolCalls;
   final List<String> toolNames;
   final bool invalidSchema;
+  final int schemaNoteCharacters;
   final String resultText;
   final bool includeImage;
   final bool failDiscovery;
@@ -406,6 +426,7 @@ final class _McpFixture {
     bool holdToolCalls = false,
     List<String> toolNames = const ['echo'],
     bool invalidSchema = false,
+    int schemaNoteCharacters = 0,
     String resultText = '',
     bool includeImage = false,
     bool failDiscovery = false,
@@ -426,6 +447,7 @@ final class _McpFixture {
       holdToolCalls: holdToolCalls,
       toolNames: toolNames,
       invalidSchema: invalidSchema,
+      schemaNoteCharacters: schemaNoteCharacters,
       resultText: resultText,
       includeImage: includeImage,
       failDiscovery: failDiscovery,
@@ -505,7 +527,10 @@ final class _McpFixture {
                     : {
                         'type': 'object',
                         'properties': {
-                          'value': {'type': 'string'},
+                          'value': {
+                            'type': 'string',
+                            'description': 'x' * schemaNoteCharacters,
+                          },
                         },
                       },
                 if (invalidAppMetadata || appOnlyToolNames.contains(name))

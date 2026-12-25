@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -34,8 +37,9 @@ abstract final class LibreChatMessageMapper {
   /// The chat blob for [conversation] with [messages].
   static Map<String, dynamic> chatBlob(
     LibreChatConversation conversation,
-    List<LibreChatMessage> messages,
-  ) {
+    List<LibreChatMessage> messages, {
+    AnswerSource source = _anyServer,
+  }) {
     final children = <String, List<String>>{};
     final ids = {for (final message in messages) message.messageId};
     for (final message in messages) {
@@ -53,6 +57,7 @@ abstract final class LibreChatMessageMapper {
               message,
               childrenIds: children[message.messageId] ?? const <String>[],
               knownIds: ids,
+              source: source,
             ),
         },
         'currentId': currentLeaf(messages),
@@ -74,15 +79,17 @@ abstract final class LibreChatMessageMapper {
     return id == null ? null : [id];
   }
 
-  /// The rows [conversation] with [messages] is stored as.
+  /// The rows [conversation] with [messages] is stored as, [source] being the
+  /// server they are of.
   static ChatRows chatRows(
     LibreChatConversation conversation,
-    List<LibreChatMessage> messages,
-  ) {
+    List<LibreChatMessage> messages, {
+    AnswerSource source = _anyServer,
+  }) {
     final createdAt = _epochSeconds(conversation.createdAt) ?? 0;
     return ChatBlobMapper.blobToRows(
       chatId: conversation.conversationId,
-      blob: chatBlob(conversation, messages),
+      blob: chatBlob(conversation, messages, source: source),
       title: conversation.title,
       pinned: conversation.pinned,
       archived: conversation.isArchived,
@@ -97,7 +104,15 @@ abstract final class LibreChatMessageMapper {
     LibreChatMessage message, {
     List<String> childrenIds = const <String>[],
     Set<String>? knownIds,
+    AnswerSource source = _anyServer,
   }) {
+    final error = errorOf(message, source);
+    if (error != null) {
+      // The refusal's text is the reply's, and in the server's record too.
+      message = message.withWords(
+        (words) => withoutSecrets(words, source.secrets) ?? '',
+      );
+    }
     final parent = message.parentMessageId;
     final isUser = message.isCreatedByUser;
     final parts = message.content;
@@ -122,8 +137,7 @@ abstract final class LibreChatMessageMapper {
       if (items.isNotEmpty) payload['output'] = items;
     }
     if (citations.sources.isNotEmpty) payload['sources'] = citations.sources;
-    final error = _errorText(message);
-    if (error != null) payload['error'] = {'content': error};
+    if (error != null) payload['error'] = error.toJson();
     payload[kLibreChatPayloadKey] = message.raw;
     return payload;
   }
@@ -191,10 +205,12 @@ abstract final class LibreChatMessageMapper {
           final call = part['tool_call'];
           if (call is Map) {
             final map = Map<String, dynamic>.from(call);
-            // An open question has its own card; answered, it is a step.
+            // An open question has its own card; answered, it is a step, also
+            // when the note that it is done came without the answer.
             if (inProgress &&
                 map['name'] == questionToolName &&
-                map['output'] == null) {
+                map['output'] == null &&
+                map['progress'] != 1) {
               continue;
             }
             // Providers number calls per agent (`call_0`), so two agents in
@@ -302,7 +318,9 @@ abstract final class LibreChatMessageMapper {
         {
           'type': 'function_call_output',
           'call_id': id,
-          'output': output is String ? output : jsonEncode(output),
+          // Without one the item still says that the call is done.
+          if (output != null)
+            'output': output is String ? output : jsonEncode(output),
         },
     ];
   }
@@ -351,15 +369,22 @@ abstract final class LibreChatMessageMapper {
     return current?.messageId;
   }
 
-  static String? _errorText(LibreChatMessage message) {
+  static const _anyServer = AnswerSource('LibreChat');
+
+  /// As the live reply reads the same text ([libreChatReplyError]): the copy
+  /// fetched after it says the same.
+  static ChatMessageError? errorOf(
+    LibreChatMessage message, [
+    AnswerSource source = _anyServer,
+  ]) {
     for (final part in message.content) {
       if (part['type'] != 'error') continue;
       final text = partText(part['error'] ?? part['text']);
-      if (text.trim().isNotEmpty) return libreChatReadableError(text);
+      if (text.trim().isNotEmpty) return libreChatReplyError(text, source);
     }
     if (!message.isError) return null;
     final text = message.text.trim();
-    return text.isEmpty ? 'The reply failed.' : libreChatReadableError(text);
+    return libreChatReplyError(text.isEmpty ? null : text, source);
   }
 
   /// Files the user attached and images the reply produced, as Open WebUI

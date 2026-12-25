@@ -74,7 +74,9 @@ final class CarPlayCoordinator {
   bool _sceneConnected = false;
   bool _voiceListenerAttached = false;
   int _sceneGeneration = 0;
-  Completer<void>? _sceneDisconnectSignal;
+
+  /// One for each start under way, completed by End or as the scene goes.
+  final _starts = <Completer<void>>{};
   String? _lastSentStateKey;
 
   void initialize() {
@@ -145,23 +147,36 @@ final class CarPlayCoordinator {
       return _success();
     }
 
-    final disconnectSignal = _sceneDisconnectSignal!;
+    final cancelled = Completer<void>();
+    _starts.add(cancelled);
+    try {
+      return await _start(sceneGeneration, cancelled);
+    } finally {
+      _starts.remove(cancelled);
+    }
+  }
+
+  Future<Map<String, Object?>> _start(
+    int sceneGeneration,
+    Completer<void> cancelled,
+  ) async {
+    bool isWanted() => !cancelled.isCompleted;
+    // End is no failure: the scene shows it is ready for the next call.
+    Map<String, Object?> unwanted() => _isCurrentScene(sceneGeneration)
+        ? _success()
+        : _failure('CarPlay disconnected.');
     late final VoiceCallEligibility eligibility;
     try {
       eligibility = await resolveVoiceCallEligibility(
         _ref,
-        cancellationSignal: disconnectSignal.future,
-        cancellationRequested: () => !_isCurrentScene(sceneGeneration),
+        cancellationSignal: cancelled.future,
+        cancellationRequested: () => !isWanted(),
       );
     } on VoiceCallEligibilityResolutionCancelled {
-      if (!_isCurrentScene(sceneGeneration)) {
-        return _failure('CarPlay disconnected.');
-      }
+      if (!isWanted()) return unwanted();
       rethrow;
     }
-    if (!_isCurrentScene(sceneGeneration)) {
-      return _failure('CarPlay disconnected.');
-    }
+    if (!isWanted()) return unwanted();
 
     if (!eligibility.canStart) {
       return _failure(eligibility.refusal!.name);
@@ -171,10 +186,10 @@ final class CarPlayCoordinator {
         .read(chatVoiceModeControllerProvider.notifier)
         .start(
           startNewConversation: true,
-          shouldStart: () => _isCurrentScene(sceneGeneration),
+          shouldStart: isWanted,
           admittedModel: eligibility.model!,
         );
-    if (!_isCurrentScene(sceneGeneration)) {
+    if (!isWanted()) {
       final snapshot = _ref.read(chatVoiceModeControllerProvider);
       final claimedOwnership = startResult == ChatVoiceModeStartResult.started;
       if (claimedOwnership &&
@@ -184,7 +199,7 @@ final class CarPlayCoordinator {
       if (claimedOwnership) {
         _startedByCarPlay = false;
       }
-      return _failure('CarPlay disconnected.');
+      return unwanted();
     }
 
     final next = _ref.read(chatVoiceModeControllerProvider);
@@ -211,6 +226,7 @@ final class CarPlayCoordinator {
   }
 
   Future<Map<String, Object?>> _endVoiceConversation() async {
+    _cancelStarts();
     final snapshot = _ref.read(chatVoiceModeControllerProvider);
     if (snapshot.isActive || snapshot.phase == ChatVoiceModePhase.error) {
       await _ref.read(chatVoiceModeControllerProvider.notifier).stop();
@@ -253,7 +269,6 @@ final class CarPlayCoordinator {
     if (!_sceneConnected) {
       _sceneConnected = true;
       _sceneGeneration++;
-      _sceneDisconnectSignal = Completer<void>();
     }
     return _sceneGeneration;
   }
@@ -262,12 +277,15 @@ final class CarPlayCoordinator {
     if (_sceneConnected) {
       _sceneConnected = false;
       _sceneGeneration++;
-      final disconnectSignal = _sceneDisconnectSignal;
-      _sceneDisconnectSignal = null;
-      if (disconnectSignal != null && !disconnectSignal.isCompleted) {
-        disconnectSignal.complete();
-      }
+      _cancelStarts();
     }
+  }
+
+  void _cancelStarts() {
+    for (final start in _starts) {
+      start.complete();
+    }
+    _starts.clear();
   }
 
   bool _isCurrentScene(int generation) {

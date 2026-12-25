@@ -12,19 +12,19 @@ import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show nativeScreensOfferedProvider;
 
 import '../../features/chat/providers/text_to_speech_provider.dart';
+import 'native_voice_samples.dart';
 import '../../features/chat/services/voice_input_service.dart'
     show
         localVoiceRecognitionAvailableProvider,
         serverVoiceRecognitionAvailableProvider;
 
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        captureOpenWebUiReasoningPickTarget,
         chatDataControlsEntryVisibleProvider,
         modelControlChoicesProvider,
-        modelControlStates,
-        selectReasoningEffortForModel;
+        modelControlStates;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -86,6 +86,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_sheet_bridge.dart';
+import 'native_sheet_effort_row.dart';
 import '../../features/release_notes/data/release_links.dart';
 import '../../features/release_notes/data/release_notes_repository.dart';
 import '../../features/release_notes/release_notes_presenter.dart'
@@ -116,6 +117,7 @@ import '../utils/account_display.dart';
 import '../../shared/utils/model_picker_subtitles.dart';
 
 part 'native_notification_sections.dart';
+part 'native_voice_pages.dart';
 
 final nativeSheetHydrationServiceProvider =
     Provider<NativeSheetHydrationService>(NativeSheetHydrationService.new);
@@ -217,6 +219,7 @@ NativeVoiceEngineAvailability readNativeVoiceEngineAvailability(
     serverRecognition: read(serverVoiceRecognitionAvailableProvider),
     deviceSpeech: tts.deviceEngineAvailable || !tts.isInitialized,
     serverSpeech: read(serverSpeechProviderProvider)?.canSynthesize == true,
+    voiceSamples: read(voiceSamplesAllowedProvider),
   );
 }
 
@@ -354,34 +357,6 @@ ReasoningEffortPolicy nativeModelSelectorReasoningEffortPolicy(
   ReasoningEffortPolicy hydratedPolicy,
 ) => hydrated ? hydratedPolicy : ReasoningEffortPolicy.unsupported;
 
-@visibleForTesting
-({ReasoningEffortPolicy policy, String value})
-nativeHydratedServerReasoningEffort({
-  required Model model,
-  required ServerModelReasoningEffort detail,
-  String? personalizationEffort,
-  String? localEffort,
-}) {
-  final modelEffort = detail.value ?? modelConfiguredReasoningEffort(model);
-  // Offer the picker for every server model that does not explicitly refuse
-  // the parameter (issue #779). The user-level fallback stays restricted to
-  // advertising models, mirroring configuredReasoningEffortProvider.
-  final policy = model.explicitlyRejectsReasoningEffort
-      ? ReasoningEffortPolicy.unsupported
-      : ReasoningEffortPolicy.generic;
-  final fallback = model.advertisesReasoningEffort
-      ? personalizationEffort
-      : null;
-  return (
-    policy: policy,
-    value:
-        policy.effectiveConfiguredEffort(
-          localEffort ?? modelEffort ?? fallback,
-        ) ??
-        kAutomaticReasoningEffort,
-  );
-}
-
 class NativeSheetHydrationService {
   NativeSheetHydrationService(this._ref) {
     final sheetEvents = NativeSheetBridge.instance.events.listen((event) {
@@ -391,10 +366,16 @@ class NativeSheetHydrationService {
         // and the pages it would hand over were forgotten with the sheet.
         _notificationsHydration.begin();
         stopFollowing(nativeSocketHealthDetailId);
+        _stopFollowingAutoSend();
+      } else if (event is NativeSheetDetailLeft) {
+        stopFollowing(event.detailId);
       }
+      _voiceSamples.handle(event);
     });
+    _ref.onDispose(_voiceSamples.close);
     _ref.onDispose(sheetEvents.cancel);
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
+    _ref.onDispose(_stopFollowingAutoSend);
     // The native sheet keeps the rows it was handed, so a language chosen
     // inside it left every label in the old language until the sheet was
     // reopened. Hand it rows built in the new language: the root, where the
@@ -407,11 +388,19 @@ class NativeSheetHydrationService {
   }
 
   final Ref _ref;
+  late final _voiceSamples = NativeVoiceSamples(_ref.container);
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
   bool _appearanceDetailPresented = false;
 
   /// The connection's health, followed while its page is on screen.
   StreamSubscription<SocketHealth>? _socketHealthUpdates;
+
+  /// The Auto-Send switch that counts, followed while Voice is on screen.
+  ProviderSubscription<AutoSendSwitch>? _autoSend;
+
+  /// Whether Preview Voice can be used, followed for as long.
+  ProviderSubscription<bool>? _previewAllowed;
+  var _voiceOnScreen = false;
   MemoryOwner? _memoryOwner;
   _NativeProfileRoot? _profileRoot;
   final NativeSheetHydrationGeneration _notificationsHydration =
@@ -731,9 +720,14 @@ class NativeSheetHydrationService {
       final activeHydrationGeneration = _modelSelectorHydration.begin();
       hydrationGeneration = activeHydrationGeneration;
       final presentationId = const Uuid().v4();
-      // The chat and account a pick made in this sheet is for, fixed as the
-      // sheet opens: the native sheet outlives a chat or account switch.
-      final reasoningPickTarget = captureOpenWebUiReasoningPickTarget(_ref);
+      final effortRow = effortModel == null
+          ? null
+          : NativeSheetEffortRow(
+              _ref,
+              effortModel,
+              presentationId,
+              bridge.updateModelSelectorReasoningEffort,
+            );
       final result = bridge.presentModelSelector(
         presentationId: presentationId,
         title: title,
@@ -750,7 +744,11 @@ class NativeSheetHydrationService {
         reasoningEffortTitle: l10n?.reasoningEffort ?? 'Effort',
         reasoningEffortValue: effortModel == null || !effortHydrated
             ? kAutomaticReasoningEffort
-            : reasoningEffortForModel(_ref.read, effortModel),
+            : reasoningEffortInOpenChat(
+                _ref.read,
+                effortModel,
+                pick: reasoningEffortForModel(_ref.read, effortModel),
+              ),
         reasoningEffortOptions: effortOptions,
         reasoningEffortLabels: <String, String>{
           kAutomaticReasoningEffort:
@@ -802,22 +800,13 @@ class NativeSheetHydrationService {
                   .read(personalizationSettingsProvider.notifier)
                   .togglePinnedModel(modelId)
             : null,
-        onReasoningEffortChanged: effortModel == null || !effortPolicy.visible
-            ? null
-            : (value) => selectReasoningEffortForModel(
-                _ref,
-                effortModel,
-                value,
-                target: reasoningPickTarget,
-              ),
+        onReasoningEffortChanged: effortPolicy.visible ? effortRow?.pick : null,
         models: nativePresentationOptions,
         rethrowErrors: rethrowErrors,
       );
-      final lateEffortModel = effortHydrated ? null : effortModel;
-      final lateEffortHydration = effortHydrated ? null : effortHydration;
-      if (lateEffortModel != null && lateEffortHydration != null) {
+      if (effortRow != null && effortHydration != null) {
         unawaited(
-          lateEffortHydration
+          effortHydration
               .then((detail) async {
                 if (!detail.canUsePersonalizationFallback ||
                     !context.mounted ||
@@ -827,33 +816,7 @@ class NativeSheetHydrationService {
                     !identical(_ref.read(apiServiceProvider), api)) {
                   return;
                 }
-                final hydrated = nativeHydratedServerReasoningEffort(
-                  model: lateEffortModel,
-                  detail: detail,
-                  personalizationEffort: _ref
-                      .read(personalizationSettingsProvider)
-                      .asData
-                      ?.value
-                      .reasoningEffort,
-                  localEffort: localReasoningEffortForModel(
-                    _ref.read,
-                    lateEffortModel,
-                  ),
-                );
-                await bridge.updateModelSelectorReasoningEffort(
-                  presentationId: presentationId,
-                  value: hydrated.value,
-                  options: hydrated.policy.options,
-                  allowsCustom: hydrated.policy.allowsCustom,
-                  onReasoningEffortChanged: hydrated.policy.visible
-                      ? (value) => selectReasoningEffortForModel(
-                          _ref,
-                          lateEffortModel,
-                          value,
-                          target: reasoningPickTarget,
-                        )
-                      : null,
-                );
+                await effortRow.show();
               })
               .catchError((Object error, StackTrace stackTrace) {
                 DebugLogger.error(
@@ -928,6 +891,18 @@ class NativeSheetHydrationService {
         stackTrace: stackTrace,
       );
     }
+  }
+
+  /// Fills in page [detailId] as it comes on screen. Only this starts to
+  /// follow what a page shows: [hydrateDetail] alone can finish a change after
+  /// the page has closed.
+  Future<void> openDetail(String detailId) {
+    if (detailId == NativeSheetRoutes.voice) {
+      _voiceOnScreen = true;
+    } else {
+      _stopFollowingAutoSend();
+    }
+    return hydrateDetail(detailId);
   }
 
   Future<void> hydrateDetail(String detailId) async {
@@ -1639,81 +1614,6 @@ class NativeSheetHydrationService {
     );
   }
 
-  /// The Voice pages, with [detailId] as the one patched: iOS redraws only
-  /// the page a patch is for, so the page on screen must be that one.
-  ///
-  /// The Voice provider page shows no speech voices, so it is patched alone
-  /// and at once: waiting for the voices would let the patch land over text
-  /// the user is typing. The Voice page redraws itself when it reappears.
-  Future<void> _hydrateNativeVoiceDetail(
-    AppLocalizations l10n, {
-    required String detailId,
-  }) async {
-    final appSettings = _ref.read(appSettingsProvider);
-    final providerOnly = detailId == NativeSheetRoutes.voiceProvider;
-    var ttsVoices = const <Map<String, dynamic>>[];
-    if (!providerOnly) {
-      ttsVoices = await _loadNativeTtsVoices(appSettings);
-    }
-    final nativeAudio = buildNativeAudioSheetParts(
-      l10n,
-      appSettings,
-      ttsVoices: ttsVoices,
-      voiceProviderCandidates:
-          (_ref.read(directConnectionProfilesProvider).value ?? const [])
-              .where(canBeVoiceProvider)
-              .toList(growable: false),
-      serverOffersVoiceChoice:
-          _ref.read(serverSpeechProviderProvider)?.offersVoiceChoice ?? false,
-      // The provider's page shows no engines.
-      availability: providerOnly
-          ? const NativeVoiceEngineAvailability()
-          : readNativeVoiceEngineAvailability(_ref.read),
-    );
-    if (providerOnly) {
-      await _applyNativeDetail(nativeAudio.voiceProviderDetail);
-      return;
-    }
-    final pages = [
-      NativeSheetDetailConfig(
-        id: NativeSheetRoutes.voice,
-        title: l10n.voice,
-        discardPrompt: nativeDiscardPrompt(l10n),
-        sections: nativeAudio.mainSections,
-      ),
-      nativeAudio.voicePickerDetail,
-      nativeAudio.voiceProviderDetail,
-    ];
-    final patched = pages.firstWhere(
-      (page) => page.id == detailId,
-      orElse: () => pages.first,
-    );
-    await _applyNativeDetail(
-      patched,
-      detailSheets: [
-        for (final page in pages)
-          if (page.id != patched.id) page,
-      ],
-    );
-  }
-
-  Future<List<Map<String, dynamic>>> _loadNativeTtsVoices(
-    AppSettings appSettings,
-  ) async {
-    try {
-      final ttsService = _ref.read(textToSpeechServiceProvider);
-      await ttsService.updateSettings(engine: appSettings.ttsEngine);
-      return await ttsService.getAvailableVoices();
-    } catch (error, stackTrace) {
-      DebugLogger.warning(
-        'native-tts-voices-load-failed',
-        scope: 'native-sheet',
-        data: {'error': error, 'stackTrace': stackTrace},
-      );
-      return const <Map<String, dynamic>>[];
-    }
-  }
-
   Future<void> _applyNativeAppearanceDetail(AppLocalizations l10n) async {
     try {
       final themeMode = _ref.read(appThemeModeProvider);
@@ -2258,6 +2158,7 @@ class NativeSheetHydrationService {
 
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
+    if (detailId == NativeSheetRoutes.voice) _stopFollowingAutoSend();
     if (detailId != nativeSocketHealthDetailId) return;
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;

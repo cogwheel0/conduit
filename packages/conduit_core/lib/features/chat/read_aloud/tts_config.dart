@@ -1,6 +1,10 @@
 import 'package:conduit_markdown/conduit_markdown.dart'
     show speechSplitOnPunctuation;
 
+/// The voice of one reading, whatever voice is saved; null is the engine's
+/// default.
+typedef TtsVoiceSample = ({String? voice});
+
 /// Configuration for TTS playback.
 class TtsConfig {
   const TtsConfig({

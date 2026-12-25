@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "Twoje połączenia zostały zmienione w innym miejscu. Spróbuj ponownie.",
   "desktopAccountChangeFailed": "Nie udało się zmienić konta. Spróbuj ponownie.",
   "desktopAccountNothingToCancel": "To logowanie zostało już zakończone, więc nie było czego anulować.",
   "desktopAccountSignedOut": "Wylogowano z konta {name}.",

@@ -176,9 +176,11 @@ Future<void> runQueuedCompletion(
     inOpenChat: true,
     admitted: admittedToolServers,
   );
+  var titleGiven = false;
   requireActiveOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -259,6 +261,7 @@ Future<void> runQueuedCompletion(
           .read(chatMessagesProvider.notifier)
           .removeMessageById(assistantMessageId),
     );
+    titleGiven = await _named(owner, assistantMessageId);
     final ChatCompletionSession session;
     try {
       session = await api.sendMessageSession(
@@ -308,6 +311,7 @@ Future<void> runQueuedCompletion(
       return;
     } on ChatCompletionHttpException catch (refusal) {
       if (refusal.mayPassLater) rethrow;
+      await _deferUnlessServerRefused(ref, refusal);
       await _settleRefusedOpenWebUiCompletion(
         ref,
         owner: owner,
@@ -558,9 +562,11 @@ Future<void> runHeadlessCompletion(
     inOpenChat: false,
     admitted: admittedToolServers,
   );
+  var titleGiven = false;
   requireCurrentOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
+    titleGiven: titleGiven,
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -623,6 +629,7 @@ Future<void> runHeadlessCompletion(
     askToQueue,
     socketSessionId,
   );
+  titleGiven = await _named(owner, assistantMessageId);
   final ChatCompletionSession session;
   try {
     session = await api.sendMessageSession(
@@ -672,6 +679,7 @@ Future<void> runHeadlessCompletion(
     return;
   } on ChatCompletionHttpException catch (refusal) {
     if (refusal.mayPassLater) rethrow;
+    await _deferUnlessServerRefused(ref, refusal);
     await _settleRefusedOpenWebUiCompletion(
       ref,
       owner: owner,
@@ -728,6 +736,12 @@ Future<bool> _takeQueueAsk(
   if (!askToQueue) return false;
   return database.outboxDao.takeQueueAsk(owner.chatId, assistantMessageId);
 }
+
+/// Whether the person has named the chat, as the request for its answer goes
+/// out ([OutboxCompletionTries.nameCompletions]): it asks for no title then.
+Future<bool> _named(OpenWebUiCompletionOwner owner, String answerId) async =>
+    await owner.database?.outboxDao.completionNamed(owner.chatId, answerId) ??
+    false;
 
 /// The answers whose request the server held ([ChatCompletionHeld]), as
 /// [settleHeldOpenWebUiCompletion] records them before settling them. What
@@ -957,6 +971,16 @@ Future<void> settleStoppedOpenWebUiCompletion(
   }
 }
 
+Future<void> _deferUnlessServerRefused(
+  dynamic ref,
+  ChatCompletionHttpException refusal,
+) async {
+  if (!mayBeProxyAnswer(refusal.statusCode) || refusal.relay != null) return;
+  final proxy =
+      ref.read(proxySignInNeededProvider.notifier) as ProxySignInNeeded;
+  if (!await proxy.serverAnswers()) throw const RefusalUnconfirmed();
+}
+
 /// Without this a refusal went back to the outbox as a transient failure:
 /// the answer streamed on with nothing behind it while the drainer sent the
 /// same refused request four more times, then parked it with the answer
@@ -1008,7 +1032,9 @@ Future<Never> _settleRefusedOpenWebUiCompletion(
       await owner.database?.messagesDao.markAssistantCompletionRefused(
         chatId: owner.chatId,
         messageId: assistantMessageId,
-        error: parentGone ? null : chatMessageErrorFor(refusal),
+        error: parentGone
+            ? null
+            : chatMessageErrorFor(refusal, _openWebUiSource(ref)),
       );
     });
   } catch (cause, stackTrace) {

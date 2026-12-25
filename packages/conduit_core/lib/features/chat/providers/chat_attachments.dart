@@ -224,7 +224,8 @@ bool isSendBlocked({
       !hasTrustedDirectBinding;
 }
 
-@visibleForTesting
+/// Whether a turn on a model may go on in [conversation]: a chat kept on the
+/// device takes only a Direct connection that runs from it.
 bool isModelCompatibleWithConversation({
   required Conversation? conversation,
   required bool hasTrustedDirectBinding,
@@ -362,11 +363,10 @@ Future<_PreparedDirectDocuments> _prepareDirectDocuments(
       }
       throw DirectFileRefusedException(
         FileRefusal(
-          // One uploaded for another model is not here to read; attached
-          // again, it is.
+          // One uploaded for another model is not here to read.
           attachmentId.startsWith(kDirectOpenRouterPdfAttachmentPrefix)
               ? FileRefusalReason.fileUnsupported
-              : FileRefusalReason.fileUnreadable,
+              : FileRefusalReason.attachedForAnotherModel,
           name: directShownFileName(state.fileName),
         ),
       );

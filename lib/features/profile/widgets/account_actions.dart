@@ -3,7 +3,8 @@ export 'package:conduit_core/providers/primary_account_switcher.dart'
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/auth/token_validator.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart'
+    show isConfirmedAuthFailure;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -167,8 +168,8 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
 /// signed in, as when a push check found its session refused: switching to
 /// it only answers that it is already active.
 ///
-/// Asks its server about the session. A token past its expiry, or one the
-/// server refuses, goes through the app's own expired-session flow
+/// Asks its server about the session, whatever the token says of its own
+/// time. One the server refuses goes through the app's own expired-session flow
 /// ([AuthStateManager.onTokenInvalidated]: a silent sign-in with saved
 /// credentials, else sign-in). Answers whether the session still works; a
 /// server that cannot be reached says nothing against it, and neither does
@@ -176,12 +177,7 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
 Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
   final api = container.read(apiServiceProvider);
   final token = api?.authToken;
-  final expired =
-      api == null ||
-      token == null ||
-      token.isEmpty ||
-      TokenValidator.validateTokenFormat(token).isExpired;
-  if (!expired) {
+  if (api != null && token != null && token.isNotEmpty) {
     // Listened to while the server answers, so that signing out and in again
     // with the same token (an API key) still counts as another session.
     final session = container.listen(
@@ -196,7 +192,10 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
       );
       return true;
     } on DioException catch (error) {
-      if (error.response?.statusCode != 401) return true;
+      // Nor does a refusal by a proxy in front of the server.
+      if (error.response?.statusCode != 401 || !isConfirmedAuthFailure(error)) {
+        return true;
+      }
       // The expired-session flow clears whatever session is current. A
       // switch or a sign-in while the server answered made another one
       // current, which this refusal says nothing about.

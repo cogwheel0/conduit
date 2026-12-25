@@ -389,7 +389,21 @@ void main() {
     testWidgets('a new event starts from the navigation bar', (tester) async {
       await pumpCalendar(tester);
 
-      expect(find.byTooltip('New Event'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is AdaptiveTooltip && widget.message == 'New Event',
+        ),
+        findsOneWidget,
+      );
+      // One stop for a screen reader, though the tooltip has the same words.
+      expect(
+        find.semantics.byPredicate((node) {
+          final data = node.getSemanticsData();
+          return !node.isMergedIntoParent &&
+              (data.label == 'New Event' || data.tooltip == 'New Event');
+        }),
+        findsOne,
+      );
       await tester.tap(find.byKey(const Key('calendar-add-event')));
       await tester.pumpAndSettle();
       expect(find.text('New Event'), findsWidgets);

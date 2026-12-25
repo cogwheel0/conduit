@@ -15,6 +15,7 @@ import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 
 import '../utils/channel_presentation.dart';
 import '../../../core/services/native_sheet_bridge.dart';
@@ -46,6 +47,7 @@ import 'package:conduit_core/features/channels/providers/channel_members_provide
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
@@ -58,6 +60,7 @@ import '../widgets/channel_form_dialog.dart';
 import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
 import '../widgets/channel_message_reactions.dart';
+import '../widgets/channel_read_state.dart';
 import '../widgets/thread_panel.dart';
 import 'shown_channel_report.dart';
 
@@ -105,8 +108,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   ChannelMessage? _threadParent;
   late final ChannelSocketHandler _socketHandler;
   int _channelLoadGeneration = 0;
-  bool _channelLookupFailed = false;
+  AsyncValue<void> _details = const AsyncLoading();
   int _threadTargetGeneration = 0;
+
+  /// The thread to open on arrival, until it is read.
+  String? _threadTarget;
   ApiService? _channelOwnerApi;
   Object? _channelOwnerAuthSessionEpoch;
   bool _channelReloadScheduled = false;
@@ -297,7 +303,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Future<void> _loadChannel() async {
     final channelId = widget.channelId;
     final generation = ++_channelLoadGeneration;
-    if (_channelLookupFailed) setState(() => _channelLookupFailed = false);
+    final failed = _details.hasError;
+    _details = const AsyncLoading();
+    if (failed) setState(() {});
     ref.invalidate(channelMessagesProvider(channelId));
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
@@ -309,6 +317,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         return;
       }
       final channel = Channel.fromJson(json);
+      _details = const AsyncData(null);
+      ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       ref.read(activeChannelProvider.notifier).set(channel);
       ref.read(channelSocketHandlerProvider.notifier).emitLastReadAt(channelId);
       // Reset-on-visit: clear the local unread badge to match the server-side
@@ -321,8 +331,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         error: e,
         stackTrace: s,
       );
-      if (mounted && generation == _channelLoadGeneration) {
-        setState(() => _channelLookupFailed = true);
+      if (generation == _channelLoadGeneration &&
+          _ownsChannelRequest(api, authSessionEpoch, channelId)) {
+        setState(() => _details = AsyncError(e, s));
+        ref.read(refusedChannelsProvider.notifier).readEnded(channelId, e);
       }
     }
   }
@@ -347,6 +359,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     setState(() => _isLoadingMore = true);
     try {
       await notifier.loadMore();
+    } catch (e) {
+      // Those shown stay, and scrolling up asks again.
+      DebugLogger.error('older-failed', scope: 'channels/page', error: e);
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
         setState(() => _isLoadingMore = false);
@@ -424,7 +439,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       if (l10n != null) {
         AdaptiveSnackBar.show(
           context,
-          message: l10n.channelSendError,
+          message: channelFailureText(ref, l10n, e, l10n.channelSendError),
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -741,9 +756,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           )) {
         return;
       }
+      final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(
         context,
-        message: AppLocalizations.of(context)!.channelSendError,
+        message: channelFailureText(ref, l10n, e, l10n.channelSendError),
         type: AdaptiveSnackBarType.error,
       );
     } finally {
@@ -945,7 +961,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       ),
       // As the composer decides: only while posting is allowed.
       if (channelAcceptsPostsHere(ref.read, widget.channelId) ??
-          _channelLookupFailed)
+          _details.hasError)
         ConduitContextMenuAction(
           cupertinoIcon: CupertinoIcons.reply,
           sfSymbol: 'arrowshape.turn.up.left',
@@ -1439,6 +1455,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     List<AdaptivePopupMenuEntry> menuItems,
     ValueChanged<String> onMenuSelected,
   ) {
+    if (ref.watch(channelRefusedProvider(widget.channelId))) return const [];
     return buildConduitAdaptiveToolbarActionWidgets([
       if (channel?.userCount case final memberCount?)
         ConduitAdaptiveAppBarIconButton(
@@ -1497,6 +1514,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final useNativeActionGroup =
         Platform.isIOS &&
         conduitSupportsNativeGlass() &&
+        actions.isNotEmpty &&
         nativeMenuAction != null;
     final nativeActions = <ConduitNativeToolbarAction>[
       if (memberCount != null)
@@ -1529,8 +1547,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
   Widget _buildScaffold(BuildContext context, ConduitThemeExtension theme) {
     final l10n = AppLocalizations.of(context)!;
-    final channel = ref.watch(activeChannelProvider);
-    final messagesAsync = ref.watch(channelMessagesProvider(widget.channelId));
+    final channel = watchKnownChannel(ref, widget.channelId);
+    final refused = ref.watch(channelRefusedProvider(widget.channelId));
+    final messages = channelMessagesProvider(widget.channelId);
+    final messagesAsync = ref.watch(messages);
+    final own = !refused && ref.read(messages.notifier).holdsOwnMessages;
+    ref.listen(isOnlineProvider, (_, online) {
+      if (online) _readAgain(read: messagesAsync.isRead && own);
+    });
     // Private app replies last while the channel is on screen, as on the web,
     // including while its messages reload.
     ref.watch(channelAppRepliesProvider(widget.channelId, null));
@@ -1547,7 +1571,16 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: messagesAsync.when(
+                      child: ChannelReadState(
+                        read: messagesAsync,
+                        own: own,
+                        empty: messagesAsync.value?.isEmpty ?? true,
+                        refused: refused,
+                        onRetry: () => _readAgain(read: false),
+                        loading: const Center(
+                          child: AdaptiveProgressIndicator(),
+                        ),
+                        failed: (reason) => Center(child: reason),
                         data: (messages) => NativeContextMenuViewport(
                           padding: EdgeInsets.only(
                             top:
@@ -1556,16 +1589,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                             bottom: math.max(0, _composerHeight - Spacing.xl),
                           ),
                           child: _buildMessageList(messages, theme, l10n),
-                        ),
-                        loading: () =>
-                            const Center(child: AdaptiveProgressIndicator()),
-                        error: (error, _) => Center(
-                          child: Text(
-                            error.toString(),
-                            style: AppTypography.bodyMediumStyle.copyWith(
-                              color: theme.error,
-                            ),
-                          ),
                         ),
                       ),
                     ),
@@ -1830,7 +1853,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                 onSendMessage: _sendMessage,
                 placeholder: l10n.channelInputPlaceholder,
                 overflowButtonBuilder: _buildAttachmentButton,
-                lookupFailed: _channelLookupFailed,
+                lookupFailed: _details.hasError,
                 replyTo: _replyToMessage,
                 onClearReply: _clearReplyTo,
               ),

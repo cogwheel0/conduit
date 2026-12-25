@@ -133,7 +133,8 @@ Future<Conversation?> pullOwnedChat(
 /// The stored answer [answerId] and its `done` mark, by its own id: it may be
 /// a comparison's other answer, or on a branch the chat no longer shows. A
 /// chat the server keeps without a history stores its plain list of messages
-/// instead of rows. Of a chat not stored, only [copy], just read, has it.
+/// instead of rows. Of a chat not stored, only [copy], just read, has it. The
+/// question's other answers come as its versions, as in the whole chat.
 Future<({ChatMessage answer, bool? done})?> _storedAnswer(
   dynamic ref,
   OpenWebUiCompletionOwner owner,
@@ -143,11 +144,18 @@ Future<({ChatMessage answer, bool? done})?> _storedAnswer(
   final db = owner.database;
   final chat = await db?.chatsDao.getChat(owner.chatId);
   final row = await db?.messagesDao.getMessage(owner.chatId, answerId);
+  final questionId = row?.parentId;
+  final turn = questionId == null
+      ? [?row]
+      : [
+          ?await db?.messagesDao.getMessage(owner.chatId, questionId),
+          ...?await db?.messagesDao.getAnswersTo(owner.chatId, questionId),
+        ];
   final read = chat == null
       ? copy
       : await assembleConversationGuarded(
           row == null ? chat : chat.copyWith(currentMessageId: Value(answerId)),
-          [?row],
+          turn,
           offload: (envelope) =>
               (ref.read(workerManagerProvider) as WorkerManager).schedule(
                 parseFullConversationModelWorker,

@@ -9,6 +9,9 @@ typedef InMemoryAnswer = ({int status, String type, String body});
 abstract class InMemoryHttp extends HttpOverrides {
   Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers);
 
+  /// Where [url] redirects to, when it does.
+  String? redirectOf(Uri url) => null;
+
   @override
   HttpClient createHttpClient(SecurityContext? context) => _Client(this);
 }
@@ -40,7 +43,7 @@ final class _Request implements HttpClientRequest {
 
   @override
   Future<HttpClientResponse> close() async =>
-      _Response(await http.answer(url, headers));
+      _Response(await http.answer(url, headers), http.redirectOf(url));
 
   @override
   Future<void> addStream(Stream<List<int>> stream) => stream.drain<void>();
@@ -50,12 +53,13 @@ final class _Request implements HttpClientRequest {
 }
 
 final class _Response extends Stream<List<int>> implements HttpClientResponse {
-  _Response(this.answer);
+  _Response(this.answer, this.location);
 
   final InMemoryAnswer answer;
+  final String? location;
 
   @override
-  int get statusCode => answer.status;
+  int get statusCode => location == null ? answer.status : 301;
 
   @override
   String get reasonPhrase => 'OK';
@@ -70,8 +74,11 @@ final class _Response extends Stream<List<int>> implements HttpClientResponse {
   X509Certificate? get certificate => null;
 
   @override
-  HttpHeaders get headers =>
-      _Headers()..set(HttpHeaders.contentTypeHeader, answer.type);
+  HttpHeaders get headers {
+    final headers = _Headers()..set(HttpHeaders.contentTypeHeader, answer.type);
+    if (location case final to?) headers.set(HttpHeaders.locationHeader, to);
+    return headers;
+  }
 
   @override
   StreamSubscription<List<int>> listen(

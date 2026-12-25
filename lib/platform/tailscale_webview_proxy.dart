@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:collection/collection.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
     show PlatformInfo;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -135,6 +136,8 @@ final class WebViewProxySync<T> {
   }
 }
 
+typedef WhyNotShown = String Function(AppLocalizations l10n);
+
 /// Holds a sign-in page's first load until the web views' rule counts its
 /// server, saved or not yet: the server is held as saved with [routing]
 /// until [dispose] ([TailscaleRouter.holdDraft]), the saved servers are read
@@ -149,7 +152,8 @@ final class TailscaleWebViewGate {
     ServerTailscaleRouting routing, {
     TailscaleRouter? router,
     WebViewProxySync<TailscaleRouter>? sync,
-  }) {
+  }) : _page = Uri.tryParse(url),
+       _routing = routing {
     final proxy = sync ?? debugEmbedRule?.sync ?? _platformSync;
     if (proxy == null) {
       _ready = () async => true;
@@ -157,6 +161,7 @@ final class TailscaleWebViewGate {
       return;
     }
     final active = router ?? debugEmbedRule?.router ?? TailscaleRouter.instance;
+    _router = active;
     final letGo = active.holdDraft(url, routing);
     _release = () {
       letGo();
@@ -173,7 +178,7 @@ final class TailscaleWebViewGate {
         active.decide(page, explicitOverride: routing, waited: true)
             is! TailscaleDirectRoute ||
         _ruleCovers(active, tailscaleHostKey(page.host));
-    final page = Uri.tryParse(url);
+    final page = _page;
     _ready = () async {
       await active.waitForServers();
       proxy.request(active);
@@ -181,12 +186,7 @@ final class TailscaleWebViewGate {
       return page == null || page.host.isEmpty || !needsRule(page, routing);
     };
     _refuses = (later) async {
-      final own =
-          page != null &&
-          tailscaleHostKey(later.host) == tailscaleHostKey(page.host);
-      if (!needsRule(later, own ? routing : ServerTailscaleRouting.auto)) {
-        return false;
-      }
+      if (!needsRule(later, _routingOf(later))) return false;
       if (!proxy.isFor(active)) proxy.request(active);
       return !await applied();
     };
@@ -268,9 +268,40 @@ final class TailscaleWebViewGate {
       ? null
       : _webViewProxySync;
 
+  final Uri? _page;
+  final ServerTailscaleRouting _routing;
   late final Future<bool> Function() _ready;
   late final Future<bool> Function(Uri later) _refuses;
   void Function()? _release;
+  TailscaleRouter? _router;
+
+  /// Whether a saved-server list that could not be read is why a page is not
+  /// shown: this gate's own, not [ready]; the one [at], whose load failed; or
+  /// [stopped], which it was not let go on to.
+  bool serversUnread({Uri? at, Uri? stopped}) {
+    final page = at ?? stopped ?? _page;
+    if (page == null) return false;
+    return _router?.webViewRefusalFor(
+          page,
+          routing: _routingOf(page),
+          leavesOutDirect:
+              at != null && defaultTargetPlatform == TargetPlatform.android,
+        ) !=
+        null;
+  }
+
+  /// What a page not [ready], or whose load of [at] failed, says: that
+  /// ([serversUnread]), else its own words. [stops] asks it itself.
+  WhyNotShown why(WhyNotShown otherwise, {Uri? at, Uri? stopped}) =>
+      serversUnread(at: at, stopped: stopped)
+      ? (l10n) => l10n.webPageServersUnread
+      : otherwise;
+
+  /// The page's own host is reached as its server is, any other as saved.
+  ServerTailscaleRouting _routingOf(Uri page) =>
+      tailscaleHostKey(page.host) == tailscaleHostKey(_page?.host ?? '')
+      ? _routing
+      : ServerTailscaleRouting.auto;
 
   /// Whether the page may load: once the saved servers are read and the
   /// rule is applied, true unless the page needs a rule not in force.
@@ -278,8 +309,8 @@ final class TailscaleWebViewGate {
 
   /// Whether [action], a navigation of the page this gate opened, must be
   /// cancelled: it goes to a host that needs the rule, and the rule is not in
-  /// force. When it is the page itself, [onPage] is told the host first, for
-  /// the window to stop and say why; a frame alone stays empty.
+  /// force. When it is the page itself, [onPage] is told why first, for the
+  /// window to stop and say it; a frame alone stays empty.
   ///
   /// With no rule, this is all that keeps a redirect off the ordinary
   /// network, and it hears of navigations only (#2143). iOS asks for every
@@ -288,11 +319,13 @@ final class TailscaleWebViewGate {
   /// for images, scripts and requests.
   Future<bool> stops(
     NavigationAction action,
-    void Function(String host) onPage,
+    void Function(WhyNotShown why) onPage,
   ) async {
     final url = action.request.url;
     if (url == null || !await stopsAddress(url)) return false;
-    if (action.isForMainFrame) onPage(url.host);
+    if (action.isForMainFrame) {
+      onPage(why((l10n) => l10n.signInNeedsTailscale(url.host), stopped: url));
+    }
     return true;
   }
 

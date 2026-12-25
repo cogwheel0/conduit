@@ -53,6 +53,8 @@ void remapRouteSync(Ref ref) {
   final sub = ref.read(syncEngineProvider.notifier).remapEvents.listen((event) {
     if (event.entityKind == 'chat') {
       applyChatRemapToActiveConversation(ref, event);
+      // A folder read just before has the server's row beside the local one.
+      ref.read(conversationsProvider.notifier).refreshFolderConversations();
     } else if (event.entityKind == 'folder') {
       final pending = ref.read(pendingFolderIdProvider);
       if (pending == event.fromId) {

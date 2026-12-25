@@ -54,6 +54,22 @@ final class _HeldCall {
 }
 
 void _realtimeHoldCases() {
+  for (final kind in [
+    ChatVoiceModeError.callCutOff,
+    ChatVoiceModeError.callRefused,
+  ]) {
+    test('a call that ends by itself says why ($kind)', () async {
+      final call = _HeldCall()..bridge.endKind = kind;
+      await call.start();
+      call.bridge.drop('Voice connection closed.');
+      await pumpEventQueue();
+      check(call.phase).equals(ChatVoiceModePhase.error);
+      check(
+        call.container.read(chatVoiceModeControllerProvider).errorKind,
+      ).equals(kind);
+    });
+  }
+
   for (final how in ['a phone call', 'an interruption']) {
     test('$how pauses it, and it goes on once given back', () async {
       final call = _HeldCall();
@@ -471,6 +487,7 @@ final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
   final inbox = StreamController<String>.broadcast();
   final sent = <String>[];
   var open = false;
+  var released = false;
   var closed = false;
 
   @override
@@ -500,7 +517,10 @@ final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
   Future<void> openMicrophone() async => open = true;
 
   @override
-  Future<void> releaseMicrophone() async => open = false;
+  Future<void> releaseMicrophone() async {
+    open = false;
+    released = true;
+  }
 
   @override
   Future<void> close() async => closed = true;
@@ -521,12 +541,15 @@ final class _RealtimeBridge implements RealtimeBridgeTransport {
   void drop(String why) => _closed.complete(why);
 
   @override
+  ChatVoiceModeError endKind = ChatVoiceModeError.callCutOff;
+
+  @override
   Future<RealtimeBridgeReady> open() async {
     opened = true;
     final refusal = this.refusal;
     if (refusal != null) {
       if (!_closed.isCompleted) _closed.complete(refusal);
-      throw RealtimeBridgeException(refusal);
+      throw RealtimeBridgeException(refusal, kind: ChatVoiceModeError.message);
     }
     final opening = this.opening;
     if (opening != null) {

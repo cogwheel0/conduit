@@ -1,5 +1,5 @@
 import 'dart:async';
-
+import 'dart:io';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'dart:typed_data';
 import 'package:drift/native.dart';
@@ -7,8 +7,10 @@ import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import '../../../support/native_database.dart';
 
@@ -22,29 +24,41 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing/fake_user_settings_server.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+part 'support/modern_chat_input_dictation_fakes.dart';
 
 /// Dictation transcribes into the draft; sending is a separate action.
 void main() {
   const model = Model(id: 'alpha', name: 'Alpha');
 
   late List<String> sends;
+  late _Queue queue;
   late _DictatingVoiceInput voice;
   late ProviderContainer container;
+
+  /// Whether the composer can send at all, as the chat page says it.
+  late ValueNotifier<bool> enabled;
 
   Future<void> pump(
     WidgetTester tester, {
@@ -52,8 +66,13 @@ void main() {
     NativeChatPageLink? nativePage,
     bool notesOn = false,
     VoiceInputService? service,
+    Map<String, dynamic>? chatPermissions,
+    bool autoSend = false,
+    ApiService? account,
+    Future<bool> Function(String text)? onPostDraft,
   }) async {
     sends = [];
+    enabled = ValueNotifier(true);
     voice = _DictatingVoiceInput();
     container = ProviderContainer(
       overrides: [
@@ -65,7 +84,20 @@ void main() {
         ],
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
         voiceInputServiceProvider.overrideWithValue(service ?? voice),
-        voiceInputAvailableProvider.overrideWith((ref) async => true),
+        if (account != null) ...[
+          apiServiceProvider.overrideWithValue(account),
+          composerBusyFactsProvider.overrideWithValue(_idle),
+        ] else ...[
+          dictationAutoSendProvider.overrideWith(() => _AutoSend(autoSend)),
+          composerBusyFactsProvider.overrideWith((ref) => ref.watch(_busy)),
+          chatDraftQueueProvider.overrideWith(() => queue = _Queue()),
+        ],
+        if (chatPermissions == null)
+          voiceInputAvailableProvider.overrideWith((ref) async => true)
+        else
+          userPermissionsProvider.overrideWith(
+            (ref) async => {'chat': chatPermissions},
+          ),
         selectedModelProvider.overrideWith(() => _Selected(model)),
         activeConversationProvider.overrideWith(() => _Active('chat-a')),
         modelsProvider.overrideWith(() => _Models(const [model])),
@@ -101,11 +133,18 @@ void main() {
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: ModernChatInput(
-              onSendMessage: sends.add,
-              // As the chat page names it, so text given back reaches it.
-              composerTextInsertionTargetId: chatComposerTextInsertionTargetId,
-              nativePage: nativePage,
+            body: ValueListenableBuilder(
+              valueListenable: enabled,
+              builder: (context, enabled, _) => ModernChatInput(
+                enabled: enabled,
+                onSendMessage: sends.add,
+                onPostDraft: onPostDraft,
+                onVoiceCall: chatPermissions == null ? null : () {},
+                // As the chat page names it, so text given back reaches it.
+                composerTextInsertionTargetId:
+                    chatComposerTextInsertionTargetId,
+                nativePage: nativePage,
+              ),
             ),
           ),
         ),
@@ -121,6 +160,19 @@ void main() {
     await tester.tap(find.byIcon(Icons.mic));
     await tester.pumpAndSettle();
     expect(voice.listening, isTrue);
+  }
+
+  const callButton = ValueKey('primary-btn-voice-call');
+  for (final (permissions, microphone, call) in [
+    (const {'stt': false, 'call': true}, false, true),
+    (const {'stt': true, 'call': false}, true, false),
+    (const {'stt': true, 'call': true}, true, true),
+  ]) {
+    testWidgets('an account with $permissions', (tester) async {
+      await pump(tester, chatPermissions: permissions);
+      expect(find.byIcon(Icons.mic).evaluate().isNotEmpty, microphone);
+      expect(find.byKey(callButton).evaluate().isNotEmpty, call);
+    });
   }
 
   // A message given back to the composer (a send Hermes did not take) went
@@ -172,6 +224,247 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pumpAndSettle();
     expect(sends, ['A small garden. Add a blue pot.']);
+  });
+
+  for (final byStop in [true, false]) {
+    testWidgets('with Auto-Send, a dictation ended ${byStop ? 'by Stop' : 'by '
+        'itself'} is sent with what was typed', (tester) async {
+      await pump(tester, autoSend: true);
+      await tester.enterText(find.byType(TextField), 'A small garden.');
+      await startDictation(tester);
+      if (byStop) {
+        voice.transcriptOnStop = 'Add a blue pot.';
+        await tester.tap(
+          find.byKey(const ValueKey('composer-dictation-stop-button')),
+        );
+      } else {
+        voice
+          ..say('Add a blue pot.')
+          ..end();
+      }
+      await tester.pumpAndSettle();
+      expect(sends, ['A small garden. Add a blue pot.']);
+      expect(composerText(tester), isEmpty);
+    });
+  }
+
+  testWidgets('with Auto-Send, words wait in the box after an error, when they '
+      'are not complete, for another chat or model, in a channel, and with '
+      'nothing said', (tester) async {
+    final posts = <String>[];
+    for (final (what, act, kept) in <(String, void Function(), String)>[
+      ('nothing said', () => voice.end(), ''),
+      ('an error', () => voice.fail(StateError('noise')), 'Blue pots'),
+      ('not complete', () => voice.end(complete: false), 'Blue pots'),
+      (
+        'another model',
+        () {
+          container
+              .read(selectedModelProvider.notifier)
+              .set(const Model(id: 'beta', name: 'Beta'));
+          voice.end();
+        },
+        'Blue pots',
+      ),
+      ('a channel', () => voice.end(), 'Blue pots'),
+    ]) {
+      await pump(
+        tester,
+        autoSend: true,
+        onPostDraft: what == 'a channel'
+            ? (text) async {
+                posts.add(text);
+                return true;
+              }
+            : null,
+      );
+      await startDictation(tester);
+      if (kept.isNotEmpty) voice.say(kept);
+      await tester.pump();
+      act();
+      await tester.pumpAndSettle();
+      expect(sends, isEmpty, reason: what);
+      expect(posts, isEmpty, reason: what);
+      expect(composerText(tester), kept, reason: what);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    }
+
+    await pump(tester, autoSend: true);
+    await startDictation(tester);
+    voice
+      ..transcriptOnStop = 'Blue pots'
+      ..stopGate = Completer<void>();
+    await tester.tap(
+      find.byKey(const ValueKey('composer-dictation-stop-button')),
+    );
+    await tester.pump();
+    container.read(activeConversationProvider.notifier).set(_stored('chat-b'));
+    voice.stopGate!.complete();
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
+  });
+
+  testWidgets('with Auto-Send, a message whose file is still uploading waits in '
+      'the box, also while an answer runs and under the native page', (
+    tester,
+  ) async {
+    for (final (busy, page) in [
+      (_idle, null),
+      (_answering, null),
+      (_answering, _CoveringPage()),
+    ]) {
+      await pump(tester, autoSend: true, nativePage: page);
+      container.read(_busy.notifier).become(busy);
+      await startDictation(tester);
+      container.read(attachedFilesProvider.notifier).state = [
+        FileUploadState(
+          file: File('/synthetic/tray/reeds.png'),
+          fileName: 'reeds.png',
+          fileSize: 3,
+          progress: 0.5,
+          status: FileUploadStatus.uploading,
+        ),
+      ];
+      voice
+        ..say('Blue pots')
+        ..end();
+      // Its spinner never settles.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(sends, isEmpty);
+      expect(page?.sent ?? const [], isEmpty);
+      expect(composerText(tester), 'Blue pots');
+      expect(container.read(attachedFilesProvider), hasLength(1));
+      container.read(chatDraftQueueProvider);
+      expect(queue.queued, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('with Auto-Send, words wait in the box while the expanded editor '
+      'is open, which does not show them', (tester) async {
+    await pump(tester, autoSend: true);
+    await tester.enterText(
+      find.byType(TextField),
+      [for (var i = 0; i < 12; i++) 'Row $i of the bed'].join('\n'),
+    );
+    await startDictation(tester);
+    final typed = composerText(tester);
+    await tester.tap(find.byIcon(Icons.open_in_full));
+    await tester.pumpAndSettle();
+    voice
+      ..say('Add a blue pot.')
+      ..end();
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
+    expect(typed, isNotEmpty);
+  });
+
+  testWidgets('with Auto-Send, the native page sends the words, and only if all '
+      'still holds once it can', (tester) async {
+    for (final (what, meanwhile) in <(String, void Function())>[
+      ('nothing', () {}),
+      (
+        'another model',
+        () => container
+            .read(selectedModelProvider.notifier)
+            .set(const Model(id: 'beta', name: 'Beta')),
+      ),
+      (
+        'another chat',
+        () => container
+            .read(activeConversationProvider.notifier)
+            .set(_stored('chat-b')),
+      ),
+      (
+        'a new upload',
+        () => container.read(attachedFilesProvider.notifier).state = [
+          FileUploadState(
+            file: File('/synthetic/tray/reeds.png'),
+            fileName: 'reeds.png',
+            fileSize: 3,
+            progress: 0.5,
+            status: FileUploadStatus.uploading,
+          ),
+        ],
+      ),
+    ]) {
+      final page = _CoveringPage()..meanwhile = meanwhile;
+      await pump(tester, autoSend: true, nativePage: page);
+      await startDictation(tester);
+      voice
+        ..say('Blue pots')
+        ..end();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(page.sent, [if (what == 'nothing') 'Blue pots'], reason: what);
+      expect(sends, isEmpty, reason: what);
+      expect(composerText(tester), what == 'another chat' ? '' : 'Blue pots');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    }
+  });
+
+  testWidgets('with Auto-Send, words wait in the box while Send is off, as '
+      'while a temporary chat is saved', (tester) async {
+    for (final page in [null, _CoveringPage()]) {
+      await pump(tester, autoSend: true, nativePage: page);
+      await startDictation(tester);
+      enabled.value = false;
+      await tester.pump();
+      voice
+        ..say('Blue pots')
+        ..end();
+      await tester.pumpAndSettle();
+      expect(page?.sent ?? const [], isEmpty);
+      expect(sends, isEmpty);
+      expect(composerText(tester), 'Blue pots');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    }
+  });
+
+  testWidgets('each dictation asks the account for Auto-Send anew', (
+    tester,
+  ) async {
+    final server = FakeUserSettingsServer({
+      'ui': {'speechAutoSend': true},
+    });
+    final workers = WorkerManager();
+    addTearDown(workers.dispose);
+    await pump(
+      tester,
+      account: ApiService(
+        serverConfig: const ServerConfig(
+          id: 'a',
+          name: 'A',
+          url: 'https://chat.example',
+        ),
+        workerManager: workers,
+        authToken: 'token',
+      )..dio.httpClientAdapter = server,
+    );
+    Future<void> dictate(String words) async {
+      await startDictation(tester);
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump();
+      voice
+        ..say(words)
+        ..end();
+      await tester.pumpAndSettle();
+    }
+
+    await dictate('Blue pots');
+    expect(sends, ['Blue pots']);
+    // Switched off on the web meanwhile.
+    server.settings = {
+      'ui': {'speechAutoSend': false},
+    };
+    await tester.enterText(find.byType(TextField), '');
+    await dictate('Red pots');
+    expect(sends, ['Blue pots']);
+    expect(composerText(tester), 'Red pots');
   });
 
   testWidgets('stop while recording keeps what was said', (tester) async {
@@ -769,399 +1062,4 @@ void main() {
     expect(pressed, isTrue);
     expect(voice.settingsOpened, 1);
   });
-}
-
-/// The chat the composer holds, which a test can switch.
-final _draftOwner = NotifierProvider<_DraftOwner, ComposerDraftContext>(
-  () => throw UnimplementedError(),
-);
-
-class _DraftOwner extends Notifier<ComposerDraftContext> {
-  _DraftOwner(this._first);
-
-  final ComposerDraftContext _first;
-
-  @override
-  ComposerDraftContext build() => _first;
-
-  void show(ComposerDraftContext next) => state = next;
-}
-
-class _TakesSpeech extends Fake implements ServerSpeechProvider {
-  @override
-  ServerSpeechSource get source => ServerSpeechSource.direct;
-
-  @override
-  bool get canTranscribe => true;
-}
-
-/// The app's own service, over an Android recognizer that takes some audio
-/// and then fails with [code].
-class _FailingRecognizerInput extends VoiceInputService {
-  _FailingRecognizerInput(String code, {required bool server})
-    : this._(code, _FailingRecognizer(), server);
-  _FailingRecognizerInput._(this.code, this._recognizer, bool server)
-    : super(
-        nativeStt: _recognizer,
-        serverSpeech: () => server ? _TakesSpeech() : null,
-      );
-
-  final String code;
-  final _FailingRecognizer _recognizer;
-
-  Future<void> get started => _recognizer.started.future;
-  Future<void> get startedAgain => _recognizer.startedAgain.future;
-
-  /// Holds the answer about permissions; [refusalAsked] says it was asked.
-  Completer<void>? refusalGate;
-  final refusalAsked = Completer<void>();
-
-  /// Until the failed listen is over, its recording closed.
-  Future<void> get stopped => textStream.drain<void>().catchError((Object _) {});
-
-  void fail() => _recognizer.events
-    ..add(NativeSttEvent(type: 'audio', pcm: Uint8List(640)))
-    ..add(NativeSttEvent(type: 'error', code: code));
-
-  @override
-  PhoneVoiceHost get host => PhoneVoiceHost.android;
-  @override
-  Future<bool> checkPermissions() async => true;
-  @override
-  Future<VoiceInputRefusal?> refusal() async {
-    if (!refusalAsked.isCompleted) refusalAsked.complete();
-    await refusalGate?.future;
-    return null;
-  }
-}
-
-class _FailingRecognizer extends _RefusedRecognizer {
-  _FailingRecognizer() : super(missing: false);
-
-  final events = StreamController<NativeSttEvent>.broadcast();
-  final started = Completer<void>();
-  final startedAgain = Completer<void>();
-
-  @override
-  Future<Stream<NativeSttEvent>> startListening({
-    String? localeId,
-    bool preserveAudioSession = false,
-    bool emitPartialResults = true,
-    bool accumulateResults = true,
-    bool allowOnlineFallback = false,
-    bool emitAudio = false,
-  }) async {
-    (started.isCompleted ? startedAgain : started).complete();
-    return events.stream;
-  }
-}
-
-/// The app's own service, over a recognizer iOS refuses, or with none.
-class _RefusedRecognizerInput extends VoiceInputService {
-  _RefusedRecognizerInput({this.missing = false})
-    : super(nativeStt: _RefusedRecognizer(missing: missing));
-
-  final bool missing;
-
-  @override
-  PhoneVoiceHost get host => PhoneVoiceHost.ios;
-  @override
-  Future<bool> checkPermissions() async => true;
-  @override
-  Future<VoiceInputRefusal?> refusal() async =>
-      missing ? null : VoiceInputRefusal.speechRecognition;
-}
-
-class _RefusedRecognizer extends Fake implements NativeSttService {
-  _RefusedRecognizer({required this.missing});
-
-  final bool missing;
-
-  @override
-  bool get isSupportedPlatform => true;
-  @override
-  bool get audioRecoverySupported => true;
-  @override
-  Future<NativeSttAvailability> checkAvailability({
-    String? localeId,
-    bool allowOnlineFallback = false,
-  }) async => NativeSttAvailability(available: !missing);
-  @override
-  Future<NativeSttLocales> getLocales({String? deviceLocaleId}) async =>
-      const NativeSttLocales(locales: []);
-  @override
-  Future<Stream<NativeSttEvent>> startListening({
-    String? localeId,
-    bool preserveAudioSession = false,
-    bool emitPartialResults = true,
-    bool accumulateResults = true,
-    bool allowOnlineFallback = false,
-    bool emitAudio = false,
-  }) async =>
-      throw const NativeSttException('Speech recognition permission was not granted');
-  @override
-  Future<void> stopListening() async {}
-}
-
-/// Server dictation: no text while recording; stopping hands the speech to
-/// the server, and its transcript reaches the listener before the stop
-/// returns, as [VoiceInputService.stopListening] does.
-class _DictatingVoiceInput extends VoiceInputService {
-  StreamController<String>? _run;
-
-  /// Listening fails to start with this, the person having refused
-  /// [refused] in Settings.
-  Object? beginError;
-  VoiceInputRefusal? refused;
-  int settingsOpened = 0;
-
-  @override
-  Future<VoiceInputRefusal?> refusal() async => refused;
-
-  @override
-  Future<bool> openSystemSettings() async {
-    settingsOpened++;
-    return true;
-  }
-
-  String? transcriptOnStop;
-  int stopCalls = 0;
-  VoiceInputRecording? recording;
-  Uint8List? tailOnStop;
-  final recordingReady = Completer<void>();
-  final stopped = Completer<void>();
-
-  /// Holds the stop open, like a transcription still on its way.
-  Completer<void>? stopGate;
-
-  bool get listening => _run != null;
-
-  /// A partial result while listening.
-  void say(String text) => _run?.add(text);
-
-  int cancelCalls = 0;
-
-  @override
-  Future<void> cancelListening() async {
-    cancelCalls++;
-    final run = _run;
-    _run = null;
-    await run?.close();
-  }
-
-  @override
-  bool get isSupportedPlatform => true;
-
-  @override
-  bool get recordingRecoverySupported => true;
-
-  int initializeCalls = 0;
-
-  @override
-  Future<bool> initialize({bool forceLocalStt = false}) async {
-    initializeCalls++;
-    return true;
-  }
-
-  @override
-  Future<Stream<String>> beginListening({
-    bool iosAudioSessionManagedExternally = false,
-    bool nativeAccumulateResults = true,
-    bool holdServerRecorderForResponseWait = false,
-    VoiceInputRecording? recording,
-  }) async {
-    if (beginError case final error?) throw error;
-    final run = StreamController<String>.broadcast();
-    _run = run;
-    this.recording = recording;
-    if (!recordingReady.isCompleted) recordingReady.complete();
-    return run.stream;
-  }
-
-  @override
-  Future<void> stopListening() async {
-    stopCalls++;
-    final run = _run;
-    _run = null;
-    if (run == null) return;
-    await stopGate?.future;
-    if (tailOnStop case final tail?) recording?.add(tail);
-    final transcript = transcriptOnStop;
-    if (transcript != null) run.add(transcript);
-    await run.close();
-    if (!stopped.isCompleted) stopped.complete();
-  }
-
-  @override
-  Future<void> dispose() async {}
-}
-
-final class _Selected extends SelectedModel {
-  _Selected(this.model);
-
-  final Model model;
-
-  @override
-  Model build() => model;
-}
-
-Conversation _stored(String id) => withChatStorageProvenance(
-  Conversation(
-    id: id,
-    title: id,
-    createdAt: DateTime.utc(2026),
-    updatedAt: DateTime.utc(2026),
-  ),
-  ChatStorageKind.openWebUi,
-);
-
-final class _Active extends ActiveConversationNotifier {
-  _Active(this.id);
-
-  final String id;
-
-  @override
-  Conversation? build() => _stored(id);
-}
-
-final class _Messages extends ChatMessagesNotifier {
-  @override
-  List<ChatMessage> build() => const <ChatMessage>[];
-}
-
-final class _NotTemporary extends TemporaryChatEnabled {
-  @override
-  bool build() => false;
-}
-
-final class _WebSearchOff extends WebSearchEnabledNotifier {
-  @override
-  bool build() => false;
-}
-
-final class _ImageGenerationOff extends ImageGenerationEnabledNotifier {
-  @override
-  bool build() => false;
-}
-
-final class _Models extends Models {
-  _Models(this.listed);
-
-  final List<Model> listed;
-
-  @override
-  Future<List<Model>> build() async => listed;
-}
-
-final class _Settings extends AppSettingsNotifier {
-  @override
-  AppSettings build() => const AppSettings(sendOnEnter: true);
-}
-
-final class _Personalization extends PersonalizationSettings {
-  @override
-  Future<ServerUserSettings> build() async => const ServerUserSettings();
-}
-
-final class _NoProfiles extends DirectConnectionProfilesController {
-  @override
-  Future<List<DirectConnectionProfile>> build() async => const [];
-}
-
-/// Holds each draft save open while [gate] is pending.
-final class _HeldDraftStore extends ComposerDraftStore {
-  _HeldDraftStore(super.database);
-
-  Completer<void>? gate;
-
-  @override
-  Future<void> save(String scope, String chatId, String content) async {
-    await gate?.future;
-    return super.save(scope, chatId, content);
-  }
-}
-
-class _PageApi implements NativeChatPageHostApi {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
-}
-
-final _noHandOffs = NativeChatPageHandOffs(
-  openSidebar: () {},
-  dragSidebar: () => false,
-  pickModel: () {},
-  newChat: () {},
-  openSettings: () {},
-  openComputer: () {},
-  resolveChat: (_) => null,
-  openChat: (_) async {},
-  applyDraft: (_, _) => false,
-  openAttachments: () {},
-  startDictation: () {},
-  stopDictation: () {},
-  cancelDictation: () {},
-  sendStarted: (_) {},
-  sendSettled: (_, _) {},
-  runAttachAction: (_) {},
-  attachFiles: (_, _, _, _) {},
-  pasteImages: (_, _, _) {},
-  removeAttachment: (_) {},
-  attachWebPage: (_, _) async => null,
-  readAloud: (_, _) => false,
-  stopReadAloud: () {},
-  startVoiceCall: () {},
-  keepReadingPosition: (_) {},
-);
-
-/// Holds a recording's start open while its gate is pending.
-final class _HeldRecordingStore extends ComposerDraftStore {
-  _HeldRecordingStore(this._database) : super(_database);
-
-  final AppDatabase _database;
-  late final held = _HeldRecordings(_database);
-
-  @override
-  ComposerRecordingStore get recordings => held;
-}
-
-final class _HeldRecordings extends ComposerRecordingStore {
-  _HeldRecordings(super.database);
-
-  Completer<void>? gate;
-
-  @override
-  Future<ComposerRecordingWriter> begin({
-    required String id,
-    required String scope,
-    required String chatId,
-    required void Function() onFailure,
-  }) async {
-    await gate?.future;
-    return super.begin(
-      id: id,
-      scope: scope,
-      chatId: chatId,
-      onFailure: onFailure,
-    );
-  }
-}
-
-/// Records the composer's listings of the attach panel, by action id.
-class _ListingPage extends NativeChatPage {
-  _ListingPage() : super(api: _PageApi());
-
-  final listed = <List<String>>[];
-
-  @override
-  void composerAttach(
-    List<PlatformKeyboardAttachmentActionConfig>? actions,
-    List<PlatformNativeChatTrayItem>? tray,
-  ) {
-    if (actions != null) listed.add([for (final a in actions) a.id]);
-  }
-}
-
-final class _NotesOn extends NotesFeatureEnabledNotifier {
-  @override
-  bool build() => true;
 }

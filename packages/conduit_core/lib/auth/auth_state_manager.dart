@@ -18,8 +18,6 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         isTailscaleAlwaysRefusal,
         tailscaleAlwaysRefusalMessage;
-import 'package:conduit_core/services/connectivity_service.dart'
-    show answeredWithWebPage;
 
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -36,6 +34,7 @@ import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/browser_sign_in_session.dart';
@@ -2138,6 +2137,7 @@ class AuthStateManager extends _$AuthStateManager {
       // One that cannot be written stops the sign-out here, with the account
       // still there to sign out of again.
       await _accountStorageIsolation.recordAccountPurge(accountId);
+      await _leaveWebStoreToNextSignIn();
       Future<bool> isActive() async {
         String? activeId;
         try {
@@ -2251,6 +2251,7 @@ class AuthStateManager extends _$AuthStateManager {
     // As for a sign-out, recorded before the account goes; when it cannot
     // be, the account stays.
     await _accountStorageIsolation.recordAccountPurge(accountId);
+    await _leaveWebStoreToNextSignIn();
     final attemptRevision = _enterAccountBoundary();
     final bool? hasSession;
     try {
@@ -2883,13 +2884,19 @@ class AuthStateManager extends _$AuthStateManager {
     final attemptRevision = _beginAuthAttempt(replacing: true);
     bool superseded() =>
         _authAttemptSuperseded(attemptRevision) || !_canCommitAuth(canCommit);
-    _update(
-      (current) => current.copyWith(
-        status: AuthStatus.loading,
-        isLoading: true,
-        clearError: true,
-      ),
-    );
+    // Renewed for the account shown signed in, it stays so: loading, the
+    // router would take the page away.
+    if (!currentState.isAuthenticated ||
+        currentState.user?.id != user.id ||
+        ref.read(activeServerProvider).value?.id != serverConfig.id) {
+      _update(
+        (current) => current.copyWith(
+          status: AuthStatus.loading,
+          isLoading: true,
+          clearError: true,
+        ),
+      );
+    }
 
     final storage = ref.read(optimizedStorageServiceProvider);
     // Stopped by the caller rather than by a newer attempt, this one still
@@ -3572,8 +3579,7 @@ class AuthStateManager extends _$AuthStateManager {
     } catch (error, stackTrace) {
       if (proxyPageForNow &&
           error is DioException &&
-          error.response != null &&
-          answeredWithWebPage(error.response!.headers)) {
+          turnedAwayByProxy(error)) {
         Error.throwWithStackTrace(
           const BrowserSignInException(
             BrowserSignInFailure.proxySignInRequired,
@@ -4482,12 +4488,12 @@ class AuthStateManager extends _$AuthStateManager {
         errorText.contains('twostepverificationrequired') ||
         errorText.contains('accountpendingapproval');
 
-    if ((!isNetworkError &&
-            (statusCode == 400 ||
-                statusCode == 401 ||
-                statusCode == 403 ||
-                errorText.contains('401 unauthorized') ||
-                errorText.contains('authentication failed'))) ||
+    final isRefused = error is DioException
+        ? isOpenWebUiError(error.response) &&
+              (statusCode == 400 || statusCode == 401 || statusCode == 403)
+        : errorText.contains('401 unauthorized') ||
+              errorText.contains('authentication failed');
+    if ((!isNetworkError && isRefused) ||
         isInvalidSavedToken ||
         isUnfinishedSignIn ||
         isBrowserSignInEnded ||
@@ -4620,7 +4626,11 @@ class AuthStateManager extends _$AuthStateManager {
       unawaited(_renewBrowserSessionInBackground(token, rejected: true));
       return;
     }
-    _publishAuthIssue();
+    if (kind == null || kind == AuthFailureKind.sessionRejected) {
+      _publishAuthIssue();
+    } else {
+      _noteProxyRefusal();
+    }
   }
 
   /// Deletes, and revokes, browser sign-in sessions an operation interrupted
@@ -4736,11 +4746,7 @@ class AuthStateManager extends _$AuthStateManager {
     }
     // An answer for another user keeps the issue, with the session.
     if (refused != null || error == null) return;
-    final proxyPage =
-        error is DioException &&
-        error.response != null &&
-        answeredWithWebPage(error.response!.headers);
-    if (!proxyPage && isConfirmedAuthFailure(error)) {
+    if (isConfirmedAuthFailure(error)) {
       await onTokenInvalidated();
       return;
     }

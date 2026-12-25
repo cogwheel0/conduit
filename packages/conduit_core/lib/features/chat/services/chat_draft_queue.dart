@@ -26,6 +26,9 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show chatSendTakesContext;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
@@ -96,6 +99,13 @@ bool _chatMainAnswerActive(Ref ref) {
         ),
       );
 }
+
+/// Whether a message for the open chat is queued now, and the queue waits: an
+/// answer is active, or one waits that the message would not go out behind
+/// ([isNextMessageHeldProvider]), with nothing to stop.
+bool _queueWaits(dynamic read) =>
+    read(chatMainAnswerActiveProvider) as bool ||
+    read(isNextMessageHeldProvider) as bool;
 
 /// Who keeps a queue's chat.
 enum ChatDraftQueueChat {
@@ -179,7 +189,7 @@ bool _temporary(dynamic read, Conversation chat, ChatDraftQueueChat kind) =>
 final chatDraftQueueOfferProvider = Provider<bool>(_chatDraftQueueOffer);
 
 bool _chatDraftQueueOffer(Ref ref) {
-  if (!ref.watch(chatMainAnswerActiveProvider)) return false;
+  if (!_queueWaits(ref.watch)) return false;
   return _queueableRoute(ref.watch);
 }
 
@@ -329,6 +339,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     ref.listen(activeConversationInPlaceRemapProvider, (_, remap) {
       if (remap != null) _moveQueue(remap.fromId, remap.toId);
     });
+    ref.listen(isNextMessageHeldProvider, reevaluate);
     ref.listen(primaryAccountKindProvider, reevaluate);
     ref.listen(activeLibreChatAccountProvider, reevaluate);
     ref.listen(hermesActiveConnectionIdProvider, reevaluate);
@@ -375,7 +386,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final trimmed = text.trim();
     final tray = ref.read(attachedFilesProvider);
     if ((trimmed.isEmpty && tray.isEmpty) ||
-        !ref.read(chatMainAnswerActiveProvider) ||
+        !_queueWaits(ref.read) ||
         !_queueableRoute(ref.read)) {
       return null;
     }
@@ -660,6 +671,21 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       return ChatDraftSendNowOutcome.blockedByUpload;
     }
 
+    // Refused before the running answer is stopped for it.
+    try {
+      _refuseDeviceDocuments(queue, draft, held);
+    } on FileRefusalException catch (error) {
+      _replace(
+        queue.id,
+        (queue) => queue._copyWith(
+          admissionFailed: true,
+          refusal: () => chatErrorContentForException(error),
+          fileRefusal: error.refusal,
+        ),
+      );
+      return ChatDraftSendNowOutcome.admissionFailed;
+    }
+
     // The cancellation is certified for the conversation and account that were
     // on screen when the user asked, however long the server takes to answer.
     final owner = captureChatMutationOwner(
@@ -728,14 +754,40 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
   }
 
+  /// Refuses [draft] when a file of it is only on this device and the model
+  /// chosen now is the Open WebUI server's, as its send would.
+  void _refuseDeviceDocuments(
+    ChatDraftQueue queue,
+    QueuedChatDraft draft,
+    List<QueuedDraftAttachment> held,
+  ) {
+    final facts = chatSendRouteFactsFor(
+      ref,
+      chat: ref.read(activeConversationProvider),
+    );
+    // Only a send to the Open WebUI server takes context.
+    if (!chatSendTakesContext(facts)) return;
+    final states = [
+      for (final file in chatDraftFiles(queue, draft, held)) file!.upload,
+    ];
+    refuseOtherModelFiles(
+      [for (final state in states) state.fileId!],
+      taken: (id) => !isDeviceDocumentId(id),
+      states: states,
+    );
+  }
+
   /// Where a [kind] chat's files went when attached: a Direct model's (in an
-  /// Open WebUI chat too) stay on this device, as Hermes's and Apple's do.
+  /// Open WebUI chat too) stay on this device, as Hermes's and Apple's do. One
+  /// reached through Open WebUI has its documents there.
   AttachmentDestination _filesTo(ChatDraftQueueChat kind) {
     final model = ref.read(selectedModelProvider);
-    final direct =
-        model != null &&
-        (hasReservedDirectIdentity(model) ||
-            ref.read(directModelRegistryProvider).resolve(model) != null);
+    final binding = model == null
+        ? null
+        : ref.read(directModelRegistryProvider).resolve(model);
+    final direct = binding == null
+        ? model != null && hasReservedDirectIdentity(model)
+        : binding.source == DirectModelSource.device;
     return switch (kind) {
       ChatDraftQueueChat.libreChat => AttachmentDestination.libreChat,
       ChatDraftQueueChat.hermes => AttachmentDestination.hermes,
@@ -906,7 +958,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (queue == null ||
         queue.drafts.isEmpty ||
         queue.phase != ChatDraftQueuePhase.idle ||
-        ref.read(chatMainAnswerActiveProvider) ||
+        _queueWaits(ref.read) ||
         ref.read(isLoadingConversationProvider) ||
         !_canDrainRoute(ref.read)) {
       return;
@@ -1045,7 +1097,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     // Nor is it sent into a chat opened meanwhile: the batch is its own
     // chat's, and waits for it. An answer that failed meanwhile holds it.
     if (_active?.id != queueId ||
-        ref.read(chatMainAnswerActiveProvider) ||
+        _queueWaits(ref.read) ||
         _holds(_active!)) {
       return _unfreeze(queueId);
     }

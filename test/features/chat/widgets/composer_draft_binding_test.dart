@@ -40,6 +40,13 @@ class _Store extends ComposerDraftStore {
   }
 
   @override
+  Future<void> saveOver(
+    String scope,
+    String chatId,
+    String Function(String row) content,
+  ) => save(scope, chatId, content(values[chatId] ?? ''));
+
+  @override
   Future<void> save(String scope, String chatId, String content) async {
     if (failWrite) throw StateError('Synthetic disk failure');
     final held = heldSaves;
@@ -378,6 +385,9 @@ void main() {
       expect(controller.text, 'Inserted prefill');
       controller.clear();
       await tick();
+      expect(controller.text, 'An earlier draft');
+      controller.clear();
+      await tick();
       await binding.bind(context('cedar'));
       await binding.bind(context('birch'));
       expect(controller.text, isEmpty);
@@ -401,7 +411,10 @@ void main() {
       await tick();
       await binding.bind(context('birch'));
       expect(controller.text, 'Edited while loading');
-      expect(store.values['birch'], snapshot('Edited while loading'));
+      controller.clear();
+      await tick();
+      expect(controller.text, 'Previously saved');
+      expect(store.values['birch'], snapshot('Previously saved'));
     },
   );
 
@@ -543,6 +556,30 @@ void main() {
     expect(store.values['birch'], snapshot('Fold another blue panel'));
   });
 
+  for (final left in [false, true]) {
+    test('words dictated during committed cleanup are kept'
+        '${left ? ', also with another chat open' : ''}', () async {
+      final origin = context('birch');
+      await binding.bind(origin);
+      controller.text = 'Sent text';
+      await tick();
+      final sent = controller.snapshotDraft();
+      final delayed = Completer<void>();
+      store.pendingClear = delayed;
+      final cleanup = binding.markSent(origin, sent);
+      await tick();
+      if (left) await binding.bind(context('cedar'));
+      final spoken = snapshot('Fold another blue panel');
+      expect(await binding.applyDictation(origin, sent, spoken), isTrue);
+      delayed.complete();
+      await cleanup;
+      expect(store.values['birch'], spoken);
+      await binding.bind(context('willow'));
+      await binding.bind(origin);
+      expect(controller.text, 'Fold another blue panel');
+    });
+  }
+
   test(
     'an exact native session remap carries the input to its new identity',
     () async {
@@ -615,12 +652,14 @@ void main() {
         const TextSelection.collapsed(offset: 'Handoff prompt'.length),
       );
       expect(store.values['chat-1'], snapshot('Existing source draft'));
-      expect(store.values[''], snapshot('Handoff prompt'));
 
       await binding.bind(source);
       expect(controller.text, 'Existing source draft');
       await binding.bind(newChat);
       expect(controller.text, 'Handoff prompt');
+      controller.clear();
+      await tick();
+      expect(controller.text, 'Older unsent new-chat draft');
     },
   );
 
@@ -643,6 +682,24 @@ void main() {
       expect(store.values['created-chat'], snapshot('Ask intent prompt'));
     },
   );
+
+  test('a text the app puts in is posted alone from an open chat, whose draft '
+      'is back in the box, mentions too', () async {
+    final chat = context('birch');
+    await binding.bind(chat);
+    controller.text = 'Ask @Oak';
+    controller.addMention(4, 8, id: 'oak', label: 'Oak');
+    await tick();
+    await binding.applyPrefill(chat, 'Shared');
+    final sent = controller.snapshotDraft();
+    expect(sent, snapshot('Shared'));
+    await binding.markSent(chat, sent);
+    controller.clear();
+    await tick();
+    expect(controller.toWireFormat(), 'Ask <@M:oak|Oak>');
+    await binding.flush();
+    expect(store.values['birch'], controller.snapshotDraft());
+  });
 
   group('a prefill when one new chat replaces another', () {
     late _Store hermesStore;
@@ -683,12 +740,16 @@ void main() {
       await tick();
 
       expect(controller.text, 'Shared prompt');
-      expect(store.values[''], snapshot('Shared prompt'));
       expect(hermesStore.values[''], '');
 
       controller.text = 'Shared prompt, then edited';
       await binding.bind(hermesNew);
       expect(controller.text, '');
+      await binding.bind(accountNew);
+      expect(controller.text, 'Shared prompt, then edited');
+      controller.clear();
+      await tick();
+      expect(controller.text, 'Older unsent new-chat draft');
     });
 
     test('keeps the old draft when the new one fails to save', () async {

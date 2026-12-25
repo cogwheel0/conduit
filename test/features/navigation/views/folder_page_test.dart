@@ -98,6 +98,7 @@ import '../../../support/native_platform_views.dart';
 import '../../../support/temporary_folder.dart';
 
 part 'folder_page_hermes_files.dart';
+part 'folder_page_model_for_send.dart';
 part 'folder_page_project_api.dart';
 part 'folder_page_temporary_chat.dart';
 
@@ -268,6 +269,8 @@ void main() {
       find.byKey(const ValueKey<String>('folder-page-temp-button')),
       findsOneWidget,
     );
+    expect(find.bySemanticsLabel('New Chat'), findsOneWidget);
+    expect(find.bySemanticsLabel('Temporary Chat'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('folder-page-overflow-button')),
       findsOneWidget,
@@ -860,6 +863,7 @@ void main() {
 
   hermesFileTests();
   temporaryChatTests();
+  modelForSendTests();
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.

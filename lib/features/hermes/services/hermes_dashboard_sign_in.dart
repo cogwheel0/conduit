@@ -20,6 +20,9 @@ enum HermesDashboardSignInOutcome {
   /// Not opened, or stopped on the way: a web view rule that its server, or
   /// one it went on to, needs is not in force.
   notCovered,
+
+  /// As [notCovered], since the saved servers could not be read.
+  serversUnread,
 }
 
 final hermesDashboardSignInProvider = Provider<HermesDashboardSignIn>(
@@ -59,28 +62,43 @@ class HermesDashboardSignIn {
   /// ([TailscaleWebViewGate]): it opens only once the rule covers this
   /// server, and not at all when a rule it needs is not in force, which
   /// the sign-in answers for Settings to say. A page it goes on to is asked
-  /// about too; its frames, which the sheet does not tell, are not.
+  /// about too; its frames, which the sheet does not tell, are not. The
+  /// sheet's words for a failed load are set before it opens, so a page kept
+  /// out by an unread saved-server list is not left to fail there.
   Future<HermesDashboardSignInOutcome> _signInOverSheet(
     NativeSheetBridge bridge,
     HermesConfig config,
   ) async {
     final gate = TailscaleWebViewGate(config.baseUrl, config.tailscaleRouting);
     var covered = true;
+    var unread = false;
     try {
       if (await _presentOverSheet(
         bridge,
         config,
-        () async => covered = await gate.ready(),
-        (url) async {
+        () async {
+          covered = await gate.ready();
+          unread = gate.serversUnread();
+          return covered = covered && !unread;
+        },
+        (url, allowed) async {
+          // Asked again before the sheet has gone: why it stopped stays.
+          if (!covered) return true;
           final stopped = await gate.stopsAddress(url);
-          if (stopped) covered = false;
-          return stopped;
+          // So does the reason of one asked at the same time.
+          if (!covered) return true;
+          // Back on the dashboard meanwhile, it is refused, and ends nothing.
+          if (!allowed()) return false;
+          unread = gate.serversUnread(stopped: url);
+          if (stopped || unread) covered = false;
+          return !covered;
         },
       )) {
         return HermesDashboardSignInOutcome.signedIn;
       }
-      return covered
-          ? HermesDashboardSignInOutcome.notSignedIn
+      if (covered) return HermesDashboardSignInOutcome.notSignedIn;
+      return unread
+          ? HermesDashboardSignInOutcome.serversUnread
           : HermesDashboardSignInOutcome.notCovered;
     } finally {
       gate.dispose();
@@ -91,7 +109,7 @@ class HermesDashboardSignIn {
     NativeSheetBridge bridge,
     HermesConfig config,
     Future<bool> Function() mayLoad,
-    Future<bool> Function(Uri url) stops,
+    Future<bool> Function(Uri url, bool Function() allowed) stops,
   ) async {
     final root = hermesDashboardRoot(config.baseUrl);
     final origin = root.toString();
@@ -106,6 +124,14 @@ class HermesDashboardSignIn {
     // the dashboard, it may not leave again.
     var leftDashboard = false;
     var returnedToDashboard = false;
+    ({bool allowed, bool leftDashboard, bool returnedToDashboard}) transitionTo(
+      Uri target,
+    ) => hermesDashboardNavigationTransition(
+      target: target,
+      dashboardRoot: root,
+      leftDashboard: leftDashboard,
+      returnedToDashboard: returnedToDashboard,
+    );
     final l10n = currentAppLocalizations();
     final signedIn = await bridge.presentWebSignIn(
       mayLoad: mayLoad,
@@ -119,13 +145,11 @@ class HermesDashboardSignIn {
       allowsNavigation: (url) async {
         final target = Uri.tryParse(url);
         if (target == null) return false;
-        if (await stops(target)) return null;
-        final transition = hermesDashboardNavigationTransition(
-          target: target,
-          dashboardRoot: root,
-          leftDashboard: leftDashboard,
-          returnedToDashboard: returnedToDashboard,
-        );
+        // A link the dashboard's rule refuses anyway does not end the sign-in.
+        bool allowed() => transitionTo(target).allowed;
+        if (!allowed()) return false;
+        if (await stops(target, allowed)) return null;
+        final transition = transitionTo(target);
         leftDashboard = transition.leftDashboard;
         returnedToDashboard = transition.returnedToDashboard;
         return transition.allowed;

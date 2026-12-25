@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_fallbacks.dart'
@@ -48,6 +49,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'changed_elsewhere.dart';
 import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_dashboard_cookies.dart';
@@ -289,13 +291,18 @@ final class HermesAdminService {
   );
 
   /// The stored connection [id] (with its secrets), or a blank one for a
-  /// new connection.
-  Future<HermesConfig> _saved(String? id) async {
+  /// new connection. A [form] filled with one gone since is refused as such.
+  Future<HermesConfig> _saved(String? id, [HermesConnectionEdit? form]) async {
     await _config.waitForSecretsHydration();
     if (id == null) return const HermesConfig();
     try {
-      return await _config.savedConnectionConfig(id);
+      return await _config.settledConnectionConfig(id);
     } on StateError {
+      // Not one whose secrets can't be read: that is still saved.
+      final there = _container
+          .read(hermesConnectionsProvider)
+          .any((connection) => connection.id == id);
+      if (form?.filledWith != null && !there) throw connectionChangedElsewhere;
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         args: <String, String>{'connectionId': id},
@@ -304,12 +311,40 @@ final class HermesAdminService {
     }
   }
 
+  /// Refuses [edit] once what its form can edit is not as it was filled with.
+  /// Whether a key is set, it is in use or signed in to is no edit of a form.
+  static void _refuseIfChanged(HermesConnectionEdit edit, HermesConfig saved) {
+    final filled = edit.filledWith?.copyWith(
+      active: false,
+      plainHttp: false,
+      hasApiKey: false,
+      hasLegacyToken: false,
+      desktopSignedIn: false,
+      hasMemoryKey: false,
+      dashboardSignedIn: false,
+    );
+    if (filled == null) return;
+    final now = HermesConnectionDto(
+      id: filled.id,
+      name: saved.name ?? '',
+      baseUrl: saved.baseUrl,
+      mode: _modeName(saved.mode),
+      desktopAuthKind: saved.desktopAuthKind.name,
+      desktopProfile: saved.desktopProfile,
+      allowSelfSignedCertificates: saved.allowSelfSignedCertificates,
+      tailscaleRouting: saved.tailscaleRouting.storageValue,
+      accessHeaderNames: saved.accessHeaders.keys.toList(),
+    );
+    if (filled != now) throw connectionChangedElsewhere;
+  }
+
   /// [edit] as core's connection form: a secret left out keeps the one
   /// saved for the same server.
   static HermesConnectionForm _form(
     HermesConnectionEdit edit,
     HermesConfig saved,
   ) {
+    _refuseIfChanged(edit, saved);
     final name = edit.name;
     final headers = edit.accessHeaders == null
         ? saved.accessHeaders
@@ -419,7 +454,7 @@ final class HermesAdminService {
   /// Hermes cannot use (`invalidUrl`), an API server without its key
   /// (`keyRequired`), or credentials that would go unencrypted without
   /// the user's agreement (`plainHttpConsent`).
-  ({HermesConfig config, HermesConfig saved, HermesConnectionForm form}) _draft(
+  static HermesConnectionDraft _draft(
     HermesConnectionEdit edit,
     HermesConfig saved,
   ) {
@@ -440,29 +475,34 @@ final class HermesAdminService {
       case null:
         break;
     }
-    final config = buildHermesConnectionDraft(saved, form).config;
-    if (!config.mayUsePlainHttp) {
+    final draft = buildHermesConnectionDraft(saved, form);
+    if (!draft.config.mayUsePlainHttp) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{'reason': 'plainHttpConsent'},
         debugMessage: 'credentials would travel unencrypted',
       );
     }
-    return (config: config, saved: saved, form: form);
+    return draft;
   }
 
   /// Saves a connection, as the phone's editor does. The first saved is
   /// put in use and turns Hermes on (the account sheet's Connect), joining
   /// the backend already in use, or becoming it when there is none.
   Future<HermesConnections> saveConnection(HermesConnectionEdit edit) async {
-    final saved = await _saved(edit.id);
-    final draft = _draft(edit, saved);
+    final existing = edit.id;
+    final saved = await _saved(existing, edit);
     final hadActive = _container.read(hermesConfigProvider).connectionId;
     final String? id;
     try {
-      id = await _container
-          .read(hermesConnectionGatewayProvider)
-          .persist(buildHermesConnectionDraft(draft.saved, draft.form));
+      id = existing == null
+          ? await _container
+                .read(hermesConnectionGatewayProvider)
+                .persist(_draft(edit, saved))
+          : await _config.saveConnectionOver(
+              existing,
+              (saved) => _draft(edit, saved),
+            );
     } on ArgumentError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -491,13 +531,17 @@ final class HermesAdminService {
   Future<HermesConnectionTestResult> testConnection(
     HermesConnectionEdit edit,
   ) async {
-    final saved = await _saved(edit.id);
+    final saved = await _saved(edit.id, edit);
     final HermesConfig config;
     try {
       config = _draft(edit, saved).config;
     } on RpcError catch (error) {
       final reason = error.args['reason'];
-      if (reason == 'plainHttpConsent' || reason == 'accessHeader') rethrow;
+      if (reason == 'plainHttpConsent' ||
+          reason == 'accessHeader' ||
+          reason == 'changedElsewhere') {
+        rethrow;
+      }
       return HermesConnectionTestResult(
         reason: reason == 'keyRequired' ? 'keyRequired' : 'invalid',
       );
@@ -588,7 +632,7 @@ final class HermesAdminService {
   /// the form is the one in use, unchanged, else through one made for the
   /// form. When none can be listed, why (the form keeps its profile).
   Future<HermesProfiles> profiles(HermesConnectionEdit edit) async {
-    final saved = await _saved(edit.id);
+    final saved = await _saved(edit.id, edit);
     final draft = buildHermesConnectionDraft(
       saved,
       _form(edit, saved),

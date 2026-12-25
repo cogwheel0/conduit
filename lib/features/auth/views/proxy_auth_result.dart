@@ -39,9 +39,9 @@ class ProxyAuthConfig {
   /// unanswered, so a host that needs the result takes it here.
   final void Function(ProxyAuthResult? result)? onFinished;
 
-  /// Start from an empty browser session instead of reusing the proxy
-  /// session already in it. Adding another account needs this: the stored
-  /// session would sign straight back in as the current user.
+  /// Start from an empty browser session also when only one account is saved,
+  /// instead of reusing the proxy session already in it. Connecting an account needs this: the stored
+  /// session would sign straight in as whoever signed in there last.
   final bool freshSession;
 
   /// The page that opened this one owns the web views' store: it emptied and

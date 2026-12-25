@@ -12,6 +12,10 @@ import '../app_database.dart';
 import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
+import 'outbox_completion_answers.dart' show kindsLetPast, kindsWaitingLetPast;
+import 'outbox_https_only.dart' show kHttpsOnlyError;
+import 'outbox_sent_creates.dart' show creationWasTried;
+import 'outbox_update_edits.dart';
 
 export '../../sync/chat_update_edits.dart';
 
@@ -161,7 +165,8 @@ class RequestCompletionPayload {
   /// carries the answer ([OutboxDao.answersKeptForQueue]). A chat's ops run
   /// in order, so none runs between this op's first attempt and its end.
   /// Taken as that attempt sends ([OutboxDao.takeQueueAsk]): a later one,
-  /// which may find the answer the first one stored, never asks.
+  /// which may find the answer the first one stored, never asks, unless the
+  /// first is known not to have arrived ([OutboxCompletionTries.deferNotTaken]).
   final bool queue;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -242,7 +247,7 @@ List<String> deletedMessageIds(OutboxOp op) => [
 ];
 
 /// Payload key of a `folderUpsert` op that opens or closes the folder in the
-/// sidebar (see [OutboxDao.folderIdsWithUnsentExpandedEdit]).
+/// sidebar (see [OutboxUpdateEdits.folderIdsWithUnsentExpandedEdit]).
 const String kFolderExpandedKey = 'isExpanded';
 
 class OutboxStatus {
@@ -346,13 +351,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// `status='pending'`, due (`nextAttemptAt IS NULL OR <= now`), its queue
   /// domain is not [busyChatIds], AND it is the per-domain head (no smaller-seq
   /// op for the same domain+id is still live — strict FIFO for chat, folder, and
-  /// note domains). On hit, flips the row to `inFlight` and returns it; null
-  /// when nothing is runnable.
+  /// note domains, but for the [kindsWaitingLetPast]). On hit, flips the row to
+  /// `inFlight` and returns it; null when nothing is runnable.
   ///
   /// chatId-NULL ops form a single independent stream keyed on the SQL NULL
   /// group; [busyChatIds] may contain the sentinel `'<null>'` to mark that
   /// stream busy. The ops that [leaves] names are left, and hold up what is
-  /// behind them.
+  /// behind them. An update of a chat runs as the refused one before it
+  /// ([OutboxUpdateEdits.refusedUpdatesBefore]).
   Future<OutboxOp?> claimNextRunnable({
     required int nowEpochSeconds,
     required Set<String> busyChatIds,
@@ -377,13 +383,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
         if (candidates.isEmpty) return null;
 
-        for (final op in candidates) {
-          final busyKey = busyKeyFor(op);
-          if (busyChatIds.contains(busyKey) || leaves?.call(op) == true) {
+        for (final candidate in candidates) {
+          final busyKey = busyKeyFor(candidate);
+          if (busyChatIds.contains(busyKey) ||
+              leaves?.call(candidate) == true) {
             continue;
           }
 
-          if (!await _isChatHead(op)) continue;
+          final refused = await refusedUpdatesBefore(candidate);
+          if (!await _isChatHead(refused.firstOrNull ?? candidate)) continue;
+          final op = await takeRefusedAlong(refused, candidate);
 
           await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
             const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
@@ -400,27 +409,26 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// True when no still-live (pending|inFlight) OR parked (failed) op with a
   /// smaller seq shares [op]'s chat. A parked predecessor is NOT success, so it
   /// must block a dependent op (a requestCompletion behind a parked createChat,
-  /// say; §7.2), but for one nothing after it needs ([parkedOpHoldsUpLaterOps]).
+  /// say; §7.2), but for one of the [kindsLetPast]. [requeueParked] re-arms it.
+  /// A waiting one of the [kindsWaitingLetPast] does not either.
   Future<bool> _isChatHead(OutboxOp op) async {
-    final live = [OutboxStatus.pending, OutboxStatus.inFlight];
-    final predecessor =
-        await (select(outboxOps)
-              ..where(
-                (t) =>
-                    t.kind.isIn(_domainKindNamesForName(op.kind)) &
-                    (op.chatId == null
-                        ? t.chatId.isNull()
-                        : t.chatId.equals(op.chatId!)) &
-                    t.seq.isSmallerThanValue(op.seq) &
-                    (_failedPredecessorsBlock(op)
-                        ? t.status.isIn(live) |
-                              (t.status.equals(OutboxStatus.failed) &
-                                  t.kind.isNotValue('deleteMessages'))
-                        : t.status.isIn(live)),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-    return predecessor == null;
+    final earlier = select(outboxOps)
+      ..where(
+        (t) =>
+            t.kind.isIn(_domainKindNamesForName(op.kind)) &
+            (op.chatId == null
+                ? t.chatId.isNull()
+                : t.chatId.equals(op.chatId!)) &
+            t.seq.isSmallerThanValue(op.seq) &
+            (t.status.equals(OutboxStatus.inFlight) |
+                (t.status.equals(OutboxStatus.pending) &
+                    t.kind.isNotIn(kindsWaitingLetPast(op.kind))) |
+                (Constant(_failedPredecessorsBlock(op)) &
+                    t.status.equals(OutboxStatus.failed) &
+                    t.kind.isNotIn(kindsLetPast(op.kind)))),
+      )
+      ..limit(1);
+    return await earlier.getSingleOrNull() == null;
   }
 
   /// Whether [op], parked, holds up the later ops of its chat. The delete of a
@@ -579,77 +587,23 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// is only marked done AFTER its network push fully returns. If the process is
   /// killed mid-push the op is left stranded as `inFlight`: it never re-runs AND
   /// (because [_isChatHead] treats inFlight as a live predecessor) it
-  /// permanently blocks every later op for the same chat. This resets every
-  /// stranded `inFlight` row back to `pending` so it is re-claimable, leaving
-  /// `attempts`/`nextAttemptAt` intact so backoff/N=5 budgets still apply across
-  /// process death. MUST run once at drainer/engine startup BEFORE the first
-  /// drain. Returns the number of ops reclaimed.
+  /// permanently blocks every later op for the same chat. This makes each one
+  /// `pending` again, with `attempts`/`nextAttemptAt` kept for backoff/N=5; a
+  /// `noteCreate`, which has no such budget, counts as tried. MUST run once at
+  /// drainer/engine startup BEFORE the first drain. Returns the number of ops
+  /// reclaimed.
   Future<int> resetInFlightToPending() {
-    return (update(outboxOps)
-          ..where((t) => t.status.equals(OutboxStatus.inFlight)))
-        .write(const OutboxOpsCompanion(status: Value(OutboxStatus.pending)));
-  }
-
-  /// Looks up a PENDING create op carrying [contentHash] (§7.3 crash heal).
-  /// Used by pull-merge paths to detect that a server object was already minted
-  /// for a local create that crashed before committing its remap, so the remap
-  /// can be completed instead of inserting/POSTing a duplicate.
-  ///
-  /// `inFlight` is deliberately EXCLUDED: an inFlight op is owned by a live
-  /// drain worker (mid-push/mid-remap), so the heal must not race it. Stranded
-  /// inFlight ops are first reset to `pending` by [resetInFlightToPending] at
-  /// startup, after which they become eligible here. `failed`/parked rows are
-  /// also excluded (a parked create is not awaiting heal).
-  Future<OutboxOp?> pendingCreateForHash(
-    String contentHash, {
-    OutboxKind kind = OutboxKind.createChat,
-  }) {
-    return (select(outboxOps)
-          ..where(
-            (t) =>
-                t.kind.equals(kind.name) &
-                t.contentHash.equals(contentHash) &
-                t.status.equals(OutboxStatus.pending),
-          )
-          ..orderBy([(t) => OrderingTerm.asc(t.seq)])
-          ..limit(1))
-        .getSingleOrNull();
-  }
-
-  /// Atomically reserves the pending create op carrying [contentHash] for
-  /// crash-heal. The row is flipped to `inFlight` before pull-side remap takes
-  /// any local-id lock, so a drain worker cannot claim the same create and form
-  /// an opposite-order lock cycle.
-  Future<OutboxOp?> claimPendingCreateForHash(
-    String contentHash, {
-    OutboxKind kind = OutboxKind.createChat,
-  }) {
-    return transaction(() async {
-      final op =
-          await (select(outboxOps)
-                ..where(
-                  (t) =>
-                      t.kind.equals(kind.name) &
-                      t.contentHash.equals(contentHash) &
-                      t.status.equals(OutboxStatus.pending),
-                )
-                ..orderBy([(t) => OrderingTerm.asc(t.seq)])
-                ..limit(1))
-              .getSingleOrNull();
-      if (op == null) return null;
-
-      final updated =
-          await (update(outboxOps)..where(
-                (t) =>
-                    t.seq.equals(op.seq) &
-                    t.status.equals(OutboxStatus.pending),
-              ))
-              .write(
-                const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
-              );
-      if (updated == 0) return null;
-      return op.copyWith(status: OutboxStatus.inFlight);
-    });
+    return customUpdate(
+      'UPDATE outbox_ops SET status = ?, attempts = attempts + (kind = ?) '
+      'WHERE status = ?',
+      variables: [
+        Variable.withString(OutboxStatus.pending),
+        Variable.withString(OutboxKind.noteCreate.name),
+        Variable.withString(OutboxStatus.inFlight),
+      ],
+      updates: {outboxOps},
+      updateKind: UpdateKind.update,
+    );
   }
 
   /// Cheap preflight for the §7.3 crash-heal path. Lets pull skip expensive
@@ -744,10 +698,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   }
 
   /// Connectivity-regained backoff reset (A6/A7): re-arms every pending op for
-  /// an immediate attempt. attempts/lastError are left intact.
+  /// an immediate attempt, but for those only another address helps
+  /// ([kHttpsOnlyError]). attempts/lastError are left intact.
   Future<void> resetBackoffForPending({required int nowEpochSeconds}) {
-    return (update(outboxOps)
-          ..where((t) => t.status.equals(OutboxStatus.pending)))
+    return (update(outboxOps)..where(
+          (t) =>
+              t.status.equals(OutboxStatus.pending) &
+              t.lastError.isNotValue(kHttpsOnlyError),
+        ))
         .write(OutboxOpsCompanion(nextAttemptAt: Value(nowEpochSeconds)));
   }
 
@@ -772,7 +730,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// Whether some op waits to be sent: one pending or under way that heads
   /// its queue ([_isChatHead]), as the drainer would claim it. The ops behind
   /// it follow it; with no such op, every live one is held up for good behind
-  /// a parked op, which only a manual retry moves.
+  /// a parked op, which only a manual retry moves, or a newer update of a
+  /// refused one's chat.
   Stream<bool> watchWaitingToBeSent() {
     return (select(outboxOps)
           ..where(
@@ -784,12 +743,20 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
         .watch()
         .asyncMap((live) async {
-          // Only the first live op of a queue can head it.
+          // Only the first live op of a queue can head it, or one let past it,
+          // or the first update, which runs as a refused one before it.
           final queues = <(String, String?)>{};
           for (final op in live) {
             final queue = (_domainKindNamesForName(op.kind).first, op.chatId);
-            if (!queues.add(queue)) continue;
-            if (await _isChatHead(op)) return true;
+            final first = queues.add(queue);
+            final update =
+                op.kind == OutboxKind.updateChat.name &&
+                queues.add((op.kind, op.chatId));
+            if (!first && !update && kindsWaitingLetPast(op.kind).isEmpty) {
+              continue;
+            }
+            final refused = await refusedUpdatesBefore(op);
+            if (await _isChatHead(refused.firstOrNull ?? op)) return true;
           }
           return false;
         })
@@ -842,35 +809,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   }
 
   /// The live ops (pending, in flight or parked; seq ASC) of every chat
-  /// that has a queued request-completion, or of [chatId] alone. A chat's
-  /// ops run in order, so what holds an answer's request up can be an
-  /// earlier op of its chat, its create or update: the queued-completion
-  /// display (`queuedCompletionDisplaysOf`) reads them together.
-  Stream<List<OutboxOp>> watchChatQueuesWithCompletions({String? chatId}) {
+  /// that has a request-completion, or of [chatId] alone. A chat's ops run in
+  /// order, so what holds an answer's request up can be an earlier op of its
+  /// chat, its create or update: `answerStates` reads them together.
+  Stream<List<OutboxOp>> watchChatQueuesWithCompletions({String? chatId}) =>
+      _chatQueues(chatId).watch();
+
+  /// The live ops of [chatId] now, as [watchChatQueuesWithCompletions] gives
+  /// them.
+  Future<List<OutboxOp>> chatQueueWithCompletions(String chatId) =>
+      _chatQueues(chatId).get();
+
+  Selectable<OutboxOp> _chatQueues(String? chatId) {
     final withCompletion = selectOnly(outboxOps)
       ..addColumns([outboxOps.chatId])
+      ..where(outboxOps.kind.equals(OutboxKind.requestCompletion.name));
+    return select(outboxOps)
       ..where(
-        outboxOps.kind.equals(OutboxKind.requestCompletion.name) &
-            outboxOps.status.isIn(const [
+        (t) =>
+            t.status.isIn(const [
               OutboxStatus.pending,
+              OutboxStatus.inFlight,
               OutboxStatus.failed,
-            ]),
-      );
-    return (select(outboxOps)
-          ..where(
-            (t) =>
-                t.status.isIn(const [
-                  OutboxStatus.pending,
-                  OutboxStatus.inFlight,
-                  OutboxStatus.failed,
-                ]) &
-                t.chatId.isInQuery(withCompletion) &
-                (chatId == null
-                    ? const Constant<bool>(true)
-                    : t.chatId.equals(chatId)),
-          )
-          ..orderBy([(t) => OrderingTerm.asc(t.seq)]))
-        .watch();
+            ]) &
+            t.chatId.isInQuery(withCompletion) &
+            (chatId == null
+                ? const Constant<bool>(true)
+                : t.chatId.equals(chatId)),
+      )
+      ..orderBy([(t) => OrderingTerm.asc(t.seq)]);
   }
 
   /// Queued request-completion ops in every chat (pending|failed, seq ASC):
@@ -1011,10 +978,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     });
   }
 
-  Future<ChatUpdateEdits> pendingChatEdits(String chatId) async =>
-      ChatUpdateEdits.union(
-        (await _updateOpsFor(chatId)).map((op) => op.payload),
-      );
+  Future<ChatUpdateEdits> pendingChatEdits(
+    String chatId, {
+    int? exceptSeq,
+  }) async => ChatUpdateEdits.union([
+    for (final op in await _updateOpsFor(chatId))
+      if (op.seq != exceptSeq) op.payload,
+  ]);
 
   Future<List<OutboxOp>> _updateOpsFor(String chatId) =>
       (select(outboxOps)..where(
@@ -1023,21 +993,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 t.kind.equals(OutboxKind.updateChat.name),
           ))
           .get();
-
-  /// The folders whose opening or closing in the sidebar the server has not
-  /// confirmed yet: a `folderUpsert` carrying `isExpanded` that is pending, in
-  /// flight or parked. A pull keeps such a folder's local `is_expanded`.
-  Future<Set<String>> folderIdsWithUnsentExpandedEdit() async {
-    final ops = await (select(
-      outboxOps,
-    )..where((t) => t.kind.equals(OutboxKind.folderUpsert.name))).get();
-    return {
-      for (final op in ops)
-        if (op.chatId != null &&
-            _decodePayload(op.payload).containsKey(kFolderExpandedKey))
-          op.chatId!,
-    };
-  }
 
   /// All still-owned ops for [chatId] (pending|inFlight, seq ASC).
   /// Used by merge paths that must not enqueue a duplicate while a drain
@@ -1109,16 +1064,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // the server-created chat against the CURRENT rows pushCreateChat will
         // POST.
         //
-        // Not a create that was tried, or whose chat has its server id: it may
-        // have reached the server, so its fingerprint must stay the snapshot
-        // it sent, and the edit needs an update of its own.
+        // Not a create that may have reached the server, or whose chat has its
+        // server id: the edit needs an update of its own.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.createChat)
             : null;
         // A create carries the original blob title and cannot settle
         // a queued rename, move or toggle.
         if (create != null &&
-            create.attempts == 0 &&
+            !creationWasTried(create) &&
             !payload.containsKey('titleEdit') &&
             !payload.containsKey('folderEdit') &&
             !payload.containsKey('pinEdit') &&

@@ -1219,6 +1219,7 @@
       }
     }
   },
+  "desktopConnectionsChangedElsewhere": "你的连接已在其他位置更改。请重试。",
   "desktopAccountChangeFailed": "无法更改账户。请重试。",
   "desktopAccountNothingToCancel": "该登录已经完成，因此没有可取消的内容。",
   "desktopAccountSignedOut": "已退出 {name}。",

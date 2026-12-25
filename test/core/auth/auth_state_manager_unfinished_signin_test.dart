@@ -295,7 +295,11 @@ final class _ChallengingApi extends ApiService {
       final options = RequestOptions(path: '/api/v1/auths/');
       throw DioException(
         requestOptions: options,
-        response: Response(requestOptions: options, statusCode: 401),
+        response: Response(
+          requestOptions: options,
+          statusCode: 401,
+          data: const {'detail': '401 Unauthorized'},
+        ),
         type: DioExceptionType.badResponse,
       );
     }

@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for what an answer's error banner says (the core's assistantErrorWording) and for the content check that names its footer button Retry (assistantContentLooksLikeError). An error gives its content (null for none) and relay (a failed Tether relay: interrupted, unavailable or busy). Expected wording is an app string key from lib/l10n/app_en.arb, or fileRefused (a file the message's model did not take: the fileRefusal string whose English is the content), serverText (show the error's content as it is) or generic (the banner's fixed English sentence, which has no string key). A Hermes failure Hermes classified shows its card instead of the banner (hermesErrorSurfaceOf), which these cases do not cover. Every text is invented, apart from the app's own stored error sentences.",
+  "about": "Shared cases for what an answer's error banner says (the core's assistantErrorWording) and for the content check that names its footer button Retry (assistantContentLooksLikeError). An error gives its content (null for none) and relay (a failed Tether relay: interrupted, unavailable or busy). Expected wording is an app string key from lib/l10n/app_en.arb, or fileRefused (a file the message's model did not take: the fileRefusal string whose English is the content), serverText (show the error's content as it is) or generic (the banner's fixed English sentence, which has no string key). A Hermes failure Hermes classified shows its card instead of the banner (hermesErrorSurfaceOf), which these cases do not cover. `failures` has a case for each code an answer's error stores (AnswerErrorCode; `failure.<code>` as a block's type): the app string (key) that says it, whether that names the connection (named, given as Home Ollama), and the server's words where a second line shows them (answerErrorServerSays). `unknownFailure` is a code from a newer version: its content is shown. Every text is invented, apart from the app's own stored error sentences.",
   "cases": [
     {
       "name": "Direct: a model that refuses tool definitions",
@@ -155,6 +155,34 @@
       "expected": "savedServersUnread"
     }
   ],
+  "failures": [
+    {"code": "unreachable", "key": "answerErrorUnreachable", "named": true},
+    {"code": "timedOut", "key": "answerErrorTimedOut", "named": true},
+    {"code": "cutOff", "key": "answerErrorCutOff", "named": false},
+    {"code": "keyRejected", "key": "answerErrorKeyRejected", "named": true},
+    {"code": "signedOut", "key": "answerErrorSignedOut", "named": true},
+    {"code": "noCredit", "key": "answerErrorNoCredit", "named": false, "words": "Tide data needs a paid plan."},
+    {"code": "tooManyRequests", "key": "answerErrorTooManyRequests", "named": true, "words": "Tide data needs a paid plan."},
+    {"code": "dailyLimit", "key": "answerErrorDailyLimit", "named": true},
+    {"code": "serverProblem", "key": "answerErrorServerProblem", "named": true, "words": "Tide data needs a paid plan."},
+    {"code": "refused", "key": "answerErrorRefused", "named": true, "words": "Tide data needs a paid plan."},
+    {"code": "modelUnavailable", "key": "answerErrorModelUnavailable", "named": true, "words": "Tide data needs a paid plan."},
+    {"code": "chatTooLong", "key": "answerErrorChatTooLong", "named": false, "words": "Tide data needs a paid plan."},
+    {"code": "declined", "key": "answerErrorDeclined", "named": true, "words": "Tide data needs a paid plan."},
+    {"code": "unreadable", "key": "answerErrorUnreadable", "named": true},
+    {"code": "toolServer", "key": "answerErrorToolServer", "named": true},
+    {"code": "tooManyTools", "key": "answerErrorTooManyTools", "named": false},
+    {"code": "optionsConflict", "key": "answerErrorOptionsConflict", "named": false},
+    {"code": "accountBlocked", "key": "answerErrorAccountBlocked", "named": true},
+    {"code": "httpsOnly", "key": "serverTakesHttpsOnly", "named": false},
+    {"code": "hermesReadOnly", "key": "answerErrorHermesReadOnly", "named": false},
+    {"code": "hermesChatGone", "key": "answerErrorHermesChatGone", "named": false},
+    {"code": "hermesUnsure", "key": "answerErrorHermesUnsure", "named": false},
+    {"code": "hermesTooOld", "key": "answerErrorHermesTooOld", "named": false},
+    {"code": "hermesSavedMessage", "key": "answerErrorHermesSavedMessage", "named": false},
+    {"code": "unknown", "key": "answerErrorUnknown", "named": false}
+  ],
+  "unknownFailure": { "code": "tideOutOfRange", "content": "The tide is out of range." },
   "looksLikeError": [
     { "name": "a warning sign", "content": "⚠️ Something went wrong", "expected": true },
     { "name": "the word Error", "content": "Error: upstream failed", "expected": true },

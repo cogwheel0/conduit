@@ -655,6 +655,13 @@ void main() {
         .equals('high');
   });
 
+  test('a model the server knows nothing of is sent without its info', () {
+    final item = buildLocalModelItemForTest(
+      const Model(id: 'quay.kettle', name: 'Kettle'),
+    );
+    check(item.keys).not((keys) => keys.contains('info'));
+  });
+
   test('custom OpenWebUI model metadata retains supported effort', () {
     final api = ApiService(
       serverConfig: const ServerConfig(

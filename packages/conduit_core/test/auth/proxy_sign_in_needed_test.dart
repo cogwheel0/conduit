@@ -1,0 +1,783 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:test/test.dart';
+
+import '../support/behind_proxy.dart';
+import '../support/on_fake_time.dart';
+import '../support/sign_out_device.dart';
+
+/// Whether a proxy in front of the server asks for its sign-in, by the answer
+/// to who is signed in: the account stays signed in, and the app is not taken
+/// away where the host says it in place.
+void main() {
+  const account = ServerConfig(
+    id: 'a',
+    name: 'A',
+    url: 'https://a.example',
+    customHeaders: {'Cookie': 'proxy_session=a'},
+  );
+  const other = ServerConfig(
+    id: 'b',
+    name: 'B',
+    url: 'https://b.example',
+    customHeaders: {'Cookie': 'proxy_session=b'},
+  );
+
+  late SignOutDevice device;
+  late BehindProxy server;
+
+  setUp(() async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    device = await SignOutDevice.open(inMemory: true);
+    server = BehindProxy()
+      ..openWebUi.users['a@example.test'] = (id: 'user-a', password: 'inv-a')
+      ..openWebUi.users['b@example.test'] = (id: 'user-b', password: 'inv-b');
+  });
+
+  tearDown(() async {
+    await device.close();
+    PreferencesStore.debugReset();
+    OpenWebUiServerVersions.debugReset();
+  });
+
+  Future<SignOutProcess> start({bool inPlace = true, bool settle = true}) =>
+      device.start(
+        openWebUi: server,
+        proxySignInShownInPlace: inPlace,
+        settle: settle,
+      );
+
+  Future<void> signIn(
+    SignOutProcess process,
+    String email,
+    String password,
+  ) async {
+    check(await process.auth.login(email, password, rememberCredentials: true))
+        .isTrue();
+  }
+
+  /// Signed in to [first] and using it, with [other] signed in beside it when
+  /// [both].
+  Future<SignOutProcess> signedIn({
+    ServerConfig first = account,
+    bool both = false,
+    bool inPlace = true,
+    String version = '0.14.1',
+  }) async {
+    server.openWebUi.version = version;
+    await device.storage.saveServerConfigs([first]);
+    await device.storage.setActiveServerId(first.id);
+    final process = await start(inPlace: inPlace);
+    await signIn(process, 'a@example.test', 'inv-a');
+    if (both) {
+      check(await process.auth.selectUnauthenticatedServerConfig(other))
+          .isTrue();
+      await process.container.read(activeServerProvider.future);
+      await signIn(process, 'b@example.test', 'inv-b');
+      check(await process.auth.switchToAccount(first.id)).isTrue();
+      await process.settled();
+    }
+    return process;
+  }
+
+  String? needed(SignOutProcess process) =>
+      process.container.read(proxySignInNeededProvider);
+
+  Future<void> quietly(Future<Object?> request) =>
+      request.then((_) {}, onError: (Object _) {});
+
+  /// A request of the app's own, and the question it may have asked.
+  Future<void> ask(SignOutProcess process) async {
+    await quietly(process.container.read(apiServiceProvider)!.getModels());
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+
+  /// The account in use is [now], on its address and with its headers.
+  Future<void> use(
+    SignOutProcess process,
+    ServerConfig now, [
+    ServerConfig? beside,
+  ]) async {
+    await device.storage.saveServerConfigs([now, ?beside]);
+    process.container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+    await process.container.read(activeServerProvider.future);
+  }
+
+  /// Past the time in which it is not asked again.
+  Future<void> later() => Future<void>.delayed(const Duration(minutes: 1));
+
+  int sessionChecks() => server.openWebUiAndProxyRequests
+      .where((r) => r == 'GET /api/v1/auths/')
+      .length;
+
+  for (final MapEntry(key: what, value: answer) in proxyAnswers.entries) {
+    // A 404 is no answer about a sign-in: the address can be wrong.
+    final asks = answer.status != 404;
+    test(
+      '$what as the app starts: ${asks ? 'said, and gone once the server '
+                'answers' : 'nothing is said'}',
+      () {
+        onFakeTime(() async {
+          await signedIn();
+          await device.restart();
+          server.proxy = answer;
+          final process = await start();
+          await later();
+          check(needed(process)).equals(asks ? 'a' : null);
+          check(process.current.status).equals(AuthStatus.authenticated);
+
+          server.proxy = null;
+          await ask(process);
+          check(needed(process)).isNull();
+        });
+      },
+    );
+  }
+
+  test('while the app is in use, a request turned away has it ask who is '
+      'signed in, once', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      server
+        ..proxy = proxyAnswers['a redirect to another host']
+        ..openWebUiAndProxyRequests.clear();
+      check(needed(process)).isNull();
+      for (var i = 0; i < 5; i++) {
+        await ask(process);
+      }
+      await later();
+      await ask(process);
+      check(needed(process)).equals('a');
+      check(sessionChecks()).equals(1);
+      check(process.current.status).equals(AuthStatus.authenticated);
+    });
+  });
+
+  test('a proxy that turns away one address alone: asked again only after a '
+      'while, and nothing is said', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxied = ((path) => path == '/api/models')
+        ..openWebUiAndProxyRequests.clear();
+      for (var i = 0; i < 5; i++) {
+        await ask(process);
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      check(needed(process)).isNull();
+      check(sessionChecks()).equals(1);
+    });
+  });
+
+  test('the server answers only when it has itself since being asked for: not '
+      'by an answer already on its way, by none, or for another client', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      Future<bool> answers() => process.container
+          .read(proxySignInNeededProvider.notifier)
+          .serverAnswers();
+      final asks = proxyAnswers['a 401 with an empty object'];
+      server
+        ..proxy = asks
+        ..proxied = ((path) => path == '/api/models');
+      check(await answers()).isTrue();
+      server.openWebUi.userChecksOffline = true;
+      check(await answers()).isFalse();
+      check(needed(process)).isNull();
+
+      // Asked as the session there still held; it ends before the answer.
+      final held = server.openWebUi
+        ..userChecksOffline = false
+        ..holdUserChecks = Completer<void>()
+        ..userCheckAsked = Completer<void>();
+      await later();
+      await ask(process);
+      await held.userCheckAsked.future;
+      server.proxied = null;
+      final refusedSince = [answers(), answers()];
+      server.openWebUiAndProxyRequests.clear();
+      held.holdUserChecks!.complete();
+      check(await Future.wait(refusedSince)).deepEquals([false, false]);
+      check(sessionChecks()).equals(1);
+      check(needed(process)).equals('a');
+
+      server
+        ..proxy = null
+        ..held = null;
+      held.holdUserChecks = null;
+      await later();
+      await ask(process);
+      check(needed(process)).isNull();
+      held.holdUserChecks = Completer<void>();
+      final before = [answers(), answers()];
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await use(process, account.copyWith(url: 'https://moved.example'));
+      held.holdUserChecks!.complete();
+      check(await Future.wait(before)).deepEquals([false, false]);
+      check(needed(process)).isNull();
+    });
+  });
+
+  test('an address the proxy lets through does not end it: asked again only '
+      'after a while', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      final said = <String?>[];
+      process.container.listen(
+        proxySignInNeededProvider,
+        (_, now) => said.add(now),
+      );
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxied = ((path) => path != '/api/models');
+      process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+      await later();
+      server.openWebUiAndProxyRequests.clear();
+      for (var i = 0; i < 5; i++) {
+        await ask(process);
+      }
+      check(said).deepEquals(['a']);
+      check(sessionChecks()).equals(1);
+    });
+  });
+
+  for (final (what, answer, request)
+      in <(String, String, Future<Object?> Function(ApiService))>[
+        // Whose body is still to be read, or is bytes.
+        ('a download', 'a 401 in plain text', (api) => api.getFileContent('f')),
+        ('a chat', 'a 401 in plain text', (api) => api.getChatRaw('c')),
+        (
+          'a chat',
+          'a 401 that gives its type twice',
+          (api) => api.getChatRaw('c'),
+        ),
+        (
+          'a chat',
+          'a page in place of the answer',
+          (api) => api.getChatRaw('c'),
+        ),
+        (
+          'a shared chat',
+          'a page in place of the answer',
+          (api) => api.getSharedChatRaw('s'),
+        ),
+        (
+          'a fork',
+          'a page in place of the answer',
+          (api) => api.forkChatRaw('c', 'm'),
+        ),
+        (
+          'a clone',
+          'a page in place of the answer',
+          (api) => api.cloneChatRaw('c'),
+        ),
+        (
+          'a copy of a shared chat',
+          'a page in place of the answer',
+          (api) => api.cloneSharedChatRaw('s'),
+        ),
+        (
+          'an open chat',
+          'a page in place of the answer',
+          (api) => api.getConversation('c'),
+        ),
+        (
+          'a new chat',
+          'a page in place of the answer',
+          (api) => api.createConversation(title: 'Reeds', messages: const []),
+        ),
+        (
+          'a cloned chat',
+          'a page in place of the answer',
+          (api) => api.cloneConversation('c'),
+        ),
+        (
+          'a search',
+          'a page in place of the answer',
+          (api) => api.searchChats(query: 'reeds'),
+        ),
+        (
+          'an import',
+          'a page in place of the answer',
+          (api) => api.importChatsRaw(Uint8List(0)),
+        ),
+        (
+          'a chat',
+          "a refusal in plain text with Open WebUI's words",
+          (api) => api.getChatRaw('c'),
+        ),
+        // Nothing fails: the list reads as empty.
+        ('a list', 'a page in place of the answer', (api) => api.getModels()),
+      ]) {
+    test('$what that meets $answer has it ask too', () {
+      onFakeTime(() async {
+        final process = await signedIn();
+        await later();
+        server.proxy = proxyAnswers[answer];
+        await quietly(request(process.container.read(apiServiceProvider)!));
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(needed(process)).equals('a');
+      });
+    });
+  }
+
+  test('a file that is a web page is no sign of a proxy', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await later();
+      server
+        ..proxy = proxyAnswers['a page in place of the answer']
+        ..openWebUiAndProxyRequests.clear();
+      await quietly(
+        process.container.read(apiServiceProvider)!.getFileContent('f'),
+      );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(sessionChecks()).equals(0);
+      check(needed(process)).isNull();
+    });
+  });
+
+  for (final (what, request)
+      in <(String, Future<Object?> Function(ApiService))>[
+        ('the models', (api) => api.getModels()),
+        ('a chat, taken as bytes', (api) => api.getChatRaw('c')),
+      ]) {
+    test(
+      "Open WebUI's own 403 for $what ends it: the proxy let it through",
+      () {
+        onFakeTime(() async {
+          final process = await signedIn();
+          await later();
+          server.proxy = proxyAnswers['a 401 with an empty object'];
+          await ask(process);
+          check(needed(process)).equals('a');
+          await later();
+
+          server
+            ..proxy = (
+              status: 403,
+              type: 'application/json',
+              location: null,
+              body: '{"detail":"Not enough permissions"}',
+            )
+            ..proxied = ((path) => path != '/api/v1/auths/');
+          await quietly(request(process.container.read(apiServiceProvider)!));
+          await Future<void>.delayed(const Duration(seconds: 1));
+          check(needed(process)).isNull();
+          check(process.current.status).equals(AuthStatus.authenticated);
+        });
+      },
+    );
+  }
+
+  for (final (where, inPlace, first) in [
+    ('a host that says nothing in place', false, account),
+    (
+      "an account without a proxy's cookie",
+      true,
+      const ServerConfig(id: 'a', name: 'A', url: 'https://a.example'),
+    ),
+  ]) {
+    for (final status in [401, 403]) {
+      test("Open WebUI's own $status for a chat is no connection issue on "
+          '$where', () {
+        onFakeTime(() async {
+          final process = await signedIn(first: first, inPlace: inPlace);
+          await later();
+          server
+            ..proxy = (
+              status: status,
+              type: 'application/json',
+              location: null,
+              body: '{"detail":"Not enough permissions"}',
+            )
+            ..proxied = ((path) => path != '/api/v1/auths/');
+          await quietly(
+            process.container.read(apiServiceProvider)!.getChatRaw('c'),
+          );
+          await later();
+          check(needed(process)).isNull();
+          check(process.current.status).equals(AuthStatus.authenticated);
+        });
+      });
+    }
+  }
+
+  for (final what in ['a page in place of the answer', 'a 401 in plain text']) {
+    test('a session renewal that meets $what has it ask', () {
+      onFakeTime(() async {
+        final process = await signedIn(version: '0.14.2');
+        server.proxy = proxyAnswers[what];
+        await Future<void>.delayed(const Duration(minutes: 40));
+        check(needed(process)).equals('a');
+        check(process.current.status).equals(AuthStatus.authenticated);
+      });
+    });
+
+    test('a start without a token whose renewal meets $what shows the '
+        'connection issue', () {
+      onFakeTime(() async {
+        await signedIn(version: '0.14.2');
+        await device.restart();
+        await device.secure.delete(key: 'auth_token_v2');
+        server.proxy = proxyAnswers[what];
+        final process = await start(settle: false);
+        await later();
+        check(needed(process)).isNull();
+        check(process.current.status).equals(AuthStatus.error);
+        check(process.current.isLoading).isFalse();
+      });
+    });
+  }
+
+  test('an address that moved is no proxy asking, one to a page of its own '
+      'is', () {
+    onFakeTime(() async {
+      for (final (to, expected) in [
+        ('https://a.example/api/v1/auths/', null),
+        ('https://www.a.example/api/v1/auths/', null),
+        ('https://login.example/sign-in', 'a'),
+      ]) {
+        final process = await signedIn(
+          first: account.copyWith(url: 'http://a.example'),
+        );
+        server.proxy = (status: 302, type: null, location: to, body: '');
+        process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+        await later();
+        check(because: to, needed(process)).equals(expected);
+        server.proxy = null;
+        await device.restart();
+      }
+    });
+  });
+
+  test('one question at a time, however slow its answer', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..held = Completer<void>()
+        ..openWebUiAndProxyRequests.clear();
+      for (var i = 0; i < 3; i++) {
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        await later();
+      }
+      check(sessionChecks()).equals(1);
+      server.held!.complete();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(needed(process)).equals('a');
+    });
+  });
+
+  test('what is seen within the pause is asked about as it ends, once', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxied = ((path) => path == '/api/models');
+      await ask(process);
+      check(needed(process)).isNull();
+      // The proxy guards every address now.
+      server
+        ..proxied = null
+        ..openWebUiAndProxyRequests.clear();
+      await ask(process);
+      await ask(process);
+      check(sessionChecks()).equals(0);
+      await later();
+      check(needed(process)).equals('a');
+      check(sessionChecks()).equals(1);
+      await later();
+      check(sessionChecks()).equals(1);
+
+      // Let through just after a question: said within the pause too.
+      server.proxy = null;
+      await ask(process);
+      check(needed(process)).isNull();
+      server.proxy = proxyAnswers['a 401 with an empty object'];
+      await ask(process);
+      check(needed(process)).isNull();
+      await later();
+      check(needed(process)).equals('a');
+    });
+  });
+
+  test('a refusal seen while a question is out, or before another answer in '
+      'its pause, is not forgotten', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      final refusal = proxyAnswers['a 401 with an empty object']!;
+      const down = (status: 502, type: null, location: null, body: '');
+      for (final other in [
+        // The question ends without an answer that tells.
+        () => server.held!.complete(),
+        // An answer that is not the proxy's comes after it.
+        () {
+          server
+            ..held!.complete()
+            ..proxied = ((path) => path == '/api/v1/auths/');
+          ask(process).ignore();
+        },
+      ]) {
+        server
+          ..proxied = null
+          ..held = Completer<void>()
+          ..proxy = down;
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        process.container.read(apiServiceProvider)!.onAnswered!(byProxy: true);
+        other();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        server.proxy = refusal;
+        await later();
+        check(needed(process)).equals('a');
+        server.proxy = null;
+        await ask(process);
+        await later();
+        check(needed(process)).isNull();
+      }
+    });
+  });
+
+  test('a server in trouble is not asked over and over', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      server.proxy = proxyAnswers['a 401 with an empty object'];
+      await ask(process);
+      await later();
+      server
+        ..proxy = (
+          status: 502,
+          type: 'text/plain',
+          location: null,
+          body: 'Bad Gateway',
+        )
+        ..openWebUiAndProxyRequests.clear();
+      await ask(process);
+      await Future<void>.delayed(const Duration(minutes: 10));
+      check(sessionChecks()).isLessOrEqual(1);
+      check(needed(process)).equals('a');
+    });
+  });
+
+  test('a server in trouble leaves it as it was', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      const down = (
+        status: 502,
+        type: 'application/json',
+        location: null,
+        body: '{"detail":"Bad Gateway"}',
+      );
+      for (final (before, expected) in [
+        (null, null),
+        (proxyAnswers['a 401 in plain text'], 'a'),
+      ]) {
+        await later();
+        server.proxy = before;
+        await ask(process);
+        await later();
+        server.proxy = down;
+        await ask(process);
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        await later();
+        check(needed(process)).equals(expected);
+      }
+    });
+  });
+
+  test("the server's own refusal of the session, let through by the proxy, "
+      'ends it as any does', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await later();
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxied = ((path) => path == '/api/models')
+        ..openWebUi.refuseTokens = true;
+      await ask(process);
+      await later();
+      check(needed(process)).isNull();
+      check(process.current.isAuthenticated).isFalse();
+    });
+  });
+
+  test('an answer to the client just replaced says nothing: another account, '
+      'or another address of the same one', () {
+    onFakeTime(() async {
+      final process = await signedIn(both: true);
+      for (final replace in <Future<Object?> Function()>[
+        () => use(process, account.copyWith(url: 'https://a2.example'), other),
+        () => process.auth.switchToAccount('b'),
+      ]) {
+        await later();
+        server
+          ..proxy = proxyAnswers['a 401 with an empty object']
+          ..proxied = null
+          ..held = Completer<void>();
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final held = server.held!;
+        server
+          ..held = null
+          ..proxied = ((_) => false);
+        await replace();
+        held.complete();
+        await later();
+        check(needed(process)).isNull();
+        check(process.current.status).equals(AuthStatus.authenticated);
+      }
+    });
+  });
+
+  for (final admits in [true, false]) {
+    test(
+      'new cookies of the proxy ${admits ? 'it takes end it' : 'it does not '
+                'take do not'}',
+      () {
+        onFakeTime(() async {
+          final process = await signedIn();
+          await later();
+          server
+            ..proxy = proxyAnswers['a 401 with an empty object']
+            ..admitted = 'proxy_session=${admits ? 'new' : 'other'}';
+          await ask(process);
+          check(needed(process)).equals('a');
+          // As a renewal saves them.
+          await use(
+            process,
+            account.copyWith(customHeaders: {'Cookie': 'proxy_session=new'}),
+          );
+          await ask(process);
+          check(needed(process)).equals(admits ? null : 'a');
+          check(process.current.status).equals(AuthStatus.authenticated);
+        });
+      },
+    );
+  }
+
+  test('a renewal turned away at an address no longer in use shows no '
+      'connection issue', () {
+    onFakeTime(() async {
+      final process = await signedIn(version: '0.14.2', inPlace: false);
+      server
+        ..proxy = proxyAnswers['a 401 in plain text']
+        ..proxiedHost = 'a.example'
+        ..proxied = ((path) => path == '/api/v1/auths/sessions/refresh')
+        ..held = Completer<void>();
+      await Future<void>.delayed(const Duration(minutes: 40));
+      check(server.openWebUiAndProxyRequests)
+          .contains('POST /api/v1/auths/sessions/refresh');
+      await use(process, account.copyWith(url: 'https://a2.example'));
+      server.held!.complete();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(process.current.status).equals(AuthStatus.authenticated);
+    });
+  });
+
+  test('signing in again with the same key starts afresh', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await later();
+      server.proxy = proxyAnswers['a 401 with an empty object'];
+      await ask(process);
+      check(needed(process)).equals('a');
+      final token = process.current.token!;
+      server.proxy = null;
+      check(await process.auth.loginWithApiKey(token)).isTrue();
+      check(needed(process)).isNull();
+    });
+  });
+
+  test('it goes with the client it was said of: moved to an address without a '
+      'proxy, or signed in to anew', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      Future<void> turnedAway() async {
+        await later();
+        server.proxy = proxyAnswers['a 401 with an empty object'];
+        process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+        await later();
+        check(needed(process)).equals('a');
+        server.proxy = null;
+      }
+
+      await turnedAway();
+      await signIn(process, 'a@example.test', 'inv-a');
+      check(needed(process)).isNull();
+
+      await turnedAway();
+      await use(
+        process,
+        account.copyWith(url: 'https://lan.example', customHeaders: const {}),
+      );
+      check(needed(process)).isNull();
+    });
+  });
+
+  test('switching the account, or signing out, ends it', () {
+    onFakeTime(() async {
+      final process = await signedIn(both: true);
+      server
+        ..proxy = proxyAnswers['a 401 with an empty object']
+        ..proxiedHost = 'a.example';
+      process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+      await later();
+      check(needed(process)).equals('a');
+      await process.auth.switchToAccount('b');
+      check(needed(process)).isNull();
+
+      server.proxiedHost = null;
+      process.auth.onAuthIssue(AuthFailureKind.proxyPage);
+      await later();
+      check(needed(process)).equals('b');
+      await process.auth.logout();
+      check(needed(process)).isNull();
+    });
+  });
+
+  for (final (host, inPlace, server_) in [
+    ('that says it in place', true, account),
+    ('that does not', false, account),
+    ('that does, for an account without a proxy cookie', true, null),
+  ]) {
+    test('asked who is signed in while in use, on a host $host: the connection '
+        'issue ${inPlace && server_ != null ? 'does not show' : 'shows'}', () {
+      onFakeTime(() async {
+        final process = await signedIn(
+          first: server_ ?? account.copyWith(customHeaders: const {}),
+          inPlace: inPlace,
+        );
+        server.proxy = proxyAnswers['a 401 with an empty object'];
+        await process.container
+            .read(apiServiceProvider)!
+            .getCurrentUser()
+            .then<void>((_) {}, onError: (_) {});
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(process.current.hasValidToken).isTrue();
+        check(process.current.status).equals(
+          inPlace && server_ != null
+              ? AuthStatus.authenticated
+              : AuthStatus.error,
+        );
+        check(needed(process)).equals(inPlace && server_ != null ? 'a' : null);
+      });
+    });
+  }
+}

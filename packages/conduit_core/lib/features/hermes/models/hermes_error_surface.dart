@@ -71,7 +71,19 @@ enum HermesErrorAction {
   newChat,
 
   /// Signs in to the Hermes gateway again.
-  signInToGateway,
+  signInToGateway;
+
+  /// Whether its point is to run the failed turn again, which is refused
+  /// while an answer runs or waits (`isChatAnswerOwedProvider`).
+  bool get runsTurnAgain => switch (this) {
+    retry || switchModel || useCredits => true,
+    continueReply ||
+    compact ||
+    openProviderSettings ||
+    openBilling ||
+    newChat ||
+    signInToGateway => false,
+  };
 }
 
 /// Whether the chat can go on (a retry, a continue) or is stuck until the

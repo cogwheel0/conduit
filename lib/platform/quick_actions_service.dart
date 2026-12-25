@@ -117,6 +117,9 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
     ref.listen(systemLanguageTagsProvider, (_, _) {
       _scheduleShortcutRefresh();
     });
+    ref.listen<bool>(voiceCallAllowedProvider, (_, _) {
+      _scheduleShortcutRefresh();
+    });
     ref.listen<bool>(chatEntryReadyProvider, (prev, next) {
       unawaited(_maybeProcessPendingActions());
     });
@@ -142,10 +145,11 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
     try {
       await QuickActionsBootstrap.quickActions.setShortcutItems([
         ShortcutItem(type: _quickActionNewChat, localizedTitle: titles.newChat),
-        ShortcutItem(
-          type: _quickActionVoiceCall,
-          localizedTitle: titles.voiceCall,
-        ),
+        if (ref.read(voiceCallAllowedProvider))
+          ShortcutItem(
+            type: _quickActionVoiceCall,
+            localizedTitle: titles.voiceCall,
+          ),
       ]);
     } catch (error, stackTrace) {
       DebugLogger.error(

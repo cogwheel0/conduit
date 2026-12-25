@@ -381,6 +381,10 @@ abstract class TurnBlocks with _$TurnBlocks {
     /// null when the turn has not touched it.
     List<ChatTaskDto>? tasks,
 
+    /// Its links, as [ChatMessageDto.openWebUiLinks]; null when the answer
+    /// can't be read any more: what was said before stands.
+    bool? openWebUiLinks,
+
     /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend],
     /// on every frame, with [blocks] empty. [artifacts] and [tasks] stay
     /// whole.

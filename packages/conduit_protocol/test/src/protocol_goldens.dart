@@ -57,6 +57,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -114,6 +115,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": true,
@@ -164,6 +166,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -204,6 +207,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": true,
   "imageGeneration": true,
   "webSearch": true,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -244,6 +248,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -284,6 +289,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -329,6 +335,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
+  "temporaryChatsOnly": false,
   "directConnections": false,
   "mcp": false,
   "serverStt": false,
@@ -1353,7 +1360,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "content": "Read the DAO",
       "status": "pending"
     }
-  ]
+  ],
+  "openWebUiLinks": true
 }''',
 
   'artifactDto': r'''
@@ -1469,7 +1477,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "terminal": {
     "serverId": "box",
     "path": "/home/demo/tides.pdf",
-    "page": 2
+    "page": 2,
+    "modelId": "nova-reply"
   }
 }''',
 
@@ -1581,11 +1590,13 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "localHistory": true,
+  "historyOffered": true,
   "openWebUiAvailable": true,
   "openWebUiMovedToTether": true,
   "preferred": true,
   "usable": true,
-  "openWebUiLoadFailed": true
+  "openWebUiLoadFailed": true,
+  "savedId": "ollama"
 }''',
 
   'directPreferred': r'''
@@ -1616,7 +1627,26 @@ const Map<String, String> protocolGoldens = <String, String>{
     "work"
   ],
   "certificatePem": "-----BEGIN CERTIFICATE-----",
-  "certificateLabel": "client.pem"
+  "certificateLabel": "client.pem",
+  "filledWith": {
+    "id": "azure",
+    "name": "Azure",
+    "kind": "openai",
+    "baseUrl": "https://example.openai.azure.com/openai",
+    "apiMode": "chat",
+    "apiKeyHeader": false,
+    "enabled": true,
+    "hasApiKey": false,
+    "customHeaderNames": [],
+    "manualModelIds": [],
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "openRouter": false,
+    "ollamaCloud": false,
+    "openWebUi": false,
+    "compatible": true,
+    "tags": []
+  }
 }''',
 
   'directTestResult': r'''
@@ -2632,7 +2662,21 @@ const Map<String, String> protocolGoldens = <String, String>{
       "files": []
     }
   ],
-  "hasOlder": true
+  "hasOlder": true,
+  "parent": {
+    "id": "m1",
+    "channelId": "c1",
+    "content": "",
+    "pinned": false,
+    "replyCount": 0,
+    "createdAtMs": 0,
+    "reactions": [],
+    "mine": false,
+    "senderKey": "",
+    "senderKind": "user",
+    "display": "",
+    "files": []
+  }
 }''',
 
   'channelPost': r'''
@@ -5416,7 +5460,27 @@ const Map<String, String> protocolGoldens = <String, String>{
       "savedName": "X-Old-Gate"
     }
   ],
-  "memoryKey": "demo-memory"
+  "memoryKey": "demo-memory",
+  "filledWith": {
+    "id": "c1",
+    "name": "Home",
+    "baseUrl": "",
+    "mode": "responses",
+    "desktopAuthKind": "legacyToken",
+    "desktopProfile": "default",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "active": false,
+    "plainHttp": false,
+    "hasApiKey": false,
+    "hasLegacyToken": false,
+    "desktopSignedIn": false,
+    "accessHeaderNames": [
+      "X-Old-Gate"
+    ],
+    "hasMemoryKey": false,
+    "dashboardSignedIn": false
+  }
 }''',
 
   'hermesAccessHeaderEdit': r'''
@@ -7016,6 +7080,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a"
 }''',
 
+  'chatChangeRefused': r'''
+{
+  "refusal": "moved",
+  "title": "Tide tables"
+}''',
+
   'openChat': r'''
 {
   "chatId": "chat-7c1f0b2a"
@@ -7065,7 +7135,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "artifacts": [],
-  "streaming": false
+  "streaming": false,
+  "openWebUiLinks": true
 }''',
 
   'messageBlockText': r'''
@@ -7881,6 +7952,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "role": "user",
   "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
   "timestampMs": 1758412800000,
+  "openWebUiLinks": false,
   "streaming": false,
   "versions": [],
   "sources": [],
@@ -7955,6 +8027,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timestampMs": 1758412800000,
   "model": "gpt-4o",
   "modelName": "GPT-4o",
+  "openWebUiLinks": false,
   "streaming": true,
   "versions": [],
   "sources": [
@@ -8006,6 +8079,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'messageBlockFailure': r'''
+{
+  "kind": "error",
+  "error": "Ollama has a problem right now. Try again later.",
+  "type": "failure.serverProblem",
+  "errorName": "Home Ollama",
+  "serverWords": "The model is still loading."
+}''',
+
   'chatDetail': r'''
 {
   "summary": {
@@ -8037,6 +8119,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "How does the outbox order writes?",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "questionActions": [
         "copy"
       ],
@@ -8229,6 +8312,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8277,6 +8361,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": true,
@@ -8326,6 +8411,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8375,6 +8461,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,
@@ -8533,6 +8620,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "Earlier question",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "streaming": false,
       "versions": [],
       "sources": [],
@@ -10543,6 +10631,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     ],
     "moreActionIds": []
   },
+  "openWebUiLinks": true,
   "streaming": false,
   "versions": [
     {
@@ -10554,7 +10643,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "blocks": [],
       "artifacts": [],
       "slot": 1,
-      "streaming": true
+      "streaming": true,
+      "openWebUiLinks": false
     }
   ],
   "sources": [],
@@ -10620,7 +10710,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
-  "errorCode": "rpc.serverError"
+  "errorCode": "rpc.serverError",
+  "openWebUiLinks": false
 }''',
 
   'chatAbilities': r'''

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/carplay_coordinator.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -149,6 +150,43 @@ void main() {
         expect(result['success'], isFalse);
         expect(result['error'], contains('disconnected'));
         expect(voice.startCalls, 0);
+      },
+    );
+
+    test(
+      'End while a start waits for the permissions starts no call',
+      () async {
+        final asked = Completer<void>();
+        final permissions = Completer<Map<String, dynamic>>();
+        final voice = _FakeVoiceCallController();
+        final container = _buildContainer(
+          bridge: bridge,
+          voice: voice,
+          permissions: () {
+            if (!asked.isCompleted) asked.complete();
+            return permissions.future;
+          },
+        );
+        addTearDown(container.dispose);
+
+        final start = bridge.call('startVoiceConversation');
+        await asked.future;
+        final end = await bridge.call('endVoiceConversation');
+        expect(end['success'], isTrue);
+        final ended = await start;
+        expect(ended['success'], isTrue);
+        expect((ended['state']! as Map)['isActive'], isFalse);
+
+        permissions.complete(const {});
+        await _flushMicrotasks(5);
+        expect(voice.startCalls, 0);
+
+        // The next one starts.
+        expect(
+          (await bridge.call('startVoiceConversation'))['success'],
+          isTrue,
+        );
+        expect(voice.startCalls, 1);
       },
     );
 
@@ -322,6 +360,7 @@ ProviderContainer _buildContainer({
   Model? selectedModel = _model,
   HermesConfig? hermesConfig,
   void Function()? onAuthRead,
+  Future<Map<String, dynamic>> Function()? permissions,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -331,6 +370,8 @@ ProviderContainer _buildContainer({
         onAuthRead?.call();
         return authState;
       }),
+      if (permissions != null)
+        userPermissionsProvider.overrideWith((ref) => permissions()),
       reviewerModeProvider.overrideWithValue(false),
       selectedModelProvider.overrideWithValue(selectedModel),
       defaultModelProvider.overrideWith((ref) => selectedModel),
@@ -409,6 +450,7 @@ final class _FakeVoiceCallController extends ChatVoiceModeController {
     required bool startNewConversation,
     bool Function()? shouldStart,
     Model? admittedModel,
+    ChatAccounts? accounts,
   }) async {
     final callIndex = startCalls;
     startCalls += 1;

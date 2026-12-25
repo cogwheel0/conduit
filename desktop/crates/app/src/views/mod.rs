@@ -12,6 +12,8 @@ pub mod channels;
 pub mod chat;
 pub mod chat_pane;
 pub mod chat_settings;
+#[cfg(test)]
+mod connection_filled_with_tests;
 pub mod connection_issue;
 #[cfg(test)]
 mod controls_tests;
@@ -35,6 +37,8 @@ pub mod hermes_sessions;
 pub mod hermes_work_sheet;
 pub mod image_viewer;
 pub mod librechat_sign_in;
+#[cfg(test)]
+mod link_entries_tests;
 pub mod main_window;
 pub mod model_logo;
 pub mod notes;

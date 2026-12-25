@@ -134,7 +134,7 @@
           install(label)
         case .files:
           let strip = view("files", FileStrip.init)
-          strip.show(block.drawnFiles, trailing: false, actions: actions, strings: context.strings)
+          strip.show(block.files ?? [], trailing: false, actions: actions, strings: context.strings)
           install(strip)
         case .changedFiles:
           let files = block.changedFiles ?? []
@@ -273,6 +273,16 @@
       guard abs(height - chunk.bounds.height) > 0.5, askedHeight != height else { return }
       askedHeight = height
       invalidateIntrinsicContentSize()
+    }
+
+    /// A chunk drawn again with more text asks for its height at once: its
+    /// own next layout comes only when the row below is already placed.
+    /// Whether it asked.
+    func resizesForText() -> Bool {
+      guard let chunk = body as? ChunkView, chunk.bounds.width > 0 else { return false }
+      let asked = askedHeight
+      chunkLaidOut(needing: chunk.height(for: chunk.bounds.width))
+      return askedHeight != asked
     }
 
     /// What the cell says when it speaks for its message, worked out when
@@ -549,7 +559,7 @@
           let button = FileButton(configuration: configuration)
           button.accessibilityValue = Self.words(kind, strings)
           switch ChatFileWay(file) {
-          case .server:
+          case .server, .terminal:
             button.accessibilityHint = strings.nativeChatPageOpensFile
             button.addAction(UIAction { _ in actions.openFile(file) }, for: .primaryActionTriggered)
           case .nameOnly:

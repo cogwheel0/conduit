@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -584,6 +586,60 @@ void main() {
   });
 
   group('a sign-in page gate', () {
+    // Which list, address and node count is the router's own test
+    // (tailscale_router_drafts_test.dart).
+    test('asks about an unread saved-server list with the routing its own '
+        'host has', () {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final own = Uri.parse('https://chat.example/login');
+      final other = Uri.parse('https://idp.example.org/');
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides(const [], heldBack: true);
+      for (final (platform, routing, notReady, failed, stopped) in [
+        (TargetPlatform.iOS, ServerTailscaleRouting.auto, true, true, true),
+        (TargetPlatform.iOS, ServerTailscaleRouting.never, true, true, true),
+        // Android's rule leaves it out, where one is in force: what failed to
+        // load under it did for a reason of its own.
+        (
+          TargetPlatform.android,
+          ServerTailscaleRouting.never,
+          true,
+          false,
+          true,
+        ),
+        (
+          TargetPlatform.iOS,
+          ServerTailscaleRouting.always,
+          false,
+          false,
+          false,
+        ),
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final gate = TailscaleWebViewGate(
+          'https://chat.example',
+          routing,
+          router: router,
+          sync: WebViewProxySync<TailscaleRouter>((_, _) async => true),
+        );
+        expect(
+          [
+            gate.serversUnread(),
+            gate.serversUnread(at: own),
+            gate.serversUnread(stopped: own),
+            gate.serversUnread(at: other),
+          ],
+          [notReady, failed, stopped, true],
+          reason: '$platform, $routing',
+        );
+        gate.dispose();
+      }
+    });
+
     const draft = 'https://draft.internal.lan';
     TailscaleRouter loading() => TailscaleRouter()
       ..updateState(
@@ -811,11 +867,16 @@ void main() {
       String url, {
       bool frame = false,
     }) {
+      final l10n = lookupAppLocalizations(const Locale('en'));
       bool? stopped;
       final told = <String>[];
       unawaited(
         gate
-            .stops(going(url, frame: frame), told.add)
+            .stops(going(url, frame: frame), (why) {
+              final host = Uri.parse(url).host;
+              final words = why(l10n);
+              told.add(words == l10n.signInNeedsTailscale(host) ? host : words);
+            })
             .then((it) => stopped = it),
       );
       time.flushMicrotasks();
@@ -853,7 +914,9 @@ void main() {
                 'https://own.tail1234.ts.net',
                 ServerTailscaleRouting.never,
                 router: withAlways(),
-                sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
+                sync: WebViewProxySync<TailscaleRouter>(
+                  (_, _) async => inForce,
+                ),
               );
               final (stopped, told) = stopping(time, gate, url, frame: frame);
               final stops = needsRule && !inForce;

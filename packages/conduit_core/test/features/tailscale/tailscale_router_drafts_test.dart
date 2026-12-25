@@ -280,4 +280,104 @@ void main() {
       });
     });
   });
+
+  test('a saved-server list keeps a page out of a web view only when it could '
+      'not be read and nothing else does', () {
+    const unread = TailscaleRefusalReason.savedServersUnread;
+    const never = ServerTailscaleRouting.never;
+    const always = ServerTailscaleRouting.always;
+    const auto = ServerTailscaleRouting.auto;
+    const own = 'https://chat.example/auth';
+    const provider = 'https://idp.example.org/authorize';
+    const tailnet = 'https://box.tail1234.ts.net/';
+    const off = TailscaleConfig();
+    const on = TailscaleConfig(enabled: true);
+    const needsLogin = TailscaleStatus(
+      state: TailscaleConnectionState.needsLogin,
+    );
+    final router = TailscaleRouter();
+    void given({
+      TailscaleConfig config = off,
+      TailscaleStatus status = const TailscaleStatus(),
+      bool complete = true,
+      bool heldBack = true,
+      List<({String url, ServerTailscaleRouting routing})> saved = const [],
+    }) => router
+      ..updateState(config: config, status: status)
+      ..setServerOverrides(saved, complete: complete, heldBack: heldBack);
+    void says(
+      TailscaleRefusalReason? reason,
+      String page, {
+      ServerTailscaleRouting routing = auto,
+      bool leavesOutDirect = false,
+    }) => expect(
+      router.webViewRefusalFor(
+        Uri.parse(page),
+        routing: routing,
+        leavesOutDirect: leavesOutDirect,
+      ),
+      reason,
+      reason: '$page, $routing',
+    );
+
+    given(heldBack: false);
+    says(null, provider);
+    // Being read, for the first time or again.
+    given(complete: false);
+    says(null, provider);
+
+    given();
+    says(unread, provider);
+    says(unread, own, routing: never);
+    // The page would need the node with every list read, too.
+    says(null, own, routing: always);
+    // Nothing the rule is about.
+    says(null, 'exampleapp://signed-in');
+    says(null, 'about:blank');
+
+    // iOS leaves nothing out; Android the origin of a Direct only server.
+    final letGo = router.holdDraft('https://chat.example', never);
+    says(unread, own, routing: never);
+    says(null, own, routing: never, leavesOutDirect: true);
+    for (final other in [
+      provider,
+      'https://chat.example:8443/',
+      'http://chat.example/',
+    ]) {
+      says(unread, other, leavesOutDirect: true);
+    }
+    letGo();
+    says(unread, own, routing: never, leavesOutDirect: true);
+
+    // Another server on the host needs the node, and the rule is by host.
+    given(saved: const [(url: 'https://chat.example:8443', routing: always)]);
+    says(null, own, routing: never);
+    says(unread, provider);
+    // Also for one saved there as Automatic.
+    given(
+      saved: const [
+        (url: 'https://chat.example:8443', routing: always),
+        (url: 'https://chat.example', routing: auto),
+      ],
+    );
+    says(null, own);
+    says(unread, provider);
+
+    // Tailscale is on and not signed in: the tailnet needs it, others don't.
+    given(config: on, status: needsLogin);
+    says(null, tailnet);
+    says(unread, provider);
+
+    given(
+      config: on,
+      status: const TailscaleStatus(
+        state: TailscaleConnectionState.connected,
+        proxyPort: 43210,
+        proxyUsername: 'u',
+        proxyPassword: 'p',
+        proxyTailnetUsername: 't',
+      ),
+    );
+    says(null, provider);
+  });
 }

@@ -267,43 +267,48 @@ void main() {
     check(owuiRepository.hasOpenWebUiDatabase).isTrue();
   });
 
-  test(
-    'a successful pull retries failed models and permissions once',
-    () async {
+  for (final (what, status, refusesRenewal) in [
+    ('the server is down', 503, false),
+    ('a proxy answers 403', 403, false),
+    ('a proxy answers 401, and to the renewal too', 401, true),
+  ]) {
+    test('a successful pull retries models and permissions, once, that '
+        'failed while $what', () async {
       var reachable = false;
-      fake.on(
-        'GET',
-        '/api/models',
-        (_, _) => FakeLibreChatResponse.json({
-          'Ollama': ['fern'],
-        }),
-      );
-      fake.on(
-        'GET',
-        '/api/roles/(.+)',
-        (_, _) => FakeLibreChatResponse.json({}),
-      );
-      fake.on('GET', '/api/endpoints', (request, match) {
-        if (!reachable) {
-          return FakeLibreChatResponse.json({
-            'message': 'offline',
-          }, statusCode: 503);
-        }
-        return FakeLibreChatResponse.json({
-          'Ollama': {'order': 0},
-        });
-      });
+      fake
+        ..on(
+          'GET',
+          '/api/models',
+          (_, _) => FakeLibreChatResponse.json({
+            'Ollama': ['fern'],
+          }),
+        )
+        ..on(
+          'GET',
+          '/api/roles/(.+)',
+          (_, _) => FakeLibreChatResponse.json({}),
+        )
+        ..on(
+          'GET',
+          '/api/endpoints',
+          (_, _) => reachable
+              ? FakeLibreChatResponse.json({
+                  'Ollama': {'order': 0},
+                })
+              : FakeLibreChatResponse.text('Not now', statusCode: status),
+        );
+      if (refusesRenewal) {
+        fake.on(
+          'POST',
+          '/api/auth/refresh',
+          (_, _) => FakeLibreChatResponse.text('Not now', statusCode: 401),
+        );
+      }
       final catalog = libreChatModelCatalogProvider;
       final capabilities = libreChatCapabilitiesProvider;
-      final offline = throwsA(
-        isA<LibreChatApiException>().having(
-          (error) => error.statusCode,
-          'status',
-          503,
-        ),
-      );
-      await expectLater(container.read(catalog.future), offline);
-      await expectLater(container.read(capabilities.future), offline);
+      final failed = throwsA(isA<LibreChatApiException>());
+      await expectLater(container.read(catalog.future), failed);
+      await expectLater(container.read(capabilities.future), failed);
 
       reachable = true;
       await pull();
@@ -313,8 +318,8 @@ void main() {
       await pull();
       check(await container.read(catalog.future)).identicalTo(models);
       check(await container.read(capabilities.future)).identicalTo(permissions);
-    },
-  );
+    });
+  }
 
   test('the Chats list shows LibreChat chats, not Open WebUI\'s', () async {
     await pull();

@@ -420,6 +420,8 @@ struct Rename {
     target: NameTarget,
     /// The name it started with.
     original: String,
+    /// Return ended it, not a click elsewhere.
+    confirmed: bool,
     input: Entity<InputState>,
     /// Where focus was before the field took it, and goes back to.
     restore: Option<gpui_kit::FocusHandle>,
@@ -5563,6 +5565,9 @@ impl SidebarView {
         let subscription =
             cx.subscribe_in(&input, window, |this, _, e: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } | InputEvent::Blur = e {
+                    if let Some(rename) = this.renaming.as_mut() {
+                        rename.confirmed = matches!(e, InputEvent::PressEnter { .. });
+                    }
                     this.commit_rename(window, cx)
                 }
             });
@@ -5573,6 +5578,7 @@ impl SidebarView {
         self.renaming = Some(Rename {
             target,
             original: name,
+            confirmed: false,
             input,
             restore,
             _subscription: subscription,
@@ -5608,9 +5614,14 @@ impl SidebarView {
         };
         let name = rename.input.read(cx).value().trim().to_string();
         let target = rename.target.clone();
-        // A new folder keeps its suggested name; anything else unchanged
-        // has nothing to save.
-        let unchanged = !matches!(target, NameTarget::NewFolder { .. }) && name == rename.original;
+        // A new folder keeps its suggested name, and Return on the name a
+        // chat has chooses it; anything else unchanged has nothing to save.
+        let unchanged = name == rename.original
+            && match target {
+                NameTarget::NewFolder { .. } => false,
+                NameTarget::Chat(_) => !rename.confirmed,
+                _ => true,
+            };
         Self::end_rename(rename, window, cx);
         cx.notify();
         if name.is_empty() || unchanged {
@@ -5921,7 +5932,12 @@ impl SidebarView {
                 Err(e) => {
                     log::warn!("chats.clone: {e}");
                     let l = cx.l10n().clone();
-                    s.toast(NoticeLevel::Error, l.libre_chat_copy_failed(), cx);
+                    let words = match e.args.get("reason").map(String::as_str) {
+                        Some("responseRunning") => l.chat_branch_wait_for_response(),
+                        Some("responseWaiting") => l.chat_branch_wait_for_send(),
+                        _ => l.libre_chat_copy_failed(),
+                    };
+                    s.toast(NoticeLevel::Error, words, cx);
                 }
             });
         })
@@ -6921,6 +6937,7 @@ mod selection_tests {
     mod footer_ring;
     mod hermes_footer;
     mod more_menu_cases;
+    mod name_field;
     mod select_names;
     mod two_rows;
     mod unread_mark;

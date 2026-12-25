@@ -30,7 +30,8 @@ use crate::views::words;
 /// The sheet's width.
 pub const WIDTH: f32 = 600.;
 
-/// What runs after a save or a delete (the list refreshes).
+/// What runs after a save or a delete, and after a refusal because the list
+/// is out of date (the list refreshes).
 pub type OnChange = Rc<dyn Fn(&mut App)>;
 
 pub struct DirectEditorSheet {
@@ -95,6 +96,8 @@ impl DirectEditorSheet {
                     (this.on_change)(cx);
                     sheet::dismiss(cx);
                 }
+                // Reopened from the list, the form is filled anew.
+                DirectEvent::Conflict => (this.on_change)(cx),
             }),
         ];
         if in_account {

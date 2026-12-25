@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/utility_components.dart';
 import '../controllers/hermes_connection_controller.dart';
@@ -43,10 +44,7 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
   void _addAccessHeader() {
     final name = _headerName.text.trim();
     if (name.isEmpty) return;
-    final error = _controller.setAccessHeaders({
-      ..._controller.accessHeaders,
-      name: _headerValue.text,
-    });
+    final error = _controller.addAccessHeader(name, _headerValue.text);
     setState(() {
       _headerError = error;
       if (error == null) {
@@ -62,7 +60,7 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
   }
 
   void _removeAccessHeader(String name) {
-    _controller.setAccessHeaders({..._controller.accessHeaders}..remove(name));
+    _controller.removeAccessHeader(name);
     setState(() => _headerError = null);
   }
 
@@ -73,7 +71,11 @@ class _HermesTransportSectionState extends State<HermesTransportSection> {
     return UtilityDisclosureSection(
       key: const ValueKey<String>('hermes-access-headers-disclosure'),
       title: l10n.hermesGatewayAccessHeaders,
-      subtitle: l10n.hermesGatewayAccessHeadersHelp,
+      subtitle: headersNotSent(
+        l10n,
+        _controller.notSent(l10n.hermesLegacySessionToken),
+        l10n.hermesGatewayAccessHeadersHelp,
+      ),
       leading: Icon(
         context.usesCupertinoChrome
             ? CupertinoIcons.gear_alt

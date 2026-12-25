@@ -425,6 +425,36 @@ void main() {
     check(selected()).deepEquals([_ferry.id]);
   });
 
+  // #2240: as the other sign-in windows.
+  testWidgets('it says that the saved servers could not be read when that '
+      'keeps the page out', (tester) async {
+    TailscaleWebViewGate.debugEmbedRule = (
+      router: TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides(const [], heldBack: true),
+      sync: WebViewProxySync<TailscaleRouter>((_, _) async => true),
+      takesRules: Future.value(true),
+    );
+    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+    await switchOn(tester);
+    rig.lastWebView!.onReceivedError!(
+      _NoController(),
+      WebResourceRequest(
+        url: WebUri('https://ferry.example.org/authorize'),
+        isForMainFrame: true,
+      ),
+      WebResourceError(
+        type: WebResourceErrorType.CANNOT_CONNECT_TO_HOST,
+        description: 'refused',
+      ),
+    );
+    await settle(tester);
+    expect(find.text(l10n.webPageServersUnread), findsOneWidget);
+  });
+
   testWidgets('a store that can\'t be made ready offers Retry', (tester) async {
     rig.preferences.breakFence = true;
     await switchOn(tester);

@@ -55,6 +55,18 @@ class ThemedDialogs {
     );
   }
 
+  /// Asks before a connection's credentials go unencrypted to its server.
+  static Future<bool> confirmPlainHttp(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return confirm(
+      context,
+      title: l10n.directMcpInsecureCredentialsTitle,
+      message: l10n.hermesInsecureCredentialsMessage,
+      confirmText: l10n.directMcpInsecureCredentialsConfirm,
+      barrierDismissible: false,
+    );
+  }
+
   /// Asks a yes/no question with Cancel and Confirm actions, and resolves to
   /// true only when the user confirms. Cancelling or dismissing resolves to
   /// false.
@@ -239,6 +251,8 @@ class ThemedDialogs {
   ///
   /// On iOS uses [AdaptiveAlertDialog.inputShow] for native chrome.
   /// On Android renders a fully themed [AlertDialog] with [TextField].
+  ///
+  /// Null for [initialValue] left as it was, unless it [takesUnchanged].
   static Future<String?> promptTextInput(
     BuildContext context, {
     required String title,
@@ -250,7 +264,16 @@ class ThemedDialogs {
     TextInputType? keyboardType,
     TextCapitalization textCapitalization = TextCapitalization.sentences,
     int? maxLength,
+    bool takesUnchanged = false,
   }) async {
+    String? entered(String text) {
+      final trimmed = text.trim();
+      if (trimmed.isEmpty) return null;
+      return !takesUnchanged && trimmed == initialValue?.trim()
+          ? null
+          : trimmed;
+    }
+
     final l10n = AppLocalizations.of(context);
     final effectiveConfirmText = confirmText ?? l10n?.save ?? 'Save';
     final effectiveCancelText = cancelText ?? l10n?.cancel ?? 'Cancel';
@@ -278,10 +301,7 @@ class ThemedDialogs {
         final bounded = maxLength == null || maxLength == TextField.noMaxLength
             ? value
             : value.characters.take(maxLength).toString();
-        final trimmed = bounded.trim();
-        if (trimmed.isEmpty) return null;
-        if (initialValue != null && trimmed == initialValue.trim()) return null;
-        return trimmed;
+        return entered(bounded);
       } catch (_) {
         // Fall through to the Flutter Cupertino dialog when the bridge fails.
       }
@@ -311,11 +331,7 @@ class ThemedDialogs {
           maxLength: maxLength,
         ),
       );
-      if (result == null) return null;
-      final trimmed = result.trim();
-      if (trimmed.isEmpty) return null;
-      if (initialValue != null && trimmed == initialValue.trim()) return null;
-      return trimmed;
+      return result == null ? null : entered(result);
     }
 
     // Android — fully themed Material dialog with TextField.
@@ -336,11 +352,7 @@ class ThemedDialogs {
         maxLength: maxLength,
       ),
     );
-    if (result == null) return null;
-    final trimmed = result.trim();
-    if (trimmed.isEmpty) return null;
-    if (initialValue != null && trimmed == initialValue.trim()) return null;
-    return trimmed;
+    return result == null ? null : entered(result);
   }
 }
 

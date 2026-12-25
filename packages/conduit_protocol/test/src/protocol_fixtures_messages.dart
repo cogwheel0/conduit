@@ -87,4 +87,11 @@ final Map<String, Object> messageFixtures = <String, Object>{
       ),
     ],
   ),
+  'messageBlockFailure': const MessageBlockDto(
+    kind: MessageBlockKind.error,
+    error: 'Ollama has a problem right now. Try again later.',
+    type: 'failure.serverProblem',
+    errorName: 'Home Ollama',
+    serverWords: 'The model is still loading.',
+  ),
 };

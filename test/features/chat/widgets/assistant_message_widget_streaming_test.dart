@@ -61,6 +61,14 @@ class _PausableFrameFlushScheduler implements FlushScheduler {
   }
 }
 
+/// Whether the outbox, once read, says an earlier reply waits.
+class _ReplyWaits extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void found() => state = true;
+}
+
 const _answerWithTool =
     'Reasoning completed.\n\n'
     '<details type="tool_calls" name="lookup" done="true" id="call-a">'
@@ -186,4 +194,59 @@ void main() {
       },
     );
   }
+
+  // #2244: after a cold start the outbox is read once the row is built, and
+  // nothing else about the chat changes.
+  testWidgets('Regenerate is off once a reply is found to be waiting', (
+    tester,
+  ) async {
+    final waits = NotifierProvider<_ReplyWaits, bool>(_ReplyWaits.new);
+    final container = ProviderContainer(
+      overrides: [
+        activeConversationProvider.overrideWith(_NoActiveConversation.new),
+        apiServiceProvider.overrideWithValue(null),
+        textToSpeechControllerProvider.overrideWith(_InactiveTts.new),
+        streamingHapticsEnabledProvider.overrideWithValue(false),
+        isChatStreamingProvider.overrideWithValue(false),
+        isChatAnswerOwedProvider.overrideWith((ref) => ref.watch(waits)),
+      ],
+    );
+    addTearDown(container.dispose);
+    var regenerated = 0;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AssistantMessageWidget(
+              message: ChatMessage(
+                id: 'assistant',
+                role: 'assistant',
+                content: 'Ponds are small.',
+                timestamp: DateTime(2024),
+              ),
+              isStreaming: false,
+              showFollowUps: false,
+              animateOnMount: false,
+              onRegenerate: () => regenerated++,
+              onDelete: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(regenerated, 1);
+
+    container.read(waits.notifier).found();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.refresh), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(regenerated, 1);
+  });
 }

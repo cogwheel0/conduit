@@ -15,6 +15,20 @@ class _ThreadSheet {
 
 /// The thread a tapped notification asks the page to open.
 extension _ChannelThreadTarget on _ChannelPageState {
+  /// Reads again what this page did not get: the channel's details, its
+  /// messages unless they were [read], and the thread it is to open.
+  void _readAgain({required bool read}) {
+    if (!_details.isRead) {
+      unawaited(_loadChannel());
+    } else if (!read) {
+      // Alone: reading the details counts the channel as read.
+      ref.invalidate(channelMessagesProvider(widget.channelId));
+    }
+    if (_threadTarget case final parentId?) {
+      unawaited(_openThreadOnArrival(parentId));
+    }
+  }
+
   /// Opens [ChannelPage.openThreadId] when this update brought a new target:
   /// another thread, another tap ([ChannelPage.openThreadTap]), or another
   /// channel. The router keeps a channel page up across those (its key is the
@@ -23,7 +37,10 @@ extension _ChannelThreadTarget on _ChannelPageState {
   void _openNewThreadTarget(ChannelPage oldWidget) {
     final parentId = widget.openThreadId;
     if (parentId == null) {
-      if (oldWidget.openThreadId != null) _threadTargetGeneration += 1;
+      if (oldWidget.openThreadId != null) {
+        _threadTargetGeneration += 1;
+        _threadTarget = null;
+      }
       return;
     }
     if (parentId == oldWidget.openThreadId &&
@@ -41,6 +58,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// another replaces it.
   void _openThread(ChannelMessage message) {
     _threadTargetGeneration += 1;
+    _threadTarget = null;
     if (usesPersistentTabletSidebar(context)) {
       ref.invalidate(threadMessagesProvider(widget.channelId, message.id));
       _showThreadParent(message);
@@ -100,6 +118,7 @@ extension _ChannelThreadTarget on _ChannelPageState {
   /// and a thread sheet open or asked for closes.
   void _forgetThreadTargets() {
     _threadTargetGeneration += 1;
+    _threadTarget = null;
     _dropThreadSheet();
   }
 
@@ -129,28 +148,51 @@ extension _ChannelThreadTarget on _ChannelPageState {
   }
 
   /// Opens the thread under message [parentId], read from the server, as a
-  /// tap on its "Thread" row would; nothing when it can't be read, or when
-  /// the page moved to another channel, account or target meanwhile.
+  /// tap on its "Thread" row would, or says that it is gone or not open to
+  /// the account; nothing when the server can't say, or when the page moved to
+  /// another channel, account or target meanwhile.
   Future<void> _openThreadOnArrival(String parentId) async {
     final generation = ++_threadTargetGeneration;
+    _threadTarget = parentId;
     final channelId = widget.channelId;
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
+    bool wanted() =>
+        generation == _threadTargetGeneration &&
+        _ownsChannelRequest(api, authSessionEpoch, channelId);
     try {
       final root = await readThreadRoot(api, channelId, parentId);
-      if (root == null ||
-          generation != _threadTargetGeneration ||
-          !_ownsChannelRequest(api, authSessionEpoch, channelId)) {
-        return;
-      }
-      _openThread(root);
+      if (!wanted()) return;
+      if (root != null) return _openThread(root);
     } catch (error) {
       DebugLogger.warning(
         'thread-open-failed',
         scope: 'channels/page',
         data: {'error': error.runtimeType.toString()},
       );
+      // Any other one is read again once the connection is back.
+      if (!wanted() || !channelRefused(ref.read, error)) return;
     }
+    // The thread alone, or the whole channel? The page says the latter.
+    Object? refusal;
+    try {
+      await api.getChannel(channelId);
+    } catch (error) {
+      refusal = error;
+    }
+    if (!mounted || !wanted()) return;
+    ref.read(refusedChannelsProvider.notifier).readEnded(channelId, refusal);
+    // A server that can't say is asked again once the connection is back.
+    if (refusal != null && !channelRefused(ref.read, refusal)) return;
+    _threadTarget = null;
+    // Left for a page over this one, or another tab.
+    if (refusal != null || !TickerMode.valuesOf(context).enabled) return;
+    _dropThreadSheet();
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.channelLinkUnavailable,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 }

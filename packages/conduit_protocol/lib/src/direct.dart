@@ -81,6 +81,11 @@ abstract class DirectConnectionList with _$DirectConnectionList {
     /// to the Open WebUI server.
     @Default(false) bool localHistory,
 
+    /// New direct chats could be saved to a signed-in Open WebUI account, so
+    /// the settings offer [localHistory]; [openWebUiAvailable] has no part in
+    /// it.
+    @Default(false) bool historyOffered,
+
     /// The signed-in server lets its users keep direct connections in their
     /// account, so the settings offer a section for them.
     @Default(false) bool openWebUiAvailable,
@@ -101,6 +106,9 @@ abstract class DirectConnectionList with _$DirectConnectionList {
     /// this time (`direct.reload` tries again). The ones listed, if any,
     /// are the last that were.
     @Default(false) bool openWebUiLoadFailed,
+
+    /// The connection a save wrote (`direct.save`).
+    String? savedId,
   }) = _DirectConnectionList;
 
   factory DirectConnectionList.fromJson(Map<String, dynamic> json) =>
@@ -146,6 +154,11 @@ abstract class DirectConnectionEdit with _$DirectConnectionEdit {
     String? privateKeyPem,
     String? privateKeyLabel,
     String? privateKeyPassword,
+
+    /// The connection as the window was given it when its form was filled.
+    /// The edit is refused (`resource.conflict`) once anything the form can
+    /// edit is saved otherwise by now. Null asks nothing.
+    DirectConnectionSummary? filledWith,
   }) = _DirectConnectionEdit;
 
   factory DirectConnectionEdit.fromJson(Map<String, dynamic> json) =>

@@ -8,6 +8,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/services/chat_backup.dart';
 import 'package:conduit_core/features/chat/services/chat_data_controls.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -306,6 +307,43 @@ void main() {
       check(file).length.equals(1);
       check((file.single as Map)['id']).equals('long');
       check((file.single as Map).containsKey('tasks')).isFalse();
+    });
+
+    test('leaves out why an answer failed: it names a connection', () async {
+      final blob = _branchedBlob();
+      final messages = (blob['history'] as Map)['messages'] as Map;
+      (messages.values.last as Map)['error'] = {
+        'content': 'Refused.',
+        kAnswerFailureKey: {'code': 'refused', 'name': 'Harbour home'},
+      };
+      await seed('c1', blob);
+      api.rawFailure = _noAnswer();
+
+      final export = await service().exportChat('c1');
+
+      check(export.toJson())
+        ..contains('Refused.')
+        ..not((it) => it.contains('Harbour home'));
+    });
+
+    test('leaves out the text of a document only this device read', () async {
+      final blob = _branchedBlob();
+      final messages = (blob['history'] as Map)['messages'] as Map;
+      (messages.values.first as Map)['files'] = [
+        {
+          'source': 'direct_local',
+          'name': 'tides.txt',
+          'direct_extracted_text': 'High tide at six.',
+        },
+      ];
+      await seed('c1', blob);
+      api.rawFailure = _noAnswer();
+
+      final export = await service().exportChat('c1');
+
+      check(export.toJson())
+        ..contains('tides.txt')
+        ..not((it) => it.contains('High tide at six.'));
     });
 
     test('a clean chat the server holds is read from the server, so fields '

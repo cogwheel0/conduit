@@ -350,6 +350,36 @@ final class TailscaleRouter {
     };
   }
 
+  /// Why a web view shows no page of [uri], reached by [routing], when that
+  /// is a saved-server list that could not be read ([webViewsHeldBack]) and
+  /// nothing else: not one still being read, nor a page the node carries, or
+  /// that would need it all the same. [leavesOutDirect] is whether the rule
+  /// in force leaves out [heldBackDirectHosts].
+  TailscaleRefusalReason? webViewRefusalFor(
+    Uri uri, {
+    ServerTailscaleRouting? routing,
+    bool leavesOutDirect = false,
+  }) {
+    if (!_heldBack || !_overridesLoaded) return null;
+    if (_config.enabled && _status.hasProxyReady) return null;
+    if (!uri.isScheme('http') && !uri.isScheme('https')) return null;
+    bool isOwn(Uri direct) =>
+        direct.isScheme(uri.scheme) &&
+        direct.host == uri.host &&
+        direct.port == uri.port;
+    if (leavesOutDirect && heldBackDirectHosts.map(Uri.parse).any(isOwn)) {
+      return null;
+    }
+    const unread = TailscaleRefusalReason.savedServersUnread;
+    return switch (decide(uri, explicitOverride: routing, waited: true)) {
+      // The rule is by host: one set to Always there needs the node.
+      TailscaleRefusedRoute(reason: unread) || TailscaleDirectRoute()
+          when !alwaysHosts.contains(tailscaleHostKey(uri.host)) =>
+        unread,
+      _ => null,
+    };
+  }
+
   /// Completes once no saved-server list is loading ([serversRead]), or
   /// after [kTailscaleNodeWait]: then what is known is all there is.
   Future<void> waitForServers() => _waitUntil(() => _overridesLoaded);
@@ -1295,8 +1325,14 @@ final class _NodeWaitingHttpClient implements HttpClient {
   }
 
   @override
-  Future<HttpClientRequest> openUrl(String method, Uri url) =>
-      _afterWait(url, () => _inner.openUrl(method, url));
+  Future<HttpClientRequest> openUrl(String method, Uri url) {
+    // A WebSocket's URL without a port comes with port 0, which the inner
+    // client puts right only where it connects by itself.
+    final at = url.port == 0
+        ? url.replace(port: url.isScheme('https') ? 443 : 80)
+        : url;
+    return _afterWait(at, () => _inner.openUrl(method, at));
+  }
 
   @override
   Future<HttpClientRequest> open(

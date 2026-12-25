@@ -26,8 +26,8 @@ use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, ClickHandler, Switch, grouped, setting_row};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    DirectApiMode, DirectConnectionEdit, DirectConnectionList, DirectConnectionSummary, DirectKind,
-    DirectPreferred, DirectTestResult, ErrorCode, NoParams, methods,
+    DirectApiMode, DirectConnectionEdit, DirectConnectionSummary, DirectKind, DirectPreferred,
+    DirectTestResult, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
@@ -40,12 +40,14 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::views::forms::{
-    self, HeaderError, HeaderRow, PemError, PemFile, PemLabels, field, form_error, form_group,
-    form_note, form_row, header_rows, headers_edit, headers_from_rows, normalize_url, pem_picker,
-    pick_pem,
+    self, HeaderError, HeaderRow, PemError, PemFile, PemLabels, field_locked, form_error,
+    form_group, form_note, form_row, header_rows_locked, headers_edit, headers_from_rows,
+    normalize_url, pem_picker, pick_pem,
 };
 use crate::views::settings::controls::{self, Choice};
 use crate::views::words;
+
+mod refused;
 
 /// OpenRouter's API root, which its connections must use.
 pub const OPEN_ROUTER_URL: &str = "https://openrouter.ai/api/v1";
@@ -55,6 +57,8 @@ pub const LOCAL_OLLAMA_URL: &str = "http://localhost:11434";
 #[derive(Clone, Debug, PartialEq)]
 pub enum DirectEvent {
     Saved,
+    /// Refused: the connection is saved otherwise than the form shows.
+    Conflict,
 }
 
 /// What the last Test or Save said.
@@ -391,8 +395,13 @@ impl DirectView {
         };
         set(&self.name, c.name.clone(), window, cx);
         set(&self.base_url, c.base_url.clone(), window, cx);
-        // A saved key never comes back; empty keeps it.
+        // A saved secret never comes back; empty keeps it.
         set(&self.api_key, String::new(), window, cx);
+        set(&self.key_password, String::new(), window, cx);
+        self.headers.clear();
+        self.clear_headers = false;
+        (self.certificate, self.private_key) = (None, None);
+        (self.clear_certificate, self.clear_private_key) = (false, false);
         set(
             &self.api_version,
             c.api_version.clone().unwrap_or_default(),
@@ -409,13 +418,12 @@ impl DirectView {
         let models = c.manual_model_ids.join("\n");
         self.manual_models
             .update(cx, |s, cx| s.set_value(models, window, cx));
-        if c.has_api_key {
-            forms::set_hint(
-                &self.api_key,
-                l10n.direct_configured_replace_placeholder(),
-                cx,
-            );
-        }
+        let hint = if c.has_api_key {
+            l10n.direct_configured_replace_placeholder()
+        } else {
+            l10n.direct_api_key_placeholder()
+        };
+        forms::set_hint(&self.api_key, hint, cx);
         // Something under Advanced is set: open it, so it is seen.
         self.advanced = c.api_mode == DirectApiMode::Responses
             || c.api_version.is_some()
@@ -704,6 +712,7 @@ impl DirectView {
             private_key_password: (private_key_pem.is_some_and(|p| !p.is_empty())
                 && !password.is_empty())
             .then_some(password),
+            filled_with: self.editing.clone(),
         })
     }
 
@@ -751,10 +760,7 @@ impl DirectView {
                     s.testing = false;
                     match result {
                         Ok(r) => s.note = Some(DirectNote::Tested(r)),
-                        Err(e) => {
-                            s.error = Some(words::connect_error(&e, &l10n));
-                            s.focus_invalid(Some(&e), window, cx);
-                        }
+                        Err(e) => s.refused(words::connection_error(&e, &l10n), &e, window, cx),
                     }
                     cx.notify();
                 });
@@ -779,22 +785,9 @@ impl DirectView {
         let session = self.stores.session.clone();
         let onboarding = self.onboarding;
         let l10n = cx.l10n().clone();
-        let ids = |l: &DirectConnectionList| -> Vec<String> {
-            l.connections.iter().map(|c| c.id.clone()).collect()
-        };
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                // What was saved before a new connection, to tell it in the
-                // answer. With no list, nothing is taken for the new one.
-                let before = match edit.id {
-                    None => rpc
-                        .call::<methods::DirectList>(&NoParams)
-                        .await
-                        .ok()
-                        .map(|l| ids(&l)),
-                    Some(_) => None,
-                };
                 let saved = rpc.call::<methods::DirectSave>(&edit).await;
                 // Chosen on the welcome screen: Direct is how this Mac chats.
                 let preferred = match &saved {
@@ -809,16 +802,16 @@ impl DirectView {
                 session.update(cx, |s, cx| s.refresh(cx));
                 let _ = this.update_in(cx, |s, window, cx| {
                     s.busy = false;
-                    // A save that went through is kept whatever follows: a
-                    // new connection is edited from here on (Connect again
-                    // never adds it twice).
+                    // Whatever follows a save that went through, the form is
+                    // as if opened on what it saved: Connect again never adds
+                    // it twice, nor takes its secrets to another server.
                     if let Ok(list) = &saved
-                        && edit.id.is_none()
-                        && let Some(before) = &before
-                        && let Some(made) =
-                            list.connections.iter().find(|c| !before.contains(&c.id))
+                        && let Some(now) = list
+                            .connections
+                            .iter()
+                            .find(|c| Some(&c.id) == list.saved_id.as_ref())
                     {
-                        s.editing = Some(made.clone());
+                        s.adopt(now.clone(), window, cx);
                     }
                     let result = match (saved, preferred) {
                         (Ok(_), Some(Err(e))) | (Err(e), _) => Err(e),
@@ -829,10 +822,7 @@ impl DirectView {
                             s.note = Some(DirectNote::Saved);
                             cx.emit(DirectEvent::Saved);
                         }
-                        Err(e) => {
-                            s.error = Some(save_error(&e, &l10n));
-                            s.focus_invalid(Some(&e), window, cx);
-                        }
+                        Err(e) => s.refused(refused::save_error(&e, &l10n), &e, window, cx),
                     }
                     cx.notify();
                 });
@@ -878,7 +868,7 @@ impl DirectView {
         .detach();
     }
 
-    fn add_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn add_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The fields are labelled; no placeholders restating the labels.
         let name = forms::input("X-Custom-Header", false, window, cx);
         let value = forms::input("", true, window, cx);
@@ -890,6 +880,8 @@ impl DirectView {
         cx.notify();
     }
 
+    /// What a click does, but for one while a Save is out: the form is then
+    /// filled with what was saved, over what changed meanwhile.
     fn listener(
         &self,
         cx: &Context<Self>,
@@ -899,7 +891,11 @@ impl DirectView {
         let f = Rc::new(f);
         Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             let f = f.clone();
-            let _ = this.update(cx, |s, cx| f(s, window, cx));
+            let _ = this.update(cx, |s, cx| {
+                if !s.busy {
+                    f(s, window, cx)
+                }
+            });
         })
     }
 
@@ -943,13 +939,14 @@ impl DirectView {
                 .into_any_element(),
             );
             rows.push(
-                field(
+                field_locked(
                     l10n.desktop_connection_name(),
                     &self.name,
                     None,
                     (self.invalid == Some(Invalid::Name))
                         .then(|| self.error.clone().map(Into::into))
                         .flatten(),
+                    self.busy,
                     window,
                     cx,
                 )
@@ -964,13 +961,14 @@ impl DirectView {
             url_help
         };
         rows.push(
-            field(
+            field_locked(
                 l10n.desktop_server_address(),
                 &self.base_url,
                 Some(url_help),
                 (self.invalid == Some(Invalid::Url))
                     .then(|| self.error.clone().map(Into::into))
                     .flatten(),
+                self.busy,
                 window,
                 cx,
             )
@@ -979,8 +977,11 @@ impl DirectView {
         if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
             &self.stores,
             {
-                let base_url = self.base_url.clone();
+                let (base_url, busy) = (self.base_url.clone(), self.busy);
                 Rc::new(move |url, window, cx| {
+                    if busy {
+                        return;
+                    }
                     base_url.update(cx, |i, cx| {
                         i.set_value(url, window, cx);
                         let handle = gpui_kit::Focusable::focus_handle(i, cx);
@@ -1024,13 +1025,14 @@ impl DirectView {
                 _ => None,
             };
             rows.push(
-                field(
+                field_locked(
                     l10n.desktop_api_key(),
                     &self.api_key,
                     help,
                     (self.invalid == Some(Invalid::Key))
                         .then(|| self.error.clone().map(Into::into))
                         .flatten(),
+                    self.busy,
                     window,
                     cx,
                 )
@@ -1087,11 +1089,12 @@ impl DirectView {
                     .into_any_element(),
                 );
                 rows.push(
-                    field(
+                    field_locked(
                         l10n.direct_api_version(),
                         &self.api_version,
                         Some(l10n.desktop_direct_api_version_help().into()),
                         None,
+                        self.busy,
                         window,
                         cx,
                     )
@@ -1183,12 +1186,13 @@ impl DirectView {
                             .px_0(),
                         )
                         .children(configured)
-                        .child(header_rows(
+                        .child(header_rows_locked(
                             &self.headers,
                             l10n.desktop_header_name().into(),
                             l10n.desktop_header_value().into(),
                             l10n.desktop_remove_header().into(),
                             remove,
+                            self.busy,
                             cx,
                         ))
                         .when_some(header_error, |d, e| {
@@ -1236,20 +1240,22 @@ impl DirectView {
         groups.push(
             form_group(
                 vec![
-                    field(
+                    field_locked(
                         l10n.direct_model_id_prefix(),
                         &self.model_prefix,
                         Some(l10n.desktop_direct_prefix_help().into()),
                         None,
+                        self.busy,
                         window,
                         cx,
                     )
                     .into_any_element(),
-                    field(
+                    field_locked(
                         l10n.direct_model_tags(),
                         &self.tags,
                         Some(l10n.desktop_direct_tags_help().into()),
                         None,
+                        self.busy,
                         window,
                         cx,
                     )
@@ -1384,11 +1390,12 @@ impl DirectView {
             ];
             if self.private_key.is_some() {
                 rows.push(
-                    field(
+                    field_locked(
                         l10n.desktop_private_key_password(),
                         &self.key_password,
                         None,
                         None,
+                        self.busy,
                         window,
                         cx,
                     )
@@ -1537,15 +1544,6 @@ pub fn is_openai_platform_url(value: &str) -> bool {
     host == "api.openai.com" || host.ends_with(".api.openai.com")
 }
 
-/// What a refused save says.
-fn save_error(e: &RpcError, l10n: &L10n) -> String {
-    match e.code {
-        ErrorCode::Conflict => l10n.direct_connection_save_conflict(),
-        ErrorCode::Unsupported => l10n.open_web_ui_direct_connection_unsupported_auth(),
-        _ => words::connect_error(e, l10n),
-    }
-}
-
 impl Render for DirectView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The address as it is now, however it got there (typed, pasted,
@@ -1613,6 +1611,7 @@ mod tests {
             );
         }
     }
+    use conduit_protocol::DirectConnectionList;
     use gpui_kit::{TestAppContext, VisualTestContext};
     use serde_json::json;
 
@@ -1732,62 +1731,6 @@ mod tests {
         assert_eq!(sent.len(), 1, "the rename asked for a key");
         assert_eq!(sent[0]["name"], "Lab two");
         assert!(sent[0].get("apiKey").is_none_or(|k| k.is_null()));
-    }
-
-    fn new_connection(
-        daemon: &FakeDaemon,
-        view: &Entity<DirectView>,
-        vcx: &mut VisualTestContext,
-    ) -> Vec<serde_json::Value> {
-        daemon.returns::<methods::DirectSave>(list(vec![connection("old"), connection("made")]));
-        daemon.once::<methods::DirectSetPreferred>(Err(conduit_daemon::protocol::error(
-            "rpc.timeout",
-            "slow",
-        )));
-        daemon.returns::<methods::DirectSetPreferred>(list(vec![connection("made")]));
-        view.update_in(vcx, |v, window, cx| {
-            // No key to ask for: a local server.
-            v.auth = Auth::None;
-            v.base_url.update(cx, |i, cx| {
-                i.set_value("http://127.0.0.1:11434/v1", window, cx)
-            });
-            v.save(window, cx);
-        });
-        vcx.run_until_parked();
-        view.update_in(vcx, |v, window, cx| v.save(window, cx));
-        vcx.run_until_parked();
-        daemon.calls::<methods::DirectSave>()
-    }
-
-    #[gpui_kit::test]
-    fn without_a_list_a_retry_never_takes_over_another_connection(cx: &mut TestAppContext) {
-        let (daemon, view, vcx) = bench(cx, |stores, window, cx| {
-            DirectView::new(stores, true, window, cx)
-        });
-        daemon.on::<methods::DirectList>(|_| {
-            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-        });
-        let sent = new_connection(&daemon, &view, vcx);
-        assert_eq!(sent.len(), 2);
-        assert_ne!(
-            sent[1]["id"], "old",
-            "another connection was taken for the new one"
-        );
-    }
-
-    #[gpui_kit::test]
-    fn a_save_that_went_through_is_not_added_twice(cx: &mut TestAppContext) {
-        let (daemon, view, vcx) = bench(cx, |stores, window, cx| {
-            DirectView::new(stores, true, window, cx)
-        });
-        daemon.returns::<methods::DirectList>(list(vec![connection("old")]));
-        let sent = new_connection(&daemon, &view, vcx);
-        assert_eq!(sent.len(), 2);
-        assert_eq!(sent[0]["id"], serde_json::Value::Null);
-        assert_eq!(
-            sent[1]["id"], "made",
-            "the second Connect edits what the first made"
-        );
     }
 
     #[test]

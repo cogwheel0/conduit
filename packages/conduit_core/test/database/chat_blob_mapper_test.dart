@@ -1055,6 +1055,25 @@ void main() {
           .deepEquals(['x1']);
     });
 
+    test('an entry that is not a row and stays is linked past what left', () {
+      Map<String, dynamic> raw(String id, String? parentId, List<String> to) =>
+          {'id': id, 'parentId': parentId, 'childrenIds': to};
+      final rows = rowsOf({
+        'p1': raw('p1', null, ['p2', 'q0']),
+        'p2': raw('p2', 'p1', ['p3', 'q1']),
+        'p3': raw('p3', 'p2', []),
+        'q0': message('q0', parentId: 'p1'),
+        'q1': message('q1', parentId: 'p2'),
+      }, currentId: 'q1').withoutMessages({'p2'});
+
+      check(rows.unmappableMessages).deepEquals({
+        'p1': raw('p1', null, ['q0', 'p3', 'q1']),
+        'p3': raw('p3', 'p1', []),
+      });
+      check(rows.messages.map((m) => (m.id, m.parentId)))
+          .deepEquals([('q0', 'p1'), ('q1', 'p1')]);
+    });
+
     test('the legacy message list loses it too, and nothing else', () {
       // A copy without a usable `currentId` is read from this list instead.
       final rows = ChatBlobMapper.blobToRows(

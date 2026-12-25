@@ -29,6 +29,7 @@ import '../../../services/structured_output_renderer.dart'
     show renderStructuredOutputBlocks;
 import '../../web_search/services/direct_web_search_mode.dart'
     show isDirectToolsUnsupportedError;
+import '../services/answer_failure_rules.dart' show answerErrorText;
 import '../utils/file_utils.dart'
     show chatFilesWithShown, isImageFile, isVideoFile;
 import 'chat_status_display.dart';
@@ -72,6 +73,7 @@ final class AssistantFilesBlock extends AssistantBlock {
   AssistantFilesBlock(
     List<Map<String, dynamic>> files, {
     List<ShownTerminalFile> terminalFiles = const [],
+    this.model,
   }) : files = List<Map<String, dynamic>>.unmodifiable(files),
        terminalFiles = List<ShownTerminalFile>.unmodifiable(terminalFiles);
 
@@ -82,6 +84,10 @@ final class AssistantFilesBlock extends AssistantBlock {
   /// The files the model showed from a terminal, after [files]: each its
   /// name alone, pictures too, with nothing loaded before a tap.
   final List<ShownTerminalFile> terminalFiles;
+
+  /// The model of the answer these are in: a terminal made per model is
+  /// this one's, whatever is shown beside or after the answer.
+  final String? model;
 }
 
 /// What an [AssistantEmbed] shows.
@@ -313,8 +319,13 @@ final class AssistantErrorBlock extends AssistantBlock {
     required this.text,
     required this.toolsUnsupported,
     this.relayFailure,
+    this.failure,
     this.hermes,
   });
+
+  /// Why the answer failed, where that was stored: hosts say its code's
+  /// sentence instead of [text], and [text] for a code they do not know.
+  final AnswerFailure? failure;
 
   /// A Hermes turn's failure as Hermes classified it: hosts draw its card
   /// (what broke, a reset time, one action) instead of the banner. Only on
@@ -456,6 +467,7 @@ List<AssistantBlock> assistantMessageBlocks(
     content: content ?? message.content,
     streaming: isStreaming,
     live: live,
+    model: message.model,
     files: message.files,
     embeds: message.embeds,
     output: message.output,
@@ -483,6 +495,7 @@ List<AssistantBlock> assistantVersionBlocks(
   content: version.content,
   streaming: false,
   live: null,
+  model: version.model,
   files: version.files,
   embeds: version.embeds,
   output: version.output,
@@ -501,6 +514,7 @@ List<AssistantBlock> _assemble({
   required String content,
   required bool streaming,
   required StreamingContentBlocks? live,
+  required String? model,
   required List<Map<String, dynamic>>? files,
   required List<Map<String, dynamic>>? embeds,
   required List<Map<String, dynamic>>? output,
@@ -531,7 +545,7 @@ List<AssistantBlock> _assemble({
         ...shownFiles.where(isImageFile),
         ...shownFiles.where((file) => !isImageFile(file) && isVideoFile(file)),
         ...shownFiles.where((file) => !isImageFile(file) && !isVideoFile(file)),
-      ], terminalFiles: terminalFiles),
+      ], terminalFiles: terminalFiles, model: model),
     );
   }
 
@@ -607,8 +621,12 @@ List<AssistantBlock> _assemble({
   if (error != null) {
     blocks.add(
       AssistantErrorBlock(
-        text: error.content ?? '',
-        toolsUnsupported: isDirectToolsUnsupportedError(error.content),
+        text: answerErrorText(error),
+        toolsUnsupported:
+            error.failure?.known == AnswerErrorCode.toolsUnsupported ||
+            (error.failure == null &&
+                isDirectToolsUnsupportedError(error.content)),
+        failure: error.failure,
         relayFailure: relayFailure,
         hermes: hermesError,
       ),

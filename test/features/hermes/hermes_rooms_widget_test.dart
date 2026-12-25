@@ -230,11 +230,11 @@ Widget _app({required List overrides, required Widget home}) => ProviderScope(
 final class _Chats extends HermesSessionsController {
   _Chats(this.gone);
 
-  final bool Function() gone;
+  final FutureOr<bool> Function() gone;
 
   @override
   Future<List<HermesSessionSummary>> build() async =>
-      gone() ? throw Exception('gone') : const [];
+      await gone() ? throw Exception('gone') : const [];
 }
 
 void main() {
@@ -526,6 +526,126 @@ void main() {
       gone = true;
       await readAgain();
       expectShown(rows: false, failed: true);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Retry reads what failed, and nothing that is being read', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final service = _CreatingGateway().service;
+      final failing = <String>{};
+      final reads = <String>[];
+      Completer<void>? slow;
+      Future<T> read<T extends Object>(String list, T rows) async {
+        reads.add(list);
+        final fails = failing.contains(list);
+        await slow?.future;
+        return fails ? throw Exception('gone') : hermesReadFrom(service, rows);
+      }
+
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(service),
+          hermesCapabilitiesProvider.overrideWith(
+            (ref) async => HermesCapabilities.desktopCoreOnly,
+          ),
+          hermesSessionsProvider.overrideWith(
+            () => _Chats(() async {
+              reads.add('sessions');
+              final fails = failing.contains('sessions');
+              await slow?.future;
+              return fails;
+            }),
+          ),
+          hermesArchivedSessionsProvider.overrideWith(
+            (ref) => read('archived', const []),
+          ),
+          hermesBotsProvider.overrideWith((ref) => read('bots', [..._bots])),
+          hermesRoomCapabilitiesProvider.overrideWith(
+            (ref) =>
+                read('capabilities', HermesRoomCapabilities.fromJson(const {})),
+          ),
+          hermesRoomsProvider.overrideWith((ref) => read('rooms', [_room])),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: HermesSessionsTab(showBottomNavigationBar: false),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      await settle();
+      const sections = {'bots', 'rooms', 'archived'};
+      for (final (failed, message, read) in [
+        ({'rooms'}, 'hermes-rooms-error', {'rooms'}),
+        ({'capabilities'}, 'hermes-rooms-error', {'capabilities'}),
+        (sections, 'hermes-bots-error', {'bots'}),
+        (sections, 'hermes-rooms-error', {'rooms'}),
+        (sections, 'hermes-archived-sessions-error', {'archived'}),
+        ({'sessions'}, null, {'sessions'}),
+        // The chats' message speaks for the bots and rooms too.
+        ({'sessions', ...sections}, null, {'sessions', ...sections}),
+      ]) {
+        failing.addAll(failed);
+        container
+          ..invalidate(hermesSessionsProvider)
+          ..invalidate(hermesArchivedSessionsProvider)
+          ..invalidate(hermesBotsProvider)
+          ..invalidate(hermesRoomCapabilitiesProvider)
+          ..invalidate(hermesRoomsProvider);
+        await settle();
+        failing.clear();
+        reads.clear();
+        final retry = message == null
+            ? find.text('Retry')
+            : find.descendant(
+                of: find.byKey(ValueKey(message)),
+                matching: find.text('Retry'),
+              );
+        slow = Completer();
+        for (var tap = 0; tap < 2; tap++) {
+          await tester.tap(retry);
+          await settle();
+        }
+        expect(reads, unorderedEquals(read));
+        slow!.complete();
+        slow = null;
+        await settle();
+        expect(retry, findsNothing);
+      }
+
+      // A pull reads them all.
+      reads.clear();
+      await tester.fling(
+        find.byType(CustomScrollView),
+        const Offset(0, 400),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        reads,
+        unorderedEquals([
+          'sessions',
+          'archived',
+          'bots',
+          'capabilities',
+          'rooms',
+        ]),
+      );
       await tester.pumpWidget(const SizedBox());
     });
 
