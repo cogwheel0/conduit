@@ -249,6 +249,9 @@ pub struct ComposerPrefs {
     /// `showModelNameInComposer`: the empty message box names the selected
     /// model ("Ask Kestrel 8B"). Off by default, as on mobile.
     pub show_model_name: bool,
+    /// `advancedFeaturesEnabled`: the daemon then offers Compare Models
+    /// ([`ComposerOptions::compare_models`]).
+    pub advanced: bool,
 }
 
 impl Default for ComposerPrefs {
@@ -259,6 +262,7 @@ impl Default for ComposerPrefs {
             show_notes_button: true,
             temporary_by_default: false,
             show_model_name: false,
+            advanced: false,
         }
     }
 }
@@ -272,6 +276,7 @@ impl ComposerPrefs {
             show_notes_button: settings.show_composer_notes_button,
             temporary_by_default: settings.temporary_chat_by_default,
             show_model_name: settings.show_model_name_in_composer,
+            advanced: settings.advanced_features_enabled,
         }
     }
 }
@@ -1184,11 +1189,12 @@ impl ComposerStore {
         if self.prefs == prefs {
             return;
         }
-        // The daemon resolves the chosen pills against the model
-        // (`composer.options`), so new choices are asked for again.
-        let pills_moved = self.prefs.quick_pills != prefs.quick_pills;
+        // The daemon resolves the chosen pills and Advanced against the
+        // model (`composer.options`), so new choices are asked for again.
+        let options_moved =
+            self.prefs.quick_pills != prefs.quick_pills || self.prefs.advanced != prefs.advanced;
         self.prefs = prefs;
-        if pills_moved && self.models.is_some() {
+        if options_moved && self.models.is_some() {
             self.refresh_options(cx);
         }
         cx.notify();
@@ -8278,7 +8284,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn new_quick_pill_choices_ask_for_the_options_again(cx: &mut TestAppContext) {
+    fn new_quick_pills_and_advanced_ask_for_the_options_again(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ModelsList>(ModelList {
             models: vec![model("a", "A")],
@@ -8323,6 +8329,28 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(daemon.calls::<methods::ComposerOptions>().len(), asked + 1);
+        // Advanced brings Compare Models, and takes it away again.
+        for (advanced, reads) in [(true, 2), (false, 3)] {
+            daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions {
+                compare_models: advanced,
+                ..Default::default()
+            }));
+            store.update(cx, |s, cx| {
+                let settings = AppSettingsDto {
+                    advanced_features_enabled: advanced,
+                    quick_pills: vec!["image".into()],
+                    ..Default::default()
+                };
+                s.set_prefs(ComposerPrefs::from_settings(&settings), cx)
+            });
+            cx.run_until_parked();
+            let calls = daemon.calls::<methods::ComposerOptions>().len();
+            assert_eq!(calls, asked + reads);
+            assert_eq!(
+                store.read_with(cx, |s, _| s.options.compare_models),
+                advanced
+            );
+        }
     }
 
     #[gpui_kit::test]
