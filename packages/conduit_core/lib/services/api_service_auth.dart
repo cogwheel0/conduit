@@ -17,7 +17,11 @@ mixin _AuthApi on _ApiServiceBase {
     void Function(AuthFailureKind kind)? onAuthTokenInvalid,
     Future<void> Function()? onTokenInvalidated,
     Future<String?> Function(String staleToken)? renewSession,
+    void Function()? onTokenRefused,
   }) {
+    if (onTokenRefused != null) {
+      _authInterceptor.onTokenRefused = onTokenRefused;
+    }
     if (renewSession != null) _authInterceptor.renewSession = renewSession;
     if (onAuthTokenInvalid != null) {
       this.onAuthTokenInvalid = onAuthTokenInvalid;

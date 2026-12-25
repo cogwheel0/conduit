@@ -79,6 +79,11 @@ abstract class _ApiServiceBase {
   /// account carries a session of its own, or none.
   final bool _reportsRouteRefusals;
   late final ApiAuthInterceptor _authInterceptor;
+
+  /// Whether the server still takes this client's session.
+  late final OpenWebUiSessionCheck sessionCheck = OpenWebUiSessionCheck(
+    (this as ApiService).getCurrentUser,
+  );
   Future<void> _userSettingsMutationQueue = Future<void>.value();
   bool _disposed = false;
 
