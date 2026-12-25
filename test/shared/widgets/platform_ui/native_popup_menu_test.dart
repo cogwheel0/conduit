@@ -112,51 +112,77 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  // The package keeps the native button of the appearance before for a while
-  // and shows it again when that comes back.
-  for (final (name, menu) in <(String, Widget Function(Color tint))>[
-    (
-      'an icon',
+  // The package keeps the native button of the colours before for a while and
+  // shows it again when they come back. The appearance and the tint each
+  // change alone, too. Each case has a size of its own: a kept button outlives
+  // its test, and the next one with the same looks would get it.
+  const items = [AdaptivePopupMenuItem<int>(label: 'Export', value: 7)];
+  Widget Function(Color? tint) icon(double size) =>
       (tint) => AdaptivePopupMenuButton.icon<int>(
         icon: 'ellipsis',
+        size: size,
         tint: tint,
-        buttonStyle: PopupButtonStyle.plain,
-        items: const [AdaptivePopupMenuItem<int>(label: 'Export', value: 7)],
+        // A plain button without a tint takes the theme's.
+        buttonStyle: tint == null
+            ? PopupButtonStyle.glass
+            : PopupButtonStyle.plain,
+        items: items,
         onSelected: (_, _) {},
-      ),
-    ),
-    (
-      'a text',
-      (tint) => AdaptivePopupMenuButton.text<int>(
-        label: 'Speed',
-        tint: tint,
-        items: const [AdaptivePopupMenuItem<int>(label: 'Export', value: 7)],
-        onSelected: (_, _) {},
-      ),
-    ),
-  ]) {
-    testWidgets('$name menu button has the colours of the appearance after '
-        'every change of it', (tester) async {
+      );
+  Widget text(Color? tint) => AdaptivePopupMenuButton.text<int>(
+    label: 'Speed',
+    height: 41,
+    tint: tint,
+    items: items,
+    onSelected: (_, _) {},
+  );
+  const white = Color(0xFFFFFFFF);
+  const black = Color(0xFF000000);
+  for (final (name, menu, one, other)
+      in <
+        (
+          String,
+          Widget Function(Color? tint),
+          (Brightness, Color?),
+          (Brightness, Color?),
+        )
+      >[
+        (
+          'an icon menu button, by the appearance and its tint',
+          icon(41),
+          (Brightness.dark, white),
+          (Brightness.light, black),
+        ),
+        (
+          'a text menu button, by the appearance and its tint',
+          text,
+          (Brightness.dark, white),
+          (Brightness.light, black),
+        ),
+        (
+          'a menu button without a tint, by the appearance',
+          icon(42),
+          (Brightness.dark, null),
+          (Brightness.light, null),
+        ),
+        (
+          'a menu button in one appearance, by its tint',
+          icon(43),
+          (Brightness.dark, white),
+          (Brightness.dark, black),
+        ),
+      ]) {
+    testWidgets('the right colours after every change: $name', (tester) async {
       final native = _NativeMenuButtons();
       PlatformVersion.debugForceFallbacks = false;
       addTearDown(() => PlatformVersion.debugForceFallbacks = true);
-      const inks = {
-        Brightness.dark: Color(0xFFFFFFFF),
-        Brightness.light: Color(0xFF000000),
-      };
       State? before;
-      for (final brightness in [
-        Brightness.dark,
-        Brightness.light,
-        Brightness.dark,
-        Brightness.light,
-        Brightness.dark,
-      ]) {
+      for (final (brightness, tint) in [one, other, one, other, one]) {
         await tester.pumpWidget(
           host(
             CupertinoTheme(
               data: CupertinoThemeData(brightness: brightness),
-              child: menu(inks[brightness]!),
+              child: menu(tint),
             ),
           ),
         );
@@ -178,7 +204,7 @@ void main() {
               .id;
           expect(native.shown[id], (
             isDark: brightness == Brightness.dark,
-            tint: inks[brightness]!.toARGB32(),
+            tint: tint?.toARGB32(),
           ));
         }
       }
