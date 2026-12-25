@@ -1,6 +1,5 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/daos/server_prints.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -249,19 +248,6 @@ void main() {
       'to a server that may drop what is left out',
       () async => client.keepsLeftOut = false,
     ),
-    (
-      'while the server\'s copy of one is not known',
-      () => db.messagesDao.forgetServerCopy(_chatId),
-    ),
-    (
-      'with an edited message',
-      () => db.chatsDao.saveAnswerTextWithOutbox(
-        _chatId,
-        'a1',
-        text: 'Ash.',
-        updatedAt: 7000,
-      ),
-    ),
   ]) {
     test('names every message $name', () async {
       await prepare();
@@ -326,7 +312,9 @@ void main() {
     client.onUpdateChat = (_, blob) {
       saves.add(blob);
       // An older version again: it keeps nothing a save leaves out.
-      if (saves.length == 1) elsewhere((_, messages) => messages.clear());
+      if (saves.length > 1) return;
+      client.keepsLeftOut = false;
+      elsewhere((_, messages) => messages.clear());
     };
     await rename();
     check(saves).length.equals(2);

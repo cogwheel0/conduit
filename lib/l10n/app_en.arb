@@ -10173,6 +10173,34 @@
       }
     }
   },
+  "hermesKeepCurrentWithoutHistory": "The new session starts without the chat's earlier messages, which this connection can't be given.",
+  "@hermesKeepCurrentWithoutHistory": {
+    "description": "Added to the message of the dialog that offers another Hermes connection, when the current one can't take the earlier messages of the chat into a new session."
+  },
+  "hermesConnectionRemovedPromptTitle": "Continue with {name}?",
+  "@hermesConnectionRemovedPromptTitle": {
+    "description": "Title of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
+  "hermesConnectionRemovedPromptMessage": "The Hermes connection of this chat was removed, or now points to another server.",
+  "@hermesConnectionRemovedPromptMessage": {
+    "description": "First line of the dialog shown before a chat whose own Hermes connection was removed, or moved to another server, goes on with the connection in use."
+  },
+  "hermesConnectionRemovedSendsHistory": "If you continue, everything said in this chat so far is sent to {name}, which starts a new session with it.",
+  "@hermesConnectionRemovedSendsHistory": {
+    "description": "Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Home agent"
+      }
+    }
+  },
   "hermesSwitchConnectionConfirm": "Switch",
   "@hermesSwitchConnectionConfirm": {
     "description": "Confirm button that switches to another Hermes connection."
@@ -10838,6 +10866,14 @@
   "@computerSend": {"description": "Computer viewer: Send."},
   "computerZoom": "Zoom In",
   "@computerZoom": {"description": "Computer viewer: Zoom."},
+  "temporaryChatsTurnedOff": "Your server has turned off temporary chats for your account.",
+  "@temporaryChatsTurnedOff": {
+    "description": "Settings, under Start Temporary Chats, which is off and greyed: the Open WebUI server's administrator has switched off temporary chats for this account."
+  },
+  "temporaryChatNotAllowed": "Your server has turned off temporary chats for your account. Turn off Temporary Chat to send.",
+  "@temporaryChatNotAllowed": {
+    "description": "Shown when a new temporary chat is not sent, because the Open WebUI server's administrator has switched off temporary chats for this account. The switch is named as in temporaryChat."
+  },
   "libreChatTemporaryChatOff": "LibreChat saves every chat. Turn off Temporary Chat to send.",
   "@libreChatTemporaryChatOff": {
     "description": "Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat."

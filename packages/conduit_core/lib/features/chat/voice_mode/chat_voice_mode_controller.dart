@@ -876,10 +876,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           media: media,
           host: host,
           history: gptLiveHistory(ref.read(chatMessagesProvider)),
-          open: (offer, history) async => (await hermes.createVoiceLiveSession(
-            sdp: offer,
-            history: history,
-          )).answerSdp,
+          open: (offer, history) async {
+            if (!hermesMayOpenCall(ref, hermes)) {
+              throw StateError(
+                'The Hermes connection changed while the call was starting.',
+              );
+            }
+            return (await hermes.createVoiceLiveSession(
+              sdp: offer,
+              history: history,
+            )).answerSdp;
+          },
         );
       }
     }

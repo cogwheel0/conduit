@@ -92,13 +92,15 @@ Map<String, Object?> buildScreenDump({Brightness? brightness}) {
 }
 
 /// Where the walk is: the nearest node written, what ancestors that clip
-/// leave (in the view's space, scrollers excepted), and whether an
-/// ancestor hides what it holds.
+/// leave (in the view's space, scrollers excepted), what those inside the
+/// nearest scroller leave ([fixed]: no scrolling brings the rest in), and
+/// whether an ancestor hides what it holds.
 class _At {
-  const _At({this.parent, this.clip, this.hidden = false});
+  const _At({this.parent, this.clip, this.fixed, this.hidden = false});
 
   final String? parent;
   final Rect? clip;
+  final Rect? fixed;
   final bool hidden;
 }
 
@@ -120,7 +122,12 @@ class _Walk {
     var here = at;
     final widget = e.widget;
     if (widget is Visibility && !widget.visible && !here.hidden) {
-      here = _At(parent: here.parent, clip: here.clip, hidden: true);
+      here = _At(
+        parent: here.parent,
+        clip: here.clip,
+        fixed: here.fixed,
+        hidden: true,
+      );
     }
     if (_bars.contains(widget.runtimeType.toString())) {
       final box = e.renderObject;
@@ -138,12 +145,14 @@ class _Walk {
     if (r is! RenderBox || !r.attached || !r.hasSize) return at;
     final frame = _global(r);
     var clip = at.clip;
+    var fixed = at.fixed;
     final parent = r.parent;
     if (parent is RenderObject && parent is! RenderAbstractViewport) {
       final local = parent.describeApproximatePaintClip(r);
       if (local != null && parent is RenderBox && parent.hasSize) {
         final g = MatrixUtils.transformRect(_toView(parent), local);
         clip = clip == null ? g : clip.intersect(g);
+        fixed = fixed == null ? g : fixed.intersect(g);
       }
     }
     final hidden =
@@ -152,7 +161,12 @@ class _Walk {
         (r is RenderOffstage && r.offstage) ||
         (r is RenderOpacity && r.opacity == 0) ||
         (r is RenderAnimatedOpacity && r.opacity.value == 0);
-    var here = _At(parent: at.parent, clip: clip, hidden: hidden);
+    var here = _At(
+      parent: at.parent,
+      clip: clip,
+      fixed: r is RenderAbstractViewport ? null : fixed,
+      hidden: hidden,
+    );
 
     if (r is RenderAbstractViewport) {
       here = _add(here, {'kind': 'scroll', 'frame': _rect(frame)});
@@ -238,10 +252,11 @@ class _Walk {
         data.hasAction(SemanticsAction.tap);
     if (!interactive) return null;
     final rect = MatrixUtils.transformRect(_toView(owner), s.rect);
-    final whole = MatrixUtils.transformRect(
+    var whole = MatrixUtils.transformRect(
       _toView(owner),
       Offset.zero & owner.size,
     );
+    if (at.fixed case final fixed?) whole = whole.intersect(fixed);
     final clipped = at.clip != null && at.clip!.intersect(rect).isEmpty;
     // A field's placeholder is read as its name while it is empty; a hint
     // on anything else, and what was typed, name nothing.
@@ -280,7 +295,12 @@ class _Walk {
       if (at.hidden) 'hidden': true,
       ...node,
     });
-    return _At(parent: id, clip: at.clip, hidden: at.hidden);
+    return _At(
+      parent: id,
+      clip: at.clip,
+      fixed: at.fixed,
+      hidden: at.hidden,
+    );
   }
 
   /// Whether `parent` paints `child`: an [IndexedStack] paints only the

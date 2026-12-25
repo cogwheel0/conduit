@@ -28,6 +28,7 @@ computerTitle
 computerEnabledDescription
 temporaryChatByDefault
 temporaryChatByDefaultDescription
+temporaryChatsTurnedOff
 citationShowTitles
 citationShowTitlesDescription
 disableHapticsWhileStreaming
@@ -283,3 +284,15 @@ artifactNoChanges
 artifactMissingFiles
 artifactLeft
 artifactNotOpened
+
+# The offer to switch Hermes connection, for the Mac's window
+# (packages/conduit_services, window_ports.dart).
+hermesSwitchConnectionPromptTitle
+hermesSwitchConnectionPromptMessage
+hermesKeepCurrentWithoutHistory
+hermesConnectionRemovedPromptTitle
+hermesConnectionRemovedPromptMessage
+hermesConnectionRemovedSendsHistory
+continueAction
+hermesSwitchConnectionConfirm
+hermesKeepCurrentConnection

@@ -4,7 +4,8 @@
       "id": "gpt-4o",
       "name": "GPT-4o",
       "pinned": false,
-      "capabilities": []
+      "capabilities": [],
+      "fromDevice": false
     },
     {
       "id": "direct:home:bGxhbWEz",
@@ -12,6 +13,7 @@
       "pinned": false,
       "capabilities": [],
       "connection": "Home Ollama",
+      "fromDevice": false,
       "ollama": {
         "profileId": "home",
         "remoteModelId": "llama3"
@@ -23,6 +25,7 @@
       "name": "qwen3:8b",
       "pinned": false,
       "capabilities": [],
+      "fromDevice": false,
       "device": "Studio Mac · Garage lab"
     }
   ],

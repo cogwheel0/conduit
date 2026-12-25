@@ -158,7 +158,17 @@ extension _UploadExecution on MediaUploadCoordinator {
       throw const NativeShareDurableOwnershipUnavailable();
     }
     // A chat whose send refuses its message: its files go nowhere. A new chat
-    // is refused only by LibreChat. Hermes's own refusal is said below.
+    // is refused by LibreChat, or as a temporary one its account may not have,
+    // whether or not its model is chosen. Hermes's own refusal is said below.
+    // Asked once, as the file is attached: what was attached before a right
+    // went is on its way or there already.
+    if (chat == null &&
+        !mayStartTemporaryChat(_ref.read, selectedModel) &&
+        _ref.read(temporaryChatEnabledProvider)) {
+      throw const AttachmentRouteRefusedException(
+        ChatSendRefusal.temporaryChatNotAllowed,
+      );
+    }
     if (chat != null ||
         selectedModel != null && isLibreChatModel(selectedModel)) {
       final route = attachmentRouteForChat(

@@ -14,6 +14,7 @@ import 'package:riverpod/riverpod.dart';
 import 'chat_data_settings_page.dart';
 import 'models/settings_page.dart';
 import 'settings_page_parts.dart';
+import 'temporary_chat_setting.dart';
 
 const settingsPrivacyPageId = 'privacy';
 const settingsDataPageId = 'data';
@@ -46,7 +47,6 @@ SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
     case settingsPrivacyPageId:
       final libre =
           ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
-      final enforced = !libre && ref.watch(temporaryChatEnforcedProvider);
       return settingsListPage(
         id: id,
         title: s.settingsPrivacy,
@@ -60,13 +60,11 @@ SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
               symbol: SettingsSymbol.lock,
             )
           else
-            settingsToggle(
-              'temporary-chat-default',
-              s.temporaryChatByDefault,
-              enforced || settings.temporaryChatByDefault,
-              subtitle: s.temporaryChatByDefaultDescription,
-              symbol: SettingsSymbol.clockArrowCirclepath,
-            ).copyWith(disabled: enforced),
+            temporaryChatDefaultRow(
+              s,
+              settings,
+              temporaryChatDefaultOf(ref.watch),
+            ),
         ],
       );
     case settingsDataPageId:
@@ -310,7 +308,7 @@ Future<void> actOnPreferenceSettingsPage(
     ):
       if (ref.read(primaryAccountKindProvider) !=
               PrimaryAccountKind.libreChat &&
-          !ref.read(temporaryChatEnforcedProvider)) {
+          temporaryChatDefaultOf(ref.read) == TemporaryChatDefault.free) {
         await settings.setTemporaryChatByDefault(on);
       }
     case (

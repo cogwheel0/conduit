@@ -141,6 +141,7 @@ AttachmentRoute attachmentRouteFor(
   required String? chatId,
   required bool directLocalChat,
   required bool directModelUnbound,
+  bool temporaryAllowed = true,
   bool channel = false,
   bool? hermesTakesFiles,
 }) {
@@ -150,6 +151,7 @@ AttachmentRoute attachmentRouteFor(
     newChat: chatId == null,
     directLocalChat: directLocalChat,
     directModelUnbound: directModelUnbound,
+    temporaryAllowed: temporaryAllowed,
   );
   if (sendRefusal != null) {
     return AttachmentRoute(
