@@ -141,6 +141,12 @@ void main() {
       chats.stopServer();
       await reportNetwork(online: false);
       final second = await send('Second with the net');
+      // Until that one waits, the chat counts as answering and takes no other.
+      await until(
+        () =>
+            !turns.isRunning(chatId) &&
+            queued.isQueued(chatId, second.assistantMessageId),
+      );
       final third = await send('Third with the oar');
       if (!shown) subscribeWindow(events, turns, 'probe', const <String>[]);
 
