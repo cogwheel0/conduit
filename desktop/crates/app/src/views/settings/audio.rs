@@ -848,6 +848,16 @@ impl AudioPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if !crate::shell::speech_engine::speaks() {
+            // Nothing to choose; what was chosen on a Mac stays as it is.
+            return conduit_components::views::primitives::settings_heading(
+                "settings-heading-tts",
+                l10n.tts_settings(),
+                Some(l10n.desktop_no_speech_here().into()),
+                cx,
+            )
+            .into_any_element();
+        }
         let server_ok = self.voice.as_ref().is_none_or(|v| v.server_tts);
         let device = s.tts_engine != "server";
         let store = self.store();
@@ -956,13 +966,8 @@ impl AudioPane {
             .child(preview);
         settings_section(
             l10n.tts_settings(),
-            warns_server_silent(server_ok, device, crate::keymap::KeyOs::CURRENT).then(|| {
-                crate::l10n::mac_or_pc(
-                    l10n.desktop_server_speech_unavailable(),
-                    l10n.desktop_server_speech_unavailable_pc(),
-                )
-                .into()
-            }),
+            // The server's engine is chosen and the server can't speak.
+            (!server_ok && !device).then(|| l10n.desktop_server_speech_unavailable().into()),
             vec![
                 settings_row(
                     Some(IconName::Cpu),
@@ -1149,13 +1154,6 @@ fn tts_engines(l10n: &L10n, server_ok: bool) -> Vec<Segment> {
             .disabled(!server_ok)
             .reason((!server_ok).then(|| l10n.desktop_server_does_not_speak())),
     ]
-}
-
-/// Whether Text to Speech warns that the server can't speak: on the Mac
-/// while the server's engine is chosen; off it whichever is, since this
-/// computer can't speak yet either (`shell::speech_engine`).
-fn warns_server_silent(server_ok: bool, device: bool, os: crate::keymap::KeyOs) -> bool {
-    !server_ok && (!device || !os.is_mac())
 }
 
 #[cfg(test)]
@@ -1380,36 +1378,6 @@ mod tests {
         });
     }
 
-    /// Off the Mac this computer can't speak either, so a server that
-    /// can't is warned of whichever engine is chosen; on the Mac only while
-    /// the server's is.
-    #[test]
-    fn a_silent_server_is_warned_of_off_the_mac_whatever_the_engine() {
-        use crate::keymap::KeyOs;
-        for os in [KeyOs::Windows, KeyOs::Linux] {
-            assert!(
-                warns_server_silent(false, true, os),
-                "{os:?}, device chosen"
-            );
-            assert!(
-                warns_server_silent(false, false, os),
-                "{os:?}, server chosen"
-            );
-            assert!(
-                !warns_server_silent(true, false, os),
-                "{os:?}, server speaks"
-            );
-        }
-        assert!(
-            !warns_server_silent(false, true, KeyOs::Mac),
-            "Mac, device chosen"
-        );
-        assert!(
-            warns_server_silent(false, false, KeyOs::Mac),
-            "Mac, server chosen"
-        );
-    }
-
     /// While the server can't speak, its engine is shown but can't be
     /// chosen (it was shown live and ignored the click, #1653).
     #[test]
@@ -1426,12 +1394,7 @@ mod tests {
     /// group (#1663), so the segment carries the reason itself.
     #[test]
     fn the_disabled_server_engine_carries_its_reason() {
-        use crate::keymap::KeyOs;
         let l = L10n::new("en");
-        assert!(
-            !warns_server_silent(false, true, KeyOs::Mac),
-            "no warning there"
-        );
         let engines = tts_engines(&l, false);
         assert_eq!(
             engines[1].reason.as_deref(),

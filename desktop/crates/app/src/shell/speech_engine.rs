@@ -34,6 +34,13 @@ pub fn muted() -> bool {
     std::env::var("CONDUIT_SPEECH_OUTPUT").is_ok_and(|v| v == "null")
 }
 
+/// Whether this computer's app can make a sound: off the Mac nothing speaks
+/// yet, and nothing plays a server's speech either, so none is offered. (Tests
+/// drive the daemon's side of a reading on every system.)
+pub fn speaks() -> bool {
+    cfg!(any(target_os = "macos", test))
+}
+
 /// One clip, loaded and ready to play.
 pub trait ClipOutput {
     /// Its length.

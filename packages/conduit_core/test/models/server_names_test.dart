@@ -185,10 +185,27 @@ void main() {
     (
       'its title, also for two accounts on it',
       [
-        _at('http://10.0.0.2:3080', name: 'LibreChat'),
-        _at('http://10.0.0.2:3080', name: 'LibreChat'),
+        _at('http://10.0.0.2:3080', name: 'Harbour'),
+        _at('http://10.0.0.2:3080', name: 'Harbour'),
       ],
-      ['LibreChat', 'LibreChat'],
+      ['Harbour', 'Harbour'],
+    ),
+    (
+      'its host, where its title is only what every LibreChat is called',
+      [
+        _at('http://10.0.0.2:3080', name: 'LibreChat'),
+        _at('http://10.0.0.2:3080', name: ' LIBRECHAT '),
+        _at('https://chat.example.com', name: 'LibreChat at Home'),
+      ],
+      ['10.0.0.2', '10.0.0.2', 'LibreChat at Home'],
+    ),
+    (
+      'its host and port, where two such titles at one host differ in case',
+      [
+        _at('http://10.0.0.2:3080', name: 'LibreChat'),
+        _at('http://10.0.0.2:3081', name: 'Librechat'),
+      ],
+      ['10.0.0.2:3080', '10.0.0.2:3081'],
     ),
     (
       'its host, where another has the same title or it has none',
