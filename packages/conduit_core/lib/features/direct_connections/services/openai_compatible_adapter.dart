@@ -20,15 +20,11 @@ import 'package:conduit_core/features/direct_connections/services/direct_http_cl
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_reasoning_tags.dart';
 import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart';
+import 'package:conduit_core/features/direct_connections/services/openrouter_image_route.dart';
 
 const int _kMaxOpenRouterSources = 10;
 const int _kMaxOpenRouterExtensionAnnotationsInspected = 256;
 const int _kMaxOpenRouterParentResponseBytes = 512 * 1024;
-const int _kMaxOpenRouterImageApiResponseBytes = 32 * 1024 * 1024;
-const int _kMaxOpenRouterImageApiBase64Characters =
-    ((20 * 1024 * 1024 + 2) ~/ 3) * 4;
-const int _kMaxOpenRouterImagePromptCharacters = 32 * 1024;
-const String _kDefaultOpenRouterImageModel = 'openai/gpt-5-image';
 const int _kMaxResponsesReplayItems = 256;
 const int _kMaxResponsesReplayBytes = 8 * 1024 * 1024;
 const int _kMaxResponsesClassifierNodes = 1024;
@@ -36,7 +32,8 @@ const int _kMaxResponsesClassifierNodes = 1024;
 /// OpenAI-family adapter backed by openai_dart's protocol models and SSE
 /// decoder. Dio remains the transport so each direct profile keeps Conduit's
 /// redirect, TLS, mTLS, timeout, and credential-isolation policies.
-final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
+final class OpenAiCompatibleAdapter
+    implements DirectProviderAdapter, OpenRouterImageInputs {
   OpenAiCompatibleAdapter({
     DirectDioFactory? dioFactory,
     DirectHttpClientPool? clientPool,
@@ -231,6 +228,24 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         error: safe.message,
       );
       throw safe;
+    } finally {
+      client.release();
+    }
+  }
+
+  @override
+  Future<Map<String, int>> openRouterImageLimits(
+    DirectConnectionProfile profile,
+  ) async {
+    final client = _client(profile);
+    try {
+      final response = await client.dio.get<ResponseBody>(
+        'images/models',
+        options: Options(responseType: ResponseType.stream),
+      );
+      return openRouterImageLimitsIn(
+        await decodeDirectJsonValue(response.data!),
+      );
     } finally {
       client.release();
     }
@@ -517,57 +532,63 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     required _DirectEmitter emitter,
     required bool useResponsesApi,
   }) async {
-    final rawPrompt = _latestOpenRouterImagePrompt(request.messages);
+    final pictures = openRouterInputReferences(request.messages);
+    // Pictures go with the words of their own question, or not at all.
+    final rawPrompt = pictures.isEmpty
+        ? openRouterLatestWords(request.messages)
+        : openRouterQuestionWords(request.messages);
     if (rawPrompt == null) {
       throw const DirectProviderException(
         'Image generation requires a text prompt.',
       );
     }
 
+    // The model asked to refine the words does not see the pictures: with some,
+    // the words go as they are.
     var imagePrompt = rawPrompt;
     Map<String, dynamic>? combinedUsage;
-    try {
-      final refinement = await _requestOpenRouterParentText(
-        dio: dio,
-        cancelToken: cancelToken,
-        model: request.remoteModelId,
-        systemPrompt:
-            'Rewrite the user request as a concise, standalone image-generation '
-            'prompt. Preserve every requested subject, composition, style, '
-            'piece of text, and constraint. Return only the prompt.',
-        userPrompt: rawPrompt,
-        maxTokens: 512,
-        useResponsesApi: useResponsesApi,
-        enableWebSearch: request.enableWebSearch,
-      );
-      final refined = refinement.text?.trim();
-      if (refined != null && refined.isNotEmpty) {
-        imagePrompt = refined.length <= _kMaxOpenRouterImagePromptCharacters
-            ? refined
-            : refined.substring(0, _kMaxOpenRouterImagePromptCharacters);
+    if (pictures.isEmpty) {
+      try {
+        final refinement = await _requestOpenRouterParentText(
+          dio: dio,
+          cancelToken: cancelToken,
+          model: request.remoteModelId,
+          systemPrompt:
+              'Rewrite the user request as a concise, standalone image-generation '
+              'prompt. Preserve every requested subject, composition, style, '
+              'piece of text, and constraint. Return only the prompt.',
+          userPrompt: rawPrompt,
+          maxTokens: 512,
+          useResponsesApi: useResponsesApi,
+          enableWebSearch: request.enableWebSearch,
+        );
+        final refined = refinement.text?.trim();
+        if (refined != null && refined.isNotEmpty) {
+          imagePrompt = refined.length <= kMaxOpenRouterImagePromptCharacters
+              ? refined
+              : refined.substring(0, kMaxOpenRouterImagePromptCharacters);
+        }
+        combinedUsage = _mergeOpenRouterPipelineUsage(
+          combinedUsage,
+          refinement.usage,
+        );
+      } catch (error) {
+        if (cancelToken.isCancelled) rethrow;
+        DebugLogger.warning(
+          'prompt-refinement-failed',
+          scope: 'direct-connections/openrouter/image',
+          data: {'errorType': error.runtimeType.toString()},
+        );
       }
-      combinedUsage = _mergeOpenRouterPipelineUsage(
-        combinedUsage,
-        refinement.usage,
-      );
-    } catch (error) {
-      if (cancelToken.isCancelled) rethrow;
-      DebugLogger.warning(
-        'prompt-refinement-failed',
-        scope: 'direct-connections/openrouter/image',
-        data: {'errorType': error.runtimeType.toString()},
-      );
     }
 
-    final imageModel = request.imageGenerationModel?.trim();
     final response = await dio.post<ResponseBody>(
       'images',
       cancelToken: cancelToken,
       data: <String, dynamic>{
-        'model': imageModel == null || imageModel.isEmpty
-            ? _kDefaultOpenRouterImageModel
-            : imageModel,
+        'model': openRouterImageModel(request.imageGenerationModel),
         'prompt': imagePrompt,
+        if (pictures.isNotEmpty) 'input_references': pictures,
         'n': 1,
       },
       options: Options(
@@ -581,9 +602,9 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       throw const FormatException('OpenRouter returned an empty image body.');
     }
     final maxImageResponseBytes =
-        maxStreamBytes < _kMaxOpenRouterImageApiResponseBytes
+        maxStreamBytes < kMaxOpenRouterImageApiResponseBytes
         ? maxStreamBytes
-        : _kMaxOpenRouterImageApiResponseBytes;
+        : kMaxOpenRouterImageApiResponseBytes;
     final payload = await decodeDirectJsonBody(
       responseBody,
       maxBytes: maxImageResponseBytes,
@@ -596,7 +617,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     if (payload['error'] != null) {
       throw directReportedError(payload['error']);
     }
-    final images = _openRouterImageApiResults(payload['data']);
+    final images = openRouterImageApiResults(payload['data']);
     if (images.isEmpty) {
       throw const FormatException(
         'OpenRouter returned no usable generated image.',
@@ -1398,91 +1419,14 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   }
 }
 
-/// What OpenRouter's image route sends of [messages]: the latest words, and
-/// nothing attached.
+/// What OpenRouter's image route sends of [messages]: the latest words, and of
+/// the attachments only the question's.
 List<DirectChatMessage> openRouterImageRouteMessages(
   List<DirectChatMessage> messages,
 ) => [
-  if (_latestOpenRouterImagePrompt(messages) case final prompt?)
+  if (openRouterLatestWords(messages) case final prompt?)
     DirectChatMessage.text(role: 'user', text: prompt),
 ];
-
-String? _latestOpenRouterImagePrompt(List<DirectChatMessage> messages) {
-  for (final message in messages.reversed) {
-    if (message.role.trim().toLowerCase() != 'user') continue;
-    final text = message.parts
-        .whereType<DirectTextPart>()
-        .map((part) => part.text.trim())
-        .where((part) => part.isNotEmpty)
-        .join('\n')
-        .trim();
-    if (text.isEmpty) continue;
-    return text.length <= _kMaxOpenRouterImagePromptCharacters
-        ? text
-        : text.substring(0, _kMaxOpenRouterImagePromptCharacters);
-  }
-  return null;
-}
-
-List<({String dataUrl, String mediaType})> _openRouterImageApiResults(
-  Object? value,
-) {
-  if (value is! Iterable) return const [];
-  final images = <({String dataUrl, String mediaType})>[];
-  for (final rawImage in value) {
-    if (images.length >= _kMaxOpenRouterImageApiResults) break;
-    if (rawImage is! Map) continue;
-    final rawBase64 = rawImage['b64_json'];
-    if (rawBase64 is! String || rawBase64.isEmpty) continue;
-    final mediaType = _normalizedOpenRouterImageMediaType(
-      rawImage['media_type'],
-    );
-    if (mediaType == null ||
-        rawBase64.length > _kMaxOpenRouterImageApiBase64Characters ||
-        !_isValidOpenRouterImageBase64(rawBase64)) {
-      continue;
-    }
-    images.add((
-      dataUrl: 'data:$mediaType;base64,$rawBase64',
-      mediaType: mediaType,
-    ));
-  }
-  return List.unmodifiable(images);
-}
-
-String? _normalizedOpenRouterImageMediaType(Object? value) {
-  final mediaType = value?.toString().trim().toLowerCase();
-  if (mediaType == null || mediaType.isEmpty) return 'image/png';
-  if (!mediaType.startsWith('image/') ||
-      mediaType.length > 128 ||
-      mediaType.contains(RegExp(r'[\r\n\u0000]'))) {
-    return null;
-  }
-  return mediaType;
-}
-
-bool _isValidOpenRouterImageBase64(String value) {
-  if (value.isEmpty || value.length % 4 != 0) return false;
-  var paddingStarted = false;
-  var padding = 0;
-  for (var index = 0; index < value.length; index++) {
-    final code = value.codeUnitAt(index);
-    final isAlphabet =
-        (code >= 0x41 && code <= 0x5a) ||
-        (code >= 0x61 && code <= 0x7a) ||
-        (code >= 0x30 && code <= 0x39) ||
-        code == 0x2b ||
-        code == 0x2f;
-    if (isAlphabet && !paddingStarted) continue;
-    if (code == 0x3d && index >= value.length - 2) {
-      paddingStarted = true;
-      padding++;
-      if (padding <= 2) continue;
-    }
-    return false;
-  }
-  return !paddingStarted || value.length % 4 == 0;
-}
 
 /// Usage fields that add up over the model calls of a reply.
 const _kSummedUsageKeys = <String>{
@@ -2091,7 +2035,6 @@ Object? _chatPayloadError(Map<String, dynamic> payload) {
   return null;
 }
 
-const int _kMaxOpenRouterImageApiResults = 10;
 
 void _emitChatPayload(Map<String, dynamic> payload, _DirectEmitter emitter) {
   _emitOpenRouterPayloadExtensions(payload, emitter);

@@ -4070,6 +4070,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ref.listen<bool>(imageGenerationAvailableProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
     });
+    ref.watch(openRouterImageListNeededProvider);
     ref.listen<bool>(imageGenerationEnabledProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
     });
