@@ -23,7 +23,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart' as backend;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show PrimaryAccountRef, primaryAccountProvider;
+    show PrimaryAccountRef, PrimarySwitchIntent, primaryAccountProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -295,6 +295,18 @@ final class AccountsService {
 
   String _nameInCharge(_InCharge now) {
     final before = _owner;
+    // Open WebUI steps back before a LibreChat account takes the chats:
+    // nobody has them between, and that is one change, not two.
+    if (before != null &&
+        before.primary == PrimaryAccount.openWebUi &&
+        now.id == null &&
+        PrimarySwitchIntent.read()?.from ==
+            PrimaryAccountRef(
+              backend.PrimaryAccountKind.openWebUi,
+              before.id,
+            )) {
+      return _inCharge;
+    }
     // The session is not known while the sign-in is read again, as after
     // another address: the account's saved one stands meanwhile.
     final same =

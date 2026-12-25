@@ -267,6 +267,57 @@ void main() {
     expect(second.accounts.inCharge, isNot(first));
   });
 
+  test(
+    'who is in charge changes once with each switch, however often it is '
+    'asked meanwhile, and with an addition only as it takes the chats',
+    () async {
+      final bench = await _Bench.start();
+      Future<int> changes(Future<Object?> Function() step) async {
+        final words = [(await bench.settled()).inCharge];
+        var under = true;
+        final done = step().whenComplete(() => under = false);
+        while (under) {
+          words.add((await bench.accounts.list()).inCharge);
+          await Future<void>.delayed(Duration.zero);
+        }
+        await done;
+        words.add((await bench.settled()).inCharge);
+        return [
+          for (var i = 1; i < words.length; i++)
+            if (words[i] != words[i - 1]) i,
+        ].length;
+      }
+
+      final [first, second, _] = bench.libreChat;
+      late String added;
+      for (final (what, step, count)
+          in <(String, Future<Object?> Function(), int)>[
+            ('to another LibreChat account', () => bench.pick(second), 1),
+            ('added', () async => added = await bench.add(bench.owui.url), 0),
+            ('cancelled', bench.accounts.cancelAdd, 0),
+            (
+              'added again',
+              () async => added = await bench.add(bench.owui.url),
+              0,
+            ),
+            (
+              'signed in',
+              () => bench.auth.loginWithPassword(
+                const PasswordLogin(
+                  username: 'ada@example.com',
+                  password: 'pw-ada',
+                ),
+              ),
+              1,
+            ),
+            ('to LibreChat', () => bench.pick(first), 1),
+            ('and back', () => bench.pick(added), 1),
+          ]) {
+        expect(await changes(step), count, reason: what);
+      }
+    },
+  );
+
   test('a signed-out Open WebUI account picked instead ends the addition: '
       'Cancel then takes no account away', () async {
     final bench = await _Bench.start(
