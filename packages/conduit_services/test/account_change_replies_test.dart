@@ -577,7 +577,19 @@ void main() {
           watch.close();
         }
       });
-      models = await app.read(modelsProvider.future);
+      // The first list can come before the Direct connection's model is in it.
+      final listed = Completer<List<Model>>();
+      final watch = app.listen(modelsProvider, (_, list) {
+        final ids = {
+          for (final model in list.value ?? const <Model>[]) model.id,
+        };
+        if (!listed.isCompleted &&
+            ids.containsAll([directModel, 'harbor-model'])) {
+          listed.complete(list.value);
+        }
+      }, fireImmediately: true);
+      addTearDown(watch.close);
+      models = await listed.future;
       app.read(temporaryChatEnabledProvider.notifier).set(true);
     });
 
