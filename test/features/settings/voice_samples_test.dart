@@ -133,6 +133,8 @@ void main() {
   testWidgets('a voice is heard in the list, one at a time, without being '
       'chosen, and its button stops it', (tester) async {
     await openList(tester);
+    await tester.tap(button(ttsSystemDefaultVoiceId));
+    check(speech.said).deepEquals([(voice: null)]);
     await tester.enterText(find.byType(EditableText), 'gull');
     await tester.pumpAndSettle();
 
@@ -140,7 +142,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(button('gull1'));
     await tester.pumpAndSettle();
-    check(speech.said).deepEquals([(voice: 'gull0'), (voice: 'gull1')]);
+    check(speech.said.skip(1)).deepEquals([(voice: 'gull0'), (voice: 'gull1')]);
     check(playing.evaluate()).length.equals(1);
     check(find.descendant(of: button('gull1'), matching: playing).evaluate())
         .isNotEmpty();
@@ -152,12 +154,6 @@ void main() {
     // The list is as it was, search included.
     check(row('gull2').evaluate()).isNotEmpty();
     check(row('heron').evaluate()).isEmpty();
-  });
-
-  testWidgets('the default voice is asked for as the default', (tester) async {
-    await openList(tester);
-    await tester.tap(button(ttsSystemDefaultVoiceId));
-    check(speech.said).deepEquals([(voice: null)]);
   });
 
   final ways = <String, Future<void> Function(WidgetTester)>{
@@ -182,6 +178,10 @@ void main() {
     'a call begins': (tester) async {
       call.begin();
       await tester.pump();
+      // Nor does another begin before the call is over.
+      await tester.tap(button('gull1'));
+      await tester.pump();
+      check(speech.said).length.equals(1);
     },
   };
   for (final MapEntry(key: how, value: end) in ways.entries) {
@@ -214,13 +214,16 @@ void main() {
   testWidgets('a screen reader hears the row and its button by their own '
       'names', (tester) async {
     final semantics = tester.ensureSemantics();
-    await openList(tester);
-    String nameOf(Finder finder) => tester.getSemantics(finder).label;
-    check(nameOf(row('heron'))).equals('Heron');
-    check(nameOf(button('heron'))).equals('Play a sample of Heron');
-    await tester.tap(button('heron'));
-    await tester.pumpAndSettle();
-    check(nameOf(button('heron'))).equals('Stop');
-    semantics.dispose();
+    try {
+      await openList(tester);
+      String nameOf(Finder finder) => tester.getSemantics(finder).label;
+      check(nameOf(row('heron'))).equals('Heron');
+      check(nameOf(button('heron'))).equals('Play a sample of Heron');
+      await tester.tap(button('heron'));
+      await tester.pumpAndSettle();
+      check(nameOf(button('heron'))).equals('Stop');
+    } finally {
+      semantics.dispose();
+    }
   });
 }

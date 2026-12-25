@@ -505,7 +505,7 @@
   "ttsSearchVoices": "Rechercher des voix",
   "ttsSystemDefault": "Système par défaut",
   "ttsSelectVoice": "Sélectionner la voix",
-  "ttsPreviewText": "Ceci est un aperçu de la voix sélectionnée.",
+  "ttsPreviewText": "Conduit peut lire les réponses à voix haute avec cette voix.",
   "ttsPlaySample": "Écouter un extrait de {voice}",
   "ttsSampleFailed": "Cette voix ne peut pas être lue pour le moment.",
   "ttsNoVoicesAvailable": "Aucune voix disponible",

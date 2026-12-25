@@ -505,7 +505,7 @@
   "ttsSearchVoices": "搜尋語音",
   "ttsSystemDefault": "系統默認",
   "ttsSelectVoice": "選擇語音",
-  "ttsPreviewText": "這是所選語音的預覽。",
+  "ttsPreviewText": "Conduit 可以用此語音朗讀回覆。",
   "ttsPlaySample": "播放「{voice}」的範例",
   "ttsSampleFailed": "目前無法播放此語音。",
   "ttsNoVoicesAvailable": "沒有可用的語音",

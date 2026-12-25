@@ -507,7 +507,7 @@
   "ttsSearchVoices": "Stimmen suchen",
   "ttsSystemDefault": "Systemstandard",
   "ttsSelectVoice": "Stimme auswählen",
-  "ttsPreviewText": "Dies ist eine Vorschau der ausgewählten Stimme.",
+  "ttsPreviewText": "Conduit kann Antworten mit dieser Stimme vorlesen.",
   "ttsPlaySample": "Hörprobe von {voice} abspielen",
   "ttsSampleFailed": "Diese Stimme kann gerade nicht abgespielt werden.",
   "ttsNoVoicesAvailable": "Keine Stimmen verfügbar",

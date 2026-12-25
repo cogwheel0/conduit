@@ -2082,7 +2082,7 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "To jest podgląd wybranego głosu.",
+  "ttsPreviewText": "Conduit może czytać odpowiedzi na głos tym głosem.",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },

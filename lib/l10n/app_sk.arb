@@ -1787,7 +1787,7 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "Toto je ukážka vybraného hlasu.",
+  "ttsPreviewText": "Conduit môže čítať odpovede nahlas týmto hlasom.",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },

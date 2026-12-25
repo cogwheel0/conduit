@@ -595,14 +595,15 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       case NativeSheetItemKind.dropdown:
       case NativeSheetItemKind.searchablePicker:
         final current = _chosen[item.id] ?? item.value;
+        final voiceList = item.id == voicePickerId ? Object() : null;
         final picked = await showSettingsOptionPicker(
           context,
           item: item,
           selectedId: current is String ? current : null,
-          notice: item.id == voicePickerId ? const VoiceSampleNotice() : null,
-          optionAction: item.id == voicePickerId
-              ? (option) => VoiceSampleButton(option: option)
-              : null,
+          notice: voiceList == null ? null : VoiceSampleNotice(list: voiceList),
+          optionAction: voiceList == null
+              ? null
+              : (option) => VoiceSampleButton(option: option, list: voiceList),
         );
         if (picked == null || !mounted) return;
         _changed(item, picked);

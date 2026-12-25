@@ -505,7 +505,7 @@
   "ttsSearchVoices": "Cerca voci",
   "ttsSystemDefault": "Predefinito del sistema",
   "ttsSelectVoice": "Seleziona voce",
-  "ttsPreviewText": "Questa è un'anteprima della voce selezionata.",
+  "ttsPreviewText": "Conduit può leggere le risposte ad alta voce con questa voce.",
   "ttsPlaySample": "Riproduci un esempio di {voice}",
   "ttsSampleFailed": "Al momento non è possibile riprodurre questa voce.",
   "ttsNoVoicesAvailable": "Nessuna voce disponibile",

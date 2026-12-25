@@ -8,6 +8,7 @@ import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -23,11 +24,15 @@ void main() {
   late _Engine engine;
   late _Server server;
   late Directory temp;
+  late _Config config;
+  late _Call call;
 
   setUp(() async {
     temp = Directory.systemTemp.createTempSync('voice-sample');
     engine = _Engine(temp);
     server = _Server();
+    config = _Config();
+    call = _Call();
     await manager.debugSetNativeTtsService(engine);
   });
 
@@ -51,7 +56,8 @@ void main() {
           ),
         ),
         serverSpeechProviderProvider.overrideWithValue(server),
-        backendConfigProvider.overrideWith(_NoConfig.new),
+        backendConfigProvider.overrideWith(() => config),
+        chatVoiceModeControllerProvider.overrideWith(() => call),
       ],
     );
     addTearDown(container.dispose);
@@ -63,13 +69,14 @@ void main() {
       c.read(textToSpeechControllerProvider.notifier);
   VoiceSampleState? sample(ProviderContainer c) => c.read(voiceSampleProvider);
   const text = 'Two herons.';
+  final list = Object();
 
   test('is said by the device in its own voice, at the saved pitch and speed, '
       'and the next reading has the saved voice again', () async {
     final c = settings(TtsEngine.device);
-    await speech(c).toggleVoiceSample(voiceId: 'heron', text: text);
+    await speech(c).toggleVoiceSample(voiceId: 'heron', text: text, list: list);
     check(sample(c)).equals((playing: true, failed: false, voiceId: 'heron'));
-    await speech(c).toggleVoiceSample(voiceId: null, text: text);
+    await speech(c).toggleVoiceSample(voiceId: null, text: text, list: list);
     check(sample(c)).equals((playing: true, failed: false, voiceId: null));
     await speech(c).toggleForMessage(messageId: 'answer', text: text);
 
@@ -92,7 +99,7 @@ void main() {
 
   test('is asked of the server in its own voice, and only that', () async {
     final c = settings(TtsEngine.server);
-    await speech(c).toggleVoiceSample(voiceId: 'heron', text: text);
+    await speech(c).toggleVoiceSample(voiceId: 'heron', text: text, list: list);
     check(server.voices).deepEquals(['heron']);
     check(engine.voices).isEmpty();
     check(manager.config.serverVoice).equals('saved-voice');
@@ -103,15 +110,16 @@ void main() {
         'button, and never plays', () async {
       final c = settings(chosen);
       final gate = engine.gate = server.gate = Completer<void>();
-      final asked = speech(c).toggleVoiceSample(voiceId: 'heron', text: text);
-      await pumpEventQueue();
+      final asked = speech(c)
+          .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
+      await Future.any([engine.asked.future, server.asked.future]);
       check(sample(c)?.playing).equals(true);
 
-      await speech(c).toggleVoiceSample(voiceId: 'heron', text: text);
+      await speech(c)
+          .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
       check(sample(c)).isNull();
       gate.complete();
       await asked;
-      await pumpEventQueue();
       check(sample(c)).isNull();
       check(manager.isPlaying).isFalse();
     });
@@ -121,17 +129,65 @@ void main() {
     'ends with the voice list, which leaves another reading alone',
     () async {
       final c = settings(TtsEngine.device);
-      await speech(c).toggleVoiceSample(voiceId: 'heron', text: text);
-      await speech(c).stopVoiceSample();
+      await speech(c)
+          .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
+      await speech(c).stopVoiceSample(list);
       check(sample(c)).isNull();
       check(manager.isPlaying).isFalse();
 
       await speech(c).toggleForMessage(messageId: 'answer', text: text);
-      await speech(c).stopVoiceSample();
+      await speech(c).stopVoiceSample(list);
       check(c.read(textToSpeechControllerProvider).activeMessageId)
           .equals('answer');
     },
   );
+
+  test('on its way as the reading before it ends is still called off by its '
+      'list', () async {
+    final c = settings(TtsEngine.server);
+    await speech(c).toggleForMessage(messageId: 'answer', text: text);
+    final gate = config.gate = Completer<void>();
+    final asked = speech(c)
+        .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
+    await config.asked.future;
+    await manager.stop();
+    await pumpEventQueue();
+    check(sample(c)).equals((playing: true, failed: false, voiceId: 'heron'));
+
+    await speech(c).stopVoiceSample(list);
+    gate.complete();
+    await asked;
+    check(sample(c)).isNull();
+    check(server.voices).deepEquals(['saved-voice']);
+  });
+
+  test(
+    'is ended by the list that asked for it, not by one closed before',
+    () async {
+      final c = settings(TtsEngine.device);
+      final next = Object();
+      await speech(c)
+          .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
+      await speech(c)
+          .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
+      await speech(c)
+          .toggleVoiceSample(voiceId: 'heron', text: text, list: next);
+      await speech(c).stopVoiceSample(list);
+      check(sample(c)?.playing).equals(true);
+      await speech(c).stopVoiceSample(next);
+      check(sample(c)).isNull();
+    },
+  );
+
+  test('does not take the speech of a call', () async {
+    final c = settings(TtsEngine.device);
+    check(c.read(voiceSamplesAllowedProvider)).isTrue();
+    call.begin();
+    check(c.read(voiceSamplesAllowedProvider)).isFalse();
+    await speech(c).toggleVoiceSample(voiceId: 'heron', text: text, list: list);
+    check(sample(c)).isNull();
+    check(engine.voices).isEmpty();
+  });
 
   test(
     'that the server refuses is not said by the device, and says so until '
@@ -139,7 +195,8 @@ void main() {
     () => onFakeTime(() async {
       final c = settings(TtsEngine.server);
       server.fails = true;
-      await speech(c).toggleVoiceSample(voiceId: 'heron', text: text);
+      await speech(c)
+          .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
       await pumpEventQueue();
       check(sample(c)).equals((playing: false, failed: true, voiceId: 'heron'));
       check(engine.voices).isEmpty();
@@ -147,18 +204,37 @@ void main() {
       server
         ..fails = false
         ..gate = Completer<void>();
-      unawaited(speech(c).toggleVoiceSample(voiceId: 'egret', text: text));
+      unawaited(
+        speech(c).toggleVoiceSample(voiceId: 'egret', text: text, list: list),
+      );
       await pumpEventQueue();
       check(sample(c)).equals((playing: true, failed: false, voiceId: 'egret'));
     }),
   );
 }
 
-final class _NoConfig extends BackendConfigNotifier {
+final class _Config extends BackendConfigNotifier {
+  final asked = Completer<void>();
+
+  /// Holds the next [refresh].
+  Completer<void>? gate;
+
   @override
   Future<BackendConfig?> build() async => null;
   @override
-  Future<void> refresh() async {}
+  Future<void> refresh() async {
+    if (gate == null) return;
+    if (!asked.isCompleted) asked.complete();
+    await gate!.future;
+  }
+}
+
+final class _Call extends ChatVoiceModeController {
+  @override
+  ChatVoiceModeSnapshot build() => const ChatVoiceModeSnapshot();
+
+  void begin() =>
+      state = const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.starting);
 }
 
 final class _Engine extends Fake implements DeviceSpeechEngine {
@@ -166,6 +242,7 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
   final Directory temp;
   final voices = <String?>[];
   final pitches = <double>[];
+  final asked = Completer<void>();
   Completer<void>? gate;
 
   @override
@@ -191,6 +268,7 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
   }) async {
     voices.add(voiceIdentifier);
     pitches.add(pitch);
+    if (!asked.isCompleted) asked.complete();
     await gate?.future;
     final file = File('${temp.path}/${voices.length}.wav')..createSync();
     return NativeTtsAudio(file.path, const Duration(seconds: 1));
@@ -200,6 +278,7 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
 final class _Server extends Fake implements ServerSpeechProvider {
   final voices = <String?>[];
   bool fails = false;
+  final asked = Completer<void>();
   Completer<void>? gate;
 
   @override
@@ -216,6 +295,7 @@ final class _Server extends Fake implements ServerSpeechProvider {
     double? speed,
   }) async {
     voices.add(preferredVoice);
+    if (!asked.isCompleted) asked.complete();
     await gate?.future;
     if (fails) throw StateError('no such voice');
     return (bytes: Uint8List(4), mimeType: 'audio/wav');

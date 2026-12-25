@@ -1787,7 +1787,7 @@
   "@ttsSelectVoice": {
     "description": "Title for voice picker bottom sheet."
   },
-  "ttsPreviewText": "これは選択した音声のプレビューです。",
+  "ttsPreviewText": "Conduitはこの音声で回答を読み上げることができます。",
   "@ttsPreviewText": {
     "description": "Sample text spoken during voice preview."
   },
