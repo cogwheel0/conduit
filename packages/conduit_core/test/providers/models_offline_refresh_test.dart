@@ -396,6 +396,25 @@ void main() {
       }
     });
 
+    test('the first answer after a failed start is held too when it is empty', () {
+      onFakeTime(() async {
+        final (container, api, _) = await _setup(hermes: false);
+        api.status = 503;
+        final models = container.read(modelsProvider.notifier);
+        await container.read(modelsProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        check(api.calls).equals(1);
+        // Up again, but its own providers are not there yet.
+        api.response = const [];
+        await models.retryAfterPull();
+        check(api.calls).equals(2);
+        check(shown(container)).deepEquals(['cached-model']);
+        api.response = const [_cached, fresh];
+        await Future<void>.delayed(const Duration(seconds: 6));
+        check(shown(container)).deepEquals(['cached-model', 'new']);
+      });
+    });
+
     test('is not taken for done by a list put together from the device', () {
       onFakeTime(() async {
         final (container, api, models) = await opened();

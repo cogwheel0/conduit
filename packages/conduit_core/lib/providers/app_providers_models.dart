@@ -54,7 +54,8 @@ enum _ListRead {
   /// Something changed: the answer is taken as it is.
   changed,
 
-  /// Behind the list kept on the device. An empty answer is asked about once
+  /// Behind the list kept on the device, also once more after a failure. An
+  /// empty answer is asked about once
   /// more ([Models._holdsEmpty]).
   behindCache,
 
@@ -828,7 +829,7 @@ class Models extends _$Models {
     _retryOwnership = null;
     final load = _startLoad();
     try {
-      await _refreshOpenWebUi(owner.api, load, _ListRead.changed);
+      await _refreshOpenWebUi(owner.api, load, _ListRead.behindCache);
     } finally {
       load.finish();
     }

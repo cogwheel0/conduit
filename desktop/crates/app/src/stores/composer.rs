@@ -1383,6 +1383,7 @@ impl ComposerStore {
         self.forget_approval_mode();
         self.models = None;
         self.models_for = None;
+        self.picker_list = None;
         self.list_failed = None;
         self._models = None;
         self.selecting = None;
@@ -5942,8 +5943,14 @@ mod tests {
             s.picker_opened(cx);
             assert_eq!(found(s), ["alpha-new", "b"]);
             // Another chat's list is not this one's.
-            s.set_models(list, query("c2"), 4, cx);
+            s.set_models(list.clone(), query("c2"), 4, cx);
             assert_eq!(found(s), ["a", "b"]);
+            // Nor is one of the daemon session before a reconnect.
+            list.models.remove(0);
+            s.reconnected(cx);
+            assert!(s.picker_list().is_none());
+            s.set_models(list, query("c2"), 5, cx);
+            assert_eq!(found(s), ["b"]);
         });
     }
 
