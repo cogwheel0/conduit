@@ -99,6 +99,32 @@ void main() {
     expect(api.uploaded, ['trail-map.pdf']);
   });
 
+  test('a file goes only to the server of the account it names', () async {
+    final c = container();
+    await c.read(authStateManagerProvider.future);
+    final files = FilesService(c);
+    Future<UploadedFile> send(String? account) => files.upload(
+      name: 'trail-map.pdf',
+      bytes: Uint8List.fromList([1, 2, 3]),
+      session: files.session(),
+      account: account,
+    );
+    await expectLater(
+      send('another'),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+    expect(api.uploaded, isEmpty);
+    await send(api.serverConfig.id);
+    await send(null);
+    expect(api.uploaded, hasLength(2));
+  });
+
   test('a picture is scaled down to the account\'s Image Compression size, '
       'bounded by the server\'s limit, before it goes up', () async {
     api.uiSettings = <String, dynamic>{

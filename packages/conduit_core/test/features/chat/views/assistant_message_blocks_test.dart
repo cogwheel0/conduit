@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_left_out_attachments.dart'
+    show kAttachmentsLeftOutAction;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -339,6 +341,31 @@ void main() {
         (text as TextMessageBlock).markdown,
         'High water is at 06:12 [1](conduit-cite:1).',
       );
+    });
+
+    test('what the request left out stands on its own after the timeline', () {
+      final shown = assistantMessageBlocks(
+        ChatMessage(
+          id: 'msg-l',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime.utc(2026, 11, 8),
+          statusHistory: const <ChatStatusUpdate>[
+            ChatStatusUpdate(
+              action: kAttachmentsLeftOutAction,
+              description: 'No heron',
+              done: true,
+            ),
+            ChatStatusUpdate(description: 'Searching', done: false),
+          ],
+          isStreaming: true,
+        ),
+      ).cast<AssistantStatusBlock>();
+      expect([for (final block in shown) block.lines.single.description], [
+        'Searching',
+        'No heron',
+      ]);
+      expect([for (final block in shown) block.pending], [true, false]);
     });
 
     test('keeps every status while running, and shimmers on the last', () {
