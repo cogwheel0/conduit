@@ -55,6 +55,7 @@ mod settings;
 pub use aside::RequestTicket;
 pub(crate) mod tool_sign_in;
 
+use super::accounts::UploadAccounts;
 use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
 use super::rpc::Rpc;
 
@@ -149,6 +150,9 @@ pub struct UploadRequest {
     /// A channel's attachment: filed under the channel on the server, so
     /// its members may read it.
     pub channel_id: Option<String>,
+    /// The account whose server it is for, as the window knows it: the daemon
+    /// hears of a switch first, and refuses it then.
+    pub account: Option<String>,
     pub to: UploadTo,
     /// A gateway file's hold key and this try's number
     /// ([`UploadTo::HermesGateway`]): the daemon keeps one copy per key,
@@ -1030,6 +1034,8 @@ pub struct ComposerStore {
     next_id: u64,
     /// Bumped by [`Self::reset`]: answers to an older account are dropped.
     scope: u64,
+    /// Whose the files are that are added here.
+    pub accounts: UploadAccounts,
     /// Bumped whenever the draft starts over ([`Self::start_over`], or
     /// another account): a failed send's message is not given back to it.
     draft_round: u64,
@@ -1187,6 +1193,7 @@ impl ComposerStore {
             draft_reads: 0,
             next_id: 0,
             scope: 0,
+            accounts: UploadAccounts::default(),
             draft_round: 0,
             awaiting: None,
             _models: None,
@@ -3833,6 +3840,7 @@ impl ComposerStore {
             progress,
             attempt,
             channel_id: self.channel.clone().filter(|_| to == UploadTo::OpenWebUi),
+            account: self.accounts.of(to),
             to,
             hold,
             direct,
@@ -6549,6 +6557,7 @@ mod tests {
         let uploader: Uploader = {
             let asked = asked.clone();
             Arc::new(move |req: UploadRequest| {
+                assert_eq!(req.account.as_deref(), Some("a"), "names whose it is");
                 asked.lock().unwrap().push(req.name.clone());
                 Box::pin(async { uploaded("f1") })
             })
@@ -6567,6 +6576,7 @@ mod tests {
         };
         let rpc = daemon.rpc();
         let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)));
+        store.update(cx, |s, _| s.accounts.open_web_ui = Some("a".into()));
         let on = conduit_protocol::InterfaceSettingsDto {
             available: true,
             large_text_as_file: true,

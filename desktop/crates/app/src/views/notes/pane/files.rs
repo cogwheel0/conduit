@@ -253,6 +253,7 @@ impl NotePane {
         let note_id = self.id.clone();
         let page_id = self.page_id.clone();
         let asked = self.page_asked;
+        let account = self.opened_under.clone();
         let flushed = self.flush(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             flushed.await;
@@ -263,7 +264,7 @@ impl NotePane {
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_else(|| "file".into());
-                let uploaded = upload(http.clone(), &path, &name).await;
+                let uploaded = upload(http.clone(), &path, &name, account.clone()).await;
                 let file = match uploaded {
                     Ok(file) => file,
                     Err(e) => {
