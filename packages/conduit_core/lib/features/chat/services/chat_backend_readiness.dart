@@ -52,8 +52,8 @@ enum ChatBackendNotReady {
   /// not one that runs from here ([ChatSendRefusal.directChatOtherModel]).
   directChatOtherModel,
 
-  /// The model is another service's than the chat's: it cannot write one of
-  /// the chat's answers again (`modelCanRegenerateIn`).
+  /// The model is another service's than the chat's: it answers no message
+  /// there, or cannot write an answer again (`modelCanRegenerateIn`).
   modelCannotAnswer,
 
   /// The list of the chat's models could not be read, so nobody can say

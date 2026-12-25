@@ -9978,7 +9978,7 @@ extension ConduitStrings {
 
   /// This model can't answer in this chat. Choose another model, then try again.
   ///
-  /// Shown when Regenerate is refused because the chosen model belongs to another service than the chat (for example a Hermes model in an Open WebUI chat); the answer stays as it was.
+  /// Shown when a message or Regenerate is refused because the chosen model belongs to another service than the chat (for example a Hermes model for Regenerate in an Open WebUI chat, or any other service's in a LibreChat chat); nothing in the chat changes.
   public var chatModelCannotAnswer: String { self.table.text("chatModelCannotAnswer") }
 
   /// LibreChat

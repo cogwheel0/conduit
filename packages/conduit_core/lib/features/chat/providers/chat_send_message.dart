@@ -75,7 +75,9 @@ Future<void> _sendMessageInternal(
     );
   }
   if (isLibreChatConversation(libreChatActive)) {
-    throw StateError('A LibreChat chat continues only with a LibreChat model.');
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.modelCannotAnswer,
+    );
   }
   final conversationAtSendStart =
       ref.read(activeConversationProvider) as Conversation?;

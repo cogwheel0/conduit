@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
-    show modelForId;
+    show chatPickerModels, modelForId;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         FindingModel,
@@ -530,7 +530,11 @@ final class ModelsService {
     account.require('the models are answered');
     // The answer's revision is the pick's it was decided from: the window
     // orders this answer against its others for the chat by it.
-    final models = resolved.listed;
+    // A saved chat goes on only with its own service's: as the phone's picker.
+    final models = chatPickerModels(
+      resolved.conversation ?? conversation,
+      resolved.listed,
+    );
     final record = resolved.record;
     final pick = record?.model;
     final selected = resolved.shown;
