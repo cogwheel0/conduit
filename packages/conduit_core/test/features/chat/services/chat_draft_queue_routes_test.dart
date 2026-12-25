@@ -223,10 +223,15 @@ void main() {
 
         check(q.active!.refusal).equals(words);
         check(q.active!.refusalReason).equals(reason);
+        check(q.active!.backendRefusal).equals(
+          refusal is ChatBackendNotReadyException ? refusal.reason : null,
+        );
         check(q.sent).isEmpty();
 
         q.refuseWith = null;
         q.queue.retryAdmission();
+        // Before the batch goes, which takes the queue with it.
+        check(q.active!.backendRefusal).isNull();
         await q.sentOnce;
         check(q.sent).deepEquals(['Compare these']);
       });

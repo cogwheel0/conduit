@@ -279,9 +279,13 @@ extension TurnsQueue on TurnsService {
 
   QueueState queueRetry(String chatId) {
     final session = _queueSession(chatId);
-    session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .retryAdmission();
+    final scope = session.scope.container;
+    // Any other queue is not sent again: it goes by itself.
+    if (scope.read(activeChatDraftQueueProvider) case final queue?
+        when queue.admissionFailed || queue.held) {
+      session.queueTakesShownModel = true;
+    }
+    scope.read(chatDraftQueueProvider.notifier).retryAdmission();
     return _publishQueue(session, force: true);
   }
 
@@ -408,8 +412,8 @@ extension TurnsQueue on TurnsService {
         ChatDraftQueue(fileRefusal: final refusal?) => OpenChatSend.fileRefused(
           refusal,
         ).args,
-        ChatDraftQueue(refusal: kDirectChatOtherModelMessage) => backendRefusal(
-          ChatBackendNotReady.directChatOtherModel,
+        ChatDraftQueue(backendRefusal: final reason?) => backendRefusal(
+          reason,
           model: '',
         ).args,
         _ => null,
@@ -430,6 +434,11 @@ extension TurnsQueue on TurnsService {
       return QueueState(chatId: session.chatId ?? '');
     }
     final state = _queueState(session);
+    if (state.admissionFailed) {
+      session.queueTakesShownModel = true;
+    } else if (state.drafts.isEmpty) {
+      session.queueTakesShownModel = false;
+    }
     if (state.drafts.isNotEmpty) {
       session.linger?.cancel();
     } else if (session.lastQueue?.drafts.isNotEmpty ?? false) {
@@ -497,11 +506,12 @@ extension TurnsQueue on TurnsService {
           // waits for all of it, without holding admission, so words said
           // meanwhile can still talk over that answer.
           await _untilQuiet(session, waitedOut: waitedOut);
+          final shown = await _shownModel(session);
           try {
             await _run(
               session,
               account: account,
-              modelId: model.id,
+              modelId: (shown ?? model).id,
               userMessageId: null,
               onAdmitted: () async {
                 if (!session.scope.isDisposed &&
@@ -516,6 +526,10 @@ extension TurnsQueue on TurnsService {
                 if (!session.scope.isDisposed &&
                     scope.read(chatDraftQueueProvider.notifier).holdsNow()) {
                   throw const _QueueHeld();
+                }
+                // Only now: a turn that went before this one had its own.
+                if (shown != null && !session.scope.isDisposed) {
+                  _choose(scope, shown, keepContext: true);
                 }
               },
               start: (onPlaceholder) => _sendBatch(
@@ -545,6 +559,30 @@ extension TurnsQueue on TurnsService {
       }
     }());
     return sent.future;
+  }
+
+  /// The model [session]'s window shows now, for a queue that was refused or
+  /// sent again by the user; null where the batch goes with the chat's own, as
+  /// in the app's open chat. Throws when it cannot be told, with the reason
+  /// the queue keeps where there is one: the batch is refused then, and never
+  /// goes to another model than the one shown.
+  Future<Model?> _shownModel(_ChatSession session) async {
+    final chatId = session.chatId;
+    final modelNow = this.modelNow;
+    if (!session.queueTakesShownModel ||
+        session.root ||
+        chatId == null ||
+        modelNow == null) {
+      return null;
+    }
+    try {
+      return await _resolveModel(await modelNow(chatId));
+    } on RpcError catch (error) {
+      if (backendRefusalReason(error) case final reason?) {
+        throw ChatBackendNotReadyException(reason);
+      }
+      rethrow;
+    }
   }
 
   /// The batch's send, once admitted while the chat is quiet.
@@ -587,6 +625,7 @@ extension TurnsQueue on TurnsService {
                 pending.committed = true;
                 _project(session);
               }
+              session.queueTakesShownModel = false;
               onCommitted();
             },
     );
