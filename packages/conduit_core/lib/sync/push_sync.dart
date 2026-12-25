@@ -326,6 +326,9 @@ class PushSync {
         for (final message in rows.messages)
           if (_isStoppedHere(message) || _isSettledHere(message)) message.id,
       };
+      final keepsLeftOut =
+          settled.isNotEmpty && await client.keepsAnswersLeftOut();
+      var leftOut = const <MessageRowData>[];
       rows = (await _withSettledAnswers(
         client,
         chatId,
@@ -336,6 +339,10 @@ class PushSync {
 
       Map<String, dynamic> updateBlob() {
         final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
+        if (keepsLeftOut) {
+          leftOut = _addingNothing(rows, settled, stop.copies);
+          _leaveOut(blob, leftOut);
+        }
         if (renamed) blob['title'] = chat.title;
         if (!edit.legacy) {
           if (!edit.title) blob.remove('title');
@@ -376,11 +383,14 @@ class PushSync {
       // owed.
       var kept = _answersKeptUnfinished(rows, resp);
       final recovered = {...settled, ...kept};
-      if (kept.isNotEmpty && !stop.asked) {
-        final before = _serverMessages(chatId, resp['chat']);
-        final outcome = await stop.ask(resp);
-        if (outcome != _StopOutcome.taken) {
-          throw _AnswersOwed(chatId, outcome.name);
+      final stopNow = kept.isNotEmpty && !stop.asked;
+      final before = _serverMessages(chatId, resp['chat']);
+      if (stopNow || _finishedShort(leftOut, before)) {
+        if (stopNow) {
+          final outcome = await stop.ask(resp);
+          if (outcome != _StopOutcome.taken) {
+            throw _AnswersOwed(chatId, outcome.name);
+          }
         }
         rows = await _afterStop(
           client,
@@ -725,7 +735,7 @@ class PushSync {
   ) async {
     if (settled.isEmpty) return rows;
     final raw = await client.getChatRaw(chatId);
-    final server = _serverMessages(chatId, raw?['chat']);
+    final server = stop.copies = _serverMessages(chatId, raw?['chat']);
     // One the server holds not finished, `done: false` or a copy saved
     // while it streamed: its Stop is still owed.
     final stopOwed = rows.messages.any((message) {
@@ -787,7 +797,7 @@ class PushSync {
     required Map<String, MessageRowData> before,
     required Set<String> ours,
   }) async {
-    final after = _serverMessages(
+    final after = stop.copies = _serverMessages(
       chatId,
       (await client.getChatRaw(chatId))?['chat'],
     );

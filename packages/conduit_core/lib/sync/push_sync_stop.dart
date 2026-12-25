@@ -33,6 +33,9 @@ final class _ChatStop {
   /// not sent, so their rows stay as dirty as they were.
   final Set<String> unsent = <String>{};
 
+  /// The server's messages as this push last read them, by id.
+  Map<String, MessageRowData> copies = const {};
+
   bool get asked => _outcome != null;
 
   /// Asks the stop of the chat as the server holds it, [chat] (a
@@ -63,6 +66,72 @@ final class _ChatStop {
         onTaken();
         return _StopOutcome.taken;
       }();
+}
+
+/// Those of the answers [ids], finished here, that a save of [rows] can only
+/// harm: over the server's [copies] they say nothing new. Between that read and
+/// the save the server may write the rest of one, and a save that names a
+/// finished answer replaces it. One it held unfinished it takes from no save,
+/// so naming it does something only when the server has finished it since.
+List<MessageRowData> _addingNothing(
+  ChatRows rows,
+  Set<String> ids,
+  Map<String, MessageRowData> copies,
+) => [
+  for (final message in rows.messages)
+    if (ids.contains(message.id))
+      if (copies[message.id] case final copy?
+          when copy.payload['done'] == false || !_addsTo(message, copy))
+        message,
+];
+
+/// Whether the server has finished one of the answers [leftOut] of a save since
+/// it was read, with less than this device holds: it is still to be sent.
+bool _finishedShort(
+  List<MessageRowData> leftOut,
+  Map<String, MessageRowData> copies,
+) => leftOut.any(
+  (message) => switch (copies[message.id]) {
+    final copy? => copy.payload['done'] == true && _addsTo(message, copy),
+    null => false,
+  },
+);
+
+/// Whether [message] has anything for the server's finished [copy] of it: more
+/// or other text, or something shown with it. Fields of this app's own, and
+/// those the server drops, are nothing to it.
+bool _addsTo(MessageRowData message, MessageRowData copy) {
+  final sent = PushSync._finishedOver(message, copy);
+  return PushSync._showsOther(sent, copy) ||
+      _shownBeside.any(
+        (field) => switch (sent.payload[field]) {
+          null || '' || [] => false,
+          final value => !PushSync._deepEquality.equals(
+            value,
+            copy.payload[field],
+          ),
+        },
+      );
+}
+
+const _shownBeside = [
+  'error',
+  'usage',
+  'statusHistory',
+  'annotation',
+  'feedbackId',
+  ...answerParts,
+];
+
+/// Takes [answers] out of [blob]. The server keeps a message a save leaves
+/// out, in its place.
+void _leaveOut(Map<String, dynamic> blob, List<MessageRowData> answers) {
+  final history = blob['history'];
+  final messages = history is Map ? history['messages'] : null;
+  if (messages is! Map) return;
+  for (final answer in answers) {
+    messages.remove(answer.id);
+  }
 }
 
 /// A push whose answers the server still holds unfinished until the chat's
