@@ -93,6 +93,8 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
+    show ChatTurnHolds, chatTurnHoldsProvider, whileChatHeldByCore;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -119,7 +121,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, asItsOwners;
+    show ChatOwner, asItsOwners, asTheAccounts;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
@@ -335,6 +337,7 @@ part 'chat_data_controls_controller.dart';
 part 'chat_direct_routing.dart';
 part 'chat_direct_turns.dart';
 part 'chat_direct_completion.dart';
+part 'chat_earlier_messages.dart';
 part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';
 part 'chat_generation_control.dart';

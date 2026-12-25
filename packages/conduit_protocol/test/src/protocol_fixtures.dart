@@ -484,6 +484,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     text: 'Which is faster?',
     compareModels: <String>['gpt-4o', 'llama3.2:1b'],
   ),
+  'sendTurnAgreed': const SendTurn(
+    chatId: 'local:harbour',
+    text: 'And the tide?',
+    earlierMessages: 'account local:harbour msg-1',
+  ),
   'sendTurnInOpenChat': const SendTurn(
     text: 'What changed since yesterday?',
     openChat: true,
@@ -5114,6 +5119,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'callStateIdle': const CallState(),
   'callStart': const CallStart(chatId: 'chat-harbour'),
+  'callStartAgreed': const CallStart(
+    chatId: 'local:harbour',
+    earlierMessages: 'account local:harbour msg-1',
+  ),
   'callStartNew': const CallStart(
     model: 'fake-model',
     folderId: 'folder-tides',

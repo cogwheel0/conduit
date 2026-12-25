@@ -15,6 +15,8 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show ChatMessageDeleteOutcome, deleteChatMessageGroup;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        earlierMessagesNotSent,
+        takeEarlierMessagesToAccount,
         chatMessagesProvider,
         durableSend,
         isChatStreamingProvider,
@@ -464,13 +466,19 @@ void main() {
       await turns.settled(chatId);
       if (closed) turns.forgetIdle(chatId);
       expect(turns.hasScope(chatId), !closed);
-      final sent = await turns.send(
-        SendTurn(model: 'harbor-model', text: 'And milk?', chatId: chatId),
+      await expectLater(
+        turns.send(
+          SendTurn(model: 'harbor-model', text: 'And milk?', chatId: chatId),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.args['reason'],
+            'reason',
+            'earlierMessagesNotSent',
+          ),
+        ),
       );
-      expect(sent.chatId, chatId);
-      expect((await finished(chatId)).ok, isFalse, reason: 'closed: $closed');
       expect(owui.chats.completions, hasLength(1), reason: 'closed: $closed');
-      forgetFinished();
     }
 
     await signInAgain('ada@example.com', 'pw-ada');
@@ -590,8 +598,12 @@ void main() {
       watch.close();
     }
 
-    Future<void> ask(String model, String text, {List<String>? files}) {
+    Future<void> ask(String model, String text, {List<String>? files}) async {
       pick(model);
+      // Yes, what was said before may go to the account's server.
+      if (earlierMessagesNotSent(app) case final earlier?) {
+        await takeEarlierMessagesToAccount(app, earlier);
+      }
       return durableSend(app, text, files);
     }
 
@@ -663,6 +675,52 @@ void main() {
         expect(app.read(chatMessagesProvider), isEmpty);
       });
     }
+
+    test('goes on from its native page as the account\'s, once the page has '
+        'asked', () async {
+      await ask(directModel, 'Herons?');
+      await answered();
+      final open = app.read(activeConversationProvider)!.id;
+      final page = TurnsService(app, events, followsAppChat: true);
+      addTearDown(page.dispose);
+      SendTurn turn([String? agreement]) => SendTurn(
+        chatId: open,
+        text: 'Egrets?',
+        openChat: true,
+        earlierMessages: agreement,
+      );
+      pick('harbor-model');
+      follow(open);
+      final refusal = await page
+          .send(turn())
+          .then<Object?>((_) => null, onError: (Object error) => error);
+      expect(
+        refusal,
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'reason',
+          'earlierMessagesNotSent',
+        ),
+      );
+      expect(owui.chats.completions, isEmpty);
+
+      final sent = await page.send(
+        turn((refusal! as RpcError).args['agreement']),
+      );
+      expect(app.read(activeConversationProvider)?.id, sent.chatId);
+      expect(await remapped(open), sent.chatId);
+      expect(told(open), isEmpty);
+      await answered();
+      expect(
+        [
+          for (final message
+              in owui.chats.completions.single['messages'] as List)
+            '${(message as Map)['content']}'.trim(),
+        ],
+        ['Herons?', 'Answer to: Herons?', 'Egrets?'],
+      );
+      expect(owner(), ChatOwner.openWebUi);
+    });
 
     test('of a Direct model alone stays open at an account change', () async {
       await ask(directModel, 'Herons?');

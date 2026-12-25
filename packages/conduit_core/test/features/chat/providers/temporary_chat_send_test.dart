@@ -6,8 +6,11 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -1040,5 +1043,171 @@ void main() {
 
     check(server.created).length.equals(1);
     check(server.completions.single.containsKey('folder_id')).isFalse();
+  });
+
+  group('a temporary chat a Direct model was asked in last', () {
+    const chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
+    const home = ServerConfig(
+      id: 'first',
+      name: 'Home',
+      url: 'https://first.example.test',
+    );
+    final asked = [
+      ChatMessage(
+        id: 'q1',
+        role: 'user',
+        content: 'Any herons?',
+        timestamp: DateTime.utc(2026),
+      ),
+      ChatMessage(
+        id: 'a1',
+        role: 'assistant',
+        content: 'Two.',
+        model: 'direct:reef:reef',
+        timestamp: DateTime.utc(2026),
+        metadata: const {'transport': 'direct', 'parentId': 'q1'},
+      ),
+    ];
+
+    Future<ProviderContainer> opened(
+      _Server server, {
+      List<ChatMessage>? messages,
+      List<ServerConfig> accounts = const [home],
+    }) async {
+      final container = signedInTo(
+        server,
+        overrides: [
+          activeServerProvider.overrideWith((_) async => home),
+          serverConfigsProvider.overrideWith((_) async => accounts),
+        ],
+      );
+      await container.read(activeServerProvider.future);
+      await container.read(serverConfigsProvider.future);
+      container
+          .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+          .set(home.id);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            chat(chatId, messages ?? asked).copyWith(
+              model: 'direct:reef:reef',
+              metadata: const {'backend': 'direct', 'directProfileId': 'reef'},
+            ),
+          );
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      container.read(selectedModelProvider.notifier).set(_model);
+      return container;
+    }
+
+    for (final MapEntry(key: what, value: start)
+        in <String, Future<void> Function(ProviderContainer)>{
+          'message': (c) => durableSend(c, 'Any egrets?', null),
+          'message whose page got ready itself': (c) =>
+              durableSend(c, 'Any egrets?', null, backendPrepared: true),
+          'regenerated answer': (c) => regenerateHistoricalMessageById(c, 'a1'),
+          'edit': (c) => resendEditedUserMessage(
+            c,
+            messageId: 'q1',
+            newText: 'Any egrets?',
+          ),
+        }.entries) {
+      test('a $what on the account\'s is refused, and leaves the chat as it '
+          'was', () async {
+        final server = _Server();
+        final container = await opened(server);
+        await check(start(container)).throws<EarlierMessagesNotSent>(
+          (it) => it.has((e) => e.earlier, 'earlier')
+            ..has((e) => e.server, 'server').equals('Home')
+            ..has((e) => e.serverHost, 'host').isNull()
+            ..has((e) => e.hasDocuments, 'documents').isFalse(),
+        );
+        check(server.completions).isEmpty();
+        check(container.read(chatMessagesProvider)).deepEquals(asked);
+        check(container.read(activeConversationProvider)?.id).equals(chatId);
+      });
+    }
+
+    test('names the host beside a name two accounts have, and says when a '
+        'document is in it', () async {
+      final container = await opened(
+        _Server(),
+        accounts: const [
+          home,
+          ServerConfig(
+            id: 'other',
+            name: 'Home',
+            url: 'https://other.example.test',
+          ),
+        ],
+        messages: [
+          asked.first.copyWith(attachmentIds: const ['direct-local:tides']),
+          asked.last,
+        ],
+      );
+      final earlier = earlierMessagesNotSent(container)!;
+      check(earlier.serverHost).equals('first.example.test');
+      check(earlier.hasDocuments).isTrue();
+    });
+
+    test('goes on as the account\'s after a yes, with its waiting messages and '
+        'its draft, and nothing late finds the old one', () async {
+      final server = _Server();
+      final container = await opened(server);
+      container.read(chatMessagesProvider.notifier).setMessages([
+        asked.first,
+        asked.last.copyWith(isStreaming: true),
+      ]);
+      final queue = container.read(chatDraftQueueProvider.notifier);
+      container.listen(chatDraftQueueProvider, (_, _) {});
+      final before = captureChatMutationOwner(
+        container,
+        container.read(activeConversationProvider),
+      );
+      final draft = container.read(composerDraftContextProvider);
+      check(queue.enqueue('Any egrets?')).isNotNull();
+      container.read(chatMessagesProvider.notifier).finishStreaming();
+      await pumpEventQueue();
+      // Nobody was asked: the message waits.
+      check(server.completions).isEmpty();
+      check(container.read(activeChatDraftQueueProvider))
+          .isNotNull()
+          .has((q) => q.admissionFailed, 'refused')
+          .isTrue();
+
+      final earlier = earlierMessagesNotSent(container)!;
+      final certified = container.read(
+        openWebUiCertifiedDatabaseServerProvider.notifier,
+      )..set('another');
+      await check(takeEarlierMessagesToAccount(container, earlier))
+          .throws<ChatSendNotSent>();
+      check(container.read(activeConversationProvider)?.id).equals(chatId);
+      certified.set(home.id);
+      final next = await takeEarlierMessagesToAccount(container, earlier);
+      final chatNow = container.read(activeConversationProvider)!;
+      check(chatNow.id).equals(next);
+      check(next).not((it) => it.equals(chatId));
+      check(earlierMessagesNotSent(container)).isNull();
+      check(chatMutationTokenStillActive(container, before)).isFalse();
+      final draftNow = container.read(composerDraftContextProvider);
+      check(
+        draftFollowsChat(
+          container.read,
+          previousId: draft.chatId,
+          nextId: draftNow.chatId,
+        ),
+      ).isTrue();
+      check((draftNow.owner, draftNow.scope, draftNow.store))
+          .equals((draft.owner, draft.scope, draft.store));
+
+      check(container.read(activeChatDraftQueueProvider)?.drafts.single.text)
+          .equals('Any egrets?');
+      queue.retryAdmission();
+      await pumpEventQueue(times: 200);
+      check([
+        for (final message in server.completions.single['messages'] as List)
+          (message as Map)['content'],
+      ]).deepEquals(['Any herons?', 'Two.', 'Any egrets?']);
+      check(container.read(activeChatDraftQueueProvider)).isNull();
+    });
   });
 }

@@ -9246,17 +9246,21 @@ public struct CallStart: Codable, Equatable, Sendable {
   public var model: String?
   public var folderId: String?
   public var temporary: Bool
+  /// As [SendTurn.earlierMessages], for a call in such a chat.
+  public var earlierMessages: String?
 
   public init(
     chatId: String? = nil,
     model: String? = nil,
     folderId: String? = nil,
-    temporary: Bool = false
+    temporary: Bool = false,
+    earlierMessages: String? = nil
   ) {
     self.chatId = chatId
     self.model = model
     self.folderId = folderId
     self.temporary = temporary
+    self.earlierMessages = earlierMessages
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -9264,6 +9268,7 @@ public struct CallStart: Codable, Equatable, Sendable {
     case model
     case folderId
     case temporary
+    case earlierMessages
   }
 
   public init(from decoder: Decoder) throws {
@@ -9272,6 +9277,7 @@ public struct CallStart: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.temporary = try container.decodeIfPresent(Bool.self, forKey: .temporary) ?? false
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -9280,6 +9286,7 @@ public struct CallStart: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encode(self.temporary, forKey: .temporary)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -44984,6 +44991,19 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// [context], [knowledge] or [compareModels], nor without [openChat]
   /// (`invalidParams`).
   public var followUp: Bool
+  /// In a temporary chat a Direct connection or an Apple model was asked in
+  /// last, a turn on a model of the account's is refused (`conflict`,
+  /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
+  /// would go to that account's server, which has not been sent it. The
+  /// refusal's args are what to ask the person: `server`, its saved name;
+  /// `serverHost`, where another account has that name too; `model`; and
+  /// `documents`, where the chat has some, whose text stays on this device.
+  ///
+  /// After a yes, the same message with this set to the refusal's
+  /// `agreement`. The chat goes on as another temporary chat, the account's:
+  /// `route.remap` names it, as does the answer. A yes holds for the chat as
+  /// it was then: one that has changed is refused again.
+  public var earlierMessages: String?
 
   public init(
     chatId: String? = nil,
@@ -45004,7 +45024,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
     chatParams: [String: JSONValue]? = nil,
     openChat: Bool = false,
     shownTray: [String]? = nil,
-    followUp: Bool = false
+    followUp: Bool = false,
+    earlierMessages: String? = nil
   ) {
     self.chatId = chatId
     self.model = model
@@ -45025,6 +45046,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.openChat = openChat
     self.shownTray = shownTray
     self.followUp = followUp
+    self.earlierMessages = earlierMessages
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -45047,6 +45069,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     case openChat
     case shownTray
     case followUp
+    case earlierMessages
   }
 
   public init(from decoder: Decoder) throws {
@@ -45070,6 +45093,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
     self.shownTray = try container.decodeIfPresent([String].self, forKey: .shownTray)
     self.followUp = try container.decodeIfPresent(Bool.self, forKey: .followUp) ?? false
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -45093,6 +45117,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     try container.encode(self.openChat, forKey: .openChat)
     try container.encodeIfPresent(self.shownTray, forKey: .shownTray)
     try container.encode(self.followUp, forKey: .followUp)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -58269,7 +58294,7 @@ let wireEntries: [UInt64] = [
   0x69a839b4dc60, // dto CalendarWallTime
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
-  0xd22d71c37945, // dto CallStart
+  0xc7f9cf7ac020, // dto CallStart
   0x811b233ad7e3, // dto CallState
   0x6229e530c27d, // dto CancelledResult
   0x6302af5462a0, // dto Capabilities
@@ -58784,7 +58809,7 @@ let wireEntries: [UInt64] = [
   0xc5494f0a7df8, // dto SavedCredentialsResult
   0xddf54be14e5a, // dto SectionGroupDto
   0xee8a5854cb31, // dto SelectModel
-  0x38b9b23765fb, // dto SendTurn
+  0xe9abcb9d7124, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
   0x4900cda6eef7, // dto ServerAddressCheckRequest
   0x09ebcc6e94ef, // dto ServerAddressCheckResult

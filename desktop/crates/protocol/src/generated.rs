@@ -4166,6 +4166,9 @@ pub struct CallStart {
     pub folder_id: Option<String>,
     #[serde(default)]
     pub temporary: bool,
+    /// As `SendTurn.earlierMessages`, for a call in such a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// What `calls.command` asks the window to do for the call.
@@ -19032,6 +19035,20 @@ pub struct SendTurn {
     /// (`invalidParams`).
     #[serde(default)]
     pub follow_up: bool,
+    /// In a temporary chat a Direct connection or an Apple model was asked in
+    /// last, a turn on a model of the account's is refused (`conflict`,
+    /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
+    /// would go to that account's server, which has not been sent it. The
+    /// refusal's args are what to ask the person: `server`, its saved name;
+    /// `serverHost`, where another account has that name too; `model`; and
+    /// `documents`, where the chat has some, whose text stays on this device.
+    ///
+    /// After a yes, the same message with this set to the refusal's
+    /// `agreement`. The chat goes on as another temporary chat, the account's:
+    /// `route.remap` names it, as does the answer. A yes holds for the chat as
+    /// it was then: one that has changed is refused again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// Reply to `turns.send`.
@@ -33258,7 +33275,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x69a839b4dc60, // dto CalendarWallTime
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
-    0xd22d71c37945, // dto CallStart
+    0xc7f9cf7ac020, // dto CallStart
     0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0x6302af5462a0, // dto Capabilities
@@ -33773,7 +33790,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5494f0a7df8, // dto SavedCredentialsResult
     0xddf54be14e5a, // dto SectionGroupDto
     0xee8a5854cb31, // dto SelectModel
-    0x38b9b23765fb, // dto SendTurn
+    0xe9abcb9d7124, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
     0x4900cda6eef7, // dto ServerAddressCheckRequest
     0x09ebcc6e94ef, // dto ServerAddressCheckResult

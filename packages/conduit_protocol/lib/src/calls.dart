@@ -146,6 +146,9 @@ abstract class CallStart with _$CallStart {
     String? model,
     String? folderId,
     @Default(false) bool temporary,
+
+    /// As [SendTurn.earlierMessages], for a call in such a chat.
+    String? earlierMessages,
   }) = _CallStart;
 
   factory CallStart.fromJson(Map<String, dynamic> json) =>

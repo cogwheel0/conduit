@@ -1,0 +1,335 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/scripted_openai.dart';
+
+/// Who answers in a temporary chat, one message after another.
+enum _By { direct, apple, openWebUi }
+
+/// A temporary chat, asked one model and then another. Its session closes a
+/// while after an answer, which changes nothing.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late FakeOwuiAuthServer owui;
+  late ScriptedOpenAi provider;
+  late TurnsService turns;
+  late Map<_By, String> models;
+  late AuthService auth;
+
+  /// What the turn that writes an answer came to, by the answer's id.
+  final ended = <String, Completer<TurnFinished>>{};
+  Completer<TurnFinished> endOf(String id) =>
+      ended.putIfAbsent(id, Completer<TurnFinished>.new);
+
+  /// The chats that go on under another id.
+  final remaps = <(String, String)>[];
+
+  /// What the Mac's own model was asked: each time every message, oldest first.
+  final appleRequests = <List<String>>[];
+
+  setUpAll(() async {
+    temporary = Directory.systemTemp.createTempSync('temporary-chat-models');
+    runtime = await startTestCore(temporary);
+    final container = runtime.container;
+    final events = EventBus();
+    runtime.apple.bind(events);
+    final apple = AppleModelsService(container, bridge: runtime.apple);
+    var order = 0;
+    void report(AppleReport report) =>
+        apple.report(report.copyWith(order: ++order), from: 'window');
+    // The window's engine, which says yes to everything.
+    events.attach('window', (envelope) {
+      if (envelope.event != ConduitEvents.appleCommand) return;
+      final command = AppleCommand.fromJson(envelope.payload);
+      scheduleMicrotask(() {
+        final request = command.request;
+        report(
+          AppleReport(
+            id: command.id,
+            status: command.kind == AppleCommandKind.status
+                ? const AppleEngineStatus(
+                    availability: AppleAvailability.available,
+                    contextSize: 4096,
+                    supportsCurrentLocale: true,
+                  )
+                : null,
+          ),
+        );
+        if (request == null) return;
+        appleRequests.add(_wordsOf(request.toJson()));
+        report(
+          AppleReport(
+            kind: AppleReportKind.content,
+            runId: request.runId,
+            content: 'Yes.',
+            seq: 1,
+          ),
+        );
+        report(
+          AppleReport(kind: AppleReportKind.done, runId: request.runId, seq: 2),
+        );
+      });
+    });
+    events.tap((event, _, payload) {
+      if (event == ConduitEvents.routeRemap) {
+        final remap = RouteRemap.fromJson(payload);
+        remaps.add((remap.fromId, remap.toId));
+      }
+      if (event != ConduitEvents.turnFinished) return;
+      final end = TurnFinished.fromJson(payload);
+      final done = endOf(end.messageId);
+      if (!done.isCompleted) done.complete(end);
+    });
+    report(const AppleReport(kind: AppleReportKind.ready, supported: true));
+
+    provider = await ScriptedOpenAi.start();
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    owui.models = const <String>['harbor-model'];
+    final accounts = AccountsService(container, events: events);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    auth = AuthService(container);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final saved = await DirectService(container).save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const <String>['scripted-model'],
+      ),
+    );
+    // The waits before a turn pass at once, on a clock of the test's own.
+    var now = DateTime(2026, 11, 20, 9);
+    turns = TurnsService(
+      container,
+      events,
+      now: () => now,
+      pause: (duration) {
+        now = now.add(duration);
+        return Future<void>(() {});
+      },
+    );
+    models = {
+      _By.direct: DirectModelId.encode(
+        saved.connections.single.id,
+        'scripted-model',
+      ),
+      _By.apple: DirectModelId.encode(
+        kAppleOnDeviceProfileId,
+        kAppleOnDeviceRemoteModelId,
+      ),
+      _By.openWebUi: 'harbor-model',
+    };
+    addTearDown(() async {
+      await turns.dispose();
+      auth.dispose();
+      accounts.dispose();
+    });
+  });
+  tearDownAll(() async {
+    await provider.close();
+    await owui.close();
+    await runtime.dispose();
+    temporary.deleteSync(recursive: true);
+  });
+
+  /// Asks [by] in [chatId], and says yes where that is asked first.
+  Future<SendTurnAccepted> ask(_By by, String text, String chatId) async {
+    SendTurn turn(String? agreement) => SendTurn(
+      model: models[by],
+      text: text,
+      chatId: chatId,
+      earlierMessages: agreement,
+    );
+    try {
+      return await turns.send(turn(null));
+    } on RpcError catch (error) {
+      check(error.args['reason']).equals('earlierMessagesNotSent');
+      return turns.send(turn(error.args['agreement']));
+    }
+  }
+
+  Future<String> begunWith(_By by) async {
+    final begun = await turns.send(
+      SendTurn(model: models[by], text: 'Herons?', temporary: true),
+    );
+    check((await endOf(begun.assistantMessageId).future).ok).isTrue();
+    await turns.settled(begun.chatId);
+    return begun.chatId;
+  }
+
+  List<int> asked() => [
+    provider.requests.length,
+    appleRequests.length,
+    owui.chats.completions.length,
+  ];
+
+  for (final order in [
+    for (final first in _By.values)
+      for (final next in _By.values) [first, next],
+    for (final between in [_By.direct, _By.apple]) ...[
+      [_By.openWebUi, between, _By.openWebUi],
+      [between, _By.openWebUi, between, _By.openWebUi],
+    ],
+  ]) {
+    for (final closed in [false, true]) {
+      test('${order.map((by) => by.name).join(', then ')}, its session '
+          '${closed ? 'closed' : 'open'}: each is told all that was said, the '
+          'account\'s server only after a yes', () async {
+        var chatId = await begunWith(order.first);
+        final said = ['Herons?', _answer(order.first, 'Herons?')];
+        for (final (index, by) in order.indexed.skip(1)) {
+          if (closed) turns.forgetIdle(chatId);
+          check(turns.hasScope(chatId)).equals(!closed);
+          final before = asked();
+          final unsaid =
+              by == _By.openWebUi && order[index - 1] != _By.openWebUi;
+          if (unsaid) {
+            await check(
+              turns.send(
+                SendTurn(model: models[by], text: 'Egrets?', chatId: chatId),
+              ),
+            ).throws<RpcError>(
+              (it) => it.has((e) => e.args, 'args')
+                ..['reason'].equals('earlierMessagesNotSent')
+                ..['server'].equals('Lab')
+                ..not((it) => it.containsKey('serverHost'))
+                ..not((it) => it.containsKey('documents')),
+            );
+            check(asked()).deepEquals(before);
+            // Nothing of the refused message is in the chat.
+            check((await turns.readChat(chatId)).messages.map(_words))
+                .deepEquals(said);
+            if (closed) turns.forgetIdle(chatId);
+          }
+          final sent = await ask(by, 'Egrets?', chatId);
+          check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+          await turns.settled(sent.chatId);
+          // Another chat, the account's, after a yes; the same one otherwise.
+          check(sent.chatId == chatId).equals(!unsaid);
+          if (unsaid) {
+            check(remaps).last.equals((chatId, sent.chatId));
+            check(turns.hasScope(chatId)).isFalse();
+            check(turns.temporary.contains(chatId)).isFalse();
+            await check(turns.readChat(chatId)).throws<RpcError>();
+          }
+          chatId = sent.chatId;
+          said.add('Egrets?');
+          check(asked()).deepEquals([
+            for (final (at, count) in before.indexed)
+              at == by.index ? count + 1 : count,
+          ]);
+          check(switch (by) {
+            _By.direct => _wordsOf(provider.requests.last),
+            _By.apple => appleRequests.last,
+            _By.openWebUi => _wordsOf(
+              owui.chats.completions.last['messages'],
+            ),
+          }).deepEquals(said);
+          said.add(_answer(by, 'Egrets?'));
+          check(turns.openMessages(chatId)!.map(_words)).deepEquals(said);
+        }
+      });
+    }
+  }
+
+  test('a yes counts for the chat as it was asked about', () async {
+    final chatId = await begunWith(_By.direct);
+    SendTurn turn(String text, [String? agreement]) => SendTurn(
+      model: models[_By.openWebUi],
+      text: text,
+      chatId: chatId,
+      earlierMessages: agreement,
+    );
+    Future<String> agreement() => turns
+        .send(turn('Egrets?'))
+        .then((_) => '', onError: (Object e) => (e as RpcError).args['agreement']!);
+    final early = await agreement();
+    final more = await turns.send(
+      SendTurn(model: models[_By.direct], text: 'And owls?', chatId: chatId),
+    );
+    await endOf(more.assistantMessageId).future;
+    await turns.settled(chatId);
+    final before = asked();
+    await check(turns.send(turn('Egrets?', early))).throws<RpcError>(
+      (it) => it.has((e) => e.args, 'args')
+        ..['reason'].equals('earlierMessagesNotSent')
+        ..['agreement'].not((it) => it.equals(early)),
+    );
+    check(asked()).deepEquals(before);
+    check(await agreement()).not((it) => it.equals(early));
+  });
+
+  test('a call in it asks too, and after a yes the chat is the account\'s '
+      'before a word was said to it', () async {
+    final chatId = await begunWith(_By.direct);
+    Future<CallScopeHold> call([String? agreement]) => turns.holdForCall(
+      chatId: chatId,
+      model: models[_By.openWebUi],
+      earlierMessages: agreement,
+    );
+    late final String agreement;
+    await check(call()).throws<RpcError>(
+      (it) => it.has((e) {
+        agreement = e.args['agreement']!;
+        return e.args['reason'];
+      }, 'reason').equals('earlierMessagesNotSent'),
+    );
+    final hold = await call(agreement);
+    final next = hold.chatId!;
+    hold.release();
+    check(next).not((it) => it.equals(chatId));
+    turns.forgetIdle(next);
+    check((await turns.readChat(next)).messages.map(_words))
+        .deepEquals(['Herons?', _answer(_By.direct, 'Herons?')]);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await pumpEventQueue();
+    check(turns.temporary.contains(next)).isFalse();
+    check(turns.temporary.contains(chatId)).isFalse();
+  });
+}
+
+/// What [by] answers to [question] here.
+String _answer(_By by, String question) => switch (by) {
+  _By.direct => 'Answer to: $question',
+  _By.apple => 'Yes.',
+  _By.openWebUi => 'The kettle is on.',
+};
+
+/// What [message] says.
+String _words(ChatMessage message) => message.content.trim();
+
+/// The words of every user's and assistant's message in [request], in order.
+List<String> _wordsOf(Object? request) => switch (request) {
+  {'role': 'user' || 'assistant', 'content': final String words} => [words],
+  final Map<Object?, Object?> map => [
+    for (final value in map.values) ..._wordsOf(value),
+  ],
+  final Iterable<Object?> list => [for (final item in list) ..._wordsOf(item)],
+  _ => const [],
+};

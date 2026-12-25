@@ -105,6 +105,20 @@ abstract class SendTurn with _$SendTurn {
     /// [context], [knowledge] or [compareModels], nor without [openChat]
     /// (`invalidParams`).
     @Default(false) bool followUp,
+
+    /// In a temporary chat a Direct connection or an Apple model was asked in
+    /// last, a turn on a model of the account's is refused (`conflict`,
+    /// `earlierMessagesNotSent`), writing nothing: everything said in the chat
+    /// would go to that account's server, which has not been sent it. The
+    /// refusal's args are what to ask the person: `server`, its saved name;
+    /// `serverHost`, where another account has that name too; `model`; and
+    /// `documents`, where the chat has some, whose text stays on this device.
+    ///
+    /// After a yes, the same message with this set to the refusal's
+    /// `agreement`. The chat goes on as another temporary chat, the account's:
+    /// `route.remap` names it, as does the answer. A yes holds for the chat as
+    /// it was then: one that has changed is refused again.
+    String? earlierMessages,
   }) = _SendTurn;
 
   factory SendTurn.fromJson(Map<String, dynamic> json) =>
