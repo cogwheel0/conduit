@@ -10,6 +10,7 @@ import 'package:conduit_core/utils/utf16_sanitizer.dart';
 
 import '../models/terminal_models.dart';
 import '../services/terminal_service.dart';
+import '../services/terminal_shell.dart';
 import 'terminal_controller_gateways.dart';
 import 'terminal_screen.dart';
 
@@ -41,8 +42,12 @@ class TerminalSessionController {
   /// The emulator the session reads from and writes to.
   final TerminalScreen screen;
 
-  WebSocketChannel? _channel;
-  StreamSubscription<dynamic>? _channelSubscription;
+  TerminalShell? _shell;
+  StreamSubscription<TerminalShellOutput>? _shellSubscription;
+
+  /// The screen is given what a joined shell said before: what it answers
+  /// was asked then.
+  bool _replaying = false;
   Timer? _pingTimer;
   int _connectionGeneration = 0;
   String _disconnectedLabel = '';
@@ -54,6 +59,7 @@ class TerminalSessionController {
     required String sessionScopeId,
     required String disconnectedLabel,
     required void Function() onFailure,
+    bool mayJoin = false,
   }) async {
     if (_disposed ||
         _gateway.connectionState.isConnecting ||
@@ -72,29 +78,32 @@ class TerminalSessionController {
     _gateway.setConnectionState(const TerminalConnectionState.connecting());
 
     try {
-      final session = await service.createSession(
-        server,
-        sessionScopeId: sessionScopeId,
-      );
-      if (!_isCurrentConnection(server, sessionScopeId, connectionGeneration)) {
-        return;
-      }
-
-      final channel = _gateway.openChannel(
-        service.buildWebSocketUri(server, session.sessionId),
-        kind: server.kind,
+      final shell = await TerminalShell.open(
         service: service,
+        server: server,
+        sessionScopeId: sessionScopeId,
+        mayJoin: mayJoin,
+        openChannel: (uri) =>
+            _gateway.openChannel(uri, kind: server.kind, service: service),
+        token: () => token,
+        requireCurrent: () {
+          if (!_isCurrentConnection(
+            server,
+            sessionScopeId,
+            connectionGeneration,
+          )) {
+            throw StateError('the terminal is another by now');
+          }
+        },
       );
-      await channel.ready;
-
       if (!_isCurrentConnection(server, sessionScopeId, connectionGeneration)) {
-        await channel.sink.close();
+        await shell.close();
         return;
       }
 
       _disconnectedLabel = disconnectedLabel;
-      _channel = channel;
-      _channelSubscription = channel.stream.listen(
+      _shell = shell;
+      _shellSubscription = shell.output.listen(
         _handleTerminalEvent,
         onDone: () => _handleTerminalDisconnect(
           connectionGeneration: connectionGeneration,
@@ -106,18 +115,9 @@ class TerminalSessionController {
         ),
       );
 
-      _gateway.setActiveSession(session);
+      _gateway.setActiveSession(shell.session);
       _gateway.setConnectionState(const TerminalConnectionState.connected());
 
-      channel.sink.add(
-        jsonEncode(
-          buildTerminalWebSocketAuthPayload(
-            server,
-            token: token,
-            sessionScopeId: sessionScopeId,
-          ),
-        ),
-      );
       _sendResize(screen.columns, screen.rows);
       _pingTimer = Timer.periodic(
         const Duration(seconds: 25),
@@ -155,20 +155,18 @@ class TerminalSessionController {
     }
 
     final pingTimer = _pingTimer;
-    final channelSubscription = _channelSubscription;
-    final channel = _channel;
+    final shellSubscription = _shellSubscription;
+    final shell = _shell;
     final disconnectGeneration = ++_connectionGeneration;
 
     _pingTimer = null;
-    _channelSubscription = null;
-    _channel = null;
+    _shellSubscription = null;
+    _shell = null;
 
     pingTimer?.cancel();
+    unawaited(shellSubscription?.cancel() ?? Future<void>.value());
     try {
-      await channelSubscription?.cancel();
-    } catch (_) {}
-    try {
-      await channel?.sink.close();
+      await shell?.close();
     } catch (_) {}
     if (_disposed || disconnectGeneration != _connectionGeneration) {
       return;
@@ -188,10 +186,10 @@ class TerminalSessionController {
     _connectionGeneration++;
     _pingTimer?.cancel();
     _pingTimer = null;
-    unawaited(_channelSubscription?.cancel() ?? Future<void>.value());
-    unawaited(_channel?.sink.close() ?? Future<void>.value());
-    _channelSubscription = null;
-    _channel = null;
+    unawaited(_shellSubscription?.cancel() ?? Future<void>.value());
+    unawaited(_shell?.close() ?? Future<void>.value());
+    _shellSubscription = null;
+    _shell = null;
     screen
       ..onOutput = null
       ..onResize = null;
@@ -206,7 +204,16 @@ class TerminalSessionController {
         _isCurrentContext(server, sessionScopeId);
   }
 
-  void _handleTerminalEvent(dynamic event) {
+  void _handleTerminalEvent(TerminalShellOutput output) {
+    _replaying = output.replay;
+    try {
+      _write(output.data);
+    } finally {
+      _replaying = false;
+    }
+  }
+
+  void _write(Object event) {
     if (event is String) {
       screen.write(sanitizeUtf16(event));
       return;
@@ -238,11 +245,12 @@ class TerminalSessionController {
   }
 
   void _handleTerminalOutput(String data) {
-    _channel?.sink.add(utf8.encode(data));
+    if (_replaying) return;
+    _shell?.send(utf8.encode(data));
   }
 
   void _sendResize(int columns, int rows) {
-    _channel?.sink.add(
+    _shell?.send(
       jsonEncode(<String, dynamic>{
         'type': 'resize',
         'cols': columns,
@@ -252,6 +260,6 @@ class TerminalSessionController {
   }
 
   void _sendPingEvent() {
-    _channel?.sink.add(jsonEncode(const <String, dynamic>{'type': 'ping'}));
+    _shell?.send(jsonEncode(const <String, dynamic>{'type': 'ping'}));
   }
 }
