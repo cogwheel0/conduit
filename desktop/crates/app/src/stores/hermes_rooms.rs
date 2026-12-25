@@ -666,12 +666,7 @@ impl HermesRoomsStore {
     /// room whose last read failed are read once more. What did not fail,
     /// or is still being read, is left alone.
     pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
-        if self.bots_failed && !self.bots_out {
-            self.read_bots(cx);
-        }
-        if self.rooms_failed && !self.rooms_out {
-            self.read_rooms(cx);
-        }
+        self.read_failed_lists_again(cx);
         let room_failed = self
             .room
             .as_ref()
@@ -679,6 +674,27 @@ impl HermesRoomsStore {
         if room_failed && !self.watch_out {
             self.watch_open(cx);
         }
+    }
+
+    /// The lists alone.
+    pub fn read_failed_lists_again(&mut self, cx: &mut Context<Self>) {
+        if self.bots_failed && !self.bots_out {
+            self.read_bots(cx);
+        }
+        if self.rooms_failed && !self.rooms_out {
+            self.read_rooms(cx);
+        }
+    }
+
+    /// Whether the bots could not be read. Having listed none before is no
+    /// answer to that.
+    pub fn bots_missing(&self) -> bool {
+        self.bots_failed
+    }
+
+    /// Whether the rooms could not be read.
+    pub fn rooms_missing(&self) -> bool {
+        self.rooms.as_ref().map_or(self.rooms_failed, |r| r.failed)
     }
 
     fn read_bots(&mut self, cx: &mut Context<Self>) {
