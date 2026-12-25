@@ -604,9 +604,10 @@ final class FakeOwuiAuthServer {
           await hold.future;
         }
       }
-    }
-    if (directConnections && path == '/api/v1/users/user/settings') {
-      return json(_settings[email] ?? <String, dynamic>{});
+      return json(<String, dynamic>{
+        'ui': <String, dynamic>{},
+        if (directConnections) ...?_settings[email],
+      });
     }
     if (path == '/api/v1/users/permissions') {
       if (holdPermissions case final hold?) {

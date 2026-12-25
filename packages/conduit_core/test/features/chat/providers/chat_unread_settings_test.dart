@@ -89,7 +89,13 @@ class _Server implements HttpClientAdapter {
       case '/api/v1/users/user/settings':
         final read = settings[settingsReads++];
         if (settingsReads == 2) secondRead.complete();
-        return _json(await read());
+        final answer = await read();
+        // The server's own document always has `ui`.
+        return _json(
+          answer is Map<String, dynamic>
+              ? {'ui': const <String, dynamic>{}, ...answer}
+              : answer,
+        );
       case '/api/chat/completions':
         completions.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,

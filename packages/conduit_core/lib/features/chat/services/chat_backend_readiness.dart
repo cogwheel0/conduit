@@ -19,6 +19,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRefusalReason;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/user.dart' show User;
@@ -47,6 +49,16 @@ enum ChatBackendNotReady {
   /// no longer offered: the core would refuse it only after an edit has cut
   /// the transcript.
   modelUnavailable,
+
+  /// As [modelUnavailable], while its connection is set to Always use
+  /// Tailscale, which can't reach it, so that its models could not be read.
+  tailscaleNotConnected,
+  tailscaleNotInBuild,
+  tailscaleNoRoute,
+
+  /// As [modelUnavailable], while a list of saved servers could not be read
+  /// and the connection may be one set to Always use Tailscale.
+  savedServersUnread,
 
   /// The chat is kept on this device by a Direct connection, and the model is
   /// not one that runs from here ([ChatSendRefusal.directChatOtherModel]).
@@ -119,9 +131,30 @@ ChatBackendNotReady? chatBackendNotReady(
         : null;
   }
   if (binding?.source == DirectModelSource.device) return null;
-  if (gone) return ChatBackendNotReady.modelUnavailable;
+  if (gone) return whyModelIsGone(ref, model.id);
   if (ref.read(reviewerModeProvider) == true) return null;
   return openWebUiSignedIn(ref) ? null : ChatBackendNotReady.openWebUiSignedOut;
+}
+
+/// Why no model of [id] is there any more: a Direct one's connection may only
+/// be out of reach through Tailscale.
+ChatBackendNotReady whyModelIsGone(dynamic ref, String? id) {
+  final profile = id == null ? null : DirectModelId.decode(id)?.profileId;
+  if (profile == null || !(ref.exists(directModelDiscoveryProvider) as bool)) {
+    return ChatBackendNotReady.modelUnavailable;
+  }
+  final AsyncValue<DirectModelDiscoveryState> found = ref.read(
+    directModelDiscoveryProvider,
+  );
+  return switch (found.value?.alwaysRefused[profile]) {
+    null => ChatBackendNotReady.modelUnavailable,
+    TailscaleRefusalReason.notInBuild =>
+      ChatBackendNotReady.tailscaleNotInBuild,
+    TailscaleRefusalReason.noRoute => ChatBackendNotReady.tailscaleNoRoute,
+    TailscaleRefusalReason.savedServersUnread =>
+      ChatBackendNotReady.savedServersUnread,
+    _ => ChatBackendNotReady.tailscaleNotConnected,
+  };
 }
 
 /// Whether a turn answers on Hermes: always in a native Hermes chat, and on a

@@ -396,11 +396,22 @@ String? withoutKeys(
 ).replaceAll(_keyShaped, '[REDACTED]');
 
 /// [text] without [secrets], else as it is; null, as for none, when they are
-/// too many to look for.
-String? withoutSecrets(String? text, Iterable<String> secrets) =>
-    text == null || !secrets.any(text.contains)
-    ? text
-    : withoutKeys(text, sensitiveValues: secrets);
+/// too many to look for. In JSON a secret can be spelled with escapes.
+String? withoutSecrets(String? text, Iterable<String> secrets) {
+  if (text == null) return null;
+  final spelled = {
+    for (final secret in secrets) ...[
+      secret,
+      jsonEncode(secret).replaceAll(_quoted, ''),
+    ],
+  };
+  return spelled.any(text.contains)
+      ? withoutKeys(text, sensitiveValues: spelled)
+      : text;
+}
+
+/// The quotes around a JSON string.
+final RegExp _quoted = RegExp(r'^"|"$');
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.
