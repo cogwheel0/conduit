@@ -1010,3 +1010,66 @@ fn a_draft_is_back_though_the_daemon_was_away(cx: &mut TestAppContext) {
     assert_eq!(text_of(&pane, vcx), BEANS);
     assert_eq!(at(&kept, ""), BEANS);
 }
+
+/// Typed while a temporary chat's first message was on its way, and refused as
+/// its second: the words are back in the box, and were never stored.
+#[gpui_kit::test]
+fn a_refused_follow_up_in_a_temporary_chat_is_not_stored(cx: &mut TestAppContext) {
+    let kept = {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        picks_per_kind(&daemon, "k", "k");
+        let kept = drafts_by_folder(&daemon);
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        answers(true, &daemon);
+        let sends = daemon.hold::<methods::TurnsSend>();
+        submit(&pane, vcx);
+        type_in(PEAS, &pane, vcx);
+        daemon.on::<methods::ChatsGet>(|_| {
+            Ok(serde_json::json!({"chat": {
+                "summary": {"id": "local:t1", "title": "Beans", "updatedAtMs": 1},
+                "messages": [
+                    {"id": "m1", "role": "user", "content": BEANS, "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "content": "Broad", "timestampMs": 2,
+                        "model": "k"}
+                ],
+                "readOnly": false
+            }}))
+        });
+        sends.release();
+        wait_past_saves(vcx);
+        // The first answer ends: the next message is sent, not queued.
+        let chat = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        chat.update(vcx, |s, cx| {
+            s.on_event(
+                &conduit_protocol::Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                    chat_id: "local:t1".into(),
+                    message_id: "a1".into(),
+                    text: "Broad".into(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        assert_eq!(text_of(&pane, vcx), PEAS);
+        let sent = daemon.calls::<methods::TurnsSend>().len();
+        answers(false, &daemon);
+        submit(&pane, vcx);
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), sent + 1);
+        assert_eq!(text_of(&pane, vcx), PEAS);
+        for save in daemon.calls::<methods::DraftsSave>() {
+            assert_eq!(save["text"], "", "stored: {save}");
+        }
+        kept
+    };
+    // The app is opened again.
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep(&daemon, &kept);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open("local:t1", cx));
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), "");
+}

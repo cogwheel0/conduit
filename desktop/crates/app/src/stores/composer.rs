@@ -4711,10 +4711,12 @@ impl ComposerStore {
         if !self.draft_saved.is_empty() && !self.draft_unknown {
             self.save_now(&old, "", cx);
         }
-        if !text.is_empty() && !self.temporary {
-            self.save_now(&key, text, cx);
+        // What a refused message puts back is only what is stored.
+        let stored = if self.temporary { "" } else { text };
+        if !stored.is_empty() {
+            self.save_now(&key, stored, cx);
         }
-        self.draft_saved = text.to_string();
+        self.draft_saved = stored.to_string();
         self.draft_unknown = false;
         self.draft = Some(key);
         // The list, the options and the `@` model's question were New
