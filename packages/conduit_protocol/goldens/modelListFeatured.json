@@ -4,7 +4,8 @@
       "id": "fake-model",
       "name": "Kestrel 8B",
       "pinned": true,
-      "capabilities": []
+      "capabilities": [],
+      "fromDevice": false
     }
   ],
   "showImageGenerationModel": false,

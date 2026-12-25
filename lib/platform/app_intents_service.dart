@@ -9,6 +9,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'conduit_platform_apis.g.dart';
 
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 
@@ -1012,7 +1014,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       );
       return {
         'success': false,
-        'error': 'Unable to send the image. Please try again.',
+        'error':
+            error is AttachmentRouteRefusedException &&
+                error.refusal == ChatSendRefusal.temporaryChatNotAllowed
+            ? currentAppLocalizations().temporaryChatNotAllowed
+            : 'Unable to send the image. Please try again.',
       };
     } finally {
       await ownership.cleanupIfUntransferred();

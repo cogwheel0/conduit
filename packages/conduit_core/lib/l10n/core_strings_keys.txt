@@ -28,6 +28,7 @@ computerTitle
 computerEnabledDescription
 temporaryChatByDefault
 temporaryChatByDefaultDescription
+temporaryChatsTurnedOff
 citationShowTitles
 citationShowTitlesDescription
 disableHapticsWhileStreaming
@@ -209,7 +210,9 @@ chatDataControlsForbidden
 attachmentLabel
 fileRefusalImagesNotTaken
 fileRefusalModelReadsNoImages
+fileRefusalImageModelTakesNoImages
 fileRefusalPdfNotTaken
+fileRefusalPictureNeedsWords
 fileRefusalTooManyImages
 fileRefusalTooManyFiles
 fileRefusalTooLargeTogether

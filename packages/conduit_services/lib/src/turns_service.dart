@@ -6840,6 +6840,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'LibreChat keeps every chat; temporary chat is on',
       );
     }
+    if (error is TemporaryChatNotAllowedException) {
+      return const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        args: <String, String>{'reason': 'temporaryChatNotAllowed'},
+        debugMessage: 'the account may not have temporary chats',
+      );
+    }
     if (error is ContinueAnswerNeedsConnection) {
       return const RpcError(
         code: ConduitErrorCodes.offline,
