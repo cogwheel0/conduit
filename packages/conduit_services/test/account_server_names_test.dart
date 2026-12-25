@@ -154,8 +154,33 @@ void main() {
     check(shown).deepEquals(['10.0.0.2', '10.0.0.9']);
   });
 
+  /// The saved accounts: the one on [config], with [others]' servers saved.
+  List<OpenWebUiAccountEntry> accounts(
+    ServerConfig config, {
+    required List<ServerConfig> others,
+  }) {
+    final servers = [
+      for (final each in [config, ...others])
+        OpenWebUiServer(
+          id: each.id,
+          name: each.name,
+          endpoints: [OpenWebUiEndpoint(id: each.id, url: each.url)],
+        ),
+    ];
+    return [
+      OpenWebUiAccountEntry(
+        account: OpenWebUiAccount(id: config.id, serverId: config.id),
+        server: servers.first,
+        servers: servers,
+        summary: const OpenWebUiAccountSummary(),
+        isActive: true,
+        hasSession: true,
+      ),
+    ];
+  }
+
   test('Personal Connections opened while the accounts are being read names '
-      'the server as the list will, and without them by its host', () async {
+      'the server as the list will', () async {
     final temporary = Directory.systemTemp.createTempSync('server-names-test');
     addTearDown(() => temporary.deleteSync(recursive: true));
     final api = ApiService(serverConfig: _ada, workerManager: WorkerManager());
@@ -173,32 +198,44 @@ void main() {
     await pumpEventQueue();
     // What a save answers with waits for no name.
     check((await integrations.clearNotice()).serverName).equals('10.0.0.2');
-    final registry = OpenWebUiRegistry(
-      servers: [
-        for (final config in [_ada, _ben])
-          OpenWebUiServer(
-            id: config.id,
-            name: config.name,
-            endpoints: [OpenWebUiEndpoint(id: config.id, url: config.url)],
-          ),
-      ],
-      accounts: [OpenWebUiAccount(id: _ada.id, serverId: _ada.id)],
-    );
-    read.complete([
-      OpenWebUiAccountEntry(
-        account: registry.accounts.single,
-        server: registry.servers.first,
-        servers: registry.servers,
-        summary: const OpenWebUiAccountSummary(),
-        isActive: true,
-        hasSession: true,
-      ),
-    ]);
+    read.complete(accounts(_ada, others: [_ben]));
     check((await opened).serverName).equals('10.0.0.2:3000');
 
-    read = Completer()..completeError(StateError('unreadable'));
-    runtime.container.invalidate(openWebUiAccountsProvider, asReload: false);
-    final without = await IntegrationsService(runtime.container).list();
-    check(without.failed).isFalse();
+    // Read again, as after the other server was given a name.
+    read = Completer();
+    runtime.container.invalidate(openWebUiAccountsProvider);
+    final again = integrations.list();
+    await pumpEventQueue();
+    read.complete(accounts(_ada, others: [_cleo]));
+    check((await again).serverName).equals('10.0.0.2');
+
+    // Unreadable now, the last names stand.
+    read = Completer()..future.ignore();
+    runtime.container.invalidate(openWebUiAccountsProvider);
+    final unreadable = integrations.list();
+    read.completeError(StateError('unreadable'));
+    final kept = await unreadable;
+    check(kept.failed).isFalse();
+    check(kept.serverName).equals('10.0.0.2');
+  });
+
+  test('Personal Connections names the server by its host when the accounts '
+      "can't be read", () async {
+    final temporary = Directory.systemTemp.createTempSync('server-names-test');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final api = ApiService(serverConfig: _ada, workerManager: WorkerManager());
+    final runtime = await startTestCore(
+      temporary,
+      overrides: [
+        ..._adasConnections(api),
+        openWebUiAccountsProvider.overrideWith(
+          (ref) async => throw StateError('unreadable'),
+        ),
+      ],
+    );
+    addTearDown(runtime.dispose);
+    final list = await IntegrationsService(runtime.container).list();
+    check(list.failed).isFalse();
+    check(list.serverName).equals('10.0.0.2');
   });
 }

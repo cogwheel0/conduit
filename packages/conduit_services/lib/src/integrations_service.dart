@@ -166,14 +166,13 @@ final class IntegrationsService {
     return _read();
   }
 
-  /// Waits for the first answer of the saved accounts, which the server's name
-  /// is told from the others by; one that fails is not waited for again. Only
-  /// as the page opens: a save that waited could look failed once it was
-  /// stored.
+  /// Waits until the saved accounts are read, or read again: the server's name
+  /// is told from the others by them. One read that fails is enough. Only as
+  /// the page opens: a save that waited could look failed once it was stored.
   Future<void> _accountsRead() async {
     final answered = Completer<void>();
     final accounts = _container.listen(openWebUiAccountsProvider, (_, next) {
-      if ((next.hasValue || next.hasError) && !answered.isCompleted) {
+      if ((!next.isLoading || next.hasError) && !answered.isCompleted) {
         answered.complete();
       }
     }, fireImmediately: true);
