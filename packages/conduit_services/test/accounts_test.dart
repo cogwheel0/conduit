@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionProvider;
+import 'package:conduit_core/auth/auth_state_manager.dart'
+    show authStateManagerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatSessionRegistryProvider, openWebUiUserSettingsCacheProvider;
 import 'package:conduit_core/database/database_provider.dart'
@@ -279,6 +281,40 @@ void main() {
     expect(again.outcome, AccountChangeOutcome.alreadyActive);
     checkTrace('restore');
   });
+
+  test(
+    'who is in charge stays through a new name of the server and the '
+    'sign-in read again, and changes with a switch, there and back',
+    () async {
+      final servers = ServersService(runtime.container, events: events);
+      addTearDown(servers.dispose);
+      final before = await settledList((l) => active(l).user != null);
+      expect(before.inCharge, isNotEmpty);
+      announced.clear();
+      for (final name in ['Loom', 'Fake']) {
+        await servers.update(
+          ServerDraft(id: adaAccount, name: name, url: owui.url),
+        );
+        await settledList((l) => active(l).connection.name == name);
+      }
+      // As when the server is reached at another of its addresses.
+      runtime.container.invalidate(authStateManagerProvider);
+      final reading = await accounts.list();
+      await runtime.container.read(authStateManagerProvider.future);
+      await pumpEventQueue(times: 200);
+      for (final list in [reading, await accounts.list()]) {
+        expect(list.inCharge, before.inCharge);
+      }
+      expect(announced.map((a) => a.inCharge).toSet(), {before.inCharge});
+
+      final seen = {before.inCharge};
+      for (final account in [bobAccount, adaAccount]) {
+        final to = await accounts.switchTo(AccountRef(accountId: account));
+        expect(seen.add(to.accounts.inCharge), isTrue);
+        expect(announced.last.inCharge, to.accounts.inCharge);
+      }
+    },
+  );
 
   test('over a container an app shares, a switch is reset once, by the '
       "app's own listener, whether the app or a window starts it", () async {
