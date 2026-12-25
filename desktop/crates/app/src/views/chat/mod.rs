@@ -18,6 +18,7 @@ pub mod dictation;
 pub mod elicitation;
 pub mod embed;
 pub mod export;
+pub mod held_page;
 pub mod hermes_blocks;
 pub mod hermes_work;
 pub mod inline_web;
