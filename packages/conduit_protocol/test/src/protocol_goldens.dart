@@ -7951,6 +7951,35 @@ const Map<String, String> protocolGoldens = <String, String>{
   "foldersEnabled": true
 }''',
 
+  'chatMessageAnswerParts': r'''
+{
+  "id": "msg-a3",
+  "role": "assistant",
+  "content": "There are 12 markers.",
+  "timestampMs": 1758412800000,
+  "openWebUiLinks": false,
+  "streaming": false,
+  "versions": [],
+  "sources": [],
+  "files": [],
+  "blocks": [],
+  "artifacts": [],
+  "parentId": "msg-a2",
+  "retryWithoutEffort": false,
+  "comparison": [],
+  "mergeableIds": [],
+  "siblingIds": [],
+  "held": false,
+  "serverRows": [],
+  "hidden": false,
+  "answerParts": [
+    "msg-a1",
+    "msg-a2",
+    "msg-a3"
+  ],
+  "regenerateFrom": "msg-a2"
+}''',
+
   'chatMessageServerWritten': r'''
 {
   "id": "msg-s1",

@@ -14010,6 +14010,12 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   public var hidden: Bool
   /// On the part owning its answer's action row: every part it acts on.
   public var answerParts: [String]?
+  /// On an answer: the message Regenerate, Regenerate With and Retry name
+  /// (`turns.regenerate`) to write it again whole. It is the first of its
+  /// [answerParts] after the last [serverWritten] message above it, which
+  /// stays. Null for this message itself. A comparison's column names its
+  /// own answer.
+  public var regenerateFrom: String?
 
   public init(
     id: String,
@@ -14043,7 +14049,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     serverRows: [ServerWrittenRowDto] = [],
     serverWritten: ServerWrittenKind? = nil,
     hidden: Bool = false,
-    answerParts: [String]? = nil
+    answerParts: [String]? = nil,
+    regenerateFrom: String? = nil
   ) {
     self.id = id
     self.role = role
@@ -14077,6 +14084,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.serverWritten = serverWritten
     self.hidden = hidden
     self.answerParts = answerParts
+    self.regenerateFrom = regenerateFrom
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14112,6 +14120,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case serverWritten
     case hidden
     case answerParts
+    case regenerateFrom
   }
 
   public init(from decoder: Decoder) throws {
@@ -14148,6 +14157,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.serverWritten = try container.decodeIfPresent(ServerWrittenKind.self, forKey: .serverWritten)
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
     self.answerParts = try container.decodeIfPresent([String].self, forKey: .answerParts)
+    self.regenerateFrom = try container.decodeIfPresent(String.self, forKey: .regenerateFrom)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14184,6 +14194,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.serverWritten, forKey: .serverWritten)
     try container.encode(self.hidden, forKey: .hidden)
     try container.encodeIfPresent(self.answerParts, forKey: .answerParts)
+    try container.encodeIfPresent(self.regenerateFrom, forKey: .regenerateFrom)
   }
 }
 
@@ -16878,77 +16889,6 @@ public struct ChatShare: Codable, Equatable, Sendable {
     try container.encode(self.confirmed, forKey: .confirmed)
     try container.encode(self.canPublish, forKey: .canPublish)
     try container.encode(self.audienceOffered, forKey: .audienceOffered)
-  }
-}
-
-/// A chat the account has made a link for, in `chats.shared`.
-public struct SharedChatDto: Codable, Equatable, Sendable {
-  public var chatId: String
-  public var title: String
-  /// The link to copy, as [ChatShare.url] builds it; null when the server
-  /// sent no share id or its address is not one a link can be made from.
-  public var url: String?
-  /// When the link last took the chat as it was (made or updated).
-  public var updatedAtMs: Int
-
-  public init(
-    chatId: String,
-    title: String = "",
-    url: String? = nil,
-    updatedAtMs: Int = 0
-  ) {
-    self.chatId = chatId
-    self.title = title
-    self.url = url
-    self.updatedAtMs = updatedAtMs
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case chatId
-    case title
-    case url
-    case updatedAtMs
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.chatId = try container.decode(String.self, forKey: .chatId)
-    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
-    self.url = try container.decodeIfPresent(String.self, forKey: .url)
-    self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs) ?? 0
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.chatId, forKey: .chatId)
-    try container.encode(self.title, forKey: .title)
-    try container.encodeIfPresent(self.url, forKey: .url)
-    try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
-  }
-}
-
-/// Reply to `chats.shared`.
-public struct SharedChatList: Codable, Equatable, Sendable {
-  public var chats: [SharedChatDto]
-
-  public init(
-    chats: [SharedChatDto] = []
-  ) {
-    self.chats = chats
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case chats
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.chats = try container.decodeIfPresent([SharedChatDto].self, forKey: .chats) ?? []
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.chats, forKey: .chats)
   }
 }
 
@@ -42212,6 +42152,77 @@ public struct SharedLinkChatDto: Codable, Equatable, Sendable {
   }
 }
 
+/// A chat the account has made a link for, in `chats.shared`.
+public struct SharedChatDto: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var title: String
+  /// The link to copy, as [ChatShare.url] builds it; null when the server
+  /// sent no share id or its address is not one a link can be made from.
+  public var url: String?
+  /// When the link last took the chat as it was (made or updated).
+  public var updatedAtMs: Int
+
+  public init(
+    chatId: String,
+    title: String = "",
+    url: String? = nil,
+    updatedAtMs: Int = 0
+  ) {
+    self.chatId = chatId
+    self.title = title
+    self.url = url
+    self.updatedAtMs = updatedAtMs
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case title
+    case url
+    case updatedAtMs
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
+  }
+}
+
+/// Reply to `chats.shared`.
+public struct SharedChatList: Codable, Equatable, Sendable {
+  public var chats: [SharedChatDto]
+
+  public init(
+    chats: [SharedChatDto] = []
+  ) {
+    self.chats = chats
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chats
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chats = try container.decodeIfPresent([SharedChatDto].self, forKey: .chats) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chats, forKey: .chats)
+  }
+}
+
 /// Where a reading is: the phone's `TtsPlaybackStatus`.
 public enum SpeechStatus: Codable, Hashable, Sendable {
   case idle
@@ -58307,7 +58318,7 @@ let wireEntries: [UInt64] = [
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xd288bd07e677, // dto ChatMenuAbilities
-  0xe5d17f66f040, // dto ChatMessageDto
+  0x9814f10d4214, // dto ChatMessageDto
   0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x2b48781db083, // dto ChatPromptAnswer
