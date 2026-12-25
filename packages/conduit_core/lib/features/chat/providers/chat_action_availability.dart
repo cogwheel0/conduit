@@ -21,6 +21,10 @@ final class ChatActionAvailability {
     this.continueResponse = false,
     this.stopAnswer = false,
     this.compact = false,
+    this.editMessages = true,
+    this.regenerate = true,
+    this.readAloud = true,
+    this.rate = false,
   });
 
   /// Fork Chat ([chatForkAvailabilityProvider] not hidden).
@@ -36,7 +40,7 @@ final class ChatActionAvailability {
   final bool branch;
 
   /// Deleting messages (the chat page's `_messagesDeletable`, never in
-  /// another user's chat).
+  /// another user's chat, nor where the account may not).
   final bool deleteMessages;
 
   /// Mark as Unread (the chat menu's `showMarkUnread`).
@@ -75,6 +79,17 @@ final class ChatActionAvailability {
   /// `enable_context_compaction`, with a message to compact from. Whether
   /// an answer runs is checked when it is asked.
   final bool compact;
+
+  /// False where the Open WebUI account may not edit messages, have an answer
+  /// written again, or have one read aloud ([openWebUiChatPermissionsProvider]).
+  /// The rules a message has of its own come on top.
+  final bool editMessages;
+  final bool regenerate;
+  final bool readAloud;
+
+  /// Rating an answer: the account's own stored Open WebUI chat, where the
+  /// server takes ratings and the account may give them.
+  final bool rate;
 }
 
 /// What a chat's menus offer for it -- a host's chat list menu and its
@@ -93,11 +108,12 @@ final class ChatMenuAvailability {
     this.generateTitle = false,
     this.export = false,
     this.tags = false,
+    this.delete = false,
   });
 
   /// Share Chat: not for an on-device or temporary chat, nor another
-  /// user's; a LibreChat chat only where its server allows links (or it has
-  /// one already).
+  /// user's; a LibreChat chat only where its server allows links, an Open
+  /// WebUI one only where the account may share (or it has one already).
   final bool share;
 
   /// Duplicate Chat: a copy of the whole chat on its server, while online:
@@ -122,6 +138,10 @@ final class ChatMenuAvailability {
   /// Tags: an Open WebUI chat the server holds (Open WebUI keeps a chat's
   /// tags; LibreChat and native Hermes sessions have none).
   final bool tags;
+
+  /// Delete: every chat of the user's own, but not one on an Open WebUI server
+  /// where the account may not delete chats: it refuses that.
+  final bool delete;
 }
 
 /// Revoking a link remains possible after the role loses permission to
@@ -138,6 +158,7 @@ ChatMenuAvailability libreChatConversationMenu({
       !readOnly &&
       (sharedLinks || (shareId?.isNotEmpty ?? false)),
   duplicate: !readOnly && online,
+  delete: !readOnly,
 );
 
 /// A prompt or share sheet belongs to the account that opened it, even
@@ -172,6 +193,7 @@ ChatMenuAvailability _chatMenuRule(
   required bool importAllowed,
   required bool online,
   required bool foldersAvailable,
+  required OpenWebUiChatPermissions permissions,
 }) {
   final onDevice = isDirectLocalConversation(conversation);
   if (isLibreChatConversation(conversation)) {
@@ -190,7 +212,9 @@ ChatMenuAvailability _chatMenuRule(
   return ChatMenuAvailability(
     // One the server does not have yet says that it waits for that
     // ([ShareLinkUnavailable.unsent]).
-    share: menu || unsent,
+    share:
+        (menu || unsent) &&
+        (permissions.share || (conversation.shareId?.isNotEmpty ?? false)),
     duplicate:
         menu &&
         online &&
@@ -211,8 +235,20 @@ ChatMenuAvailability _chatMenuRule(
         chatMutationOwnerScopeForConversation(conversation) ==
             openWebUiChatMutationOwnerScope(conversation.id) &&
         exportAllowed,
+    // One its server does not have is only here.
+    delete: !readOnly && (temporary || permissions.delete),
   );
 }
+
+/// What the account's server lets it do with [conversation]: nothing is
+/// switched off in a chat the Open WebUI account doesn't keep.
+OpenWebUiChatPermissions chatPermissionsFor(
+  dynamic ref,
+  Conversation conversation, {
+  bool temporary = false,
+}) => chatIsOpenWebUis(conversation, temporary: temporary)
+    ? ref.read(openWebUiChatPermissionsProvider) as OpenWebUiChatPermissions
+    : kEveryChatPermission;
 
 // A cached transcript can open before the server answers. Hosts already
 // refresh chat menus when capabilities arrive.
@@ -264,6 +300,11 @@ ChatMenuAvailability chatMenuAvailability(
     ),
     online: read(() => ref.read(isOnlineProvider)),
     foldersAvailable: read(() => ref.read(foldersAvailableProvider)),
+    permissions: chatPermissionsFor(
+      ref,
+      conversation,
+      temporary: temporary || isTemporaryChat(conversation.id),
+    ),
   );
 }
 
@@ -329,6 +370,11 @@ Future<ChatActionAvailability> chatActionAvailability(
   // ([chatMenuAvailability]), with Open WebUI permissions awaited, each
   // only when the rule would use it.
   final shareId = conversation.shareId;
+  final permissions = chatPermissionsFor(
+    ref,
+    conversation,
+    temporary: isTemporary,
+  );
   final menu = _chatMenuRule(
     conversation,
     readOnly: readOnly,
@@ -356,6 +402,7 @@ Future<ChatActionAvailability> chatActionAvailability(
     importAllowed: fork,
     online: true,
     foldersAvailable: true,
+    permissions: permissions,
   );
   final continueResponse =
       branch &&
@@ -374,7 +421,11 @@ Future<ChatActionAvailability> chatActionAvailability(
     export: menu.export,
     merge: advanced && durableOpenWebUi && !readOnly && !mergeRunning,
     branch: branch,
-    deleteMessages: !readOnly && !libreChat,
+    deleteMessages: !readOnly && !libreChat && permissions.deleteMessage,
+    editMessages: permissions.edit,
+    regenerate: permissions.regenerate,
+    readAloud: permissions.readAloud,
+    rate: durableOpenWebUi && !readOnly && permissions.rate,
     markUnread: menu.markUnread,
     generateTitle: menu.generateTitle,
     share: menu.share,

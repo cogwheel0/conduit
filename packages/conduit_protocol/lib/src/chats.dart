@@ -98,6 +98,11 @@ abstract class ChatMenuAbilities with _$ChatMenuAbilities {
 
     /// Tags… (an Open WebUI chat the server holds).
     @Default(false) bool tags,
+
+    /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
+    /// selection, the archive. False for another user's chat, and where the
+    /// Open WebUI account may not delete chats (its server refuses it).
+    @Default(true) bool delete,
   }) = _ChatMenuAbilities;
 
   factory ChatMenuAbilities.fromJson(Map<String, dynamic> json) =>
@@ -576,6 +581,23 @@ abstract class ChatAbilities with _$ChatAbilities {
 
     /// Deleting messages.
     @Default(false) bool deleteMessages,
+
+    /// False where the Open WebUI account may not edit questions and answers.
+    /// An editor already open may still be sent. The rules a message has of
+    /// its own come on top, for this and the next two.
+    @Default(true) bool editMessages,
+
+    /// False where the account may not have an answer written again
+    /// (Regenerate, Retry, Regenerate With).
+    @Default(true) bool regenerate,
+
+    /// False where the account may not have answers read aloud, in the
+    /// server's voice or the device's. One being read can still be stopped.
+    @Default(true) bool readAloud,
+
+    /// Rating an answer: the account's own stored Open WebUI chat, where the
+    /// server takes ratings and the account may give them.
+    @Default(false) bool rate,
 
     /// Mark as Unread (the server keeps read state).
     @Default(false) bool markUnread,

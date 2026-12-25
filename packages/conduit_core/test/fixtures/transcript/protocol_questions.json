@@ -2,6 +2,7 @@
   "about": "Each case starts with an identified, text-only user question followed by its settled assistant reply. The current user is owner. The host supports turns.edit and messages.delete unless the case limits them. Expected IDs are enabled in menu order. Null means the field is absent.",
   "cases": [
     {"name": "Open WebUI, Direct and Apple", "expected": ["edit", "copy", "delete"]},
+    {"name": "The account may not edit messages", "noEdit": true, "expected": ["copy", "delete"]},
     {"name": "LibreChat and writable Hermes", "noDelete": true, "expected": ["edit", "copy"]},
     {"name": "Read-only chat", "readOnly": true, "expected": ["copy"]},
     {"name": "Temporary chat", "temporary": true, "expected": ["copy", "delete"]},

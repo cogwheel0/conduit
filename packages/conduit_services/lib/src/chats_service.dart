@@ -231,6 +231,7 @@ ChatMenuAbilities chatMenuAbilitiesOf(
       generateTitle: offered.generateTitle,
       export: offered.export,
       tags: offered.tags,
+      delete: offered.delete,
     );
   } on Object {
     return const ChatMenuAbilities();
@@ -477,6 +478,7 @@ final class ChatsService {
     }
 
     follow(openWebUiChatActionAllowedProvider('export'));
+    follow(openWebUiChatPermissionsProvider);
     follow(libreChatCapabilitiesProvider);
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
@@ -1014,6 +1016,10 @@ final class ChatsService {
         merge: offered.merge,
         branch: offered.branch,
         deleteMessages: offered.deleteMessages,
+        editMessages: offered.editMessages,
+        regenerate: offered.regenerate,
+        readAloud: offered.readAloud,
+        rate: offered.rate,
         markUnread: offered.markUnread,
         generateTitle: offered.generateTitle,
         share: offered.share,
