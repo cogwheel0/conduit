@@ -101,6 +101,8 @@ private final class AccountInCharge {
     switch event {
     case .connected:
       // The host does not repeat a change made while the session was down.
+      // After one whose list was never read, there is nothing to compare with.
+      if owner == nil, count > 0 { change(to: nil) }
       read()
     case .event(_, .success(.accountsChanged(let changed))):
       // No active id can also be one LibreChat account after another.

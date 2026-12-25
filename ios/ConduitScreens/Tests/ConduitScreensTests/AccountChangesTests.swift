@@ -136,6 +136,28 @@ final class AccountChangesTests: XCTestCase {
     XCTAssertEqual(changes.count, 1, "the host does not repeat the event")
   }
 
+  /// The session ends before the list after a change is read, and the account
+  /// changes again meanwhile: the new session's list is the one that counts.
+  func testAChangeWhileTheOneBeforeItWasBeingReadCounts() async {
+    host.answer(Methods.AccountsList.self, accounts())
+    let changes = AccountChanges(host)
+    await settle()
+    host.fail(Methods.AccountsList.self, .daemonUnavailable)
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
+    host.emit(.disconnected(.closedByHost))
+    await settle()
+    XCTAssertEqual(changes.count, 1)
+
+    host.answer(Methods.AccountsList.self, accounts())
+    host.emit(.connected(ChatListModelTests.handshake))
+    await settle()
+    XCTAssertEqual(changes.count, 2, "what was kept for b goes")
+    let active = await changes.activeAccountId()
+    XCTAssertEqual(active, "a")
+    await changed(to: accounts(name: "Harbour Office"))
+    XCTAssertEqual(changes.count, 2)
+  }
+
   func testAllThatWatchAClientShareOneRead() async {
     host.answer(Methods.AccountsList.self, accounts())
     let all = (0..<5).map { _ in AccountChanges(host) }
