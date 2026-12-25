@@ -236,6 +236,11 @@ class IncomingShare {
       (text != null && text!.trim().isNotEmpty) || filePaths.isNotEmpty;
 }
 
+/// The shared chat [payload] is a link to, when it is that and nothing else:
+/// a link with words around it, or beside files, is text for a message.
+SharedChatLink? sharedChatLinkIn(IncomingShare payload) =>
+    payload.filePaths.isEmpty ? parseSharedChatLink(payload.text ?? '') : null;
+
 /// Retains ownership of staging copies whose rollback could not yet finish.
 ///
 /// Native payload IDs survive reconstruction, while plugin payloads are held

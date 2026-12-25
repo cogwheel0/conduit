@@ -1,0 +1,128 @@
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/share_import.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import '../../support/shared_link_bench.dart';
+
+final _selection =
+    NotifierProvider<
+      ConversationSelectionController,
+      ConversationSelectionState
+    >(ConversationSelectionController.new);
+
+void main() {
+  late SharedLinkBench bench;
+  setUp(() async => bench = await SharedLinkBench.start());
+
+  Future<SharedLinkOpening> open([SharedChatLink? link]) => bench.container
+      .read(_selection.notifier)
+      .selectShared(link ?? sharedLink);
+
+  test('shows the shared chat, and who shared it', () async {
+    check(await open()).equals(SharedLinkOpening.opened);
+    check(bench.shown!.id).equals('shared:share-1');
+    check(bench.shown!.title).equals('Kite repairs');
+    check(sharedLinkOwnerName(bench.shown)).equals('Avery');
+    check(bench.container.read(chatMessagesProvider).map((m) => m.content))
+        .deepEquals(['How do I mend a spar?', 'Splint it.']);
+  });
+
+  test('a server no account in charge is on is asked nothing', () async {
+    for (final (url, opening) in [
+      (
+        'https://elsewhere.example.invalid/s/share-1',
+        SharedLinkOpening.noAccount,
+      ),
+      ('http://home.example.invalid/s/share-1', SharedLinkOpening.noAccount),
+      ('$sharedLinkHome:8443/s/share-1', SharedLinkOpening.noAccount),
+      (
+        'https://home.example.invalid.evil.invalid/s/x',
+        SharedLinkOpening.noAccount,
+      ),
+      ('$sharedLinkWork/s/share-1', SharedLinkOpening.otherAccount),
+    ]) {
+      check(
+        because: url,
+        await open(parseSharedChatLink(url)!),
+      ).equals(opening);
+    }
+    check(bench.server.asked).isEmpty();
+    check(bench.shown).isNull();
+  });
+
+  test('with LibreChat in charge, an Open WebUI account is another one, and '
+      'is not asked', () async {
+    bench = await SharedLinkBench.start(inCharge: PrimaryAccountKind.libreChat);
+    check(await open()).equals(SharedLinkOpening.otherAccount);
+    check(bench.server.asked).isEmpty();
+  });
+
+  test('says why a shared chat does not open, and leaves the page', () async {
+    // The words of 0.11 to 0.14.3 (`ERROR_MESSAGES`).
+    const ended =
+        'Your session has expired or the token is invalid. '
+        'Please sign in again.';
+    const refused =
+        'You do not have permission to access this resource. '
+        'Please contact your administrator for assistance.';
+    for (final (status, body, opening) in <(int, Object?, SharedLinkOpening)>[
+      (401, {'detail': ended}, SharedLinkOpening.signedOut),
+      (401, {'detail': refused}, SharedLinkOpening.unavailable),
+      (
+        401,
+        {'detail': "We could not find what you're looking for :/"},
+        SharedLinkOpening.unavailable,
+      ),
+      (
+        401,
+        {'detail': 'Words of some later version'},
+        SharedLinkOpening.unavailable,
+      ),
+      (401, null, SharedLinkOpening.unavailable),
+      (404, {'detail': 'Not Found'}, SharedLinkOpening.unavailable),
+      (500, {'detail': ended}, SharedLinkOpening.failed),
+    ]) {
+      bench.server.share = (status: status, body: body);
+      check(because: '$status $body', await open()).equals(opening);
+      check(bench.shown).isNull();
+    }
+    bench.server.unreachable = true;
+    check(await open()).equals(SharedLinkOpening.offline);
+    check(bench.container.read(isLoadingConversationProvider)).isFalse();
+  });
+
+  test('only the last link opened shows', () async {
+    bench.server.held = Completer<void>();
+    final first = open();
+    await pumpEventQueue();
+    bench.server.share = (status: 200, body: sharedChat(owner: 'riley'));
+    final second = open(parseSharedChatLink('$sharedLinkHome/s/share-2')!);
+    await pumpEventQueue();
+    bench.server.held!.complete();
+    check(await first).equals(SharedLinkOpening.canceled);
+    check(await second).equals(SharedLinkOpening.opened);
+    check(bench.shown!.id).equals('shared:share-2');
+  });
+
+  test('a share is a link only when it is nothing else', () {
+    SharedChatLink? link(String text, [List<String> files = const []]) =>
+        sharedChatLinkIn(IncomingShare(text: text, filePaths: files));
+    check(link(' $sharedLinkHome/s/share-1\n')?.shareId).equals('share-1');
+    for (final text in [
+      'Look: $sharedLinkHome/s/share-1',
+      '$sharedLinkHome/s/share-1 this one',
+      'Kite repairs\n$sharedLinkHome/s/share-1',
+      '$sharedLinkHome/c/chat-1',
+      '',
+    ]) {
+      check(because: text, link(text)).isNull();
+    }
+    check(link('$sharedLinkHome/s/share-1', ['/tmp/a.png'])).isNull();
+  });
+}

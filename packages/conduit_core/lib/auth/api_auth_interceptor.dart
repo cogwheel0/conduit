@@ -641,6 +641,9 @@ class ApiAuthInterceptor extends Interceptor {
   /// routes word a permission refusal "401 Unauthorized" too: that one costs
   /// a renewal and one more try. "Not authenticated" means no token reached
   /// the server: one was sent, so renewing cannot help.
+  static bool refusesTheToken(Response<dynamic>? response) =>
+      _refusesTheToken(response);
+
   static bool _refusesTheToken(Response<dynamic>? response, {Object? detail}) =>
       response?.statusCode == 401 &&
       !answeredWithWebPage(response!.headers) &&

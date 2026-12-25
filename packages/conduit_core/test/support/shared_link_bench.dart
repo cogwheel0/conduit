@@ -14,6 +14,7 @@ import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -175,7 +176,9 @@ final sharedLink = parseSharedChatLink('$sharedLinkHome/s/share-1')!;
 final class SharedLinkBench {
   SharedLinkBench._(this.db, this.socket, this.container);
 
-  static Future<SharedLinkBench> start() async {
+  static Future<SharedLinkBench> start({
+    PrimaryAccountKind inCharge = PrimaryAccountKind.openWebUi,
+  }) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     const config = ServerConfig(id: 'home', name: 'Home', url: sharedLinkHome);
@@ -198,6 +201,7 @@ final class SharedLinkBench {
         activeServerProvider.overrideWith((_) async => config),
         apiServiceProvider.overrideWithValue(api),
         socketServiceProvider.overrideWithValue(socket),
+        primaryAccountKindProvider.overrideWithValue(inCharge),
         openWebUiChatActionAllowedProvider('export')
             .overrideWith((_) async => true),
         openWebUiChatImportAllowedProvider.overrideWith((_) async => true),
