@@ -4356,6 +4356,10 @@ pub struct CallReport {
     pub level: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<CallListenFailure>,
+    /// With `CallReportKind.words`, the language this computer's own
+    /// recognizer listened in (`de-DE`). Null for words of a server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 impl Default for CallReport {
@@ -4371,6 +4375,7 @@ impl Default for CallReport {
             done: Default::default(),
             level: None,
             failure: None,
+            language: None,
         }
     }
 }
@@ -19168,6 +19173,18 @@ pub struct TerminalListing {
     pub entries: Vec<TerminalEntry>,
 }
 
+/// An HTML file's text as a page. The page may load nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalHtmlFile {
+    /// Too long to be drawn: its source alone.
+    #[serde(default)]
+    pub too_long: bool,
+    /// It would load something it doesn't hold itself.
+    #[serde(default)]
+    pub misses_parts: bool,
+}
+
 /// Reply to `terminal.read` and `terminal.download`: `text` when the
 /// server read it as text, otherwise the bytes as `base64`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19184,6 +19201,9 @@ pub struct TerminalFileContent {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base64: Option<String>,
+    /// Set for an HTML file read as `text`, which can be drawn as a page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<TerminalHtmlFile>,
 }
 
 fn default_terminal_file_content_content_type() -> String {
@@ -32690,6 +32710,7 @@ pub mod conformance {
         "TerminalFileAction",
         "TerminalFileContent",
         "TerminalHandleRef",
+        "TerminalHtmlFile",
         "TerminalListing",
         "TerminalPath",
         "TerminalPort",
@@ -33582,6 +33603,7 @@ pub mod conformance {
             "TerminalFileAction" => roundtrip::<super::TerminalFileAction>(json),
             "TerminalFileContent" => roundtrip::<super::TerminalFileContent>(json),
             "TerminalHandleRef" => roundtrip::<super::TerminalHandleRef>(json),
+            "TerminalHtmlFile" => roundtrip::<super::TerminalHtmlFile>(json),
             "TerminalListing" => roundtrip::<super::TerminalListing>(json),
             "TerminalPath" => roundtrip::<super::TerminalPath>(json),
             "TerminalPort" => roundtrip::<super::TerminalPort>(json),
@@ -33864,7 +33886,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x53cb5cdc23a3, // dto CalendarVisibility
     0x69a839b4dc60, // dto CalendarWallTime
     0xc947d7b3c0e4, // dto CallCommand
-    0xd1ca5c701947, // dto CallReport
+    0x15224416dc82, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
     0x5347c96dd772, // dto CallState
     0x7ba30e87b971, // dto CallStopWork
@@ -34462,8 +34484,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x60458438364c, // dto TerminalDisplayFile
     0xd948ee6e4f8a, // dto TerminalEntry
     0x1d58786f0f6a, // dto TerminalFileAction
-    0x4504f15c7ba2, // dto TerminalFileContent
+    0x561f90469b0c, // dto TerminalFileContent
     0xcbc56226716d, // dto TerminalHandleRef
+    0xcf5912503f4c, // dto TerminalHtmlFile
     0xf58b64b647f4, // dto TerminalListing
     0x4ec48a1de5de, // dto TerminalPath
     0xe3c46244959d, // dto TerminalPort
