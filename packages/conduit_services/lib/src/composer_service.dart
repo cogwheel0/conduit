@@ -409,12 +409,6 @@ final class ComposerService {
     );
   }
 
-  /// The model the composer shows ([id], which the next turn goes to), so
-  /// the options are that model's: the account's selection when [id] is
-  /// null or names it, else the listed model of that id, else the model of
-  /// that id by the core's one rule ([modelForId]), a hidden model a chat
-  /// was saved with included. A coding agent that is not selected is known
-  /// by its id alone. The selection when no model has that id.
   /// `composer.comparison`. A model or a chat that isn't found has nothing
   /// said of it: the send refuses it with its reason.
   Future<ComparisonFeaturesDto> comparison(ComparisonQuery query) async {
@@ -439,6 +433,7 @@ final class ComposerService {
       _container,
       models.nonNulls.toList(),
       chat: read?.chat,
+      newChatParams: query.openChat ? null : query.chatParams ?? const {},
     );
     account.require('the comparison is answered');
     bool shows(ProviderListenable<bool> on) =>
@@ -449,6 +444,12 @@ final class ComposerService {
     );
   }
 
+  /// The model the composer shows ([id], which the next turn goes to), so
+  /// the options are that model's: the account's selection when [id] is
+  /// null or names it, else the listed model of that id, else the model of
+  /// that id by the core's one rule ([modelForId]), a hidden model a chat
+  /// was saved with included. A coding agent that is not selected is known
+  /// by its id alone. The selection when no model has that id.
   Future<Model?> _shownModel(String? id) async {
     final account = AccountScope.capture(_container);
     final selected = _container.read(selectedModelProvider);

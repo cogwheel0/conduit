@@ -18246,24 +18246,32 @@ public struct ComparisonQuery: Codable, Equatable, Sendable {
   /// The models chosen, in their order.
   public var models: [String]
   /// The chat is the one the app has open, sent with its composer's switches
-  /// (`SendTurn.openChat`): one that is off there names no model. Without it
-  /// the window goes by its own switches.
+  /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+  /// there names no model. Without it the window goes by its own switches. A
+  /// host with an open chat of its own sends that chat so either way: say it
+  /// for that one.
   public var openChat: Bool
+  /// A new chat's own settings, as it would be sent with
+  /// (`SendTurn.chatParams`). Not read for a stored chat, nor with [openChat].
+  public var chatParams: [String: JSONValue]?
 
   public init(
     chatId: String? = nil,
     models: [String] = [],
-    openChat: Bool = false
+    openChat: Bool = false,
+    chatParams: [String: JSONValue]? = nil
   ) {
     self.chatId = chatId
     self.models = models
     self.openChat = openChat
+    self.chatParams = chatParams
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case models
     case openChat
+    case chatParams
   }
 
   public init(from decoder: Decoder) throws {
@@ -18271,6 +18279,7 @@ public struct ComparisonQuery: Codable, Equatable, Sendable {
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.models = try container.decodeIfPresent([String].self, forKey: .models) ?? []
     self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
+    self.chatParams = try container.decodeIfPresent([String: JSONValue].self, forKey: .chatParams)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18278,12 +18287,14 @@ public struct ComparisonQuery: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encode(self.models, forKey: .models)
     try container.encode(self.openChat, forKey: .openChat)
+    try container.encodeIfPresent(self.chatParams, forKey: .chatParams)
   }
 }
 
 /// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
 /// that use a switch of the composer once it is on, while others of the
-/// comparison don't. Empty: nothing to say, as all of them do or none can.
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
 public struct ComparisonFeaturesDto: Codable, Equatable, Sendable {
   public var webSearch: [String]
   public var images: [String]
@@ -59052,7 +59063,7 @@ let wireEntries: [UInt64] = [
   0x16aeaec385ab, // dto CodeRunResult
   0x57d6d7fdb44b, // dto CompactChat
   0x054632a586c4, // dto ComparisonFeaturesDto
-  0x43a6fa1ff4b5, // dto ComparisonQuery
+  0x992ee6b2de8d, // dto ComparisonQuery
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto

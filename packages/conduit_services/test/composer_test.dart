@@ -24,7 +24,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
         currentUserProvider2,
         isAuthenticatedProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show webSearchEnabledProvider;
+    show pendingOpenWebUiChatSettingsProvider, webSearchEnabledProvider;
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
@@ -329,6 +329,8 @@ void main() {
     );
     addTearDown(container.dispose);
     final composer = ComposerService(container);
+    // Its own setting decides, as this account's can't be read.
+    const native = {'function_calling': 'native'};
     for (final (models, webSearch, images) in [
       (['tide', 'pebble'], ['tide'], const <String>[]),
       (['tide', 'reed'], ['tide'], ['tide']),
@@ -337,19 +339,35 @@ void main() {
       (['tide', 'gone'], const <String>[], const <String>[]),
     ]) {
       expect(
-        await composer.comparison(ComparisonQuery(models: models)),
+        await composer.comparison(
+          ComparisonQuery(models: models, chatParams: native),
+        ),
         ComparisonFeaturesDto(webSearch: webSearch, images: images),
         reason: '$models',
       );
     }
 
     // The app's open chat goes by the app's own switches.
-    const open = ComparisonQuery(models: ['tide', 'reed'], openChat: true);
-    expect(await composer.comparison(open), const ComparisonFeaturesDto());
+    const open = ComparisonQuery(
+      models: ['tide', 'reed'],
+      openChat: true,
+      chatParams: native,
+    );
     container.read(webSearchEnabledProvider.notifier).set(true);
+    expect(await composer.comparison(open), const ComparisonFeaturesDto());
+    container
+        .read(pendingOpenWebUiChatSettingsProvider.notifier)
+        .replace(native);
     expect(
       await composer.comparison(open),
       const ComparisonFeaturesDto(webSearch: ['tide']),
+    );
+    // Nor is the app's new chat a window's.
+    expect(
+      await composer.comparison(
+        const ComparisonQuery(models: ['tide', 'reed']),
+      ),
+      const ComparisonFeaturesDto(),
     );
   });
 

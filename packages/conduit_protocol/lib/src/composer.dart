@@ -261,9 +261,15 @@ abstract class ComparisonQuery with _$ComparisonQuery {
     @Default(<String>[]) List<String> models,
 
     /// The chat is the one the app has open, sent with its composer's switches
-    /// (`SendTurn.openChat`): one that is off there names no model. Without it
-    /// the window goes by its own switches.
+    /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+    /// there names no model. Without it the window goes by its own switches. A
+    /// host with an open chat of its own sends that chat so either way: say it
+    /// for that one.
     @Default(false) bool openChat,
+
+    /// A new chat's own settings, as it would be sent with
+    /// (`SendTurn.chatParams`). Not read for a stored chat, nor with [openChat].
+    Map<String, dynamic>? chatParams,
   }) = _ComparisonQuery;
 
   factory ComparisonQuery.fromJson(Map<String, dynamic> json) =>
@@ -272,7 +278,8 @@ abstract class ComparisonQuery with _$ComparisonQuery {
 
 /// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
 /// that use a switch of the composer once it is on, while others of the
-/// comparison don't. Empty: nothing to say, as all of them do or none can.
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
 @freezed
 abstract class ComparisonFeaturesDto with _$ComparisonFeaturesDto {
   const factory ComparisonFeaturesDto({

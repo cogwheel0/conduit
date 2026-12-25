@@ -3,8 +3,8 @@ import '../../../models/openwebui_chat_settings.dart';
 import '../../../utils/server_version_compat.dart';
 
 /// Which of a comparison's models search the web, and which make pictures,
-/// with the composer's switch on: named only where others of them don't, so
-/// that a composer can say so.
+/// with the composer's switch on: named only where others of them are known not
+/// to, so that a composer can say so.
 typedef ComparisonFeatures = ({List<String> webSearch, List<String> images});
 
 const ComparisonFeatures noComparisonFeatures = (webSearch: [], images: []);
@@ -14,8 +14,10 @@ const ComparisonFeatures noComparisonFeatures = (webSearch: [], images: []);
 /// feature to a model that [searches] or [draws]; with Legacy it searches, or
 /// makes a picture, for every model.
 ///
-/// Tool Calling is the chat's own ([chatParams]), else the account's
-/// ([globalParams]), else the model's, else the default of [serverVersion].
+/// Tool Calling is the chat's own ([chatParams], where a null leaves it to the
+/// model), else the account's ([globalParams], null while not read), else the
+/// model's, as a [serverVersion] tells it. Whatever isn't known counts as
+/// Legacy, which names nobody.
 ComparisonFeatures comparisonFeatures(
   List<Model> models, {
   required bool Function(Model model) searches,
@@ -24,20 +26,23 @@ ComparisonFeatures comparisonFeatures(
   required Map<String, dynamic>? globalParams,
   required String? serverVersion,
 }) {
-  final nativeByDefault =
+  final ofChat = chatParams.containsKey(kChatParamFunctionCalling);
+  final chosen = (ofChat
+      ? chatParams
+      : globalParams)?[kChatParamFunctionCalling];
+  final modelsTell =
+      (ofChat || globalParams != null) &&
       ServerVersionCompat.knownAtLeast(
-        serverVersion,
-        ServerVersionCompat.nativeToolCallingVersion,
-      ) ==
-      true;
+            serverVersion,
+            ServerVersionCompat.modelToolCallingToldVersion,
+          ) ==
+          true;
   bool isLegacy(Model model) {
+    if (chosen != null) return chosen != 'native';
     final info = model.metadata?['info'];
     final params = info is Map ? info['params'] : model.metadata?['params'];
-    final set =
-        chatParams[kChatParamFunctionCalling] ??
-        globalParams?[kChatParamFunctionCalling] ??
-        (params is Map ? params[kChatParamFunctionCalling] : null);
-    return nativeByDefault ? set == 'legacy' : set != 'native';
+    return !modelsTell ||
+        params is Map && params[kChatParamFunctionCalling] == 'legacy';
   }
 
   List<String> onlySome(bool Function(Model model) can) {

@@ -6623,7 +6623,10 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tide",
     "pebble"
   ],
-  "openChat": false
+  "openChat": false,
+  "chatParams": {
+    "function_calling": "native"
+  }
 }''',
 
   'comparisonFeatures': r'''

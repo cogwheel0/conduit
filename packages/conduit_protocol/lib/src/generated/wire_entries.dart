@@ -252,7 +252,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto CodeRunResult': 0x16aeaec385ab,
   'dto CompactChat': 0x57d6d7fdb44b,
   'dto ComparisonFeaturesDto': 0x054632a586c4,
-  'dto ComparisonQuery': 0x43a6fa1ff4b5,
+  'dto ComparisonQuery': 0x992ee6b2de8d,
   'dto ComparisonSlotDto': 0x32dfa6199788,
   'dto ComposerInsertText': 0xee378a06f07e,
   'dto ComposerMentionDto': 0xa0ae96eac036,

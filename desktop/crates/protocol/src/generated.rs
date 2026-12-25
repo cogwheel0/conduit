@@ -7858,15 +7858,22 @@ pub struct ComparisonQuery {
     #[serde(default)]
     pub models: Vec<String>,
     /// The chat is the one the app has open, sent with its composer's switches
-    /// (`SendTurn.openChat`): one that is off there names no model. Without it
-    /// the window goes by its own switches.
+    /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+    /// there names no model. Without it the window goes by its own switches. A
+    /// host with an open chat of its own sends that chat so either way: say it
+    /// for that one.
     #[serde(default)]
     pub open_chat: bool,
+    /// A new chat's own settings, as it would be sent with
+    /// (`SendTurn.chatParams`). Not read for a stored chat, nor with `openChat`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_params: Option<serde_json::Value>,
 }
 
 /// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
 /// that use a switch of the composer once it is on, while others of the
-/// comparison don't. Empty: nothing to say, as all of them do or none can.
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ComparisonFeaturesDto {
@@ -33769,7 +33776,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x16aeaec385ab, // dto CodeRunResult
     0x57d6d7fdb44b, // dto CompactChat
     0x054632a586c4, // dto ComparisonFeaturesDto
-    0x43a6fa1ff4b5, // dto ComparisonQuery
+    0x992ee6b2de8d, // dto ComparisonQuery
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto

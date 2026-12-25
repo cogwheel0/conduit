@@ -2588,6 +2588,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'comparisonQuery': const ComparisonQuery(
     chatId: 'chat-1',
     models: <String>['tide', 'pebble'],
+    chatParams: <String, dynamic>{'function_calling': 'native'},
   ),
   'comparisonFeatures': const ComparisonFeaturesDto(
     webSearch: <String>['tide'],
