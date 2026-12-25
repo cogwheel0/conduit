@@ -842,11 +842,11 @@ abstract final class ConduitMethods {
   // embeds.* -- the HTML and web pages a tool returned in an answer.
   // ---------------------------------------------------------------------
 
-  /// The page an embed is shown as ([EmbedDocument]). Refused
-  /// `rpc.invalidParams` for an MCP App, or an embed with nothing to show.
+  /// An embed's page. `rpc.invalidParams` for an MCP App, or for no page.
   static const String embedsDocument = 'embeds.document';
 
   static const String embedsArtifact = 'embeds.artifact';
+  static const String embedsArtifactMessage = 'embeds.artifactMessage';
 
   // ---------------------------------------------------------------------
   // diagrams.* -- the Mermaid diagrams in an answer, laid out by the core.
@@ -1989,6 +1989,9 @@ abstract final class ConduitMethods {
 
   /// A saved recording, as text: by the model's backend or by whisper.
   static const String recordingsTranscribe = 'recordings.transcribe';
+
+  /// Forgets a saved recording's failure, for every window's next list.
+  static const String recordingsClearFailure = 'recordings.clearFailure';
   static const String librechatPrefix = 'librechat.';
 
   // librechat.* -- LibreChat accounts (signing in; the list and switching

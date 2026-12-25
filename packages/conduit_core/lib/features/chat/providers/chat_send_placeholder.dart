@@ -456,6 +456,21 @@ Future<void> durableSend(
       _requireChatStillOpen(ref, sendMutationOwner);
     }
   }
+  // A stopped answer whose end could not be stored is stored before the next
+  // turn. Should it fail again, it stays owed, and the turn goes out.
+  final stoppedEnds = activeAtSendStart == null
+      ? null
+      : (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+            .settlePendingStoppedAnswers(
+              chatId: activeAtSendStart.id,
+              database: sendMutationOwner.openWebUiDatabase,
+              api: sendMutationOwner.openWebUiApi,
+              authSessionEpoch: sendMutationOwner.openWebUiAuthSessionEpoch,
+            );
+  if (stoppedEnds != null) {
+    await stoppedEnds;
+    _requireChatStillOpen(ref, sendMutationOwner);
+  }
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
 
   // The first rule of [chatSendRoute], taken before anything below is read.

@@ -285,6 +285,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// What the listen under way has heard and nobody has sent yet, and whether
   /// its latest result had words.
   String _currentTranscript = '';
+  String? _transcriptLanguage;
   bool _heardWords = false;
 
   /// Whether it has heard a cough or the like: no words, and no silence.
@@ -1005,6 +1006,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       answeredByVoice: realtime.answeredByVoice,
       modelMissedWords: realtime.modelMissedWords,
       canStopWork: realtime.working,
+      workRequest: () => realtime.request,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,
@@ -1340,8 +1342,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     });
   }
 
-  /// Stops the request a realtime call waits for; the call goes on.
-  Future<void> stopWork() async => _realtime?.stopWork();
+  /// Stops [request] of a realtime call ([ChatVoiceModeSnapshot.workRequest]);
+  /// the call goes on. Nothing once that one is over.
+  Future<void> stopWork(int request) async => _realtime?.stopWork(request);
 
   Future<void> cancelSpeaking() {
     return _enqueueThenMicrophone(() async {
@@ -1734,7 +1737,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!_isCurrent(token) || state.isMuted) return;
 
     _currentTranscript = event.text;
-    final filler = isOnlyFillerSounds(event.text);
+    _transcriptLanguage = event.language;
+    final filler = isOnlyFillerSounds(event.text, language: event.language);
     // A cough is no silence, whether or not the recognizer finishes it.
     if (filler) _heardFiller = true;
     if (event.isFinal) _heardWords = event.text.trim().isNotEmpty;
@@ -1785,7 +1789,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final transcript = _voiceInput!.lastCompletedTranscriptSendable
         ? _currentTranscript.trim()
         : '';
-    if (transcript.isEmpty || isOnlyFillerSounds(transcript)) {
+    if (transcript.isEmpty ||
+        isOnlyFillerSounds(transcript, language: _transcriptLanguage)) {
       return _heardWords || _heardFiller;
     }
     _inBackground(

@@ -14,6 +14,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 import 'direct_connection_editor_workflow.dart';
 
@@ -100,15 +101,11 @@ abstract base class _RiverpodEditorGateway
     final hasAnotherUsable = profiles.any(
       (profile) => profile.id != profileId && profile.isUsable,
     );
-    if (hasAnotherUsable ||
-        container.read(preferredBackendProvider) != PreferredBackend.direct) {
-      return false;
-    }
+    if (hasAnotherUsable) return false;
     try {
-      await container
-          .read(preferredBackendProvider.notifier)
-          .set(PreferredBackend.unset);
-      return true;
+      return await container
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.unset, from: PreferredBackend.direct);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'Failed to clear the direct backend before profile deletion',
@@ -123,8 +120,8 @@ abstract base class _RiverpodEditorGateway
   Future<void> _restoreDirectPreference() async {
     try {
       await container
-          .read(preferredBackendProvider.notifier)
-          .set(PreferredBackend.direct);
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.direct, from: PreferredBackend.unset);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'Failed to restore the direct backend after profile deletion failed',
@@ -227,8 +224,11 @@ final class _RiverpodLocalEditorGateway extends _RiverpodEditorGateway {
       try {
         if (container.read(hermesOnlyModeProvider)) {
           await container
-              .read(preferredBackendProvider.notifier)
-              .set(PreferredBackend.direct);
+              .read(primaryAccountSwitcherProvider)
+              .chooseBackend(
+                PreferredBackend.direct,
+                from: container.read(preferredBackendProvider),
+              );
         }
       } catch (error) {
         DebugLogger.warning(

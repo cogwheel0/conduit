@@ -15,9 +15,11 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/worker_port.dart';
@@ -38,6 +40,7 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 const _shown = 'The heron stands by the pond';
+const _model = Model(id: 'm', name: 'Marsh');
 
 Map<String, dynamic> _entry(
   String id,
@@ -129,6 +132,12 @@ void main() {
         ),
         isOnlineProvider.overrideWith((ref) => true),
         apiServiceProvider.overrideWithValue(client),
+        reviewerModeProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        socketServiceProvider.overrideWithValue(null),
         chatDatabaseRepositoryProvider.overrideWithValue(_Chats(db)),
         workerManagerProvider.overrideWithValue(
           WorkerManager(worker: const InlineWorkerPort()),
@@ -422,6 +431,65 @@ void main() {
     await push.pushUpdateChat('c1');
     check(onServer()['content']).equals(_shown);
     check(onServer()['done']).equals(true);
+  });
+
+  // Only this device knows of the stop until the server has taken it.
+  for (final (theirs, content, done) in [
+    ('The heron', _shown, true),
+    (_shown, _shown, true),
+    // Still written there, with more than was shown here.
+    ('$_shown and waits', '$_shown and waits', false),
+  ]) {
+    test('a pull of the unfinished "$theirs" leaves the stopped answer '
+        '${done ? 'ended' : 'running'}', () async {
+      server.stopGate = Completer<void>();
+      final stopped = host.follows('a1').cancel();
+      await pumpEventQueue();
+      await db.chatsDao.mergeServerChat(
+        server: _rows({
+          'q1': _entry('q1', 'user', 'Watch it', children: ['a1']),
+          'a1': _entry(
+            'a1',
+            'assistant',
+            theirs,
+            parent: 'q1',
+            more: {'model': 'm', 'done': false},
+          ),
+        }, 'a1'),
+        refreshWhenClean: true,
+      );
+      final stored = (await db.messagesDao.getMessage('c1', 'a1'))!;
+      check(stored.content).equals(content);
+      check((jsonDecode(stored.payload) as Map)['done']).equals(done);
+      server.stopGate!.complete();
+      await stopped;
+    });
+  }
+
+  test('a stopped end that could not be stored is stored before the next '
+      'turn', () async {
+    await db.customStatement(
+      'CREATE TEMP TRIGGER messages_refused BEFORE UPDATE ON messages '
+      "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    // The server took it: what failed here is not told as unconfirmed.
+    check(await host.follows('a1').cancel()).equals(DelegatedStop.stopped);
+    await pumpEventQueue();
+    Future<Object?> done() async {
+      final row = (await db.messagesDao.getMessage('c1', 'a1'))!;
+      return (jsonDecode(row.payload) as Map)['done'];
+    }
+
+    check(await done()).equals(false);
+    await db.customStatement('DROP TRIGGER messages_refused');
+    container.read(selectedModelProvider.notifier).set(_model);
+    final next = await host.delegate('And the boat?', userVoice: const {});
+    addTearDown(next.close);
+    check(await done()).equals(true);
+    check(shown().map((message) => message.content))
+        .contains('And the boat?');
+    final row = (await db.messagesDao.getMessage('c1', 'a1'))!;
+    check(row.content).equals(_shown);
   });
 
   test(

@@ -1,3 +1,4 @@
+import '../../../models/answer_failure.dart' show AnswerErrorCode;
 import '../../../services/file_refusal.dart';
 import '../models/direct_completion.dart';
 import '../models/direct_connection_profile.dart';
@@ -13,7 +14,7 @@ const int _kMaxResults = 10;
 /// The model that makes pictures on OpenRouter: the one [chosen] in Settings,
 /// or its default.
 String openRouterImageModel(String? chosen) => switch (chosen?.trim()) {
-  null || '' => 'openai/gpt-5-image',
+  null || '' => 'openai/gpt-5.4-image-2',
   final model => model,
 };
 
@@ -28,22 +29,37 @@ abstract interface class OpenRouterImageInputs {
 /// How many pictures each model of [catalog], OpenRouter's list of image
 /// models (`GET /images/models`), makes one from: none when it lists no
 /// `input_references` for it. One whose limit it does not say is left out.
+/// Throws for an answer that is no such list.
 Map<String, int> openRouterImageLimitsIn(Object? catalog) {
   final models = catalog is Map ? catalog['data'] : null;
+  if (models is! List) throw const FormatException('No list of image models.');
   return {
-    if (models is List)
-      for (final model in models)
-        if (model case {
-          'id': final String id,
-          'supported_parameters': final Map<Object?, Object?> parameters,
-        })
-          id: ?switch (parameters['input_references']) {
-            null => 0,
-            {'max': final num most} => most.toInt(),
-            _ => null,
-          },
+    for (final model in models)
+      if (model case {
+        'id': final String id,
+        'supported_parameters': final Map<Object?, Object?> parameters,
+      })
+        id: ?switch (parameters['input_references']) {
+          null => 0,
+          {'max': final num most} => most.toInt(),
+          _ => null,
+        },
   };
 }
+
+/// OpenRouter's 404 to the Image API, read as [error]: it has not the model it
+/// was asked for, which is the one in Settings and not the chat's.
+DirectProviderException openRouterImageModelMissing(
+  DirectProviderException error,
+) => DirectProviderException(
+  error.message,
+  statusCode: error.statusCode,
+  cause: error.cause,
+  failure: DirectFailure(
+    AnswerErrorCode.imageModelUnavailable,
+    words: error.failure?.words,
+  ),
+);
 
 DirectChatMessage? _question(List<DirectChatMessage> messages) => messages
     .where((message) => message.role.trim().toLowerCase() == 'user')
@@ -87,15 +103,16 @@ List<Map<String, dynamic>> openRouterInputReferences(
 ];
 
 /// Why a question can't go to OpenRouter's image route as it is; null when it
-/// can. [words] are the user's own, [pictures] how many are attached, [pdf] the
-/// name of a PDF among the files, [documentCharacters] the text of the other
-/// documents, which goes behind the words. With the model's [limit] not known,
-/// its pictures go, and OpenRouter answers.
+/// can. [words] are the user's own, [prompt] those with the text of the
+/// documents behind them, [pictures] how many are attached, [pdf] the name of
+/// a PDF among the files. Words alone are shortened to fit, as they are written
+/// anew; what comes with files is not. With the model's [limit] not known, its
+/// pictures go, and OpenRouter answers.
 FileRefusal? openRouterImageRouteRefusal({
   required String words,
   required int pictures,
   required String? pdf,
-  required int documentCharacters,
+  required String prompt,
   required int? limit,
 }) {
   if (pdf != null) {
@@ -104,8 +121,8 @@ FileRefusal? openRouterImageRouteRefusal({
       name: pdf.isEmpty ? null : pdf,
     );
   }
-  if (documentCharacters > 0 &&
-      words.length + documentCharacters > kMaxOpenRouterImagePromptCharacters) {
+  if ((pictures > 0 || prompt != words) &&
+      prompt.trim().length > kMaxOpenRouterImagePromptCharacters) {
     return const FileRefusal(FileRefusalReason.tooMuchText);
   }
   if (pictures == 0) return null;

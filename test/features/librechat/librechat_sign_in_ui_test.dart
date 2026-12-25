@@ -9,7 +9,6 @@ import 'package:conduit/features/librechat/views/librechat_sso_page.dart';
 import 'package:conduit/features/profile/widgets/account_actions.dart'
     show
         signOutOfLibreChatAccount,
-        signOutOfLibreChatAndHandOver,
         switchToLibreChatAccount;
 import 'package:conduit/features/auth/widgets/auth_grouped_form.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -425,7 +424,9 @@ void main() {
           .set(PreferredBackend.libreChat);
 
       check(
-        await signOutOfLibreChatAndHandOver(container, leaving.id),
+        await container
+            .read(primaryAccountSwitcherProvider)
+            .signOutOfLibreChat(leaving.id),
       ).isTrue();
       check(container.read(primaryAccountProvider)).equals(
         PrimaryAccountRef(PrimaryAccountKind.libreChat, newer.id),
@@ -459,19 +460,22 @@ void main() {
           .read(preferredBackendProvider.notifier)
           .set(PreferredBackend.libreChat);
 
-      final signingOut = signOutOfLibreChatAndHandOver(container, leaving.id);
+      final signingOut = container
+          .read(primaryAccountSwitcherProvider)
+          .signOutOfLibreChat(leaving.id);
       while ((await container.read(libreChatRegistryProvider.future))
           .accounts
           .isNotEmpty) {
         await Future<void>.delayed(Duration.zero);
       }
       // The user picks Hermes before the Open WebUI accounts are read.
-      await container
-          .read(preferredBackendProvider.notifier)
-          .set(PreferredBackend.hermes);
+      final picked = container
+          .read(primaryAccountSwitcherProvider)
+          .chooseBackend(PreferredBackend.hermes);
       openWebUiAccounts.complete(const <OpenWebUiAccountEntry>[]);
 
-      check(await signingOut).isFalse();
+      await signingOut;
+      check(await picked).isTrue();
       check(
         container.read(preferredBackendProvider),
       ).equals(PreferredBackend.hermes);
@@ -522,7 +526,9 @@ void main() {
           .read(preferredBackendProvider.notifier)
           .set(PreferredBackend.libreChat);
 
-      final signingOut = signOutOfLibreChatAndHandOver(container, leaving.id);
+      final signingOut = container
+          .read(primaryAccountSwitcherProvider)
+          .signOutOfLibreChat(leaving.id);
       while (!server.requests.any(
         (request) => request.path == '/api/auth/logout',
       )) {
@@ -534,14 +540,14 @@ void main() {
           .useLibreChat(older.id);
       logout.complete();
 
-      check(await signingOut).isFalse();
+      await signingOut;
       check(container.read(primaryAccountProvider)).equals(
         PrimaryAccountRef(PrimaryAccountKind.libreChat, older.id),
       );
     });
 
-    test('hands the Chats tab over when the account leaving was put in '
-        'charge while the server ended its session', () async {
+    test('an account picked while its server ends its session is gone: who '
+        'has the chats keeps them', () async {
       final older = LibreChatAccount.forUser(
         const LibreChatServer(baseUrl: 'https://chat.example.com'),
         const LibreChatUser(id: 'u1', name: 'Dev'),
@@ -586,19 +592,23 @@ void main() {
           .set(PreferredBackend.libreChat);
 
       // Not in charge when the sign-out starts.
-      final signingOut = signOutOfLibreChatAndHandOver(container, leaving.id);
+      final signingOut = container
+          .read(primaryAccountSwitcherProvider)
+          .signOutOfLibreChat(leaving.id);
       while (!server.requests.any(
         (request) => request.path == '/api/auth/logout',
       )) {
         await Future<void>.delayed(Duration.zero);
       }
       // Put in charge while the server is still answering.
-      await container
-          .read(primaryAccountSwitcherProvider)
-          .useLibreChat(leaving.id);
+      check(
+        await container
+            .read(primaryAccountSwitcherProvider)
+            .useLibreChat(leaving.id),
+      ).equals(PrimarySwitchResult.unknownAccount);
       logout.complete();
 
-      check(await signingOut).isTrue();
+      check(await signingOut).isFalse();
       check(container.read(primaryAccountProvider)).equals(
         PrimaryAccountRef(PrimaryAccountKind.libreChat, newer.id),
       );

@@ -146,7 +146,7 @@ SettingsPage buildImageGenerationModelPage(
       kind: SettingsRowKind.textField,
       value: SettingsValue.text(settings.openRouterImageGenerationModel ?? ''),
       // A model id, the same in every language.
-      placeholder: 'openai/gpt-5-image',
+      placeholder: 'openai/gpt-5.4-image-2',
     ),
   ],
 );
