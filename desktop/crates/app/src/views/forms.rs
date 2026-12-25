@@ -613,15 +613,18 @@ fn read_alike(letter: char) -> bool {
 }
 
 /// The saved headers `names` another server does not get: those no row gives
-/// a value again, whichever row that is.
+/// a value again, whichever row that is. `sent` reads a value as the form
+/// sends it: a Direct connection's without the spaces around it ([`text`]),
+/// Hermes' as typed ([`raw`]), only spaces too.
 pub fn headers_left_behind<'a>(
     names: impl IntoIterator<Item = &'a String>,
     rows: &[HeaderRow],
+    sent: fn(&Entity<InputState>, &App) -> String,
     cx: &App,
 ) -> Vec<String> {
     let typed = |name: &str| {
         rows.iter().any(|row| {
-            text(&row.name, cx).eq_ignore_ascii_case(name) && !text(&row.value, cx).is_empty()
+            text(&row.name, cx).eq_ignore_ascii_case(name) && !sent(&row.value, cx).is_empty()
         })
     };
     let left = names.into_iter().filter(|name| !typed(name));

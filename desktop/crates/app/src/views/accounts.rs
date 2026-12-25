@@ -18,7 +18,6 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::accounts::{AccountChange, display_name, libre_chat_display_name};
-use crate::views::forms::host_of;
 use crate::views::privacy;
 
 /// The sheet that asks before stopping a reply for `change`.
@@ -164,7 +163,7 @@ pub fn account_row(a: &AccountSummary, cx: &App) -> Account {
         id: a.id.clone().into(),
         name: privacy::name(&display_name(a), cx).into(),
         email: privacy::email(&email, cx).into(),
-        server: privacy::host(&host_of(&a.connection.url), cx).into(),
+        server: privacy::host(&a.connection.name, cx).into(),
         backend: Backend::OpenWebUi,
         active: a.is_active,
         needs_sign_in: !a.has_session,
@@ -183,7 +182,7 @@ pub fn libre_chat_account_row(a: &LibreChatAccountSummary, cx: &App) -> Account 
         id: a.id.clone().into(),
         name: privacy::name(&libre_chat_display_name(a), cx).into(),
         email: privacy::email(&email, cx).into(),
-        server: privacy::host(&host_of(&a.base_url), cx).into(),
+        server: privacy::host(&a.title, cx).into(),
         backend: Backend::LibreChat,
         active: a.is_active,
         needs_sign_in: !a.has_session,

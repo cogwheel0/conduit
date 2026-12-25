@@ -10,6 +10,7 @@ use std::rc::Rc;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, overlay_shadow};
+use conduit_components::views::overlays::card_marker;
 use conduit_protocol::{
     McpContent, McpContentPreview, McpGetPrompt, McpReadResource, McpRef, McpServerSummary,
     NoParams, methods,
@@ -399,6 +400,7 @@ pub(crate) fn card(
         .border_color(r.border_strong)
         .bg(r.overlay)
         .shadow(overlay_shadow(t))
+        .child(card_marker(px(14.)))
         .occlude()
         .child(
             div()

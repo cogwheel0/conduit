@@ -29,6 +29,11 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
       args: <String, String>{'reason': reason.name},
       debugMessage: kDirectChatOtherModelMessage,
     ),
+    ChatBackendNotReady.modelCannotAnswer => RpcError(
+      code: ConduitErrorCodes.unsupported,
+      args: <String, String>{'reason': reason.name},
+      debugMessage: 'that model cannot answer in this chat',
+    ),
     ChatBackendNotReady.modelsUnread => RpcError(
       code: ConduitErrorCodes.serverError,
       retryable: true,
