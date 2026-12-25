@@ -15,7 +15,7 @@ use gpui_kit::{AsyncApp, Context, ElementId, SharedString, Task, WeakEntity, Win
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::composer::tool_sign_in::{ToolSignedOut, replaced};
+use crate::stores::composer::tool_sign_in::{ToolSignOut, replaced};
 use crate::stores::connection::ConnectionEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,14 +72,13 @@ impl ToolSignInsSection {
                 let options = options.await;
                 let _ = this.update(cx, |s, cx| match options {
                     Ok(options) => {
-                        s.tools = options.tools;
                         // A failure is of the sign-in it was asked for, and
                         // over once that one ended after all. A tool not
                         // listed says nothing: the list may be unread.
+                        s.tools = options.tools;
                         for tool in s.tools.extract_if(.., |t| !t.signed_in) {
                             if s.asked.get(&tool.id) == Some(&SignOut::Failed) {
                                 s.asked.remove(&tool.id);
-                                cx.set_global(ToolSignedOut(tool.id));
                             }
                         }
                         cx.notify();
@@ -117,6 +116,10 @@ impl ToolSignInsSection {
                 if s.asked.insert(id.clone(), SignOut::Pending) == Some(SignOut::Pending) {
                     return None;
                 }
+                cx.set_global(ToolSignOut {
+                    id: id.clone(),
+                    done: false,
+                });
                 cx.notify();
                 let rpc = s.stores.connection.read(cx).rpc();
                 Some(rpc.call::<methods::ComposerSignOutTool>(&ToolSignInStart {
@@ -129,7 +132,12 @@ impl ToolSignInsSection {
             let current = cx.update(|cx| accounts.read(cx).scope_key() == account)
                 && !answer.as_ref().is_err_and(replaced);
             match &answer {
-                Ok(_) if current => cx.update(|cx| cx.set_global(ToolSignedOut(id.clone()))),
+                Ok(_) if current => cx.update(|cx| {
+                    cx.set_global(ToolSignOut {
+                        id: id.clone(),
+                        done: true,
+                    })
+                }),
                 Ok(_) => {}
                 Err(e) => log::warn!("composer.signOutTool: {e}"),
             }
@@ -245,8 +253,15 @@ mod tests {
         sign_out("ferry", true, vcx);
         let failed = row("ferry", Some(SignOut::Failed));
         assert_eq!(rows(vcx), [failed.clone(), row("lamp", None)]);
-        let said = |cx: &gpui_kit::App| cx.try_global::<ToolSignedOut>().map(|t| t.0.clone());
-        assert_eq!(vcx.update(|_, cx| said(cx)), None);
+        let said = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| cx.global::<ToolSignOut>().clone())
+        };
+        let told = |id: &str, done: bool| ToolSignOut {
+            id: id.into(),
+            done,
+        };
+        // The message boxes let go of it at once, whatever the server says.
+        assert_eq!(said(vcx), told("ferry", false));
 
         // The other's sign-out leaves what is said of the first. Its row goes
         // with the answer, also when the tools can't be read again.
@@ -256,30 +271,28 @@ mod tests {
             rows(vcx),
             [failed.clone(), row("lamp", Some(SignOut::Pending))]
         );
+        assert_eq!(said(vcx), told("lamp", false));
         daemon.once::<methods::ComposerOptions>(Err(RpcError::new(ErrorCode::ConnectionFailed)));
         held.release();
         vcx.run_until_parked();
         assert_eq!(rows(vcx), [failed]);
-        assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
+        assert_eq!(said(vcx), told("lamp", true));
 
         // A list that couldn't be read has none of the tools: what is said of
         // the first is there again with it. Signed out of after all, or
-        // elsewhere, the message boxes hear of it; then in again: a new
-        // sign-in, not failed.
+        // elsewhere, then in again: a new sign-in, not failed.
         let failed = row("ferry", Some(SignOut::Failed));
-        for (tools, expected, told) in [
-            (vec![], vec![], "lamp"),
-            (vec![tool("ferry", true)], vec![failed], "lamp"),
-            (vec![tool("ferry", false)], vec![], "ferry"),
-            (vec![tool("ferry", true)], vec![row("ferry", None)], "ferry"),
+        for (tools, expected) in [
+            (vec![], vec![]),
+            (vec![tool("ferry", true)], vec![failed]),
+            (vec![tool("ferry", false)], vec![]),
+            (vec![tool("ferry", true)], vec![row("ferry", None)]),
         ] {
             offers(tools);
             view.update(vcx, |s, cx| s.refresh(cx));
             vcx.run_until_parked();
             assert_eq!(rows(vcx), expected);
-            assert_eq!(vcx.update(|_, cx| said(cx)), Some(told.to_string()));
         }
-        vcx.update(|_, cx| cx.set_global(ToolSignedOut("lamp".into())));
 
         // Answered once another account is in charge: nothing is said of its
         // tool of that id, whether it worked or not.
@@ -300,7 +313,7 @@ mod tests {
             held.release();
             vcx.run_until_parked();
             assert_eq!(rows(vcx), [row("ferry", None)]);
-            assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
+            assert_eq!(said(vcx), told("ferry", false));
         }
 
         // Another session of the same account took over meanwhile.

@@ -39,20 +39,30 @@ struct Attempt {
     _released: Subscription,
 }
 
-/// The tool the user signed out of in Settings, set once it is done, also when
-/// that shows only later: every open message box drops it then.
-pub(crate) struct ToolSignedOut(pub(crate) String);
+/// A sign-out of a tool in Settings: set as the user asks for it, and once it is
+/// `done`. Every open message box drops the tool as it is asked for. Later a
+/// list couldn't tell this sign-in from one that ran out, which keeps its pick.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ToolSignOut {
+    pub(crate) id: String,
+    pub(crate) done: bool,
+}
 
-impl Global for ToolSignedOut {}
+impl Global for ToolSignOut {}
 
-/// Has `composer` drop each tool as it is signed out of, and ask for a
-/// sign-in when it is picked again, also before the tools are read anew.
+/// Has `composer` drop each tool the user signs out of, and, once that is done,
+/// ask for a sign-in when it is picked again, also before the tools are read
+/// anew.
 pub(crate) fn follow_sign_outs(composer: &Entity<ComposerStore>, cx: &mut App) -> Subscription {
     let composer = composer.downgrade();
-    cx.observe_global::<ToolSignedOut>(move |cx| {
-        let id = cx.global::<ToolSignedOut>().0.clone();
+    cx.observe_global::<ToolSignOut>(move |cx| {
+        let ToolSignOut { id, done } = cx.global::<ToolSignOut>().clone();
         let _ = composer.update(cx, |s, cx| {
             s.tool_ids.remove(&id);
+            cx.notify();
+            if !done {
+                return;
+            }
             if let Some(tool) = s.options.tools.iter_mut().find(|t| t.id == id) {
                 (tool.signed_in, tool.needs_sign_in) = (false, true);
             }
@@ -60,7 +70,6 @@ pub(crate) fn follow_sign_outs(composer: &Entity<ComposerStore>, cx: &mut App) -
             if s.route_pending {
                 s.refresh_options(cx);
             }
-            cx.notify();
         });
     })
 }
@@ -621,7 +630,28 @@ mod tests {
         for store in &stores {
             list(vec![ferry(false)], store, cx);
         }
-        cx.update(|cx| cx.set_global(ToolSignedOut(FERRY.into())));
+        // As the user asks for it: a refusal changes nothing, nor does a list
+        // that says later that it worked.
+        let sign_out = |done: bool, cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                cx.set_global(ToolSignOut {
+                    id: FERRY.into(),
+                    done,
+                })
+            })
+        };
+        sign_out(false, cx);
+        for signed_out in [false, true, false] {
+            for store in &stores {
+                list(vec![ferry(signed_out)], store, cx);
+                assert!(!picked(store, cx));
+            }
+        }
+        pick(cx);
+        for store in &stores {
+            list(vec![ferry(false)], store, cx);
+        }
+        sign_out(true, cx);
         assert!(stores.iter().all(|s| !picked(s, cx)));
         // Picked again before the tools are read anew, it asks.
         for store in &stores {
@@ -650,7 +680,12 @@ mod tests {
         store.update(cx, |s, cx| s.refresh_options(cx));
         cx.run_until_parked();
         offers(ferry(true));
-        cx.update(|cx| cx.set_global(ToolSignedOut(FERRY.into())));
+        cx.update(|cx| {
+            cx.set_global(ToolSignOut {
+                id: FERRY.into(),
+                done: true,
+            })
+        });
         held.release();
         cx.run_until_parked();
         assert_eq!(
