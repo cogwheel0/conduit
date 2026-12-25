@@ -96,6 +96,7 @@ void main() {
   late ComposerDraftBinding binding;
   late List<({bool loading, void Function() retry})> failures;
   late List<String> bound;
+  late int over;
 
   ComposerDraftContext context(
     String id, {
@@ -123,12 +124,14 @@ void main() {
     controller = MentionTextEditingController();
     failures = [];
     bound = [];
+    over = 0;
     binding = ComposerDraftBinding(
       controller,
       onFailure: (loading, retry) {
         failures.add((loading: loading, retry: retry));
       },
       onBound: () => bound.add(binding.context!.chatId),
+      onFailureOver: () => over++,
     );
   });
 
@@ -489,6 +492,30 @@ void main() {
       expect(store.values['birch'], '');
     },
   );
+
+  test('a failure is over once the draft is saved, or the input moves '
+      'on', () async {
+    await binding.bind(context('birch'));
+    store.failWrite = true;
+    controller.text = 'Fold a paper lantern.';
+    await binding.flush();
+    expect(failures, hasLength(1));
+    expect(over, 0);
+    store.failWrite = false;
+    controller.text = 'Fold two paper lanterns.';
+    await binding.flush();
+    expect(over, 1);
+    controller.text = 'Fold three.';
+    await binding.flush();
+    expect(over, 1);
+
+    store.failWrite = true;
+    controller.text = 'Fold four.';
+    await binding.flush();
+    expect(failures, hasLength(2));
+    await binding.bind(context('cedar'));
+    expect(over, 2);
+  });
 
   test('dispose during a pending read cannot mutate the input', () async {
     final delayed = Completer<String?>();

@@ -287,7 +287,8 @@ class DaemonServer {
   Future<shelf.Response> _route(shelf.Request request) async {
     final path = '/${request.url.path}';
     if (path == ConduitHttpRoutes.rpc) return _rpcHandler(request);
-    if (_byteRoutes.tunnel(path) case final tunnel?) {
+    final query = request.url.queryParameters;
+    if (_byteRoutes.tunnel(path, query) case final tunnel?) {
       return _tunnel(request, tunnel);
     }
     final answer = _byteRoutes.handle(

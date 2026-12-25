@@ -140,6 +140,7 @@ import 'mention_text_controller.dart';
 import 'personal_valves_sheet.dart';
 import 'model_suggestion_overlay.dart';
 import 'prompt_suggestion_overlay.dart';
+import 'retry_notice.dart';
 import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 
@@ -734,6 +735,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   int _editGeneration = 0;
   String _observedText = '';
   ComposerDraftBinding? _draftBinding;
+  final _draftNotice = RetryNotice();
+  final _recordingNotice = RetryNotice();
   ChatSendPlaceholderHandle? _draftSendOwner;
 
   bool _sendingDraft = false;
@@ -873,14 +876,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             false) {
           return;
         }
-        AdaptiveSnackBar.show(
-          context,
-          message: message,
-          type: AdaptiveSnackBarType.error,
-          action: l10n.retry,
-          onActionPressed: retry,
-        );
+        _draftNotice.show(context, message, onRetry: retry);
       },
+      onFailureOver: _draftNotice.close,
     );
     _draftSubscription = ref.listenManual(composerDraftContextProvider, (
       previous,
@@ -6533,13 +6531,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (widget.nativePage?.composerNotice(l10n.recordingSaveFailed) ?? false) {
       return;
     }
-    AdaptiveSnackBar.show(
+    _recordingNotice.show(
       context,
-      message: l10n.recordingSaveFailed,
-      type: AdaptiveSnackBarType.error,
-      action: l10n.retry,
-      onActionPressed: () =>
-          unawaited(recording.flush().catchError((Object _) {})),
+      l10n.recordingSaveFailed,
+      onRetry: () => unawaited(recording.flush().catchError((Object _) {})),
     );
   }
 

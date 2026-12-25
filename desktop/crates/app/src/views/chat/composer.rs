@@ -344,11 +344,9 @@ pub struct ChatComposer {
     /// for the composition it was given in: it goes in, in order, after the
     /// draft once the read has ended.
     waiting: Vec<(CompositionTicket, Given)>,
-    /// The field's placeholder, put back after "Listening…".
-    placeholder: String,
-    /// A host chose the placeholder (Quick Ask's "Ask Conduit…"): the
-    /// selected model never names it.
-    custom_placeholder: bool,
+    /// The placeholder a host chose (Quick Ask's "Ask Conduit…"): the
+    /// selected model never names it. None: the app's own words.
+    placeholder: Option<String>,
     /// The placeholder the field shows now (not "Listening…").
     shown_placeholder: String,
     /// The window this composer is in: Esc cancels dictation there only.
@@ -658,8 +656,7 @@ impl ChatComposer {
             rendering: None,
             transcribing: None,
             waiting: Vec::new(),
-            placeholder: placeholder.to_string(),
-            custom_placeholder: false,
+            placeholder: None,
             shown_placeholder: placeholder.to_string(),
             window_handle: window.window_handle(),
             channel_mode: false,
@@ -686,27 +683,25 @@ impl ChatComposer {
 
     /// The text field's placeholder (Quick Ask says "Ask Conduit…").
     pub fn set_placeholder(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.placeholder = text.to_string();
-        self.custom_placeholder = true;
-        self.shown_placeholder = text.to_string();
-        let text = text.to_string();
-        self.input
-            .update(cx, |s, cx| s.set_placeholder(text, window, cx));
+        self.placeholder = Some(text.to_string());
+        self.sync_placeholder(window, cx);
     }
 
     /// What the empty field says: with Settings › Chats › Show Model Name
     /// in Message Box on, "Ask" and the selected model's name (mobile's
     /// `chatComposerPlaceholder`); else the app's own words.
     fn placeholder_now(&self, cx: &App) -> String {
-        let store = self.composer.read(cx);
-        if self.custom_placeholder || self.channel_mode || !store.prefs.show_model_name {
-            return self.placeholder.clone();
+        if let Some(chosen) = &self.placeholder {
+            return chosen.clone();
         }
+        let store = self.composer.read(cx);
+        let named = store.prefs.show_model_name && !self.channel_mode;
         store
             .selected_model()
+            .filter(|_| named)
             .and_then(|m| crate::stores::composer::placeholder_model_name(&m.name))
             .map(|name| cx.l10n().message_hint_text_for_model(&name))
-            .unwrap_or_else(|| self.placeholder.clone())
+            .unwrap_or_else(|| cx.l10n().message_hint_text())
     }
 
     /// Puts [`Self::placeholder_now`] in the field when it changed (not
@@ -4566,6 +4561,8 @@ pub fn menu_step(key: &str, highlighted: usize, len: usize) -> usize {
 
 impl Render for ChatComposer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The language may have changed.
+        self.sync_placeholder(window, cx);
         let t = cx.conduit().clone();
         let l10n = cx.l10n().clone();
         let r = t.roles;

@@ -933,6 +933,12 @@ impl Focusable for QuickAskView {
 impl Render for QuickAskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l10n = cx.l10n().clone();
+        self.composer.update(cx, |c, cx| {
+            c.set_placeholder(&l10n.message_hint_text(), window, cx)
+        });
+        if self.composer.read(cx).offline {
+            self.sync_offline(cx);
+        }
         let t = cx.conduit().clone();
         let r = t.roles;
         let m = t.metrics;

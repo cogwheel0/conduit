@@ -1065,6 +1065,7 @@ impl Focusable for ChannelPane {
 impl Render for ChannelPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.report_front(window, cx);
+        self.sync_placeholder(window, cx);
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
         let r = t.roles;
