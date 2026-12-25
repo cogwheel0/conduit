@@ -2,8 +2,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -25,12 +23,11 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/hermes_connection.dart';
 import 'package:conduit_services/src/hermes_rooms_service.dart';
-import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
+
+import 'support/scripted_bot_gateway.dart';
 
 /// A synthetic two-bot room on a gateway that runs rooms.
 Map<String, Object?> _roomJson({
@@ -235,130 +232,6 @@ HermesDesktopApiService _gateway(String address) {
       channelFactory: (uri, _, {httpClient}) {
         _reached.add(uri.host);
         throw StateError('No gateway in this test.');
-      },
-    ),
-  );
-  addTearDown(service.close);
-  return service;
-}
-
-final class _FakeWsChannel with StreamChannelMixin<dynamic> implements WebSocketChannel {
-  _FakeWsChannel(this._incoming, this._outgoing);
-
-  final StreamController<dynamic> _incoming;
-  final StreamController<dynamic> _outgoing;
-
-  @override
-  Stream<dynamic> get stream => _incoming.stream;
-
-  @override
-  WebSocketSink get sink => _FakeWsSink(_outgoing);
-
-  @override
-  Future<void> get ready => Future<void>.value();
-
-  @override
-  int? get closeCode => null;
-
-  @override
-  String? get closeReason => null;
-
-  @override
-  String? get protocol => null;
-}
-
-final class _FakeWsSink implements WebSocketSink {
-  _FakeWsSink(this._controller);
-
-  final StreamController<dynamic> _controller;
-
-  @override
-  void add(dynamic data) => _controller.add(data);
-
-  @override
-  void addError(Object error, [StackTrace? stackTrace]) =>
-      _controller.addError(error, stackTrace);
-
-  @override
-  Future<void> addStream(Stream<dynamic> stream) => _controller.addStream(stream);
-
-  @override
-  Future<void> close([int? closeCode, String? closeReason]) => _controller.close();
-
-  @override
-  Future<void> get done => _controller.done;
-}
-
-final class _StatusOkAdapter implements HttpClientAdapter {
-  @override
-  void close({bool force = false}) {}
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    jsonEncode({'auth_required': false, 'gateway_running': true}),
-    200,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
-}
-
-HermesDesktopApiService _scriptedBotGateway({
-  Map<String, Object?>? resumeError,
-  bool closeOnResume = false,
-}) {
-  final service = HermesDesktopApiService(
-    config: HermesConfig(
-      enabled: true,
-      baseUrl: 'https://hermes.example',
-      mode: HermesBackendMode.desktopGateway,
-      desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
-    ),
-    dio: Dio()..httpClientAdapter = _StatusOkAdapter(),
-    rpc: HermesDesktopRpcClient(
-      channelFactory: (_, _, {httpClient}) {
-        final incoming = StreamController<dynamic>.broadcast();
-        final outgoing = StreamController<dynamic>();
-        outgoing.stream.listen((raw) {
-          final frame = jsonDecode(raw as String) as Map<String, dynamic>;
-          final id = frame['id'];
-          final method = frame['method'];
-          if (id == null) return;
-          if (method == 'session.resume') {
-            if (closeOnResume) {
-              unawaited(incoming.close());
-              return;
-            }
-            if (resumeError != null) {
-              incoming.add(
-                jsonEncode({'jsonrpc': '2.0', 'id': id, 'error': resumeError}),
-              );
-              return;
-            }
-          }
-          incoming.add(
-            jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': const {}}),
-          );
-        });
-        scheduleMicrotask(() {
-          if (!incoming.isClosed) {
-            incoming.add(
-              jsonEncode({
-                'jsonrpc': '2.0',
-                'method': 'event',
-                'params': {
-                  'type': 'gateway.ready',
-                  'payload': {'session_authority': true},
-                },
-              }),
-            );
-          }
-        });
-        return _FakeWsChannel(incoming, outgoing);
       },
     ),
   );
@@ -651,6 +524,40 @@ void main() {
 
       await expectLater(marking, throwsA(isA<RpcError>()));
       expect(_reached, isNot(contains('other.example')));
+    },
+  );
+
+  test(
+    'Mark All as Read that waits for another window\'s reads no message that '
+    'came meanwhile',
+    () async {
+      final writing = Completer<void>();
+      final hold = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key == 'desktop_hermes_room_seen_v1' && !hold.isCompleted) {
+            if (!writing.isCompleted) writing.complete();
+            await hold.future;
+          }
+          return null;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final first = rooms.markAllSeen();
+      await writing.future;
+      final second = rooms.markAllSeen();
+      script.state = _roomJson(latest: 8);
+      await rooms.rooms('w1');
+      hold.complete();
+      await Future.wait([first, second]);
+
+      final list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue);
     },
   );
 
@@ -1260,7 +1167,7 @@ void main() {
     final hermes = HermesService(container, events: events);
     addTearDown(hermes.dispose);
 
-    final failingGateway = _scriptedBotGateway(
+    final failingGateway = scriptedBotGateway(
       resumeError: const {
         'code': 4001,
         'message': 'profile_mismatch',
@@ -1282,7 +1189,7 @@ void main() {
       ),
     );
 
-    final disconnectedGateway = _scriptedBotGateway(closeOnResume: true);
+    final disconnectedGateway = scriptedBotGateway(closeOnResume: true);
     container.read(_connection.notifier).use(disconnectedGateway);
 
     await expectLater(

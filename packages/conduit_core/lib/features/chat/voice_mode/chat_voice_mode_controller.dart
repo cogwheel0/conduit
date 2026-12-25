@@ -1833,8 +1833,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           }
           if (!_isCurrent(token) || state.isMuted) return;
           _lastSubmittedTranscript = transcript;
-          // Sent, they are the listen's no more.
+          // Sent, they are the listen's no more, nor is a cough before them.
           if (_currentTranscript.trim() == transcript) _currentTranscript = '';
+          _heardFiller = false;
           await _sendTranscript(transcript, token);
         }
       } finally {

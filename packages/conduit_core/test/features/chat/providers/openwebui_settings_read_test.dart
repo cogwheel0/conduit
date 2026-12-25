@@ -278,6 +278,27 @@ void main() {
     });
   }
 
+  for (final (what, answer, readAgain) in [
+    ('404', _refused(404, _notFound), 2),
+    ('405', _refused(405, _notAllowed), 2),
+  ]) {
+    onTime('$what of its own is no answer from a server that gave the settings '
+        'before, whether they are still at hand or not',
+        () => _Server([_settings, for (var i = 0; i < 4; i++) answer]),
+        (time, server, cache, turn) {
+      check(turn()()).equals((settings: _settings, seconds: 0));
+      time.elapse(const Duration(minutes: 2));
+      check(turn()()?.settings).equals(_settings);
+      check(server.reads).equals(1 + readAgain);
+
+      // A save takes the copy.
+      cache.saving(_account)();
+      final after = turn()();
+      check(after).isNotNull().has((it) => it.settings, 'settings').isNull();
+      check(cache.copyFor(_account)).isNull();
+    });
+  }
+
   onTime('a refusal by Tailscale is told as one, not tried again, and only '
       'without a copy', () => _Server([_noRoute, _noRoute]),
       (time, server, cache, turn) {

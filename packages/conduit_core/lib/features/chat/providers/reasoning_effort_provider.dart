@@ -190,9 +190,16 @@ class LocalReasoningEfforts extends _$LocalReasoningEfforts {
   /// Numbers a pick as it is made, for [setPicked] once it may be recorded.
   int picked() => ++_picks;
 
+  /// Whether [pick] is the latest for [key] so far; it then counts as made.
+  bool takesPick(int pick, String key) {
+    if (pick < (_latest[key] ?? 0)) return false;
+    _latest[key] = pick;
+    return true;
+  }
+
   /// [set], unless a pick made after [pick] is recorded already.
   Future<void> setPicked(int pick, String key, String? effort) {
-    if (pick < (_latest[key] ?? 0)) return Future<void>.value();
+    if (!takesPick(pick, key)) return Future<void>.value();
     final done = set(key, effort);
     _latest[key] = pick;
     return done;
@@ -570,8 +577,11 @@ Future<void> setReasoningEffortForModel(
   final configured = normalized == kAutomaticReasoningEffort
       ? null
       : normalized;
+  final picks = read(localReasoningEffortsProvider.notifier);
+  final made = pick ?? picks.picked();
   final binding = read(directModelRegistryProvider).resolve(model);
   if (binding != null) {
+    final key = 'direct:${binding.profileId}:${binding.remoteModelId}';
     if (binding.adapterKey == kOllamaAdapterKey) {
       final profiles = await read(directConnectionProfilesProvider.future);
       final profile = profiles
@@ -585,6 +595,7 @@ Future<void> setReasoningEffortForModel(
       if (profile == null) {
         throw StateError('Ollama connection is unavailable.');
       }
+      if (!picks.takesPick(made, key)) return;
       await read(directConnectionProfilesProvider.notifier).setOllamaThinking(
         binding.profileId,
         binding.remoteModelId,
@@ -594,14 +605,11 @@ Future<void> setReasoningEffortForModel(
       );
       return;
     }
-    await read(
-      localReasoningEffortsProvider.notifier,
-    ).set('direct:${binding.profileId}:${binding.remoteModelId}', configured);
+    await picks.setPicked(made, key, configured);
     return;
   }
   if (isHermesModel(model)) {
-    await read(localReasoningEffortsProvider.notifier)
-        .set('hermes:${model.id}', configured);
+    await picks.setPicked(made, 'hermes:${model.id}', configured);
     return;
   }
   // Open WebUI server models: keep the pick per model and per server, like the
@@ -611,8 +619,7 @@ Future<void> setReasoningEffortForModel(
   // to "let the server decide".
   final serverKey = _openWebUiEffortKey(read, model);
   if (serverKey != null) {
-    final picks = read(localReasoningEffortsProvider.notifier);
-    await picks.setPicked(pick ?? picks.picked(), serverKey, normalized);
+    await picks.setPicked(made, serverKey, normalized);
   }
 }
 

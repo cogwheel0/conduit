@@ -28,7 +28,7 @@ final class _Server implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final Object body = switch (options.path) {
-      '/api/v1/users/user/settings' => <String, dynamic>{},
+      '/api/v1/users/user/settings' => <String, dynamic>{'ui': null},
       '/api/v1/terminals/' => [
         for (final (id, scope) in [('per-model', 'model'), ('mine', 'user')])
           {

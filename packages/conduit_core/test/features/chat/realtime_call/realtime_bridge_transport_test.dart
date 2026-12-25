@@ -282,6 +282,8 @@ void main() {
     test('a socket that does not open says why', () async {
       for (final (error, kind) in [
         for (final (status, kind) in [
+          for (final redirect in [301, 302, 307, 308])
+            (redirect, ChatVoiceModeError.callCutOff),
           (400, ChatVoiceModeError.callRefused),
           (401, ChatVoiceModeError.callRefused),
           (402, ChatVoiceModeError.callRefused),
