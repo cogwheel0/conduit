@@ -73,9 +73,7 @@ void main() {
     await connect();
     String unread(String title, {bool refused = false}) {
       final id = hermesServer.seedForeign(title: title, source: 'api_server');
-      hermesServer.sessions[id]!
-        ..['last_active'] = 2.0
-        ..['last_read_at'] = 1.0;
+      hermesServer.sessions[id]!['last_read_at'] = 1.0;
       if (refused) hermesServer.sessions[id]!['refuse_changes'] = true;
       return id;
     }

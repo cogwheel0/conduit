@@ -6946,6 +6946,8 @@
   "computerTypeText": "Psát na počítači",
   "computerSend": "Odeslat",
   "computerZoom": "Přiblížit",
+  "temporaryChatsTurnedOff": "Váš server pro váš účet vypnul dočasné chaty.",
+  "temporaryChatNotAllowed": "Váš server pro váš účet vypnul dočasné chaty. Pro odeslání vypněte dočasný chat.",
   "libreChatTemporaryChatOff": "LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

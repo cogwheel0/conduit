@@ -139,6 +139,11 @@ abstract base class CoreStrings {
   /// Description for the temporary chat by default setting.
   String get temporaryChatByDefaultDescription;
 
+  /// Your server has turned off temporary chats for your account.
+  ///
+  /// Settings, under Start Temporary Chats, which is off and greyed: the Open WebUI server's administrator has switched off temporary chats for this account.
+  String get temporaryChatsTurnedOff;
+
   /// Show Citation Page Titles
   ///
   /// Toggle title for labeling inline citation badges with page titles instead of domains.
@@ -1340,6 +1345,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get temporaryChatByDefaultDescription => 'Do not save new chats unless you choose to keep them.';
 
   @override
+  String get temporaryChatsTurnedOff => 'Your server has turned off temporary chats for your account.';
+
+  @override
   String get citationShowTitles => 'Show Citation Page Titles';
 
   @override
@@ -2086,6 +2094,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Nové chaty se nebudou ukládat do historie, pokud je sami neuložíte';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Váš server pro váš účet vypnul dočasné chaty.';
 
   @override
   String get citationShowTitles => 'Zobrazovat názvy stránek u citací';
@@ -2836,6 +2847,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get temporaryChatByDefaultDescription => 'Neue Chats werden nicht im Verlauf gespeichert, es sei denn, du speicherst sie manuell';
 
   @override
+  String get temporaryChatsTurnedOff => 'Dein Server hat temporäre Chats für dein Konto ausgeschaltet.';
+
+  @override
   String get citationShowTitles => 'Seitentitel in Quellenangaben anzeigen';
 
   @override
@@ -3582,6 +3596,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Los nuevos chats no se guardarán en el historial a menos que elijas guardarlos';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Tu servidor ha desactivado los chats temporales para tu cuenta.';
 
   @override
   String get citationShowTitles => 'Mostrar títulos de página en las citas';
@@ -4332,6 +4349,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get temporaryChatByDefaultDescription => 'Les nouveaux chats ne seront pas enregistrés dans l\'historique sauf si vous choisissez de les enregistrer';
 
   @override
+  String get temporaryChatsTurnedOff => 'Votre serveur a désactivé les chats temporaires pour votre compte.';
+
+  @override
   String get citationShowTitles => 'Afficher les titres des pages citées';
 
   @override
@@ -5078,6 +5098,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Le nuove chat non verranno salvate nella cronologia a meno che tu non scelga di salvarle';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Il tuo server ha disattivato le chat temporanee per il tuo account.';
 
   @override
   String get citationShowTitles => 'Mostra i titoli delle pagine citate';
@@ -5828,6 +5851,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get temporaryChatByDefaultDescription => '保存を選択しない限り、新しいチャットは履歴に保存されません';
 
   @override
+  String get temporaryChatsTurnedOff => 'サーバーがこのアカウントの一時チャットをオフにしています。';
+
+  @override
   String get citationShowTitles => '引用にページタイトルを表示';
 
   @override
@@ -6574,6 +6600,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => '새 채팅은 저장하지 않으면 기록에 남지 않습니다';
+
+  @override
+  String get temporaryChatsTurnedOff => '서버에서 이 계정의 임시 채팅을 껐습니다.';
 
   @override
   String get citationShowTitles => '인용에 페이지 제목 표시';
@@ -7324,6 +7353,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get temporaryChatByDefaultDescription => 'Nieuwe chats worden niet opgeslagen in de geschiedenis, tenzij je ervoor kiest ze op te slaan';
 
   @override
+  String get temporaryChatsTurnedOff => 'Je server heeft tijdelijke chats uitgeschakeld voor je account.';
+
+  @override
   String get citationShowTitles => 'Paginatitels in bronvermeldingen tonen';
 
   @override
@@ -8070,6 +8102,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Nowe czaty nie będą zapisywane w historii, chyba że zdecydujesz się je zapisać';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Twój serwer wyłączył czaty tymczasowe dla Twojego konta.';
 
   @override
   String get citationShowTitles => 'Pokazuj tytuły stron w cytowaniach';
@@ -8820,6 +8855,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get temporaryChatByDefaultDescription => 'Новые чаты не будут сохраняться в историю, если вы не сохраните их вручную';
 
   @override
+  String get temporaryChatsTurnedOff => 'Ваш сервер отключил временные чаты для вашего аккаунта.';
+
+  @override
   String get citationShowTitles => 'Показывать заголовки страниц в источниках';
 
   @override
@@ -9566,6 +9604,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => 'Nové chaty sa nebudú ukladať do histórie, pokiaľ ich sami neuložíte';
+
+  @override
+  String get temporaryChatsTurnedOff => 'Váš server vypol dočasné chaty pre váš účet.';
 
   @override
   String get citationShowTitles => 'Zobrazovať názvy stránok pri citáciách';
@@ -10316,6 +10357,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get temporaryChatByDefaultDescription => '新聊天不会保存到历史记录，除非您选择保存';
 
   @override
+  String get temporaryChatsTurnedOff => '您的服务器已为您的账户关闭临时聊天。';
+
+  @override
   String get citationShowTitles => '显示引用页面标题';
 
   @override
@@ -11062,6 +11106,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get temporaryChatByDefaultDescription => '新聊天不會儲存到歷史記錄，除非您選擇儲存';
+
+  @override
+  String get temporaryChatsTurnedOff => '您的伺服器已為您的帳戶關閉暫時聊天。';
 
   @override
   String get citationShowTitles => '顯示引用頁面標題';

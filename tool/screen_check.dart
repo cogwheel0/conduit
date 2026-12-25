@@ -337,12 +337,13 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
             (c) =>
                 c.control &&
                 c.label.isNotEmpty &&
-                c.frame != null &&
+                c.shown != null &&
                 !hiddenAt(c) &&
                 c.a11y['exposed'] != false &&
                 ancestors(c).contains(n) &&
-                c.frame!.meet(frame).w >= frame.w * 0.9 &&
-                c.frame!.meet(frame).h >= frame.h * 0.9,
+                // What shows of it: a sliver names no whole box.
+                c.shown!.meet(at).w >= at.w * 0.9 &&
+                c.shown!.meet(at).h >= at.h * 0.9,
           )) {
         add('unnamed', n, 'an interactive control with no accessibility name');
       }

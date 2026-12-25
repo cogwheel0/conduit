@@ -12,7 +12,9 @@ import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 /// A save that leaves messages out takes them from the chat on a server that
-/// replaces it, so each push asks the server that answers now.
+/// replaces it. A push goes by what the server said last, and asks the one that
+/// answers now for messages that waited, and when a save's answer has none of
+/// what it left out.
 void main() {
   late AppDatabase db;
   late ApiService api;
@@ -37,33 +39,33 @@ void main() {
     server.asked = 0;
   });
 
-  test(
-    'an older server at the same address is known by the next push',
-    () async {
-      final before = client.ownedBy(db)!;
-      check(await before.keepsAnswersLeftOut()).isTrue();
-      check(await before.keepsAnswersLeftOut()).isTrue();
-      check(because: 'one push asks once', server.asked).equals(1);
+  test('what the server said last holds until it is asked again', () async {
+    Future<bool> keeps({bool again = false}) =>
+        client.ownedBy(db)!.keepsAnswersLeftOut(again: again);
+    server.version = '0.11.3';
+    check(await keeps()).isTrue();
+    check(server.asked).equals(0);
 
-      server.version = '0.11.3';
-      check(await client.ownedBy(db)!.keepsAnswersLeftOut()).isFalse();
-      server.version = '0.14.3-fork';
-      check(await client.ownedBy(db)!.keepsAnswersLeftOut()).isFalse();
-      server.version = '0.14.3';
-      check(await client.ownedBy(db)!.keepsAnswersLeftOut()).isTrue();
-    },
-  );
+    check(await keeps(again: true)).isFalse();
+    check(await keeps()).isFalse();
+    check(server.asked).equals(1);
+    server.version = '0.14.3-fork';
+    check(await keeps(again: true)).isFalse();
+    server.version = '0.14.3';
+    check(await keeps(again: true)).isTrue();
+    check(await keeps()).isTrue();
+  });
 
   test('a server that cannot be reached leaves the push owed', () async {
     server.version = null;
-    await check(client.ownedBy(db)!.keepsAnswersLeftOut())
+    await check(client.ownedBy(db)!.keepsAnswersLeftOut(again: true))
         .throws<DioException>();
   });
 
   test('a push whose session was replaced asks nothing', () async {
     final push = client.ownedBy(db)!;
     api.updateAuthToken('session-two');
-    await check(push.keepsAnswersLeftOut()).throws<DioException>();
+    await check(push.keepsAnswersLeftOut(again: true)).throws<DioException>();
     check(server.asked).equals(0);
   });
 }
