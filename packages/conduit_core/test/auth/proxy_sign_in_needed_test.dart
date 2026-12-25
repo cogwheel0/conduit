@@ -234,6 +234,26 @@ void main() {
     });
   });
 
+  test('the session refused is no answer of the server, also when another '
+      'question follows at once', () {
+    onFakeTime(() async {
+      final process = await signedIn();
+      await later();
+      final held = server.openWebUi
+        ..refuseTokens = true
+        ..holdUserChecks = Completer<void>()
+        ..userCheckAsked = Completer<void>();
+      final proxy = process.container.read(proxySignInNeededProvider.notifier);
+      final answers = proxy.serverAnswers();
+      await held.userCheckAsked.future;
+      // Past the pause after it, with something new to ask.
+      await later();
+      proxy.ask();
+      held.holdUserChecks!.complete();
+      check(await answers).isFalse();
+    });
+  });
+
   test('an address the proxy lets through does not end it: asked again only '
       'after a while', () {
     onFakeTime(() async {

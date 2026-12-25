@@ -320,6 +320,13 @@ abstract class ChatMessageDto with _$ChatMessageDto {
 
     /// On the part owning its answer's action row: every part it acts on.
     List<String>? answerParts,
+
+    /// On an answer: the message Regenerate, Regenerate With and Retry name
+    /// (`turns.regenerate`) to write it again whole. It is the first of its
+    /// [answerParts] after the last [serverWritten] message above it, which
+    /// stays. Null for this message itself. A comparison's column names its
+    /// own answer.
+    String? regenerateFrom,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>
@@ -1412,36 +1419,6 @@ abstract class ChatShare with _$ChatShare {
 
   factory ChatShare.fromJson(Map<String, dynamic> json) =>
       _$ChatShareFromJson(json);
-}
-
-/// A chat the account has made a link for, in `chats.shared`.
-@freezed
-abstract class SharedChatDto with _$SharedChatDto {
-  const factory SharedChatDto({
-    required String chatId,
-    @Default('') String title,
-
-    /// The link to copy, as [ChatShare.url] builds it; null when the server
-    /// sent no share id or its address is not one a link can be made from.
-    String? url,
-
-    /// When the link last took the chat as it was (made or updated).
-    @Default(0) int updatedAtMs,
-  }) = _SharedChatDto;
-
-  factory SharedChatDto.fromJson(Map<String, dynamic> json) =>
-      _$SharedChatDtoFromJson(json);
-}
-
-/// Reply to `chats.shared`.
-@freezed
-abstract class SharedChatList with _$SharedChatList {
-  const factory SharedChatList({
-    @Default(<SharedChatDto>[]) List<SharedChatDto> chats,
-  }) = _SharedChatList;
-
-  factory SharedChatList.fromJson(Map<String, dynamic> json) =>
-      _$SharedChatListFromJson(json);
 }
 
 /// Params for `chats.setArchivedVisible`.

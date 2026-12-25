@@ -606,7 +606,6 @@ fn make_renderer(
             position: wry::dpi::LogicalPosition::new(0., 0.).into(),
             size: wry::dpi::LogicalSize::new(1600., 1200.).into(),
         })
-        .with_html(renderer_page())
         .with_navigation_handler(|url: String| {
             url.starts_with("about:") || url.starts_with("data:")
         })
@@ -614,7 +613,8 @@ fn make_renderer(
         .with_ipc_handler(move |request| {
             let _ = tx.unbounded_send(request.into_body());
         });
-    let view = InlineWebView::new(builder, window)?;
+    let view = InlineWebView::held(builder, window, &[], &[])?;
+    view.load(&renderer_page());
     let wk = window_key(window);
     let renderer = cx.svg_renderer();
     cx.spawn(async move |cx| {

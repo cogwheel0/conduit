@@ -44,6 +44,11 @@ final class FakeHermesServer {
   /// While set, a session's messages are answered only once it completes;
   /// [messagesAsked] completes when such a request has come in.
   Completer<void>? holdMessages;
+
+  /// While set, a new session waits for it before it is made;
+  /// [newSessionAsked] completes as one is asked for.
+  Completer<void>? holdNewSessions;
+  Completer<void> newSessionAsked = Completer<void>();
   Completer<void> messagesAsked = Completer<void>();
 
   /// While true, the jobs list is refused (409, an answer the daemon does
@@ -266,6 +271,8 @@ final class FakeHermesServer {
         });
       case ('POST', '/api/sessions'):
         final created = await body();
+        if (!newSessionAsked.isCompleted) newSessionAsked.complete();
+        await holdNewSessions?.future;
         final id = _id('sess');
         // Untitled when none is given, as a real server leaves it.
         final title = created['title'] as String?;

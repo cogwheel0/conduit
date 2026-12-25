@@ -201,6 +201,9 @@ pub struct ChatPane {
     /// The open new chat's temporary switch was moved by hand, so a later
     /// change to the default leaves it alone (until another chat opens).
     temporary_hand_chosen: bool,
+    /// The new chat shown is temporary only because it can be nothing else
+    /// ([`Self::temporary_fixed`]): nobody asked for it.
+    temporary_forced: bool,
     /// What the Chat and More menus offer for this chat: Chat Settings
     /// (Open WebUI chats with something to show or edit) and Tool Settings
     /// (the tools, filters and pipe with personal valves).
@@ -489,6 +492,7 @@ impl ChatPane {
                     // A first send of the last account's no longer holds
                     // this one's composer back.
                     this.starting = None;
+                    this.temporary_forced = false;
                     this.composer_store.update(cx, |c, cx| c.reset(cx));
                     this.composer.update(cx, |c, cx| c.forget_account(cx));
                     // The new account's draft for what is shown.
@@ -652,7 +656,12 @@ impl ChatPane {
             cx.observe(&stores.call, |_, _, cx| cx.notify()),
             // The title capsule shows the selected model; the menus follow
             // what the chat's settings offer.
+            cx.observe(&stores.session, |this, _, cx| {
+                this.follow_temporary_rule(cx);
+                cx.notify();
+            }),
             cx.observe(&composer_store, |this, _, cx| {
+                this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
                 this.sync_call_offer(cx);
                 this.load_hermes_commands(cx);
@@ -722,6 +731,7 @@ impl ChatPane {
             queue_noted: false,
             temporary_chosen: false,
             temporary_hand_chosen: false,
+            temporary_forced: false,
             settings_offer: SettingsOffer::default(),
             context_offered: std::cell::Cell::new(false),
             export_offered: std::cell::Cell::new(false),
@@ -971,6 +981,9 @@ impl ChatPane {
     /// the choice is recorded (it outlasts "temporary by default") and the
     /// same new chat stays, in its folder, with its settings.
     pub fn toggle_temporary(&mut self, cx: &mut Context<Self>) {
+        if self.temporary_fixed(cx) {
+            return;
+        }
         self.composer.update(cx, |c, cx| {
             c.temporary = !c.temporary;
             cx.emit(ChatComposerEvent::Temporary(c.temporary));
@@ -978,13 +991,71 @@ impl ChatPane {
         });
     }
 
+    /// The account may only have temporary chats: its server keeps no new one.
+    fn only_temporary(&self, cx: &App) -> bool {
+        self.stores
+            .session
+            .read(cx)
+            .capabilities()
+            .temporary_chats_only
+    }
+
+    /// So a new chat here is temporary, and its switch stays on. Not a Hermes
+    /// agent's, picked or named with `@`: its chats are not that server's.
+    fn temporary_fixed(&self, cx: &App) -> bool {
+        let next = self.composer_store.read(cx).next_model();
+        self.temporary_fixed_for(next.map(|m| m.id.as_str()), cx)
+    }
+
+    /// [`Self::temporary_fixed`] for a message that goes to `model`.
+    fn temporary_fixed_for(&self, model: Option<&str>, cx: &App) -> bool {
+        self.only_temporary(cx) && !model.is_some_and(|id| id.starts_with("hermes:"))
+    }
+
+    /// Keeps the new chat shown the kind its model and the account say, once
+    /// both are known. The chat changes in place, with the model it shows, so
+    /// asked again with nothing changed it stays as it is.
+    fn follow_temporary_rule(&mut self, cx: &mut Context<Self>) {
+        let store = self.composer_store.read(cx);
+        let new_chat = matches!(
+            self.stores.navigation.read(cx).selection(),
+            Selection::New { .. }
+        );
+        // Until the chat's own list and pick are in, the model named is the
+        // last chat's; a first send on its way has taken its kind with it.
+        if !new_chat
+            || self.chat.is_some()
+            || !store.models_settled()
+            || store.draft_reading()
+            || self.first_send_pending(cx)
+        {
+            return;
+        }
+        let fixed = self.temporary_fixed(cx);
+        let now = store.keeps_no_draft();
+        let temporary = fixed || (now && !self.temporary_forced);
+        if temporary == now {
+            return;
+        }
+        self.temporary_forced = fixed;
+        self.composer_store
+            .update(cx, |c, cx| c.change_new_chat_kind(temporary, cx));
+        self.composer.update(cx, |c, cx| {
+            c.temporary = temporary;
+            cx.notify();
+        });
+        cx.defer(crate::menus::refresh_menus);
+        cx.notify();
+    }
+
     pub fn can_save_temporary(&self, cx: &App) -> bool {
-        self.chat.as_ref().is_some_and(|c| {
-            let s = c.store.read(cx);
-            (s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary))
-                && !s.messages().is_empty()
-                && !s.is_streaming()
-        })
+        !self.only_temporary(cx)
+            && self.chat.as_ref().is_some_and(|c| {
+                let s = c.store.read(cx);
+                (s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary))
+                    && !s.messages().is_empty()
+                    && !s.is_streaming()
+            })
     }
 
     /// Save Chat: the open temporary chat becomes a stored one, and stays
@@ -1126,11 +1197,6 @@ impl ChatPane {
                 // unless the switch was just moved by hand.
                 let chosen = std::mem::take(&mut self.temporary_chosen);
                 self.temporary_hand_chosen = chosen;
-                let temporary = if chosen {
-                    temporary
-                } else {
-                    temporary || self.composer_store.read(cx).prefs.temporary_by_default
-                };
                 // A temporary chat keeps no draft, but starts in its folder
                 // all the same.
                 let folder = self
@@ -1139,6 +1205,20 @@ impl ChatPane {
                     .read(cx)
                     .new_chat_folder()
                     .map(str::to_string);
+                let default = self.composer_store.read(cx).prefs.temporary_by_default;
+                let asked = temporary || (!chosen && default);
+                let fixed = self.temporary_fixed(cx);
+                let store = self.composer_store.read(cx);
+                // The rule never changes the chat already shown from here,
+                // which would empty it: `follow_temporary_rule` does.
+                let shown = self.chat.is_none() && store.new_chat_folder() == folder.as_deref();
+                let temporary = asked
+                    || if shown {
+                        self.temporary_forced || (fixed && store.keeps_no_draft())
+                    } else {
+                        fixed
+                    };
+                self.temporary_forced = temporary && !asked;
                 let text = self.composer.read(cx).text(cx);
                 self.composer_store
                     .update(cx, |c, cx| c.switch_new_chat(folder, temporary, &text, cx));
@@ -1944,7 +2024,9 @@ impl ChatPane {
         let temporary = match self.stores.navigation.read(cx).selection() {
             Selection::New { temporary } => *temporary,
             Selection::Chat(_) | Selection::Area(_) => false,
-        } || self.composer.read(cx).temporary;
+        } || self.composer.read(cx).temporary
+            // The chat can still wait for a pick's answer before it follows.
+            || self.temporary_fixed_for(options.model.as_deref(), cx);
         let turn = options.into_turn(text.clone(), None, temporary);
         let call = self
             .stores
@@ -4442,6 +4524,7 @@ impl Render for ChatPane {
                 let s = chat.store.read(cx);
                 s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
             }),
+            saves: !self.only_temporary(cx),
             read_only,
             exports: read_only && self.read_only_export(cx).is_some(),
             live_down: live_shown,
@@ -4590,6 +4673,7 @@ impl Render for ChatPane {
                 // checked item (on: back to a kept chat).
                 HeaderItem::Pair(PairSecond::NewChatMenu) => {
                     let label = l10n.temporary_chat();
+                    let fixed = self.temporary_fixed(cx);
                     toolbar.trailing(GlassPair::new(
                         "chat-pair",
                         new_chat(),
@@ -4598,12 +4682,13 @@ impl Render for ChatPane {
                             .on_click({
                                 let folded = folded_entries.clone();
                                 Rc::new(move |e, window, cx| {
-                                    let menu = gpui_kit::component::native_menu::NativeMenu::new()
-                                        .menu_with_check(
-                                            label.clone(),
-                                            temporary,
-                                            Box::new(crate::actions::ToggleTemporaryChat),
-                                        );
+                                    let switch = gpui_kit::MenuItem::action(
+                                        label.clone(),
+                                        crate::actions::ToggleTemporaryChat,
+                                    )
+                                    .checked(temporary)
+                                    .disabled(fixed);
+                                    let menu = gpui_kit::Menu::new("").items([switch]).into();
                                     with_entries(menu, &folded).show(e.position(), window, cx);
                                 })
                             }),
@@ -4887,6 +4972,8 @@ struct HeaderState {
     chat_open: bool,
     /// The open chat is temporary (as opened, or as the server says).
     temporary: bool,
+    /// The account's server would keep it.
+    saves: bool,
     /// Another user's chat: none of its own commands.
     read_only: bool,
     /// The core lets this account export the chat (another user's too).
@@ -4916,8 +5003,8 @@ enum HeaderItem {
     LiveConnection,
     Computer,
     SidePane,
-    /// New Chat alone (another user's chat with nothing to export: no
-    /// menu).
+    /// New Chat alone (another user's chat with nothing to export, or a
+    /// temporary one that can't be saved: no menu).
     NewChat,
     /// The glass pair: New Chat and the second button.
     Pair(PairSecond),
@@ -5035,9 +5122,9 @@ fn header_items(s: &HeaderState) -> Vec<HeaderItem> {
     }
     items.push(if !s.chat_open {
         HeaderItem::Pair(PairSecond::NewChatMenu)
-    } else if s.temporary {
+    } else if s.temporary && s.saves {
         HeaderItem::Pair(PairSecond::SaveChat)
-    } else if s.read_only && !s.exports {
+    } else if s.temporary || s.read_only && !s.exports {
         HeaderItem::NewChat
     } else {
         HeaderItem::Pair(PairSecond::More)
@@ -5365,6 +5452,7 @@ mod header_tests {
         HeaderState {
             chat_open: true,
             temporary: false,
+            saves: true,
             read_only: false,
             exports: false,
             live_down: false,
@@ -5393,6 +5481,11 @@ mod header_tests {
             header_items(&temporary),
             vec![HeaderItem::Pair(PairSecond::SaveChat)]
         );
+        let only_temporary = HeaderState {
+            saves: false,
+            ..temporary
+        };
+        assert_eq!(header_items(&only_temporary), vec![HeaderItem::NewChat]);
         let new_chat = HeaderState {
             chat_open: false,
             ..plain()
@@ -7678,6 +7771,7 @@ mod tests {
         mod compare_refusals;
         mod files;
         mod settings;
+        mod temporary_only;
 
         /// The header's More › Temporary Chat in a new chat (it replaced the
         /// toolbar's clock): it flips this chat's temporary state whatever

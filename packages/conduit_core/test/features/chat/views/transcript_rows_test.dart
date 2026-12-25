@@ -38,6 +38,7 @@ void main() {
               'followUps': row.showFollowUps,
               'archived': row.isArchivedVariant,
               'replacesArchived': row.replacesArchivedAssistant,
+              'from': row.writtenAgainFrom,
             },
         ]).deepEquals(testCase['expected'] as List<dynamic>);
       });

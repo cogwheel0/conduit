@@ -24,7 +24,16 @@ import 'package:riverpod/riverpod.dart' show ProviderContainer;
 /// split by a row its server wrote) have one row, on the last. [within] is
 /// the whole open window when [messages] is a page of it, so an answer that
 /// runs on past the page's edge keeps its row where the window shows it.
-Map<String, List<String>> answerPartsOf(
+///
+/// With them, where each answer written again starts (`regenerateFrom`), for
+/// those that don't start at themselves.
+typedef AnswerPlaces = ({
+  Map<String, List<String>> parts,
+  Map<String, String> from,
+});
+
+/// The [AnswerPlaces] of [messages].
+AnswerPlaces answerPlacesOf(
   List<ChatMessage> messages, {
   required List<Model> models,
   required Map<String, Model>? lookup,
@@ -45,24 +54,31 @@ Map<String, List<String>> answerPartsOf(
     ],
   );
   final asked = {for (final m in messages) m.id};
-  return {
-    for (var i = 0; i < rows.length; i++)
-      if (layouts[i].showActionBar && asked.contains(rows[i].id))
-        rows[i].id: [for (final at in layouts[i].groupIndices) rows[at].id],
-  };
+  return (
+    parts: {
+      for (var i = 0; i < rows.length; i++)
+        if (layouts[i].showActionBar && asked.contains(rows[i].id))
+          rows[i].id: [for (final at in layouts[i].groupIndices) rows[at].id],
+    },
+    from: {
+      for (var i = 0; i < rows.length; i++)
+        if (layouts[i].writtenAgainFrom case final from?
+            when from != i && asked.contains(rows[i].id))
+          rows[i].id: rows[from].id,
+    },
+  );
 }
 
-/// The owners in [parts] (`answerParts` of a window an older [page]
-/// joined) whose rows act on a part of the page, though they are not in it:
-/// their answers run on past the page's edge, so they go again with it.
-Set<String> ownersAcross(
-  List<ChatMessage> page,
-  Map<String, List<String>> parts,
-) {
+/// The messages of a window an older [page] joined that are not in it, though
+/// their [places] name a part of the page: their answers run on past the
+/// page's edge, so they go again with it.
+Set<String> answersAcross(List<ChatMessage> page, AnswerPlaces places) {
   final paged = {for (final m in page) m.id};
   return {
-    for (final MapEntry(key: owner, value: ids) in parts.entries)
+    for (final MapEntry(key: owner, value: ids) in places.parts.entries)
       if (!paged.contains(owner) && ids.any(paged.contains)) owner,
+    for (final MapEntry(key: answer, value: from) in places.from.entries)
+      if (!paged.contains(answer) && paged.contains(from)) answer,
   };
 }
 

@@ -384,7 +384,7 @@ impl Focusable for ChatComposer {
 
 /// Text given to the field ([`ChatComposer::give_text`]).
 #[derive(Clone, Debug)]
-enum Given {
+pub(crate) enum Given {
     /// At the caret.
     AtCaret(String),
     /// A saved recording's words, after what the field holds.
@@ -461,15 +461,15 @@ impl ChatComposer {
                         cx.notify();
                     }
                     // The draft read landed: the stored draft goes into the
-                    // field, which took no text meanwhile (what was given
-                    // waits), caret at its end. It never writes over text.
+                    // field, before the words of a new chat that became one
+                    // that keeps a draft. It never writes over text.
                     ComposerEvent::DraftLoaded { key, text }
                         if store.read(cx).draft_key() == Some(key) =>
                     {
                         if this.text(cx).is_empty() {
                             this.set_text(text, window, cx);
                         } else {
-                            this.insert_at(0, text, window, cx);
+                            this.restore_with(text, &[], window, cx);
                             this.text_changed(cx);
                         }
                     }
@@ -3215,7 +3215,7 @@ impl ChatComposer {
     }
 
     /// [`Self::give_text`] for any [`Given`].
-    fn give(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn give(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.composer.read(cx);
         if store.draft_reading() {
             self.waiting.push((store.ticket(), given));

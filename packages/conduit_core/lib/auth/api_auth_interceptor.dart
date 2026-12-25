@@ -32,6 +32,10 @@ enum AuthFailureKind {
   /// ([isOpenWebUiError]).
   sessionRejected,
 
+  /// As [sessionRejected], once [ApiAuthInterceptor.renewSession] was asked
+  /// for a renewal and none came.
+  sessionNotRenewed,
+
   /// Something else refused it with a 401 or 403: a reverse proxy in front
   /// of the server, wanting a sign-in of its own.
   proxyPage,
@@ -76,6 +80,11 @@ class ApiAuthInterceptor extends Interceptor {
   /// answers.
   Future<String?> Function(String staleToken)? renewSession;
   Future<void> Function()? onTokenInvalidated;
+
+  /// Told when a request was refused in words that can mean that the token in
+  /// use is dead, and no renewal answers it. The session endpoint's own refusal
+  /// goes to [onAuthTokenInvalid].
+  void Function()? onTokenRefused;
 
   // Public endpoints that don't require authentication. The two-step sign-in
   // routes (Open WebUI 0.12) authenticate with the challenge token in their
@@ -414,7 +423,23 @@ class ApiAuthInterceptor extends Interceptor {
       unawaited(_renewAndResendOnce(err, renew, resend, handler));
       return;
     }
+    _noteRefusedToken(err.requestOptions, err.response, refused: refused);
     _answerError(err, handler);
+  }
+
+  void _noteRefusedToken(
+    RequestOptions options,
+    Response<dynamic>? response, {
+    bool? refused,
+  }) {
+    if ((refused ?? _refusesTheToken(response)) &&
+        options.extra['suppressAuthFailureNotification'] != true &&
+        options.extra[candidateAuthTokenExtraKey] is! String &&
+        options.extra[_requestAuthRevisionExtraKey] == _authRevision &&
+        options.extra[_requestAuthTokenExtraKey] == _authToken &&
+        !_shouldNotifyAuthFailure(_endpointPath(options.path))) {
+      onTokenRefused?.call();
+    }
   }
 
   /// The `detail` of [response]'s refusal. A streamed body is read up to
@@ -595,6 +620,7 @@ class ApiAuthInterceptor extends Interceptor {
         _refusedTheSessionToken(options, response, refused: true)) {
       await _renewAndResendAcceptedOnce(response, renew, resend, handler);
     } else {
+      _noteRefusedToken(options, response, refused: true);
       handler.next(response);
     }
   }
@@ -698,9 +724,19 @@ class ApiAuthInterceptor extends Interceptor {
     Future<Response<dynamic>> Function(RequestOptions options) resend,
     ErrorInterceptorHandler handler,
   ) async {
-    // A renewal that did not come answered the refusal itself (signed out,
-    // or the connection issue shown): passed on without telling it again.
-    if (await _renewedFrom(err.requestOptions, renew) == null) {
+    // A renewal that did not come answered the refusal itself (signed out, or
+    // the connection issue shown), or there was nothing to renew with, which
+    // ends the session once its own endpoint is the one refusing.
+    final options = err.requestOptions;
+    if (await _renewedFrom(options, renew) == null) {
+      if (_shouldNotifyAuthFailure(_endpointPath(options.path)) &&
+          options.extra['suppressAuthFailureNotification'] != true &&
+          options.extra[_requestAuthTokenExtraKey] == _authToken) {
+        _notifyAuthFailure(
+          'the session was refused, and nothing renewed it',
+          AuthFailureKind.sessionNotRenewed,
+        );
+      }
       handler.next(err);
       return;
     }
