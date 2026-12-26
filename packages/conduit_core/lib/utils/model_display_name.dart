@@ -137,13 +137,30 @@ String? modelPickerSubtitle(
   return description == null || description.isEmpty ? null : description;
 }
 
+/// Human-readable source label for locally configured direct models.
+///
+/// Only for a model this device made: a server can put the same metadata on
+/// its own.
+String? directModelSourceLabel(Model model) {
+  if (!isLocallyMintedDirectModel(model)) return null;
+  final profileName = model.metadata?['profileName']?.toString().trim();
+  return profileName == null || profileName.isEmpty ? 'Direct' : profileName;
+}
+
 /// The tags a model picker shows beside [model]: its own, without the
-/// device [modelPickerSubtitle] already names.
+/// device [modelPickerSubtitle] already names, and the Direct connection it
+/// comes from, unless the model is named as that is.
 List<String> modelPickerTags(Model model) {
   final device = tetherModelDeviceTag(model);
-  final tags = model.modelTags;
-  if (device == null) return tags;
-  return [for (final tag in tags) if (tag != device) tag];
+  final source = directModelSourceLabel(model);
+  final tags = <String, String>{};
+  for (final tag in [
+    ...model.modelTags,
+    if (source != displayNameForModel(model)) ?source,
+  ]) {
+    if (tag != device) tags.putIfAbsent(tag.toLowerCase(), () => tag);
+  }
+  return tags.values.toList();
 }
 
 /// The id segment after the last `/` (`openai/gpt-5-mini` → `gpt-5-mini`),

@@ -309,6 +309,38 @@ void main() {
     });
   });
 
+  test('a Direct model\'s tags name its connection, once', () {
+    List<String> tagsFor(String connection, {List<String> tags = const []}) =>
+        modelPickerTags(
+          DirectModelRegistry().replaceProfileModels(
+            DirectConnectionProfile(
+              id: 'pier',
+              name: connection,
+              adapterKey: 'ollama',
+              baseUrl: 'http://localhost:11434',
+              tags: tags,
+            ),
+            [DirectRemoteModel(id: 'heron', name: 'Heron')],
+          ).single,
+        );
+
+    expect(tagsFor('Pier models', tags: ['Local']), ['Local', 'Pier models']);
+    expect(tagsFor('Pier models', tags: ['pier models']), ['pier models']);
+    // Apple's connections are named as their models are.
+    expect(tagsFor('Heron'), isEmpty);
+    // A server can put the same words on its own model.
+    expect(
+      modelPickerTags(
+        const Model(
+          id: 'heron',
+          name: 'Heron',
+          metadata: {'profileName': 'Pier models'},
+        ),
+      ),
+      isEmpty,
+    );
+  });
+
   test('the bundled catalog names the test server models', () {
     final bundled = ModelLogoCatalog.fromJson(
       jsonDecode(
