@@ -919,6 +919,9 @@ class AdaptiveContextMenu extends StatelessWidget {
       );
     }
     return GestureDetector(
+      // Told as a tap of its own, it would make a second, nameless stop
+      // around the child's.
+      excludeFromSemantics: true,
       onSecondaryTapDown: (details) => showAdaptiveContextMenu(
         context: context,
         actions: actions,
@@ -929,22 +932,24 @@ class AdaptiveContextMenu extends StatelessWidget {
           0,
         ),
       ),
-      onLongPress: () {
-        final renderObject = context.findRenderObject();
-        if (renderObject is! RenderBox || !renderObject.attached) {
-          return;
-        }
-        final topLeft = renderObject.localToGlobal(Offset.zero);
-        final bottomRight = renderObject.localToGlobal(
-          renderObject.size.bottomRight(Offset.zero),
-        );
-        showAdaptiveContextMenu(
-          context: context,
-          actions: actions,
-          globalAnchor: Rect.fromPoints(topLeft, bottomRight),
-        );
-      },
-      child: child,
+      child: GestureDetector(
+        onLongPress: () {
+          final renderObject = context.findRenderObject();
+          if (renderObject is! RenderBox || !renderObject.attached) {
+            return;
+          }
+          final topLeft = renderObject.localToGlobal(Offset.zero);
+          final bottomRight = renderObject.localToGlobal(
+            renderObject.size.bottomRight(Offset.zero),
+          );
+          showAdaptiveContextMenu(
+            context: context,
+            actions: actions,
+            globalAnchor: Rect.fromPoints(topLeft, bottomRight),
+          );
+        },
+        child: child,
+      ),
     );
   }
 }

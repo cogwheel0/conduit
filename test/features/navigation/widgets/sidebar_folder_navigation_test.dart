@@ -18,8 +18,10 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -527,6 +529,58 @@ void main() {
     expect(NavigationService.currentRoute, '/chat');
     expect(find.text('Child Folder'), findsOneWidget);
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a chat row is one stop, and a folder row one more for its '
+        'arrow (${platform.name})', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final semantics = tester.ensureSemantics();
+      final timestamp = DateTime(2026, 1, 1);
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          conversations: [
+            Conversation(
+              id: 'chat',
+              title: 'Sketch Chat',
+              createdAt: timestamp,
+              updatedAt: timestamp,
+              messages: const [],
+            ),
+          ],
+          folders: const [
+            Folder(id: 'parent-folder', name: 'Harbour', isExpanded: false),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The rows' stops, and any that takes a tap without a name.
+      Set<(String, String)> stops() => {
+        for (final node
+            in find.semantics.byAction(SemanticsAction.tap).evaluate())
+          if (node.getSemanticsData() case final data
+              when !node.isMergedIntoParent && data.tooltip.isEmpty)
+            if (data.label.split('\n').first case final name
+                when const {'', 'Harbour', 'Sketch Chat'}.contains(name))
+              (name, data.value),
+      };
+
+      expect(stops(), {
+        ('Sketch Chat', ''),
+        ('Harbour', ''),
+        ('Harbour', 'Collapsed'),
+      });
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('folder-expand-parent-folder')),
+      );
+      await tester.pumpAndSettle();
+      expect(stops(), contains(('Harbour', 'Expanded')));
+      semantics.dispose();
+    });
+  }
 
   // The server kept the state the folder was last left in on the web; a tap
   // here only lasted until the app was closed.

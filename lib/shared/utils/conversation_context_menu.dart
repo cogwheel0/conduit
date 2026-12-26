@@ -119,6 +119,8 @@ class _ConduitContextMenuState extends State<ConduitContextMenu> {
     if (PlatformInfo.isIOS) {
       return GestureDetector(
         behavior: HitTestBehavior.translucent,
+        // Told as a tap of its own, it would make a second, nameless stop.
+        excludeFromSemantics: true,
         onSecondaryTapDown: (details) => showAdaptiveContextMenu(
           context: context,
           actions: adaptiveActions,
