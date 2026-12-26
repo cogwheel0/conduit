@@ -409,7 +409,19 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       (_, _) => _readForRenewedSession(),
     );
     final cached = await _storage.getLocalBackendConfig();
+    final shown = _shown;
+    final said = await shown?.answer;
     if (ref.mounted) {
+      // A start builds this several times while one session settles, and keeps
+      // nothing before the account is known. So the answer shown is taken
+      // again, to be saved for whose it is, and the server isn't asked again.
+      if (api != null &&
+          identical(_shown, shown) &&
+          _answered(api) &&
+          _answersSession(said)) {
+        _newest ??= shown;
+        _shown = null;
+      }
       // The saved answer tells a send the server's memory default before
       // the refresh below answers, or when it fails.
       if (cached != null &&
@@ -481,6 +493,9 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
   /// The session in use, a renewed token being the same one.
   String? get _session =>
       openWebUiSessionKey(ref.read(apiAuthTokenMirrorProvider));
+
+  /// Whether the answer shown is one to [api]'s session.
+  bool _answered(ApiService api) => _shown?.isFor(api, _session) ?? false;
 
   /// A new read for [api]'s session. With [join] its first answer will do: that
   /// of the newest read, as long as nobody has shown it.
@@ -570,10 +585,11 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     // result below.
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
+    final firstWillDo = join && !_answered(api);
     final server = await ref.read(activeServerProvider.future);
     if (!ref.mounted || api.serverConfig.id != server?.id) return;
-    final answered = _shown?.isFor(api, _session) ?? false;
-    await _take(_read(api, join: join && !answered));
+    if (firstWillDo && _answered(api)) return;
+    await _take(_read(api, join: firstWillDo));
   }
 
   /// Shows the answer to [read], unless the account it was asked for moved on
