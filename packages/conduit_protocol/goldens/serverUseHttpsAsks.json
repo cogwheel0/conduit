@@ -1,0 +1,6 @@
+{
+  "outcome": "needsConfirmation",
+  "confirmation": "sendSession",
+  "host": "chat.example",
+  "confirmationId": "d1f6c1de-7a55-4a55-8f0e-2f5f3c1b9e64"
+}

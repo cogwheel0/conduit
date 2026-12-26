@@ -30,6 +30,31 @@ List<ContentBlocker> heldContentBlockers({
       ContentBlocker.fromMap(rule),
 ];
 
+/// The answer of a held page's own [address] to [request], for Android's web
+/// view: [document], with a header that lets it and every frame in it connect
+/// to nothing. Text given to the web view carries no headers. Null for any
+/// other request, which the page's policy and the view's settings judge.
+///
+/// Chromium's web view knows the header from version 152 on. An older one
+/// leaves it unread.
+WebResourceResponse? heldPageAnswer(
+  WebResourceRequest request, {
+  required String address,
+  required String document,
+}) => request.isForMainFrame == true && request.url.rawValue == address
+    ? WebResourceResponse(
+        contentType: 'text/html',
+        contentEncoding: 'utf-8',
+        statusCode: 200,
+        reasonPhrase: 'OK',
+        headers: const {
+          'Connection-Allowlist': '()',
+          'Cache-Control': 'no-store',
+        },
+        data: utf8.encode(document),
+      )
+    : null;
+
 /// How long a view keeps its turn when it never says that its page loads.
 const Duration heldWebViewTurnLimit = Duration(seconds: 2);
 

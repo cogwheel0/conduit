@@ -50,6 +50,61 @@ void main() {
   });
 
   group('registerSpecMethod', () {
+    test('tells a caller who asked while its call waits for a person, and '
+        'nobody else', () async {
+      for (final token in [7, null]) {
+        final pipe = StreamChannelController<String>(sync: true);
+        final server = json_rpc.Peer(pipe.local);
+        final first = Completer<void>();
+        final second = Completer<void>();
+        final late = Completer<void>();
+        late final Zone zone;
+        registerSpecMethod(server, ConduitMethodSpecs.systemPing, (_) async {
+          zone = Zone.current;
+          callWaitsForPerson(first.future);
+          callWaitsForPerson(second.future);
+          await Future.wait([first.future, second.future]);
+          return const PongResult(uptimeMs: 1, serverTimeMs: 2);
+        });
+        unawaited(server.listen());
+        addTearDown(server.close);
+        final frames = <Map<String, dynamic>>[];
+        final answered = Completer<void>();
+        pipe.foreign.stream.listen((text) {
+          final frame = jsonDecode(text) as Map<String, dynamic>;
+          frames.add(frame);
+          if (frame.containsKey('id')) answered.complete();
+        });
+        pipe.foreign.sink.add(
+          jsonEncode(<String, Object?>{
+            'jsonrpc': '2.0',
+            'id': 1,
+            'method': ConduitMethodSpecs.systemPing.name,
+            'params': {kWaitToken: ?token},
+          }),
+        );
+        await pumpEventQueue();
+        first.complete();
+        await pumpEventQueue();
+        second.completeError(StateError('Nobody answered.'));
+        await pumpEventQueue();
+        // The call is over; what it started may still ask.
+        zone.run(() => callWaitsForPerson(late.future));
+        await answered.future;
+        await pumpEventQueue();
+        final told = [
+          for (final frame in frames)
+            if (frame['method'] == kWaitNotification) frame['params'],
+        ];
+        expect(told, [
+          if (token != null) ...[
+            {kWaitToken: token, 'waits': true},
+            {kWaitToken: token, 'waits': false},
+          ],
+        ]);
+      }
+    });
+
     /// A refused call's answer never sends its params back: json_rpc_2 would
     /// copy the request into the error's data, a code or a password with it.
     test('a refused call never echoes its params on the wire', () async {

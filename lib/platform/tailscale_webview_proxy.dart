@@ -218,15 +218,15 @@ final class TailscaleWebViewGate {
   /// still refuses every host, or doesn't know the tailnet. With no rule in
   /// force, [page], as it will be loaded, loads only if it needs none.
   /// Without one it is a page of the app's own, which may ask for any host:
-  /// it loads only where the system takes no such rule at all, as nothing
-  /// could ever open it there.
+  /// it loads only where the system can't take that rule, as nothing could
+  /// ever open it there. A rule it could take and didn't keeps it shut.
   static Future<bool> embedReady([Uri? page]) async {
     final proxy = debugEmbedRule?.sync ?? _platformSync;
     if (proxy == null) return true;
     final router = debugEmbedRule?.router ?? TailscaleRouter.instance;
-    bool? takesRules;
-    final told = (debugEmbedRule?.takesRules ?? _systemTakesRules()).then(
-      (takes) => takesRules = takes,
+    WebViewRules? takes;
+    final told = (debugEmbedRule?.takes ?? _systemTakes()).then(
+      (told) => takes = told,
     );
     final limit = Completer<bool>();
     final timer = Timer(kTailscaleNodeWait, () => limit.complete(false));
@@ -242,7 +242,7 @@ final class TailscaleWebViewGate {
       if (await Future.any([proxy.applied, limit.future])) return true;
       if (page == null) {
         await Future.any([told, limit.future]);
-        return takesRules == false;
+        return takes != null && !takes!.canTake(router);
       }
     } finally {
       timer.cancel();
@@ -262,24 +262,22 @@ final class TailscaleWebViewGate {
   static ({
     TailscaleRouter router,
     WebViewProxySync<TailscaleRouter> sync,
-    Future<bool> takesRules,
+    Future<WebViewRules> takes,
   })?
   debugEmbedRule;
 
-  /// Whether this system's web views take the rules [_syncWebViewProxy] sets:
-  /// from iOS 17, and on Android with a web view that can proxy only some
-  /// hosts. True when it can't be told.
-  static Future<bool> _systemTakesRules() async {
-    if (Platform.isIOS) return PlatformInfo.iOSVersion >= 17;
+  /// The rules this system's web views take: from iOS 17, and on Android by
+  /// its web view. The most when it can't be told.
+  static Future<WebViewRules> _systemTakes() async {
+    if (Platform.isIOS) {
+      return PlatformInfo.iOSVersion >= 17
+          ? WebViewRules.someHosts
+          : WebViewRules.none;
+    }
     try {
-      return await WebViewFeature.isFeatureSupported(
-            WebViewFeature.PROXY_OVERRIDE,
-          ) &&
-          await WebViewFeature.isFeatureSupported(
-            WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
-          );
+      return await _androidTakes();
     } catch (_) {
-      return true;
+      return WebViewRules.someHosts;
     }
   }
 
@@ -566,13 +564,9 @@ Future<bool> _setProxy(
     return _ownStoresFollow(current);
   }
   if (!Platform.isAndroid) return false;
-  final supportsOverride = await WebViewFeature.isFeatureSupported(
-    WebViewFeature.PROXY_OVERRIDE,
-  );
-  if (!supportsOverride) return false;
-  final supportsReverseBypass = await WebViewFeature.isFeatureSupported(
-    WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
-  );
+  final takes = await _androidTakes();
+  if (takes == WebViewRules.none) return false;
+  final supportsReverseBypass = takes == WebViewRules.someHosts;
   if (!current()) return false;
   final everyHost = androidProxiedDomains == null;
   if (!supportsReverseBypass && refusing && !everyHost) {
@@ -588,6 +582,37 @@ Future<bool> _setProxy(
     ),
   );
   return true;
+}
+
+/// The rules a system's web views take: none, one for every host less some, or
+/// one that names its hosts.
+enum WebViewRules {
+  none,
+  everyHost,
+  someHosts;
+
+  /// Whether they can take the rule for [router], as [_setProxy] sets it: a
+  /// web view with rules for every host only is left without one while that
+  /// would refuse every site.
+  bool canTake(TailscaleRouter router) => switch (this) {
+    none => false,
+    someHosts => true,
+    everyHost =>
+      router.config.enabled && router.status.hasProxyReady ||
+          router.webViewsHeldBack ||
+          webViewRuleDomains(router).match.isEmpty,
+  };
+}
+
+Future<WebViewRules> _androidTakes() async {
+  if (!await WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+    return WebViewRules.none;
+  }
+  return await WebViewFeature.isFeatureSupported(
+        WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
+      )
+      ? WebViewRules.someHosts
+      : WebViewRules.everyHost;
 }
 
 /// Android's proxy settings for a rule: the hosts [androidProxiedDomains]

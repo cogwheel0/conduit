@@ -169,4 +169,33 @@ void main() {
     await tester.pumpAndSettle();
     check(clipboard).isNull();
   });
+
+  testWidgets('a NUL character in a long file is copied as it is, and one '
+      'outside the basic plane', (tester) async {
+    final text = [
+      for (var i = 0; i < 20000; i++)
+        '\u{10000}High\u0000water $i\u0000\u{10000}',
+    ].join('\n');
+    await open(tester, text);
+    // To where the second piece begins.
+    final pieces = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Text),
+    );
+    for (var turn = 0; pieces.evaluate().length < 2 && turn < 100; turn++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -200));
+      await tester.pumpAndSettle();
+    }
+    final region = tester.state<SelectableRegionState>(
+      find.byType(SelectableRegion),
+    );
+    region.selectAll(SelectionChangedCause.toolbar);
+    await tester.pumpAndSettle();
+    region.contextMenuButtonItems
+        .firstWhere((item) => item.type == ContextMenuButtonType.copy)
+        .onPressed!();
+    await tester.pumpAndSettle();
+    check(clipboard!.length).isGreaterThan(2100);
+    check(text).contains(clipboard!);
+  });
 }

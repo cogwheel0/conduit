@@ -1,0 +1,26 @@
+{
+  "about": "What the daemon answers a window that opens a stored chat of an Open WebUI account: the chat's models, then the composer's options for the model they name. packages/conduit_services holds its answers to this, whatever model the app itself has selected; the Mac's test hands them to its window and reads the + menu.",
+  "list": {
+    "models": [
+      { "id": "gpt-5", "name": "gpt-5" },
+      { "id": "gpt-6", "name": "gpt-6" }
+    ],
+    "selectedId": "gpt-5"
+  },
+  "options": {
+    "webSearch": true,
+    "imageGeneration": true,
+    "attachments": {
+      "files": true,
+      "serverFiles": true,
+      "images": true,
+      "webPage": true,
+      "mcpContent": false,
+      "notesAndKnowledge": true
+    },
+    "context": true,
+    "attachmentRoute": { "destination": "openWebUi" },
+    "voiceCall": true,
+    "dictation": true
+  }
+}
