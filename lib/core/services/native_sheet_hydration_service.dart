@@ -1260,13 +1260,13 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final settingsFuture = _readHeld(
-        personalizationSettingsProvider,
-        personalizationSettingsProvider.future,
-      );
-      final modelsFuture = _readHeld(modelsProvider, modelsProvider.future);
-      final settings = await settingsFuture;
-      final models = await modelsFuture;
+      final (settings, models) = await (
+        _readHeld(
+          personalizationSettingsProvider,
+          personalizationSettingsProvider.future,
+        ),
+        _readHeld(modelsProvider, modelsProvider.future),
+      ).wait;
       final memoriesPermitted = await _ref.read(
         memoriesPermittedProvider.future,
       );
@@ -1876,24 +1876,13 @@ class NativeSheetHydrationService {
     BuildContext context,
     AppLocalizations l10n,
   ) async {
-    // Held while the page waits: Riverpod retries a failed read only while
-    // something listens, and the page would otherwise wait for it forever.
-    final listening = [
-      _ref.listen(personalizationSettingsProvider, (_, _) {}),
-      _ref.listen(userMemoriesProvider, (_, _) {}),
-    ];
     try {
-      // What could not be read is read again each time the page opens.
-      if (_ref.read(personalizationSettingsProvider).hasError) {
-        _ref.invalidate(personalizationSettingsProvider);
-      }
-      if (_ref.read(userMemoriesProvider).hasError) {
-        _ref.invalidate(userMemoriesProvider);
-      }
       final (settings, memories) = await (
-        _ref.read(personalizationSettingsProvider.future),
-        _ref
-            .read(userMemoriesProvider.future)
+        _readHeld(
+          personalizationSettingsProvider,
+          personalizationSettingsProvider.future,
+        ),
+        _readHeld(userMemoriesProvider, userMemoriesProvider.future)
             .then<List<ServerMemory>?>((memories) => memories)
             .onError<ServerMemoriesOffException>((_, _) => null),
       ).wait;
@@ -1962,10 +1951,6 @@ class NativeSheetHydrationService {
         l10n.unableToLoadOpenWebuiSettings,
         retry: l10n.retry,
       );
-    } finally {
-      for (final subscription in listening) {
-        subscription.close();
-      }
     }
   }
 
@@ -2233,7 +2218,9 @@ class NativeSheetHydrationService {
   ) async {
     final held = _ref.listen(provider, (_, _) {});
     try {
-      if (_ref.read(provider).hasError) _ref.invalidate(provider);
+      final state = _ref.read(provider);
+      // One that loads is asked already, or is about to be again.
+      if (state.hasError && !state.isLoading) _ref.invalidate(provider);
       return await _ref.read(future);
     } finally {
       held.close();
