@@ -8,6 +8,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_loading.dart';
 import '../../../shared/widgets/on_screen_scope.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
@@ -29,6 +30,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -297,10 +299,19 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         for (final session in sessions)
           if (!session.pinned) session,
       ];
+      // Over the conversations, or over what there is of them.
+      final anyUnread = hermesMarkAllReadOffer([...listed, ...archivedListed]);
+      final menu = anyUnread == null
+          ? null
+          : _SessionsMenu(anyUnread: anyUnread);
       return [
         if (pinned.isNotEmpty) ...[
           SliverToBoxAdapter(
-            child: _SectionHeader(title: l10n.pinned, count: pinned.length),
+            child: _SectionHeader(
+              title: l10n.pinned,
+              count: pinned.length,
+              trailing: recent.isEmpty ? menu : null,
+            ),
           ),
           _sessionList(pinned),
         ],
@@ -309,6 +320,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             child: _SectionHeader(
               title: l10n.hermesConversationsTitle,
               count: recent.length,
+              trailing: menu,
             ),
           ),
           _sessionList(recent),
@@ -328,6 +340,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
               key: const ValueKey<String>('hermes-archived-sessions'),
               title: l10n.archived,
               count: archived.length,
+              trailing: sessions.isEmpty ? menu : null,
               expanded: _showArchived,
               onToggle: () {
                 ConduitHaptics.selectionClick();
@@ -650,6 +663,49 @@ class _HiddenScheduledRuns extends StatelessWidget {
   }
 }
 
+/// The conversations' menu, where the gateway keeps read state: Mark All as
+/// Read, for every session, archived ones too.
+class _SessionsMenu extends ConsumerWidget {
+  const _SessionsMenu({required this.anyUnread});
+
+  final bool anyUnread;
+
+  Future<void> _markAllRead(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context)!;
+    final marking = ref.read(hermesMarkAllReadProvider.notifier);
+    // The list is drawn anew while it runs, and the menu with it.
+    final page = Navigator.of(context, rootNavigator: true).context;
+    String? failure;
+    try {
+      final notMarked = await marking.run();
+      if (notMarked > 0) failure = l10n.hermesMarkAllReadPartly(notMarked);
+    } on Object {
+      failure = l10n.hermesSessionUpdateFailed;
+    }
+    if (failure != null && page.mounted) {
+      UiUtils.showMessage(page, failure, isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    return AdaptivePopupMenuButton.icon<String>(
+      key: const ValueKey<String>('hermes-sessions-menu'),
+      icon: Icons.more_horiz,
+      semanticLabel: l10n.more,
+      items: [
+        AdaptivePopupMenuItem(
+          value: 'mark-all-read',
+          label: l10n.markAllAsRead,
+          enabled: anyUnread && !ref.watch(hermesMarkAllReadProvider),
+        ),
+      ],
+      onSelected: (_, _) => unawaited(_markAllRead(context, ref)),
+    );
+  }
+}
+
 /// Section header with an optional count badge.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
@@ -658,10 +714,14 @@ class _SectionHeader extends StatelessWidget {
     this.count,
     this.expanded,
     this.onToggle,
+    this.trailing,
   });
 
   final String title;
   final int? count;
+
+  /// At the header's end, beside what [onToggle] takes.
+  final Widget? trailing;
 
   /// Disclosure state; null renders a plain, non-collapsible header.
   final bool? expanded;
@@ -713,11 +773,20 @@ class _SectionHeader extends StatelessWidget {
       ),
     );
 
-    if (onToggle == null) return header;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onToggle,
-      child: header,
+    final row = onToggle == null
+        ? header
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onToggle,
+            child: header,
+          );
+    if (trailing == null) return row;
+    return Row(
+      children: [
+        Expanded(child: row),
+        trailing!,
+        const SizedBox(width: Spacing.sm),
+      ],
     );
   }
 }

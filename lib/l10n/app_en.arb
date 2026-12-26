@@ -1244,6 +1244,10 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAllAsRead": "Mark All as Read",
+  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes chat read, archived ones too, so no unread dot is left on them."},
+  "hermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
+  "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Mark as Read",
   "@markAsRead": {
     "description": "Menu action that marks a Hermes chat read on its gateway, so it no longer shows as unread."

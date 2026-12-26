@@ -226,6 +226,8 @@
   "enterChatName": "Ingresa nombre de conversación",
   "failedToRenameChat": "No se pudo renombrar la conversación",
   "failedToUpdateArchive": "No se pudo actualizar el archivo",
+  "markAllAsRead": "Marcar todo como leído",
+  "hermesMarkAllReadPartly": "{count, plural, =1{No se pudo marcar 1 chat como leído.} other{No se pudieron marcar {count} chats como leídos.}}",
   "markAsRead": "Marcar como leída",
   "markAsUnread": "Marcar como no leída",
   "failedToMarkChatUnread": "No se pudo marcar la conversación como no leída",

@@ -34,6 +34,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -77,6 +78,12 @@ class HermesSessionTile extends ConsumerWidget {
         selected: selected,
         isLoading: isOpening,
         isGenerating: isGenerating,
+        unread: hermesSessionShowsUnread(
+          session,
+          selected: selected,
+          generating: isGenerating,
+          markingAll: ref.watch(hermesMarkAllReadProvider),
+        ),
         onTap: () => openHermesSession(context, ref, session),
       ),
     );

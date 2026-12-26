@@ -325,6 +325,8 @@
   "enterChatName": "채팅 이름 입력",
   "failedToRenameChat": "채팅 이름 변경 실패",
   "failedToUpdateArchive": "보관 업데이트 실패",
+  "markAllAsRead": "모두 읽음으로 표시",
+  "hermesMarkAllReadPartly": "채팅 {count}개를 읽음으로 표시하지 못했습니다.",
   "markAsRead": "읽음으로 표시",
   "markAsUnread": "읽지 않음으로 표시",
   "failedToMarkChatUnread": "채팅을 읽지 않음으로 표시하지 못했습니다",
