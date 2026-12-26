@@ -18,6 +18,18 @@ class _Client extends FakeSyncApiClient {
   /// Its version cannot be read again.
   bool versionFails = false;
 
+  /// A save lands, and nothing is heard of it.
+  bool losesAnswers = false;
+
+  @override
+  Future<Map<String, dynamic>?> updateChat(
+    String id,
+    Map<String, dynamic> fullBlob,
+  ) async {
+    final answer = await super.updateChat(id, fullBlob);
+    return losesAnswers ? throw StateError('no answer') : answer;
+  }
+
   @override
   Future<bool> keepsAnswersLeftOut({bool again = false}) async =>
       again && versionFails
@@ -230,6 +242,278 @@ void main() {
     await push.pushUpdateChat(_chatId);
     check(named(1)).unorderedEquals(['a2']);
     await both({'a1': 'Celadon, thin.', 'a2': 'Cone ten!', 'b1': 'Ash.'});
+  });
+
+  Future<void> merge(String id, [String text = 'Both']) =>
+      db.chatsDao.patchMessageMergedWithOutbox(
+        _chatId,
+        id,
+        merged: {'content': text, 'status': true},
+        updatedAt: 7000,
+      );
+  Future<void> call(String id) => db.chatsDao.patchMessageVoice(
+    _chatId,
+    id,
+    voice: {'duration': 4},
+    updatedAt: 7000,
+    enqueueUpdate: true,
+  );
+  Map<String, dynamic> sent(int save, String id) =>
+      ((saves[save]['history'] as Map)['messages'] as Map)[id]
+          as Map<String, dynamic>;
+  Object? mergedThere(String id) =>
+      (stored()[id]['merged'] as Map?)?['content'];
+
+  group('a change beside the text', () {
+    void changeThere() =>
+        elsewhere((_, messages) => messages['a2']['content'] = 'Cone nine.');
+
+    for (final (what, change, field) in [
+      ('merged answers', () => merge('a2'), 'merged'),
+      ('the record of a call', () => call('a2'), 'meta'),
+    ]) {
+      test('$what: the text changed elsewhere stays, however often it is '
+          'saved', () async {
+        changeThere();
+        for (var n = 0; n < 2; n++) {
+          await change();
+          await push.pushUpdateChat(_chatId);
+        }
+        for (final save in [0, 1]) {
+          check(sent(save, 'a2').keys)
+            ..not((it) => it.contains('content'))
+            ..contains(field)
+            ..contains('parentId');
+        }
+        check(saves).length.equals(2);
+        await both({'a2': 'Cone nine.'});
+        check(stored()['a2'][field]).isNotNull();
+      });
+    }
+
+    test('goes with the text once that changed here too', () async {
+      for (final (id, first, then) in [
+        ('a1', () => edit('a1', 'Here.'), () => merge('a1')),
+        ('a2', () => edit('a2', 'Here.'), () => call('a2')),
+        ('b1', () => merge('b1'), () => edit('b1', 'Here.')),
+      ]) {
+        elsewhere((_, messages) => messages[id]['content'] = 'There.');
+        await first();
+        await then();
+      }
+      await push.pushUpdateChat(_chatId);
+      await both({'a1': 'Here.', 'a2': 'Here.', 'b1': 'Here.'});
+      check(mergedThere('a1')).equals('Both');
+      check(stored()['a2']['meta']).isNotNull();
+      check(mergedThere('b1')).equals('Both');
+    });
+
+    test('goes with a text that may never have arrived', () async {
+      await edit('a2', 'Here.');
+      client.losesAnswers = true;
+      await check(push.pushUpdateChat(_chatId)).throws<Object>();
+      client.losesAnswers = false;
+      await call('a2');
+      await push.pushUpdateChat(_chatId);
+      await both({'a2': 'Here.'});
+    });
+
+    test('goes with the text of a message the server never had', () async {
+      await ask('a2');
+      await merge('a3');
+      await push.pushUpdateChat(_chatId);
+      check(sent(0, 'a3')['content']).equals('Stoneware.');
+      await both({'a3': 'Stoneware.'});
+      check(mergedThere('a3')).equals('Both');
+    });
+
+    test(
+      'goes with the text where nothing is known of the server\'s',
+      () async {
+        await db.customStatement('UPDATE messages SET server_print = NULL');
+        await merge('a2');
+        await push.pushUpdateChat(_chatId);
+        check(sent(0, 'a2')['content']).equals('Cone ten.');
+        // As an earlier version of the app noted it: without its text.
+        await pull.pullChat(_chatId);
+        await db.customStatement(
+          "UPDATE messages SET server_print = substr(server_print, 1, "
+          "instr(server_print || char(10), char(10)) - 1)",
+        );
+        await merge('a2', 'Again');
+        await push.pushUpdateChat(_chatId);
+        check(sent(1, 'a2')['content']).equals('Cone ten.');
+      },
+    );
+
+    test('brings the text of one deleted elsewhere again', () async {
+      elsewhere((history, messages) {
+        messages.remove('a2');
+        history['currentId'] = 'q2';
+      });
+      await merge('a2');
+      await push.pushUpdateChat(_chatId);
+      check(sent(0, 'a2').keys).not((it) => it.contains('content'));
+      check(sent(1, 'a2')['content']).equals('Cone ten.');
+      check(said('a2')).equals('Cone ten.');
+      check(under('a2')).equals('q2');
+      await both({'a2': 'Cone ten.'});
+      check(mergedThere('a2')).equals('Both');
+    });
+
+    test(
+      'still leaves the text to the server after a save that failed',
+      () async {
+        changeThere();
+        await merge('a2');
+        client.losesAnswers = true;
+        await check(push.pushUpdateChat(_chatId)).throws<Object>();
+        client.losesAnswers = false;
+        await push.pushUpdateChat(_chatId);
+        await both({'a2': 'Cone nine.'});
+        check(mergedThere('a2')).equals('Both');
+      },
+    );
+
+    test('goes with a text changed back here while a save of another may still '
+        'arrive', () async {
+      late Map<String, dynamic> late;
+      await edit('a2', 'Cone six.');
+      client.onUpdateChat = (_, blob) {
+        late = blob;
+        throw StateError('timed out');
+      };
+      await check(push.pushUpdateChat(_chatId)).throws<StateError>();
+      client.onUpdateChat = null;
+      await pull.pullChat(_chatId);
+      await edit('a2', 'Cone ten.');
+      await merge('a2');
+      server.updateChat(_chatId, late);
+      await push.pushUpdateChat(_chatId);
+      await both({'a2': 'Cone ten.'});
+    });
+
+    test(
+      'leaves the text to the server also after a pull before the save',
+      () async {
+        await merge('a2');
+        elsewhere(
+          (_, messages) => messages['a1']['content'] = 'Celadon, thin.',
+        );
+        await pull.pullChat(_chatId);
+        changeThere();
+        await push.pushUpdateChat(_chatId);
+        await both({'a1': 'Celadon, thin.', 'a2': 'Cone nine.'});
+        check(mergedThere('a2')).equals('Both');
+      },
+    );
+
+    test('leaves the chat to be read again, also when the save named every '
+        'message', () async {
+      changeThere();
+      await db.customStatement('UPDATE messages SET dirty = 1');
+      await merge('a2');
+      await push.pushUpdateChat(_chatId);
+      final date = (await db.chatsDao.getChat(_chatId))!.serverUpdatedAt!;
+      check(date)
+          .isLessThan(server.getChatById(_chatId)!['updated_at'] as int);
+    });
+
+    // The app's own order: what changed elsewhere arrives before the save goes.
+    for (final (what, change, field) in [
+      ('merged answers', () => merge('a2'), 'merged'),
+      ('the record of a call', () => call('a2'), 'meta'),
+    ]) {
+      test('$what waiting for a save: a pull brings the text changed elsewhere '
+          'first, and it stays', () async {
+        await change();
+        changeThere();
+        await pull.pullChat(_chatId);
+        check(await here('a2')).equals('Cone nine.');
+        await push.pushUpdateChat(_chatId);
+        check(sent(0, 'a2').keys)
+          ..not((it) => it.contains('content'))
+          ..contains(field);
+        await both({'a2': 'Cone nine.'});
+        check(stored()['a2'][field]).isNotNull();
+      });
+    }
+
+    test('a pull leaves a text changed here, and takes no empty one', () async {
+      await edit('b1', 'Here.');
+      await merge('a2');
+      elsewhere((_, messages) {
+        messages['b1']['content'] = 'There.';
+        messages['a2']['content'] = '';
+      });
+      await pull.pullChat(_chatId);
+      check(await here('b1')).equals('Here.');
+      check(await here('a2')).equals('Cone ten.');
+      await push.pushUpdateChat(_chatId);
+      await both({'b1': 'Here.', 'a2': 'Cone ten.'});
+    });
+
+    test('is repaired after all where the chat could not be read: deleted '
+        'elsewhere, its text comes back on both sides', () async {
+      elsewhere((history, messages) {
+        messages.remove('a2');
+        history['currentId'] = 'q2';
+      });
+      await edit('b1', 'Ash.');
+      await rename();
+      await merge('a2');
+      await db.customStatement('UPDATE chats SET last_read_at = 6600');
+      client.failChatIds.add(_chatId);
+      await push.pushUpdateChat(_chatId);
+      client.failChatIds.clear();
+      check(said('a2')).equals('');
+      // What the server has of it nobody has seen.
+      final chat = (await db.chatsDao.getChat(_chatId))!;
+      check(chat.lastReadAt).equals(6600);
+      check(chat.dirty).isTrue();
+      // As the outbox leaves it: that save is done.
+      await db.customStatement('DELETE FROM outbox_ops');
+      elsewhere((_, messages) => messages['b1']['content'] = 'Ash, thick.');
+      await pull.pullChat(_chatId);
+      check(await db.outboxDao.hasUnconfirmedUpdate(_chatId)).isTrue();
+      check(await here('a2')).equals('Cone ten.');
+      await push.pushUpdateChat(_chatId);
+      check(named(1)).deepEquals({'a2'});
+      check(saves[1]).not((it) => it.containsKey('title'));
+      await both({'a2': 'Cone ten.', 'b1': 'Ash, thick.'});
+      check(mergedThere('a2')).equals('Both');
+    });
+
+    test('counts as saved where the chat can not be read afterwards', () async {
+      changeThere();
+      await edit('b1', 'Ash.');
+      await merge('a2');
+      client.failChatIds.add(_chatId);
+      await push.pushUpdateChat(_chatId);
+      client.failChatIds.clear();
+      elsewhere((_, messages) => messages['b1']['content'] = 'Ash, thick.');
+      // Whatever is still to go takes nothing of that.
+      await rename();
+      await merge('a2', 'Again');
+      await push.pushUpdateChat(_chatId);
+      check(named(1)).deepEquals({'a2'});
+      await both({'b1': 'Ash, thick.', 'a2': 'Cone nine.'});
+      check(mergedThere('a2')).equals('Again');
+    });
+
+    test('goes with the text to a server that would lose it', () async {
+      client.mergesFields = false;
+      await merge('a2');
+      await push.pushUpdateChat(_chatId);
+      check(sent(0, 'a2')['content']).equals('Cone ten.');
+      // Nor when it can't be asked which it is.
+      client
+        ..mergesFields = true
+        ..versionFails = true;
+      await merge('a2', 'Again');
+      await push.pushUpdateChat(_chatId);
+      check(sent(1, 'a2')['content']).equals('Cone ten.');
+    });
   });
 
   test('an edit leaves the branch another device chose', () async {

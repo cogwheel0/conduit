@@ -272,6 +272,18 @@ final class ComposerService {
           )
         : const <QuickPillCandidate>[];
     final voiceCall = await _voiceCallAdmitted(answersFor);
+    // As the send takes it: a Direct model on this computer, a LibreChat or a
+    // Hermes one would refuse it.
+    final takesContext =
+        _container.read(apiServiceProvider) != null &&
+        (model == null ||
+            chatSendTakesContext(
+              chatSendRouteFactsFor(
+                _container,
+                chat: conversation,
+                model: model,
+              ),
+            ));
     // A chat a coding agent answers takes only new messages at its end.
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
@@ -330,6 +342,7 @@ final class ComposerService {
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
       voiceCall: voiceCall,
+      dictation: dictationAllowedFor(read, answersFor),
       webSearch: webSearch,
       imageGeneration: imageGeneration,
       tools: tools,
@@ -352,22 +365,13 @@ final class ComposerService {
         files: hermes ? hermesFiles != false : kinds.file,
         serverFiles: kinds.serverFile,
         images: hermes ? hermesFiles != false : kinds.image,
-        webPage: kinds.web,
+        webPage: kinds.web && webPagesAllowedFor(read, answersFor),
         mcpContent: kinds.mcpContent,
+        notesAndKnowledge:
+            takesContext && attachingAllowedFor(read, answersFor),
       ),
       skills: openWebUi,
-      // As the send takes it: a Direct model on this computer, a LibreChat
-      // or a Hermes one would refuse it.
-      context:
-          _container.read(apiServiceProvider) != null &&
-          (model == null ||
-              chatSendTakesContext(
-                chatSendRouteFactsFor(
-                  _container,
-                  chat: conversation,
-                  model: model,
-                ),
-              )),
+      context: takesContext,
       notes: _container.read(notesFeatureEnabledProvider),
       // Users and channels are Open WebUI's, and a turn that never reaches
       // the server would carry their tokens as plain text.

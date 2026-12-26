@@ -684,27 +684,31 @@ void main() {
     });
   }
 
-  test('every file that writes messages is known', () {
-    // A new one belongs in the table above.
-    final writing = RegExp(
-      r'MessagesCompanion[.(]|(into|update)\((_?\w+\.)*messages\)'
-      r'|UPDATE messages|INSERT INTO messages',
+  test('every write of messages is known', () {
+    // A new one belongs in the table above: count it here once it is there.
+    final write = RegExp(
+      r'\b(?:into|update|delete)\(\s*(?:\w+\.)*messages\s*,?\s*\)'
+      r'|\.(?:insert|update|delete|replace)\w*(?:<[^>]*>)?'
+      r'\(\s*(?:\w+\.)*messages\s*,'
+      r'''|['"](?:UPDATE|INSERT INTO|REPLACE INTO|DELETE FROM) messages\b''',
     );
+    final comment = RegExp(r'^\s*//.*$', multiLine: true);
     final found = {
       for (final file in Directory('lib').listSync(recursive: true))
         if (file is File &&
             file.path.endsWith('.dart') &&
-            !file.path.endsWith('.g.dart') &&
-            writing.hasMatch(file.readAsStringSync()))
-          file.uri.pathSegments.last,
-    };
+            !file.path.endsWith('.g.dart'))
+          file.uri.pathSegments.last: write
+              .allMatches(file.readAsStringSync().replaceAll(comment, ''))
+              .length,
+    }..removeWhere((_, writes) => writes == 0);
     check(found).deepEquals({
-      'chats_dao.dart',
-      'messages_dao.dart',
-      'server_prints.dart',
-      'unsent_chat_deletes.dart',
-      'id_remapper.dart',
-      'push_sync.dart',
+      'chats_dao.dart': 18,
+      'messages_dao.dart': 5,
+      'server_prints.dart': 3,
+      'unsent_chat_deletes.dart': 2,
+      'id_remapper.dart': 4,
+      'push_sync.dart': 3,
     });
   });
 }

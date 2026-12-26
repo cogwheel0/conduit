@@ -597,6 +597,7 @@ void main() {
     final detail = await chats.get(hermesChatId(cli));
     expect(detail!.hermes!.readOnly, isTrue);
     expect(detail.hermes!.owner, 'Hermes CLI');
+    expect(detail.summary.menu.delete, isTrue);
     expect(detail.abilities.branchFromHere, isFalse);
     // Refused by conduitd too, not only left out of its menus.
     final readOnly = throwsA(

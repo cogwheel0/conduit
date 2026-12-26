@@ -32,8 +32,8 @@ extension _SignInServer on _AuthenticationPageState {
     }
     final server = _resolvedServerConfig;
     if (server == null) return null;
-    if (_passwordRefused case (:final from, :final to)
-        when from == server.url) {
+    if (_passwordRefused case (:final mode, :final from, :final to)
+        when mode == _authMode && from == server.url) {
       return to;
     }
     return ref
@@ -49,16 +49,17 @@ extension _SignInServer on _AuthenticationPageState {
         .value;
   }
 
-  /// After a sign-in failed: asks anew where a password has to go, and keeps
-  /// what the client itself found as it held this one back. It has the server's
-  /// certificate, which the page's own question goes without.
-  void _learnHttpsOfPassword() {
+  /// After a sign-in by [mode] failed: asks anew where a password has to go, and
+  /// keeps what the client itself found as it held this one back, for this
+  /// [mode] alone, as the other's address may answer at http. The client has the
+  /// server's certificate, which the page's own question goes without.
+  void _learnHttpsOfPassword(AuthMode mode) {
     ref.invalidate(httpsSignInAddressProvider);
     final api = ref.read(apiServiceProvider);
     final to = api?.httpsOfPassword;
     _passwordRefused = to == null
         ? null
-        : (from: api!.serverConfig.url, to: to);
+        : (mode: mode, from: api!.serverConfig.url, to: to);
   }
 
   /// [_loginError], but not a password refused for the redirect that the notice
@@ -268,5 +269,23 @@ extension _SignInServer on _AuthenticationPageState {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     throw StateError('The selected server connection was not ready in time.');
+  }
+
+  String _serverAddressForDisplay(String? rawUrl) {
+    if (rawUrl == null || rawUrl.trim().isEmpty) {
+      return AppLocalizations.of(context)!.serverAddressUnavailable;
+    }
+
+    final value = rawUrl.trim();
+    final uri = Uri.tryParse(value);
+    final scheme = uri?.scheme.toLowerCase();
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (scheme != 'http' && scheme != 'https')) {
+      return AppLocalizations.of(context)!.serverAddressUnavailable;
+    }
+
+    final path = uri.path == '/' ? '' : uri.path;
+    return '${uri.origin}$path';
   }
 }

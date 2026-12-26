@@ -340,6 +340,7 @@ noModelsAvailable
 chatDataControlsResponseRunning
 finishDirectSetup
 libreChatTemporaryChatOff
+temporaryChatNotAllowed
 
 # The native chat page's message actions: the question's menu, Edit in the
 # composer, Delete's confirmation, Read aloud and the Usage popover

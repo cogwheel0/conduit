@@ -144,6 +144,7 @@ void main() {
           if (action.enabled) action.id,
       ]).deepEquals(['copy', 'share']);
       check(shown.summary.title).equals('Pond liner sizes');
+      check(shown.summary.menu).equals(const ChatMenuAbilities());
       check([
         for (final m in shown.messages) m.content,
       ]).deepEquals(['How big a liner for a 2 m pond?', 'About 3.5 m square.']);

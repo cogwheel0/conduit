@@ -114,6 +114,10 @@ class ChatMergeWriteResult {
 /// then does the local `currentId` win a three-way merge without a dirty
 /// message. Without it the server's leaf wins, so a dirty envelope from a title
 /// or folder change accepts another client's newer branch.
+///
+/// [textsNotChanged] are those of [dirtyMessageIds] whose text is the one the
+/// server last gave: only something beside it was changed here, and they take
+/// the server's.
 ChatMergeResult mergeChat({
   required ChatRows server,
   required ChatRows local,
@@ -123,6 +127,7 @@ ChatMergeResult mergeChat({
   ChatUpdateEdits? edits,
   bool localParamsEdited = false,
   bool localBranchChosen = false,
+  Set<String> textsNotChanged = const {},
 }) {
   final serverUpdatedAt = server.chat.updatedAt;
   final dirty = chatEnvelopeDirty || dirtyMessageIds.isNotEmpty;
@@ -182,6 +187,7 @@ ChatMergeResult mergeChat({
     edits: edits,
     localParamsEdited: edits?.params ?? localParamsEdited,
     localBranchChosen: edits?.branch ?? localBranchChosen,
+    textsNotChanged: textsNotChanged,
   );
 }
 
@@ -194,6 +200,7 @@ ChatMergeResult _threeWay({
   required ChatUpdateEdits? edits,
   required bool localParamsEdited,
   required bool localBranchChosen,
+  required Set<String> textsNotChanged,
 }) {
   final serverById = <String, MessageRowData>{
     for (final m in server.messages) m.id: m,
@@ -216,8 +223,14 @@ ChatMergeResult _threeWay({
     final id = localMsg.id;
     if (dirtyMessageIds.contains(id)) {
       // Dirty local always wins (both-sides or local-only-new), keeping a
-      // compaction summary the server wrote on it since.
-      survivors.add(_withServerSummary(localMsg, serverById[id]));
+      // compaction summary the server wrote on it since, and its text where
+      // that wasn't changed here.
+      final kept = _withServerSummary(localMsg, serverById[id]);
+      survivors.add(
+        textsNotChanged.contains(id)
+            ? _withServerText(kept, serverById[id])
+            : kept,
+      );
       survivingDirtyIds.add(id);
     } else if (serverById[id] case final serverMsg?) {
       // Clean and present on server: server wins.
@@ -572,6 +585,35 @@ String? _deepestLeaf(List<MessageRowData> messages) {
     if (next == null) return current.id;
     current = next;
   }
+}
+
+/// The fields of a message its text is in.
+const kMessageTextFields = {'content', 'output'};
+
+/// [local] with the text of the [server]'s copy, unless that has none: one
+/// deleted elsewhere and made anew by a save without its text gets it back
+/// from here.
+MessageRowData _withServerText(MessageRowData local, MessageRowData? server) {
+  if (server == null ||
+      server.content.isEmpty && (_outputOf(server)?.isEmpty ?? true)) {
+    return local;
+  }
+  return MessageRowData(
+    id: local.id,
+    chatId: local.chatId,
+    parentId: local.parentId,
+    role: local.role,
+    content: server.content,
+    model: local.model,
+    createdAt: local.createdAt,
+    orderIndex: local.orderIndex,
+    payload: <String, dynamic>{
+      for (final MapEntry(:key, :value) in local.payload.entries)
+        if (!kMessageTextFields.contains(key)) key: value,
+      for (final field in kMessageTextFields)
+        if (server.payload.containsKey(field)) field: server.payload[field],
+    },
+  );
 }
 
 /// [local] with [server]'s `contextSummary` when [local] has none: Open
