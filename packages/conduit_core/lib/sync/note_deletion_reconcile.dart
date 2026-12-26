@@ -33,11 +33,13 @@ class NoteDeletionReconcile {
     required NoteLocks locks,
     required SyncClock clock,
     String? Function()? readerAccountId,
+    Future<bool> Function(String noteId)? recordingWaits,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
-       _readerAccountId = readerAccountId;
+       _readerAccountId = readerAccountId,
+       _recordingWaits = recordingWaits;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -49,6 +51,28 @@ class NoteDeletionReconcile {
   /// read evidence only against the account that was signed in when the run
   /// began, and only while it still is.
   final String? Function()? _readerAccountId;
+
+  /// Whether a recording made here still waits for the note. It throws while
+  /// that can't be told ([_waits]).
+  final Future<bool> Function(String noteId)? _recordingWaits;
+
+  /// Null when it can't be told. Neither answer will do then: a no may lose a
+  /// recording, and a yes leaves a copy, which goes to the server as a note
+  /// its owner had deleted there.
+  Future<bool?> _waits(String noteId) async {
+    try {
+      return await _recordingWaits?.call(noteId) ?? false;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'note-reconcile-recordings-unread',
+        scope: 'sync/reconcile',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'noteId': noteId},
+      );
+      return null;
+    }
+  }
 
   Future<ReconcileResult> run(ReconcileReason reason) async {
     final reader = _readerAccountId?.call();
@@ -148,6 +172,7 @@ class NoteDeletionReconcile {
     var purged = 0;
     var skipped = 0;
     var sessionDead = false;
+    var unknown = false;
     for (final id in candidates) {
       if (sessionDead) {
         skipped++;
@@ -202,8 +227,17 @@ class NoteDeletionReconcile {
           skipped++;
           return;
         }
+        // A recording stored after this question sees, under the same lock,
+        // that the note went (`NoteAttachmentsController.stage`).
+        final waits = await _waits(id);
+        if (waits == null) {
+          unknown = true;
+          skipped++;
+          return;
+        }
         await _db.notesDao.letGoneNoteGo(
           id,
+          recordingWaits: waits,
           accountId: _readerAccountId?.call(),
         );
         purged++;
@@ -225,7 +259,9 @@ class NoteDeletionReconcile {
       );
     }
 
-    await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
+    // A note left for want of an answer is asked about with the next sync, not
+    // a day later.
+    if (!unknown) await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
     return ReconcileResult(
       ran: true,
       candidates: candidates.length,

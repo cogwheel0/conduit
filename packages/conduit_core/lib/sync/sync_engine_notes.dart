@@ -1,6 +1,29 @@
 part of 'sync_engine.dart';
 
 extension _NoteSync on SyncEngine {
+  /// Whether one of [userId]'s recordings waits for a note; null on a host that
+  /// records nothing. It throws while the account isn't known.
+  Future<bool> Function(String noteId)? _recordingWaits(
+    Ref ref,
+    AppDatabase db,
+    String? userId,
+  ) {
+    final store = ref.read(noteAudioUploadStoreProvider);
+    if (store == null) return null;
+    final serverId = ref.read(apiServiceProvider)?.serverConfig.id;
+    return (noteId) async {
+      if (serverId == null || userId == null || userId.isEmpty) {
+        throw StateError('No account to look up recordings for');
+      }
+      return store.anyWaitsFor(
+        db: db,
+        serverId: serverId,
+        accountId: noteAudioAccountId(userId),
+        noteId: noteId,
+      );
+    };
+  }
+
   /// Sends what was written in an open note and waits for the note to rest
   /// (`OutboxTimedDeferral.letNoteRest`): the note is left, or the app is.
   Future<void> _sendRestingNotes(Ref ref) => _whileOpen(() async {

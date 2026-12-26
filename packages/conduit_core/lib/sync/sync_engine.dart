@@ -8,6 +8,7 @@ import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/persistence/persistence_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -1139,6 +1140,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final readerId = ref.read(currentUserProvider2)?.id;
     final authSession = ref.read(openWebUiAuthSessionEpochProvider);
     return NoteDeletionReconcile(
+      recordingWaits: _recordingWaits(ref, db, readerId),
       client: client,
       db: db,
       locks: noteLocks,

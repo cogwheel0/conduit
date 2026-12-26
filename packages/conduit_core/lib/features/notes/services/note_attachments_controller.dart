@@ -231,7 +231,10 @@ class NoteAttachmentsController {
     final String? userId = _container.read(currentUserProvider2)?.id.trim();
     if (userId == null || userId.isEmpty) return null;
 
-    return (serverId: api.serverConfig.id, accountId: 'user:$userId');
+    return (
+      serverId: api.serverConfig.id,
+      accountId: noteAudioAccountId(userId),
+    );
   }
 
   bool _isCurrent({
@@ -265,6 +268,7 @@ class NoteAttachmentsController {
   Future<bool> _stage(File audioFile, {String? pageId}) async {
     final Note? note = _currentNote();
     final scope = _scope();
+    final String? accountId = _container.read(currentUserProvider2)?.id;
     final ApiService? api = _container.read(apiServiceProvider);
     final AppDatabase? db = _container.read(appDatabaseProvider);
     final Object authEpoch = _container.read(openWebUiAuthSessionEpochProvider);
@@ -279,6 +283,9 @@ class NoteAttachmentsController {
     // shows another page, or is closed, by the time it uploads.
     final String? madeOn = pageId ?? _currentPageId?.call();
     try {
+      final String? storedId = db == null
+          ? null
+          : await _storedNote(db, note.id);
       final PendingNoteAudioUpload item = await _store.stage(
         source: audioFile,
         serverId: scope.serverId,
@@ -287,6 +294,9 @@ class NoteAttachmentsController {
         fileName: fileName,
         pageId: madeOn,
       );
+      if (db != null && storedId != null) {
+        await _keepNoteFor(item, note, db, storedId, accountId: accountId);
+      }
       if (!_isCurrent(api: api, db: db, authEpoch: authEpoch)) return true;
       _mutationGeneration++;
       _hidden.remove(item.id);
@@ -314,6 +324,67 @@ class NoteAttachmentsController {
     }
   }
 
+  /// The id note [id] is stored under, or was when it last was while this
+  /// controller lives; null for one that never was.
+  Future<String?> _storedNote(AppDatabase db, String id) async {
+    final String stored = await db.notesDao.resolveNoteRemapTarget(id);
+    if (await db.notesDao.getNote(stored) != null) _storedId = stored;
+    return _storedId;
+  }
+
+  String? _storedId;
+
+  /// The note may have gone, deleted elsewhere, before [item] was stored: the
+  /// check for such notes then didn't know of a recording. It holds the note's
+  /// lock from its question on, so what is seen here under that lock is final.
+  /// A failure leaves the recording as it is, in this editor.
+  Future<void> _keepNoteFor(
+    PendingNoteAudioUpload item,
+    Note note,
+    AppDatabase db,
+    String storedId, {
+    required String? accountId,
+  }) async {
+    try {
+      await _container
+          .read(noteLocksProvider)
+          .runExclusive(
+            storedId,
+            () => db.notesDao.keepGoneNoteForRecording(
+              item.noteId,
+              serverToNoteRow(noteJsonWithPages(note)),
+              accountId: accountId,
+            ),
+          );
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'note-audio-gone-note-copy-failed',
+        scope: 'notes/audio',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'id': item.id},
+      );
+    }
+  }
+
+  /// Whether [item], still listed here, belongs to the copy that is left of
+  /// its note, which went while it was open. The copy shows it, and nothing
+  /// done here may take it from there.
+  Future<bool> _isTheCopys(PendingNoteAudioUpload item) async {
+    final AppDatabase? db = _container.read(appDatabaseProvider);
+    if (db == null) return false;
+    final notes = db.notesDao;
+    final String owner = await notes.noteOfRecording(item.noteId);
+    for (final String id in <String>{
+      item.noteId,
+      _noteId,
+      ?_currentNote()?.id,
+    }) {
+      if (await notes.resolveNoteRemapTarget(id) == owner) return false;
+    }
+    return await notes.getNote(owner) != null;
+  }
+
   /// Reads the recordings this note (and the ids it was remapped from) still
   /// has on disk, and retries them when online.
   Future<void> loadPending() => _admit<void>(_loadPending, null);
@@ -332,6 +403,7 @@ class NoteAttachmentsController {
       if (db != null) {
         currentIds.add(await db.notesDao.resolveNoteRemapTarget(_noteId));
         currentIds.add(await db.notesDao.resolveNoteRemapTarget(note.id));
+        await _storedNote(db, note.id);
       }
       currentIds.removeAll(_leftBehind);
       if (!_isCurrent(api: api, db: db, authEpoch: authEpoch)) return;
@@ -589,6 +661,10 @@ class NoteAttachmentsController {
     _mutationGeneration++;
     _notify();
     try {
+      if (await _isTheCopys(item)) {
+        _applyChange(id, null);
+        return;
+      }
       await _store.remove(item);
       _applyChange(id, null);
       if (!_disposed) _onNotice(NoteAudioNotice.removed);
@@ -1013,10 +1089,13 @@ class NoteAttachmentsController {
       PendingNoteAudioUpload item,
     ) async {
       try {
-        return await NoteAudioUploadCoordinator.rebind(
-          item,
-          () => _store.rebindToNote(item, noteId: recoveredId),
-        );
+        return await NoteAudioUploadCoordinator.rebind(item, () async {
+          if (await _isTheCopys(item)) {
+            _leftBehindUploads.add(item.id);
+            return null;
+          }
+          return _store.rebindToNote(item, noteId: recoveredId);
+        });
       } catch (error, stackTrace) {
         DebugLogger.error(
           'deleted-note-audio-item-rebind-failed',
@@ -1105,6 +1184,7 @@ class NoteAttachmentsController {
     // A recording this move took is the new note's, whatever page its copy
     // names: one a retry published while it moved belongs to that note now.
     bool stays(PendingNoteAudioUpload item) =>
+        _leftBehindUploads.contains(item.id) ||
         !moves(item) && !attemptedUploadIds.contains(item.id);
     final int pendingBefore = _pending.length;
     for (final PendingNoteAudioUpload item in _pending) {

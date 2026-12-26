@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
+import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -167,6 +169,16 @@ class PendingNoteAudioUpload {
     );
   }
 }
+
+/// Where this host keeps the recordings that wait for their note, for the check
+/// for notes deleted elsewhere. Null on a host that records nothing.
+final noteAudioUploadStoreProvider = Provider<NoteAudioUploadStore?>(
+  (ref) => null,
+);
+
+/// The account [NoteAudioUploadStore] files the recordings of user [userId]
+/// under.
+String noteAudioAccountId(String userId) => 'user:$userId';
 
 typedef NoteAudioUploadCallback = Future<String> Function(
   PendingNoteAudioUpload item,
@@ -380,6 +392,32 @@ class NoteAudioUploadStore {
     }
     items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
     return items;
+  }
+
+  /// Whether a recording of the account waits for note [noteId]: made in it,
+  /// under any of the ids [db] knows it by, or in a note it is the copy of.
+  Future<bool> anyWaitsFor({
+    required AppDatabase db,
+    required String serverId,
+    required String accountId,
+    required String noteId,
+  }) async {
+    for (final id in [
+      noteId,
+      ...await db.syncMetaDao.noteIdsRemappedTo(noteId),
+    ]) {
+      final items = await loadForNote(
+        serverId: serverId,
+        accountId: accountId,
+        noteId: id,
+      );
+      if (items.isNotEmpty) return true;
+    }
+    final all = await loadForAccount(serverId: serverId, accountId: accountId);
+    for (final item in all) {
+      if (await db.notesDao.noteOfRecording(item.noteId) == noteId) return true;
+    }
+    return false;
   }
 
   /// Reloads one caller-owned item from its durable manifest.

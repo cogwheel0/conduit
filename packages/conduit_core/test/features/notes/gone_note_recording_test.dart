@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,9 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -32,6 +36,15 @@ class _Offline extends ConnectivityStatusNotifier {
   @override
   ConnectivityStatus build() => ConnectivityStatus.offline;
 }
+
+final class _SignedIn extends Notifier<User?> {
+  @override
+  User? build() => _user;
+
+  void use(User? user) => state = user;
+}
+
+final _signedIn = NotifierProvider<_SignedIn, User?>(_SignedIn.new);
 
 /// A recording waits for a note that is deleted elsewhere, while the text
 /// written in it stays as a conflict copy.
@@ -150,4 +163,243 @@ void main() {
     }
     check(await found()).unorderedEquals(waiting);
   });
+
+  group('a note with nothing unsent, deleted elsewhere,', () {
+    late Directory root;
+    late AppDatabase db;
+    late ApiService api;
+    late ProviderContainer container;
+    late _Store store;
+
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('gone_note_recording_');
+      addTearDown(() => root.delete(recursive: true));
+      db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'server-1',
+          name: 'Marsh',
+          url: 'https://marsh.example.test',
+        ),
+        workerManager: WorkerManager(),
+      );
+      addTearDown(api.dispose);
+      container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          apiServiceProvider.overrideWithValue(api),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          currentUserProvider2.overrideWith((ref) => ref.watch(_signedIn)),
+          connectivityStatusProvider.overrideWith(_Offline.new),
+          noteAudioUploadStoreProvider.overrideWith((ref) => store),
+          syncApiClientProvider.overrideWithValue(
+            FakeSyncApiClient(FakeOpenWebUiServer())..nullNoteIds.add('herons'),
+          ),
+          isOnlineProvider.overrideWithValue(true),
+          legacyConversationCachePurgerProvider.overrideWith(
+            (ref) => () async {},
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      store = _Store(root);
+      await db.notesDao.mergeServerNote(serverRaw: _herons);
+    });
+
+    NoteAttachmentsController editor(Note note) {
+      final controller = NoteAttachmentsController(
+        container: container,
+        store: store,
+        noteId: note.id,
+        currentNote: () => note,
+        resolvedTitle: () => note.title,
+        onNoteUpdated: (_) {},
+        onChanged: () {},
+        onNotice: (_) {},
+      );
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    Future<File> recorded() =>
+        File('${root.path}/reeds.m4a').writeAsBytes(List.filled(4096, 7));
+
+    Future<void> checkForDeleted() async {
+      await container.read(syncEngineProvider.notifier).reconcileNow();
+      check(await db.notesDao.getNote('herons')).isNull();
+    }
+
+    Future<void> foundInTheCopy() async {
+      final row = (await db.select(db.notes).get()).single;
+      check(row.isConflictCopy).isTrue();
+      check(row.data).contains('One');
+      final copy = editor(Note.fromJson(noteRowToServer(row)));
+      await copy.loadPending();
+      check(copy.pending).length.equals(1);
+    }
+
+    test('goes whole when no recording waits for it', () async {
+      await store.stage(
+        source: await recorded(),
+        serverId: 'server-1',
+        accountId: noteAudioAccountId(_user.id),
+        noteId: 'another',
+        fileName: 'reeds.m4a',
+      );
+      await checkForDeleted();
+      check(await db.select(db.notes).get()).isEmpty();
+    });
+
+    test('leaves a copy with the recording that waits for it', () async {
+      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await checkForDeleted();
+      await foundInTheCopy();
+    });
+
+    test('leaves a copy whose recording an editor still open on it can '
+        'neither delete nor take along', () async {
+      final note = Note.fromJson(_herons);
+      final open = editor(note);
+      await open.stage(await recorded());
+      final id = open.pending.single.id;
+      final other = editor(note);
+      await other.loadPending();
+      check(other.pending.map((item) => item.id)).deepEquals([id]);
+      await checkForDeleted();
+
+      await open.removePending(id);
+      check(open.pending).isEmpty();
+      await foundInTheCopy();
+
+      await other.rebindTo(note, note.copyWith(id: 'local:draft'));
+      check(other.pending).isEmpty();
+      await foundInTheCopy();
+    });
+
+    for (final (what, unknown) in [
+      ('the recordings cannot be read', () => store.fails = true),
+      (
+        'the account is not known',
+        () => container.read(_signedIn.notifier).use(null),
+      ),
+    ]) {
+      test('stays while $what, and goes with the next sync that can '
+          'tell', () async {
+        final engine = container.read(syncEngineProvider.notifier);
+        unknown();
+        await engine.reconcileNow();
+        final row = (await db.select(db.notes).get()).single;
+        check(row.id).equals('herons');
+        check(row.isConflictCopy).isFalse();
+        check(await db.select(db.outboxOps).get()).isEmpty();
+        // Else the next sync would leave it for a day.
+        check(await db.syncMetaDao.getNotesLastFullReconcileAt()).equals(0);
+
+        store.fails = false;
+        container.read(_signedIn.notifier).use(_user);
+        await checkForDeleted();
+        check(await db.select(db.notes).get()).isEmpty();
+        check(await db.syncMetaDao.getNotesLastFullReconcileAt())
+            .isGreaterThan(0);
+      });
+    }
+
+    test(
+      'leaves a copy with a recording stored after the check asked',
+      () async {
+        final open = editor(Note.fromJson(_herons));
+        // Asked with nothing there yet: the recording is stored before the note
+        // goes, and the editor's look at the note has to wait for that.
+        Future<bool>? staged;
+        store.asked = () async {
+          store.asked = null;
+          final file = await recorded();
+          final stored = Completer<void>();
+          store.stored = stored.complete;
+          staged = open.stage(file);
+          await stored.future;
+        };
+        await checkForDeleted();
+        check(await staged!).isTrue();
+        await foundInTheCopy();
+      },
+    );
+
+    test(
+      'leaves a copy with a recording made in it once it was gone',
+      () async {
+        final open = editor(Note.fromJson(_herons));
+        await open.loadPending();
+        await checkForDeleted();
+        check(await db.select(db.notes).get()).isEmpty();
+        check(await open.stage(await recorded())).isTrue();
+        await foundInTheCopy();
+      },
+    );
+  });
+}
+
+final _herons = <String, dynamic>{
+  'id': 'herons',
+  'user_id': _user.id,
+  'title': 'Herons',
+  'data': {
+    'content': {'json': null, 'html': '', 'md': 'One'},
+  },
+  'created_at': 1,
+  'updated_at': 1,
+};
+
+/// The store, with a hold where the check has asked and where a recording is
+/// stored.
+class _Store extends NoteAudioUploadStore {
+  _Store(Directory root)
+    : super(
+        applicationSupportDirectory: () async => root,
+        temporaryDirectory: () async => root,
+      );
+
+  bool fails = false;
+  Future<void> Function()? asked;
+  void Function()? stored;
+
+  @override
+  Future<bool> anyWaitsFor({
+    required AppDatabase db,
+    required String serverId,
+    required String accountId,
+    required String noteId,
+  }) async {
+    if (fails) throw const FileSystemException('unreadable');
+    final waits = await super.anyWaitsFor(
+      db: db,
+      serverId: serverId,
+      accountId: accountId,
+      noteId: noteId,
+    );
+    await asked?.call();
+    return waits;
+  }
+
+  @override
+  Future<PendingNoteAudioUpload> stage({
+    required File source,
+    required String serverId,
+    String accountId = '',
+    required String noteId,
+    required String fileName,
+    String? pageId,
+  }) async {
+    final item = await super.stage(
+      source: source,
+      serverId: serverId,
+      accountId: accountId,
+      noteId: noteId,
+      fileName: fileName,
+      pageId: pageId,
+    );
+    stored?.call();
+    return item;
+  }
 }
