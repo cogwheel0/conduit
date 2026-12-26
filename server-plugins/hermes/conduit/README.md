@@ -22,7 +22,8 @@ started notify the phones subscribed to this profile. Each turn of a voice call
 ends the chat's watch instead (`unwatch`, below), so a call is quiet in a chat
 watched by an earlier typed turn, and the next typed turn watches again. With a
 plugin older than 1.2.0, which can't end a watch, such a call notifies like that
-turn's replies. A chat Conduit created over a dashboard without a session
+turn's replies. A reply that was already running as the watch ended, another
+device's say, still notifies (1.2.3 and newer). A chat Conduit created over a dashboard without a session
 authority (`hermes serve` on its own) is a `mobile` session and notifies even
 without a watch, so a call there still notifies. Hermes Desktop's and the web
 app's own chats, which Conduit doesn't watch, never notify. A desktop-mode chat
