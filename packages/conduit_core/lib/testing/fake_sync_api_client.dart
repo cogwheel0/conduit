@@ -314,8 +314,13 @@ class FakeSyncApiClient implements SyncApiClient {
   bool mergesFields = true;
 
   @override
-  Future<bool> mergesMessageFields() async =>
-      mergesFields && await keepsAnswersLeftOut(again: true);
+  Future<bool> mergesMessageFields() async {
+    try {
+      return mergesFields && await keepsAnswersLeftOut(again: true);
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<List<String>> getChatTaskIds(String chatId) async {

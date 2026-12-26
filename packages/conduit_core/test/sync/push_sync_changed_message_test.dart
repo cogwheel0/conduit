@@ -353,6 +353,8 @@ void main() {
       });
       await merge('a2');
       await push.pushUpdateChat(_chatId);
+      check(sent(0, 'a2').keys).not((it) => it.contains('content'));
+      check(sent(1, 'a2')['content']).equals('Cone ten.');
       check(said('a2')).equals('Cone ten.');
       check(under('a2')).equals('q2');
       await both({'a2': 'Cone ten.'});
@@ -406,11 +408,46 @@ void main() {
       },
     );
 
+    test('leaves the chat to be read again, also when the save named every '
+        'message', () async {
+      changeThere();
+      await db.customStatement('UPDATE messages SET dirty = 1');
+      await merge('a2');
+      await push.pushUpdateChat(_chatId);
+      final date = (await db.chatsDao.getChat(_chatId))!.serverUpdatedAt!;
+      check(date)
+          .isLessThan(server.getChatById(_chatId)!['updated_at'] as int);
+    });
+
+    test('counts as saved where the chat can not be read afterwards', () async {
+      changeThere();
+      await edit('b1', 'Ash.');
+      await merge('a2');
+      client.failChatIds.add(_chatId);
+      await push.pushUpdateChat(_chatId);
+      client.failChatIds.clear();
+      elsewhere((_, messages) => messages['b1']['content'] = 'Ash, thick.');
+      // Whatever is still to go takes nothing of that.
+      await rename();
+      await merge('a2', 'Again');
+      await push.pushUpdateChat(_chatId);
+      check(named(1)).deepEquals({'a2'});
+      await both({'b1': 'Ash, thick.', 'a2': 'Cone nine.'});
+      check(mergedThere('a2')).equals('Again');
+    });
+
     test('goes with the text to a server that would lose it', () async {
       client.mergesFields = false;
       await merge('a2');
       await push.pushUpdateChat(_chatId);
       check(sent(0, 'a2')['content']).equals('Cone ten.');
+      // Nor when it can't be asked which it is.
+      client
+        ..mergesFields = true
+        ..versionFails = true;
+      await merge('a2', 'Again');
+      await push.pushUpdateChat(_chatId);
+      check(sent(1, 'a2')['content']).equals('Cone ten.');
     });
   });
 

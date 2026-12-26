@@ -174,10 +174,12 @@ class PushSync {
       final found = await findSentChatElseNote(client, _db, seq, rows);
       Map<String, dynamic> resp;
       try {
-        resp = found ?? await client.createChat(
-          blob,
-          folderId: folderGone ? null : chat.folderId,
-        );
+        resp =
+            found ??
+            await client.createChat(
+              blob,
+              folderId: folderGone ? null : chat.folderId,
+            );
       } on ChatFolderGoneException {
         // The server made nothing: the chat is created outside any folder,
         // here too, as a refused move is.
@@ -424,6 +426,10 @@ class PushSync {
         );
       }
 
+      // Those that went without their text, while the text the server has isn't
+      // known.
+      var textUnread = const <String>{};
+
       Future<Map<String, dynamic>?> save({Set<String>? repair}) async {
         final blob = updateBlob(repair: repair);
         await _db.messagesDao.forgetServerCopy(
@@ -431,10 +437,23 @@ class PushSync {
           but: {...leftOut, ...textless},
         );
         final answer = await client.updateChat(chatId, blob);
+        textUnread = answer == null ? const {} : textless;
+        if (textUnread.isEmpty) return answer;
         // The answer has these as they were sent, not with the text they keep.
-        return answer == null || textless.isEmpty
-            ? answer
-            : client.getChatRaw(chatId);
+        try {
+          final chat = await client.getChatRaw(chatId);
+          textUnread = const {};
+          return chat;
+        } catch (error) {
+          // The save has landed all the same: sent again, it could go over what
+          // another device has changed since.
+          DebugLogger.warning(
+            'read-after-save-failed',
+            scope: 'sync/push',
+            data: {'errorType': error.runtimeType.toString()},
+          );
+          return answer;
+        }
       }
 
       final first = await save();
@@ -468,10 +487,10 @@ class PushSync {
       // owed.
       var resp = first;
       // One it was not sent is no business of this save.
-      Set<String> keptOf(Map<String, dynamic> resp) =>
-          _answersKeptUnfinished(rows, resp)..removeWhere(
-            (id) => leftOut.contains(id) && !recovered.contains(id),
-          );
+      Set<String> keptOf(Map<String, dynamic> resp) => _answersKeptUnfinished(
+        rows,
+        resp,
+      )..removeWhere((id) => leftOut.contains(id) && !recovered.contains(id));
       var kept = keptOf(resp);
       recovered.addAll(kept);
       for (var saves = 1; saves < _mostSaves; saves++) {
@@ -485,15 +504,12 @@ class PushSync {
         }
         final (rows: placed, :owed) = missing == _Missing.all
             ? (rows: rows, owed: const <String>{})
-            : _owedAfter(
-                resp,
-                rows,
-                leftOut,
-                messages,
-                prints,
-                recovered,
-              );
-        final bare = _leftWithoutText(resp, rows, textless);
+            : _owedAfter(resp, rows, leftOut, messages, prints, recovered);
+        final bare = _leftWithoutText(
+          resp,
+          rows,
+          textless.difference(textUnread),
+        );
         if (!stopNow &&
             missing == _Missing.nothing &&
             owed.isEmpty &&
@@ -696,7 +712,9 @@ class PushSync {
           landed != null &&
           landed.entries.every((stored) {
             final sent = pushed[stored.key];
-            return sent != null && !_showsOther(stored.value, sent);
+            return sent != null &&
+                (textUnread.contains(stored.key) ||
+                    !_showsOther(stored.value, sent));
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
@@ -735,7 +753,8 @@ class PushSync {
                   )),
           serverUpdatedAt:
               refused == null &&
-                  (leftOut.isEmpty || _isAsHere(rows, landed, resp, leftOut))
+                  (leftOut.isEmpty && textless.isEmpty ||
+                      _isAsHere(rows, landed, resp, leftOut))
               ? serverUpdatedAt
               : null,
         );
