@@ -471,6 +471,32 @@ void main() {
           .equals('Answer in Danish.');
     });
 
+    test('a chat whose model is gone keeps its settings to itself: the model '
+        'selected elsewhere keeps its reasoning effort', () async {
+      await advanced();
+      final chatId = await temporaryChat();
+      Map<String, String> picks() =>
+          runtime.container.read(localReasoningEffortsProvider);
+      final before = Map.of(picks());
+      final saved = await settings.save(
+        ChatSettingsEdit(
+          chatId: chatId,
+          modelId: 'gone-model',
+          fields: const <ChatSettingFieldEdit>[
+            ChatSettingFieldEdit(
+              key: 'reasoning_effort',
+              mode: ChatSettingMode.custom,
+              text: 'high',
+            ),
+          ],
+        ),
+      );
+      check(saved.params['reasoning_effort']).equals('high');
+      check(picks().keys.where((key) => key.endsWith('harbor-model')))
+          .deepEquals(before.keys.where((key) => key.endsWith('harbor-model')));
+      check(picks().values).not((it) => it.isEmpty());
+    });
+
     /// A change to [chatId]'s settings under way, until [gate] completes. As
     /// `save` does once its own waits are over, it writes a system prompt then.
     Future<({Future<void> ends})> heldSave(

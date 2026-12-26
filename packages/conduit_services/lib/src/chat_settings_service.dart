@@ -444,7 +444,7 @@ final class ChatSettingsService {
     }
     final model = modelId == null && conversation != null && !openChat
         ? await _savedModel(conversation)
-        : await _model(modelId);
+        : await _model(modelId, conversation);
     sameAccount();
     final access = await chatSettingsAccess(_container);
     sameAccount();
@@ -532,12 +532,19 @@ final class ChatSettingsService {
     } on Object {
       // Known by its id, as a gone one.
     }
-    return ModelService.saved(id, chat).isDirect
-        ? null
-        : core.Model(id: id, name: id);
+    return _gone(id, chat);
   }
 
-  Future<core.Model?> _model(String? modelId) async {
+  /// Model [id], which nobody offers now, as [chat]'s (null: a new chat's).
+  static core.Model? _gone(String id, Conversation? chat) =>
+      ModelService.saved(id, chat).isDirect
+      ? null
+      : core.Model(id: id, name: id);
+
+  /// The model [chat]'s window shows (null: a new chat's). Once gone it is
+  /// known by its id: the account's selection may be another window's, and a
+  /// save would change that model's reasoning effort.
+  Future<core.Model?> _model(String? modelId, Conversation? chat) async {
     if (modelId == null) return currentModel(_container);
     final account = AccountScope.capture(_container);
     try {
@@ -547,13 +554,14 @@ final class ChatSettingsService {
             modelId,
             isCurrent: () => account.isCurrent,
           ) ??
-          await currentModel(_container);
+          _gone(modelId, chat);
     } on Object {
       return _container
-          .read(modelsProvider)
-          .value
-          ?.where((m) => m.id == modelId)
-          .firstOrNull;
+              .read(modelsProvider)
+              .value
+              ?.where((m) => m.id == modelId)
+              .firstOrNull ??
+          _gone(modelId, chat);
     }
   }
 
