@@ -34,8 +34,12 @@ fn settle(vcx: &mut VisualTestContext) {
 }
 
 fn question(chat: &str) -> UiRequest {
+    question_as("r1", chat)
+}
+
+fn question_as(id: &str, chat: &str) -> UiRequest {
     serde_json::from_value(serde_json::json!({
-        "requestId": "r1",
+        "requestId": id,
         "kind": "inputPrompt",
         "messageCode": "server.prompt",
         "defaultChoice": "deny",
@@ -184,23 +188,42 @@ fn a_question_alerts_in_the_window_that_stays_in_view(cx: &mut TestAppContext) {
     assert_eq!(told_after_the_key_is_lost(false, cx), [true]);
 }
 
-/// The window closes while the core is asked: its banner would go with it, so
-/// the question is asked about again.
-#[gpui_kit::test]
-fn a_banner_for_a_window_that_closed_is_asked_about_again(cx: &mut TestAppContext) {
+/// The chat was left, and `goes` happens while the core is asked, which then
+/// answers with a banner: whether it was asked with the app in front, each
+/// time.
+fn asked_when_a_banner_is_missed(
+    goes: impl FnOnce(&mut VisualTestContext),
+    cx: &mut TestAppContext,
+) -> Vec<bool> {
     let (daemon, stores, _view, vcx) = held(cx);
     let slow = daemon.hold::<methods::NotificationsRoute>();
     let note = AreaItem::Note("n1".into());
     stores.navigation.update(vcx, |n, cx| n.open_item(note, cx));
     settle(vcx);
     assert_eq!(asked(&daemon), [true]);
-    vcx.update(|_, cx| crate::desktop::main_should_close(cx));
+    goes(vcx);
     vcx.run_until_parked();
     drop(slow);
     vcx.run_until_parked();
     assert!(notices(&stores, vcx).is_empty());
     settle(vcx);
-    assert_eq!(asked(&daemon), [true, false]);
+    asked(&daemon)
+}
+
+/// Its banner would go with the window.
+#[gpui_kit::test]
+fn a_banner_for_a_window_that_closed_is_asked_about_again(cx: &mut TestAppContext) {
+    let closes = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| crate::desktop::main_should_close(cx));
+    };
+    assert_eq!(asked_when_a_banner_is_missed(closes, cx), [true, false]);
+}
+
+/// Its banner would be in a window behind another app's.
+#[gpui_kit::test]
+fn a_banner_for_an_app_that_was_left_is_asked_about_again(cx: &mut TestAppContext) {
+    let leaves = |vcx: &mut VisualTestContext| front(false, vcx);
+    assert_eq!(asked_when_a_banner_is_missed(leaves, cx), [true, false]);
 }
 
 /// The settings refused the alert while the chat was in view: it is not asked
@@ -288,6 +311,26 @@ fn a_question_is_due_in_its_chat_of_today(cx: &mut TestAppContext) {
     stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
     settle(vcx);
     assert_eq!(notices(&stores, vcx), ["waiting:c42"]);
+}
+
+/// An alert keeps the id its chat had then. Another question of the chat, in
+/// front under its id of today, is one the user is looking at.
+#[gpui_kit::test]
+fn a_question_beside_an_older_alert_is_seen_in_its_chat(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    let ask = |id: &str, chat: &str, vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| alerts::asked(&question_as(id, chat), cx));
+        vcx.executor()
+            .advance_clock(crate::shell::notify::WAITING_GRACE);
+        vcx.run_until_parked();
+    };
+    ask("r2", "local:1", vcx);
+    vcx.update(|_, cx| stores.on_route_remap("local:1".into(), "c42".into(), cx));
+    stores.navigation.update(vcx, |n, cx| n.open("c42", cx));
+    settle(vcx);
+    ask("r3", "c42", vcx);
+    let calls = daemon.calls::<methods::NotificationsRoute>();
+    assert_eq!(calls.last().unwrap()["viewing"], true);
 }
 
 /// Its chat gets the server's id while the core is asked about the alert:

@@ -367,10 +367,11 @@ impl QuickAskView {
     fn report_shown(&mut self, cx: &mut Context<Self>) {
         self.follow_requests(cx);
         let shown = self.shown_chat_id(cx);
-        crate::desktop::seen_changed(cx);
         let rpc = self.stores.connection.read(cx).rpc();
-        self.shown_report
-            .report(shown, &rpc, cx, |panel| &mut panel.shown_report);
+        let changed = (self.shown_report).report(shown, &rpc, cx, |panel| &mut panel.shown_report);
+        if changed {
+            crate::desktop::seen_changed(cx);
+        }
     }
 
     /// The app quits: the chat the panel shows is left, by a read the quit

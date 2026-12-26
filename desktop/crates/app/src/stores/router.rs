@@ -42,6 +42,8 @@ impl RouterStore {
         if from == to {
             return;
         }
+        // An id a chat has again leads nowhere else.
+        self.remaps.remove(&to);
         self.remaps.insert(from.clone(), to.clone());
         cx.emit(RouterEvent::Remapped { from, to });
         cx.notify();
@@ -80,8 +82,12 @@ mod tests {
             assert_eq!(s.resolve("other"), "other");
         });
         assert_eq!(seen.borrow().len(), 2);
-        // A cycle resolves without hanging.
+        // Back under an id it had before: every other one leads there.
         store.update(cx, |s, cx| s.on_remap("c42".into(), "local:1".into(), cx));
-        let _ = store.read_with(cx, |s, _| s.resolve("local:1"));
+        store.read_with(cx, |s, _| {
+            for id in ["local:1", "tmp", "c42"] {
+                assert_eq!(s.resolve(id), "local:1", "{id}");
+            }
+        });
     }
 }

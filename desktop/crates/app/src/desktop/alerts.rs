@@ -105,7 +105,7 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
     let Some(chat_id) = questions.due(request_id, generation) else {
         return;
     };
-    let asked = notify::waiting_route(&chat_id, &on_screen(cx));
+    let asked = notify::waiting_route(&today(&chat_id, cx), &on_screen(cx));
     route(request_id, chat_id, asked, generation, raised_for, cx);
 }
 
@@ -127,7 +127,7 @@ fn today(id: &str, cx: &App) -> String {
     }
 }
 
-/// What the user sees may have changed: a view shows another chat or none, or
+/// What the user sees has changed: a view shows another chat or none, or
 /// a window came to the front or left it, for another app's too. The questions
 /// held back in a chat that is not seen any more alert, once that has settled.
 pub(crate) fn seen_changed(cx: &mut App) {
@@ -223,9 +223,11 @@ fn route(
             // show, while it is.
             let screen = on_screen(cx);
             let seen = in_charge && screen.shows(&today(&chat_id, cx));
-            // The window its banner was for has gone since: asked again.
-            let missed =
-                asked.foreground && answer.surface == NotifySurface::Banner && !screen.banner_seen;
+            // The window its banner was for has gone since, or the user has, to
+            // another app: asked again.
+            let missed = asked.foreground
+                && answer.surface == NotifySurface::Banner
+                && !(screen.app_active && screen.banner_seen);
             // Refused for being seen, not by the settings, which is final.
             let hold = asked.viewing && !shows && alerts_on(cx);
             // Answered meanwhile: nothing to show either.
