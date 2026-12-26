@@ -25,15 +25,24 @@ import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachedFor, AttachmentDestination;
+    show
+        AttachedFor,
+        AttachmentDestination,
+        DirectAttachmentLimits,
+        DirectAttachmentRefusal,
+        DirectFileKind,
+        DirectTrayFile,
+        directAttachmentLimits,
+        directFileVerdict;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show attachmentRouteForChat, chatTurnModel;
+    show attachmentRouteForChat, captureChatMutationOwner, chatTurnModel;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -60,7 +69,6 @@ typedef OwnedStagingConversionReplacer =
     });
 
 const int kUploadImagePrecacheMaxBytes = 4 * 1024 * 1024;
-const int _kDirectMaxAggregatePdfBytes = 2 * kDirectMaxLocalDocumentBytes;
 
 String _localDocumentOpaqueId(File file, FileStat stat) => sha256
     .convert(
