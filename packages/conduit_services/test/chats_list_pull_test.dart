@@ -35,6 +35,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider, PrimaryAccountKind;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
+import 'package:conduit_core/sync/chat_list_failed.dart';
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
@@ -88,10 +89,15 @@ final class _Sync implements PrimarySync {
   PullResult? result;
   Completer<PullResult>? pending;
 
+  /// Told of each result, as the accounts' own syncs tell theirs.
+  void Function(PullResult result)? onPulled;
+  Completer<void>? reconciling;
+
   @override
   Future<PullResult?> requestPull({required String reason}) async {
     pulls.add(reason);
     if (pending case final wait?) return wait.future;
+    if (result case final result?) onPulled?.call(result);
     return result;
   }
 
@@ -102,6 +108,7 @@ final class _Sync implements PrimarySync {
   @override
   Future<void> reconcileNow() async {
     reconciles++;
+    await reconciling?.future;
     if (refusing case final refusal?) witnessed(refusal);
   }
 
@@ -204,6 +211,9 @@ void main() {
         ],
       );
       addTearDown(scoped.dispose);
+      sync.onPulled = scoped
+          .read(chatListFailedProvider.notifier)
+          .libreChatPulled;
       service = ChatsService(scoped, now: () => now);
     });
 
@@ -330,6 +340,84 @@ void main() {
       await listLibreChat();
       expect(sync.pulls, ['chats.list']);
     });
+
+    test('a refresh somebody asks for always pulls, and says how it went', () async {
+      sync.result = const PullResult(success: true, watermarkAdvanced: true);
+      await listLibreChat();
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      check(sync.pulls).deepEquals(['chats.list']);
+
+      sync.result = const PullResult(
+        success: false,
+        listFailed: true,
+        watermarkAdvanced: false,
+      );
+      await service.refresh();
+      check(sync.pulls).deepEquals(['chats.list', 'refresh']);
+      check(service.syncState().lastError)
+          .equals(ConduitErrorCodes.connectionFailed);
+
+      // The list it announces asks for no pull of its own.
+      await listLibreChat();
+      check(sync.pulls).length.equals(2);
+      sync.result = const PullResult(success: true, watermarkAdvanced: true);
+      await service.refresh();
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      check(sync.pulls).length.equals(3);
+      check(service.syncState().lastError).isNull();
+    });
+
+    test('a list that could not be read is said, and that it was read since; '
+        'not single chats that were missed', () async {
+      final events = EventBus();
+      final said = <String?>[];
+      events.attach('window', (e) {
+        if (e.event == ConduitEvents.syncStatus) {
+          said.add(SyncState.fromJson(e.payload).lastError);
+        }
+      });
+      service = ChatsService(scoped, events: events, now: () => now);
+      Future<void> pulls({
+        required bool success,
+        int missed = 0,
+        bool? listFailed,
+      }) async {
+        sync.result = PullResult(
+          success: success,
+          failedFetches: missed,
+          listFailed: listFailed ?? (!success && missed == 0),
+          watermarkAdvanced: success,
+        );
+        now = now.add(const Duration(minutes: 1));
+        await listLibreChat();
+      }
+
+      const failed = ConduitErrorCodes.connectionFailed;
+      await pulls(success: true);
+      await pulls(success: false, missed: 1);
+      check(said).isEmpty();
+      await pulls(success: false);
+      await pulls(success: false);
+      check(said).deepEquals([failed]);
+      check(service.syncState().lastError).equals(failed);
+      await pulls(success: true);
+      check(said).deepEquals([failed, null]);
+
+      // Both at once; then read by a pull no window asked for.
+      await pulls(success: false, missed: 1, listFailed: true);
+      check(said).deepEquals([failed, null, failed]);
+      sync.result = const PullResult(success: true, watermarkAdvanced: true);
+      await sync.requestPull(reason: 'notes-refresh');
+      check(said).deepEquals([failed, null, failed, null]);
+
+      // Of one account, it is no word on the next.
+      await pulls(success: false);
+      account = const PrimaryAccountRef(PrimaryAccountKind.libreChat, 'two');
+      scoped.invalidate(primaryAccountProvider);
+      check(service.syncState().lastError).isNull();
+    });
   });
 
   group('chats.refresh', () {
@@ -361,13 +449,32 @@ void main() {
       // for no pull of its own.
       expect(sync.pulls.where((reason) => reason == 'chats.list'), isEmpty);
 
-      // And it leaves the lists' own throttle alone: whether the refresh
-      // reached its server is not known here, so the next list still pulls.
+      // And it leaves the lists' own throttle alone where it isn't known
+      // whether it reached its server: the next list still pulls.
       await service.list();
       expect(
         sync.pulls.where((reason) => reason == 'chats.list'),
         hasLength(1),
       );
+    });
+
+    test('holds the pull of a list its own chats have asked for while it '
+        'still looks for deleted ones', () async {
+      final sync = _Sync()
+        ..result = const PullResult(success: true, watermarkAdvanced: true);
+      final service = ChatsService(refreshing(sync), now: () => now);
+      await service.list();
+      await pumpEventQueue();
+      now = now.add(const Duration(minutes: 1));
+
+      final deleted = sync.reconciling = Completer<void>();
+      final refreshed = service.refresh();
+      await pumpEventQueue();
+      await service.list();
+      await pumpEventQueue();
+      check(sync.pulls).deepEquals(['chats.list', 'refresh']);
+      deleted.complete();
+      await refreshed;
     });
 
     test('says a refusal of a server set to Always the pull swallowed, for '

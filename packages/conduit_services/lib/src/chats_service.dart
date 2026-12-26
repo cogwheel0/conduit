@@ -127,6 +127,7 @@ import 'package:conduit_core/services/conversation_parsing.dart'
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
+import 'package:conduit_core/sync/chat_list_failed.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
@@ -347,14 +348,18 @@ final class ChatsService {
   /// Whether this computer has a network at all, as the port last said.
   bool _online = true;
 
-  /// The sync engine's state, as the protocol carries it.
+  /// The sync engine's state, as the protocol carries it. A list that the
+  /// last pull could not read, of whichever account is in charge, is
+  /// `net.connectionFailed`: the window then asks for it again.
   SyncState syncState() => _describe(_container.read(syncEngineProvider));
 
   SyncState _describe(SyncStatus status) => SyncState(
     running: status.phase == SyncPhase.running,
     progress: status.progress,
     everCompleted: status.lastSuccessUpdatedAtWatermark != null,
-    lastError: status.lastError,
+    lastError: _container.read(chatListFailedProvider)
+        ? ConduitErrorCodes.connectionFailed
+        : status.lastError,
     online: _online,
   );
 
@@ -411,7 +416,7 @@ final class ChatsService {
   /// to look again. It sat on "Still syncing" with no results indefinitely.
   void _announceSync() {
     var last = syncState();
-    _container.listen<SyncStatus>(syncEngineProvider, (_, next) {
+    void changed(SyncStatus next) {
       final now = _describe(next);
       final progressed =
           ((now.progress ?? 0) - (last.progress ?? 0)).abs() >= 0.05;
@@ -423,7 +428,16 @@ final class ChatsService {
       }
       last = now;
       _events?.emit(ConduitEventSpecs.syncStatus, now);
-    });
+    }
+
+    _container.listen<SyncStatus>(
+      syncEngineProvider,
+      (_, next) => changed(next),
+    );
+    _container.listen<bool>(
+      chatListFailedProvider,
+      (_, _) => changed(_container.read(syncEngineProvider)),
+    );
   }
 
   /// Publishes `chats.changed` whenever the list itself changes.
@@ -657,16 +671,35 @@ final class ChatsService {
     return list();
   }
 
-  /// What the phone's pull to refresh does: a pull now, with the check for
+  /// What the phone's pull to refresh and the Mac's Sync Now do: a pull now, with the check for
   /// chats deleted elsewhere, whatever pulled a moment ago. The pull keeps
   /// its own failures, but a refusal of a server set to Always fails the
   /// refresh, for the screen to say why over the chats it shows.
   Future<ChatList> refresh() async {
     // The phone's pull to refresh reads the models too.
     readModelsAgain(_container);
-    await refusingAlways(() => _conversations.refresh(includeFolders: true));
-    // That was the pull: the list answered here asks for no other. The
-    // list's own throttle for this account is left as it was.
+    final scope = captureAccount();
+    // The list a window asks for next is this one: no pull of its own, from
+    // now on, as what this one brings is announced before it is done.
+    final before = _refreshScope?.isCurrent == true ? _lastRefresh : null;
+    if (before != null) _lastRefresh = _now();
+    PullResult? result;
+    try {
+      result = await refusingAlways(
+        () => _conversations.refresh(includeFolders: true),
+      );
+    } finally {
+      if (scope.isCurrent) {
+        if (result == null) {
+          if (before != null) _lastRefresh = before;
+        } else {
+          if (_refreshScope?.isCurrent != true) _refreshScope = scope;
+          _lastRefresh = !result.success
+              ? _now().subtract(_refreshFloor - _retryFloor)
+              : _now();
+        }
+      }
+    }
     return _listed();
   }
 

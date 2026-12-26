@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit/core/providers/app_startup_providers.dart';
@@ -690,11 +691,12 @@ class SidebarTestTestConversations extends Conversations {
   }
 
   @override
-  Future<void> refresh({
+  Future<PullResult?> refresh({
     bool includeFolders = false,
     bool forceFresh = false,
   }) async {
     await onRefresh?.call();
+    return null;
   }
 
   @override
