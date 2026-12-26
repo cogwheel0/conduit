@@ -204,14 +204,18 @@ void main() {
   });
 
   group("through the server's own client,", () {
+    ResponseBody there(Uri uri) =>
+        _json(uri.path.endsWith('/permissions') ? '{}' : '[]');
+
     /// Reads [list] from the server saved as [url], which answers with
-    /// [away] at first and with an empty list after that, and expects it to
-    /// be there once the server has answered something else.
+    /// [away] at first and with [back] after that, and expects it to be there
+    /// once the server has answered something else.
     Future<void> comesBack(
       String url,
       ResponseBody Function(Uri uri) away,
-      Future<List<Object>> Function(ApiService api) read,
-    ) async {
+      Future<List<Object>> Function(ApiService api) read, {
+      ResponseBody Function(Uri uri)? back,
+    }) async {
       final adapter = _Adapter(away);
       final api = ApiService(
         serverConfig: ServerConfig(id: 'home', name: 'Home', url: url),
@@ -229,10 +233,13 @@ void main() {
       reads.readAgainIn(container);
       final list = FutureProvider<List<Object>>((_) => read(api));
       await check(container.read(list.future)).throws<Object>();
-      adapter.answer = (_) => _json('[]');
+      adapter.answer = back ?? there;
       check(container.read(list).hasError).isTrue();
-      ConnectivityService.noteSuccessfulTraffic(Uri.parse(url));
-      await pumpEventQueue();
+      await api.getUserPermissions();
+      // A read that is redirected takes more than one.
+      for (var turn = 0; turn < 20 && !container.read(list).hasValue; turn++) {
+        await pumpEventQueue();
+      }
       check(container.read(list).value).isNotNull().isEmpty();
     }
 
@@ -254,18 +261,23 @@ void main() {
 
     test('a list comes back whose server, saved with http, sends on to '
         'https', () async {
+      ResponseBody Function(Uri uri) through(
+        ResponseBody Function(Uri uri) answer,
+      ) =>
+          (uri) => uri.isScheme('https')
+          ? answer(uri)
+          : ResponseBody.fromString(
+              '',
+              301,
+              headers: {
+                'location': ['${uri.replace(scheme: 'https')}'],
+              },
+            );
       await comesBack(
         'http://openwebui.example.com',
-        (uri) => uri.isScheme('https')
-            ? throw const SocketException('No route to host')
-            : ResponseBody.fromString(
-                '',
-                301,
-                headers: {
-                  'location': ['${uri.replace(scheme: 'https')}'],
-                },
-              ),
+        through((_) => throw const SocketException('No route to host')),
         (api) => api.getTools(),
+        back: through(there),
       );
     });
   });
