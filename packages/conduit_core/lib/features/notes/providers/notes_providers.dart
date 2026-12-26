@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/notes_dao.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
@@ -106,7 +107,11 @@ bool _canUseCachedNoteAfterDetailError(Object error) {
   if (error.type == DioExceptionType.cancel) return false;
 
   final statusCode = error.response?.statusCode;
-  if (statusCode != null) return statusCode >= 500;
+  if (statusCode != null) {
+    return statusCode >= 500 ||
+        // A proxy's, while the server behind it is stopped.
+        statusCode == 404 && !isOpenWebUiError(error.response);
+  }
 
   return error.type != DioExceptionType.badResponse;
 }

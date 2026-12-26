@@ -7841,5 +7841,6 @@
   "earlierMessagesTitle": "以前のメッセージを {server} に送信しますか？",
   "earlierMessagesMessage": "{model} は {server} で動作しています。ここで続けるには、このチャットのこれまでの内容がすべてそこに送信されます。",
   "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
-  "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。"
+  "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。",
+  "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。"
 }

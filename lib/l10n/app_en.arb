@@ -14521,5 +14521,9 @@
   "earlierMessagesDocuments": "The text of your documents stays on this device.",
   "@earlierMessagesDocuments": {
     "description": "The last sentence of the question, where the chat has documents: only their names go to the server, not what this device read from them."
+  },
+  "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
+  "@terminalFileTooLongToCopy": {
+    "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
   }
 }

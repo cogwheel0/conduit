@@ -8147,5 +8147,6 @@
   "earlierMessagesTitle": "Odeslat dřívější zprávy na {server}?",
   "earlierMessagesMessage": "{model} běží na serveru {server}. Aby bylo možné pokračovat zde, odešle se tam vše, co v tomto chatu dosud zaznělo.",
   "earlierMessagesStaysTemporary": "Chat zůstane dočasný.",
-  "earlierMessagesDocuments": "Text vašich dokumentů zůstane v tomto zařízení."
+  "earlierMessagesDocuments": "Text vašich dokumentů zůstane v tomto zařízení.",
+  "terminalFileTooLongToCopy": "Tento soubor je na zkopírování příliš dlouhý. Místo toho ho stáhněte."
 }

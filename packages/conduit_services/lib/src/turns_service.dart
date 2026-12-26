@@ -2934,7 +2934,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     var closing = false;
     _Claim? claim;
     // The app's temporary chat is gone once the app opens another, which it
-    // may do during any of the save's waits, the server's too.
+    // may do during any of the save's waits.
     void refuseIfLeft() {
       if (appChat && chatId != _appChatId()) {
         throw const RpcError(
@@ -2972,10 +2972,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);
       // Asked again as the request goes out.
+      Conversation? aside;
       final outcome = await saveTemporaryChat(
         scope,
-        isCurrentOwner: () => !temporary.isDeleted(chatId),
+        isDeleted: () => temporary.isDeleted(chatId),
+        onSavedAside: (saved) => aside = saved,
       );
+      // The app opened another chat once the server had been asked: this one
+      // is saved all the same, and a window that still shows it goes on in it.
+      _refuseDeleted(chatId);
+      if (aside case final saved?) return _savedAs(chatId, saved.id);
       if (outcome == TemporaryChatSaveOutcome.skipped) {
         _refuseDeleted(chatId);
         refuseIfLeft();
@@ -2994,15 +3000,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the chat could not be saved (${outcome.name})',
         );
       }
-      temporary.goesOnAs(chatId, saved.id);
-      _directFiles?.goesOnAs(chatId, saved.id);
-      _events.emit(
-        ConduitEventSpecs.routeRemap,
-        RouteRemap(fromId: chatId, toId: saved.id),
-      );
-      _announce(saved.id);
       closing = true;
-      return ChatForked(chatId: saved.id);
+      return _savedAs(chatId, saved.id);
     } finally {
       session.saving = false;
       claim?.end();
@@ -3013,6 +3012,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _close(session);
       }
     }
+  }
+
+  /// The temporary chat [chatId] is the stored [savedId] from now on, for what
+  /// is kept under its id and for the windows.
+  ChatForked _savedAs(String chatId, String savedId) {
+    temporary.goesOnAs(chatId, savedId);
+    _directFiles?.goesOnAs(chatId, savedId);
+    _events.emit(
+      ConduitEventSpecs.routeRemap,
+      RouteRemap(fromId: chatId, toId: savedId),
+    );
+    _announce(savedId);
+    return ChatForked(chatId: savedId);
   }
 
   /// An answer's rating as the server holds it: what the rating sheet

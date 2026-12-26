@@ -6009,5 +6009,6 @@
   "earlierMessagesTitle": "Eerdere berichten naar {server} verzenden?",
   "earlierMessagesMessage": "{model} draait op {server}. Om hier verder te gaan, wordt alles wat tot nu toe in deze chat is gezegd daarheen verzonden.",
   "earlierMessagesStaysTemporary": "De chat blijft tijdelijk.",
-  "earlierMessagesDocuments": "De tekst van je documenten blijft op dit apparaat."
+  "earlierMessagesDocuments": "De tekst van je documenten blijft op dit apparaat.",
+  "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan."
 }

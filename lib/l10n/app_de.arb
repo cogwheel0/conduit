@@ -6010,5 +6010,6 @@
   "earlierMessagesTitle": "Frühere Nachrichten an {server} senden?",
   "earlierMessagesMessage": "{model} läuft auf {server}. Um hier weiterzumachen, wird alles, was in diesem Chat bisher gesagt wurde, dorthin gesendet.",
   "earlierMessagesStaysTemporary": "Der Chat bleibt temporär.",
-  "earlierMessagesDocuments": "Der Text deiner Dokumente bleibt auf diesem Gerät."
+  "earlierMessagesDocuments": "Der Text deiner Dokumente bleibt auf diesem Gerät.",
+  "terminalFileTooLongToCopy": "Diese Datei ist zu lang zum Kopieren. Lade sie stattdessen herunter."
 }

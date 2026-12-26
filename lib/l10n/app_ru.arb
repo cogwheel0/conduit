@@ -6047,5 +6047,6 @@
   "earlierMessagesTitle": "Отправить предыдущие сообщения на {server}?",
   "earlierMessagesMessage": "{model} работает на сервере {server}. Чтобы продолжить здесь, туда будет отправлено всё, что уже сказано в этом чате.",
   "earlierMessagesStaysTemporary": "Чат останется временным.",
-  "earlierMessagesDocuments": "Текст ваших документов останется на этом устройстве."
+  "earlierMessagesDocuments": "Текст ваших документов останется на этом устройстве.",
+  "terminalFileTooLongToCopy": "Этот файл слишком длинный для копирования. Скачайте его."
 }

@@ -6010,5 +6010,6 @@
   "earlierMessagesTitle": "¿Enviar los mensajes anteriores a {server}?",
   "earlierMessagesMessage": "{model} se ejecuta en {server}. Para continuar aquí, se envía allí todo lo dicho hasta ahora en este chat.",
   "earlierMessagesStaysTemporary": "El chat sigue siendo temporal.",
-  "earlierMessagesDocuments": "El texto de tus documentos permanece en este dispositivo."
+  "earlierMessagesDocuments": "El texto de tus documentos permanece en este dispositivo.",
+  "terminalFileTooLongToCopy": "Este archivo es demasiado largo para copiarlo. Descárgalo."
 }
