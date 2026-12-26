@@ -365,7 +365,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       _safeAcknowledge(acknowledge, switch (type) {
         'confirmation' => false,
         'request:elicitation' => OpenWebUiElicitation.cancelled,
-        'input' => null,
+        'input' => _cancelledText,
         _ => const <String, dynamic>{'status': 'cancelled', 'answers': {}},
       });
       return;
@@ -423,7 +423,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       unwatch?.call();
       _textQuestions.remove(question);
     }
-    if (question.waits) _safeAcknowledge(acknowledge, answer);
+    if (question.waits) _safeAcknowledge(acknowledge, answer ?? _cancelledText);
   }
 
   /// Answers the text questions asked in [conversationId], or all of them, as
@@ -431,7 +431,9 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   void _cancelTextQuestions([String? conversationId]) {
     for (final question in [..._textQuestions]) {
       if (conversationId != null && question.chat != conversationId) continue;
-      if (question.waits) _safeAcknowledge(question.acknowledge, null);
+      if (question.waits) {
+        _safeAcknowledge(question.acknowledge, _cancelledText);
+      }
       question.end();
     }
   }
@@ -792,6 +794,10 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _pendingKind = null;
     _safeAcknowledge(acknowledge, response);
   }
+
+  /// What a text question is answered when nobody answers it, as Open WebUI's
+  /// own page answers for Cancel.
+  static const Object _cancelledText = false;
 
   /// What a prompt of [kind] is answered when nobody answers it.
   static Object _cancelledAnswer(OpenWebUiComposerPromptKind? kind) =>
