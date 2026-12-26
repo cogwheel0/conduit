@@ -1300,11 +1300,11 @@
     "description": "Helper text explaining use-cases for custom headers."
   },
   "savedHeadersNotSent": "Na tento server sa neodosiela a pri uložení sa odstráni: {names}. Ak to server potrebuje, pridajte to znova.",
-  "allowSelfSignedCertificates": "Dôverovať certifikátom podpísaným vlastným podpisom",
+  "allowSelfSignedCertificates": "Povoliť neoverený certifikát",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
   },
-  "allowSelfSignedCertificatesDescription": "Prijať certifikát TLS tohto servera, aj keď je podpísaný vlastným podpisom. Zapínajte iba pri serveroch, ktorým dôverujete.",
+  "allowSelfSignedCertificatesDescription": "Prijať certifikát, ktorý toto zariadenie nedokáže overiť. Oslabuje to zabezpečenie pripojenia; zapínajte iba pre server a sieť, ktoré máte pod kontrolou.",
   "@allowSelfSignedCertificatesDescription": {
     "description": "Helper text clarifying the risks of enabling the self-signed certificate toggle."
   },
@@ -5635,7 +5635,7 @@
   "directApiKeyPlaceholder": "Zadajte kľúč API",
   "hermesOnboardingFailed": "Nastavenie Hermes sa nepodarilo dokončiť. Skontrolujte zabezpečené úložisko a skúste to znova.",
   "hermesConnectionDetailsTitle": "Podrobnosti pripojenia",
-  "hermesMemoryKeyShortDescription": "Priradí dlhodobú pamäť agenta k vám. Nechajte prázdne a Conduit vytvorí kľúč.",
+  "hermesMemoryKeyShortDescription": "Udržiava dlhodobú pamäť spojenú s vami.",
   "hermesConnectAction": "Pripojiť Hermes",
   "hermesToolCount": "{count, plural, one{1 nástroj} few{{count} nástroje} other{{count} nástrojov}}",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -5643,7 +5643,7 @@
   "hermesToolsetsNewSessions": "Zmeny sa použijú na nové relácie Hermes. Existujúce chaty si ponechajú svoje súčasné nástroje.",
   "hermesServerStatusTitle": "Stav servera",
   "hermesNoServerStatus": "Server neohlásil žiadny stav.",
-  "hermesLegacySessionToken": "Staršie tokeny relácie",
+  "hermesLegacySessionToken": "Starší token relácie",
   "hermesLegacySessionTokenHint": "Vložte token relácie Hermes",
   "hermesGatewayStopped": "Nástenka Hermes je online, ale Desktop Gateway je zastavená. Spustite bránu na serveri Hermes a skúste to znova.",
   "hermesProfile": "Profil Hermes",
@@ -5658,8 +5658,8 @@
   "hermesSwitchToNativeSignIn": "Prepnúť na Prihlásiť sa cez Hermes",
   "hermesNativeSignInOffer": "Tento server ponúka aj Prihlásiť sa cez Hermes, ktoré sa pripája priamo, nie cez stránku nástenky. Prihlásite sa ešte raz; čety a nastavenia tohto pripojenia zostanú.",
   "hermesDashboardSignIn": "Otvoriť prihlásenie do nástenky",
-  "hermesGatewayAccessHeaders": "Prístupové hlavičky brány",
-  "hermesGatewayAccessHeadersHelp": "Voliteľné hlavičky pre chránenú nástenku Hermes.",
+  "hermesGatewayAccessHeaders": "Hlavičky a certifikáty",
+  "hermesGatewayAccessHeadersHelp": "Vlastné hlavičky požiadaviek a dôvera TLS pre chránený server Hermes.",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "Znova načítať zručnosti",
   "hermesNoInstalledSkills": "Žiadne nainštalované zručnosti",
