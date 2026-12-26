@@ -179,10 +179,11 @@ String _blockedRemotePolicy(Uri source) {
 /// arguments.
 ///
 /// The content's height is the root element's own: its scroll height is never
-/// less than the frame's. Only a change of the page's own is told. One that comes with a new
-/// height of the frame is of a page that goes by the window's (`100vh`), and
-/// would be answered with the next one, and so on; but if the frame is too
-/// small now, something stands below the body (`position: absolute`).
+/// less than the frame's. Only a change of the page's own is told. One that
+/// comes with a new height of the frame is of a page that goes by the window's
+/// (`100vh`), and would be answered with the next one, and so on; but if the
+/// frame is too small now, something stands below the body
+/// (`position: absolute`).
 const String webEmbedAllFrameBootstrapScript = '''
   (() => {
     let frame = null;
@@ -208,22 +209,22 @@ const String webEmbedAllFrameBootstrapScript = '''
     };
 
     window.addEventListener('resize', reportHeight);
+    const settle = () => { settled = true; reportHeight(); };
     window.addEventListener('load', () => {
       reportHeight();
-      setTimeout(() => { settled = true; reportHeight(); }, 250);
+      setTimeout(settle, 250);
       setTimeout(reportHeight, 1000);
     });
+    // Something it loads may never answer.
+    setTimeout(settle, 2000);
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(reportHeight);
       const observeDocument = () => {
         if (document.documentElement) observer.observe(document.documentElement);
         if (document.body) observer.observe(document.body);
       };
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', observeDocument, { once: true });
-      } else {
-        observeDocument();
-      }
+      observeDocument();
+      document.addEventListener('DOMContentLoaded', observeDocument, { once: true });
     }
   })();
 ''';

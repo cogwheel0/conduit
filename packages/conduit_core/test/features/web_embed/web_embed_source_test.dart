@@ -276,9 +276,12 @@ console.log(JSON.stringify([
       'header and the rest': '(h) => [h, h]',
       'placed below the first line': '() => [50, 300]',
       'fills itself later': '(h, late) => late ? [358, 358] : [50, 50]',
+      // What they load never answers.
+      'one line, hanging': '() => [34, 34], true',
+      'grows while it hangs': '(h, late) => late ? [700, 700] : [50, 50], true',
     };
     final did = runNode('''
-const run = (page) => {
+const run = (page, hangs = false) => {
   let late = false, height = $kWebEmbedDefaultHeight, waits = [], asked = [];
   const heights = [height], hears = {}, looks = [];
   const at = () => page(height, late);
@@ -305,12 +308,12 @@ const run = (page) => {
     'getComputedStyle', 'scrollY', 'globalInner',
     `with (globalInner) {\${${jsonEncode(webEmbedAllFrameBootstrapScript)}}}`)(
     window, parent, {body: element(), documentElement: element(),
-      readyState: 'complete'},
+      readyState: 'complete', addEventListener() {}},
     class { constructor(run) { looks.push(run); } observe() {} },
     (run) => waits.push(run), () => ({marginBottom: '0'}), 0,
     {get innerHeight() { return height; }});
   look(); settle();
-  for (const hear of hears.load ?? []) hear();
+  if (!hangs) for (const hear of hears.load ?? []) hear();
   settle();
   for (const run of waits) { run(); settle(); }
   late = true;
@@ -328,6 +331,8 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       'header and the rest': [360],
       'placed below the first line': [360, 50, 300],
       'fills itself later': [360, 50, 358],
+      'one line, hanging': [360, 48],
+      'grows while it hangs': [360, 50, 700],
     });
   });
 
