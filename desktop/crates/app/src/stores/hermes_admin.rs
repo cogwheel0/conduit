@@ -548,7 +548,7 @@ impl HermesAdminStore {
 
     /// The network came back, or the machine woke: what failed to read is
     /// read once more -- the connections, and the status, catalog, MCP
-    /// servers and (while shown) jobs whose last read failed. Nothing still
+    /// servers and jobs whose last read failed. Nothing still
     /// being read, and nothing that did not fail, is asked again.
     pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
         fn failed<T>(loaded: &Option<Loaded<T>>) -> bool {
@@ -567,7 +567,7 @@ impl HermesAdminStore {
         let status = (failed(&self.status) || unreachable) && out.status == 0;
         let catalog = failed(&self.catalog) && out.catalog == 0;
         let mcp = failed(&self.mcp) && out.mcp == 0;
-        let jobs = self.watching_jobs && failed(&self.jobs) && out.jobs == 0;
+        let jobs = failed(&self.jobs) && out.jobs == 0;
         if connections {
             self.refresh_connections(cx);
         }
@@ -594,7 +594,8 @@ impl HermesAdminStore {
         if matches!(self.mcp, Some(Loaded::Ready(_) | Loaded::Loading)) {
             self.refresh_mcp(cx);
         }
-        if self.watching_jobs {
+        // The sidebar says how many are on, also while their page is closed.
+        if self.jobs.is_some() {
             self.refresh_jobs(cx);
         }
         if self.agent.section.is_some() {
