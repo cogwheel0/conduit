@@ -1129,6 +1129,7 @@
     }
   },
   "usageLoadDuration": "模型載入時間",
+  "usageHermesRecentSpeed": "Hermes 統計的速度（最近幾次模型呼叫）",
   "usageIncomplete": "部分步驟未回報用量，因此這些數值可能偏低。",
   "usageQueueTime": "排隊時間",
   "usageReasoningTokens": "推理 token",

@@ -1400,6 +1400,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     listTitle: 'Plan the trip',
     updatedAtMs: 1767225600000,
     pinned: true,
+    connection: 'run1:2',
   ),
   'hermesSessions': const HermesSessions(
     sessions: <HermesSessionDto>[
@@ -1439,8 +1440,17 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     source: 'api_server',
   ),
   'hermesRef': const HermesRef(id: 's1'),
-  'hermesRename': const HermesRename(id: 's1', title: 'Trip'),
-  'hermesSessionUpdate': const HermesSessionUpdate(id: 's1', archived: true),
+  'hermesSessionRef': const HermesSessionRef(id: 's1', connection: 'run1:2'),
+  'hermesRename': const HermesRename(
+    id: 's1',
+    title: 'Trip',
+    connection: 'run1:2',
+  ),
+  'hermesSessionUpdate': const HermesSessionUpdate(
+    id: 's1',
+    archived: true,
+    connection: 'run1:2',
+  ),
   'hermesSessionUpdatePin': const HermesSessionUpdate(
     id: 's1',
     pinned: false,
@@ -1462,6 +1472,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         title: 'Ferry times',
         snippet: 'the >>>ferry<<< leaves at nine',
         updatedAtMs: 1767225600000,
+        connection: 'run1:2',
       ),
     ],
     offered: true,

@@ -313,6 +313,7 @@ class PullResult {
     required this.success,
     this.changedChats = 0,
     this.failedFetches = 0,
+    this.listFailed = false,
     required this.watermarkAdvanced,
     this.foldersFeatureEnabled,
   });
@@ -321,6 +322,9 @@ class PullResult {
   final bool success;
   final int changedChats;
   final int failedFetches;
+
+  /// A list of chats, the archived one included, could not be read.
+  final bool listFailed;
   final bool watermarkAdvanced;
 
   /// Null when the folders fetch errored (feature state unknown).
@@ -593,7 +597,11 @@ class PullSync {
         error: error,
         stackTrace: stackTrace,
       );
-      return const PullResult(success: false, watermarkAdvanced: false);
+      return const PullResult(
+        success: false,
+        listFailed: true,
+        watermarkAdvanced: false,
+      );
     }
 
     // 3. Archived loop (Q-03 default: metadata only). A list-page error here
@@ -857,6 +865,7 @@ class PullSync {
       success: success,
       changedChats: changedCount,
       failedFetches: failedFetches,
+      listFailed: archivedListFailed,
       watermarkAdvanced: watermarkAdvanced,
       foldersFeatureEnabled: foldersFeatureEnabled,
     );

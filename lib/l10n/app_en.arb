@@ -1556,6 +1556,10 @@
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
   },
+  "usageHermesRecentSpeed": "Hermes Speed (Last Model Calls)",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
+  },
   "usageIncomplete": "Some steps did not report usage, so these figures may be low.",
   "@usageIncomplete": {
     "description": "Note under a reply's usage figures when the server marks its usage incomplete: some steps reported none"

@@ -180,6 +180,12 @@ abstract class HermesSessionDto with _$HermesSessionDto {
     /// app. Null where the gateway keeps no read state: Mark as Read and
     /// Mark as Unread are not offered.
     bool? unread,
+
+    /// The gateway it was read from: a change to it is asked with this, so
+    /// that a session of the same id on another is never the one changed. An
+    /// opaque value of its own, not `HermesChanged.connection`: it stays the
+    /// same while that gateway is used, and when it is used again.
+    String? connection,
   }) = _HermesSessionDto;
 
   factory HermesSessionDto.fromJson(Map<String, dynamic> json) =>
@@ -233,6 +239,22 @@ abstract class HermesRef with _$HermesRef {
 
   factory HermesRef.fromJson(Map<String, dynamic> json) =>
       _$HermesRefFromJson(json);
+}
+
+/// Params for `hermes.deleteSession` and `hermes.forkSession`.
+@freezed
+abstract class HermesSessionRef with _$HermesSessionRef {
+  const factory HermesSessionRef({
+    required String id,
+
+    /// As [HermesSessionDto.connection], of the row the change was asked
+    /// on: refused once another gateway is in use. A delete, which can't
+    /// be undone, is refused without one.
+    String? connection,
+  }) = _HermesSessionRef;
+
+  factory HermesSessionRef.fromJson(Map<String, dynamic> json) =>
+      _$HermesSessionRefFromJson(json);
 }
 
 /// Params naming a scheduled job by id, for an action on the connection
@@ -289,8 +311,13 @@ abstract class HermesSignInRequest with _$HermesSignInRequest {
 /// Params for `hermes.renameSession`.
 @freezed
 abstract class HermesRename with _$HermesRename {
-  const factory HermesRename({required String id, required String title}) =
-      _HermesRename;
+  const factory HermesRename({
+    required String id,
+    required String title,
+
+    /// As [HermesSessionRef.connection]. Null: not checked.
+    String? connection,
+  }) = _HermesRename;
 
   factory HermesRename.fromJson(Map<String, dynamic> json) =>
       _$HermesRenameFromJson(json);
@@ -309,6 +336,9 @@ abstract class HermesSessionUpdate with _$HermesSessionUpdate {
 
     /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
     bool? unread,
+
+    /// As [HermesSessionRef.connection]. Null: not checked.
+    String? connection,
   }) = _HermesSessionUpdate;
 
   factory HermesSessionUpdate.fromJson(Map<String, dynamic> json) =>
@@ -350,6 +380,9 @@ abstract class HermesSessionSearchHitDto with _$HermesSessionSearchHitDto {
 
     /// Set aside in the list's Archived row: its menu offers Unarchive.
     @Default(false) bool archived,
+
+    /// As [HermesSessionDto.connection].
+    String? connection,
   }) = _HermesSessionSearchHitDto;
 
   factory HermesSessionSearchHitDto.fromJson(Map<String, dynamic> json) =>

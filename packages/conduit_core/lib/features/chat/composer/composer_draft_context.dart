@@ -172,3 +172,21 @@ ComposerDraftContext resolveComposerDraftContext(
     temporary: temporary,
   );
 }
+
+/// The store of [draft], a new chat's, when there is one by now. An open chat's
+/// is known only while that chat is shown.
+ComposerDraftStore? newChatDraftStore(
+  ComposerDraftRead read,
+  ComposerDraftContext draft,
+) {
+  if (draft.temporary || draft.chatId.isNotEmpty) return null;
+  final folder = draft.scope.split(':').last;
+  final now = resolveComposerDraftContext(
+    read,
+    active: null,
+    selected: read(selectedModelProvider),
+    pendingFolderId: folder.isEmpty ? null : folder,
+    temporaryEnabled: false,
+  );
+  return composerDraftKey(now) == composerDraftKey(draft) ? now.store : null;
+}
