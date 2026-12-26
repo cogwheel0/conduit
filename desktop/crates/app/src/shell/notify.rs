@@ -268,14 +268,17 @@ pub fn waiting_identifier(chat_id: &str) -> String {
 /// The chat `request` waits on the user in, when it alerts: an approval or
 /// a question a run stops for (a LibreChat pause's cards too), as the phone
 /// alerts for, named with its chat (`detail.chatId`). A confirmation does
-/// too. An MCP App's own question and a model switch don't, nor does a
-/// question that names no chat.
+/// too, and an MCP App's own question: its page can ask while Quick Ask, which
+/// has it, is hidden. A model switch doesn't, nor does a question that names
+/// no chat.
 pub fn waiting_chat(request: &UiRequest) -> Option<String> {
     match request.kind {
         UiRequestKind::Confirm
         | UiRequestKind::ToolApproval
         | UiRequestKind::InputPrompt
         | UiRequestKind::McpApproval
+        | UiRequestKind::McpAppToolCall
+        | UiRequestKind::McpAppOpenLink
         | UiRequestKind::HermesDecision
         | UiRequestKind::HermesClarify
         | UiRequestKind::HermesSudo
@@ -733,6 +736,8 @@ mod tests {
             UiRequestKind::ToolApproval,
             UiRequestKind::InputPrompt,
             UiRequestKind::McpApproval,
+            UiRequestKind::McpAppToolCall,
+            UiRequestKind::McpAppOpenLink,
             UiRequestKind::HermesDecision,
             UiRequestKind::HermesClarify,
             UiRequestKind::HermesSudo,
@@ -755,13 +760,8 @@ mod tests {
             waiting_chat(&asked("r1", UiRequestKind::HermesDecision, None)),
             None
         );
-        for kind in [
-            UiRequestKind::McpAppToolCall,
-            UiRequestKind::McpAppOpenLink,
-            UiRequestKind::HermesModelSwitch,
-        ] {
-            assert_eq!(waiting_chat(&asked("r1", kind, Some("c1"))), None);
-        }
+        let switch = asked("r1", UiRequestKind::HermesModelSwitch, Some("c1"));
+        assert_eq!(waiting_chat(&switch), None);
         assert_eq!(
             waiting_chat(&asked("r1", UiRequestKind::HermesSudo, Some("../x"))),
             None
