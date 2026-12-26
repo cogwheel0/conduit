@@ -311,11 +311,11 @@
   "customHeaders": "Пользовательские заголовки",
   "customHeadersDescription": "Добавьте пользовательские HTTP-заголовки для аутентификации, API-ключей или особых требований сервера.",
   "savedHeadersNotSent": "Не отправляется на этот сервер и удаляется при сохранении: {names}. Добавьте снова, если это ему нужно.",
-  "allowSelfSignedCertificates": "Доверять самоподписанным сертификатам",
+  "allowSelfSignedCertificates": "Разрешить непроверенный сертификат",
   "@allowSelfSignedCertificates": {
     "description": "Переключатель, позволяющий доверять самоподписанным TLS-сертификатам для настроенного сервера."
   },
-  "allowSelfSignedCertificatesDescription": "Принимать TLS-сертификат этого сервера, даже если он самоподписанный. Включайте только для серверов, которым вы доверяете.",
+  "allowSelfSignedCertificatesDescription": "Принимать сертификат, который это устройство не может проверить. Это ослабляет защиту соединения; включайте только для сервера и сети, которые вы контролируете.",
   "@allowSelfSignedCertificatesDescription": {
     "description": "Вспомогательный текст, разъясняющий риски включения переключателя самоподписанных сертификатов."
   },
@@ -3458,7 +3458,7 @@
   "directConnectionError": "Ошибка прямого подключения",
   "directAttachmentUnsupported": "Эта модель прямого подключения не поддерживает такие вложения.",
   "backendChooserOpenWebUITitle": "Open WebUI",
-  "hermesMemoryKeyDescription": "Ключ памяти привязывает долговременную память агента к вам (X-Hermes-Session-Key). Если оставить пустым, стабильный ключ сгенерируется автоматически при первом сообщении.",
+  "hermesMemoryKeyDescription": "Хранит долговременную память отдельно для этого устройства. Если оставить поле пустым, Conduit создаст ключ.",
   "moreModels": "Больше моделей",
   "reasoningEffort": "Уровень рассуждения",
   "reasoningEffortLow": "Низкий",
@@ -3526,7 +3526,7 @@
   "directApiKeyPlaceholder": "Введите ключ API",
   "hermesOnboardingFailed": "Не удалось завершить настройку Hermes. Проверьте защищённое хранилище и повторите попытку.",
   "hermesConnectionDetailsTitle": "Параметры подключения",
-  "hermesMemoryKeyShortDescription": "Связывает долгосрочную память агента с вами. Оставьте поле пустым, и Conduit создаст ключ.",
+  "hermesMemoryKeyShortDescription": "Связывает долговременную память с вами.",
   "hermesConnectAction": "Подключить Hermes",
   "hermesToolCount": "{count, plural, one{# инструмент} few{# инструмента} many{# инструментов} other{# инструмента}}",
   "@hermesToolCount": {
@@ -3555,8 +3555,8 @@
   "hermesSwitchToNativeSignIn": "Перейти на «Войти через Hermes»",
   "hermesNativeSignInOffer": "Этот сервер также поддерживает «Войти через Hermes»: подключение идёт напрямую, а не через страницу панели. Вам нужно будет войти ещё раз; чаты и настройки этого подключения сохранятся.",
   "hermesDashboardSignIn": "Открыть вход в панель",
-  "hermesGatewayAccessHeaders": "Заголовки доступа шлюза",
-  "hermesGatewayAccessHeadersHelp": "Необязательные заголовки для защищённой панели Hermes.",
+  "hermesGatewayAccessHeaders": "Заголовки и сертификаты",
+  "hermesGatewayAccessHeadersHelp": "Пользовательские заголовки запросов и доверие TLS для защищённого сервера Hermes.",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "Перезагрузить навыки",
   "hermesNoInstalledSkills": "Нет установленных навыков",
@@ -3840,9 +3840,9 @@
   "backendChooserSelfHostedSectionTitle": "Собственные серверы",
   "backendChooserAppleSectionTitle": "Apple Intelligence",
   "backendChooserModelApisSectionTitle": "API моделей",
-  "backendChooserAppleOnDeviceTitle": "Локальная модель Apple",
+  "backendChooserAppleOnDeviceTitle": "Apple On-Device",
   "backendChooserAppleOnDeviceSubtitle": "Запуск приватной модели Apple на устройстве без интернета.",
-  "appleOnDeviceUnavailable": "Локальная модель Apple недоступна на этом устройстве.",
+  "appleOnDeviceUnavailable": "Apple On-Device недоступен на этом устройстве.",
   "backendChooserApplePccTitle": "Apple Private Cloud Compute",
   "backendChooserApplePccSubtitle": "Приватная облачная модель Apple без ключа API.",
   "applePccUnavailable": "Apple Private Cloud Compute недоступна на этом устройстве.",
@@ -4488,6 +4488,24 @@
   "chatCompareSecondModel": "Вторая модель",
   "chatCompareChooseModel": "Выберите модель",
   "chatCompareStart": "Сравнить",
+  "chatCompareOnlySearches": "В интернете ищет только {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Изображения создаёт только {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Сравнение моделей недоступно в этом чате.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Модель {models} недоступна на этом сервере.} other{Модели {models} недоступны на этом сервере.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4853,6 +4871,7 @@
   "computerZoom": "Увеличить",
   "temporaryChatsTurnedOff": "Ваш сервер отключил временные чаты для вашего аккаунта.",
   "temporaryChatNotAllowed": "Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить сообщение, выключите временный чат.",
+  "temporaryChatCannotGoOn": "Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить с этой моделью, сохраните чат или выберите модель не с этого сервера.",
   "temporaryChatFileNotUploaded": "Ваш сервер отключил временные чаты для вашего аккаунта, поэтому этот файл не загружен. Когда временный чат выключен, удалите файл и добавьте его снова.",
   "libreChatTemporaryChatOff": "LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат.",
   "libreChatTitle": "LibreChat",
@@ -5857,10 +5876,12 @@
   "artifactWebViewTooOld": "Веб-компонент этого устройства слишком старый, чтобы безопасно показать страницу. Может помочь обновление Android System WebView.",
   "artifactNoTools": "Эта страница не может использовать здесь ваши инструменты. Для этого откройте её в браузере.",
   "artifactSaveOffline": "Одно из изменений не сохранено, потому что сервер недоступен.",
-  "artifactSaveUnknown": "Неизвестно, сохранилось ли одно из изменений: сервер не ответил. Проверьте его, когда сервер станет доступен.",
+  "artifactSaveUnknown": "Неизвестно, сохранилось ли одно из изменений. Проверьте его, когда сервер станет доступен.",
   "artifactSaveNotAllowed": "Изменения не сохраняются. Этот аккаунт может открыть страницу, но не изменить её.",
   "artifactSaveDeclined": "Изменения не сохраняются, как вы выбрали. Чтобы разрешить это, закройте страницу и откройте её снова.",
   "artifactSaveFailed": "Одно из изменений не сохранено.",
+  "artifactSaveTitle": "Разрешить странице «{title}» сохранять изменения?",
+  "artifactSaveMessage": "То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Ваш ответ действует, пока вы не закроете страницу.",
   "answerErrorUnreachable": "Не удалось связаться с {name}. Проверьте подключение и повторите попытку.",
   "answerErrorTimedOut": "{name} слишком долго не отвечает. Повторите попытку.",
   "answerErrorCutOff": "Ответ прервался, не закончившись. Повторите попытку.",

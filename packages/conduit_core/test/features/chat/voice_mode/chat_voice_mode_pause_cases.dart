@@ -18,6 +18,7 @@ final class _QuietCall {
         isVoiceMode = false,
         voice,
         onAssistantPlaceholderCreated,
+        agreed,
       }) async {
         sent.add(text);
       },

@@ -561,7 +561,8 @@ final class _BehindProxy implements ApiService {
   final String? location;
 
   @override
-  Future<BackendConfig?> verifyAndGetConfig() async => null;
+  Future<BackendConfig?> verifyAndGetConfig({bool withAudio = true}) async =>
+      null;
 
   @override
   Future<String> requestWebSignIn({

@@ -29,7 +29,7 @@ const double kWebEmbedFallbackHeight = 160.0;
 
 /// Reported heights are clamped into [kWebEmbedMinHeight],
 /// [kWebEmbedMaxHeight].
-const double kWebEmbedMinHeight = 220.0;
+const double kWebEmbedMinHeight = 48.0;
 const double kWebEmbedMaxHeight = 900.0;
 
 // ---------------------------------------------------------------------------
@@ -131,18 +131,21 @@ String webEmbedBaseUrl(String source) =>
 /// The page [source] is shown as, to load at [webEmbedBaseUrl]: a web page
 /// when [source] is an address ([isRemoteWebEmbedSource]), else inline HTML
 /// given [argsText] as `window.args`. Null for an address that names no
-/// page ([resolveRemoteWebEmbedUri]).
+/// page ([resolveRemoteWebEmbedUri]). [dark] as [wrapSandboxedHtmlDocument]'s.
 String? webEmbedPage(
   String source, {
   String argsText = '',
   required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
+  bool? dark,
 }) {
   if (!isRemoteWebEmbedSource(source)) {
     return wrapSandboxedHtmlDocument(
       source,
       argsText: argsText,
       network: network,
+      onAppGround: true,
+      dark: dark,
       fillAvailableHeight: fillAvailableHeight,
     );
   }
@@ -171,40 +174,58 @@ String _blockedRemotePolicy(Uri source) {
       "connect-src 'none'; form-action 'none'; base-uri 'none'";
 }
 
-/// The Flutter app's user script for every frame: reports the frame's height
-/// to its parent. It reaches remote frames too, so it never carries tool
+/// The Flutter app's user script for every frame: reports the height of its
+/// content to its parent. It reaches remote frames too, so it never carries tool
 /// arguments.
+///
+/// The content's height is the root element's own: its scroll height is never
+/// less than the frame's. Only a change of the page's own is told. One that
+/// comes with a new height of the frame is of a page that goes by the window's
+/// (`100vh`), and would be answered with the next one, and so on; but if the
+/// frame is too small now, something stands below the body
+/// (`position: absolute`).
 const String webEmbedAllFrameBootstrapScript = '''
   (() => {
+    let frame = null;
+    let told = 0;
+    let settled = false;
     const reportHeight = () => {
-      const body = document.body;
-      const html = document.documentElement;
-      const height = Math.ceil(Math.max(
-        body?.scrollHeight || 0,
-        body?.offsetHeight || 0,
-        html?.clientHeight || 0,
-        html?.scrollHeight || 0,
-        html?.offsetHeight || 0
-      ));
-      parent.postMessage({ type: 'conduit-embed-height', height }, '*');
+      const root = document.documentElement;
+      const whole = root.scrollHeight;
+      const own = Math.ceil(root.getBoundingClientRect().height);
+      // Without anything in a row, the page is placed freely in the window.
+      const height = whole > innerHeight || !document.body?.offsetHeight
+        ? whole : own;
+      // It may still fill itself.
+      if (!settled && height < innerHeight) return;
+      const shrunk = frame !== null && innerHeight < frame;
+      const same = frame === null || innerHeight === frame;
+      frame = innerHeight;
+      if (height === told) return;
+      told = height;
+      if (same || shrunk && whole > innerHeight) {
+        parent.postMessage({ type: 'conduit-embed-height', height }, '*');
+      }
     };
 
-    window.addEventListener('load', reportHeight);
+    window.addEventListener('resize', reportHeight);
+    const settle = () => { settled = true; reportHeight(); };
+    window.addEventListener('load', () => {
+      reportHeight();
+      setTimeout(settle, 250);
+      setTimeout(reportHeight, 1000);
+    });
+    // Something it loads may never answer.
+    setTimeout(settle, 2000);
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(reportHeight);
       const observeDocument = () => {
         if (document.documentElement) observer.observe(document.documentElement);
         if (document.body) observer.observe(document.body);
       };
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', observeDocument, { once: true });
-      } else {
-        observeDocument();
-      }
+      observeDocument();
+      document.addEventListener('DOMContentLoaded', observeDocument, { once: true });
     }
-    setTimeout(reportHeight, 0);
-    setTimeout(reportHeight, 250);
-    setTimeout(reportHeight, 1000);
   })();
 ''';
 
@@ -267,6 +288,125 @@ String _blockedLinksScript(String address) =>
 })();
 ''';
 
+/// The first script of an inline page: tells the page around it how dark and how
+/// light its text gets, of what stands on the ground around the page. Where all
+/// of it stands on grounds of the page's own, any ground does. A page without
+/// text, or one that draws there, goes by the body's colour, as a drawing may.
+const String _embedTextScript = '''
+(() => {
+  document.currentScript.remove();
+  const paint = document.createElement('canvas')
+    .getContext('2d', {willReadFrequently: true});
+  const painted = (colour) => {
+    paint.clearRect(0, 0, 1, 1);
+    paint.fillStyle = colour;
+    paint.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = paint.getImageData(0, 0, 1, 1).data;
+    return {lightness: red * 0.3 + green * 0.59 + blue * 0.11,
+      alpha: alpha / 255};
+  };
+  // How [element] is seen: not at all, faded out, or with more of the ground
+  // around the page behind it than of the page's own.
+  const seen = (element) => {
+    if (!element.getClientRects().length ||
+      getComputedStyle(element).visibility !== 'visible') return null;
+    let through = 1, opacity = 1;
+    for (; element; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      opacity *= style.opacity;
+      through *= style.backgroundImage !== 'none' ? 0
+        : 1 - painted(style.backgroundColor).alpha;
+    }
+    return {bare: through > 0.5, faded: opacity < 0.1};
+  };
+  const look = () => {
+    if (!document.body) return;
+    const shown = [], faded = [];
+    const texts = document.createTreeWalker(document.body, 4);
+    let onGround = 0;
+    for (let n = 0; n < 200 && onGround < 40 && texts.nextNode(); n++) {
+      if (!texts.currentNode.data.trim()) continue;
+      const element = texts.currentNode.parentElement, how = seen(element);
+      if (!how) continue;
+      const {color, fill} = getComputedStyle(element);
+      const colour = element.ownerSVGElement ? fill : color;
+      if (colour === 'none') continue;
+      const {lightness, alpha} = painted(colour);
+      const hidden = how.faded || alpha < 0.1;
+      (hidden ? faded : shown).push({bare: how.bare, lightness});
+      if (!hidden && how.bare) onGround++;
+    }
+    // Nothing but faded text is a page that is still to fade in.
+    const read = shown.length ? shown : faded;
+    const told = read.filter(({bare}) => bare).map(({lightness}) => lightness);
+    if (!told.length && (!read.length ||
+      [...document.querySelectorAll('canvas, svg')].some((e) => seen(e)?.bare))) {
+      told.push(painted(getComputedStyle(document.body).color).lightness);
+    }
+    parent.postMessage({type: 'conduit-embed-text',
+      darkest: Math.min(255, ...told), lightest: Math.max(0, ...told)}, '*');
+  };
+  addEventListener('DOMContentLoaded', look);
+  addEventListener('load', look);
+  // One that follows the system's look by itself has another text then: at once,
+  // once its own scripts have heard of it, or as its colours have moved over.
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    look();
+    requestAnimationFrame(look);
+    setTimeout(look, 500);
+  });
+})();
+''';
+
+/// The handler an embed's page calls when its height has changed. Any frame can
+/// call it: it says nothing, and the app measures.
+const String kWebEmbedHeightHandler = 'conduitEmbedHeight';
+
+/// The global function of an inline page's host that takes whether the app is
+/// dark, when that changes.
+const String kWebEmbedDarkFunction = 'conduitEmbedDark';
+
+/// In the page around an inline one: a ground its text shows on. The app's,
+/// unless some of the text is lost there and the other ground is better for what
+/// it suits least. One the page draws itself covers it.
+String _embedGroundScript(bool? dark) =>
+    '''
+      (() => {
+        const system = matchMedia('(prefers-color-scheme: dark)');
+        let dark = ${dark ?? 'system.matches'};
+        let text = null;
+        const ground = () => {
+          if (!text) return;
+          const onDark = Math.max(0, text.darkest - 18);
+          const onLight = 255 - text.lightest;
+          const [here, there] = dark ? [onDark, onLight] : [onLight, onDark];
+          document.getElementById('embed-frame').style.background =
+            here >= 80 || there <= here ? '' : dark ? '#fff' : '#121212';
+        };
+        window.$kWebEmbedDarkFunction = (now) => { dark = now; ground(); };
+        ${dark == null ? "system.addEventListener('change', () => { dark = system.matches; ground(); });" : ''}
+        window.addEventListener('message', (event) => {
+          if (event.data?.type !== 'conduit-embed-text' ||
+            event.source !== document.getElementById('embed-frame')?.contentWindow) return;
+          const {darkest, lightest} = event.data;
+          if (!Number.isFinite(darkest) || !Number.isFinite(lightest)) return;
+          text = {darkest, lightest};
+          ground();
+        });
+      })();
+''';
+
+/// [source] with [script] before anything of its own.
+String _withFirstScript(String source, String script) {
+  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
+  return source.replaceRange(
+    start,
+    start,
+    '<script nonce="$kPageScriptNonce">'
+    '${script.replaceAll('</', r'<\/')}</script>',
+  );
+}
+
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
 /// part of it scroll there ([pageLinksFunction]). Others reach the host's
 /// navigation rules by themselves.
@@ -285,14 +425,21 @@ $webEmbedAllFrameBootstrapScript
 }
 
 /// The page for inline HTML: [source] (with the arguments script after its
-/// `<head>` or `<html>`) in a sandboxed srcdoc iframe.
+/// `<head>` or `<html>`) in a sandboxed srcdoc iframe. [onAppGround], its text is
+/// to be read on the app's ground, [dark] or light, or as the web view's own look
+/// where that is not given. Else its host gives it a white one.
 String wrapSandboxedHtmlDocument(
   String source, {
   String argsText = '',
   required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
+  bool onAppGround = false,
+  bool? dark,
 }) {
-  final sandboxedSource = _injectSandboxBootstrap(source, argsText: argsText);
+  final own = _injectSandboxBootstrap(source, argsText: argsText);
+  final sandboxedSource = onAppGround
+      ? _withFirstScript(own, _embedTextScript)
+      : own;
   final encodedSource = escapeHtmlAttribute(
     network == WebEmbedNetwork.blocked
         ? sandboxedSource
@@ -306,6 +453,7 @@ String wrapSandboxedHtmlDocument(
         pageScriptPolicy(),
       ],
     ],
+    script: onAppGround ? _embedGroundScript(dark) : '',
     fillAvailableHeight: fillAvailableHeight,
   );
 }
@@ -329,6 +477,7 @@ String wrapSandboxedRemoteDocument(
 String _wrapSandboxedFrameDocument({
   required String sourceAttribute,
   required List<String> policies,
+  String script = '',
   required bool fillAvailableHeight,
 }) {
   final policyMeta = [
@@ -376,9 +525,10 @@ $policyMeta    <style>
 
           const clamped = Math.min(Math.max(height, minHeight), maxHeight);
           frame.style.height = `\${clamped}px`;
+          window.flutter_inappwebview?.callHandler?.('$kWebEmbedHeightHandler');
         });
       })();
-    </script>
+$script    </script>
   </head>
   <body>
     <iframe

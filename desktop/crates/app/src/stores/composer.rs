@@ -50,7 +50,9 @@ use gpui_kit::{
 };
 
 mod aside;
+mod kind;
 mod owed;
+mod pins;
 mod settings;
 pub use aside::RequestTicket;
 pub(crate) mod tool_sign_in;
@@ -754,7 +756,11 @@ const HERMES_FILES_RETRY: Duration = Duration::from_secs(2);
 /// A Hermes agent's model id: the prefix the core reserves for them
 /// (`kHermesModelIdPrefix`), which a server's model may not claim.
 fn is_hermes_agent(model: &ModelSummary) -> bool {
-    model.id.starts_with("hermes:agent:")
+    is_hermes_agent_id(&model.id)
+}
+
+pub fn is_hermes_agent_id(id: &str) -> bool {
+    id.starts_with("hermes:agent:")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -778,6 +784,8 @@ pub enum ComposerEvent {
     /// Files were offered for a message the core says would be refused
     /// ([`Files::Refused`]).
     FilesRefusedForMessage,
+    /// The same, as it would start a temporary chat the account may not have.
+    FilesRefusedForTemporaryChat,
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
@@ -843,8 +851,9 @@ pub enum LibreChatTool {
     },
 }
 
-/// A chat (none for a new one), a model and a new chat's folder.
-type OptionsKey = (Option<String>, Option<String>, Option<String>);
+/// A chat (none for a new one), a model, a new chat's folder, and whether it
+/// is temporary.
+type OptionsKey = (Option<String>, Option<String>, Option<String>, Option<bool>);
 
 pub struct ComposerStore {
     rpc: Rpc,
@@ -1063,6 +1072,7 @@ pub struct ComposerStore {
     /// way ([`Self::await_content`]): Send waits for it. Never saved.
     awaiting: Option<RequestTicket>,
     _models: Option<Task<()>>,
+    pins: pins::Pins,
     /// The newest `models.select`: its own request, which nothing but a
     /// newer pick replaces (a list, a pin, the chat's id moving).
     _select: Option<Task<()>>,
@@ -1217,6 +1227,7 @@ impl ComposerStore {
             draft_round: 0,
             awaiting: None,
             _models: None,
+            pins: pins::Pins::default(),
             _select: None,
             list_seq: 0,
             session: 0,
@@ -1348,14 +1359,17 @@ impl ComposerStore {
     }
 
     /// What the options answer for: the chat (none for a new one), the model
-    /// on screen, and a new chat's folder, which may fix its machine.
+    /// on screen, and a new chat's folder, which may fix its machine, and
+    /// whether it is temporary, which may refuse its message and files.
     fn options_key(&self) -> OptionsKey {
         let chat = self.chat_id();
         let folder = chat
             .is_none()
             .then(|| self.new_chat_folder.clone())
             .flatten();
-        (chat, self.selected_model().map(|m| m.id.clone()), folder)
+        let temporary = chat.is_none().then(|| self.list_query().temporary);
+        let model = self.selected_model().map(|m| m.id.clone());
+        (chat, model, folder, temporary)
     }
 
     /// The options shown, once answered for the chat and model on screen (a
@@ -1464,6 +1478,7 @@ impl ComposerStore {
         self.picker_list = None;
         self.list_failed = None;
         self._models = None;
+        self.pins.clear();
         self.selecting = None;
         self._select = None;
         self.options = ComposerOptions::default();
@@ -1741,6 +1756,7 @@ impl ComposerStore {
             .call::<methods::ModelsOptions>(&conduit_protocol::ModelOptionsQuery {
                 model_id: Some(model_id.clone()),
                 chat_id: self.chat_id(),
+                draft: None,
             });
         let session = self.session;
         let since = self.settled(&self.options_set);
@@ -1771,7 +1787,13 @@ impl ComposerStore {
         let new_chat = chat_id.is_none();
         let asked = self.asking(&model_id, false);
         let number = self.options_set.begin(asked.clone());
-        let rev = self.params_rev;
+        let owner = self.params_owner.clone();
+        let mark = ParamsOwner {
+            draft: self.draft.clone(),
+            folder: self.new_chat_folder.clone(),
+            round: self.draft_round,
+            rev: self.params_rev,
+        };
         let call = self.rpc.call::<methods::ModelsSetReasoningEffort>(
             &conduit_protocol::SetReasoningEffort {
                 model_id,
@@ -1791,13 +1813,14 @@ impl ComposerStore {
                     let newest = s.options_set.end(number);
                     // Another draft, account or model since: not its answer.
                     if !s.still_asking(&asked) {
+                        s.effort_for_aside(&asked, (owner, mark), result, cx);
                         return;
                     }
                     match result {
                         Ok(options) => {
                             // Settings saved since it was asked stay.
                             if new_chat
-                                && s.params_rev == rev
+                                && s.params_owner == owner
                                 && let Some(draft) = options.draft.clone()
                             {
                                 s.set_params(draft);
@@ -1852,81 +1875,6 @@ impl ComposerStore {
         ));
     }
 
-    /// Pins or unpins a model in the account's settings.
-    pub fn set_pinned(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
-        // Shown at once; the daemon's answer replaces it.
-        self.show_pin(id, pinned);
-        cx.notify();
-        let call = self
-            .rpc
-            .call::<methods::ModelsSetPinned>(&conduit_protocol::SetModelPinned {
-                id: id.to_string(),
-                pinned,
-                chat_id: self.chat_id(),
-            });
-        let was = !pinned;
-        let call = futures::FutureExt::shared(call);
-        // The sidebar lists the pinned models, and a pin publishes no
-        // `models.changed`: it reads them again once the pin is answered,
-        // whatever list this composer asks for meanwhile (which drops the
-        // task below).
-        let pinned = call.clone();
-        cx.spawn(async move |_, cx: &mut AsyncApp| {
-            let _ = pinned.await;
-            cx.update(|cx| {
-                if let Some(list) = cx
-                    .try_global::<crate::AppState>()
-                    .map(|a| a.stores.chat_list.clone())
-                {
-                    list.update(cx, |c, cx| c.refresh_pinned_models(cx));
-                }
-            });
-        })
-        .detach();
-        let query = self.list_query();
-        let session = self.session;
-        let seq = self.next_list_seq();
-        let id = id.to_string();
-        self._models = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| match result {
-                    // The pin answers with the chat's list: shown while that
-                    // chat is (when newer than the list shown), read again
-                    // otherwise. A temporary chat's is read again too: the
-                    // pin's answer is New Chat's.
-                    Ok(list) if s.list_query() == query && !query.temporary => {
-                        if s.newer_answer(&query, (session, list.revision, seq)) {
-                            s.set_models(list, query, seq, cx);
-                            // It can show a pick whose own answer it
-                            // overtook, which then never asks for options.
-                            if !s.options_answered() {
-                                s.refresh_options(cx);
-                            }
-                        }
-                    }
-                    Ok(_) => s.refresh_models(cx),
-                    Err(e) => {
-                        log::warn!("models.setPinned: {e}");
-                        s.show_pin(&id, was);
-                        s.refresh_models(cx);
-                    }
-                });
-            }),
-        );
-    }
-
-    /// Shows the pin of model `id` in the list, and on the row the open picker
-    /// keeps where the list has it no more.
-    fn show_pin(&mut self, id: &str, pinned: bool) {
-        let kept = self.picker_list.as_mut().map(|k| &mut k.list);
-        for list in self.models.as_mut().into_iter().chain(kept) {
-            if let Some(m) = list.models.iter_mut().find(|m| m.id == id) {
-                m.pinned = pinned;
-            }
-        }
-    }
-
     fn set_models(
         &mut self,
         mut list: ModelList,
@@ -1948,6 +1896,7 @@ impl ComposerStore {
         {
             self.mention = None;
         }
+        self.lay_pins_over(&mut list);
         self.models = Some(list);
         self.models_for = Some(query);
         self.keep_picker_list();
@@ -2059,14 +2008,14 @@ impl ComposerStore {
         // The options are the shown model's: the next turn goes to it.
         let answers = self.options_key();
         self.route_pending = true;
-        let (chat, model_id, folder) = answers.clone();
+        let (chat, model_id, folder, temporary) = answers.clone();
         let call =
             self.rpc
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
                     chat_id: chat.clone(),
                     model_id: model_id.clone(),
                     folder_id: folder,
-                    temporary: None,
+                    temporary,
                 });
         let scope = self.scope;
         let session = self.session;
@@ -2579,8 +2528,8 @@ impl ComposerStore {
     /// and a new chat's folder.
     fn mention_key(&self) -> Option<OptionsKey> {
         let model = self.mention.as_ref()?;
-        let (chat, _, folder) = self.options_key();
-        Some((chat, Some(model.id.clone()), folder))
+        let (chat, _, folder, temporary) = self.options_key();
+        Some((chat, Some(model.id.clone()), folder, temporary))
     }
 
     /// Asks the core where an `@` model's files go (`composer.options` for
@@ -2599,14 +2548,14 @@ impl ComposerStore {
         {
             return;
         }
-        let (chat, model_id, folder) = key.clone();
+        let (chat, model_id, folder, temporary) = key.clone();
         let call =
             self.rpc
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
                     chat_id: chat,
                     model_id,
                     folder_id: folder,
-                    temporary: None,
+                    temporary,
                 });
         let (scope, session, round) = (self.scope, self.session, self.gateway_round);
         let asked = key.clone();
@@ -2780,9 +2729,7 @@ impl ComposerStore {
     pub fn is_hermes(&self) -> bool {
         self.chat_id()
             .is_some_and(|id| id.starts_with("local:hermes_"))
-            || self
-                .selected_model()
-                .is_some_and(|m| m.id.starts_with("hermes:"))
+            || self.selected_model().is_some_and(is_hermes_agent)
     }
 
     /// [`Self::is_hermes`], going by the model only once the open chat's own
@@ -2790,10 +2737,7 @@ impl ComposerStore {
     fn is_hermes_for_certain(&self) -> bool {
         self.chat_id()
             .is_some_and(|id| id.starts_with("local:hermes_"))
-            || (self.list_answered()
-                && self
-                    .selected_model()
-                    .is_some_and(|m| m.id.starts_with("hermes:")))
+            || (self.list_answered() && self.selected_model().is_some_and(is_hermes_agent))
     }
 
     /// The agent's skills were read again (Reload Skills) on
@@ -3267,6 +3211,9 @@ impl ComposerStore {
                 None
             }
             Files::Hermes => Some(self.hermes_refusal()),
+            Files::Refused if self.refused_as_temporary() => {
+                Some(ComposerEvent::FilesRefusedForTemporaryChat)
+            }
             Files::Refused => Some(ComposerEvent::FilesRefusedForMessage),
         }
     }
@@ -3720,6 +3667,7 @@ impl ComposerStore {
         let accepted = self.get(id).and_then(|a| a.to);
         let refusal = self.hermes_refusal();
         let elsewhere = self.refusal_for(files);
+        let as_temporary = self.refused_as_temporary();
         // Bytes go where they were accepted for, or nowhere.
         let to = match (files, accepted) {
             (Files::Gateway, None | Some(UploadTo::HermesGateway)) => Some(UploadTo::HermesGateway),
@@ -3782,7 +3730,7 @@ impl ComposerStore {
                         error: "this model's files cannot be sent yet".into(),
                         retry: true,
                     };
-                    a.refused = Some(Refusal::NotYetForModel);
+                    a.refused = (!as_temporary).then_some(Refusal::NotYetForModel);
                     if let Some(refusal) = elsewhere {
                         cx.emit(refusal);
                     }
@@ -4942,63 +4890,6 @@ impl ComposerStore {
         }
     }
 
-    /// The user made the new chat shown temporary.
-    pub(crate) fn asked_temporary(&self) -> bool {
-        self.asked_temporary == Some(true)
-    }
-
-    /// Its switch was moved. It stays the same chat ([`Self::set_temporary`]).
-    pub(crate) fn ask_temporary(&mut self, on: bool) {
-        self.asked_temporary = Some(on);
-    }
-
-    /// Nothing typed in a temporary chat is stored. Its draft, stored before,
-    /// goes once its words are sent or deleted.
-    fn may_store(&self, text: &str) -> bool {
-        !self.temporary || text.is_empty()
-    }
-
-    /// Whether the new chat shown is a temporary one.
-    pub(crate) fn is_temporary(&self) -> bool {
-        self.temporary
-    }
-
-    /// The new chat shown becomes a `temporary` one, or no longer is. It is the
-    /// same chat: all it holds stays, its stored draft too.
-    pub(crate) fn set_temporary(&mut self, temporary: bool, cx: &mut Context<Self>) {
-        // The two kinds each keep a pick with the daemon. The model shown goes
-        // along whatever the other's is, and is kept there too, for the next
-        // new chat. Not a folder's or a handoff's own, nor a coding agent,
-        // which no temporary chat takes.
-        if let Some(model) = self.selected_model().filter(|_| self.models_settled()) {
-            let model = model.clone();
-            let lent = self.new_chat_folder.is_some() || self.from_outside();
-            if !(lent && self.draft_model.is_some() || temporary && model.agent.is_some()) {
-                drop(self.rpc.call::<methods::ModelsSelect>(&SelectModel {
-                    id: model.id.clone(),
-                    chat_id: None,
-                    temporary,
-                }));
-            }
-            self.draft_model = Some(model.id);
-        }
-        self.temporary = temporary;
-        self.refresh_models(cx);
-        // One opened as temporary has the stored draft from now on: at once, or
-        // when what came from outside is gone.
-        if !temporary && self.draft.is_none() {
-            let key = DraftKey {
-                chat_id: None,
-                folder_id: self.new_chat_folder.clone(),
-            };
-            self.draft = Some(key.clone());
-            if !self.from_outside() {
-                self.read_draft(key, cx);
-            }
-        }
-        cx.notify();
-    }
-
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
         let call = self.get_draft(&key, cx);
         let ticket = self.ticket();
@@ -5618,6 +5509,13 @@ pub fn find_model<'a>(list: &'a ModelList, id: &str) -> Option<&'a ModelSummary>
     list.models.iter().chain(&list.agents).find(|m| m.id == id)
 }
 
+/// Whether the account's right to temporary chats says nothing about a new
+/// chat with `model`: it runs from this computer, or is a Hermes agent's or
+/// LibreChat's, which have rules of their own.
+pub fn beyond_account_rights(model: &ModelSummary) -> bool {
+    model.from_device || is_hermes_agent(model) || model.id.starts_with("librechat:")
+}
+
 /// An answer's model, `id`, as its header names it: as the picker names it
 /// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
 /// offers it); else by the name the answer kept when it was written
@@ -5730,7 +5628,8 @@ pub fn has_more_models(list: &ModelList) -> bool {
 /// which are featured): with a `query`, every match, pinned first; without,
 /// the featured models (the pinned ones, or the first few, the default and
 /// the selected), and with `more` the rest, each titled group under its
-/// heading. A daemon that sent no layout gets every model. The selected
+/// heading. With none featured the server offers none: a model in the list
+/// all the same is one it hides, there for the chat that has it. The selected
 /// terminal's coding agents come last, under `agents_heading`, as mobile's
 /// sheet lists them (one pinned or selected leads with the featured ones).
 pub fn picker_rows(
@@ -5746,16 +5645,12 @@ pub fn picker_rows(
             rows.extend(agents.into_iter().map(PickerRow::Model));
         }
     };
-    if !query.trim().is_empty() || list.featured_ids.is_empty() {
+    if !query.trim().is_empty() {
         let matched = |models: &[ModelSummary]| -> Vec<ModelSummary> {
-            let mut found: Vec<ModelSummary> = if query.trim().is_empty() {
-                models.to_vec()
-            } else {
-                match_models(query.trim(), models, usize::MAX)
-                    .into_iter()
-                    .cloned()
-                    .collect()
-            };
+            let mut found: Vec<ModelSummary> = match_models(query.trim(), models, usize::MAX)
+                .into_iter()
+                .cloned()
+                .collect();
             found.sort_by_key(|m| !m.pinned);
             found
         };
@@ -5772,7 +5667,8 @@ pub fn picker_rows(
         .filter_map(|id| by_id(id))
         .map(PickerRow::Model)
         .collect();
-    if more {
+    // Without featured models no More Models button leads to the agents.
+    if more || rows.is_empty() {
         for section in &list.more_sections {
             let models: Vec<_> = section.ids.iter().filter_map(|id| by_id(id)).collect();
             if models.is_empty() {
@@ -6131,41 +6027,6 @@ mod tests {
         });
     }
 
-    /// A row the open picker keeps though its model is gone: a pin the server
-    /// refuses goes from it again.
-    #[gpui_kit::test]
-    fn a_refused_pin_goes_from_a_kept_row(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ModelsList>(ModelList {
-            models: vec![model("a", "Alder")],
-            selected_id: Some("a".into()),
-            ..Default::default()
-        });
-        daemon.once::<methods::ModelsList>(Ok(ModelList {
-            models: vec![model("a", "Alder"), model("b", "Birch")],
-            selected_id: Some("a".into()),
-            ..Default::default()
-        }));
-        daemon.on::<methods::ModelsSetPinned>(|_| {
-            Err(conduit_daemon::protocol::error(
-                "transport.disconnected",
-                "dropped",
-            ))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.refresh_models(cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.picker_opened(cx));
-        cx.run_until_parked();
-        let pinned = |s: &ComposerStore| find_model(s.picker_list().unwrap(), "b").unwrap().pinned;
-        store.update(cx, |s, cx| {
-            s.set_pinned("b", true, cx);
-            assert!(pinned(s));
-        });
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| assert!(!pinned(s)));
-    }
-
     /// A model the chat was saved with and the server hid since comes in
     /// `models` but in no section: the composer resolves it to show and
     /// send, and the picker lists it only for a search.
@@ -6305,12 +6166,44 @@ mod tests {
         list.models[2].pinned = true;
         assert_eq!(ids(&picker_rows(&list, "c", false, "Coding Agents")), ["c"]);
         assert_eq!(ids(&picker_rows(&list, " ", false, "Coding Agents")), ["a"]);
-        list.featured_ids.clear();
+    }
+
+    /// The server hides every model: the one the open chat was saved with is
+    /// in the list and no row, and a terminal's coding agents still are.
+    #[test]
+    fn with_every_model_hidden_the_picker_offers_none() {
+        let mut list = ModelList {
+            models: vec![summary("hidden", false)],
+            selected_id: Some("hidden".into()),
+            ..Default::default()
+        };
         assert!(!has_more_models(&list));
         assert_eq!(
-            ids(&picker_rows(&list, "", false, "Coding Agents")),
-            ["a", "c", "b", "agent"]
+            ids(&picker_rows(&list, "", false, "Agents")),
+            Vec::<String>::new()
         );
+        list.agents = vec![coding_agent("gpt-5.1")];
+        assert_eq!(
+            ids(&picker_rows(&list, "", false, "Agents")),
+            ["# Agents", "gpt-5.1"]
+        );
+    }
+
+    /// The layout could not be made: the daemon features every model that may
+    /// be picked, and not the open chat's hidden one.
+    #[test]
+    fn with_no_layout_the_picker_offers_what_is_not_hidden() {
+        let list = ModelList {
+            models: vec![
+                summary("a", false),
+                summary("b", false),
+                summary("hidden", false),
+            ],
+            featured_ids: vec!["a".into(), "b".into()],
+            selected_id: Some("hidden".into()),
+            ..Default::default()
+        };
+        assert_eq!(ids(&picker_rows(&list, "", false, "Agents")), ["a", "b"]);
     }
 
     use std::sync::Mutex;
@@ -6419,7 +6312,7 @@ mod tests {
         );
     }
 
-    fn model(id: &str, name: &str) -> ModelSummary {
+    pub(super) fn model(id: &str, name: &str) -> ModelSummary {
         ModelSummary {
             from_device: false,
             id: id.into(),
@@ -9632,8 +9525,10 @@ mod tests {
             Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
         });
         daemon.on::<methods::ModelsList>(|_| {
-            Ok(json!({"models": [{"id": "hermes:agent", "name": "Hermes"}],
-                      "selectedId": "hermes:agent"}))
+            Ok(
+                json!({"models": [{"id": "hermes:agent:default", "name": "Hermes"}],
+                      "selectedId": "hermes:agent:default"}),
+            )
         });
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| {
@@ -11123,7 +11018,7 @@ mod tests {
     }
 
     /// `base`, with the core's verdict for the model asked about.
-    fn verdicts_with(
+    pub(super) fn verdicts_with(
         base: ComposerOptions,
     ) -> impl Fn(&serde_json::Value) -> Result<serde_json::Value, RpcError> + Send + Sync + 'static
     {

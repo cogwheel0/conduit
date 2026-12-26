@@ -91,6 +91,7 @@ final class _Server implements HttpClientAdapter {
   int before = 0;
   int asksWith = 401;
   String asksSaying = '{}';
+  String asksType = 'application/json';
   bool proxyAsks = false;
 
   /// What the proxy, or anything else in front, refuses for good.
@@ -161,7 +162,7 @@ final class _Server implements HttpClientAdapter {
           302,
           'text/html',
         )..headers['location'] = ['https://idp.example/authorize?state=x'],
-        _ => _answer(asksSaying, asksWith),
+        _ => _answer(asksSaying, asksWith, asksType),
       };
     }
     if (path == refused || '${options.method} $path' == refused) {
@@ -382,7 +383,7 @@ Future<void> _pin(AppDatabase db) => db.chatsDao.updateEnvelopeWithOutbox(
 );
 
 /// A note of the account's own, or shared with it to write in.
-Future<void> _storeNote(AppDatabase db, {bool shared = false}) => db
+Future<void> _storeNote(AppDatabase db, {bool shared = false, int at = 1}) => db
     .into(db.notes)
     .insert(
       NotesCompanion.insert(
@@ -390,7 +391,7 @@ Future<void> _storeNote(AppDatabase db, {bool shared = false}) => db
         title: 'Reeds',
         createdAt: 1,
         updatedAt: 1,
-        serverUpdatedAt: const Value(1),
+        serverUpdatedAt: Value(at),
         rawExtra: Value(
           jsonEncode({
             'user_id': shared ? 'ben' : FakeOpenWebUiServer.userId,
@@ -578,6 +579,56 @@ void main() {
         }
       });
     });
+  }
+
+  for (final (what, path) in [
+    ('is read first', '/api/v1/notes/n1'),
+    ('is saved', '/api/v1/notes/n1/update'),
+  ]) {
+    for (final own in [false, true]) {
+      queued(
+        'a text whose note $what is ${own ? 'not sent again' : 'kept to be sent'} '
+        'after a 404 of ${own ? 'the server' : 'a proxy without it'}',
+        (server, op, drain, _) async {
+          final left = await op();
+          own ? check(left).isNull() : check(left).isNotNull();
+          check(server.note).isNotNull()
+            ..has((it) => it.dirtyData, 'dirtyData').isTrue()
+            ..has((it) => it.data, 'data').contains('Reeds sway');
+          server
+            ..asksFrom = null
+            ..proxyAsks = false
+            ..arrived.clear();
+          await Future<void>.delayed(const Duration(minutes: 10));
+          await drain();
+          check(await op()).isNull();
+          check(
+            server.arrived.contains('POST /api/v1/notes/n1/update'),
+          ).equals(!own);
+          check(server.note!.dirtyData).equals(own);
+        },
+        given: (server) => server
+          ..asksFrom = path
+          ..asksWith = 404
+          ..asksType = own ? 'application/json' : 'text/plain'
+          ..asksSaying = own
+              ? '{"detail":"We could not find what you\'re looking for :/"}'
+              : '404 page not found',
+        queue: (db) async {
+          await _storeNote(db, at: 2);
+          await db.notesDao.updateNoteWithOutbox(
+            'n1',
+            data: Value(
+              jsonEncode({
+                'content': {'json': null, 'html': '', 'md': 'Reeds sway'},
+              }),
+            ),
+            localUpdatedAtNs: 3,
+            enqueue: true,
+          );
+        },
+      );
+    }
   }
 
   final changes = <String, (OutboxKind, Map<String, dynamic>?, String, String)>{

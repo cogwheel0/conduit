@@ -123,17 +123,20 @@ class _MadeArtifactsState extends ConsumerState<MadeArtifacts> {
         return;
       }
       if (!current() || !mounted) return;
+      final saves = ArtifactSaves();
       final page = await ref.read(openArtifactProvider)(
         artifact,
         dark: context.conduitTheme.isDark,
         language: Localizations.localeOf(context).toLanguageTag(),
+        bridge: saves.bridge,
       );
       if (!current() || !mounted) return;
       showArtifactPage(
         context,
         title: _nameOf(artifact, l10n),
         page: page,
-        api: api,
+        saves: saves,
+        account: api!.serverConfig.id,
         session: session,
       );
     } on ArtifactRefusedException catch (refused) {

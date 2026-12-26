@@ -26,10 +26,13 @@ import 'event_bus.dart';
 /// what the app's own open chat asks ([askAppHermesApproval],
 /// [askAppMcpApproval], a Hermes question [open]ed held): the app shows it
 /// on its own card too, so it waits
-/// for a person on either, and its request only goes.
+/// for a person on either, and its request only goes. So does a Hermes approval
+/// asked again because the answer to it was held back ([askHermesApproval]).
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
-    : _promptTimeout = promptTimeout ?? const Duration(minutes: 5);
+    : _promptTimeout = promptTimeout ?? const Duration(minutes: 5) {
+    _events.tap(_followRemaps);
+  }
 
   final EventBus _events;
 
@@ -43,11 +46,49 @@ final class UiRequestsService implements UiRequestPort {
   final Map<String, ({UiRequest request, Completer<UiResponse> answer})>
   _pending = <String, ({UiRequest request, Completer<UiResponse> answer})>{};
 
+  /// Chats' new ids by their old ones (`route.remap`).
+  final Map<String, String> _moved = <String, String>{};
+
+  /// A chat's id moved: the requests that name it do so by its new one from
+  /// now on, also for a window that connects later ([pending]).
+  void _followRemaps(String event, String? _, Map<String, dynamic> payload) {
+    if (event != ConduitEvents.routeRemap) return;
+    final remap = RouteRemap.fromJson(payload);
+    if (remap.fromId == remap.toId) return;
+    // An id a chat has again leads nowhere.
+    _moved
+      ..remove(remap.toId)
+      ..[remap.fromId] = remap.toId;
+    _pending.updateAll(
+      (_, entry) => (request: _named(entry.request), answer: entry.answer),
+    );
+  }
+
+  /// [request] with its chat's id of today.
+  UiRequest _named(UiRequest request) {
+    String? now(Object? id) {
+      String? current;
+      for (var next = _moved[id]; next != null; next = _moved[next]) {
+        current = next;
+      }
+      return current;
+    }
+
+    final detail = now(request.detail['chatId']);
+    final arg = now(request.messageArgs['chatId']);
+    if (detail == null && arg == null) return request;
+    return request.copyWith(
+      detail: {...request.detail, 'chatId': ?detail},
+      messageArgs: {...request.messageArgs, 'chatId': ?arg},
+    );
+  }
+
   /// Requests a window answered (not settled with their default), until
   /// the one who asked reads the answer.
   final Set<String> _answeredByWindow = <String>{};
 
-  /// Requests the app's own open chat asked: no default settles them.
+  /// Requests no default settles: those the app's own open chat asked, and
+  /// those asked again as Tailscale held the answer back.
   final Set<String> _held = <String>{};
 
   /// When each request with a timeout takes its default ([extend] moves it).
@@ -90,6 +131,7 @@ final class UiRequestsService implements UiRequestPort {
     String message = '',
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   }) async {
     final response = await _ask(
       UiRequestKind.confirm,
@@ -99,6 +141,7 @@ final class UiRequestsService implements UiRequestPort {
         'confirmLabel': ?confirmLabel,
         'cancelLabel': ?cancelLabel,
       },
+      detail: <String, dynamic>{'chatId': ?chatId},
     );
     return response.choice == 'allow';
   }
@@ -236,9 +279,10 @@ final class UiRequestsService implements UiRequestPort {
   /// Puts [card], one card of a paused LibreChat run in [chatId], to the
   /// windows: a tool call with the decisions its server allows, or a
   /// question with its choices. [failed] says the answers could not be
-  /// sent; [refusal] why the last answer was not taken, with what was
-  /// [typed]. [until] completing (the turn ended, another account in charge)
-  /// takes the card back. [answered] says whether a window answered, rather
+  /// sent, and [heldBack] why, when Tailscale held them back
+  /// ([sentOrHeldBack]); [refusal] why the last answer was not taken, with
+  /// what was [typed]. [until] completing (the turn ended, another account in
+  /// charge) takes the card back. [answered] says whether a window answered, rather
   /// than the card being settled with its default, which decides nothing.
   /// [actionId] is the pause's own (`detail.actionId`): the same for every
   /// card of one pause and each time one is put again, another for another
@@ -248,6 +292,7 @@ final class UiRequestsService implements UiRequestPort {
     required LibreChatPauseCard card,
     String? actionId,
     bool failed = false,
+    Map<String, String>? heldBack,
     LibreChatPauseStep? refusal,
     String? typed,
     Future<void>? until,
@@ -256,6 +301,7 @@ final class UiRequestsService implements UiRequestPort {
     final marks = <String, dynamic>{
       'actionId': ?actionId,
       if (failed) 'failed': true,
+      'heldBack': ?heldBack,
       'refusal': ?refusal?.name,
       'typed': ?typed,
     };
@@ -313,13 +359,14 @@ final class UiRequestsService implements UiRequestPort {
     required String serverName,
     required String toolName,
     required String argumentsJson,
+    String? chatId,
     Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpAppToolCall,
       messageCode: 'mcpApp.toolCall',
       args: <String, String>{'serverName': serverName, 'toolName': toolName},
-      detail: <String, dynamic>{'arguments': argumentsJson},
+      detail: <String, dynamic>{'arguments': argumentsJson, 'chatId': ?chatId},
       until: until,
     );
     return response.choice == 'allow';
@@ -331,12 +378,14 @@ final class UiRequestsService implements UiRequestPort {
   /// settled as refused and every window closes its card.
   Future<bool> askMcpAppOpenLink({
     required String url,
+    String? chatId,
     Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpAppOpenLink,
       messageCode: 'mcpApp.openLink',
       args: <String, String>{'url': url},
+      detail: <String, dynamic>{'chatId': ?chatId},
       until: until,
     );
     return response.choice == 'allow';
@@ -351,17 +400,23 @@ final class UiRequestsService implements UiRequestPort {
   /// for a folder, its [access] (`read`, `read_write`), as the core
   /// validated them, so the card words it as one: its [summary] is the
   /// folder or site. Taken back, denied, once [until] completes.
-  Future<String> askHermesApproval({
+  ///
+  /// [heldBack]: it is asked again, as Tailscale held the last answer back
+  /// ([sentOrHeldBack]). Somebody has chosen already, so nothing is decided in
+  /// their place any more: it waits for a window, also after the last one goes,
+  /// and gives null once [until] completes first.
+  Future<String?> askHermesApproval({
     required String summary,
     required List<String> choices,
     Map<String, dynamic>? cost,
     String? approvalKind,
     String? access,
+    Map<String, String>? heldBack,
     String? chatId,
     Duration? timeout,
     Future<void>? until,
   }) async {
-    final response = await _ask(
+    final (:response, :answered) = await _askReadingWho(
       UiRequestKind.hermesDecision,
       messageCode: 'hermes.approval',
       args: <String, String>{'summary': summary},
@@ -371,10 +426,14 @@ final class UiRequestsService implements UiRequestPort {
         'cost': ?cost,
         'approvalKind': ?approvalKind,
         'access': ?access,
+        'heldBack': ?heldBack,
       },
-      timeout: timeout,
+      defaultChoice: heldBack == null ? 'deny' : 'none',
+      timeout: heldBack == null ? timeout : null,
       until: until,
+      held: heldBack != null,
     );
+    if (heldBack != null && !answered) return null;
     return choices.contains(response.choice) ? response.choice : 'deny';
   }
 
@@ -391,6 +450,7 @@ final class UiRequestsService implements UiRequestPort {
     Map<String, dynamic>? cost,
     String? approvalKind,
     String? access,
+    Map<String, String>? heldBack,
     required Future<void> until,
   }) async {
     final choice = await _askForAppChat(
@@ -403,6 +463,7 @@ final class UiRequestsService implements UiRequestPort {
         'cost': ?cost,
         'approvalKind': ?approvalKind,
         'access': ?access,
+        'heldBack': ?heldBack,
       },
       until: until,
     );
@@ -524,7 +585,9 @@ final class UiRequestsService implements UiRequestPort {
     required String messageCode,
     required Map<String, dynamic> detail,
     required String defaultChoice,
+    Duration? timeout,
     Future<void>? until,
+    bool held = false,
   }) async {
     final open = _open(
       kind,
@@ -532,7 +595,9 @@ final class UiRequestsService implements UiRequestPort {
       messageCode: messageCode,
       detail: detail,
       defaultChoice: defaultChoice,
+      timeout: timeout,
       until: until,
+      held: held,
     );
     final response = await open.answer;
     return (
@@ -581,16 +646,18 @@ final class UiRequestsService implements UiRequestPort {
     Future<void>? until,
     bool held = false,
   }) {
-    final request = UiRequest(
-      requestId: _uuid.v4(),
-      kind: kind,
-      messageCode: messageCode,
-      messageArgs: args,
-      detail: detail,
-      timeoutMs: timeout?.inMilliseconds,
-      defaultChoice: defaultChoice,
-      inputType: inputType,
-      options: options,
+    final request = _named(
+      UiRequest(
+        requestId: _uuid.v4(),
+        kind: kind,
+        messageCode: messageCode,
+        messageArgs: args,
+        detail: detail,
+        timeoutMs: timeout?.inMilliseconds,
+        defaultChoice: defaultChoice,
+        inputType: inputType,
+        options: options,
+      ),
     );
     // Nobody to ask means the conservative answer, now. Waiting would hang
     // the turn on a question that cannot be seen.
@@ -655,11 +722,14 @@ final class UiRequestsService implements UiRequestPort {
   /// detail is unchanged, or nothing waits for it.
   bool refresh(String requestId, Map<String, dynamic> detail) {
     final entry = _pending[requestId];
-    if (entry == null ||
-        const DeepCollectionEquality().equals(entry.request.detail, detail)) {
+    if (entry == null) return false;
+    final request = _named(entry.request.copyWith(detail: detail));
+    if (const DeepCollectionEquality().equals(
+      entry.request.detail,
+      request.detail,
+    )) {
       return false;
     }
-    final request = entry.request.copyWith(detail: detail);
     _pending[requestId] = (request: request, answer: entry.answer);
     _events.emit(ConduitEventSpecs.uiRequest, request);
     return true;

@@ -228,10 +228,12 @@ class NoteAttachmentsController {
     final ApiService? api = _container.read(apiServiceProvider);
     if (api == null) return null;
 
-    final String? userId = _container.read(currentUserProvider2)?.id.trim();
-    if (userId == null || userId.isEmpty) return null;
+    final String? accountId = noteAudioAccountId(
+      _container.read(currentUserProvider2)?.id,
+    );
+    if (accountId == null) return null;
 
-    return (serverId: api.serverConfig.id, accountId: 'user:$userId');
+    return (serverId: api.serverConfig.id, accountId: accountId);
   }
 
   bool _isCurrent({
@@ -314,6 +316,42 @@ class NoteAttachmentsController {
     }
   }
 
+  /// Runs [change] on the file of [item], and returns true, unless that belongs
+  /// to the copy that is left of its note, which went while it was open: the
+  /// copy shows it, and nothing done here may take it from there. Runs under
+  /// the lock of the note it belongs to. The check for notes deleted elsewhere
+  /// holds that as it leaves a copy, so whose it is holds until [change] ends.
+  Future<bool> _ifOurs(
+    PendingNoteAudioUpload item,
+    Future<void> Function() change,
+  ) async {
+    final AppDatabase? db = _container.read(appDatabaseProvider);
+    if (db == null) {
+      await change();
+      return true;
+    }
+    final notes = db.notesDao;
+    final locks = _container.read(noteLocksProvider);
+    while (true) {
+      final String owner = await notes.noteOfRecording(item.noteId);
+      final bool? ours = await locks.runExclusive(owner, () async {
+        // It went, or got the server's id, while the lock was waited for.
+        if (await notes.noteOfRecording(item.noteId) != owner) return null;
+        for (final String id in <String>{
+          item.noteId,
+          _noteId,
+          ?_currentNote()?.id,
+        }) {
+          if (await notes.resolveNoteRemapTarget(id) != owner) continue;
+          await change();
+          return true;
+        }
+        return false;
+      });
+      if (ours != null) return ours;
+    }
+  }
+
   /// Reads the recordings this note (and the ids it was remapped from) still
   /// has on disk, and retries them when online.
   Future<void> loadPending() => _admit<void>(_loadPending, null);
@@ -362,7 +400,7 @@ class NoteAttachmentsController {
           continue;
         }
         if (db != null) {
-          final String resolvedId = await db.notesDao.resolveNoteRemapTarget(
+          final String resolvedId = await db.notesDao.noteOfRecording(
             item.noteId,
           );
           if (currentIds.contains(resolvedId)) matchingById[item.id] = item;
@@ -589,9 +627,9 @@ class NoteAttachmentsController {
     _mutationGeneration++;
     _notify();
     try {
-      await _store.remove(item);
+      final bool ours = await _ifOurs(item, () => _store.remove(item));
       _applyChange(id, null);
-      if (!_disposed) _onNotice(NoteAudioNotice.removed);
+      if (ours && !_disposed) _onNotice(NoteAudioNotice.removed);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'note-audio-remove-failed',
@@ -1013,10 +1051,14 @@ class NoteAttachmentsController {
       PendingNoteAudioUpload item,
     ) async {
       try {
-        return await NoteAudioUploadCoordinator.rebind(
-          item,
-          () => _store.rebindToNote(item, noteId: recoveredId),
-        );
+        return await NoteAudioUploadCoordinator.rebind(item, () async {
+          PendingNoteAudioUpload? rebound;
+          final bool ours = await _ifOurs(item, () async {
+            rebound = await _store.rebindToNote(item, noteId: recoveredId);
+          });
+          if (!ours) _leftBehindUploads.add(item.id);
+          return rebound;
+        });
       } catch (error, stackTrace) {
         DebugLogger.error(
           'deleted-note-audio-item-rebind-failed',
@@ -1105,6 +1147,7 @@ class NoteAttachmentsController {
     // A recording this move took is the new note's, whatever page its copy
     // names: one a retry published while it moved belongs to that note now.
     bool stays(PendingNoteAudioUpload item) =>
+        _leftBehindUploads.contains(item.id) ||
         !moves(item) && !attemptedUploadIds.contains(item.id);
     final int pendingBefore = _pending.length;
     for (final PendingNoteAudioUpload item in _pending) {

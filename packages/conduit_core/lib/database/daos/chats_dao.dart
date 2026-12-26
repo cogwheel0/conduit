@@ -840,10 +840,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
             serverChat.id,
           );
           final local = chatRowsFromDb(existing, localMessages);
-          final dirtyMessageIds = <String>{
-            for (final m in localMessages)
-              if (m.dirty) m.id,
-          };
+          final dirtyMessageIds = changedIds(localMessages);
           final result = mergeChat(
             server: serverRows,
             local: local,
@@ -914,10 +911,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         serverChat.id,
       );
       final local = chatRowsFromDb(existing, localMessages);
-      final dirtyMessageIds = <String>{
-        for (final m in localMessages)
-          if (m.dirty) m.id,
-      };
+      final dirtyMessageIds = changedIds(localMessages);
 
       // A copy older than the base: read before a push of this chat landed,
       // which moved the base on. Its rows are not news, and taking them (a
@@ -949,6 +943,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         chatEnvelopeDirty: existing.dirty,
         dirtyMessageIds: dirtyMessageIds,
         edits: edits,
+        textsNotChanged: textsNotChanged(local, localMessages),
       );
 
       // A copy as new as the one holding the text a hold waits for holds

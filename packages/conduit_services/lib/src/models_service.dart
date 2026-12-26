@@ -404,6 +404,10 @@ final class ModelsService {
         openWebUiImageGenerationSwitchedOnProvider,
         openWebUiWebSearchSwitchedOnProvider,
         openWebUiCallsSwitchedOnProvider,
+        openWebUiDictationSwitchedOnProvider,
+        openWebUiAttachingSwitchedOnProvider,
+        openWebUiWebPagesSwitchedOnProvider,
+        openWebUiComparisonSwitchedOnProvider,
       ])
         _container.listen<bool>(switchedOn, (_, _) => _announce()),
     ]);
@@ -704,15 +708,15 @@ final class ModelsService {
     final model = await _controlled(query.modelId, query.chatId, account);
     final options = await _options(model);
     account.require('the model options are answered');
+    if (model == null || !_savedOnChat(model)) return options;
     final chatId = query.chatId;
-    if (chatId == null || model == null || !_savedOnChat(model)) {
-      return options;
-    }
-    final chat = await _conversation(chatId, account);
+    final params = chatId == null
+        ? openWebUiChatParamsFrom(query.draft)
+        : (await _conversation(chatId, account))?.chatParams;
     final pick = options.reasoning.current;
-    final sent = chat == null
+    final sent = params == null
         ? pick
-        : reasoningEffortSent(model, chatParams: chat.chatParams, pick: pick);
+        : reasoningEffortSent(model, chatParams: params, pick: pick);
     return options.copyWith.reasoning(current: sent);
   }
 

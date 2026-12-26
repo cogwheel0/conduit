@@ -781,6 +781,7 @@ final class _Queue {
           contextAttachments,
           onAssistantPlaceholderCreated,
           onCommitted,
+          agreed,
         }) async {
           q._asked.add(null);
           try {
