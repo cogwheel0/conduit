@@ -420,6 +420,12 @@ impl ChatPane {
         self.chat.is_some() && self.chat_on_screen
     }
 
+    /// Whether its window is on screen: not closed to the menu bar, minimized,
+    /// hidden with the app or fully covered.
+    pub fn window_on_screen(&self) -> bool {
+        self.window_shown
+    }
+
     /// The chat on screen, in the account it was shown for.
     pub fn shown_chat_id(&self, cx: &App) -> Option<String> {
         self.open_chat_id(cx).filter(|_| {
@@ -486,6 +492,7 @@ impl ChatPane {
                 if window.is_window_active() {
                     this.window_shown(cx);
                 }
+                crate::desktop::seen_changed(cx);
             }),
             // Minimized, hidden with the app (⌘H), on another Space or fully
             // covered, the window shows nothing, as the platform reports
@@ -1730,8 +1737,10 @@ impl ChatPane {
     fn report_shown(&mut self, cx: &mut Context<Self>) {
         let shown = self.shown_chat_id(cx);
         let rpc = self.stores.connection.read(cx).rpc();
-        self.shown_report
-            .report(shown, &rpc, cx, |pane| &mut pane.shown_report);
+        let changed = (self.shown_report).report(shown, &rpc, cx, |pane| &mut pane.shown_report);
+        if changed {
+            crate::desktop::seen_changed(cx);
+        }
     }
 
     /// The app quits: the chat on screen is left, by a read the quit waits

@@ -46,7 +46,7 @@ void main() {
   });
 
   test('a request names its chat by the id of today, for a window that '
-      'connects later and in a question asked under the old one', () async {
+      'connects later and in a question asked under the old one', () => fakeAsync((time) {
     openWindow();
     unawaited(broker.confirm(title: 'Switch?', chatId: 'local:1'));
     unawaited(broker.confirm(title: 'Another chat?', chatId: 'chat-b'));
@@ -73,7 +73,10 @@ void main() {
     // Back under an id it had before.
     moves('c42', 'local:1');
     expect(waiting(), ['local:1', 'chat-b', 'local:1']);
-  });
+    // The prompt's own time runs out here.
+    time.elapse(const Duration(seconds: 1));
+    expect(waiting(), ['local:1', 'chat-b']);
+  }));
 
   test('a confirmation goes to the windows and waits for them', () async {
     openWindow();
