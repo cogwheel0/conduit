@@ -124,6 +124,7 @@ public struct TranscriptWords {
     case .replyRunning: strings.chatDataControlsResponseRunning
     case .libreChatTemporary: strings.libreChatTemporaryChatOff
     case .temporaryNotAllowed: strings.temporaryChatNotAllowed
+    case .temporaryChatCannotGoOn: strings.temporaryChatCannotGoOn
     case .trayChanged: strings.nativeChatPageTrayChanged
     case .trayNotReady: strings.queuedDraftUploading
     case .hermesFiles(let notAHermesModel):
@@ -135,6 +136,8 @@ public struct TranscriptWords {
     case .failed, .stopped: strings.errorMessage
     case .always(let refusal): refusal.words(strings)
     case .settingsUnread: strings.settingsUnread
+    // The page asks; a refused edit or Regenerate says that it did not go.
+    case .earlierMessages: strings.nativeChatPageNotSent
     case .comparison(let reason, let models, let source):
       ComparisonRefusal.words(reason, models: models, source: source, listed: [], strings: strings)
     }
@@ -146,6 +149,8 @@ public struct TranscriptWords {
     guard let args else { return text }
     if let refusal = AlwaysRefusal(args: args) { return refusal.words(strings) }
     if let refusal = BackendRefusal(args: args) { return refusal.words(strings) }
+    if args["reason"] == "temporaryChatCannotGoOn" { return strings.temporaryChatCannotGoOn }
+    if let earlier = EarlierMessages(args: args) { return earlier.goesTo(strings) }
     guard args["reason"] == "fileRefused" else { return text }
     return fileRefusal(args["refusal"] ?? "", name: args["name"], limit: args["limit"].flatMap(Int.init)) ?? text
   }

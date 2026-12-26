@@ -38,6 +38,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 export 'optimized_storage_exceptions.dart';
 
 part 'optimized_storage_account_facts.dart';
+part 'optimized_storage_address_move.dart';
 part 'optimized_storage_cache.dart';
 part 'optimized_storage_route_cookies.dart';
 part 'optimized_storage_sign_out.dart';
@@ -69,12 +70,6 @@ typedef ServerSessionOwnershipSnapshot = ({
 /// they do not carry, such as an account's proven user and the ids of its
 /// server and routes.
 /// Session headers a proxy sign-in captured for an account on one route.
-typedef _RouteSession = ({
-  String accountId,
-  String routeId,
-  Map<String, String> headers,
-});
-
 typedef _RegistrySnapshot = ({
   OpenWebUiRegistry registry,
   bool readsSuppressed,

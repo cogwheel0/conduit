@@ -113,6 +113,8 @@
     /// keeps room under its end for that question to sit at its top.
     private var pinned = false
     private var endSpace: CGFloat = 0
+    /// Where the list was before the last send, until the person moves it.
+    private var beforeSend: (offset: CGFloat, following: Bool, pinned: Bool, pinning: Bool)?
     /// T3 Code's list top, and the room under the last row.
     static let topGap: CGFloat = 12
     static let bottomGap: CGFloat = 12
@@ -518,7 +520,7 @@
 
     /// The person, or a scroll made for them, moved the list: the pin holds
     /// no more.
-    private func endPin() { pinning = false }
+    private func endPin() { (pinning, beforeSend) = (false, nil) }
 
     // MARK: A turn started here
 
@@ -526,10 +528,23 @@
     /// top, under the bar, and the answer grows below it. The list does not
     /// follow the end meanwhile (the core's rule for a pinned turn).
     func pinSent() {
+      beforeSend = (collectionView.contentOffset.y, following, pinned, pinning)
       pinning = true
       pinPasses = 0
       pinned = true
       following = false
+    }
+
+    /// The question was refused and left no row: the list is where it was.
+    func unpinSent() {
+      let before = beforeSend
+      pinned = before?.pinned ?? false
+      if sentItem == nil { pinned = false }
+      if !pinned { setEndSpace(0) }
+      guard let before else { return }
+      (pinning, following, beforeSend) = (pinned && before.pinning, before.following, nil)
+      collectionView.contentOffset.y = min(before.offset, collectionView.bottomOffset)
+      collectionView.setNeedsLayout()
     }
 
     /// The sent question's first item, while it is drawn.

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
@@ -336,6 +337,18 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       'one line, hanging': [360, 48],
       'grows while it hangs': [360, 50, 700],
     });
+  });
+
+  test("the Mac app's copies of the scripts are the core's", () {
+    for (final (name, script) in [
+      ('height', webEmbedAllFrameBootstrapScript),
+      ('text', webEmbedTextScript),
+      ('ground', webEmbedGroundScript(false)),
+    ]) {
+      final file = File('../../desktop/crates/app/assets/embed/$name.js');
+      check(because: 'copy the script to ${file.path}', file.readAsStringSync())
+          .equals(script);
+    }
   });
 
   group('webEmbedBaseUrl', () {

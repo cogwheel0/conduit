@@ -438,7 +438,9 @@ extension ComposerRules {
       let say: (String) -> Void = { [weak self] in self?.say($0) }
       let sheet: ChatQueueSheet
       if let queue, queue.state?.drafts.isEmpty == false {
-        sheet = ChatQueueSheet(queue: queue, strings: strings, say: say)
+        sheet = ChatQueueSheet(queue: queue, strings: strings, say: say) { [weak self] in
+          self?.retryQueue(draftId: $0)
+        }
       } else if let hermesQueue, !hermesQueue.turns.isEmpty, let model {
         let from = (chatId: model.chatId, conversation: model.conversation)
         sheet = ChatQueueSheet(hermes: hermesQueue, strings: strings, say: say) { [weak self] words in
@@ -462,15 +464,6 @@ extension ComposerRules {
       else { return false }
       putBack(words, chatId: model.chatId)
       return true
-    }
-
-    private func retryQueue() {
-      guard let queue else { return }
-      Task { [weak self] in
-        let outcome = await queue.retry()
-        guard outcome.isFailure, let self else { return }
-        self.say(outcome.refusal?.words(self.strings) ?? self.strings.errorMessage)
-      }
     }
   }
 #endif

@@ -1134,6 +1134,10 @@ class HermesSettingsPages extends SettingsPageModule {
 
   /// Counts the hidden-chat lists read.
   int _hiddenList = 0;
+
+  /// The connection [_hidden] was asked of: another in use since may have a
+  /// chat of the same id, which is not the one meant.
+  String? _hiddenConnection;
   final Set<String> _unhiding = {};
   String? _hiddenNotice;
   AppLocalizations? _l10n;
@@ -2569,6 +2573,7 @@ class HermesSettingsPages extends SettingsPageModule {
     // Opened afresh: the last list read may be another connection's, and
     // its rows would unhide that connection's chats on this one.
     final list = ++_hiddenList;
+    _hiddenConnection = _ref.read(hermesActiveConnectionIdProvider);
     _hidden = null;
     _hiddenFailed = false;
     await _surface.applyDetail(
@@ -2619,7 +2624,7 @@ class HermesSettingsPages extends SettingsPageModule {
         ?.where((candidate) => candidate.id == sessionId)
         .firstOrNull;
     if (session == null || !_unhiding.add(sessionId)) return;
-    final connection = _ref.read(hermesActiveConnectionIdProvider);
+    final connection = _hiddenConnection;
     // The list the chat was unhidden from: an answer arriving after another
     // list was read (another connection's, perhaps, with a chat by the same
     // id) changes nothing on it.
@@ -2650,7 +2655,7 @@ class HermesSettingsPages extends SettingsPageModule {
         scope: 'settings/hermes',
         data: {'errorType': error.runtimeType.toString()},
       );
-      if (sameList()) _hiddenNotice = l10n.hermesSessionUpdateFailed;
+      if (list == _hiddenList) _hiddenNotice = l10n.hermesSessionUpdateFailed;
     } finally {
       _unhiding.remove(sessionId);
     }
@@ -2663,7 +2668,7 @@ class HermesSettingsPages extends SettingsPageModule {
         .firstOrNull;
     if (session == null) return;
     // The chat opens over the app, so Settings closes first.
-    final connection = _ref.read(hermesActiveConnectionIdProvider);
+    final connection = _hiddenConnection;
     final bridge = NativeSheetBridge.instance;
     if (bridge.settingsSheetOpen) await bridge.dismiss();
     // Another connection made active meanwhile (by a notification): the

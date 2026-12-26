@@ -54,6 +54,34 @@ final class _RoutesBridge implements HermesDashboardBridge {
 }
 
 void main() {
+  test('a refused session is no expired sign-in: the page is not loaded '
+      'again', () async {
+    final bridge = _RoutesBridge({
+      'GET /api/sessions/old-1': (
+        status: 403,
+        body: '{"detail":"permission_denied"}',
+      ),
+    });
+    final service = HermesDesktopApiService(
+      config: HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.dashboardCookie,
+      ),
+      dashboardBridgeFactory: ({required root, required accessHeaders}) =>
+          bridge,
+    );
+    addTearDown(service.close);
+
+    await check(service.getSession('old-1')).throws<HermesDesktopHttpException>(
+      (it) => it
+        ..has((error) => error.status, 'status').equals(403)
+        ..has((error) => error.detail, 'detail').equals('permission_denied'),
+    );
+    check(bridge.requests).length.equals(1);
+  });
+
   test('the dashboard bridge takes the headers of the service that asks '
       'for it', () async {
     final opened = <({Uri root, Map<String, String> accessHeaders})>[];

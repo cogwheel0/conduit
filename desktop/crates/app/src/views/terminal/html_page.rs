@@ -2,8 +2,8 @@
 //! a click away. Which files are, how long one may be and whether a page is
 //! missing anything is the daemon's word ([`TerminalHtmlFile`]).
 //!
-//! The file's text is untrusted. Its page is the one of HTML a tool returned
-//! ([`preview::embed_document`]) and is held as that is
+//! The file's text is untrusted. Its page ([`preview::file_document`]) is held
+//! as that of HTML a tool returned is
 //! ([`crate::views::chat::embed`]): no host at all, a sandboxed frame, and a
 //! link only through a click the app saw and a question. It is there only while it is shown:
 //! Source, or the sheet's end, takes the web view and what runs in it away.
@@ -19,7 +19,7 @@ use crate::stores::accounts::InSession;
 use crate::views::chat::embed::{PageMessage, page_message};
 use crate::views::chat::inline_web::{InlineWebView, inline_web};
 use crate::views::chat::link_question::LinkQuestion;
-use crate::views::chat::preview::{self, PreviewTheme};
+use crate::views::chat::preview;
 
 const HEIGHT: f32 = 440.;
 
@@ -131,9 +131,7 @@ impl HtmlPage {
         let text = self.text.clone();
         // The paper a browser puts behind a page that names no colour of its
         // own, in the dark too, as on the phones.
-        let document = cx.background_spawn(async move {
-            preview::embed_document(&text, "", &PreviewTheme::plain(false))
-        });
+        let document = cx.background_spawn(async move { preview::file_document(&text) });
         self._made = Some(cx.spawn_in(window, async move |this, cx| {
             let document = document.await;
             this.update_in(cx, |page, window, cx| page.load(&document, window, cx))

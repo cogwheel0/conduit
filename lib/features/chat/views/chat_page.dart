@@ -1896,8 +1896,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             (contextAttachments != null || chatSendTrayIsCurrent(ref, owner)),
       );
       if (!mounted || model == ModelForSend.overtaken) return null;
-      if (model == ModelForSend.none) {
-        showNoModelToSendWith(context);
+      if (model != ModelForSend.taken) {
+        showNoModelToSendWith(context, unread: model == ModelForSend.unread);
         return false;
       }
       selectedModel = ref.read(selectedModelProvider);

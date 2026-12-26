@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -96,10 +97,10 @@ class _TestConversations extends Conversations {
   Future<List<Conversation>> build() async => const <Conversation>[];
 
   @override
-  Future<void> refresh({
+  Future<PullResult?> refresh({
     bool includeFolders = false,
     bool forceFresh = false,
-  }) async {}
+  }) async => null;
 }
 
 class _RecordingShareAction {

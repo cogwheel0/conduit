@@ -5,6 +5,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:test/test.dart';
 
@@ -171,7 +172,9 @@ void main() {
           auth.renew(signedIn),
         );
         check(error).not((it) => it.isA<LibreChatSessionExpiredException>());
-        check(error.statusCode).equals(200);
+        // As for a server out of reach, which it was.
+        check(error.statusCode).isNull();
+        check(error.reason).equals(AnswerErrorCode.unreachable);
       });
     }
 
@@ -315,11 +318,15 @@ void main() {
         ),
       ]) {
         test('by $name leaves the session for another try', () async {
-          refuse(response());
+          final refusal = response();
+          refuse(refusal);
           final error = await _thrown<LibreChatApiException>(
             auth.renew(signedIn),
           );
           check(error).not((it) => it.isA<LibreChatSessionExpiredException>());
+          check(error.reason).equals(
+            refusal.statusCode < 400 ? null : AnswerErrorCode.unreachable,
+          );
         });
       }
 
@@ -350,7 +357,9 @@ void main() {
             'message': LibreChatApiException.bannedMessage,
           }, statusCode: 403),
         );
-        await check(auth.renew(signedIn)).throws<LibreChatBannedException>();
+        await check(auth.renew(signedIn)).throws<LibreChatBannedException>(
+          (it) => it.has((error) => error.reason, 'reason').isNull(),
+        );
       });
     });
 

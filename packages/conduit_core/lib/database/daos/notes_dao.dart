@@ -897,9 +897,18 @@ LIMIT 1
     });
   }
 
+  /// Notes that went from here because they were deleted elsewhere, with every
+  /// id they had, the oldest first: what a recording finished after that
+  /// belongs to ([copyForRecording]). In memory only, and a note deleted here is
+  /// never one of them.
+  final _goneElsewhere = <({NoteRow row, Set<String> ids})>[];
+
+  static const int goneElsewhereKept = 20;
+
   /// §7.5 reconcile purge of a CONFIRMED server-side delete: hard-delete the
   /// row + drop every pending outbox op for it. Caller holds the note lock.
   Future<void> purgeReconciledNote(String id) {
+    _goneElsewhere.removeWhere((gone) => gone.ids.contains(id));
     return transaction(() async {
       await attachedDatabase.syncMetaDao.deleteNoteRemapTarget(id);
       await attachedDatabase.syncMetaDao.deleteNoteRemapTargetsForServer(id);
@@ -918,20 +927,63 @@ LIMIT 1
     String id, {
     String? accountId,
     bool recordingWaits = false,
-  }) => transaction(() async {
-    final row = await getNote(id);
-    if (row == null || row.deleted || !(row.dirtyData || recordingWaits)) {
-      return purgeReconciledNote(id);
+  }) async {
+    final gone = await transaction(() async {
+      final row = await getNote(id);
+      if (row == null || row.deleted) {
+        await purgeReconciledNote(id);
+        return null;
+      }
+      final ids = {
+        id,
+        ...await attachedDatabase.syncMetaDao.noteIdsRemappedTo(id),
+      };
+      if (!(row.dirtyData || recordingWaits)) {
+        await purgeReconciledNote(id);
+        return (row: row, ids: ids);
+      }
+      final data = decodeJsonMap(row.data);
+      await _keepCombinedEditBesidePages(row, data, accountId);
+      final copy = await spawnConflictCopy(row, accountId: accountId);
+      await purgeReconciledNote(id);
+      await _setCopy(ids, copy);
+      return null;
+    });
+    if (gone == null) return;
+    _goneElsewhere.add(gone);
+    if (_goneElsewhere.length > goneElsewhereKept) _goneElsewhere.removeAt(0);
+  }
+
+  Future<void> _setCopy(Set<String> goneIds, String copy) async {
+    for (final gone in goneIds) {
+      await attachedDatabase.syncMetaDao.setValue(
+        SyncMetaDao.noteCopyKey(gone),
+        copy,
+      );
     }
-    await _keepCombinedEditBesidePages(row, decodeJsonMap(row.data), accountId);
-    final copy = await spawnConflictCopy(row, accountId: accountId);
-    final meta = attachedDatabase.syncMetaDao;
-    final ids = [id, ...await meta.noteIdsRemappedTo(id)];
-    await purgeReconciledNote(id);
-    for (final gone in ids) {
-      await meta.setValue(SyncMetaDao.noteCopyKey(gone), copy);
-    }
-  });
+  }
+
+  /// The copy a recording made in note [id] belongs to once that was deleted
+  /// elsewhere: the one that is left of it, or one made now of what it was
+  /// ([_goneElsewhere]). Null when nothing says that it was deleted elsewhere:
+  /// one deleted here stays deleted. Caller holds the note lock, and has seen
+  /// that the note isn't here.
+  Future<String?> copyForRecording(String id, {String? accountId}) async {
+    final last = await noteOfRecording(id);
+    final row = await getNote(last);
+    if (row != null) return row.deleted ? null : last;
+    final gone = _goneElsewhere
+        .where((gone) => gone.ids.contains(last))
+        .firstOrNull;
+    if (gone == null) return null;
+    final copy = await transaction(() async {
+      final copy = await spawnConflictCopy(gone.row, accountId: accountId);
+      await _setCopy(gone.ids, copy);
+      return copy;
+    });
+    _goneElsewhere.remove(gone);
+    return copy;
+  }
 
   /// The note a recording made in note [id] goes to: that one, by the id it has
   /// now, or the copy that is left of it ([letGoneNoteGo]), or of that copy.

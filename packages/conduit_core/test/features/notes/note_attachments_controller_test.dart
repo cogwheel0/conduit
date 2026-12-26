@@ -243,6 +243,7 @@ class _HeldScanStore extends NoteAudioUploadStore {
     required String serverId,
     String accountId = '',
     required String noteId,
+    Iterable<PendingNoteAudioUpload> known = const [],
   }) async {
     final hold = holdNoteScan;
     if (hold != null) {
@@ -253,6 +254,7 @@ class _HeldScanStore extends NoteAudioUploadStore {
       serverId: serverId,
       accountId: accountId,
       noteId: noteId,
+      known: known,
     );
   }
 }
@@ -1803,8 +1805,7 @@ void main() {
           .not((it) => it.contains(onRemoved.id));
     });
 
-    test('a recording reported gone while it moves on again stays',
-        () async {
+    test('a recording reported gone while it moves on again stays', () async {
       final held = _HeldScanStore(
         applicationSupportDirectory: () async {
           final dir = Directory('${root.path}/support');
@@ -1884,8 +1885,7 @@ void main() {
       check(controller.pending.single.noteId).equals('local:second');
     });
 
-    test('a moved recording whose copy cannot be read stays in view',
-        () async {
+    test('a moved recording whose copy cannot be read stays in view', () async {
       final held = _HeldScanStore(
         applicationSupportDirectory: () async {
           final dir = Directory('${root.path}/support');
