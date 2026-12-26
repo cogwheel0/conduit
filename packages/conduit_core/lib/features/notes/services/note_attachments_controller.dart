@@ -362,7 +362,7 @@ class NoteAttachmentsController {
           continue;
         }
         if (db != null) {
-          final String resolvedId = await db.notesDao.resolveNoteRemapTarget(
+          final String resolvedId = await db.notesDao.noteOfRecording(
             item.noteId,
           );
           if (currentIds.contains(resolvedId)) matchingById[item.id] = item;

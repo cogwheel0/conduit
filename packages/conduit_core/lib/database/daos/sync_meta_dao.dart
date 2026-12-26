@@ -108,6 +108,10 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
 
   static String noteRemapKey(String localId) => 'note_remap:$localId';
 
+  /// Holds the id of the conflict copy that is left of a note gone from the
+  /// server.
+  static String noteCopyKey(String goneId) => 'note_copy:$goneId';
+
   Future<String?> getNoteRemapTarget(String localId) {
     return getValue(noteRemapKey(localId));
   }
@@ -120,6 +124,17 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     return (delete(
       syncMeta,
     )..where((t) => t.key.equals(noteRemapKey(localId)))).go();
+  }
+
+  /// The `local:` ids note [serverId] had.
+  Future<List<String>> noteIdsRemappedTo(String serverId) async {
+    final prefix = noteRemapKey('');
+    final rows =
+        await (select(syncMeta)..where(
+              (t) => t.key.like('note_remap:%') & t.value.equals(serverId),
+            ))
+            .get();
+    return [for (final row in rows) row.key.substring(prefix.length)];
   }
 
   Future<void> deleteNoteRemapTargetsForServer(String serverId) {

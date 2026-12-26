@@ -180,6 +180,9 @@ mixin _NotesApi on _ApiServiceBase {
   // Raw equivalents of the note CRUD that surface the §B5 terminal-error
   // contract (401/403 -> SyncTerminalException, 404 -> null/false). All note
   // timestamps in/out are server NANOSECONDS — copied verbatim (R-09).
+  //
+  // A read or save counts as 404 only by Open WebUI's own word: a proxy answers
+  // so for every address while the server behind it is stopped.
 
   /// GET `/api/v1/notes/{id}` — the FULL (untruncated) note map; null on 404;
   /// malformed 2xx bodies throw; 401/403 -> [SyncTerminalException].
@@ -198,7 +201,7 @@ mixin _NotesApi on _ApiServiceBase {
       return _requireResponseMap(response.data, 'getNoteRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,
@@ -253,7 +256,7 @@ mixin _NotesApi on _ApiServiceBase {
       return _requireResponseMap(response.data, 'updateNoteRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,

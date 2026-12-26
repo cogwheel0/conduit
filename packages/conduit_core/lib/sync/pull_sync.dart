@@ -1222,7 +1222,7 @@ class PullSync {
                 _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
       );
       if (write.stored) {
-        await _db.messagesDao.noteServerCopy(
+        await _db.messagesDao.notePulledCopy(
           id,
           prints,
           rowsKept: write.outcome == MergeOutcome.noRemoteChange,

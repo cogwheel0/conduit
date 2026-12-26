@@ -241,6 +241,7 @@ void main() {
     ProviderContainer container, {
     String? user,
     String secure = 'openWebUi',
+    bool needsCookie = false,
     bool agrees = true,
     bool joining = false,
     ServerConfig? chosen,
@@ -273,6 +274,7 @@ void main() {
       await _Network.start({
         'location': 'https://chat.example/health',
         'secure': secure,
+        'needsCookie': needsCookie,
         'user': user,
         'identity': identity,
       }),
@@ -548,8 +550,12 @@ void main() {
   });
 
   group('a server used at http that has https too', () {
+    var looks = 0;
+    setUp(() => looks = 0);
+
     Future<ProviderContainer> withHttps({
       Map<String, String> headers = const {},
+      bool twice = false,
     }) async {
       final (container, server) = await signedIn(http);
       await storage.editServerEndpoints(
@@ -557,6 +563,7 @@ void main() {
         (endpoints) => [
           ...endpoints,
           OpenWebUiEndpoint(id: 'away', url: https, customHeaders: headers),
+          if (twice) OpenWebUiEndpoint(id: 'again', url: https),
         ],
       );
       return container;
@@ -573,6 +580,87 @@ void main() {
       check(failure).isNull();
       check(urls).deepEquals([https, http.url]);
       check(await inUse()).equals(https);
+    });
+
+    test('is used at the first of two https addresses that are the '
+        'same', () async {
+      final container = await withHttps(twice: true);
+      final (failure, urls, _) = await moved(container);
+      check(failure).isNull();
+      check(urls).deepEquals([https, http.url, https]);
+      check(await inUse()).equals(https);
+    });
+
+    test('is not used at https as an edit there comes in just before', () async {
+      final container = await withHttps();
+      final server =
+          (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
+      Future<void>? edit;
+      final (failure, _, _) = await moved(
+        container,
+        // The second look is taken as the order is written.
+        stillWanted: () {
+          if (looks++ == 1) {
+            edit = storage.editServerEndpoints(
+              server,
+              (endpoints) => [
+                for (final endpoint in endpoints)
+                  endpoint.id == 'away'
+                      ? OpenWebUiEndpoint(
+                          id: 'away',
+                          url: https,
+                          customHeaders: const {'X-Team': 'blue'},
+                        )
+                      : endpoint,
+              ],
+            );
+          }
+          return true;
+        },
+      );
+      check(edit).isNotNull();
+      await edit;
+      check(failure).equals(
+        const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+      );
+      check(await inUse()).equals(http.url);
+    });
+
+    test("is not used at https where only another account passes the "
+        'proxy', () async {
+      final container = await withHttps();
+      await storage.saveServerConfigs([
+        ...await storage.getServerConfigsStrict(),
+        const ServerConfig(id: 'b', name: 'Chat', url: 'http://chat.example'),
+      ]);
+      final kept = await storage.saveCapturedSessionHeaders(
+        const ServerConfig(
+          id: 'a',
+          name: 'Chat',
+          url: https,
+          customHeaders: {'Cookie': 'proxy=1'},
+        ),
+        canCommit: () => true,
+      );
+      check(kept).isTrue();
+      for (final (account, problem) in [
+        ('b', ServerAddressProblem.needsSignIn),
+        ('a', null),
+      ]) {
+        final (failure, _, _) = await moved(
+          container,
+          secure: 'openWebUi',
+          needsCookie: true,
+          chosen: ServerConfig(
+            id: account,
+            name: 'Chat',
+            url: 'http://chat.example',
+          ),
+        );
+        check(because: account, failure).equals(
+          problem == null ? null : ServerAddressProblemFailure(problem),
+        );
+      }
     });
 
     test('stays at http while https cannot be used, and says why', () async {
@@ -817,7 +905,8 @@ final class _Network extends HttpOverrides {
                   },
           ),
         );
-    } else if (_case['secure'] == 'signInPage') {
+    } else if (_case['secure'] == 'signInPage' ||
+        _case['needsCookie'] == true && headers.value('cookie') == null) {
       response
         ..headers.contentType = ContentType.html
         ..write('<html></html>');
