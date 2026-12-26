@@ -73,6 +73,9 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdModels;
   Completer<void> modelsAsked = Completer<void>();
 
+  /// What `/api/config` names in its `features` to an account alone.
+  Map<String, Object?> accountFeatures = const <String, Object?>{};
+
   /// While set, a read of `/api/config` waits for it.
   Completer<void>? holdConfig;
 
@@ -92,6 +95,15 @@ final class FakeOwuiAuthServer {
 
   /// The email of every user whose session was ended through sign-out.
   final List<String> signedOut = <String>[];
+  final _signOuts = StreamController<void>.broadcast(sync: true);
+
+  /// Once [email] is in [signedOut] past the first [after]: a sign-out asks
+  /// the server when it is done here, and waits for no answer.
+  Future<void> signsOut(String email, {int after = 0}) async {
+    while (!signedOut.skip(after).contains(email)) {
+      await _signOuts.stream.first;
+    }
+  }
 
   /// Passwords changed through `update/password`, by email.
   final Map<String, String> _changedPasswords = <String, String>{};
@@ -382,6 +394,8 @@ final class FakeOwuiAuthServer {
           'enable_websocket': models.isNotEmpty && !chats.servesPolling,
           'enable_code_execution': codeExecution,
           'enable_context_compaction': contextCompaction,
+          if (request.headers.value('authorization') != null)
+            ...accountFeatures,
         },
         if (codeEngine != null) 'code': <String, dynamic>{'engine': codeEngine},
         if (ttsEngine != null)
@@ -570,6 +584,7 @@ final class FakeOwuiAuthServer {
     }
     if (path.startsWith('/api/v1/auths/signout')) {
       signedOut.add(email);
+      _signOuts.add(null);
       _tokens.remove(token);
       return json(<String, dynamic>{'status': true});
     }

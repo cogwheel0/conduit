@@ -249,6 +249,7 @@ typedef ChatDraftQueueSend = Future<void> Function(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   void Function()? onCommitted,
+  EarlierMessagesYes? agreed,
 });
 
 /// The send a queue's batch goes through. [durableSend] everywhere mobile
@@ -287,6 +288,7 @@ Future<void> _durableQueueSend(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   void Function()? onCommitted,
+  EarlierMessagesYes? agreed,
 }) => durableSend(
   ref,
   text,
@@ -296,10 +298,15 @@ Future<void> _durableQueueSend(
   contextAttachments: contextAttachments,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
   onCommitted: onCommitted,
+  agreed: agreed,
 );
 
 class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   bool _drainScheduled = false;
+
+  /// The yes given with [retryAdmission], by the queue whose next batch it is
+  /// for.
+  final Map<String, EarlierMessagesYes> _agreed = {};
 
   /// The queues whose batch is being admitted ([_admit]). One admission runs
   /// per queue, claimed before its first wait: a drain asked for meanwhile
@@ -529,6 +536,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       }
     }
     final active = ref.read(activeConversationProvider);
+    if (active != null) from = _asItIsNow(from, active);
     if (active == null ||
         active.id != from.chatId ||
         !_queueableRoute(ref.read) ||
@@ -633,10 +641,16 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   }
 
   /// Lets a queue whose last batch was refused try again, or one held after
-  /// a failed answer go (the user's Send).
-  void retryAdmission() {
+  /// a failed answer go (the user's Send). [agreed] is the person's yes to what
+  /// the batch takes along, for its own send.
+  void retryAdmission({EarlierMessagesYes? agreed}) {
     final queue = _active;
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
+    if (agreed == null) {
+      _agreed.remove(queue.id);
+    } else {
+      _agreed[queue.id] = agreed;
+    }
     _replace(
       queue.id,
       (queue) => queue._copyWith(
@@ -870,9 +884,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   }
 
   /// A device's temporary chat that goes on as the account's [chat]
-  /// ([takeEarlierMessagesToAccount]) has its queue under that account.
+  /// ([takeAgreedEarlierMessages]) has its queue under that account.
   void _keepUnderOwnerOf(Conversation chat) {
     final kind = _chatOf(chat);
+    _receivedBy[chat.id] = (kind, chatDraftQueueAccount(ref.read, kind));
     for (final queue in state) {
       if (!queue.temporary || queue.chatId != chat.id || queue.kind == kind) {
         continue;
@@ -902,10 +917,41 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         if (!dropped.contains(queue)) queue,
     ];
     for (final queue in dropped) {
+      _agreed.remove(queue.id);
       _releaseAttachments(queue.id, [
         for (final draft in queue.drafts) ...draft.attachmentIds,
       ]);
     }
+  }
+
+  /// The chats that went on under another id, by the old one: a draft removed
+  /// before that is put back in the chat as it is now ([restoreDraft]).
+  final Map<String, String> _movedChats = <String, String>{};
+
+  /// Whose a chat became as it took a temporary one's place ([_movedChats]).
+  final Map<String, (ChatDraftQueueChat, Object?)> _receivedBy =
+      <String, (ChatDraftQueueChat, Object?)>{};
+
+  /// [from], in the open chat [active] if that is the one it was in.
+  ChatDraftQueue _asItIsNow(ChatDraftQueue from, Conversation active) {
+    var chatId = from.chatId;
+    while (_movedChats.containsKey(chatId)) {
+      chatId = _movedChats[chatId]!;
+    }
+    if (chatId == from.chatId || chatId != active.id) return from;
+    final kind = _chatOf(active);
+    // Only under the account that received it.
+    if (_receivedBy[chatId] != (kind, chatDraftQueueAccount(ref.read, kind))) {
+      return from;
+    }
+    return from._copyWith(
+      chatId: chatId,
+      owner: (
+        kind: kind,
+        account: chatDraftQueueAccount(ref.read, kind),
+        token: captureChatMutationOwner(ref, active),
+      ),
+    );
   }
 
   /// [fromId] became [toId] in place (a new chat's server id, a temporary
@@ -913,6 +959,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// follows it.
   void _moveQueue(String fromId, String toId) {
     if (!ref.mounted || fromId == toId) return;
+    _movedChats[fromId] = toId;
     var moved = false;
     final next = [
       for (final queue in state)
@@ -987,7 +1034,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   ) async {
     if (!_admitting.add(queueId)) return ChatDraftSendNowOutcome.changed;
     try {
-      return await _admitClaimed(queueId, draftIds);
+      return await _admitClaimed(queueId, draftIds, _agreed.remove(queueId));
     } finally {
       _admitting.remove(queueId);
       if (ref.mounted) {
@@ -1006,6 +1053,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   Future<ChatDraftSendNowOutcome> _admitClaimed(
     String queueId,
     List<String> draftIds,
+    EarlierMessagesYes? agreed,
   ) async {
     // A Stop settles the visible answer before the server has answered, so the
     // response being idle says nothing about its cancellation: a turn is not
@@ -1147,6 +1195,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         attachmentStates: fileStates,
         toolIds: toolIds.isEmpty ? null : toolIds,
         contextAttachments: contextAttachments,
+        agreed: agreed,
         onAssistantPlaceholderCreated: (handle) => placeholder = handle,
         onCommitted: () {
           if (committed) return;

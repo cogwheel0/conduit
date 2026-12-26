@@ -404,6 +404,10 @@ final class ModelsService {
         openWebUiImageGenerationSwitchedOnProvider,
         openWebUiWebSearchSwitchedOnProvider,
         openWebUiCallsSwitchedOnProvider,
+        openWebUiDictationSwitchedOnProvider,
+        openWebUiAttachingSwitchedOnProvider,
+        openWebUiWebPagesSwitchedOnProvider,
+        openWebUiComparisonSwitchedOnProvider,
       ])
         _container.listen<bool>(switchedOn, (_, _) => _announce()),
     ]);
@@ -584,13 +588,16 @@ final class ModelsService {
       return _arranged([...models, ...agents], plain);
     } on Object catch (error) {
       // The pins and the default come from the account's settings; a list
-      // without them still lets the user pick.
+      // without them still lets the user pick. All that may be picked is
+      // named: an empty layout says that there is nothing.
       DebugLogger.warning(
         'models-unarranged',
         scope: 'daemon/models',
         data: <String, Object?>{'error': error.runtimeType.toString()},
       );
-      return plain;
+      return plain.copyWith(
+        featuredIds: <String>[for (final model in models) model.id],
+      );
     }
   }
 
@@ -701,15 +708,15 @@ final class ModelsService {
     final model = await _controlled(query.modelId, query.chatId, account);
     final options = await _options(model);
     account.require('the model options are answered');
+    if (model == null || !_savedOnChat(model)) return options;
     final chatId = query.chatId;
-    if (chatId == null || model == null || !_savedOnChat(model)) {
-      return options;
-    }
-    final chat = await _conversation(chatId, account);
+    final params = chatId == null
+        ? openWebUiChatParamsFrom(query.draft)
+        : (await _conversation(chatId, account))?.chatParams;
     final pick = options.reasoning.current;
-    final sent = chat == null
+    final sent = params == null
         ? pick
-        : reasoningEffortSent(model, chatParams: chat.chatParams, pick: pick);
+        : reasoningEffortSent(model, chatParams: params, pick: pick);
     return options.copyWith.reasoning(current: sent);
   }
 

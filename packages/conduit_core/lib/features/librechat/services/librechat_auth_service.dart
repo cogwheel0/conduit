@@ -195,7 +195,10 @@ final class LibreChatAuthService {
       }
       final refusal = libreChatErrorOf(
         error,
-        fallback: 'Could not renew the session.',
+        // No answer: what waited for the renewal says so as its own.
+        fallback: error.response == null
+            ? null
+            : 'Could not renew the session.',
       );
       if ((refusal.statusCode == 401 || refusal.statusCode == 403) &&
           refusal is! LibreChatBannedException) {

@@ -1474,25 +1474,35 @@ void main() {
 
     test('a chat with no pick shows and runs on the model it was saved with',
         () async {
-      final container = _agentContainer(_AgentsApi());
-      final models = ModelsService(container);
-      // Each chat's model, and whether the picker offers it: always listed,
-      // so the window can show and send it.
-      for (final (chatId, model, offered) in const [
-        ('preferred-chat', 'preferred-model', true),
-        // Hidden from the picker since, but still the server's.
-        ('hidden-chat', 'hidden-model', false),
-        // Offered nowhere now: the account's selection.
-        ('retired-chat', 'first-model', true),
-      ]) {
-        final list = await models.list(ModelListQuery(chatId: chatId));
-        check(list.selectedId).equals(model);
-        check(list.models.map((m) => m.id)).contains(model);
-        check(<String>[
-          ...list.featuredIds,
-          for (final section in list.moreSections) ...section.ids,
-        ].contains(model)).equals(offered);
-        check(await models.modelFor(chatId)).equals(model);
+      for (final arranged in [true, false]) {
+        final container = _agentContainer(
+          _AgentsApi(),
+          extra: [
+            // The picker's layout can't be made without the pins.
+            if (!arranged)
+              effectivePinnedModelIdsProvider
+                  .overrideWith((ref) => throw StateError('no pins')),
+          ],
+        );
+        final models = ModelsService(container);
+        // Each chat's model, and whether the picker offers it: always listed,
+        // so the window can show and send it.
+        for (final (chatId, model, offered) in const [
+          ('preferred-chat', 'preferred-model', true),
+          // Hidden from the picker since, but still the server's.
+          ('hidden-chat', 'hidden-model', false),
+          // Offered nowhere now: the account's selection.
+          ('retired-chat', 'first-model', true),
+        ]) {
+          final list = await models.list(ModelListQuery(chatId: chatId));
+          check(list.selectedId).equals(model);
+          check(list.models.map((m) => m.id)).contains(model);
+          check(<String>[
+            ...list.featuredIds,
+            for (final section in list.moreSections) ...section.ids,
+          ].contains(model)).equals(offered);
+          check(await models.modelFor(chatId)).equals(model);
+        }
       }
     });
 

@@ -184,7 +184,7 @@ public enum RefusalLog {
   static let reasons = Set(BackendRefusal.allCases.filter { $0 != .modelGone }.map(\.rawValue)).union([
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
     "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
-    "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
+    "superseded", "temporaryChatNotAllowed", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
   ]).union(AlwaysRefusal.reasons)
 
   public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
@@ -220,6 +220,8 @@ public enum NotSent: Equatable, Sendable {
   case stopped
   /// A LibreChat chat in temporary mode, which LibreChat cannot send.
   case libreChatTemporary
+  /// A new temporary chat, which the account's server has switched off.
+  case temporaryNotAllowed
   /// The tray is not what the page showed (an item gone, or one ready that
   /// it did not name): it shows the tray as it is now.
   case trayChanged
@@ -297,6 +299,7 @@ public enum NotSent: Equatable, Sendable {
     case .unsupported:
       switch error.args["reason"] {
       case "libreChatTemporaryChat": self = .libreChatTemporary
+      case "temporaryChatNotAllowed": self = .temporaryNotAllowed
       case "contextNotOffered": self = .contextNotOffered
       // The one refusal of a turn that names none: a server without models.
       case nil: self = .noModels

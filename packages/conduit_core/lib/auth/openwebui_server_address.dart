@@ -1057,12 +1057,14 @@ final class ServerAddressUnusable extends ServerAddressCheck {
 /// Checks [draft], an address of the saved server [serverId] -- the one of
 /// [endpointId] being edited, or a new one -- for being an Open WebUI server
 /// that answers. An edit that still reaches the address as stored passes its
-/// proxy with the cookie the server's accounts keep there.
+/// proxy with the cookie the server's accounts keep there, or with that of
+/// [accountId] alone when the address is for this one.
 Future<ServerAddressCheck> checkServerAddressDraft(
   ProviderContainer container, {
   required String serverId,
   required String? endpointId,
   required ServerAddressDraft draft,
+  String? accountId,
 }) async {
   ServerAddressUnusable unusable(ServerAddressProblem problem) =>
       ServerAddressUnusable(ServerAddressProblemFailure(problem));
@@ -1096,11 +1098,13 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       registry: registry,
       serverId: serverId,
       endpointId: endpointId,
-      accountIds: addressCheckAccountIds(
-        registry,
-        serverId: serverId,
-        activeAccountId: activeId,
-      ),
+      accountIds: accountId != null
+          ? [accountId]
+          : addressCheckAccountIds(
+              registry,
+              serverId: serverId,
+              activeAccountId: activeId,
+            ),
     );
     sensitive = [...sensitive, ...checkConfig.customHeaders.values];
     final check = api = buildAddressCheckApi(

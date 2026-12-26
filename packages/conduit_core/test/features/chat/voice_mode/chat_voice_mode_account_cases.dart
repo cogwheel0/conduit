@@ -184,6 +184,7 @@ final class _AccountCall {
         isVoiceMode = false,
         voice,
         onAssistantPlaceholderCreated,
+        agreed,
       }) async {
         sent.add(text);
       }),
@@ -268,6 +269,7 @@ Conversation _chatIn(ChatStorageKind storage, [String id = 'reeds']) =>
     );
 
 void _accountCases() {
+  _earlierMessagesCases();
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 

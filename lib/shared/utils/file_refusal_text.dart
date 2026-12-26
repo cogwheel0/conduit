@@ -18,7 +18,7 @@ String failedFileText(AppLocalizations l10n, FileUploadState file) {
     kHermesFilesOnlyInHermesChatsMessage => l10n.hermesFilesOnlyInHermesChats,
     kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
     kDirectChatOtherModelMessage => l10n.chatStaysOnDeviceNeedsDirectModel,
-    kTemporaryChatNotAllowedMessage => l10n.temporaryChatNotAllowed,
+    kTemporaryChatNotAllowedMessage => l10n.temporaryChatFileNotUploaded,
     '' => 'Upload failed',
     _ => error,
   };

@@ -5,10 +5,17 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiDatabaseAccessProvider;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
@@ -144,6 +151,236 @@ void main() {
       });
     });
   }
+
+  test('a refresh shows what changed after an earlier read began, and that '
+      'read does not put the old state back when it ends', () {
+    onFakeTime(() async {
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+      );
+      bool? calendar() =>
+          process.container.read(backendConfigProvider).value?.enableCalendar;
+      final settings = process.container.read(backendConfigProvider.notifier);
+      check(calendar()).equals(true);
+
+      final voices = server.holdVoices = Completer<void>();
+      final earlier = settings.refresh();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      server
+        ..holdVoices = null
+        ..calendar = false;
+      final later = settings.refresh();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(calendar()).equals(false);
+
+      voices.complete();
+      await (earlier, later).wait;
+      check(calendar()).equals(false);
+    });
+  });
+
+  test('a config checked while the first read is under way is not put back by '
+      'that read', () {
+    onFakeTime(() async {
+      final voices = Completer<void>();
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+        beforeStart: () => server.holdVoices = voices,
+      );
+      server
+        ..holdVoices = null
+        ..calendar = false;
+      final settings = process.container.read(backendConfigProvider.notifier);
+      await settings.cacheForServer(
+        const BackendConfig(version: '0.14.2', enableCalendar: false),
+        account.id,
+      );
+      final joined = settings.refresh(firstWillDo: true);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      voices.complete();
+      await joined;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(process.container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(false);
+    });
+  });
+
+  test('a config checked while an earlier read ends is the one saved', () {
+    onFakeTime(() async {
+      final voices = Completer<void>();
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+        beforeStart: () => server.holdVoices = voices,
+      );
+      final saved = device.holdTransportSave = Completer<void>();
+      final checked = process.container
+          .read(backendConfigProvider.notifier)
+          .cacheForServer(
+            const BackendConfig(version: '0.14.2', enableCalendar: false),
+            account.id,
+          );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      voices.complete();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      saved.complete();
+      await checked;
+      await Future<void>.delayed(const Duration(seconds: 1));
+
+      final kept = await device.storage.getLocalBackendConfig();
+      check(kept?.enableCalendar).equals(false);
+      check(process.container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(false);
+    });
+  });
+
+  test('a read that another caller shares is still shown and saved', () {
+    onFakeTime(() async {
+      final voices = Completer<void>();
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+        beforeStart: () => server.holdVoices = voices,
+      );
+      final container = process.container;
+      final asked = container
+          .read(backendConfigProvider.notifier)
+          .answerFor(container.read(apiServiceProvider)!);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      voices.complete();
+
+      check((await asked)?.enableCalendar).equals(true);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(true);
+      final kept = await device.storage.getLocalBackendConfig();
+      check(kept?.enableCalendar).equals(true);
+    });
+  });
+
+  /// A read held at the voices that [whileHeld] is told of the answer to,
+  /// then let go.
+  Future<void> heldRead(
+    Future<void> Function(
+      ProviderContainer container,
+      Future<BackendConfig?> asked,
+      void Function() release,
+    )
+    whileHeld,
+  ) async {
+    final voices = Completer<void>();
+    server.websocketOnly = true;
+    final (:process, began: _) = await startedAfter(
+      const Duration(minutes: 1),
+      online: true,
+      beforeStart: () => server.holdVoices = voices,
+    );
+    final container = process.container;
+    final asked = container
+        .read(backendConfigProvider.notifier)
+        .answerFor(container.read(apiServiceProvider)!);
+    await whileHeld(container, asked, voices.complete);
+  }
+
+  const checkedLater = BackendConfig(
+    version: '0.14.2',
+    enableCalendar: false,
+    enableWebsocket: false,
+  );
+
+  test('who asked is told the newer answer, once one is shown', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        await container
+            .read(backendConfigProvider.notifier)
+            .cacheForServer(checkedLater, account.id);
+        release();
+        check((await asked)?.enableCalendar).equals(false);
+      }),
+    );
+  });
+
+  test('who asked is told nothing once the account is signed out', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        await container.read(authStateManagerProvider.notifier).logout();
+        release();
+        check(await asked).isNull();
+      }),
+    );
+  });
+
+  test('an answer older than the one shown does not set the transport', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        await container
+            .read(backendConfigProvider.notifier)
+            .cacheForServer(checkedLater, account.id);
+        release();
+        await asked;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(container.read(appSettingsProvider).socketTransportMode)
+            .equals('polling');
+      }),
+    );
+  });
+
+  test('who asked does not wait for the answer to be saved', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        final saved = device.holdTransportSave = Completer<void>();
+        release();
+        final answer = await asked.timeout(const Duration(seconds: 1));
+        check(answer?.enableCalendar).equals(true);
+        check(saved.isCompleted).isFalse();
+        saved.complete();
+      }),
+    );
+  });
+
+  test('an answer nobody took does not stand before a read begun after it', () {
+    onFakeTime(() async {
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+      );
+      final container = process.container;
+      final settings = container.read(backendConfigProvider.notifier);
+      Future<void> refreshHeldAt(
+        Completer<void> voices,
+        Future<void> Function() meanwhile,
+      ) async {
+        server.holdVoices = voices;
+        final read = settings.refresh();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        await meanwhile();
+        server.holdVoices = null;
+        voices.complete();
+        await read;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+
+      // Another server is in use as the answer comes: it has no owner.
+      await refreshHeldAt(
+        Completer<void>(),
+        () => PreferencesStore.put(PreferenceKeys.activeServerId, 'b'),
+      );
+      await PreferencesStore.put(
+        PreferenceKeys.activeServerId,
+        account.id,
+      );
+      server.calendar = false;
+      await refreshHeldAt(Completer<void>(), () async {
+        // The settings are built again while the newer read is out.
+        container.read(openWebUiDatabaseAccessProvider.notifier).close();
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
+      check(container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(false);
+    });
+  });
 
   test('settings read as anybody are read again when another read of them '
       'renews the session', () {

@@ -305,11 +305,11 @@
   "customHeaders": "Header personalizzati",
   "customHeadersDescription": "Aggiungi header HTTP personalizzati per autenticazione, chiavi API o requisiti speciali del server.",
   "savedHeadersNotSent": "Non viene inviato a questo server e viene rimosso quando salvi: {names}. Aggiungilo di nuovo se serve.",
-  "allowSelfSignedCertificates": "Considera attendibili i certificati autofirmati",
+  "allowSelfSignedCertificates": "Consenti certificato non verificato",
   "@allowSelfSignedCertificates": {
     "description": "Etichetta dell'interruttore che consente i certificati TLS autofirmati per il server configurato."
   },
-  "allowSelfSignedCertificatesDescription": "Accetta il certificato TLS di questo server anche se è autofirmato. Attiva questa opzione solo per server di cui ti fidi.",
+  "allowSelfSignedCertificatesDescription": "Accetta un certificato che questo dispositivo non può verificare. Questo indebolisce la sicurezza della connessione; attiva l’opzione solo per un server e una rete sotto il tuo controllo.",
   "@allowSelfSignedCertificatesDescription": {
     "description": "Testo di supporto che chiarisce i rischi dell'attivazione dell'opzione per certificati autofirmati."
   },
@@ -3498,7 +3498,7 @@
   "directApiKeyPlaceholder": "Inserisci la chiave API",
   "hermesOnboardingFailed": "Impossibile completare la configurazione di Hermes. Controlla l’archiviazione sicura e riprova.",
   "hermesConnectionDetailsTitle": "Dettagli connessione",
-  "hermesMemoryKeyShortDescription": "Associa la memoria a lungo termine dell’agente a te. Lascia vuoto e Conduit creerà una chiave.",
+  "hermesMemoryKeyShortDescription": "Mantiene la memoria a lungo termine associata a te.",
   "hermesConnectAction": "Connetti Hermes",
   "hermesToolCount": "{count, plural, =1{1 strumento} other{{count} strumenti}}",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -3521,8 +3521,8 @@
   "hermesSwitchToNativeSignIn": "Passa ad Accedi con Hermes",
   "hermesNativeSignInOffer": "Questo server offre anche Accedi con Hermes, che si collega direttamente invece che tramite la pagina della dashboard. Accedi ancora una volta; le chat e le impostazioni di questa connessione restano.",
   "hermesDashboardSignIn": "Apri accesso alla dashboard",
-  "hermesGatewayAccessHeaders": "Intestazioni di accesso del gateway",
-  "hermesGatewayAccessHeadersHelp": "Intestazioni facoltative per una dashboard Hermes protetta.",
+  "hermesGatewayAccessHeaders": "Header e certificati",
+  "hermesGatewayAccessHeadersHelp": "Header di richiesta personalizzati e attendibilità TLS per un server Hermes protetto.",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "Ricarica competenze",
   "hermesNoInstalledSkills": "Nessuna competenza installata",
@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Secondo modello",
   "chatCompareChooseModel": "Scegli un modello",
   "chatCompareStart": "Confronta",
+  "chatCompareOnlySearches": "Solo {model} cerca sul web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Solo {model} crea immagini.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Il confronto tra modelli non è disponibile in questa chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} non è disponibile su questo server.} other{{models} non sono disponibili su questo server.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4816,6 +4834,8 @@
   "computerZoom": "Ingrandisci",
   "temporaryChatsTurnedOff": "Il tuo server ha disattivato le chat temporanee per il tuo account.",
   "temporaryChatNotAllowed": "Il tuo server ha disattivato le chat temporanee per il tuo account. Disattiva la chat temporanea per inviare.",
+  "temporaryChatCannotGoOn": "Il tuo server ha disattivato le chat temporanee per il tuo account. Salva la chat per inviare con questo modello oppure scegline uno che non sia di questo server.",
+  "temporaryChatFileNotUploaded": "Il tuo server ha disattivato le chat temporanee per il tuo account, quindi questo file non è stato caricato. Con la chat temporanea disattivata, rimuovilo e aggiungilo di nuovo.",
   "libreChatTemporaryChatOff": "LibreChat salva ogni chat. Disattiva la chat temporanea per inviare.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
