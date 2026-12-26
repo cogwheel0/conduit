@@ -50,7 +50,9 @@ ProviderRead _reader({
     // Read only with LibreChat in charge; an Open WebUI case leaves it unset,
     // so reading it there fails the case.
     primaryAuthNavigationStateProvider: ?primaryAuth,
-    accountAdditionOriginProvider: addingAccountFrom,
+    accountAdditionOriginProvider: addingAccountFrom == null
+        ? null
+        : PrimaryAccountRef.openWebUi(addingAccountFrom),
     settledActiveAccountIdProvider: settledAccount,
     proxySignInForRouteEditingProvider: proxySignInForRouteEditing,
     reviewerModeProvider: reviewerMode,

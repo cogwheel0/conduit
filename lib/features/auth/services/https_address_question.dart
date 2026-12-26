@@ -31,6 +31,12 @@ Future<ServerConfig?> atHttpsIfChosen(
 }) async {
   if (typed == null || !hasExplicitHttpScheme(typed)) return address;
   final container = ProviderScope.containerOf(context, listen: false);
+  // Read before the server is asked. That it can't be is said only if it is
+  // needed: most addresses connected to move nothing.
+  final move = serverId == null
+      ? beginHttpsMove(container, server: address, joining: true)
+      : null;
+  move?.ignore();
   final offered = await httpsAddressToOffer(
     container,
     address,
@@ -57,7 +63,7 @@ Future<ServerConfig?> atHttpsIfChosen(
     ],
   );
   if (agreed != true) return agreed == null ? null : address;
-  if (serverId == null) {
+  if (move != null) {
     if (!context.mounted) return null;
     try {
       switch (await moveToHttps(
@@ -66,6 +72,7 @@ Future<ServerConfig?> atHttpsIfChosen(
         server: address,
         to: offered,
         joining: true,
+        begun: move,
       )) {
         case ServerAddressProblemFailure(:final problem):
           throw ServerAddressInputException(problem);
@@ -90,18 +97,20 @@ ServerConfig atHttps(ServerConfig server, String address) => server.copyWith(
   },
 );
 
-/// [moveSavedAddressToHttps], its questions asked over [context].
+/// [moveSavedAddressToHttps], its questions asked over [context]. It begins here,
+/// or with [begun] where something was asked before.
 Future<ServerAddressFailure?> moveToHttps(
   BuildContext context,
   ProviderContainer container, {
   required ServerConfig server,
   required String to,
   required bool joining,
-}) => moveSavedAddressToHttps(
+  Future<HttpsMove>? begun,
+}) async => moveSavedAddressToHttps(
   container,
-  server: server,
+  await (begun ??
+      beginHttpsMove(container, server: server, joining: joining)),
   to: to,
-  joining: joining,
   confirmSendingSession: (address) async {
     if (!context.mounted) return false;
     final l10n = AppLocalizations.of(context)!;

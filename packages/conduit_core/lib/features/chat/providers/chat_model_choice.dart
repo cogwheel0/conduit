@@ -186,6 +186,9 @@ enum ModelForSend {
   /// Nothing is picked and there is no default to take.
   none,
 
+  /// As [none], while the server's models could not be read.
+  unread,
+
   /// Another chat, draft or account is open now, or the page takes the message
   /// back: it goes nowhere.
   overtaken,
@@ -214,7 +217,11 @@ Future<ModelForSend> takeModelForSend(
     return ModelForSend.overtaken;
   }
   final model = container.read(selectedModelProvider) ?? fallback;
-  if (model == null) return ModelForSend.none;
+  if (model == null) {
+    return libreChatModelsUnread(container.read)
+        ? ModelForSend.unread
+        : ModelForSend.none;
+  }
   container.read(selectedModelProvider.notifier).offer(model);
   return ModelForSend.taken;
 }

@@ -24,6 +24,7 @@ import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
+import '../../../shared/utils/model_picker_subtitles.dart';
 import '../../../shared/widgets/model_list_tile.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
@@ -53,6 +54,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         selectReasoningEffortForModel,
         selectedModelControlStatesProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/utils/model_display_name.dart';
 
 class ModelSelectorSheet extends ConsumerStatefulWidget {
   const ModelSelectorSheet({
@@ -241,7 +243,8 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
     final markedModelId = widget.onPick != null
         ? widget.selectedModelId
         : chatModelId;
-    final codingAgents = AppLocalizations.of(context)!.modelPickerCodingAgents;
+    final l10n = AppLocalizations.of(context)!;
+    final codingAgents = l10n.modelPickerCodingAgents;
     final layout = buildModelSelectorLayout(
       models: widget.models,
       pinnedModelIds: pinnedModelIds,
@@ -259,13 +262,14 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
     );
     final normalizedQuery = _searchQuery.trim().toLowerCase();
     final moreModels = layout.more
-        .where((model) => modelSelectorQueryMatches(model, normalizedQuery))
+        .where(
+          (model) => modelSelectorQueryMatches(l10n, model, normalizedQuery),
+        )
         .toList(growable: false);
     final moreSections = [
       for (final section in layout.sections)
-        ?modelSelectorSectionForQuery(section, normalizedQuery),
+        ?modelSelectorSectionForQuery(l10n, section, normalizedQuery),
     ];
-    final l10n = AppLocalizations.of(context)!;
     final effortPolicy = ref.watch(reasoningEffortPolicyProvider);
     final modelControls = ref.watch(selectedModelControlStatesProvider);
     final selectedModel = ref.watch(selectedModelProvider);
@@ -473,21 +477,31 @@ String _effortLabel(AppLocalizations l10n, String effort) =>
 String reasoningEffortLabelForTest(AppLocalizations l10n, String effort) =>
     _effortLabel(l10n, effort);
 
+/// Whether [query] is in what [model]'s row shows, or in its name or id as
+/// they are.
 @visibleForTesting
-bool modelSelectorQueryMatches(Model model, String query) {
+bool modelSelectorQueryMatches(
+  AppLocalizations l10n,
+  Model model,
+  String query,
+) {
   final normalizedQuery = query.trim().toLowerCase();
   if (normalizedQuery.isEmpty) return true;
-  final directSource = directModelSourceLabel(model)?.toLowerCase();
-  return model.name.toLowerCase().contains(normalizedQuery) ||
-      model.id.toLowerCase().contains(normalizedQuery) ||
-      (directSource?.contains(normalizedQuery) ?? false) ||
-      model.modelTags.any((tag) => tag.toLowerCase().contains(normalizedQuery));
+  return [
+    model.name,
+    model.id,
+    displayNameForModel(model),
+    ?modelPickerSubtitleText(l10n, model),
+    ?directModelSourceLabel(model),
+    ...model.modelTags,
+  ].any((text) => text.toLowerCase().contains(normalizedQuery));
 }
 
 /// [section] as a search for [query] shows it: whole when its label
 /// matches, else only the models that match; null when nothing does.
 @visibleForTesting
 ModelSelectorSection? modelSelectorSectionForQuery(
+  AppLocalizations l10n,
   ModelSelectorSection section,
   String query,
 ) {
@@ -497,7 +511,7 @@ ModelSelectorSection? modelSelectorSectionForQuery(
     return section;
   }
   final models = section.models
-      .where((model) => modelSelectorQueryMatches(model, normalizedQuery))
+      .where((model) => modelSelectorQueryMatches(l10n, model, normalizedQuery))
       .toList(growable: false);
   return models.isEmpty
       ? null

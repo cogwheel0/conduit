@@ -80,10 +80,7 @@ extension _TurnModels on TurnsService {
         ? hermesChatModelNow(_container.read)
         : await fallbackModel(_container, models);
     if (unpicked != null) return unpicked;
-    throw const RpcError(
-      code: ConduitErrorCodes.unsupported,
-      debugMessage: 'this server offers no models',
-    );
+    throw noModelRefusal(_container, 'this server offers no models');
   }
 
   /// Refuses a turn its backend cannot take, saying why, before the core

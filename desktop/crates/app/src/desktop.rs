@@ -51,13 +51,17 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px, size};
 
-mod alerts;
-pub(crate) use alerts::follow_alerts;
+pub(crate) mod alerts;
+pub(crate) use alerts::{follow_alerts, seen_changed};
+mod on_screen;
+#[cfg(test)]
+pub(crate) use on_screen::Front;
+pub use on_screen::on_screen;
 
 use crate::AppState;
 use crate::l10n::ActiveL10n as _;
 use crate::shell::deep_link::{self, Compose, OpenRequest};
-use crate::shell::notify::{self, NotificationKind, OnScreen};
+use crate::shell::notify::{self, NotificationKind};
 use crate::shell::open_files;
 use crate::shell::services::{self, ServiceRequest};
 use crate::shell::share_inbox;
@@ -375,7 +379,7 @@ pub fn drain(cx: &mut App) {
 }
 
 /// Opens one request (the main frame shows, for those that need it).
-fn dispatch(request: OpenRequest, cx: &mut App) {
+pub(crate) fn dispatch(request: OpenRequest, cx: &mut App) {
     match request {
         OpenRequest::Settings { tab } => {
             let resolved = tab.as_deref().and_then(Tab::from_id);
@@ -393,6 +397,8 @@ fn dispatch(request: OpenRequest, cx: &mut App) {
             let Some(state) = cx.try_global::<AppState>() else {
                 return;
             };
+            // An alert can be older than its chat's id of today.
+            let id = state.stores.router.read(cx).resolve(&id);
             let navigation = state.stores.navigation.clone();
             navigation.update(cx, |n, cx| n.open(id, cx));
             crate::with_main_view(cx, |view, window, cx| {
@@ -1310,6 +1316,7 @@ pub(crate) fn notify_turn_finished(finished: &TurnFinished, asked: Option<String
         return;
     };
     let on_screen = on_screen(cx);
+    let viewing = on_screen.shows(&finished.chat_id);
     let title = chat_title(&finished.chat_id, cx);
     let l10n = cx.l10n().clone();
     let (untitled, ready, failed) = (
@@ -1334,8 +1341,8 @@ pub(crate) fn notify_turn_finished(finished: &TurnFinished, asked: Option<String
     route(
         NotificationRouteParams {
             kind: NotifyKind::Answer,
-            foreground: on_screen.app_active,
-            viewing: on_screen.shows(&finished.chat_id),
+            foreground: on_screen.in_front(viewing),
+            viewing,
             alert: true,
             mention: false,
             direct: false,
@@ -1354,6 +1361,7 @@ pub(crate) fn notify_turn_finished(finished: &TurnFinished, asked: Option<String
 /// the channel's own (the daemon's `alert`), mobile's rules.
 fn on_channel_posted(posted: &conduit_protocol::ChannelPosted, cx: &mut App) {
     let on_screen = on_screen(cx);
+    let viewing = on_screen.shows_channel(&posted.channel_id);
     let l10n = cx.l10n().clone();
     let title_in =
         |author: &str, channel: &str| l10n.desktop_channel_notification_title(author, channel);
@@ -1377,8 +1385,8 @@ fn on_channel_posted(posted: &conduit_protocol::ChannelPosted, cx: &mut App) {
     route(
         NotificationRouteParams {
             kind: NotifyKind::ChannelMessage,
-            foreground: on_screen.app_active,
-            viewing: on_screen.shows_channel(&posted.channel_id),
+            foreground: on_screen.in_front(viewing),
+            viewing,
             alert: posted.alert,
             mention: posted.mention,
             direct: posted.kind == ChannelKind::Dm,
@@ -1565,47 +1573,6 @@ pub fn routed_notifications(cx: &App) -> Vec<Routed> {
         .unwrap_or_default()
 }
 
-/// What the user can see now, for the core's decision.
-pub fn on_screen(cx: &mut App) -> OnScreen {
-    let mut out = OnScreen::default();
-    let Some(state) = cx.try_global::<AppState>() else {
-        return out;
-    };
-    if cx.try_global::<Desktop>().is_some_and(|d| d.e2e_background) {
-        return out;
-    }
-    let navigation = state.stores.navigation.clone();
-    #[cfg(target_os = "macos")]
-    {
-        let active = crate::shell::macos::app_is_active();
-        out.app_active = active;
-        out.main_key = active
-            && main_ready(cx)
-            && main_ns_window(cx).is_some_and(|w| crate::shell::macos::is_key(&w));
-        if let Some((handle, view)) = cx.try_global::<Desktop>().and_then(|d| d.quick_ask.clone()) {
-            out.quick_ask_key = handle
-                .update(cx, |_, window, _| {
-                    crate::shell::macos::ns_window(window)
-                        .is_some_and(|w| crate::shell::macos::is_key(&w))
-                })
-                .unwrap_or(false);
-            out.quick_ask_chat = view.read(cx).chat_id(cx);
-        }
-    }
-    out.main_chat = main_chat(navigation.read(cx));
-    out.main_channel = match navigation.read(cx).selected_item() {
-        Some(crate::stores::navigation::AreaItem::Channel(id)) => Some(id.clone()),
-        _ => None,
-    };
-    out
-}
-
-/// The chat the main window's chat pane shows, for [`on_screen`]: a stored
-/// chat, or a Hermes session's chat.
-fn main_chat(navigation: &crate::stores::navigation::NavigationStore) -> Option<String> {
-    navigation.selection().chat_id()
-}
-
 /// A Hermes session's chat (`local:hermes_<id>`) as the sidebar names it:
 /// a Bot Chat by its bot, as its header does, else the session's row
 /// title. None for any other chat, and while neither list knows it.
@@ -1781,7 +1748,8 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
             }
             let (accounts, asked) = raised_for;
             let sent = cx.update(|cx| {
-                if !still_in_charge(&accounts, &asked, cx) || !alerts::still_wanted(&n.id, cx) {
+                if !still_in_charge(&accounts, &asked, cx) || !alerts::still_due(&n.id, &asked, cx)
+                {
                     return None;
                 }
                 cx.try_global::<Desktop>()
@@ -2833,35 +2801,6 @@ mod route_tests {
             cx.update(|cx| routed_notifications(cx)).is_empty(),
             "Avery's answer was shown under Blake"
         );
-    }
-}
-
-#[cfg(test)]
-mod on_screen_tests {
-    use gpui_kit::TestAppContext;
-
-    use super::*;
-    use crate::stores::navigation::NavigationStore;
-
-    /// A Hermes session's chat in the main window is in front of the user:
-    /// its answers notify no more than a stored chat's do.
-    #[gpui_kit::test]
-    fn a_hermes_chat_in_the_main_window_counts_as_on_screen(cx: &mut TestAppContext) {
-        let navigation = cx.new(|_| NavigationStore::new());
-        navigation.update(cx, |n, cx| n.open("local:hermes_s1", cx));
-        let screen = OnScreen {
-            main_key: true,
-            main_chat: navigation.read_with(cx, |n, _| main_chat(n)),
-            ..OnScreen::default()
-        };
-        assert!(screen.shows("local:hermes_s1"));
-        navigation.update(cx, |n, cx| n.open("c1", cx));
-        let screen = OnScreen {
-            main_key: true,
-            main_chat: navigation.read_with(cx, |n, _| main_chat(n)),
-            ..OnScreen::default()
-        };
-        assert!(screen.shows("c1") && !screen.shows("local:hermes_s1"));
     }
 }
 

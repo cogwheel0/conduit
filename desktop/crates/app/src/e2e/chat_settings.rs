@@ -637,7 +637,7 @@ async fn new_chat_settings(log: &Path, dir: &Path, cx: &mut AsyncApp) -> (bool, 
             p.read(cx)
                 .composer_store
                 .read(cx)
-                .draft_params
+                .draft_params()
                 .get("max_tokens")
                 == Some(&Value::from(64))
         })
@@ -657,7 +657,7 @@ async fn new_chat_settings(log: &Path, dir: &Path, cx: &mut AsyncApp) -> (bool, 
     );
     let id = cx.update(|cx| chat_store(cx).map(|s| s.read(cx).chat_id().to_string()));
     let cleared = cx.update(|cx| {
-        pane(cx).is_some_and(|p| p.read(cx).composer_store.read(cx).draft_params.is_null())
+        pane(cx).is_some_and(|p| p.read(cx).composer_store.read(cx).draft_params().is_null())
     });
     pass &= ok("the composer let go of them once the chat existed", cleared);
     (pass, id)

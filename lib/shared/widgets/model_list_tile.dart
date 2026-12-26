@@ -5,7 +5,6 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 
-import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show modelIsMarkedMultimodal;
 import 'package:conduit_core/models/model.dart';
@@ -17,6 +16,9 @@ import 'horizontal_gesture_ownership.dart';
 import 'horizontal_overflow_fade.dart';
 import '../utils/model_picker_subtitles.dart';
 
+export 'package:conduit_core/utils/model_display_name.dart'
+    show directModelSourceLabel;
+
 /// Whether a [Model] supports reasoning based on its parameters.
 bool modelSupportsReasoning(Model model) {
   final params = model.supportedParameters ?? const [];
@@ -25,16 +27,6 @@ bool modelSupportsReasoning(Model model) {
   final native = model.capabilities?['capabilities'];
   return native is Iterable &&
       native.any((value) => value.toString().toLowerCase() == 'thinking');
-}
-
-/// Human-readable source label for locally configured direct models.
-///
-/// Only for a model this device made: a server can put the same metadata on
-/// its own.
-String? directModelSourceLabel(Model model) {
-  if (!isLocallyMintedDirectModel(model)) return null;
-  final profileName = model.metadata?['profileName']?.toString().trim();
-  return profileName == null || profileName.isEmpty ? 'Direct' : profileName;
 }
 
 /// Small chip that displays a model capability (e.g. multimodal, reasoning).
@@ -213,20 +205,7 @@ class ModelListTile extends StatelessWidget {
     final isMultimodal = modelIsMarkedMultimodal(model);
     final hasCapabilities =
         !isAutoSelect && (isMultimodal || modelSupportsReasoning(model));
-    final directSource = isAutoSelect ? null : directModelSourceLabel(model);
-    final modelTagsByLowercase = <String, String>{};
-    if (!isAutoSelect) {
-      for (final tag in modelPickerTags(model)) {
-        modelTagsByLowercase.putIfAbsent(tag.toLowerCase(), () => tag);
-      }
-    }
-    if (directSource != null) {
-      modelTagsByLowercase.putIfAbsent(
-        directSource.toLowerCase(),
-        () => directSource,
-      );
-    }
-    final modelTags = modelTagsByLowercase.values.toList()
+    final modelTags = (isAutoSelect ? <String>[] : modelPickerTags(model))
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final hasTags = modelTags.isNotEmpty;
     final hasMetadataRow = hasCapabilities || hasTags || isLoaded;
