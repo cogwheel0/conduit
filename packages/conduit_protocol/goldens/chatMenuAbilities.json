@@ -6,5 +6,5 @@
   "generateTitle": true,
   "export": true,
   "tags": true,
-  "delete": true
+  "delete": false
 }

@@ -42,14 +42,12 @@ class FakeSyncClock implements SyncClock {
 /// Recording [SyncApiClient] over [FakeOpenWebUiServer] exercising only the
 /// write surface the drainer drives through [PushSync]. Pull reads throw —
 /// the drainer never pulls.
-class RecordingSyncApiClient implements SyncApiClient {
+class RecordingSyncApiClient with KeepsLeftOut implements SyncApiClient {
   RecordingSyncApiClient(this.server);
   final FakeOpenWebUiServer server;
 
   @override
   SyncApiClient? ownedBy(AppDatabase db) => this;
-  @override
-  Future<bool> keepsAnswersLeftOut({bool again = false}) async => true;
   final calls = <String>[], events = <String>[];
 
   /// chatIds whose next write throws the given error (transient unless a
