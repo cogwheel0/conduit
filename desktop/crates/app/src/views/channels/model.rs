@@ -194,33 +194,44 @@ pub fn typing_text(names: &[String], l: &L10n) -> Option<String> {
     })
 }
 
-/// `content` with mention markup as `@Name` (Copy Text).
+/// The first `sign` in `text` at or after `from`, or its length. `found` keeps
+/// the last answer, for one rule that asks further and further on: the text is
+/// read once, however often it asks.
+fn next(text: &str, sign: char, from: usize, found: &mut usize) -> usize {
+    if *found < from {
+        *found = text[from..].find(sign).map_or(text.len(), |i| from + i);
+    }
+    *found
+}
+
+/// `content` with mention markup as `@Name` (Copy Text). The core's rule
+/// (`stripMentions`): `channel_mentions.json` holds both to it.
 pub fn strip_mentions(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
-    let mut rest = content;
-    while let Some(start) = rest.find("<@") {
-        out.push_str(&rest[..start]);
-        let tail = &rest[start..];
-        let parsed = tail.find('>').and_then(|end| {
-            let inner = &tail[2..end];
-            let (kind_id, label) = inner.split_once('|')?;
-            let kind = kind_id.split_once(':')?.0;
-            (kind.len() == 1 && kind.chars().all(|c| c.is_ascii_uppercase()))
-                .then(|| (end, label.to_string()))
-        });
-        match parsed {
-            Some((end, label)) => {
-                out.push('@');
-                out.push_str(&label);
-                rest = &tail[end + 1..];
-            }
-            None => {
-                out.push_str("<@");
-                rest = &tail[2..];
-            }
+    let (mut bar, mut close) = (0, 0);
+    let (mut copied, mut from) = (0, 0);
+    while let Some(start) = content[from..].find("<@").map(|i| from + i) {
+        from = start + 1;
+        let [_, _, b'A'..=b'Z', b':', ..] = content.as_bytes()[start..] else {
+            continue;
+        };
+        let id = start + 4;
+        let end = next(content, '>', id, &mut close);
+        if end == content.len() {
+            break;
         }
+        let label = next(content, '|', id, &mut bar) + 1;
+        // Neither the id nor the label is empty.
+        if label - 1 == id || label >= end {
+            continue;
+        }
+        out.push_str(&content[copied..start]);
+        out.push('@');
+        out.push_str(&content[label..end]);
+        copied = end + 1;
+        from = copied;
     }
-    out.push_str(rest);
+    out.push_str(&content[copied..]);
     out
 }
 
@@ -229,12 +240,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mentions_copy_as_names() {
-        assert_eq!(
-            strip_mentions("Ask <@U:u2|Juniper> and <@M:fake|Kestrel 8B> <@nope"),
-            "Ask @Juniper and @Kestrel 8B <@nope"
-        );
-        assert_eq!(strip_mentions("plain"), "plain");
+    fn the_core_shared_mention_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+        const FILE: &str = "channel_mentions.json";
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["text", "shown", "mentions", "alerts"]);
+                let got = strip_mentions(str_at(f, "text").unwrap());
+                let want = str_at(f, "shown").unwrap().to_string();
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+
+        // Read once, not once from each opening.
+        for opening in ["<@", "<@U:u2|", "<@U:u2>"] {
+            let long = opening.repeat(200_000);
+            assert!(strip_mentions(&long) == long, "{opening}");
+        }
     }
 
     #[test]
