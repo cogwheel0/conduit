@@ -6954,6 +6954,7 @@
   "temporaryChatsTurnedOff": "Váš server pro váš účet vypnul dočasné chaty.",
   "temporaryChatNotAllowed": "Váš server pro váš účet vypnul dočasné chaty. Pro odeslání vypněte dočasný chat.",
   "temporaryChatCannotGoOn": "Váš server pro váš účet vypnul dočasné chaty. Chcete-li odeslat s tímto modelem, chat uložte, nebo vyberte model, který není z tohoto serveru.",
+  "temporaryChatFileNotUploaded": "Váš server pro váš účet vypnul dočasné chaty, proto se tento soubor nenahrál. S vypnutým dočasným chatem ho odeberte a přidejte znovu.",
   "libreChatTemporaryChatOff": "LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

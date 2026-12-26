@@ -9063,6 +9063,7 @@
   "temporaryChatsTurnedOff": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta.",
   "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
   "temporaryChatCannotGoOn": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera.",
+  "temporaryChatFileNotUploaded": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta, więc ten plik nie został przesłany. Przy wyłączonym czacie tymczasowym usuń go i dodaj ponownie.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

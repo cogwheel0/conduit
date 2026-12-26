@@ -4817,6 +4817,7 @@
   "temporaryChatsTurnedOff": "您的伺服器已為您的帳戶關閉暫時聊天。",
   "temporaryChatNotAllowed": "您的伺服器已為您的帳戶關閉暫時聊天。請關閉暫時聊天後再傳送。",
   "temporaryChatCannotGoOn": "您的伺服器已為您的帳戶關閉暫時聊天。如需使用此模型傳送，請先儲存聊天，或選擇不屬於此伺服器的模型。",
+  "temporaryChatFileNotUploaded": "您的伺服器已為您的帳戶關閉暫時聊天，因此此檔案未上傳。請在暫時聊天關閉的狀態下移除該檔案，然後重新加入。",
   "libreChatTemporaryChatOff": "LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "測試版",
