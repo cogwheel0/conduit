@@ -3776,6 +3776,26 @@
   "@terminalShellsNone": {
     "description": "Shown in the list of a terminal page's shells when none of them runs. Other pages may have some."
   },
+  "terminalShellsOtherChats": "In Other Chats",
+  "@terminalShellsOtherChats": {
+    "description": "Title over the terminal shells that were started in other chats than the page's, in the list of running shells. Title Case."
+  },
+  "terminalShellAnotherChat": "Another Chat",
+  "@terminalShellAnotherChat": {
+    "description": "Under a running shell of another chat whose title this device doesn't have. Title Case."
+  },
+  "terminalShellDeletedChat": "Deleted Chat",
+  "@terminalShellDeletedChat": {
+    "description": "Under a running shell whose chat was deleted. Title Case."
+  },
+  "terminalShellNoChat": "No Chat",
+  "@terminalShellNoChat": {
+    "description": "Under a running shell that was started on a terminal page beside no chat. Title Case."
+  },
+  "terminalShellElsewhere": "Elsewhere",
+  "@terminalShellElsewhere": {
+    "description": "Under a running shell that was started neither in a chat nor on a terminal page, but in a channel or a folder, say. Title Case."
+  },
   "terminalShellsFailed": "Unable to list the running shells.",
   "@terminalShellsFailed": {
     "description": "Shown instead of the list of shells when it could not be read."
