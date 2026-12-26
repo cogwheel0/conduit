@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use conduit_protocol::{SendTurn, SendTurnAccepted, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
-use super::{ChatAction, ChatStore, PendingMessage};
+use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage};
 use conduit_daemon::RpcError;
 
 /// The sends of a chat.
@@ -113,8 +113,10 @@ impl ChatStore {
                     Err(e) => {
                         s.send_refused(sent, cx);
                         // A refusal that names a file is the composer's to say,
-                        // on that file's chip; the sender says it otherwise.
-                        if !e.args.contains_key("fileId") {
+                        // on that file's chip, and one to be asked about is the
+                        // window's to ask; the sender says it otherwise.
+                        if !e.args.contains_key("fileId") && EarlierMessages::of(&e.args).is_none()
+                        {
                             s.failed(ChatAction::Send, e, cx);
                         }
                     }

@@ -73,11 +73,13 @@ pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
+mod earlier;
 mod message_actions;
 mod queue_read;
 mod queued_state;
 mod sending;
 pub use answer_group::{AnswerGroup, hover_moves};
+pub use earlier::EarlierMessages;
 pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
