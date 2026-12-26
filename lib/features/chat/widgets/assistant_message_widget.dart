@@ -2008,9 +2008,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     );
   }
 
-  /// A shared chat's link opens here whichever backend answered.
+  /// A chat's link opens here whichever backend answered.
   Future<void> _openWebLink(String url, {required String scope}) async {
-    if (await openTappedSharedLink(context, url, scope: scope)) return;
+    if (await openTappedChatLink(context, url, scope: scope)) return;
     await launchExternalLink(url, scope: scope);
   }
 
