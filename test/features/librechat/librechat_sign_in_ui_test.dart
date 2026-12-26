@@ -15,6 +15,8 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/utility_components.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show AuthNavigationState, authNavigationStateProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -22,12 +24,17 @@ import 'package:conduit_core/features/librechat/models/librechat_server_info.dar
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/navigation/route_redirect.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show OpenWebUiAccountEntry, openWebUiAccountsProvider;
+    show
+        OpenWebUiAccountEntry,
+        activeServerProvider,
+        openWebUiAccountsProvider,
+        reviewerModeProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
@@ -40,6 +47,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+final class _LibreChatPreferred extends PreferredBackendController {
+  @override
+  PreferredBackend build() => PreferredBackend.libreChat;
+}
 
 void main() {
   group('single sign-on navigation', () {
@@ -752,6 +764,101 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('saved accounts'), findsOneWidget);
+  });
+
+  testWidgets('signing in again on the page of a session that ended leads to '
+      'the chat, and the page never shows an empty form as it '
+      'goes', (tester) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final fake = FakeLibreChatServer();
+    final user = fake.addUser();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+        libreChatHttpAdapterProvider.overrideWithValue(fake),
+        libreChatDatabaseProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        activeServerProvider.overrideWith((ref) async => null),
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.needsLogin,
+        ),
+        preferredBackendProvider.overrideWith(_LibreChatPreferred.new),
+        accountChangeReplyGuardProvider.overrideWithValue(() => false),
+        accountChangeStopRepliesProvider.overrideWithValue(() {}),
+      ],
+    );
+    addTearDown(container.dispose);
+    const server = LibreChatServer(baseUrl: 'https://chat.example.com');
+    await container
+        .read(libreChatAccountsProvider)
+        .saveSignedIn(
+          server: server,
+          session: LibreChatSession(
+            accessToken: 'ended',
+            user: LibreChatUser(id: user.id, name: 'Dev'),
+          ),
+        );
+    await container.read(libreChatSessionProvider.future);
+    await container.read(libreChatSessionHandleProvider)!.end();
+
+    final changes = ValueNotifier(0);
+    addTearDown(changes.dispose);
+    for (final dependency in routeRedirectDependencies) {
+      container.listen<Object?>(dependency, (_, _) => changes.value++);
+    }
+    final router = GoRouter(
+      initialLocation: Routes.chat,
+      refreshListenable: changes,
+      redirect: (_, state) =>
+          resolveRouteRedirect(state.uri.path, container.read),
+      routes: [
+        GoRoute(path: Routes.splash, builder: (_, _) => const Text('start')),
+        GoRoute(path: Routes.chat, builder: (_, _) => const Text('chat')),
+        GoRoute(
+          path: Routes.libreChatSignIn,
+          builder: (_, _) => const LibreChatSignInPage(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(LibreChatSignInPage), findsOneWidget);
+
+    for (final (key, text) in [
+      ('librechat-email-field', 'dev@example.com'),
+      ('librechat-password-field', 'devpassword'),
+    ]) {
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(EditableText),
+        ),
+        text,
+      );
+      await tester.pump();
+    }
+    await tester.ensureVisible(find.byKey(const Key('librechat-sign-in')));
+    await tester.tap(find.byKey(const Key('librechat-sign-in')));
+    // Frame by frame: the address step would be the form begun again.
+    for (var frame = 0; frame < 60; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byKey(const Key('librechat-server-field')), findsNothing);
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.text('chat'), findsOneWidget);
   });
 
   group('on iOS the page', () {

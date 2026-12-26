@@ -11,14 +11,19 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/navigation/route_redirect.dart';
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -287,6 +292,84 @@ void main() {
       check(running()).isFalse();
     });
   }
+
+  test('the account in use stays signed in, and its page open, while the way '
+      'its server is reached changes', () async {
+    final handle = container.read(libreChatSessionHandleProvider);
+    final model = container.read(selectedModelProvider);
+    final page = Routes.settingsPageLocation('librechat-server:chat');
+    final seen = <String>{};
+    void look() {
+      seen
+        ..add('${container.read(primaryAuthNavigationStateProvider)}')
+        ..add('leaves to ${resolveRouteRedirect(page, container.read)}')
+        ..add(
+          'handle '
+          '${identical(container.read(libreChatSessionHandleProvider), handle)}',
+        )
+        ..add('api ${container.read(libreChatApiServiceProvider) != null}')
+        ..add('model ${container.read(selectedModelProvider)?.id == model?.id}');
+    }
+
+    for (final dependency in routeRedirectDependencies) {
+      container.listen<Object?>(dependency, (_, _) => look());
+    }
+    container
+      ..listen(libreChatSessionProvider, (_, _) => look())
+      ..listen(libreChatApiServiceProvider, (_, _) => look())
+      ..listen(libreChatModelCatalogProvider, (_, _) => look())
+      ..listen(selectedModelProvider, (_, _) => look());
+
+    for (final routing in [
+      ServerTailscaleRouting.never,
+      ServerTailscaleRouting.auto,
+    ]) {
+      check(
+        await saveLibreChatRouting(
+          container,
+          accountId: container.read(activeLibreChatAccountProvider)!.id,
+          routing: routing,
+        ),
+      ).equals(LibreChatRoutingOutcome.saved);
+      await pumpEventQueue();
+      look();
+      check(seen).deepEquals({
+        '${AuthNavigationState.authenticated}',
+        'leaves to null',
+        'handle true',
+        'api true',
+        'model true',
+      });
+      check(
+        (container.read(libreChatSessionProvider).requireValue
+                as LibreChatSignedInState)
+            .account
+            .server
+            .tailscaleRouting,
+      ).equals(routing);
+      check(container.read(libreChatHttpClientProvider)!.server.tailscaleRouting)
+          .equals(routing);
+    }
+  });
+
+  test('a reply stopped for a change of how its server is reached ends with '
+      'the change', () async {
+    stopWait = const Duration(hours: 1);
+    await sendMessageWithContainer(container, 'Hi', null);
+    await following.future;
+    check(running()).isTrue();
+
+    check(
+      await saveLibreChatRouting(
+        container,
+        accountId: container.read(activeLibreChatAccountProvider)!.id,
+        routing: ServerTailscaleRouting.never,
+        stopReplies: true,
+      ),
+    ).equals(LibreChatRoutingOutcome.saved);
+
+    check(running()).isFalse();
+  });
 
   test('stopping the replies on some accounts leaves one on another account '
       'running', () async {
