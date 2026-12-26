@@ -35,7 +35,7 @@ String chatBackendNotReadyMessage(
   ChatBackendNotReady.directChatOtherModel =>
     l10n.chatStaysOnDeviceNeedsDirectModel,
   ChatBackendNotReady.modelCannotAnswer => l10n.chatModelCannotAnswer,
-  ChatBackendNotReady.modelsUnread => l10n.errorMessage,
+  ChatBackendNotReady.modelsUnread => l10n.unableToLoadModels,
 };
 
 /// Says a message was not sent because the context attached to it (notes,

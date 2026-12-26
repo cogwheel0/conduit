@@ -244,14 +244,14 @@ ChatModel? offeredNow(
       .firstOrNull;
   if (model != null) return UsesModel(model);
   // LibreChat's catalog could not be read: nobody can say what is gone, and
-  // nobody waits for its next tries.
+  // nobody waits for its next tries. No turn goes to a model it didn't confirm,
+  // shown or not.
   final catalog = service.isLibreChat
       ? read(libreChatModelCatalogProvider)
       : null;
   if (catalog != null && catalog.hasError && !catalog.hasValue) {
     return FindingModel(
       () => Future<void>.error(catalog.error!, catalog.stackTrace),
-      shown: shown,
     );
   }
   // The list does not wait for the gateway's models or LibreChat's catalog.
@@ -267,7 +267,11 @@ ChatModel? offeredNow(
     loading = null;
   }
   if (loading != null) {
-    return FindingModel(loading, shown: shown, loading: true);
+    return FindingModel(
+      loading,
+      shown: service.isLibreChat ? null : shown,
+      loading: true,
+    );
   }
   if (list.isLoading || !list.hasValue) {
     return FindingModel(
