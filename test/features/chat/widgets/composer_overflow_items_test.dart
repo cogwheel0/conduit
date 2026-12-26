@@ -702,6 +702,7 @@ void main() {
         final container = await pump(
           tester,
           block: CodeInterpreterBlock.unsupportedEngine,
+          advanced: false,
         );
         await openPanel(tester);
 
@@ -716,20 +717,6 @@ void main() {
 
         expect(container.read(codeInterpreterEnabledProvider), isFalse);
       });
-
-      testWidgets(
-        'a browser-engine server is explained only with Advanced on',
-        (tester) async {
-          await pump(
-            tester,
-            block: CodeInterpreterBlock.unsupportedEngine,
-            advanced: false,
-          );
-          await openPanel(tester);
-
-          expect(find.text('Code Interpreter'), findsNothing);
-        },
-      );
 
       testWidgets('Hermes never shows it', (tester) async {
         final container = await pump(
