@@ -8236,6 +8236,24 @@
   "chatCompareSecondModel": "Drugi model",
   "chatCompareChooseModel": "Wybierz model",
   "chatCompareStart": "Porównaj",
+  "chatCompareOnlySearches": "W sieci wyszukuje tylko {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Obrazy tworzy tylko {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Porównywanie modeli nie jest dostępne w tym czacie.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} jest niedostępny na tym serwerze.} other{Modele {models} są niedostępne na tym serwerze.}}",
   "@chatCompareErrorModelUnavailable": {
