@@ -6243,6 +6243,32 @@
   "@desktopStopComparing": {
     "description": "Tooltip and accessibility name of the chip's remove button: the next message goes to one model only. Title Case."
   },
+  "desktopCompareOnlySearches": "{count, plural, one{Only {models} searches the web.} other{Only {models} search the web.}}",
+  "@desktopCompareOnlySearches": {
+    "description": "Line over the message field after Compare Models, while web search is on and only some of the chosen models can use it. {models} is their names, such as \"Tide\" or \"Tide and Reed\"; {count} is how many.",
+    "placeholders": {
+      "models": {
+        "type": "String",
+        "example": "Tide"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopCompareOnlyDraws": "{count, plural, one{Only {models} makes pictures.} other{Only {models} make pictures.}}",
+  "@desktopCompareOnlyDraws": {
+    "description": "Line over the message field after Compare Models, while image generation is on and only some of the chosen models can use it. {models} is their names, such as \"Tide\" or \"Tide and Reed\"; {count} is how many.",
+    "placeholders": {
+      "models": {
+        "type": "String",
+        "example": "Tide"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "desktopHermesChatHidden": "Chat hidden. Find it under Hidden Chats in the Hermes section.",
   "@desktopHermesChatHidden": {
     "description": "Toast after hiding a Hermes chat from the sidebar's Hermes section; Hidden Chats is a row at the end of that section."

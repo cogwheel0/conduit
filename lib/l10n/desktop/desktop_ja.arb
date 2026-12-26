@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "チャットを共有…",
   "desktopCompareWithChip": "{model} でも回答",
   "desktopStopComparing": "比較しない",
+  "desktopCompareOnlySearches": "{count, plural, other{Web を検索するのは {models} だけです。}}",
+  "desktopCompareOnlyDraws": "{count, plural, other{画像を作成するのは {models} だけです。}}",
   "desktopHermesChatHidden": "チャットを非表示にしました。Hermes セクションの「非表示のチャット」にあります。",
   "desktopHermesHiddenChatsFooter": "この Mac で Hermes の一覧から非表示にしたチャットです。クリックして開くか、再表示して一覧に戻します。",
   "desktopHermesHiddenChatsFooterPc": "このコンピューターで Hermes の一覧から非表示にしたチャットです。クリックして開くか、再表示して一覧に戻します。",
