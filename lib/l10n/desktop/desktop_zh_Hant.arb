@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "分享聊天…",
   "desktopCompareWithChip": "同時使用 {model}",
   "desktopStopComparing": "不比較",
+  "desktopCompareOnlySearches": "{count, plural, other{只有 {models} 會搜尋網頁。}}",
+  "desktopCompareOnlyDraws": "{count, plural, other{只有 {models} 會產生圖片。}}",
   "desktopHermesChatHidden": "聊天已隱藏。可在 Hermes 部分的「已隱藏的聊天」中找到。",
   "desktopHermesHiddenChatsFooter": "在這台 Mac 上從 Hermes 列表中隱藏的聊天。按一下即可開啟，取消隱藏即可讓它重新出現在列表中。",
   "desktopHermesHiddenChatsFooterPc": "在這台電腦上從 Hermes 列表中隱藏的聊天。按一下即可開啟，取消隱藏即可讓它重新出現在列表中。",

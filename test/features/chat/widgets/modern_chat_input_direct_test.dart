@@ -552,8 +552,8 @@ void main() {
               ],
             ),
             selectedTerminalIdProvider.overrideWithValue('tether:$device'),
+            userPermissionsProvider.overrideWith((ref) async => const {}),
             webSearchAvailableProvider.overrideWithValue(false),
-            imageGenerationAvailableProvider.overrideWithValue(false),
           ],
           child: MaterialApp(
             localizationsDelegates: conduitLocalizationsDelegates,

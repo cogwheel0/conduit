@@ -50,6 +50,7 @@ use gpui_kit::{
 };
 
 mod aside;
+mod comparison;
 mod kind;
 mod new_chat;
 mod owed;
@@ -1081,6 +1082,7 @@ pub struct ComposerStore {
     _searches: [Option<Task<()>>; 5],
     _draft: Option<Task<()>>,
     tool_sign_in_page: tool_sign_in::Page,
+    comparison: comparison::Comparison,
 }
 
 /// Which composition an async result belongs to: the account scope and
@@ -1229,6 +1231,7 @@ impl ComposerStore {
             _searches: [None, None, None, None, None],
             _draft: None,
             tool_sign_in_page: crate::shell::sso::tool_sign_in::show,
+            comparison: Default::default(),
         }
     }
 
@@ -1879,6 +1882,7 @@ impl ComposerStore {
         }
         self.lay_pins_over(&mut list);
         self.models = Some(list);
+        self.comparison_changed(cx);
         self.models_for = Some(query);
         self.keep_picker_list();
         self.list_failed = None;

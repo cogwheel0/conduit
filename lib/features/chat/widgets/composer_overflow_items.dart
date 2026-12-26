@@ -128,6 +128,8 @@ class ComposerOverflowAttachmentAvailability {
     this.camera = false,
     this.web = false,
     this.mcpContent = false,
+    this.filesAllowed = true,
+    this.webAllowed = true,
   });
 
   final bool file;
@@ -136,6 +138,11 @@ class ComposerOverflowAttachmentAvailability {
   final bool camera;
   final bool web;
   final bool mcpContent;
+
+  /// Whether the account may add files, and web pages. What it may not add is
+  /// left out; what is off for another reason is shown dimmed.
+  final bool filesAllowed;
+  final bool webAllowed;
 }
 
 class ComposerOverflowItem {
@@ -235,7 +242,7 @@ List<ComposerOverflowItem> buildComposerOverflowAttachmentItems({
   required AppLocalizations l10n,
   required ComposerOverflowAttachmentAvailability attachmentAvailability,
 }) {
-  return <ComposerOverflowItem>[
+  final items = <ComposerOverflowItem>[
     // "Files" opens the system file picker, named and drawn like the Files
     // app it shows; "Server Files" lists files already on the server, drawn
     // as a plain filled drive (the networked drive's stand and line read as
@@ -303,6 +310,15 @@ List<ComposerOverflowItem> buildComposerOverflowAttachmentItems({
         materialIcon: Icons.text_snippet,
         sfSymbol: 'quote.bubble.fill',
       ),
+  ];
+  return [
+    for (final item in items)
+      if (switch (item.id) {
+        ComposerOverflowActionIds.web => attachmentAvailability.webAllowed,
+        ComposerOverflowActionIds.mcpContent => true,
+        _ => attachmentAvailability.filesAllowed,
+      })
+        item,
   ];
 }
 

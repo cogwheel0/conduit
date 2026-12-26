@@ -160,6 +160,7 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),
         "attachedForAnotherModel" => l10n.file_refusal_attached_for_another_model(&name),
         "notSentWithEdit" => l10n.file_refusal_not_sent_with_edit(&name),
+        "uploadsNotAllowed" => l10n.file_refusal_uploads_not_allowed(),
         "notRegenerated" => l10n.file_refusal_not_regenerated(),
         _ => return None,
     })
@@ -168,11 +169,16 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
 /// `ids` (a JSON array) by their names in `models`, an unlisted one by
 /// its id, as one phrase ("A, B and C"), and how many there are.
 fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (String, i64) {
-    let mut names: Vec<String> = vec![];
     let ids: Vec<String> = ids
         .and_then(|ids| serde_json::from_str(ids).ok())
         .unwrap_or_default();
-    for id in &ids {
+    names_of(&ids, models, l10n)
+}
+
+/// [`model_names`] of a list.
+pub(crate) fn names_of(ids: &[String], models: Option<&ModelList>, l10n: &L10n) -> (String, i64) {
+    let mut names: Vec<String> = vec![];
+    for id in ids {
         let name = models
             .and_then(|list| find_model(list, id))
             .map(|m| m.name.trim().to_string())
