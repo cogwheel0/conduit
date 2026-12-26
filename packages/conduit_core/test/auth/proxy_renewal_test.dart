@@ -813,6 +813,51 @@ void main() {
       });
     }
 
+    // On an http address, what renews the session is held back as a password
+    // is: asked first, with nothing of the user's.
+    for (final leadsToHttps in [false, true]) {
+      test('at an http address that ${leadsToHttps ? 'only leads to https, '
+          'nothing is renewed: the session and the earlier cookie stay' : 'is '
+          'served there, the session renews'}', () async {
+        final before = HttpOverrides.current;
+        HttpOverrides.global = _AtPort80(proxy);
+        addTearDown(() => HttpOverrides.global = before);
+        final [account] = await device.storage.getServerConfigsStrict();
+        await device.storage.saveServerConfigs([
+          account.copyWith(url: 'http://chat.example'),
+        ]);
+        process.container.invalidate(serverConfigsProvider);
+        process.container.invalidate(activeServerProvider);
+        await process.container.read(activeServerProvider.future);
+        proxy.people['proxy_session=old'] = email;
+        check(
+          await process.auth.login(
+            email,
+            'invented-password-a',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        final began = process.current.token!;
+        proxy.people.remove('proxy_session=old');
+        process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+        server.expireAccessTokens();
+        proxy.refreshLeadsToHttps = leadsToHttps;
+
+        await (leadsToHttps
+            ? check(renew('renewed')).throws<Object>()
+            : renew('renewed'));
+
+        check(proxy.askedBeforeRenewal).isGreaterThan(0);
+        check(server.refreshes.length).equals(leadsToHttps ? 0 : 1);
+        check(await storedCookies())
+            .deepEquals(['proxy_session=${leadsToHttps ? 'old' : 'renewed'}']);
+        check(sameOpenWebUiSession(process.current.token, began)).isTrue();
+        check(process.current.status).equals(
+          leadsToHttps ? AuthStatus.error : AuthStatus.authenticated,
+        );
+      });
+    }
+
     // Nobody said that the session ended: it stays, and so does the issue.
     test('a renewal that finds no network keeps the session and the earlier '
         'cookie', () async {
@@ -850,6 +895,12 @@ final class _CookieProxy {
 
   String get url => 'http://127.0.0.1:${_http.port}';
 
+  /// While set, the address of a renewal only leads to its https one.
+  var refreshLeadsToHttps = false;
+
+  /// How often that address was asked before a renewal.
+  var askedBeforeRenewal = 0;
+
   static Future<_CookieProxy> start(FakeOpenWebUiSessions server) async {
     final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final proxy = _CookieProxy._(http, server);
@@ -863,6 +914,19 @@ final class _CookieProxy {
       request.response.statusCode = HttpStatus.badGateway;
       await request.response.close();
       return;
+    }
+    if (request.uri.path == '/api/v1/auths/sessions/refresh') {
+      if (request.method == 'GET') askedBeforeRenewal++;
+      if (refreshLeadsToHttps) {
+        request.response
+          ..statusCode = HttpStatus.movedPermanently
+          ..headers.set(
+            HttpHeaders.locationHeader,
+            'https://chat.example${request.uri.path}',
+          );
+        await request.response.close();
+        return;
+      }
     }
     final cookie = request.headers.value(HttpHeaders.cookieHeader) ?? '';
     final person = cookie
@@ -945,4 +1009,19 @@ final class _Loopback implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// Leads every http client to [proxy], whatever address it was given.
+final class _AtPort80 extends HttpOverrides {
+  _AtPort80(this.proxy);
+
+  final _CookieProxy proxy;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (_, _, _) => Socket.startConnect(
+          InternetAddress.loopbackIPv4,
+          proxy._http.port,
+        );
 }
