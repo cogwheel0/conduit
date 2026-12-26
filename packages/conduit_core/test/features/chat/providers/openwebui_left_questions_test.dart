@@ -173,12 +173,15 @@ void main() {
     opens('chat-1');
     opens('chat-2');
     time.flushMicrotasks();
-    body(time);
-    final socket = container.read(_connection);
-    container.dispose();
-    socket.dispose();
-    time.flushMicrotasks();
-    PreferencesStore.debugReset();
+    try {
+      body(time);
+    } finally {
+      final socket = container.read(_connection);
+      container.dispose();
+      socket.dispose();
+      time.flushMicrotasks();
+      PreferencesStore.debugReset();
+    }
   });
 
   for (final type in questions.keys) {
