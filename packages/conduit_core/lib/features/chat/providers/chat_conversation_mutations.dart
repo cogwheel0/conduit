@@ -1001,6 +1001,7 @@ Future<String?> _deleteStoredConversation(
   if (identity.storage == null &&
       open?.id == identity.rawId &&
       isUnstoredChat(open)) {
+    _readProvider(ref, deletedTemporaryChatsProvider).add(open!.id);
     return null;
   }
   // Revoke first: a thrown DELETE can still mean the server committed and
@@ -1042,6 +1043,11 @@ Future<String?> _deleteStoredConversation(
   );
   return id;
 }
+
+/// The ids of the temporary chats deleted while they were open. They are stored
+/// nowhere, so that a delete looks like closing the chat to who hears of that
+/// alone.
+final deletedTemporaryChatsProvider = Provider<Set<String>>((_) => {});
 
 Conversation? _openConversationFor(dynamic ref, String conversationId) {
   final active = _readProvider(ref, activeConversationProvider);

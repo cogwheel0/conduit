@@ -1588,15 +1588,21 @@ final class ChatsService {
     return _refresh();
   }
 
+  bool _isOpen(String id) =>
+      _container.read(activeConversationProvider)?.id == id;
+
+  /// Whether [id] names a temporary chat now, kept here or by the app alone.
+  bool _isTemporaryNow(String id) =>
+      _temporary.now(id, isOpen: _isOpen) is TemporaryChatKept ||
+      (turns?.appChatTemporary(id) ?? false);
+
   /// Deletes the chat [id] names now ([TemporaryChats.now]).
   Future<void> _deleteNow(String id) async {
-    bool isOpen(String id) =>
-        _container.read(activeConversationProvider)?.id == id;
     // Never on the server: forgetting it here is the whole delete.
     Future<void> forget(String chatId) async {
       _temporary.delete(chatId);
       // The app's own page, where it shows the chat.
-      if (isOpen(chatId)) {
+      if (_isOpen(chatId)) {
         await mutations.deleteConversation(_container, chatId);
       }
       await directFiles?.releaseChat(chatId);
@@ -1606,7 +1612,7 @@ final class ChatsService {
       );
     }
 
-    final now = _temporary.now(id, isOpen: isOpen);
+    final now = _temporary.now(id, isOpen: _isOpen);
     switch (now) {
       case TemporaryChatKept(:final chatId):
         await forget(chatId);
@@ -1615,7 +1621,9 @@ final class ChatsService {
       case NoTemporaryChat(:final chatId)
           when turns?.appChatTemporary(chatId) ?? false:
         await forget(chatId);
+      // The app closed it. A save under way must hear of the delete.
       case TemporaryChatEnded(:final chatId):
+        _temporary.delete(chatId);
         await directFiles?.releaseChat(chatId);
       case NoTemporaryChat(:final chatId):
         await _deleteConversation(chatId);
@@ -1654,6 +1662,10 @@ final class ChatsService {
       refuseOtherAccountsChat(_container, id);
     }
     final account = AccountScope.capture(_container);
+    final temporary = {
+      for (final id in request.chatIds)
+        if (_isTemporaryNow(id)) id,
+    };
     final lookups = <Future<String>?>[
       for (final id in request.chatIds) _moved(id),
     ];
@@ -1675,7 +1687,14 @@ final class ChatsService {
           case BulkChatAction.unarchive:
             await _archive(id, false);
           case BulkChatAction.delete:
-            await _deleteNow(id);
+            // Saved while it waited for its turn, it is another chat than the
+            // one the person deleted.
+            final now = _temporary.now(id, isOpen: _isOpen).chatId;
+            if (temporary.contains(id) && !isTemporaryChat(now)) {
+              failed.add(id);
+            } else {
+              await _deleteNow(id);
+            }
           case BulkChatAction.move:
             final session = _container.read(openWebUiAuthSessionEpochProvider);
             await _moveToFolder(id, request.folderId);
