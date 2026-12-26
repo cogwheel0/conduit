@@ -777,9 +777,10 @@ final class ChatsService {
         final List<core.ChatMessage> messages;
         final int forgotten;
         final int? revision;
-        final open = turns?.openMessages(id);
         // On another connection than the one in use: that one is not asked.
         final other = await hermes.elsewhere(sessionId);
+        // After that wait, with the counts below: a restore can end in it.
+        final open = turns?.openMessages(id);
         if (open != null && open.isNotEmpty) {
           forgotten = hermes.forgets(sessionId);
           revision = turns?.staleHermesRevision(id);
@@ -1550,16 +1551,33 @@ final class ChatsService {
 
   Future<ChatList> delete(String id) async {
     if (_moved(id) case final moved?) id = await moved;
-    id = _temporary.currentId(id);
-    // Never on the server: forgetting it here is the whole delete.
-    if (_temporary.contains(id)) {
-      _temporary.delete(id);
-      await directFiles?.releaseChat(id);
-      _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id));
-      return _refresh();
-    }
-    await _deleteConversation(id);
+    await _deleteNow(id);
     return _refresh();
+  }
+
+  /// Deletes the chat [id] names now ([TemporaryChats.now]).
+  Future<void> _deleteNow(String id) async {
+    bool isOpen(String id) =>
+        _container.read(activeConversationProvider)?.id == id;
+    final now = _temporary.now(id, isOpen: isOpen);
+    switch (now) {
+      // Never on the server: forgetting it here is the whole delete.
+      case TemporaryChatKept(:final chatId):
+        _temporary.delete(chatId);
+        // The app's own page, where it shows the chat.
+        if (isOpen(chatId)) {
+          await mutations.deleteConversation(_container, chatId);
+        }
+        await directFiles?.releaseChat(chatId);
+        _events?.emit(
+          ConduitEventSpecs.chatsChanged,
+          ChatsChanged(chatId: chatId),
+        );
+      case TemporaryChatEnded(:final chatId):
+        await directFiles?.releaseChat(chatId);
+      case NoTemporaryChat(:final chatId):
+        await _deleteConversation(chatId);
+    }
   }
 
   /// Deletes through the core, with [id] scoped to LibreChat when this
@@ -1615,7 +1633,7 @@ final class ChatsService {
           case BulkChatAction.unarchive:
             await _archive(id, false);
           case BulkChatAction.delete:
-            await _deleteConversation(id);
+            await _deleteNow(id);
           case BulkChatAction.move:
             final session = _container.read(openWebUiAuthSessionEpochProvider);
             await _moveToFolder(id, request.folderId);
@@ -1828,6 +1846,28 @@ final class ChatsService {
         : 'this chat could not be read again: $error',
   );
 
+  /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
+  /// undo left stale, only what its gateway answers now.
+  Future<List<core.ChatMessage>> _hermesAnswers(
+    String chatId,
+    String sessionId,
+    HermesService hermes,
+  ) async {
+    final other = await hermes.elsewhere(sessionId);
+    if (turns?.staleHermesRevision(chatId) == null) {
+      return other?.messages ?? await hermes.transcript(sessionId);
+    }
+    if (other != null) throw _staleNotRead(null);
+    try {
+      final read = await hermes.gatewayTranscript(sessionId, reload: true);
+      return read ?? (throw _staleNotRead(null));
+    } on RpcError {
+      rethrow;
+    } on Object catch (error) {
+      throw _staleNotRead(error);
+    }
+  }
+
   /// The text of answer [messageId] in [chatId] (or of the version with
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
@@ -1839,9 +1879,7 @@ final class ChatsService {
     final List<core.ChatMessage> messages;
     String? botTitle;
     if (hermesSessionOf(chatId) case final sessionId? when _hermes != null) {
-      messages =
-          (await _hermes.elsewhere(sessionId))?.messages ??
-          await _hermes.transcript(sessionId);
+      messages = await _hermesAnswers(chatId, sessionId, _hermes);
       botTitle = _hermes.chatState(sessionId).bot?.title;
     } else if (_temporary.contains(chatId)) {
       messages = _temporary.transcript(chatId);
@@ -2759,8 +2797,7 @@ final class ChatsService {
       chats: folderChatSummaries(
         chats,
         folderId: folderId,
-        currentUserId: _container.read(currentUserProvider2)?.id,
-        menu: (chat) => chatMenuAbilitiesOf(_container, chat),
+        summarize: _summarize,
       ),
     );
   }

@@ -122,6 +122,11 @@ final class DirectFilesService {
   /// first; by then no upload begun before it is still being read.
   final Set<String> _deletedChats = <String>{};
 
+  /// The chat that took another's place, by the old id: what is held for
+  /// either, or on its way to it, is one chat's. At most [_maxFences], the
+  /// oldest forgotten first, but none a file or an upload still names.
+  final Map<String, String> _successors = <String, String>{};
+
   /// Tries of each key still on their way: their key's fence is kept until
   /// they end, however many other keys come meanwhile.
   final Map<String, int> _tries = <String, int>{};
@@ -438,7 +443,7 @@ final class DirectFilesService {
       // for the account that sent it.
       if (superseded()) throw _newer;
       sameAccount();
-      if (chatId != null && _deletedChats.contains(chatId)) {
+      if (_deletedChats.contains(_currentId(chatId))) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
           args: <String, String>{'reason': 'chatDeleted'},
@@ -639,7 +644,7 @@ final class DirectFilesService {
         continue;
       }
       if (held.modelId != model.id ||
-          held.chatId != chatId ||
+          _currentId(held.chatId) != _currentId(chatId) ||
           !held.account.isSameAccount) {
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
@@ -783,8 +788,29 @@ final class DirectFilesService {
     }
   }
 
-  /// Lets go of every file held for [chatId], and refuses any still on its
-  /// way to it: the chat is gone.
+  /// The chat [chatId] goes on as [next]: what is held for it is that one's,
+  /// and what is still on its way to it.
+  void goesOnAs(String chatId, String next) {
+    // Each old id names the chat itself, never one in between.
+    _successors
+      ..updateAll((_, now) => now == chatId ? next : now)
+      ..[chatId] = next;
+    if (_successors.length <= _maxFences) return;
+    for (final old in _successors.keys) {
+      if (_chatUploads.containsKey(old) ||
+          _held.values.any((held) => held.chatId == old)) {
+        continue;
+      }
+      _successors.remove(old);
+      break;
+    }
+  }
+
+  String? _currentId(String? chatId) => _successors[chatId] ?? chatId;
+
+  /// Lets go of every file held for [chatId], by the id it goes by now
+  /// ([TemporaryChats.now]), and refuses any still on its way to it: the chat is
+  /// gone. An id it had before names it no more: it may be another account's.
   Future<void> releaseChat(String chatId) {
     _deletedChats
       ..remove(chatId)
@@ -793,14 +819,14 @@ final class DirectFilesService {
       // The oldest with no upload on its way: one still being read keeps
       // the mark that refuses it.
       for (final old in _deletedChats) {
-        if (_chatUploads.containsKey(old)) continue;
+        if (_chatUploads.keys.any((id) => _currentId(id) == old)) continue;
         _deletedChats.remove(old);
         break;
       }
     }
     return release([
       for (final entry in _held.entries)
-        if (entry.value.chatId == chatId) entry.key,
+        if (_currentId(entry.value.chatId) == chatId) entry.key,
     ]);
   }
 

@@ -231,6 +231,9 @@ console.log(JSON.stringify([
   run([{color: 'white', opacity: '0'}, {color: 'grey'}]),
   run([{color: 'white', within: {opacity: '0'}}, {color: 'grey'}]),
   run([{color: 'white', opacity: '0'}]),
+  run([{color: 'none'}, {color: 'grey'}]),
+  run([{color: 'faint'}, {color: 'grey'}]),
+  run([...Array(41).fill({backgroundColor: 'black'}), {color: 'white'}]),
   run([{color: 'white', shown: false}, {color: 'white', text: ' '},
     {color: 'white', visibility: 'hidden'}, {color: 'grey'}]),
   run([{svg: {}, color: 'black', fill: 'white'}]),
@@ -253,9 +256,85 @@ console.log(JSON.stringify([
         [153, 153],
         [153, 153],
         [255, 255],
+        // Beside text in no colour, and in a faint one; and after many on cards.
+        [153, 153],
+        [153, 153],
+        [255, 255],
         [153, 153],
         [255, 255],
       ]);
+    });
+  });
+
+  test('a page is as high as its content, and one that goes by the window is '
+      'not sent after its own height', () {
+    // What the page is in a frame of height h: its root element's, and how far
+    // down anything of it goes.
+    const pages = {
+      'one line': '() => [34, 34]',
+      'long': '() => [700, 700]',
+      'window and margin': '(h) => [h + 16, h + 16]',
+      'half the window': '(h) => [h / 2, h / 2]',
+      'header and the rest': '(h) => [h, h]',
+      'placed below the first line': '() => [50, 300]',
+      'fills itself later': '(h, late) => late ? [358, 358] : [50, 50]',
+      // What they load never answers.
+      'one line, hanging': '() => [34, 34], true',
+      'grows while it hangs': '(h, late) => late ? [700, 700] : [50, 50], true',
+    };
+    final did = runNode('''
+const run = (page, hangs = false) => {
+  let late = false, height = $kWebEmbedDefaultHeight, waits = [], asked = [];
+  const heights = [height], hears = {}, looks = [];
+  const at = () => page(height, late);
+  const look = () => { for (const run of looks) run(); };
+  const rect = () => ({top: 0, bottom: at()[0], height: at()[0]});
+  const element = (whole) => ({
+    get scrollHeight() { return Math.max(height, at()[1]); },
+    get clientHeight() { return height; },
+    get offsetHeight() { return at()[0]; }, getBoundingClientRect: rect});
+  const parent = {postMessage: ({height}) => asked.push(height)};
+  const window = {addEventListener: (type, hear) =>
+    (hears[type] ??= []).push(hear), ResizeObserver: true};
+  const settle = () => {
+    for (let n = 0; asked.length && n < 9; n++) {
+      const next = Math.min(Math.max(asked.shift(), $kWebEmbedMinHeight),
+        $kWebEmbedMaxHeight);
+      if (next === height) continue;
+      heights.push(height = next);
+      for (const hear of hears.resize ?? []) hear();
+      look();
+    }
+  };
+  new Function('window', 'parent', 'document', 'ResizeObserver', 'setTimeout',
+    'getComputedStyle', 'scrollY', 'globalInner',
+    `with (globalInner) {\${${jsonEncode(webEmbedAllFrameBootstrapScript)}}}`)(
+    window, parent, {body: element(), documentElement: element(),
+      readyState: 'complete', addEventListener() {}},
+    class { constructor(run) { looks.push(run); } observe() {} },
+    (run) => waits.push(run), () => ({marginBottom: '0'}), 0,
+    {get innerHeight() { return height; }});
+  look(); settle();
+  if (!hangs) for (const hear of hears.load ?? []) hear();
+  settle();
+  for (const run of waits) { run(); settle(); }
+  late = true;
+  look(); settle();
+  return heights;
+};
+console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entries) "'$key': run($value)"].join(', ')}}));
+''');
+    if (did == null) return;
+    check(did as Map<String, dynamic>).deepEquals({
+      'one line': [360, 48],
+      'long': [360, 700],
+      'window and margin': [360, 376],
+      'half the window': [360, 180],
+      'header and the rest': [360],
+      'placed below the first line': [360, 50, 300],
+      'fills itself later': [360, 50, 358],
+      'one line, hanging': [360, 48],
+      'grows while it hangs': [360, 50, 700],
     });
   });
 

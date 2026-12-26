@@ -8236,6 +8236,24 @@
   "chatCompareSecondModel": "Drugi model",
   "chatCompareChooseModel": "Wybierz model",
   "chatCompareStart": "Porównaj",
+  "chatCompareOnlySearches": "W sieci wyszukuje tylko {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Obrazy tworzy tylko {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Porównywanie modeli nie jest dostępne w tym czacie.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} jest niedostępny na tym serwerze.} other{Modele {models} są niedostępne na tym serwerze.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -8613,7 +8631,7 @@
     }
   },
   "hermesConnectionRemovedPromptMessage": "Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.",
-  "hermesConnectionRemovedSendsHistory": "Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „{name}”, które rozpocznie z tym nową sesję.",
+  "hermesConnectionRemovedSendsHistory": "Jeśli będziesz kontynuować, dotychczasowe wiadomości, tyle, ile się zmieści, zostaną wysłane do połączenia „{name}”, które rozpocznie z nimi nową sesję. Plików może brakować.",
   "@hermesConnectionRemovedSendsHistory": {
     "description": "Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.",
     "placeholders": {
@@ -9062,6 +9080,7 @@
   "computerZoom": "Powiększ",
   "temporaryChatsTurnedOff": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta.",
   "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
+  "temporaryChatCannotGoOn": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera.",
   "temporaryChatFileNotUploaded": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta, więc ten plik nie został przesłany. Przy wyłączonym czacie tymczasowym usuń go i dodaj ponownie.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
@@ -10730,10 +10749,20 @@
   "artifactWebViewTooOld": "Widok internetowy tego urządzenia jest zbyt stary, aby bezpiecznie pokazać stronę. Może pomóc aktualizacja Android System WebView.",
   "artifactNoTools": "Ta strona nie może tu używać Twoich narzędzi. W tym celu otwórz ją w przeglądarce.",
   "artifactSaveOffline": "Zmiana nie została zapisana, ponieważ serwer jest nieosiągalny.",
-  "artifactSaveUnknown": "Nie wiadomo, czy zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.",
+  "artifactSaveUnknown": "Nie wiadomo, czy zmiana została zapisana. Sprawdź ją, gdy serwer będzie osiągalny.",
   "artifactSaveNotAllowed": "Zmiany nie są zapisywane. To konto może otworzyć tę stronę, ale nie może jej zmieniać.",
   "artifactSaveDeclined": "Zmiany nie są zapisywane, zgodnie z Twoim wyborem. Aby na to zezwolić, zamknij tę stronę i otwórz ją ponownie.",
   "artifactSaveFailed": "Zmiana nie została zapisana.",
+  "artifactSaveTitle": "Zezwolić stronie „{title}” na zapisywanie zmian?",
+  "@artifactSaveTitle": {
+    "description": "Asked before a page a model made (an artifact, such as a tracker) saves a change for the first time. Allow and Deny follow.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "artifactSaveMessage": "To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {
     "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",

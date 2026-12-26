@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Zweites Modell",
   "chatCompareChooseModel": "Modell auswählen",
   "chatCompareStart": "Vergleichen",
+  "chatCompareOnlySearches": "Nur {model} sucht im Web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Nur {model} erstellt Bilder.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Der Modellvergleich ist in diesem Chat nicht verfügbar.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} ist auf diesem Server nicht verfügbar.} other{{models} sind auf diesem Server nicht verfügbar.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4619,7 +4637,7 @@
   "hermesKeepCurrentWithoutHistory": "Die neue Sitzung beginnt ohne die bisherigen Nachrichten des Chats, weil sie dieser Verbindung nicht übergeben werden können.",
   "hermesConnectionRemovedPromptTitle": "Mit {name} fortfahren?",
   "hermesConnectionRemovedPromptMessage": "Die Hermes-Verbindung dieses Chats wurde entfernt oder führt jetzt zu einem anderen Server.",
-  "hermesConnectionRemovedSendsHistory": "Wenn du fortfährst, wird alles, was in diesem Chat bisher gesagt wurde, an {name} gesendet und dort eine neue Sitzung damit begonnen.",
+  "hermesConnectionRemovedSendsHistory": "Wenn du fortfährst, werden die bisherigen Nachrichten, so viele wie passen, an {name} gesendet und dort eine neue Sitzung damit begonnen. Dateien fehlen dabei eventuell.",
   "hermesSwitchConnectionConfirm": "Wechseln",
   "hermesKeepCurrentConnection": "Aktuelle behalten",
   "hermesModelSwitchConfirmTitle": "Zu {model} wechseln?",
@@ -4816,6 +4834,7 @@
   "computerZoom": "Vergrößern",
   "temporaryChatsTurnedOff": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet.",
   "temporaryChatNotAllowed": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Schalte den temporären Chat aus, um zu senden.",
+  "temporaryChatCannotGoOn": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Speichere den Chat, um mit diesem Modell zu senden, oder wähle ein Modell, das nicht von diesem Server ist.",
   "temporaryChatFileNotUploaded": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet, deshalb wurde diese Datei nicht hochgeladen. Entferne sie bei ausgeschaltetem temporären Chat und füge sie erneut hinzu.",
   "libreChatTemporaryChatOff": "LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden.",
   "libreChatTitle": "LibreChat",
@@ -5820,10 +5839,12 @@
   "artifactWebViewTooOld": "Die Webansicht dieses Geräts ist zu alt, um die Seite sicher anzuzeigen. Eine Aktualisierung von Android System WebView kann helfen.",
   "artifactNoTools": "Diese Seite kann deine Tools hier nicht verwenden. Öffne sie dafür in einem Browser.",
   "artifactSaveOffline": "Eine Änderung wurde nicht gespeichert, weil dein Server nicht erreichbar ist.",
-  "artifactSaveUnknown": "Es ist nicht bekannt, ob eine Änderung gespeichert wurde, weil dein Server nicht geantwortet hat. Prüfe sie, sobald dein Server erreichbar ist.",
+  "artifactSaveUnknown": "Es ist nicht bekannt, ob eine Änderung gespeichert wurde. Prüfe sie, sobald dein Server erreichbar ist.",
   "artifactSaveNotAllowed": "Änderungen werden nicht gespeichert. Dieses Konto darf diese Seite öffnen, aber nicht ändern.",
   "artifactSaveDeclined": "Änderungen werden nicht gespeichert, wie du es gewählt hast. Um es zu erlauben, schließe diese Seite und öffne sie erneut.",
   "artifactSaveFailed": "Eine Änderung wurde nicht gespeichert.",
+  "artifactSaveTitle": "Darf „{title}“ Änderungen speichern?",
+  "artifactSaveMessage": "Was du auf dieser Seite änderst, wird auf deinem Server gespeichert. Alle, die die Seite öffnen können, sehen es. Deine Antwort gilt, bis du die Seite schließt.",
   "answerErrorUnreachable": "{name} ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
   "answerErrorTimedOut": "{name} hat zu lange für die Antwort gebraucht. Versuche es erneut.",
   "answerErrorCutOff": "Die Antwort ist abgebrochen, bevor sie fertig war. Versuche es erneut.",

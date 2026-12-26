@@ -177,9 +177,13 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     } catch (_) {}
   }
 
+  /// Whether a form waits in [chatId] behind another chat's prompt.
+  bool isParked(String chatId) => _parked.containsKey(chatId);
+
   /// The live place is free: the form that waited behind the prompt that
-  /// held it with the nearest deadline takes it; the rest wait on.
-  void offerWaiting() {
+  /// held it takes it, [opened]'s or the one with the nearest deadline; the
+  /// rest wait on.
+  void offerWaiting([String? opened]) {
     if (!ref.mounted || _parked.isEmpty) return;
     final live = _live();
     if (live == null || ref.read(openWebUiLivePromptProvider) != null) return;
@@ -190,9 +194,11 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     }
     if (_parked.isEmpty) return;
     final far = DateTime.utc(9999);
-    final chat = _parked.keys.reduce(
-      (a, b) => (state[b] ?? far).isBefore(state[a] ?? far) ? b : a,
-    );
+    final chat = _parked.containsKey(opened)
+        ? opened!
+        : _parked.keys.reduce(
+            (a, b) => (state[b] ?? far).isBefore(state[a] ?? far) ? b : a,
+          );
     final parked = _parked.remove(chat)!;
     parked.stopWatching?.call();
     live.handleSocketRequest(

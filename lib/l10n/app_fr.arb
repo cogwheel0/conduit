@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Deuxième modèle",
   "chatCompareChooseModel": "Choisir un modèle",
   "chatCompareStart": "Comparer",
+  "chatCompareOnlySearches": "Seul {model} recherche sur le Web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Seul {model} crée des images.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "La comparaison de modèles n'est pas disponible dans ce chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} n'est pas disponible sur ce serveur.} other{{models} ne sont pas disponibles sur ce serveur.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4619,7 +4637,7 @@
   "hermesKeepCurrentWithoutHistory": "La nouvelle session démarre sans les messages précédents de la conversation, car ils ne peuvent pas être transmis à cette connexion.",
   "hermesConnectionRemovedPromptTitle": "Continuer avec {name} ?",
   "hermesConnectionRemovedPromptMessage": "La connexion Hermes de cette conversation a été supprimée ou mène désormais à un autre serveur.",
-  "hermesConnectionRemovedSendsHistory": "Si vous continuez, tout ce qui a été dit jusqu'ici dans cette conversation est envoyé à {name}, qui démarre une nouvelle session avec.",
+  "hermesConnectionRemovedSendsHistory": "Si vous continuez, les messages précédents, dans la limite de ce qui tient, sont envoyés à {name}, qui démarre une nouvelle session avec ces messages. Des fichiers peuvent manquer.",
   "hermesSwitchConnectionConfirm": "Changer",
   "hermesKeepCurrentConnection": "Garder l'actuelle",
   "hermesModelSwitchConfirmTitle": "Passer à {model} ?",
@@ -4816,6 +4834,7 @@
   "computerZoom": "Agrandir",
   "temporaryChatsTurnedOff": "Votre serveur a désactivé les chats temporaires pour votre compte.",
   "temporaryChatNotAllowed": "Votre serveur a désactivé les chats temporaires pour votre compte. Désactivez le chat temporaire pour envoyer.",
+  "temporaryChatCannotGoOn": "Votre serveur a désactivé les chats temporaires pour votre compte. Enregistrez le chat pour envoyer avec ce modèle, ou choisissez-en un qui ne vient pas de ce serveur.",
   "temporaryChatFileNotUploaded": "Votre serveur a désactivé les chats temporaires pour votre compte, ce fichier n’a donc pas été envoyé. Une fois le chat temporaire désactivé, retirez-le et ajoutez-le à nouveau.",
   "libreChatTemporaryChatOff": "LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer.",
   "libreChatTitle": "LibreChat",
@@ -5820,10 +5839,12 @@
   "artifactWebViewTooOld": "La vue web de cet appareil est trop ancienne pour afficher la page en toute sécurité. Mettre à jour Android System WebView peut aider.",
   "artifactNoTools": "Cette page ne peut pas utiliser vos outils ici. Pour cela, ouvrez-la dans un navigateur.",
   "artifactSaveOffline": "Une modification n'a pas été enregistrée, car votre serveur est injoignable.",
-  "artifactSaveUnknown": "On ne sait pas si une modification a été enregistrée, car votre serveur n'a pas répondu. Vérifiez-la dès que votre serveur est joignable.",
+  "artifactSaveUnknown": "On ne sait pas si une modification a été enregistrée. Vérifiez-la dès que votre serveur est joignable.",
   "artifactSaveNotAllowed": "Les modifications ne sont pas enregistrées. Ce compte peut ouvrir cette page, mais pas la modifier.",
   "artifactSaveDeclined": "Les modifications ne sont pas enregistrées, comme vous l'avez choisi. Pour l'autoriser, fermez cette page et rouvrez-la.",
   "artifactSaveFailed": "Une modification n'a pas été enregistrée.",
+  "artifactSaveTitle": "Autoriser « {title} » à enregistrer des modifications ?",
+  "artifactSaveMessage": "Ce que vous modifiez dans cette page est enregistré sur votre serveur. Toutes les personnes qui peuvent ouvrir la page le voient. Votre réponse vaut jusqu'à la fermeture de la page.",
   "answerErrorUnreachable": "Impossible de joindre {name}. Vérifiez votre connexion, puis réessayez.",
   "answerErrorTimedOut": "{name} a mis trop de temps à répondre. Réessayez.",
   "answerErrorCutOff": "La réponse s'est arrêtée avant la fin. Réessayez.",

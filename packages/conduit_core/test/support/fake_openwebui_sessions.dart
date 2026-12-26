@@ -39,6 +39,15 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// Whether `/api/config` tells an account more than anybody.
   var namesAccountSettings = true;
 
+  /// Whether an account has a calendar, as the administrator set it.
+  var calendar = true;
+
+  /// The one transport `/api/config` allows, if it names one.
+  bool? websocketOnly;
+
+  /// While set, a read of the voices waits for it.
+  Completer<void>? holdVoices;
+
   /// How often `/api/config` is answered before it no longer is, so that a
   /// client that never stops asking ends.
   var configAnswersLeft = 1000;
@@ -218,6 +227,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
         ?.replaceFirst('Bearer ', '');
     final native = version != '0.14.1';
     switch ((options.method, path)) {
+      case ('GET', '/api/v1/audio/voices'):
+        await holdVoices?.future;
+        return _json({'voices': <Object?>[]});
       case ('GET', '/api/config') when configAnswersLeft-- <= 0:
         return _detail(500, 'Asked too often.');
       case ('GET', '/api/config'):
@@ -227,10 +239,11 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
           'version': version,
           'features': {
             'auth_sessions': bearerSessions,
+            'enable_websocket': ?websocketOnly,
             // A token that ran out is not refused here: it is answered as
             // nobody.
             if (_authorized(bearer) != null && namesAccountSettings)
-              'enable_calendar': true,
+              'enable_calendar': calendar,
           },
         });
       case ('POST', '/api/v1/auths/signin' || '/api/v1/auths/ldap'):

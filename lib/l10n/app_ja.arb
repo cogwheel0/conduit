@@ -6282,6 +6282,24 @@
   "chatCompareSecondModel": "2つ目のモデル",
   "chatCompareChooseModel": "モデルを選択",
   "chatCompareStart": "比較する",
+  "chatCompareOnlySearches": "Web を検索するのは {model} だけです。",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "画像を作成するのは {model} だけです。",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "このチャットではモデルの比較を利用できません。",
   "chatCompareErrorModelUnavailable": "{count, plural, other{{models} はこのサーバーで利用できません。}}",
   "@chatCompareErrorModelUnavailable": {
@@ -6450,7 +6468,7 @@
   "hermesKeepCurrentWithoutHistory": "この接続にはこれまでのメッセージを渡せないため、新しいセッションはそれらなしで始まります。",
   "hermesConnectionRemovedPromptTitle": "{name} で続けますか？",
   "hermesConnectionRemovedPromptMessage": "このチャットの Hermes 接続は削除されたか、別のサーバーを指すようになりました。",
-  "hermesConnectionRemovedSendsHistory": "続けると、このチャットのこれまでの内容がすべて {name} に送信され、それをもとに新しいセッションが始まります。",
+  "hermesConnectionRemovedSendsHistory": "続けると、これまでのメッセージが収まる範囲で {name} に送信され、それをもとに新しいセッションが始まります。ファイルは含まれないことがあります。",
   "hermesSwitchConnectionConfirm": "切り替える",
   "hermesKeepCurrentConnection": "現在の接続のまま",
   "hermesModelSwitchConfirmTitle": "{model} に切り替えますか？",
@@ -6647,6 +6665,7 @@
   "computerZoom": "拡大",
   "temporaryChatsTurnedOff": "サーバーがこのアカウントの一時チャットをオフにしています。",
   "temporaryChatNotAllowed": "サーバーがこのアカウントの一時チャットをオフにしています。送信するには一時チャットをオフにしてください。",
+  "temporaryChatCannotGoOn": "サーバーがこのアカウントの一時チャットをオフにしています。このモデルで送信するにはチャットを保存するか、このサーバー以外のモデルを選んでください。",
   "temporaryChatFileNotUploaded": "サーバーがこのアカウントの一時チャットをオフにしているため、このファイルはアップロードされませんでした。一時チャットをオフにした状態で、削除してからもう一度追加してください。",
   "libreChatTemporaryChatOff": "LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。",
   "libreChatTitle": "LibreChat",
@@ -7651,10 +7670,12 @@
   "artifactWebViewTooOld": "このデバイスの WebView は古く、ページを安全に表示できません。Android System WebView を更新すると解決する場合があります。",
   "artifactNoTools": "このページはここではツールを使えません。必要な場合はブラウザで開いてください。",
   "artifactSaveOffline": "サーバーに接続できないため、保存されなかった変更があります。",
-  "artifactSaveUnknown": "サーバーから応答がなかったため、保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。",
+  "artifactSaveUnknown": "保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。",
   "artifactSaveNotAllowed": "変更は保存されません。このアカウントはこのページを開けますが、変更はできません。",
   "artifactSaveDeclined": "選択どおり、変更は保存されません。許可するには、このページを閉じてもう一度開いてください。",
   "artifactSaveFailed": "保存されなかった変更があります。",
+  "artifactSaveTitle": "「{title}」に変更の保存を許可しますか？",
+  "artifactSaveMessage": "このページでの変更はサーバーに保存され、ページを開けるすべての人に表示されます。この選択はページを閉じるまで有効です。",
   "answerErrorUnreachable": "{name} に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "answerErrorTimedOut": "{name} の応答に時間がかかりすぎました。もう一度お試しください。",
   "answerErrorCutOff": "回答が途中で止まりました。もう一度お試しください。",

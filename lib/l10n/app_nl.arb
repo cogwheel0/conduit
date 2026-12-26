@@ -4450,6 +4450,24 @@
   "chatCompareSecondModel": "Tweede model",
   "chatCompareChooseModel": "Kies een model",
   "chatCompareStart": "Vergelijken",
+  "chatCompareOnlySearches": "Alleen {model} zoekt op het web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Alleen {model} maakt afbeeldingen.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Modellen vergelijken is niet beschikbaar in deze chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} is niet beschikbaar op deze server.} other{{models} zijn niet beschikbaar op deze server.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4618,7 +4636,7 @@
   "hermesKeepCurrentWithoutHistory": "De nieuwe sessie begint zonder de eerdere berichten van de chat, omdat die niet aan deze verbinding kunnen worden doorgegeven.",
   "hermesConnectionRemovedPromptTitle": "Doorgaan met {name}?",
   "hermesConnectionRemovedPromptMessage": "De Hermes-verbinding van deze chat is verwijderd of verwijst nu naar een andere server.",
-  "hermesConnectionRemovedSendsHistory": "Als je doorgaat, wordt alles wat tot nu toe in deze chat is gezegd naar {name} gestuurd, die er een nieuwe sessie mee begint.",
+  "hermesConnectionRemovedSendsHistory": "Als je doorgaat, worden de berichten tot nu toe, zoveel als er passen, naar {name} gestuurd, die er een nieuwe sessie mee begint. Bestanden kunnen ontbreken.",
   "hermesSwitchConnectionConfirm": "Overschakelen",
   "hermesKeepCurrentConnection": "Huidige houden",
   "hermesModelSwitchConfirmTitle": "Overschakelen naar {model}?",
@@ -4815,6 +4833,7 @@
   "computerZoom": "Inzoomen",
   "temporaryChatsTurnedOff": "Je server heeft tijdelijke chats uitgeschakeld voor je account.",
   "temporaryChatNotAllowed": "Je server heeft tijdelijke chats uitgeschakeld voor je account. Zet tijdelijke chat uit om te verzenden.",
+  "temporaryChatCannotGoOn": "Je server heeft tijdelijke chats uitgeschakeld voor je account. Sla de chat op om met dit model te verzenden, of kies een model dat niet van deze server is.",
   "temporaryChatFileNotUploaded": "Je server heeft tijdelijke chats uitgeschakeld voor je account, dus dit bestand is niet geüpload. Verwijder het met tijdelijke chat uit en voeg het opnieuw toe.",
   "libreChatTemporaryChatOff": "LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden.",
   "libreChatTitle": "LibreChat",
@@ -5819,10 +5838,12 @@
   "artifactWebViewTooOld": "De webweergave van dit apparaat is te oud om de pagina veilig te tonen. Android System WebView bijwerken kan helpen.",
   "artifactNoTools": "Deze pagina kan je tools hier niet gebruiken. Open de pagina daarvoor in een browser.",
   "artifactSaveOffline": "Een wijziging is niet opgeslagen, omdat je server niet bereikbaar is.",
-  "artifactSaveUnknown": "Het is niet bekend of een wijziging is opgeslagen, omdat je server niet antwoordde. Controleer dit zodra je server bereikbaar is.",
+  "artifactSaveUnknown": "Het is niet bekend of een wijziging is opgeslagen. Controleer dit zodra je server bereikbaar is.",
   "artifactSaveNotAllowed": "Wijzigingen worden niet opgeslagen. Dit account mag deze pagina openen, maar niet wijzigen.",
   "artifactSaveDeclined": "Wijzigingen worden niet opgeslagen, zoals je hebt gekozen. Sluit deze pagina en open die opnieuw om het toe te staan.",
   "artifactSaveFailed": "Een wijziging is niet opgeslagen.",
+  "artifactSaveTitle": "Mag ‘{title}’ wijzigingen opslaan?",
+  "artifactSaveMessage": "Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Je antwoord geldt tot je de pagina sluit.",
   "answerErrorUnreachable": "{name} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
   "answerErrorTimedOut": "{name} deed te lang over het antwoord. Probeer het opnieuw.",
   "answerErrorCutOff": "Het antwoord stopte voordat het af was. Probeer het opnieuw.",

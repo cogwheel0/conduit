@@ -20,7 +20,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::VerdictUnavailable => "verdict",
         ComposerEvent::HermesFilesRefused => "hermes-files",
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
-        ComposerEvent::FilesRefusedForMessage => "refused-message",
+        ComposerEvent::FilesRefusedForMessage | ComposerEvent::FilesRefusedForTemporaryChat => {
+            "refused-message"
+        }
         ComposerEvent::HeldFilesNotCompared => "not-compared",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
@@ -54,6 +56,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             l10n.desktop_hermes_files_only_in_hermes_chats()
         }
         ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
+        ComposerEvent::FilesRefusedForTemporaryChat => l10n.temporary_chat_not_allowed(),
         ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),

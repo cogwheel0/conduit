@@ -17,6 +17,8 @@ import 'package:conduit_core/features/navigation/providers/conversation_selectio
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/providers/answering_chats.dart'
+    show awaitingApprovalChatIdsProvider, windowPromptChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -462,6 +464,20 @@ void main() {
     ]);
   });
 
+  test('the services started again say anew which chats wait', () async {
+    runtime.container
+        .read(windowPromptChatIdsProvider.notifier)
+        .replace({'chat-of-the-last-service'});
+    final again = TurnsService(
+      runtime.container,
+      EventBus(),
+      chatPrompts: ChatPromptsService(EventBus()),
+    );
+    addTearDown(again.dispose);
+    await pumpEventQueue();
+    check(runtime.container.read(awaitingApprovalChatIdsProvider)).isEmpty();
+  });
+
   test('an MCP server\'s form waits while the app shows another chat, and '
       'is offered again when it comes back', () async {
     const chatId = 'chat-berth';
@@ -508,6 +524,56 @@ void main() {
         'content': {'berth': 's'},
       },
     ]);
+  });
+
+  test('a question waits while the app shows another chat with a question of '
+      'its own, and each is answered in its own', () async {
+    final said = <String, List<Object?>>{};
+    void ask(String chatId) => runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .handleSocketRequest(
+          conversationId: chatId,
+          type: 'confirmation',
+          data: {'title': 'Ask $chatId?', 'interaction_id': 'i-$chatId'},
+          acknowledge: (said[chatId] = []).add,
+        );
+    Future<ChatPromptDto> offered(String chatId, int times) async {
+      bool here(EventEnvelope e) => prompted(chatId, (p) => p != null)(e);
+      await hears((e) => here(e) && heard.where(here).length >= times);
+      return ChatPromptState.fromJson(heard.where(here).last.payload).prompt!;
+    }
+
+    const first = 'chat-left-first';
+    const second = 'chat-left-second';
+    seed(first);
+    seed(second);
+    await openInApp(first);
+    ask(first);
+    final asked = await offered(first, 1);
+    runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .leftConversation(first);
+    await openInApp(second);
+    ask(second);
+    await offered(second, 1);
+    check(said[first]!).isEmpty();
+
+    await openInApp(first);
+    final again = await offered(first, 2);
+    check(again.id).equals(asked.id);
+    check(again.expiresAtMs).equals(asked.expiresAtMs);
+    await prompts.decide(
+      ChatPromptDecision(chatId: first, promptId: again.id, approved: true),
+    );
+    await openInApp(second);
+    final other = await offered(second, 2);
+    await prompts.decide(
+      ChatPromptDecision(chatId: second, promptId: other.id, approved: false),
+    );
+    check(said).deepEquals({
+      first: [true],
+      second: [false],
+    });
   });
 
   test('an MCP server\'s form the server stops waiting on while the app shows '
@@ -668,15 +734,24 @@ void main() {
       (await hears(prompted(chatId, (p) => p != null))).payload,
     ).prompt!;
 
+    // The chat list says so, whichever chat is open.
+    Set<String> waiting() =>
+        runtime.container.read(awaitingApprovalChatIdsProvider);
+    await pumpEventQueue();
+    check(waiting()).deepEquals({chatId});
+
     await openInApp(chatId);
     await openInApp('chat-cellar', show: false);
 
     check(prompts.current(chatId)?.id).equals(offered.id);
+    check(waiting()).deepEquals({chatId});
     final decided = await prompts.decide(
       ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
     );
     check(decided.accepted).isTrue();
     check(answers).deepEquals(<Object?>[true]);
+    await pumpEventQueue();
+    check(waiting()).isEmpty();
   });
 
   test('a saved prompt is offered before a live one, and the live one once '

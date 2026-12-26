@@ -819,6 +819,7 @@ void main() {
       bool otherAnswers = false,
       Future<bool> Function()? prompt,
       String? goneModel,
+      ApiService? api,
     }) async {
       final asked = <String>[];
       late _SwitchableHermesConfig config;
@@ -831,7 +832,8 @@ void main() {
             ref.onDispose(() => unawaited(database.close()));
             return database;
           }),
-          apiServiceProvider.overrideWithValue(null),
+          apiServiceProvider.overrideWithValue(api),
+          if (api != null) isAuthenticatedProvider2.overrideWithValue(true),
           socketServiceProvider.overrideWithValue(null),
           hermesConfigProvider.overrideWith(
             () => config = _SwitchableHermesConfig(
@@ -847,6 +849,7 @@ void main() {
             name, {
             required removed,
             required withoutHistory,
+            required chatId,
           }) async {
             asked.add(name);
             return prompt == null ? accept : prompt();
@@ -956,6 +959,40 @@ void main() {
 
       check(bound.asked).deepEquals(<String>['Other agent']);
       check(bound.config.switchedTo).deepEquals(<String>[otherId]);
+    });
+
+    // The switch is offered in a chat the account's server keeps, the earlier
+    // messages are asked about in one it has not been sent: never both.
+    test('a temporary chat asks only about its earlier messages', () async {
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+        api: _DeletingApi((_) {}),
+      );
+      final container = bound.container;
+      addTearDown(container.dispose);
+      final pick = container.read(selectedModelProvider.notifier);
+      final hermes = container.read(selectedModelProvider);
+      Future<void> prepared([EarlierMessagesYes? yes]) async =>
+          prepareChatTurnBackend(container, agreed: yes);
+      final open = container.read(activeConversationProvider.notifier);
+      // The same Hermes answer of the other connection is in it.
+      open.set(
+        container
+            .read(activeConversationProvider)!
+            .copyWith(id: 'local:mixed', metadata: const {'backend': 'direct'}),
+      );
+      await prepared();
+      check(bound.asked).isEmpty();
+      pick.set(const Model(id: 'harbor', name: 'Harbor'));
+      late final EarlierMessages earlier;
+      await check(prepared()).throws<EarlierMessagesNotSent>(
+        (it) => it.has((e) => earlier = e.earlier, 'earlier').isNotNull(),
+      );
+      // Agreed to, with the Hermes model picked again since.
+      pick.set(hermes);
+      await prepared(EarlierMessagesYes(earlier));
+      check([...bound.asked, ...bound.config.switchedTo]).isEmpty();
     });
 
     test('does not send into a chat opened during the switch', () async {

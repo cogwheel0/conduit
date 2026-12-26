@@ -294,7 +294,7 @@ Future<void> _regenerateHermesMessage(
     previousUserContent: previousUserContent,
   );
   // The session of another connection is not this one's to cut.
-  final rewind = openChatIsOnAnotherHermesConnection(ref)
+  final rewind = _leavesHermesConnection(ref, activeAtStart)
       ? null
       : await hermesDesktopRewindTarget(
           service: serviceGeneration,
@@ -375,8 +375,9 @@ Future<void> _regenerateDirectMessage(
       (ref.read(selectedToolIdsProvider) as Iterable<String>)
           .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
           .toList(growable: false);
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active == null) throw StateError('No active conversation');
+  final shown = ref.read(activeConversationProvider) as Conversation?;
+  if (shown == null) throw StateError('No active conversation');
+  final active = _askedNext(shown, route);
   final directMutationOwner = captureChatMutationOwner(ref, active);
   final Object? sourceApi = directMutationOwner.usesOpenWebUiContext
       ? directMutationOwner.openWebUiApi
@@ -458,6 +459,7 @@ Future<void> _regenerateDirectMessage(
   final initialRunKey = _directRunKeyForConversation(ref, active, assistant.id);
   final reservation = registry.reserve(initialRunKey, route.binding.profileId);
   stopIndex.track(initialRunKey);
+  if (!identical(active, shown)) _showAskedNext(ref, active);
   final preflightCancelToken = CancelToken();
   ChatDatabaseLocation? location;
   DatabaseLifetimeLease? databaseLease;
@@ -1080,10 +1082,11 @@ bool modelCanRegenerateIn(Conversation? conversation, Model model) {
   return !isHermesModel(model) && !isLibreChatModel(model);
 }
 
-/// Refuses to answer the last question again on an Open WebUI server when it
-/// has a document only this device has: the server's model cannot read it.
-void _refuseRegeneratingDeviceDocuments(dynamic ref) {
-  final question = (ref.read(chatMessagesProvider) as List<ChatMessage>)
+/// Refuses to answer [question] (null: the last) again on an Open WebUI server
+/// when it has a document only this device has: the server's model cannot read
+/// it.
+void _refuseRegeneratingDeviceDocuments(dynamic ref, [ChatMessage? question]) {
+  question ??= (ref.read(chatMessagesProvider) as List<ChatMessage>)
       .where((message) => message.role == 'user')
       .lastOrNull;
   if (question == null) return;
@@ -1106,6 +1109,9 @@ Future<void> regenerateMessage(
   String? comparisonAnswerId,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+
+  /// The yes the chat was taken along with, before the transcript was cut.
+  EarlierMessagesYes? agreed,
 }) async {
   final conversationAtRegenerationStart =
       ref.read(activeConversationProvider) as Conversation?;
@@ -1131,14 +1137,16 @@ Future<void> regenerateMessage(
     answerId: comparisonAnswerId,
   );
   final selectedModelCandidate = comparisonTarget == null
-      ? ref.read(selectedModelProvider) as Model?
+      ? turnModelNow(ref, agreed)
       : _listedModel(ref, comparisonTarget.modelId);
+  final choices = agreed?._takenChoices;
   // Admitted with the account and model this regeneration started under. The
   // request below drops it if a terminal turns out to be part of it.
   final codeInterpreterAtRegenerationStart =
+      choices?.codeInterpreter ??
       ref.read(codeInterpreterEnabledProvider) == true &&
-      selectedModelCandidate != null &&
-      _codeInterpreterBlockForModel(ref, selectedModelCandidate) == null;
+          selectedModelCandidate != null &&
+          _codeInterpreterBlockForModel(ref, selectedModelCandidate) == null;
   final usesHermesAtRegenerationStart =
       !reviewerMode &&
       selectedModelCandidate != null &&
@@ -1212,7 +1220,9 @@ Future<void> regenerateMessage(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  requireEarlierMessagesSent(ref);
+  if (earlierMessagesNotSent(ref, model: selectedModel) case final earlier?) {
+    throw EarlierMessagesNotSent(earlier);
+  }
   if (!reviewerMode &&
       !modelCanRegenerateIn(activeConversation, selectedModel)) {
     throw const ChatBackendNotReadyException(
@@ -1329,12 +1339,17 @@ Future<void> regenerateMessage(
   try {
     // Picked once: the settings are read for these, and one picked during the
     // waits below could be gone from the server.
-    final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
+    final selectedToolIds =
+        choices?.toolIds ?? ref.read(selectedToolIdsProvider) as List<String>;
     final terminalIdForApi = terminalIdForModelRequest(
       selectedModel,
-      selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+      selectedTerminalId: choices != null
+          ? choices.terminalId
+          : ref.read(selectedTerminalIdProvider) as String?,
     );
-    final turnUserSettings = await _TurnUserSettings.read(
+    final turnUserSettings =
+        agreed?._takenSettings ??
+        await _TurnUserSettings.read(
       ref,
       first: () => api!.getUserSettings(),
       toolIds: selectedToolIds,
@@ -1351,7 +1366,9 @@ Future<void> regenerateMessage(
     final turnSettings = await _resolveOpenWebUiTurnSettings(
       regenerationOwner,
       conversation: activeConversation,
-      pickerReasoningEffort: reasoningEffortForModel(ref.read, selectedModel),
+      pickerReasoningEffort: choices != null
+          ? choices.reasoningEffort
+          : reasoningEffortForModel(ref.read, selectedModel),
     );
     if (!ownsCurrentPreparationState()) return;
     requireRegenerationOwner();
@@ -1359,7 +1376,8 @@ Future<void> regenerateMessage(
     // Include selected tool ids so provider-native tool calling is triggered
     final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
     // Include selected filter ids (toggle filters enabled by user)
-    final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
+    final selectedFilterIds =
+        choices?.filterIds ?? selectedFilterIdsForModel(ref, selectedModel);
     // Get conversation history for context, skipping archived variants that are
     // kept locally only for the version switcher.
     final List<ChatMessage> messages = ref.read(chatMessagesProvider);
@@ -1514,12 +1532,14 @@ Future<void> regenerateMessage(
 
     // The composer's switches, as far as the model that answers has them.
     final webSearchEnabled =
+        choices?.webSearch ??
         ref.read(webSearchEnabledProvider) &&
-        webSearchAvailableFor(ref.read, selectedModel);
+            webSearchAvailableFor(ref.read, selectedModel);
     final imageGenerationEnabled = forceImageGeneration
         ? imageRetryAvailableFor(ref.read, selectedModel)
-        : ref.read(imageGenerationEnabledProvider) &&
-              imageGenerationAvailableFor(ref.read, selectedModel);
+        : choices?.imageGeneration ??
+              ref.read(imageGenerationEnabledProvider) &&
+                  imageGenerationAvailableFor(ref.read, selectedModel);
 
     final modelItem = _buildLocalModelItem(
       selectedModel,

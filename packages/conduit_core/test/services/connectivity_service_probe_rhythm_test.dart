@@ -322,6 +322,45 @@ void main() {
     });
   });
 
+  test('with no server to ask, a check that ends after the network went does '
+      'not say it is back', () {
+    fakeAsync((async) {
+      final network = _Network();
+      addTearDown(network.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith((_) async => null),
+          apiServiceProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      unawaited(container.read(activeServerProvider.future));
+      async.flushMicrotasks();
+      final serviceProvider = Provider<ConnectivityService>((ref) {
+        final service = ConnectivityService(
+          Dio(),
+          ref,
+          network,
+          true,
+          FakeAppLifecycle(),
+        );
+        ref.onDispose(service.dispose);
+        return service;
+      });
+      final service = container.listen(serviceProvider, (_, _) {}).read();
+      // The first check is under way.
+      network.report(up: false);
+      async.flushMicrotasks();
+      check(service.currentStatus).equals(ConnectivityStatus.offline);
+      async.elapse(const Duration(minutes: 5));
+      check(service.currentStatus).equals(ConnectivityStatus.offline);
+
+      network.report(up: true);
+      async.flushMicrotasks();
+      check(service.currentStatus).equals(ConnectivityStatus.online);
+    });
+  });
+
   test('a probe a failed request asked for keeps its time when nothing waits '
       'to be sent any more', () {
     fakeAsync((async) {
@@ -421,9 +460,11 @@ final class _Server implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// A network that is up and never changes.
+/// A network that is up until it is [report]ed gone.
 final class _Network implements ConnectivityPort {
   final StreamController<bool> _changes = StreamController<bool>.broadcast();
+
+  void report({required bool up}) => _changes.add(up);
 
   @override
   Future<bool> hasNetworkInterface() async => true;

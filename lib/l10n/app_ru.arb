@@ -4488,6 +4488,24 @@
   "chatCompareSecondModel": "Вторая модель",
   "chatCompareChooseModel": "Выберите модель",
   "chatCompareStart": "Сравнить",
+  "chatCompareOnlySearches": "В интернете ищет только {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Изображения создаёт только {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Сравнение моделей недоступно в этом чате.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Модель {models} недоступна на этом сервере.} other{Модели {models} недоступны на этом сервере.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4656,7 +4674,7 @@
   "hermesKeepCurrentWithoutHistory": "Новый сеанс начнётся без предыдущих сообщений чата: их нельзя передать этому подключению.",
   "hermesConnectionRemovedPromptTitle": "Продолжить с {name}?",
   "hermesConnectionRemovedPromptMessage": "Подключение Hermes этого чата удалено или теперь ведёт на другой сервер.",
-  "hermesConnectionRemovedSendsHistory": "Если вы продолжите, всё сказанное в этом чате до сих пор будет отправлено подключению {name}, которое начнёт с этим новый сеанс.",
+  "hermesConnectionRemovedSendsHistory": "Если вы продолжите, предыдущие сообщения, сколько поместится, будут отправлены подключению {name}, которое начнёт с ними новый сеанс. Файлы могут не попасть.",
   "hermesSwitchConnectionConfirm": "Переключить",
   "hermesKeepCurrentConnection": "Оставить текущее",
   "hermesModelSwitchConfirmTitle": "Переключиться на {model}?",
@@ -4853,6 +4871,7 @@
   "computerZoom": "Увеличить",
   "temporaryChatsTurnedOff": "Ваш сервер отключил временные чаты для вашего аккаунта.",
   "temporaryChatNotAllowed": "Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить сообщение, выключите временный чат.",
+  "temporaryChatCannotGoOn": "Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить с этой моделью, сохраните чат или выберите модель не с этого сервера.",
   "temporaryChatFileNotUploaded": "Ваш сервер отключил временные чаты для вашего аккаунта, поэтому этот файл не загружен. Когда временный чат выключен, удалите файл и добавьте его снова.",
   "libreChatTemporaryChatOff": "LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат.",
   "libreChatTitle": "LibreChat",
@@ -5857,10 +5876,12 @@
   "artifactWebViewTooOld": "Веб-компонент этого устройства слишком старый, чтобы безопасно показать страницу. Может помочь обновление Android System WebView.",
   "artifactNoTools": "Эта страница не может использовать здесь ваши инструменты. Для этого откройте её в браузере.",
   "artifactSaveOffline": "Одно из изменений не сохранено, потому что сервер недоступен.",
-  "artifactSaveUnknown": "Неизвестно, сохранилось ли одно из изменений: сервер не ответил. Проверьте его, когда сервер станет доступен.",
+  "artifactSaveUnknown": "Неизвестно, сохранилось ли одно из изменений. Проверьте его, когда сервер станет доступен.",
   "artifactSaveNotAllowed": "Изменения не сохраняются. Этот аккаунт может открыть страницу, но не изменить её.",
   "artifactSaveDeclined": "Изменения не сохраняются, как вы выбрали. Чтобы разрешить это, закройте страницу и откройте её снова.",
   "artifactSaveFailed": "Одно из изменений не сохранено.",
+  "artifactSaveTitle": "Разрешить странице «{title}» сохранять изменения?",
+  "artifactSaveMessage": "То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Ваш ответ действует, пока вы не закроете страницу.",
   "answerErrorUnreachable": "Не удалось связаться с {name}. Проверьте подключение и повторите попытку.",
   "answerErrorTimedOut": "{name} слишком долго не отвечает. Повторите попытку.",
   "answerErrorCutOff": "Ответ прервался, не закончившись. Повторите попытку.",

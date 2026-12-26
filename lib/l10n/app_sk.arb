@@ -6588,6 +6588,24 @@
   "chatCompareSecondModel": "Druhý model",
   "chatCompareChooseModel": "Vyberte model",
   "chatCompareStart": "Porovnať",
+  "chatCompareOnlySearches": "Na webe vyhľadáva iba {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Obrázky vytvára iba {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Porovnávanie modelov nie je v tomto chate k dispozícii.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} nie je na tomto serveri k dispozícii.} other{Modely {models} nie sú na tomto serveri k dispozícii.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -6756,7 +6774,7 @@
   "hermesKeepCurrentWithoutHistory": "Nová relácia sa začne bez predchádzajúcich správ chatu, pretože ich tomuto pripojeniu nemožno odovzdať.",
   "hermesConnectionRemovedPromptTitle": "Pokračovať s pripojením {name}?",
   "hermesConnectionRemovedPromptMessage": "Pripojenie Hermes tohto chatu bolo odstránené alebo teraz vedie na iný server.",
-  "hermesConnectionRemovedSendsHistory": "Ak budete pokračovať, všetko, čo v tomto chate doteraz odznelo, sa odošle do pripojenia {name}, ktoré s tým začne novú reláciu.",
+  "hermesConnectionRemovedSendsHistory": "Ak budete pokračovať, doterajšie správy sa v rozsahu, ktorý sa zmestí, odošlú do pripojenia {name}, ktoré s nimi začne novú reláciu. Súbory môžu chýbať.",
   "hermesSwitchConnectionConfirm": "Prepnúť",
   "hermesKeepCurrentConnection": "Ponechať aktuálne",
   "hermesModelSwitchConfirmTitle": "Prepnúť na {model}?",
@@ -6953,6 +6971,7 @@
   "computerZoom": "Priblížiť",
   "temporaryChatsTurnedOff": "Váš server vypol dočasné chaty pre váš účet.",
   "temporaryChatNotAllowed": "Váš server vypol dočasné chaty pre váš účet. Na odoslanie vypnite dočasný chat.",
+  "temporaryChatCannotGoOn": "Váš server vypol dočasné chaty pre váš účet. Ak chcete odoslať s týmto modelom, chat uložte, alebo vyberte model, ktorý nie je z tohto servera.",
   "temporaryChatFileNotUploaded": "Váš server vypol dočasné chaty pre váš účet, preto sa tento súbor nenahral. S vypnutým dočasným chatom ho odstráňte a pridajte znova.",
   "libreChatTemporaryChatOff": "LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat.",
   "libreChatTitle": "LibreChat",
@@ -7957,10 +7976,12 @@
   "artifactWebViewTooOld": "Webové zobrazenie v tomto zariadení je príliš staré na to, aby stránku bezpečne zobrazilo. Môže pomôcť aktualizácia Android System WebView.",
   "artifactNoTools": "Táto stránka tu nemôže používať vaše nástroje. Na to ju otvorte v prehliadači.",
   "artifactSaveOffline": "Zmena sa neuložila, pretože server nie je dostupný.",
-  "artifactSaveUnknown": "Nie je známe, či sa zmena uložila, pretože server neodpovedal. Skontrolujte ju, keď bude server dostupný.",
+  "artifactSaveUnknown": "Nie je známe, či sa zmena uložila. Skontrolujte ju, keď bude server dostupný.",
   "artifactSaveNotAllowed": "Zmeny sa neukladajú. Tento účet môže stránku otvoriť, ale nie ju meniť.",
   "artifactSaveDeclined": "Zmeny sa neukladajú, ako ste si zvolili. Ak ich chcete povoliť, stránku zatvorte a znova otvorte.",
   "artifactSaveFailed": "Zmena sa neuložila.",
+  "artifactSaveTitle": "Povoliť stránke „{title}“ ukladať zmeny?",
+  "artifactSaveMessage": "Čo na tejto stránke zmeníte, uloží sa na vašom serveri. Uvidí to každý, kto môže stránku otvoriť. Vaša odpoveď platí, kým stránku nezatvoríte.",
   "answerErrorUnreachable": "{name} nie je dostupný. Skontrolujte pripojenie a skúste to znova.",
   "answerErrorTimedOut": "{name} odpovedal príliš dlho. Skúste to znova.",
   "answerErrorCutOff": "Odpoveď sa zastavila skôr, než bola hotová. Skúste to znova.",

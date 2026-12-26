@@ -73,6 +73,7 @@ class AdaptiveAuthHarness {
     this.activeServer,
     this.savedAccounts = const [],
     this.libreChatAccounts = const [],
+    this.serverSettingsKept = true,
   }) {
     when(() => _storage.getSavedCredentials()).thenAnswer((_) async {
       await savedSignInHeld?.future;
@@ -94,6 +95,7 @@ class AdaptiveAuthHarness {
     when(() => _storage.saveLocalUser(null)).thenAnswer((_) async {});
     when(() => _storage.saveLocalUserAvatar(null)).thenAnswer((_) async {});
     when(() => _storage.getReviewerMode()).thenAnswer((_) async => false);
+    when(() => _storage.endpointSelection).thenReturn(const {});
     when(
       () => _storage.droppedBrowserSessions,
     ).thenAnswer((_) => const Stream.empty());
@@ -121,14 +123,18 @@ class AdaptiveAuthHarness {
       registerFallbackValue(const BackendConfig());
       when(() => _storage.getLocalBackendConfig())
           .thenAnswer((_) async => null);
-      when(() => _storage.saveLocalBackendConfig(any()))
-          .thenAnswer((_) async {});
+      when(() => _storage.saveLocalBackendConfig(any())).thenAnswer((_) async {
+        if (!serverSettingsKept) throw StateError('nothing can be saved');
+      });
       when(() => _storage.saveLocalTransportOptions(any()))
           .thenAnswer((_) async {});
     }
   }
 
   final ServerConfig server;
+
+  /// Whether what the server offers can be saved as a sign-in begins.
+  final bool serverSettingsKept;
   final TargetPlatform platform;
   final BackendConfig? backendConfig;
   final bool disableAnimations;
@@ -143,8 +149,12 @@ class AdaptiveAuthHarness {
   /// Replaces the sign-in actions, so a test controls the outcome of an attempt.
   final AuthActions? authActions;
 
-  /// Where the selected server's client found a password has to go.
+  /// Where the selected server's client found a password has to go, but for
+  /// LDAP.
   final String? httpsOfPassword;
+
+  /// The same for LDAP.
+  String? httpsOfLdap;
 
   /// The username of the sign-in saved on the device, if any.
   final String? savedUsername;
@@ -454,7 +464,10 @@ class AdaptiveAuthHarness {
   ApiService _selectedServerApi() {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
-    when(() => api.httpsOfPassword).thenReturn(httpsOfPassword);
+    when(() => api.httpsOfPassword(ldap: false)).thenReturn(httpsOfPassword);
+    when(
+      () => api.httpsOfPassword(ldap: true),
+    ).thenAnswer((_) => httpsOfLdap);
     when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;

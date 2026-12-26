@@ -9479,6 +9479,26 @@
   "@chatCompareStart": {
     "description": "Button of the Compare models sheet that sends the message to both chosen models."
   },
+  "chatCompareOnlySearches": "Only {model} searches the web.",
+  "@chatCompareOnlySearches": {
+    "description": "Line in the Compare Models sheet once both models are chosen and web search is on, when only one of them can use it. {model} is that model's name.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Only {model} makes pictures.",
+  "@chatCompareOnlyDraws": {
+    "description": "Line in the Compare Models sheet once both models are chosen and image generation is on, when only one of them can use it. {model} is that model's name.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Comparing models isn't available in this chat.",
   "@chatCompareErrorUnavailable": {
     "description": "Shown when a model comparison cannot be started in this chat (for example a temporary chat or a Direct or Hermes chat)."
@@ -10191,7 +10211,7 @@
   "@hermesConnectionRemovedPromptMessage": {
     "description": "First line of the dialog shown before a chat whose own Hermes connection was removed, or moved to another server, goes on with the connection in use."
   },
-  "hermesConnectionRemovedSendsHistory": "If you continue, everything said in this chat so far is sent to {name}, which starts a new session with it.",
+  "hermesConnectionRemovedSendsHistory": "If you continue, the messages so far, as many as fit, are sent to {name}, which starts a new session with them. Files may be left out.",
   "@hermesConnectionRemovedSendsHistory": {
     "description": "Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.",
     "placeholders": {
@@ -10883,6 +10903,10 @@
   "temporaryChatNotAllowed": "Your server has turned off temporary chats for your account. Turn off Temporary Chat to send.",
   "@temporaryChatNotAllowed": {
     "description": "Shown when a new temporary chat is not sent, because the Open WebUI server's administrator has switched off temporary chats for this account. The switch is named as in temporaryChat."
+  },
+  "temporaryChatCannotGoOn": "Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server.",
+  "@temporaryChatCannotGoOn": {
+    "description": "Shown when a message is not sent in a temporary chat that a Direct connection or an Apple model answered so far: the model picked now is from the Open WebUI account, whose administrator has switched off temporary chats. Saving the chat, or a model from elsewhere, is the way on. To save is as in saveChat."
   },
   "temporaryChatFileNotUploaded": "Your server has turned off temporary chats for your account, so this file wasn't uploaded. With Temporary Chat off, remove it and add it again.",
   "@temporaryChatFileNotUploaded": {
@@ -13742,9 +13766,9 @@
   "@artifactSaveOffline": {
     "description": "Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached."
   },
-  "artifactSaveUnknown": "It isn't known whether a change was saved, because your server didn't answer. Check it once your server can be reached.",
+  "artifactSaveUnknown": "It isn't known whether a change was saved. Check it once your server can be reached.",
   "@artifactSaveUnknown": {
-    "description": "Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change."
+    "description": "Shown under a page (an artifact a model made) when the app couldn't find out whether what the user changed in it was saved: the server gave no answer or an error, and couldn't be asked afterwards. The page still shows the change."
   },
   "artifactSaveNotAllowed": "Changes aren't saved. This account can open this page, but not change it.",
   "@artifactSaveNotAllowed": {
@@ -13757,6 +13781,19 @@
   "artifactSaveFailed": "A change wasn't saved.",
   "@artifactSaveFailed": {
     "description": "Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, for a reason not known."
+  },
+  "artifactSaveTitle": "Let “{title}” save changes?",
+  "@artifactSaveTitle": {
+    "description": "Asked before a page a model made (an artifact, such as a tracker) saves a change for the first time. Allow and Deny follow.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "artifactSaveMessage": "What you change in this page is kept on your server. Everyone who can open the page sees it. Your answer is good until you close the page.",
+  "@artifactSaveMessage": {
+    "description": "The text under the question artifactSaveTitle."
   },
   "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
   "@answerErrorUnreachable": {

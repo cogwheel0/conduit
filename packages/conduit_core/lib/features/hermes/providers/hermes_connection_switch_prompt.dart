@@ -5,10 +5,12 @@ import 'package:riverpod/riverpod.dart';
 /// With [removed], the chat's own connection is gone, and the question is
 /// whether to go on with the one named, which is in use: a no sends nothing.
 /// [withoutHistory]: the connection in use starts without the chat so far.
+/// [chatId] is the chat it is asked about.
 typedef HermesConnectionSwitchPrompt = Future<bool> Function(
   String connectionName, {
   required bool removed,
   required bool withoutHistory,
+  required String? chatId,
 });
 
 /// Offered before continuing a mixed chat whose Hermes session belongs to an
@@ -18,5 +20,10 @@ typedef HermesConnectionSwitchPrompt = Future<bool> Function(
 final hermesConnectionSwitchPromptProvider =
     Provider<HermesConnectionSwitchPrompt>(
       (ref) =>
-          (_, {required removed, required withoutHistory}) async => false,
+          (
+            _, {
+            required removed,
+            required withoutHistory,
+            required chatId,
+          }) async => false,
     );

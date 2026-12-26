@@ -659,7 +659,8 @@ void showChatModel(
 /// for ([chatTurnModel]), then whether its backend can take the turn
 /// ([requireChatBackendReady]), and the chat's model once more. Throws
 /// [ChatBackendNotReadyException] for a backend that cannot take the turn,
-/// [EarlierMessagesNotSent] where the person has to be asked first, and
+/// [EarlierMessagesNotSent] where the person has to be asked first and [agreed]
+/// is no yes to it, and
 /// [StateError] when the chat, an account or the model changed while it
 /// waited, or it is no longer [wanted]: then no gateway is switched to and the
 /// selection stays. [temporary] is what the message was sent as
@@ -671,23 +672,29 @@ Future<void>? prepareChatTurnBackend(
   dynamic ref, {
   bool? temporary,
   bool Function()? wanted,
+  EarlierMessagesYes? agreed,
 }) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
-  FutureOr<Model?> ask() =>
-      chatTurnModel(ref, chat, askedAs: owner, wanted: wanted);
+  FutureOr<Model?> ask() => agreed != null
+      ? turnModelNow(ref, agreed)
+      : chatTurnModel(ref, chat, askedAs: owner, wanted: wanted);
   final offer = _hermesConnectionSwitchOffered(ref, chat)
       ? _offerHermesConnectionSwitchForMixedChat(ref, wanted: wanted)
       : null;
   final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
   final ready = model is Future<Model?>
-      ? model.then<void>((_) => _requireAnsweringBackendReady(ref, temporary))
-      : _requireAnsweringBackendReady(ref, temporary);
+      ? model.then<void>(
+          (_) => _requireAnsweringBackendReady(ref, temporary, agreed),
+        )
+      : _requireAnsweringBackendReady(ref, temporary, agreed);
   if (ready == null) {
-    requireEarlierMessagesSent(ref);
+    requireEarlierMessagesSent(ref, agreed);
     return null;
   }
-  return ready.then((_) => ask()).then((_) => requireEarlierMessagesSent(ref));
+  return ready
+      .then((_) => ask())
+      .then((_) => requireEarlierMessagesSent(ref, agreed));
 }
 
 /// The saved connection a Hermes session's own chat with [identity] is on.
@@ -761,7 +768,8 @@ bool openChatIsOnAnotherHermesConnection(dynamic ref) {
   try {
     if (isNativeHermesConversation(chat)) {
       final identity = chat!.metadata[kHermesConnectionIdentityMetadataKey];
-      if (identity is! String) return false;
+      // A chat that is only a draft has no session yet, which can be anywhere.
+      if (identity is! String) return chat.metadata['hermesSessionId'] is String;
       return _nativeHermesOwner(ref, identity)?.id !=
           ref.read(hermesConfigProvider).connectionId;
     }
@@ -899,6 +907,7 @@ Future<void> _promptHermesConnectionSwitch(
         offered?.name ?? kept.$1 ?? '',
         removed: offered == null,
         withoutHistory: withoutHistory,
+        chatId: conversationId,
       );
     } catch (_) {
       accepted = false;
@@ -945,7 +954,25 @@ Future<void> _promptHermesConnectionSwitch(
 /// in the open chat, which its gateway can't be given.
 Future<bool> _newHermesSessionStartsBare(dynamic ref) async {
   final service = ref.read(hermesApiServiceProvider);
-  return service is HermesSessionHistoryService &&
-      (ref.read(chatMessagesProvider) as List<ChatMessage>).isNotEmpty &&
-      !await service.takesSessionHistory();
+  if (service is! HermesSessionHistoryService ||
+      (ref.read(chatMessagesProvider) as List<ChatMessage>).isEmpty) {
+    return false;
+  }
+  return !(_historySaid[service] = await service.takesSessionHistory());
+}
+
+/// What the last question about a chat said of each gateway: whether the
+/// messages so far go along.
+final Expando<bool> _historySaid = Expando<bool>('hermes-history-said');
+
+/// Whether a new session on [service] is given the messages so far. Refused
+/// when that is no longer what the question said ([_historySaid]): the next
+/// try asks again.
+Future<bool> _hermesHistoryGoesAlong(HermesSessionHistoryService service) async {
+  final said = _historySaid[service];
+  final takes = await service.takesSessionHistory();
+  if (said != null && said != takes) {
+    throw ChatSendNotSent('Not sent: the Hermes connection changed. Try again.');
+  }
+  return takes;
 }

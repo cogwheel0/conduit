@@ -162,8 +162,9 @@ abstract interface class HermesDesktopTurnService
 /// without a session authority, whose create refuses that.
 abstract interface class HermesSessionHistoryService
     implements HermesDesktopTurnService {
-  /// Whether [createDesktopSession] sends its history. Answered once, so what
-  /// a question said of it stays true; false when it can't be told.
+  /// Whether [createDesktopSession] can send its history, as the gateway is
+  /// connected now; false when it can't be told. Another one can answer after
+  /// a reconnect: a create with a history is then refused.
   Future<bool> takesSessionHistory();
 
   @override

@@ -1,10 +1,18 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatSessionScope;
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:fake_async/fake_async.dart';
@@ -15,6 +23,7 @@ import 'package:test/test.dart';
 final class _Host extends NullUiRequestPort {
   String? chat;
   bool shows = false;
+  final answered = Completer<String?>();
 
   @override
   Future<String?> promptForText({
@@ -31,10 +40,13 @@ final class _Host extends NullUiRequestPort {
   }) async {
     chat = chatId;
     shows = true;
-    await until;
+    // What was typed as it went comes back all the same.
+    final answer = await Future.any([
+      until!.then((_) => 'North'),
+      answered.future,
+    ]);
     shows = false;
-    // Typed as it went.
-    return 'North';
+    return answer;
   }
 }
 
@@ -44,64 +56,82 @@ void main() {
   for (final (name, end, replies) in [
     ('the server stops waiting', 'server', <Object?>[]),
     ('its connection goes', 'connection', <Object?>[]),
-    ('the person leaves its chat', 'chat-1', <Object?>[null]),
-    ('the page closes', 'page', <Object?>[null]),
-    ('its chat is let go', 'container', <Object?>[null]),
+    // Cancelled as Open WebUI's own page cancels it.
+    ('the person leaves its chat', 'chat-1', <Object?>[false]),
+    ('the page closes', 'page', <Object?>[false]),
+    ('its chat is let go', 'container', <Object?>[false]),
+    ('it is skipped, or its time is up', 'skip', <Object?>[false]),
+    ('it is answered', 'send', <Object?>['South']),
+    ('it is answered with nothing', 'empty', <Object?>['']),
     ('another chat is left, not', 'chat-2', null),
   ]) {
-    test('a text question names its chat and goes when $name', () async {
-      final socket = SocketService(
-        serverConfig: const ServerConfig(
-          id: 'server-1',
-          name: 'Harbour',
-          url: 'https://owui.example',
-        ),
-        authToken: 'token-1',
-        allowWebsocketUpgrade: false,
-      );
-      addTearDown(socket.dispose);
-      final host = _Host();
-      final container = ProviderContainer(
-        overrides: [uiRequestPortProvider.overrideWithValue(host)],
-      );
-      addTearDown(container.dispose);
-      final responses = <Object?>[];
-      final notifier = container.read(openWebUiLivePromptProvider.notifier)
-        ..takeFromStream(
-          owned: true,
-          conversationId: 'chat-1',
-          type: 'input',
-          data: {'title': 'Which berth?', 'interaction_id': 'i-1'},
-          acknowledge: responses.add,
-          socket: socket,
+    for (final window in [false, true]) {
+      test('a text question names its chat and goes when $name '
+          '(in a window: $window)', () async {
+        final socket = SocketService(
+          serverConfig: const ServerConfig(
+            id: 'server-1',
+            name: 'Harbour',
+            url: 'https://owui.example',
+          ),
+          authToken: 'token-1',
+          allowWebsocketUpgrade: false,
         );
-      check(host.chat).equals('chat-1');
-      check(host.shows).isTrue();
+        addTearDown(socket.dispose);
+        final host = _Host();
+        final app = ProviderContainer(
+          overrides: [uiRequestPortProvider.overrideWithValue(host)],
+        );
+        addTearDown(app.dispose);
+        final scope = window
+            ? ChatSessionScope.open(app, isShown: () => true)
+            : null;
+        final container = scope?.container ?? app;
+        final responses = <Object?>[];
+        final notifier = container.read(openWebUiLivePromptProvider.notifier)
+          ..takeFromStream(
+            owned: true,
+            conversationId: 'chat-1',
+            type: 'input',
+            data: {'title': 'Which berth?', 'interaction_id': 'i-1'},
+            acknowledge: responses.add,
+            socket: socket,
+          );
+        check(host.chat).equals('chat-1');
+        check(host.shows).isTrue();
 
-      switch (end) {
-        case 'server':
-          socket.debugHandleChatEvent({
-            'chat_id': 'chat-1',
-            'message_id': 'answer-1',
-            'data': {
-              'type': 'request:interaction:done',
-              'data': {'interaction_id': 'i-1'},
-            },
-          });
-        case 'connection':
-          socket.dispose();
-        case 'page':
-          notifier.pageClosed();
-        case 'container':
-          container.dispose();
-        default:
-          notifier.leftConversation(end);
-      }
-      await pumpEventQueue();
+        switch (end) {
+          case 'server':
+            socket.debugHandleChatEvent({
+              'chat_id': 'chat-1',
+              'message_id': 'answer-1',
+              'data': {
+                'type': 'request:interaction:done',
+                'data': {'interaction_id': 'i-1'},
+              },
+            });
+          case 'connection':
+            socket.dispose();
+          case 'page':
+            notifier.pageClosed();
+          case 'container':
+            scope == null ? app.dispose() : scope.dispose();
+          case 'skip':
+            host.answered.complete(null);
+          case 'send':
+            host.answered.complete('South');
+          case 'empty':
+            host.answered.complete('');
+          default:
+            notifier.leftConversation(end);
+        }
+        await pumpEventQueue();
 
-      check(host.shows).equals(replies == null);
-      check(responses).deepEquals(replies ?? []);
-    });
+        check(host.shows).equals(replies == null);
+        check(responses).deepEquals(replies ?? []);
+        if (end != 'container') scope?.dispose();
+      });
+    }
   }
 
   test('live ask-user acknowledges one exact answer', () {
@@ -489,8 +519,7 @@ void main() {
       });
     });
 
-    test('the chat page closing cancels a question, and leaves a form '
-        'waiting', () {
+    test('the chat page closing leaves a question and a form waiting', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final responses = <dynamic>[];
@@ -513,10 +542,8 @@ void main() {
       );
       responses.clear();
       notifier.pageClosed();
-      check(responses).deepEquals([
-        {'status': 'cancelled', 'answers': {}},
-      ]);
-      check(container.read(openWebUiLivePromptProvider)).isNull();
+      check(responses).isEmpty();
+      check(container.read(openWebUiLivePromptProvider)).isNotNull();
     });
 
     test('nobody answering it, or the chat closing, cancels it', () {
@@ -537,33 +564,153 @@ void main() {
     });
   });
 
-  test('replacement, and leaving the chat, cancel each question once', () {
+  test('a second question of the same chat takes the place of the first, which '
+      'is cancelled', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final first = <dynamic>[];
     final second = <dynamic>[];
     final notifier = container.read(openWebUiLivePromptProvider.notifier);
-    notifier.handleSocketRequest(
-      conversationId: 'chat-1',
-      type: 'request:user_input',
-      data: _questionData(),
-      acknowledge: first.add,
-    );
-    notifier.handleSocketRequest(
-      conversationId: 'chat-2',
-      type: 'request:user_input',
-      data: _questionData(),
-      acknowledge: second.add,
-    );
-    notifier.leftConversation('chat-1');
-    notifier.leftConversation('chat-2');
-
+    for (final responses in [first, second]) {
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:user_input',
+        data: _questionData(),
+        acknowledge: responses.add,
+      );
+    }
     check(first).deepEquals([
       {'status': 'cancelled', 'answers': {}},
     ]);
-    check(second).deepEquals([
-      {'status': 'cancelled', 'answers': {}},
-    ]);
+    check(second).isEmpty();
+  });
+
+  group('a question in a chat the person left', () {
+    late ProviderContainer container;
+    late OpenWebUiLivePromptNotifier notifier;
+    late SocketService socket;
+    late Map<String, List<Object?>> answers;
+
+    void opens(String chatId) {
+      notifier.leftConversation(container.read(activeConversationProvider)?.id);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: chatId,
+              title: chatId,
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+          );
+    }
+
+    void asks(String chatId) => notifier.takeFromStream(
+      owned: true,
+      conversationId: chatId,
+      type: 'confirmation',
+      data: {'title': 'Ask $chatId?', 'interaction_id': 'i-$chatId'},
+      acknowledge: (answers[chatId] = []).add,
+      socket: socket,
+    );
+
+    String? shown() => container.read(openWebUiLivePromptProvider)?.prompt.title;
+    Set<String> marked() => container.read(awaitingApprovalChatIdsProvider);
+
+    /// One question left in chat-1, another asked in chat-2 since.
+    void both() {
+      opens('chat-1');
+      asks('chat-1');
+      opens('chat-2');
+      asks('chat-2');
+    }
+
+    void run(void Function(FakeAsync async) body) => fakeAsync((async) {
+      socket = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'server-1',
+          name: 'Harbour',
+          url: 'https://owui.example',
+        ),
+        authToken: 'token-1',
+        allowWebsocketUpgrade: false,
+      );
+      container = ProviderContainer();
+      notifier = container.read(openWebUiLivePromptProvider.notifier);
+      answers = {};
+      body(async);
+      container.dispose();
+      socket.dispose();
+      async.flushMicrotasks();
+    });
+
+    test('waits, marked, and is answered when they come back', () => run((async) {
+      opens('chat-1');
+      asks('chat-1');
+      opens('chat-2');
+      async.elapse(const Duration(seconds: 30));
+      check(answers['chat-1']!).isEmpty();
+      check(marked()).deepEquals({'chat-1'});
+      opens('chat-1');
+      async.flushMicrotasks();
+      final held = container.read(openWebUiLivePromptProvider)!;
+      check(held.conversationId).equals('chat-1');
+      notifier.decide(held.prompt.identity, true);
+      async.flushMicrotasks();
+      check(answers['chat-1']!).deepEquals([true]);
+      check(marked()).isEmpty();
+    }));
+
+    test('stands aside for the next chat\'s, and each is shown in its own '
+        'chat', () => run((async) {
+      both();
+      async.flushMicrotasks();
+      check(shown()).equals('Ask chat-2?');
+      check(marked()).deepEquals({'chat-1', 'chat-2'});
+      for (final chat in ['chat-1', 'chat-2', 'chat-1']) {
+        opens(chat);
+        async.flushMicrotasks();
+        check(shown()).equals('Ask $chat?');
+      }
+      check(marked()).deepEquals({'chat-1', 'chat-2'});
+      check(answers.values.expand((a) => a)).isEmpty();
+    }));
+
+    test('is answered No once its own time is over', () => run((async) {
+      opens('chat-1');
+      asks('chat-1');
+      async.elapse(const Duration(seconds: 90));
+      opens('chat-2');
+      asks('chat-2');
+      async.elapse(const Duration(seconds: 29));
+      check(answers['chat-1']!).isEmpty();
+      async.elapse(const Duration(seconds: 1));
+      check(answers['chat-1']!).deepEquals([false]);
+      check(marked()).deepEquals({'chat-2'});
+      check(answers['chat-2']!).isEmpty();
+    }));
+
+    test('goes without an answer when the server stops waiting, or the '
+        'connection goes', () => run((async) {
+      both();
+      socket.debugHandleChatEvent({
+        'chat_id': 'chat-1',
+        'message_id': 'answer-1',
+        'data': {
+          'type': 'request:interaction:done',
+          'data': {'interaction_id': 'i-chat-1'},
+        },
+      });
+      async.flushMicrotasks();
+      check(marked()).deepEquals({'chat-2'});
+      check(shown()).equals('Ask chat-2?');
+      opens('chat-3');
+      asks('chat-3');
+      socket.dispose();
+      async.flushMicrotasks();
+      check(marked()).isEmpty();
+      check(answers.values.expand((a) => a)).isEmpty();
+    }));
   });
 
   test(

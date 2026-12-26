@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "第二个模型",
   "chatCompareChooseModel": "选择模型",
   "chatCompareStart": "比较",
+  "chatCompareOnlySearches": "只有 {model} 会搜索网页。",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "只有 {model} 会生成图片。",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "此聊天中无法比较模型。",
   "chatCompareErrorModelUnavailable": "{count, plural, other{{models} 在此服务器上不可用。}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4619,7 +4637,7 @@
   "hermesKeepCurrentWithoutHistory": "新会话将不包含此聊天之前的消息，因为无法将它们传给此连接。",
   "hermesConnectionRemovedPromptTitle": "使用 {name} 继续？",
   "hermesConnectionRemovedPromptMessage": "此聊天的 Hermes 连接已被移除，或现在指向另一台服务器。",
-  "hermesConnectionRemovedSendsHistory": "如果继续，此聊天到目前为止的所有内容都会发送到 {name}，并由其据此开始新会话。",
+  "hermesConnectionRemovedSendsHistory": "如果继续，之前的消息会在容量允许的范围内发送到 {name}，并由其据此开始新会话。文件可能不会包含在内。",
   "hermesSwitchConnectionConfirm": "切换",
   "hermesKeepCurrentConnection": "保留当前连接",
   "hermesModelSwitchConfirmTitle": "切换到 {model}？",
@@ -4816,6 +4834,7 @@
   "computerZoom": "放大",
   "temporaryChatsTurnedOff": "您的服务器已为您的账户关闭临时聊天。",
   "temporaryChatNotAllowed": "您的服务器已为您的账户关闭临时聊天。请关闭临时聊天后再发送。",
+  "temporaryChatCannotGoOn": "您的服务器已为您的账户关闭临时聊天。如需使用此模型发送，请先保存聊天，或选择不属于此服务器的模型。",
   "temporaryChatFileNotUploaded": "您的服务器已为您的账户关闭临时聊天，因此此文件未上传。请在临时聊天关闭的状态下移除该文件，然后重新添加。",
   "libreChatTemporaryChatOff": "LibreChat 会保存所有聊天。请关闭临时聊天后再发送。",
   "libreChatTitle": "LibreChat",
@@ -5820,10 +5839,12 @@
   "artifactWebViewTooOld": "此设备的网页视图版本过旧，无法安全显示该页面。更新 Android System WebView 可能会有帮助。",
   "artifactNoTools": "此页面无法在此处使用你的工具。如需使用，请在浏览器中打开。",
   "artifactSaveOffline": "由于无法连接你的服务器，有一项更改未保存。",
-  "artifactSaveUnknown": "服务器没有响应，因此不清楚某项更改是否已保存。请在能够连接服务器后检查。",
+  "artifactSaveUnknown": "不清楚某项更改是否已保存。请在能够连接服务器后检查。",
   "artifactSaveNotAllowed": "更改不会保存。此账户可以打开此页面，但不能更改它。",
   "artifactSaveDeclined": "按照你的选择，更改不会保存。如需允许，请关闭此页面后重新打开。",
   "artifactSaveFailed": "有一项更改未保存。",
+  "artifactSaveTitle": "允许“{title}”保存更改吗？",
+  "artifactSaveMessage": "你在此页面所做的更改会保存在你的服务器上，所有能打开此页面的人都会看到。你的选择在关闭页面之前有效。",
   "answerErrorUnreachable": "无法连接到 {name}。请检查网络连接，然后重试。",
   "answerErrorTimedOut": "{name} 响应时间过长。请重试。",
   "answerErrorCutOff": "回答未完成就中断了。请重试。",
