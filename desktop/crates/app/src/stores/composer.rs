@@ -1003,6 +1003,8 @@ pub struct ComposerStore {
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
     /// What they answer for.
     model_options_for: Option<settings::AskedFor>,
+    /// What the read of them on its way was asked for, in which daemon session.
+    model_options_read: Option<(u64, Option<settings::AskedFor>)>,
     _model_options: Option<Task<()>>,
     /// The settings of them, each with a task that no read replaces.
     options_set: settings::Settings,
@@ -1187,6 +1189,7 @@ impl ComposerStore {
             draft_model_out: false,
             model_options: None,
             model_options_for: None,
+            model_options_read: None,
             _model_options: None,
             options_set: Default::default(),
             _set_fast_tier: None,
@@ -1476,7 +1479,7 @@ impl ComposerStore {
         self._options = None;
         self.librechat = LibreChatComposer::default();
         self.model_options = None;
-        self._model_options = None;
+        (self._model_options, self.model_options_read) = (None, None);
         self.model_controls = None;
         self._model_controls = None;
     }
@@ -1749,18 +1752,22 @@ impl ComposerStore {
         let session = self.session;
         let asked_for = self.options_asked_for();
         let since = self.settled(&self.options_set);
+        self.model_options_read = Some((session, asked_for.clone()));
         self._model_options = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
-                let _ = this.update(cx, |s, cx| match result {
-                    _ if s.session != session => {}
-                    _ if since.is_none() || s.settled(&s.options_set) != since => {}
-                    Ok(options) if options.model_id.as_deref() == Some(model_id.as_str()) => {
-                        (s.model_options, s.model_options_for) = (Some(options), asked_for);
-                        cx.notify();
+                let _ = this.update(cx, |s, cx| {
+                    s.model_options_read = None;
+                    match result {
+                        _ if s.session != session => {}
+                        _ if since.is_none() || s.settled(&s.options_set) != since => {}
+                        Ok(options) if options.model_id.as_deref() == Some(model_id.as_str()) => {
+                            (s.model_options, s.model_options_for) = (Some(options), asked_for);
+                            cx.notify();
+                        }
+                        Ok(_) => {}
+                        Err(e) => log::info!("models.options: {e}"),
                     }
-                    Ok(_) => {}
-                    Err(e) => log::info!("models.options: {e}"),
                 });
             },
         ));
@@ -1901,7 +1908,8 @@ impl ComposerStore {
     /// model in the chat, or the new chat's settings, shown.
     fn follow_model_options(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected_model().map(|m| m.id.clone());
-        if self.answered_model_options().is_none() {
+        let reading = Some((self.session, self.options_asked_for()));
+        if self.answered_model_options().is_none() && self.model_options_read != reading {
             self.refresh_model_options(cx);
         }
         let controls = self
@@ -5168,6 +5176,16 @@ impl ComposerStore {
     pub fn start_over(&mut self, cx: &mut Context<Self>) {
         self.new_round();
         self.discard_message(cx);
+    }
+
+    /// New Chat in a composer that keeps no draft (Quick Ask): nothing of the
+    /// last exchange goes over, neither its settings nor an effort picked for it
+    /// that is still being saved.
+    pub fn start_new_chat(&mut self, cx: &mut Context<Self>) {
+        self.start_over(cx);
+        self.no_settings();
+        self.follow_chat(None, cx);
+        self.follow_model_options(cx);
     }
 
     /// [`Self::clear_message`] for a message that goes unsent: the daemon
