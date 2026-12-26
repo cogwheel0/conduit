@@ -271,45 +271,59 @@ String _blockedLinksScript(String address) =>
 ''';
 
 /// The first script of an inline page: tells the page around it how dark and how
-/// light its text gets, of what stands on the ground around the page. Text on a
-/// ground of the page's own says nothing of that one. Without any, it is the
-/// body's colour: a drawing goes by it as well.
+/// light its text gets, of what stands on the ground around the page. Where all
+/// of it stands on grounds of the page's own, any ground does. A page without
+/// text, or one that draws there, goes by the body's colour, as a drawing may.
 const String _embedTextScript = '''
 (() => {
   document.currentScript.remove();
   const paint = document.createElement('canvas')
     .getContext('2d', {willReadFrequently: true});
-  const lightness = (colour) => {
+  const painted = (colour) => {
     paint.clearRect(0, 0, 1, 1);
     paint.fillStyle = colour;
     paint.fillRect(0, 0, 1, 1);
-    const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
-    return red * 0.3 + green * 0.59 + blue * 0.11;
+    const [red, green, blue, alpha] = paint.getImageData(0, 0, 1, 1).data;
+    return {lightness: red * 0.3 + green * 0.59 + blue * 0.11,
+      alpha: alpha / 255};
   };
-  const bare = (element) => {
+  // How [element] is seen: not at all, faded out, or with more of the ground
+  // around the page behind it than of the page's own.
+  const seen = (element) => {
+    if (!element.getClientRects().length ||
+      getComputedStyle(element).visibility !== 'visible') return null;
+    let through = 1, opacity = 1;
     for (; element; element = element.parentElement) {
-      const {backgroundColor, backgroundImage} = getComputedStyle(element);
-      if (backgroundColor !== 'rgba(0, 0, 0, 0)' || backgroundImage !== 'none') {
-        return false;
-      }
+      const style = getComputedStyle(element);
+      opacity *= style.opacity;
+      through *= style.backgroundImage !== 'none' ? 0
+        : 1 - painted(style.backgroundColor).alpha;
     }
-    return true;
+    return {bare: through > 0.5, faded: opacity < 0.1};
   };
   const look = () => {
     if (!document.body) return;
-    const seen = [];
+    const shown = [], faded = [];
     const texts = document.createTreeWalker(document.body, 4);
-    for (let n = 0; n < 200 && seen.length < 40 && texts.nextNode(); n++) {
-      const element = texts.currentNode.parentElement;
-      if (!texts.currentNode.data.trim() || !element.getClientRects().length) continue;
-      const {color, fill, visibility} = getComputedStyle(element);
-      if (visibility !== 'visible' || !bare(element)) continue;
+    for (let n = 0; n < 200 && shown.length < 40 && texts.nextNode(); n++) {
+      if (!texts.currentNode.data.trim()) continue;
+      const element = texts.currentNode.parentElement, how = seen(element);
+      if (!how) continue;
+      const {color, fill} = getComputedStyle(element);
       const colour = element.ownerSVGElement ? fill : color;
-      if (colour !== 'none') seen.push(lightness(colour));
+      if (colour === 'none') continue;
+      (how.faded ? faded : shown).push(
+        {bare: how.bare, lightness: painted(colour).lightness});
     }
-    if (!seen.length) seen.push(lightness(getComputedStyle(document.body).color));
+    // Nothing but faded text is a page that is still to fade in.
+    const read = shown.length ? shown : faded;
+    const told = read.filter(({bare}) => bare).map(({lightness}) => lightness);
+    if (!told.length && (!read.length ||
+      [...document.querySelectorAll('canvas, svg')].some((e) => seen(e)?.bare))) {
+      told.push(painted(getComputedStyle(document.body).color).lightness);
+    }
     parent.postMessage({type: 'conduit-embed-text',
-      darkest: Math.min(...seen), lightest: Math.max(...seen)}, '*');
+      darkest: Math.min(255, ...told), lightest: Math.max(0, ...told)}, '*');
   };
   addEventListener('DOMContentLoaded', look);
   addEventListener('load', look);

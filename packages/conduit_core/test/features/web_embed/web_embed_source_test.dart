@@ -145,6 +145,7 @@ void main() {
         'grey': (136, 136),
         'black and grey': (0, 153),
         'black and white': (0, 255),
+        'on cards alone': (255, 0),
         'nothing told': (null, null),
       };
       final did = runNode('''
@@ -175,29 +176,35 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(texts).map(
         'grey': ['', '', ''],
         'black and grey': ['#fff', '', '#fff'],
         'black and white': ['', '', ''],
+        'on cards alone': ['', '', ''],
         'nothing told': ['', '', ''],
       });
     });
 
-    test('its text is what stands on that ground, else the colour of the '
-        'body', () {
+    test('its text is what is seen on that ground; on cards alone it asks for '
+        'none, and without any it is the colour of the body', () {
       final inner = _attributeText(
         RegExp('srcdoc="([^"]*)"').firstMatch(page())![1]!,
       );
       final did = runNode('''
-const run = (texts) => {
-  const told = [], hears = {}, colours = {black: 0, grey: 153, white: 255};
-  const plain = {backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none',
+const run = (texts, draws = []) => {
+  const told = [], hears = {}, colours = {black: [0, 255], grey: [153, 255],
+    white: [255, 255], none: [0, 0], faint: [0, 13], half: [0, 90]};
+  const plain = {backgroundColor: 'none', backgroundImage: 'none', opacity: '1',
     visibility: 'visible', color: 'black', fill: 'black'};
   const body = {style: plain};
-  const nodes = texts.map(({text = 'Tide', shown = true, svg, ...style}) => ({
-    data: text, parentElement: {style: {...plain, ...style}, parentElement: body,
-      ownerSVGElement: svg, getClientRects: () => shown ? [1] : []}}));
+  const element = ({shown = true, svg, within, ...style}) => ({
+    style: {...plain, ...style}, ownerSVGElement: svg,
+    parentElement: within ? element(within) : body,
+    getClientRects: () => shown ? [1] : []});
+  const nodes = texts.map(({text = 'Tide', ...on}) =>
+    ({data: text, parentElement: element(on)}));
   let paint, at = -1;
   const document = {currentScript: {remove() {}}, body,
     createElement: () => ({getContext: () => ({clearRect() {}, fillRect() {},
       set fillStyle(colour) { paint = colours[colour]; },
-      getImageData: () => ({data: [paint, paint, paint]})})}),
+      getImageData: () => ({data: [paint[0], paint[0], paint[0], paint[1]]})})}),
+    querySelectorAll: () => draws.map(element),
     createTreeWalker: () => ({nextNode: () => nodes[++at],
       get currentNode() { return nodes[at]; }})};
   new Function('document', 'parent', 'addEventListener', 'matchMedia',
@@ -213,7 +220,17 @@ console.log(JSON.stringify([
   run([]),
   run([{color: 'white'}]),
   run([{}, {color: 'grey'}]),
-  run([{color: 'white', backgroundColor: 'rgb(0, 0, 0)'}]),
+  run([{color: 'white', backgroundColor: 'black'}]),
+  run([{color: 'white', backgroundColor: 'black'}], [{}]),
+  run([{color: 'white', backgroundColor: 'black'}],
+    [{backgroundColor: 'black'}]),
+  run([{color: 'white', backgroundColor: 'faint'}]),
+  run([{color: 'white', backgroundColor: 'half',
+    within: {backgroundColor: 'half'}}]),
+  run([{color: 'white', within: {backgroundImage: 'url(a)'}}]),
+  run([{color: 'white', opacity: '0'}, {color: 'grey'}]),
+  run([{color: 'white', within: {opacity: '0'}}, {color: 'grey'}]),
+  run([{color: 'white', opacity: '0'}]),
   run([{color: 'white', shown: false}, {color: 'white', text: ' '},
     {color: 'white', visibility: 'hidden'}, {color: 'grey'}]),
   run([{svg: {}, color: 'black', fill: 'white'}]),
@@ -224,7 +241,18 @@ console.log(JSON.stringify([
         [0, 0],
         [255, 255],
         [0, 153],
+        // On a card of the page's own; beside a drawing; with one on a card.
+        [255, 0],
         [0, 0],
+        [255, 0],
+        // On a panel that lets the ground through, and on two that don't.
+        [255, 255],
+        [255, 0],
+        [255, 0],
+        // Beside faded text, and faded alone: still to come.
+        [153, 153],
+        [153, 153],
+        [255, 255],
         [153, 153],
         [255, 255],
       ]);
