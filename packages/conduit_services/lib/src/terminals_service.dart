@@ -10,6 +10,7 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/terminal/services/terminal_shell.dart';
+import 'package:conduit_core/features/terminal/services/terminal_shell_list.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -686,46 +687,61 @@ final class TerminalsService {
   // The shell
   // ---------------------------------------------------------------------------
 
-  /// The live shells of the handle's page, newest first. A server whose list
-  /// may not be the account's own isn't asked.
+  /// The live shells of the handle's page, then the account's others. A server
+  /// whose list may not be the account's own isn't asked.
   Future<TerminalShells> shells(String handle) =>
       _inItsSession(handle, (h) async {
         if (!h.server.listsOwnShells(h.features)) {
           return const TerminalShells();
         }
-        final live = await _service().runningShells(
+        final live = await listTerminalShells(
+          _container.read,
+          _service(),
           h.server,
           sessionScopeId: h.scopeId,
         );
         return TerminalShells(
           shells: <TerminalShellDto>[
-            for (final shell in live)
+            for (final TerminalListedShell(:shell, :origin, :title) in live)
               TerminalShellDto(
                 id: shell.id,
                 startedAtMs: shell.startedAt?.millisecondsSinceEpoch,
                 program: shell.program,
                 shown: shell.id == h.shell?.session.sessionId,
+                chatId: shell.chatId,
+                chatTitle: title,
+                chatKind: switch (origin) {
+                  null => null,
+                  TerminalShellOrigin.chat => TerminalShellChat.saved,
+                  TerminalShellOrigin.deletedChat => TerminalShellChat.deleted,
+                  TerminalShellOrigin.temporaryChat =>
+                    TerminalShellChat.temporary,
+                  TerminalShellOrigin.noChat => TerminalShellChat.none,
+                  TerminalShellOrigin.other => TerminalShellChat.other,
+                },
               ),
           ],
         );
       });
 
-  /// Ends a shell the server lists for the handle's page; one it doesn't is
-  /// gone already, or not the page's.
+  /// Ends a shell the server lists for the account; one it doesn't is gone
+  /// already, or not the account's.
   Future<void> endShell(TerminalShellRef request) =>
       _inItsSession(request.handle, (h) async {
         if (!h.server.listsOwnShells(h.features)) return;
         final service = _service();
-        final live = await service.liveShells(
+        final scope = await service.scopeOfShell(
           h.server,
+          request.shellId,
           sessionScopeId: h.scopeId,
         );
         _requireSession(h.account);
-        if (!live.any((shell) => shell.id == request.shellId)) return;
+        if (scope == null) return;
         await service.endShell(
           h.server,
           request.shellId,
           sessionScopeId: h.scopeId,
+          elsewhere: scope != h.scopeId,
         );
       });
 

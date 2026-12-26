@@ -1340,7 +1340,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     shown: true,
   ),
   'terminalShells': const TerminalShells(
-    shells: <TerminalShellDto>[TerminalShellDto(id: 's-1')],
+    shells: <TerminalShellDto>[
+      TerminalShellDto(id: 's-1'),
+      TerminalShellDto(
+        id: 's-2',
+        chatId: 'chat-1',
+        chatTitle: 'Tide tables',
+        chatKind: TerminalShellChat.saved,
+      ),
+    ],
   ),
   'terminalShellRef': const TerminalShellRef(handle: 'h1', shellId: 's-1'),
   'terminalHandleRef': const TerminalHandleRef(handle: 'h1'),
