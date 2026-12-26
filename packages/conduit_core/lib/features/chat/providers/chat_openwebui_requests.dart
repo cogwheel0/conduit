@@ -710,8 +710,8 @@ String? _resolveOpenWebUiParentIdForNewUserMessage(List<ChatMessage> messages) {
 }
 
 /// [history], each message with what any server is sent of it, as this one takes
-/// it. Asked for once nothing is waited for any more: a message deleted while an
-/// attachment was read has taken the summaries that tell of it along.
+/// it. Asked for once nothing is waited for any more: a message deleted since has
+/// taken the summaries that tell of it along.
 List<Map<String, dynamic>> _asServerTakes(
   dynamic ref,
   List<(ChatMessage, Map<String, dynamic>)> history,
@@ -727,6 +727,29 @@ List<Map<String, dynamic>> _asServerTakes(
     for (final (message, sent) in history)
       asServerThatShortensTakes(message, sent, now: now[message.id]),
   ];
+}
+
+/// What a request made now sends of [history], the system message first. Built
+/// again for the request itself: see [_asServerTakes].
+List<Map<String, dynamic>> _requestMessagesNow(
+  dynamic ref,
+  List<(ChatMessage, Map<String, dynamic>)> history, {
+  required Map<String, dynamic> chatParams,
+  required String? legacyChatSystem,
+  required String? globalSystem,
+  required bool isTemporary,
+}) {
+  final conversationMessages = _asServerTakes(ref, history);
+  _insertOpenWebUiSystemMessage(
+    conversationMessages,
+    chatParams: chatParams,
+    legacyChatSystem: legacyChatSystem,
+    globalSystem: globalSystem,
+  );
+  return _buildChatCompletionMessages(
+    conversationMessages: conversationMessages,
+    isTemporary: isTemporary,
+  );
 }
 
 Map<String, dynamic>? _buildOpenWebUiUserMessage({
