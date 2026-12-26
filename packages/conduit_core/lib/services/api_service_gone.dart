@@ -38,7 +38,7 @@ final class _GoneCheck {
       }
     }
     try {
-      return await ApiAuthInterceptor.boundTo(session, send);
+      return await _api._authInterceptor.boundTo(session, send);
     } on DioException catch (error) {
       if (!_inDoubt(error) || !await _serverRuns()) rethrow;
       throw error.copyWith(
