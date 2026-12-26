@@ -6,6 +6,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -468,7 +469,11 @@ class _OpenWebUiForm extends ConsumerWidget {
     // router's location, and carries on to sign-in.
     void carryOn(ServerConnectionHandoff handoff) {
       close();
-      if (accounts.hasValue && servers.isEmpty) {
+      // With LibreChat in charge there is an account to come back to.
+      if (accounts.hasValue &&
+          servers.isEmpty &&
+          ref.read(primaryAccountKindProvider) !=
+              PrimaryAccountKind.libreChat) {
         connectFirstOpenWebUiAccount(context, handoff: handoff);
       } else {
         openAddAccount(context, ref, handoff: handoff);

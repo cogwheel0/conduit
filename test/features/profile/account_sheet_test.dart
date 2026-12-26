@@ -27,6 +27,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/testing.dart' show FakeLibreChatServer;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -241,6 +242,33 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('an account added while LibreChat has the chats goes back to '
+      'the LibreChat account', (tester) async {
+    final container = await pumpSheet(
+      tester,
+      const AddAccountRequest(),
+      overrides: [
+        primaryAccountProvider.overrideWithValue(
+          const PrimaryAccountRef(PrimaryAccountKind.libreChat, 'dev-library'),
+        ),
+      ],
+      accounts: [
+        OpenWebUiAccountEntry(
+          account: OpenWebUiAccount(id: 'alex-home', serverId: 'home'),
+          server: _homeServer,
+          summary: const OpenWebUiAccountSummary(name: 'Alex'),
+          isActive: false,
+          hasSession: true,
+        ),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('account-sheet-server-home')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('add on home'), findsOne);
+    check(container.read(accountAdditionOriginProvider)).equals('dev-library');
   });
 
   testWidgets('the LibreChat tab adds a LibreChat account', (tester) async {

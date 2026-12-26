@@ -600,12 +600,76 @@ void main() {
     check((repliesStopped, callsEnded)).equals((1, 1));
   });
 
+  /// Takes [accountId] into use, as a sign-in to it begins.
+  Future<void> use(String accountId) async {
+    await storage.switchActiveServer(toServerId: accountId);
+    container
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+    await container.read(activeServerProvider.future);
+  }
+
+  /// An account added from LibreChat, in use, with no sign-in yet.
+  Future<void> addFromLibreChat() async {
+    await switcher().useLibreChat(libreChatAccount.id);
+    await storage.saveServerConfigs([
+      ...await storage.getServerConfigsStrict(),
+      const ServerConfig(
+        id: 'added',
+        name: 'added',
+        url: 'https://added.example.com',
+      ),
+    ]);
+    await use('added');
+    container
+        .read(accountAdditionOriginProvider.notifier)
+        .begin(container.read(primaryAccountProvider).id);
+  }
+
+  test('an addition begun from LibreChat is left for it, and its account '
+      'goes', () async {
+    await addFromLibreChat();
+    check(await container.read(pendingSignInAbandonableProvider.future))
+        .isTrue();
+
+    check(await switcher().abandonPendingSignIn()).isTrue();
+
+    check(accounts.signOuts).deepEquals(['added']);
+    check(await storage.getEffectiveActiveServerId()).isNull();
+    check(container.read(accountAdditionOriginProvider)).isNull();
+    check(container.read(primaryAccountProvider)).equals(
+      PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
+    );
+  });
+
+  test('an account that signed in is not dropped with the addition', () async {
+    await addFromLibreChat();
+    // It signs in just as Cancel puts it away.
+    auth.duringPark = () => storage.saveAuthToken('added-token');
+    check(await switcher().abandonPendingSignIn()).isTrue();
+    check(accounts.signOuts).isEmpty();
+    check(await storage.vaultedServerIds()).contains('added');
+    check(container.read(primaryAccountProvider).kind)
+        .equals(PrimaryAccountKind.libreChat);
+
+    // Or before.
+    auth.duringPark = null;
+    await use('added');
+    container
+        .read(accountAdditionOriginProvider.notifier)
+        .begin(libreChatAccount.id);
+    check(await container.read(pendingSignInAbandonableProvider.future))
+        .isFalse();
+    check(await switcher().abandonPendingSignIn()).isFalse();
+    check(await storage.getEffectiveActiveServerId()).equals('added');
+    check(accounts.signOuts).isEmpty();
+  });
+
   test('Cancel that failed after the account was put away goes on when asked '
       'again', () async {
-    await switcher().useLibreChat(libreChatAccount.id);
-    await storage.switchActiveServer(toServerId: 'owui');
+    await addFromLibreChat();
     Future<PrimarySwitchResult?> cancel() => switcher().cancelAddition(
-      'owui',
+      'added',
       backTo: libreChatAccount.id,
       stillAdding: () => true,
     );
@@ -617,7 +681,7 @@ void main() {
 
     accounts.failSignOut = false;
     check(await cancel()).equals(PrimarySwitchResult.done);
-    check(accounts.signOuts).deepEquals(['owui']);
+    check(accounts.signOuts).deepEquals(['added']);
     check(container.read(primaryAccountProvider)).equals(
       PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
     );
