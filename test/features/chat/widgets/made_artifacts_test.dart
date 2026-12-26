@@ -271,7 +271,47 @@ void main() {
     expect(find.text(l10n.mcpAppOpenLinkTitle), findsNothing);
     expect(find.byType(ArtifactPageView), findsNothing);
     expect(find.byType(MadeArtifacts), findsOneWidget);
+    expect(find.text(l10n.artifactSaveFailed), findsNothing);
   }, variant: _iPhone);
+
+  for (final sent in [false, true]) {
+    testWidgets('a page that goes with the account says that a change '
+        '${sent ? 'may not be' : 'is not'} saved', (tester) async {
+      final l10n = await pump(tester, {_card: 'Gift card'});
+      await tester.tap(find.text('Gift card'));
+      await tester.pumpAndSettle();
+      final receive = tester
+          .widget<WebContentFrame>(find.byType(WebContentFrame))
+          .channel!
+          .receive;
+      final holds = api.holds = Completer();
+      final changes = [
+        for (final id in [1, 2])
+          receive('{"type":"set","id":$id,"key":"packed","value":$id}'),
+      ];
+      await tester.pumpAndSettle();
+      if (sent) {
+        await tester.tap(find.text(l10n.mcpAppToolCallAllow));
+        await tester.pumpAndSettle();
+      }
+      container.read(_session.notifier).next();
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(ArtifactPageView), findsNothing);
+      expect(
+        find.text(
+          sent ? l10n.artifactSaveUnknown : l10n.artifactSaveFailed,
+        ),
+        findsOneWidget,
+      );
+      holds.complete();
+      await Future.wait(changes);
+      expect(api.saved, [if (sent) ('packed', 1)]);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    }, variant: _iPhone);
+  }
 
   testWidgets('of three taps, in any answer, the last one opens, also on the '
       'page tapped first', (tester) async {

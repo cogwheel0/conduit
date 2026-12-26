@@ -121,6 +121,56 @@ fn a_queued_answer_waiting_for_an_always_server_says_why() {
     );
 }
 
+/// A card put again says why Tailscale held its last answer back, and nothing
+/// for any other reason.
+#[test]
+fn a_card_put_again_says_why_its_answer_was_held_back() {
+    use crate::views::words::held_back_words;
+    let l10n = crate::l10n::L10n::new("en");
+    let said = |detail| held_back_words(&detail, &l10n);
+    assert_eq!(
+        said(json!({"heldBack": {"reason": "needsLogin", "routing": "always"}})),
+        Some(l10n.tailscale_always_not_connected())
+    );
+    assert_eq!(
+        said(json!({"failed": true, "heldBack": {"reason": "savedServersUnread"}})),
+        Some(l10n.saved_servers_unread())
+    );
+    assert_eq!(said(json!({"failed": true})), None);
+}
+
+/// An answer to a Hermes question refused for Tailscale says why on its card;
+/// one that failed otherwise keeps the card's words.
+#[gpui_kit::test]
+fn a_hermes_answer_held_back_says_why(cx: &mut TestAppContext) {
+    use crate::stores::ui_requests::{UiRequestsStore, card};
+    use crate::views::words::hermes_answer_failed;
+    use gpui_kit::AppContext as _;
+    let daemon = FakeDaemon::new();
+    daemon.once::<methods::HermesDecisionsAnswer>(Err(refused()));
+    let store = cx.new(|_| UiRequestsStore::new(daemon.rpc()));
+    let request: conduit_protocol::UiRequest = serde_json::from_value(json!({
+        "requestId": "s", "kind": "hermesSecret", "messageCode": "hermes.secret",
+        "messageArgs": {}, "detail": {}, "defaultChoice": "none",
+    }))
+    .unwrap();
+    store.update(cx, |s, cx| {
+        s.on_request(request.clone(), cx);
+        s.answer_hermes("s", vec![], Some("synthetic-value".into()), cx);
+    });
+    cx.run_until_parked();
+    let l10n = crate::l10n::L10n::new("en");
+    let error = store.read_with(cx, |s, _| s.hermes_failed["s"].clone());
+    assert_eq!(
+        hermes_answer_failed(&card(&request), error.as_ref(), &l10n),
+        l10n.tailscale_always_not_connected()
+    );
+    assert_eq!(
+        hermes_answer_failed(&card(&request), None, &l10n),
+        l10n.desktop_approval_failed()
+    );
+}
+
 /// The core's shared cases for what a queued answer's card says.
 #[test]
 fn the_core_shared_queued_card_cases() {

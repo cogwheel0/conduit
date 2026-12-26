@@ -51,6 +51,22 @@ final class ChatPromptsService {
   StoredPromptLookup? storedPrompt;
   StoredPromptResolver? resolveStored;
 
+  /// Told of each change of [waitingChatIds].
+  void Function(Set<String> chatIds)? onWaiting;
+
+  /// The chats a prompt waits in, as far as this service can tell: a live
+  /// one, held or behind a saved one, or a saved one while its chat is
+  /// followed. A saved prompt that is nobody's can be answered on another
+  /// device unheard; Open WebUI says which chats those wait in (0.13 and
+  /// later).
+  Set<String> get waitingChatIds => {
+    for (final MapEntry(key: chatId, value: held) in _held.entries)
+      if (held.stored == null ||
+          held.by != null ||
+          _waiting.containsKey(chatId))
+        chatId,
+  };
+
   final Map<String, _Held> _held = <String, _Held>{};
 
   /// Live prompts waiting behind a saved one held for the same chat: the app's
@@ -102,6 +118,7 @@ final class ChatPromptsService {
     );
     if (_held[chatId]?.stored != null) {
       _waiting[chatId] = held;
+      onWaiting?.call(waitingChatIds);
       return;
     }
     _hold(chatId, held);
@@ -117,7 +134,7 @@ final class ChatPromptsService {
   }) {
     final held = _held[chatId];
     if (held != null && held.prompt.identity == pending.prompt.identity) {
-      if (by != null) held.by = by;
+      if (by != null) _follow(held, by);
       return;
     }
     // A live prompt held now waits behind the saved one.
@@ -156,7 +173,7 @@ final class ChatPromptsService {
     }
     if (pending != null) {
       if (held != null && held.prompt.identity == pending.prompt.identity) {
-        held.by = by;
+        _follow(held, by);
         return;
       }
       return offerStored(chatId, pending, by: by);
@@ -187,6 +204,7 @@ final class ChatPromptsService {
   void withdraw(String chatId, String identity) {
     if (_waiting[chatId]?.prompt.identity == identity) {
       _waiting.remove(chatId);
+      onWaiting?.call(waitingChatIds);
       return;
     }
     final held = _held[chatId];
@@ -205,11 +223,12 @@ final class ChatPromptsService {
       final held = entry.value;
       if (!identical(held.by, by)) continue;
       if (keepStored && held.stored != null) {
-        held.by = null;
+        _follow(held, null);
       } else {
         _drop(entry.key);
       }
     }
+    onWaiting?.call(waitingChatIds);
   }
 
   /// A chat's id changed under its prompt (a new chat saved by the server).
@@ -445,16 +464,25 @@ final class ChatPromptsService {
     _publish(chatId);
   }
 
+  /// [held]'s saved prompt is [by]'s now, or nobody's.
+  void _follow(_Held held, Object? by) {
+    held.by = by;
+    onWaiting?.call(waitingChatIds);
+  }
+
   void _hold(String chatId, _Held held) {
     _held[chatId] = held;
     _publish(chatId);
   }
 
-  void _publish(String chatId) => _events.emit(
-    ConduitEventSpecs.chatPromptsChanged,
-    ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto),
-    scope: chatId,
-  );
+  void _publish(String chatId) {
+    _events.emit(
+      ConduitEventSpecs.chatPromptsChanged,
+      ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto),
+      scope: chatId,
+    );
+    onWaiting?.call(waitingChatIds);
+  }
 
   static ChatPromptDto _dto(
     String chatId,

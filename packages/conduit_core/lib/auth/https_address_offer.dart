@@ -162,16 +162,17 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
   required bool Function() replyArrives,
   required bool Function() stillWanted,
 }) async {
-  final registry = await container
-      .read(optimizedStorageServiceProvider)
-      .getOpenWebUiRegistryStrict();
+  final storage = container.read(optimizedStorageServiceProvider);
+  final registry = await storage.getOpenWebUiRegistryStrict();
   if (!stillWanted()) throw const HttpsMoveDeclined();
+  final inUse = storage.endpointSelection;
   final account = registry.account(server.id);
   final from = _reachedAs(
     registry.servers.where(
       (saved) => account == null || saved.id == account.serverId,
     ),
     server,
+    inUse,
   );
   if (from == null) {
     return account == null
@@ -180,8 +181,7 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
   }
   final (saved, endpoint) = from;
   final atHttps = server.copyWith(url: to);
-  // Saved twice, either will do.
-  if (_allReachedAs([saved], atHttps).firstOrNull case (_, final there)?) {
+  if (_reachedAs([saved], atHttps, inUse) case (_, final there)?) {
     final check = await checkServerAddressDraft(
       container,
       serverId: saved.id,
@@ -209,7 +209,6 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
       ),
     );
     // Changed or removed while it was asked about: not the one agreed to.
-    final storage = container.read(optimizedStorageServiceProvider);
     final now = (await storage.getOpenWebUiRegistryStrict()).server(saved.id);
     final used = now?.selectedEndpoint(storage.endpointSelection[saved.id]);
     return used?.id == there.id && used!.sameConnection(there)
@@ -376,11 +375,20 @@ Future<String?> _redirectTarget(String typed, AddressCheckRoute route) async {
   return null;
 }
 
-/// The one of [_allReachedAs]; null when it is none, or not clear which.
+/// The one of [_allReachedAs]; null when it is none, or not clear of which
+/// server. One that is saved twice for a server is the one [inUse], by server,
+/// or else the first.
 (OpenWebUiServer, OpenWebUiEndpoint)? _reachedAs(
   Iterable<OpenWebUiServer> servers,
   ServerConfig config,
-) => _allReachedAs(servers, config).singleOrNull;
+  Map<String, String> inUse,
+) {
+  final all = _allReachedAs(servers, config);
+  if (all.map((one) => one.$1.id).toSet().length != 1) return null;
+  final server = all.first.$1;
+  final used = server.selectedEndpoint(inUse[server.id]).id;
+  return all.firstWhere((one) => one.$2.id == used, orElse: () => all.first);
+}
 
 /// Those of [servers], and their addresses, that [config] reaches: at the same
 /// place, with the same headers, trust, client certificate and routing.

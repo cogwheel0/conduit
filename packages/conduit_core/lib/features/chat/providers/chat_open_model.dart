@@ -768,7 +768,8 @@ bool openChatIsOnAnotherHermesConnection(dynamic ref) {
   try {
     if (isNativeHermesConversation(chat)) {
       final identity = chat!.metadata[kHermesConnectionIdentityMetadataKey];
-      if (identity is! String) return false;
+      // A chat that is only a draft has no session yet, which can be anywhere.
+      if (identity is! String) return chat.metadata['hermesSessionId'] is String;
       return _nativeHermesOwner(ref, identity)?.id !=
           ref.read(hermesConfigProvider).connectionId;
     }
@@ -953,7 +954,25 @@ Future<void> _promptHermesConnectionSwitch(
 /// in the open chat, which its gateway can't be given.
 Future<bool> _newHermesSessionStartsBare(dynamic ref) async {
   final service = ref.read(hermesApiServiceProvider);
-  return service is HermesSessionHistoryService &&
-      (ref.read(chatMessagesProvider) as List<ChatMessage>).isNotEmpty &&
-      !await service.takesSessionHistory();
+  if (service is! HermesSessionHistoryService ||
+      (ref.read(chatMessagesProvider) as List<ChatMessage>).isEmpty) {
+    return false;
+  }
+  return !(_historySaid[service] = await service.takesSessionHistory());
+}
+
+/// What the last question about a chat said of each gateway: whether the
+/// messages so far go along.
+final Expando<bool> _historySaid = Expando<bool>('hermes-history-said');
+
+/// Whether a new session on [service] is given the messages so far. Refused
+/// when that is no longer what the question said ([_historySaid]): the next
+/// try asks again.
+Future<bool> _hermesHistoryGoesAlong(HermesSessionHistoryService service) async {
+  final said = _historySaid[service];
+  final takes = await service.takesSessionHistory();
+  if (said != null && said != takes) {
+    throw ChatSendNotSent('Not sent: the Hermes connection changed. Try again.');
+  }
+  return takes;
 }
