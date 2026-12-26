@@ -19,15 +19,17 @@ final class TerminalListReads {
   TerminalListReads(this._api, this._list);
 
   final ApiService _api;
-  final Future<List<TerminalServerInfo>> Function() _list;
+  final Future<List<TerminalServerInfo>> Function(ApiAuthSnapshot session)
+  _list;
   _Read? _underWay;
   _Read? _next;
 
   Future<List<TerminalServerInfo>> ask() {
     final session = _api.captureAuthSnapshot();
+    // First: as a read ends, there is none under way before the next begins.
+    if (_next case final next? when _isInUse(next.session)) return next.answer;
     final underWay = _underWay;
     if (underWay == null || !_isInUse(underWay.session)) return _begin(session);
-    if (_next case final next? when _isInUse(next.session)) return next.answer;
     final answer = underWay.answer
         .then<void>((_) {}, onError: (Object _) {})
         .then((_) {
@@ -48,7 +50,7 @@ final class TerminalListReads {
 
   Future<List<TerminalServerInfo>> _begin(ApiAuthSnapshot session) {
     late final Future<List<TerminalServerInfo>> answer;
-    answer = _list().whenComplete(() {
+    answer = _list(session).whenComplete(() {
       if (identical(_underWay?.answer, answer)) _underWay = null;
     });
     _underWay = (session: session, answer: answer);

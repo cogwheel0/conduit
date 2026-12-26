@@ -183,6 +183,51 @@ void main() {
       expect(server.reads, 3);
     });
 
+    test('is read once for one who asks as a read ends, and who waited for it',
+        () async {
+      final first = server.holdNext();
+      late Future<List<String>> atItsEnd;
+      final before = service.getAvailableServers().then((_) {
+        atItsEnd = ask();
+      });
+      await first.reached;
+      final waited = ask();
+      first.answerWith(['box']);
+      await before;
+      expect(await Future.wait([waited, atItsEnd]), everyElement(['box']));
+      expect(server.reads, 2);
+    });
+
+    test('is never another account\'s, when one signs in while the server is '
+        'asked for its version', () async {
+      final version = server.holdNextConfig();
+      final asked = expectLater(ask(), throwsA(isA<DioException>()));
+      await version.reached;
+      api.updateAuthToken('token-bea');
+      version.answerWith([]);
+      await asked;
+      expect(server.askedAs, isEmpty);
+    });
+
+    test('is not read beside a read whose settings failed', () async {
+      final machines = server.holdNext();
+      server.settingsFail = true;
+      final before = expectLater(ask(), throwsA(isA<DioException>()));
+      await machines.reached;
+      while (server.settingsAnswered == 0) {
+        await pumpEventQueue();
+      }
+      await pumpEventQueue();
+      server.settingsFail = false;
+      final after = ask();
+      await pumpEventQueue();
+      expect(server.reads, 1);
+      machines.answerWith(['box']);
+      await before;
+      expect(await after, ['box']);
+      expect(server.reads, 2);
+    });
+
     test('fails for all who share a read that fails, without another try, '
         'and not for those before', () async {
       final first = server.holdNext();
@@ -283,17 +328,20 @@ final class _MachineServer {
   List<String> machines = ['box'];
   bool settingsFail = false;
   int settingsReads = 0;
+  int settingsAnswered = 0;
 
   /// The `Authorization` of each read of the machines.
   final askedAs = <String?>[];
   int get reads => askedAs.length;
   _HeldRead? _held;
   _HeldRead? _heldSettings;
+  _HeldRead? _heldConfig;
 
   String get url => 'http://127.0.0.1:${_http.port}';
 
   _HeldRead holdNext() => _held = _HeldRead();
   _HeldRead holdNextSettings() => _heldSettings = _HeldRead();
+  _HeldRead holdNextConfig() => _heldConfig = _HeldRead();
 
   static Future<_MachineServer> start() async {
     final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -309,6 +357,9 @@ final class _MachineServer {
     Object? body;
     switch (request.uri.path) {
       case '/api/config':
+        final held = _heldConfig;
+        _heldConfig = null;
+        await held?.answer;
         body = {'version': '0.14.3'};
       case '/api/v1/users/user/settings':
         settingsReads++;
@@ -333,6 +384,7 @@ final class _MachineServer {
       ..headers.contentType = ContentType.json
       ..write(jsonEncode(body));
     await request.response.close();
+    if (request.uri.path.endsWith('/settings')) settingsAnswered++;
   }
 }
 

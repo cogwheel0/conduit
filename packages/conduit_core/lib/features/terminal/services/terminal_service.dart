@@ -6,6 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthInterceptor, ApiAuthSnapshot;
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
     show openWebUiOwnCookieNames;
 import 'package:conduit_core/auth/proxy_session.dart';
@@ -476,7 +478,12 @@ class TerminalService {
     return parsed;
   }
 
-  Future<List<TerminalServerInfo>> getSystemTerminalServers() async {
+  Future<List<TerminalServerInfo>> getSystemTerminalServers() =>
+      _readSystemTerminalServers(null);
+
+  Future<List<TerminalServerInfo>> _readSystemTerminalServers(
+    ApiAuthSnapshot? session,
+  ) async {
     final machines = await api.servesMachines();
     // An unknown version tries both. A missing route can answer with the web
     // client's page rather than an error, so only a list counts.
@@ -487,7 +494,12 @@ class TerminalService {
     for (final root in roots) {
       final Response<dynamic> response;
       try {
-        response = await api.dio.get('$root/');
+        response = await api.dio.get(
+          '$root/',
+          options: Options(
+            extra: {ApiAuthInterceptor.authSnapshotExtraKey: ?session},
+          ),
+        );
       } on DioException {
         if (root == roots.last) rethrow;
         continue;
@@ -538,14 +550,21 @@ class TerminalService {
   /// Every terminal the account may use, as of this call or later.
   Future<List<TerminalServerInfo>> getAvailableServers() => _listReads.ask();
 
-  Future<List<TerminalServerInfo>> _readAvailableServers() async {
-    final systemServers = getSystemTerminalServers().catchError(
-      (Object _) => const <TerminalServerInfo>[],
-    );
-    final settings = await api.getUserSettings();
+  Future<List<TerminalServerInfo>> _readAvailableServers(
+    ApiAuthSnapshot session,
+  ) async {
+    // Both to their end, also where one fails: the next read begins then.
+    final (settings, systemServers) = await (
+      api.getUserSettings(authSnapshot: session),
+      _readSystemTerminalServers(session).catchError(
+        (Object _) => const <TerminalServerInfo>[],
+        // Refused as another session's by now, not by the server.
+        test: (error) => !(error is DioException && CancelToken.isCancel(error)),
+      ),
+    ).wait.orFirstFailure;
     return <TerminalServerInfo>[
       ...parseDirectTerminalServers(settings),
-      ...await systemServers,
+      ...systemServers,
     ];
   }
 
