@@ -13,12 +13,14 @@ import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:image/image.dart' as img;
+import 'package:json_rpc_2/json_rpc_2.dart' show RpcException;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/scripted_openai.dart';
+import 'support/window_client.dart';
 
 /// `/librechat-files`: a LibreChat model's file goes to the LibreChat
 /// server of the account in use, and only there, and its turn names it.
@@ -188,6 +190,42 @@ void main() {
     // Forgotten: let go again, it is not asked twice.
     await services.libreChatFiles.release(<String>[id]);
     check(deleted()).deepEquals(<Object?>[id]);
+  });
+
+  test('a copy the server did not delete is said to be still there, and '
+      'letting go of it again deletes it', () async {
+    final answer = await send(
+      'tide-notes.txt',
+      utf8.encode('Low tide at dusk.'),
+      contentType: 'text/plain',
+    );
+    final id = json(answer)['id'] as String;
+    final asked = <Object?>[];
+    final answers = [
+      FakeLibreChatResponse.json({'message': 'busy'}, statusCode: 500),
+      // Taken, but its storage failed.
+      FakeLibreChatResponse.json({
+        'message': 'Some files could not be deleted',
+        'failedFileIds': [id],
+      }),
+      FakeLibreChatResponse.json({'message': 'Files deleted successfully'}),
+    ];
+    libreChat.fake.on('DELETE', '/api/files', (request, match) {
+      asked.add(((request.data as Map)['files'] as List).single['file_id']);
+      return answers.removeAt(0);
+    });
+    final window = await windowClientOver(EventBus(), () => services.core);
+    Future<Object?> letGo() => window.sendRequest(
+      ConduitMethods.filesReleaseHeld,
+      HeldFileIds(ids: <String>[id]).toJson(),
+    );
+    await check(letGo()).throws<RpcException>();
+    await check(letGo()).throws<RpcException>();
+    await letGo();
+    check(asked).deepEquals(<Object?>[id, id, id]);
+    // Deleted: there is nothing left to ask for.
+    await letGo();
+    check(asked).length.equals(3);
   });
 
   test('a picture goes as an image, with its size', () async {

@@ -660,7 +660,10 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
       beforeSend: beforeSend,
     );
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
-    if (response.status == 401 || response.status == 403) {
+    // `permission_denied` refuses this request, not the sign-in.
+    if (response.status == 401 ||
+        (response.status == 403 &&
+            _hermesDesktopErrorDetail(response.body) != 'permission_denied')) {
       if (retry < 2) {
         await bridge.reload();
         return _requestDashboardJson(

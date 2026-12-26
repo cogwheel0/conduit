@@ -198,6 +198,7 @@ final class LibreChatSyncEngine {
 
   static const PullResult _notPulled = PullResult(
     success: false,
+    listFailed: true,
     watermarkAdvanced: false,
   );
 
@@ -280,6 +281,7 @@ final class LibreChatSyncEngine {
       success: pass.success && pass.failedFetches == 0,
       changedChats: pass.changed,
       failedFetches: pass.failedFetches,
+      listFailed: pass.listFailed,
       watermarkAdvanced: pass.watermarkAdvanced,
     );
     if (!pass.success || _closed) return result;
@@ -313,6 +315,7 @@ final class LibreChatSyncEngine {
           archivedPass.failedFetches == 0,
       changedChats: result.changedChats + archivedPass.changed,
       failedFetches: result.failedFetches + archivedPass.failedFetches,
+      listFailed: result.listFailed || archivedPass.listFailed,
       watermarkAdvanced:
           result.watermarkAdvanced || archivedPass.watermarkAdvanced,
     );
@@ -325,6 +328,7 @@ final class LibreChatSyncEngine {
       success: false,
       changedChats: combined.changedChats,
       failedFetches: combined.failedFetches + deferredFailures,
+      listFailed: combined.listFailed,
       watermarkAdvanced: combined.watermarkAdvanced,
     );
   }

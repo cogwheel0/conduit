@@ -1076,9 +1076,42 @@ fn the_drafts_settings_stay_with_it(cx: &mut TestAppContext) {
             empty_by_hand(&pane, vcx);
         }
         assert_draft_is_back(&pane, vcx);
-        let back = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params.clone());
+        let back = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params());
         assert_eq!(back, settings);
     }
+}
+
+/// What Chat Settings saved for a text from outside goes with it, also after a
+/// stored chat was looked at in between.
+#[gpui_kit::test]
+fn a_shared_text_is_sent_with_the_settings_saved_for_it(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    daemon.on::<methods::TurnsSend>(|_| {
+        Ok(serde_json::json!({
+            "chatId": "chat-new",
+            "userMessageId": "m",
+            "assistantMessageId": "a",
+        }))
+    });
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    let settings = serde_json::json!({"temperature": 0.3});
+    pane.update(vcx, |p, cx| {
+        p.composer_store
+            .update(cx, |s, cx| s.set_draft_params(settings.clone(), cx))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    wait_past_saves(vcx);
+    let read = daemon.calls::<methods::ModelsOptions>().len();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    wait_past_saves(vcx);
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    let asked = daemon.calls::<methods::ModelsOptions>();
+    assert!(asked.len() > read);
+    assert_eq!(asked.last().unwrap()["draft"], settings);
+    send(&daemon, &pane, vcx);
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent[0]["chatParams"], settings);
 }
 
 /// The draft put aside goes with its account, and the daemon lets go of the

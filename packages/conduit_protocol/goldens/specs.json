@@ -9,6 +9,8 @@
     ]
   },
   "eventNotification": "event",
+  "waitNotification": "waiting",
+  "waitToken": "waitToken",
   "rpcErrorCode": -32000,
   "httpRoutes": {
     "rpc": "/rpc",
@@ -120,6 +122,21 @@
       "name": "servers.addresses.reorder",
       "params": "ServerAddressReorderRequest",
       "result": "ServerAddressEditResult"
+    },
+    {
+      "name": "servers.httpsOffer",
+      "params": "ServerHttpsOfferRequest",
+      "result": "ServerHttpsAddress"
+    },
+    {
+      "name": "servers.signInHttps",
+      "params": "SignInHttpsRequest",
+      "result": "ServerHttpsAddress"
+    },
+    {
+      "name": "servers.useHttps",
+      "params": "ServerUseHttpsRequest",
+      "result": "ServerAddressSaveResult"
     },
     {
       "name": "servers.status",
@@ -2063,12 +2080,12 @@
     },
     {
       "name": "hermes.deleteSession",
-      "params": "HermesRef",
+      "params": "HermesSessionRef",
       "result": "HermesSessions"
     },
     {
       "name": "hermes.forkSession",
-      "params": "HermesRef",
+      "params": "HermesSessionRef",
       "result": "HermesSessionDto"
     },
     {

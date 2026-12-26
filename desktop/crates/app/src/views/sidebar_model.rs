@@ -2432,6 +2432,7 @@ mod tests {
             source: None,
             running: false,
             unread: None,
+            connection: None,
         }
     }
 

@@ -72,19 +72,22 @@ typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
 class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInController({
     required LibreChatSaveSignedIn saveSignedIn,
-    Future<LibreChatServer> Function(String baseUrl)? serverAt,
+    Future<LibreChatServer> Function(LibreChatServer asked)? asSaved,
     HttpClientAdapter? adapter,
   }) : _saveSignedIn = saveSignedIn,
-       _serverAt = serverAt,
+       _asSaved = asSaved,
        _adapter = adapter;
 
   final LibreChatSaveSignedIn _saveSignedIn;
 
-  /// The server at an address with the settings saved accounts reach it by
-  /// ([LibreChatRegistry.asSaved]): the sign-in saves the server it went
+  /// A server with the settings saved accounts at its address reach it by, or
+  /// as it is ([LibreChatRegistry.asSaved]): the sign-in saves the server it went
   /// to over the account's.
-  final Future<LibreChatServer> Function(String baseUrl)? _serverAt;
+  final Future<LibreChatServer> Function(LibreChatServer asked)? _asSaved;
   final HttpClientAdapter? _adapter;
+
+  Future<LibreChatServer> _saved(LibreChatServer asked) async =>
+      await _asSaved?.call(asked) ?? asked;
 
   final TextEditingController address = TextEditingController();
   final TextEditingController email = TextEditingController();
@@ -140,8 +143,7 @@ class LibreChatSignInController extends ChangeNotifier {
     }
     final LibreChatServer candidate;
     try {
-      candidate =
-          await _serverAt?.call(baseUrl) ?? LibreChatServer(baseUrl: baseUrl);
+      candidate = await _saved(LibreChatServer(baseUrl: baseUrl));
     } catch (error, stackTrace) {
       // Nothing was sent: only the saved accounts were asked for.
       DebugLogger.error(
@@ -153,7 +155,11 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.savedServersUnread;
       return;
     }
-    final result = await probeLibreChatServer(candidate, adapter: _adapter);
+    final result = await probeLibreChatServer(
+      candidate,
+      adapter: _adapter,
+      toHttps: _saved,
+    );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
         this.server = server;

@@ -22,7 +22,9 @@ void Function() holdEmbedsAsAtStart({
     sync: WebViewProxySync<TailscaleRouter>(
       (_, _) async => takesRules && !fails,
     ),
-    takesRules: Future.value(takesRules),
+    takes: Future.value(
+      takesRules ? WebViewRules.someHosts : WebViewRules.none,
+    ),
   );
   addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
   return () => router.setServerOverrides(const [

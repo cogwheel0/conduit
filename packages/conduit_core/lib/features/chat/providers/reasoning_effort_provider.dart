@@ -369,6 +369,8 @@ String reasoningEffortSent(
   required Map<String, dynamic> chatParams,
   required String pick,
 }) {
+  // Refused outright, none is sent, whatever else the model says of itself.
+  if (model.explicitlyRejectsReasoningEffort) return kAutomaticReasoningEffort;
   if (!chatParams.containsKey(kChatParamReasoningEffort)) return pick;
   final saved = chatParams[kChatParamReasoningEffort];
   final own = saved is String && saved.trim().isNotEmpty

@@ -60,7 +60,8 @@ class RecordAudioCapture implements AudioCapturePort {
         ),
       );
     } catch (_) {
-      await _dictationRoute.release();
+      // A stop gives the route back itself; by now it may be the next start's.
+      if (stops == _stops) await _dictationRoute.release();
       rethrow;
     }
   }
