@@ -6279,21 +6279,12 @@ pub struct ChatMessageDto {
     /// own answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regenerate_from: Option<String>,
-}
-
-/// One model's column of a Compare Models answer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComparisonSlotDto {
-    /// Open WebUI's `modelIdx`.
-    pub index: i64,
-    /// The column's answers, oldest first: regenerating one column adds to
-    /// its own. The last is the one it shows.
-    #[serde(default)]
-    pub answer_ids: Vec<String>,
-    /// The model that answered, by id.
+    /// When this message was written, where a line saying so stands above it:
+    /// the chat's first message, the first of a day, and one after a pause.
+    /// Null for every other message, and for one whose time isn't known. The
+    /// host words it, so that "Today" stays right after midnight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
+    pub time_line_ms: Option<i64>,
 }
 
 /// One source an answer cites.
@@ -7706,6 +7697,21 @@ pub struct ShownChat {
     pub view: ChatView,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
+}
+
+/// One model's column of a Compare Models answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonSlotDto {
+    /// Open WebUI's `modelIdx`.
+    pub index: i64,
+    /// The column's answers, oldest first: regenerating one column adds to
+    /// its own. The last is the one it shows.
+    #[serde(default)]
+    pub answer_ids: Vec<String>,
+    /// The model that answered, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// A tool the server offers for a turn.
@@ -34242,7 +34248,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
-    0x9814f10d4214, // dto ChatMessageDto
+    0x494600030f61, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer

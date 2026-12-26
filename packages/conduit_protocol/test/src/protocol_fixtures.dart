@@ -3174,6 +3174,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         role: 'user',
         content: 'How does the outbox order writes?',
         questionActions: ['copy'],
+        timeLineMs: 1700000000000,
         timestampMs: 1758412700000,
       ),
     ],
