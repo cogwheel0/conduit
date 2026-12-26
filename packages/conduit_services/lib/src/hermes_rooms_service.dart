@@ -909,6 +909,7 @@ final class HermesRoomsService implements HermesBotChats {
       memberId: item.member?.memberId,
       memberName: item.memberName,
       detail: item.detail,
+      createdAtMs: item.event.createdAt?.millisecondsSinceEpoch,
     ),
     core.HermesRoomRouteItem() => HermesRoomItemDto(
       kind: HermesRoomItemKind.route,
@@ -925,6 +926,7 @@ final class HermesRoomsService implements HermesBotChats {
       discussionEventId: item.discussionEventId,
       messageCount: item.messageCount,
       actionable: item.actionable,
+      createdAtMs: item.event.createdAt?.millisecondsSinceEpoch,
     ),
   };
 
