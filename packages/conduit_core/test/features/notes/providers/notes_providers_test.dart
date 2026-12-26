@@ -127,6 +127,38 @@ void main() {
       check(syncEngine.reconcileNowCalls).equals(1);
     });
 
+    test('manual refresh reads a list anew that failed, once it can be read', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith((ref) => db),
+          apiServiceProvider.overrideWithValue(null),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          currentUserProvider2.overrideWithValue(_testUser),
+          syncEngineProvider.overrideWith(_NoDrainSyncEngine.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(notesListProvider.future);
+      await db.customStatement('ALTER TABLE notes RENAME TO notes_away');
+      db.markTablesUpdated({db.notes});
+      await pumpEventQueue();
+      check(
+        container.read(notesListProvider),
+      ).has((it) => it.hasError, 'hasError').isTrue();
+      final notes = container.read(notesListProvider.notifier);
+      await notes.refresh();
+      check(
+        container.read(notesListProvider),
+      ).has((it) => it.hasError, 'hasError').isTrue();
+      await db.customStatement('ALTER TABLE notes_away RENAME TO notes');
+
+      await notes.refresh();
+
+      check(container.read(notesListProvider))
+        ..has((it) => it.hasError, 'hasError').isFalse()
+        ..has((it) => it.value, 'value').isNotNull().isEmpty();
+    });
+
     test('does not expose cached notes owned by another user', () async {
       await db
           .into(db.notes)

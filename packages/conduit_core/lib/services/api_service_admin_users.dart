@@ -131,19 +131,23 @@ mixin _AdminUsersApi on _ApiServiceBase {
     password != null ? 'set-password' : (role != null ? 'set-role' : 'edit'),
     email: email,
     password: password,
-    () => _dio.post(
-      '$_base/${Uri.encodeComponent(id)}/update',
-      data: <String, Object>{
-        'role': ?role?.name,
-        'name': ?name,
-        'email': ?email,
-        'password': ?password,
-      },
-      options: _withAuthSnapshot(
-        Options(responseType: ResponseType.bytes),
-        authSnapshot,
-      ),
-    ),
+    () async {
+      final path = '$_base/${Uri.encodeComponent(id)}/update';
+      if (password != null) await _refusePasswordBeforeHttps(this, path);
+      return _dio.post(
+        path,
+        data: <String, Object>{
+          'role': ?role?.name,
+          'name': ?name,
+          'email': ?email,
+          'password': ?password,
+        },
+        options: _withAuthSnapshot(
+          Options(responseType: ResponseType.bytes),
+          authSnapshot,
+        ),
+      );
+    },
     authSnapshot,
     sentPassword: password != null,
   );
@@ -198,20 +202,24 @@ mixin _AdminUsersApi on _ApiServiceBase {
       'add',
       email: email,
       password: password,
-      () async => response = await _dio.post(
-        '/api/v1/auths/add',
-        data: <String, Object>{
-          'name': name,
-          'email': email,
-          'password': password,
-          'role': role.name,
-        },
-        // Read by hand: a 2xx is made even when its body isn't JSON.
-        options: _withAuthSnapshot(
-          Options(responseType: ResponseType.bytes),
-          authSnapshot,
-        ),
-      ),
+      () async {
+        const path = '/api/v1/auths/add';
+        await _refusePasswordBeforeHttps(this, path);
+        return response = await _dio.post(
+          path,
+          data: <String, Object>{
+            'name': name,
+            'email': email,
+            'password': password,
+            'role': role.name,
+          },
+          // Read by hand: a 2xx is made even when its body isn't JSON.
+          options: _withAuthSnapshot(
+            Options(responseType: ResponseType.bytes),
+            authSnapshot,
+          ),
+        );
+      },
       authSnapshot,
       sentPassword: true,
     );
@@ -324,6 +332,9 @@ mixin _AdminUsersApi on _ApiServiceBase {
     }
     if (!changes) {
       return _adminFailure(action, OpenWebUiAdminFailure.unreachable, status);
+    }
+    if (e is PasswordNotSent) {
+      return _adminFailure(action, OpenWebUiAdminFailure.notSent, status);
     }
     if (openWebUiChangeOutcome(status) != OpenWebUiChangeOutcome.refused) {
       return _adminFailure(
