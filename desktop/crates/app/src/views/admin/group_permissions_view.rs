@@ -276,7 +276,7 @@ impl AdminWindow {
             };
             return match draft.failure {
                 Some(f) => {
-                    super::groups_view::failed_pane(ReadFailed::of(read, f), server, retry, &l, &t)
+                    super::panes::failed_pane(ReadFailed::of(read, f), server, retry, &l, &t)
                 }
                 None => div().into_any_element(),
             };
@@ -369,7 +369,7 @@ impl AdminWindow {
         };
         let (reset, revert, save) = (view.clone(), view.clone(), view);
         body.when(draft.refresh_failed, |d| {
-            d.child(super::groups_view::failed_pane(
+            d.child(super::panes::failed_pane(
                 ReadFailed::Unreachable,
                 server,
                 retry,

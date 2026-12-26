@@ -19,6 +19,7 @@ mod groups_view;
 mod import;
 mod import_view;
 mod model_list_view;
+mod panes;
 mod permission_labels;
 pub mod permissions;
 pub mod settings;
@@ -49,6 +50,7 @@ use gpui_kit::{
 };
 
 use self::groups::GroupsState;
+use self::panes::message_pane;
 use self::settings::SettingsState;
 use self::state::{Action, AskedChange, Listing, Notice, UsersState};
 use crate::actions::SettingsChoice;
@@ -2290,35 +2292,6 @@ fn note(id: &'static str, text: String, t: &ConduitTheme) -> impl IntoElement {
         .child(text)
 }
 
-/// A line in place of a list, with Try Again when there is something to
-/// try again.
-fn message_pane(
-    text: String,
-    retry: Option<(String, conduit_components::views::kit::ClickHandler)>,
-    t: &ConduitTheme,
-) -> impl IntoElement {
-    div()
-        .flex_1()
-        .p(px(24.))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(10.))
-        .child(
-            div()
-                .id("admin-message")
-                .role(Role::Status)
-                .aria_label(SharedString::from(text.clone()))
-                .text_size(px(t.metrics.control))
-                .text_color(t.roles.text_subtle)
-                .child(text),
-        )
-        .when_some(retry, |d, (label, retry)| {
-            d.child(Button::new("admin-try-again", label).on_click(retry))
-        })
-}
-
 /// What a row shows, and reads for VoiceOver.
 fn row_content(u: &AdminUserRow, l: &L10n) -> RowContent {
     let role = role_label(&u.role, l);
@@ -2594,6 +2567,8 @@ mod tests {
         use conduit_protocol::methods::AdminGroupsAccess;
 
         let (daemon, view, _, _, vcx) = admin_in_front(cx, false);
+        // The group and its Access both say that they couldn't be read.
+        vcx.update(|window, _| window.simulate_a11y_activation());
         let reads = || daemon.calls::<AdminGroupsAccess>().len();
         view.update(vcx, |v, cx| {
             v.groups = showing(vec![group("g", None)], "g");
