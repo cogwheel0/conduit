@@ -1205,6 +1205,10 @@
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
   },
+  "usageHermesRecentSpeed": "Hermes計測の速度（直近のモデル呼び出し）",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
+  },
   "usageIncomplete": "一部のステップで使用量が報告されなかったため、これらの数値は実際より少ない可能性があります。",
   "@usageIncomplete": {
     "description": "Note under a reply's usage figures when the server marks its usage incomplete: some steps reported none"

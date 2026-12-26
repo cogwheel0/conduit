@@ -481,14 +481,14 @@ String? _workspaceRedirect(String location, ProviderRead read) {
 /// which ends this, and ordinary routing lands it in chat.
 bool _isAddingAccountFromActive(ProviderRead read) {
   final origin = read(accountAdditionOriginProvider);
-  if (origin == null || origin.isEmpty) return false;
+  if (origin?.kind != PrimaryAccountKind.openWebUi) return false;
   final active = read(activeServerProvider);
   // A read that failed names no account; the one last settled active
   // stands for it.
   final activeId = active.hasError && !active.hasValue
       ? read(settledActiveAccountIdProvider)
       : active.value?.id;
-  return origin == activeId;
+  return origin!.id == activeId;
 }
 
 /// Whether [location] is the proxy sign-in the address editor opened to check

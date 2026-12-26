@@ -58,7 +58,7 @@ use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat_pane::ChatPane;
-use crate::views::hermes_sessions::{HermesCommand, HermesMenu};
+use crate::views::hermes_sessions::{self, HermesCommand, HermesMenu};
 use crate::views::palette::PaletteView;
 use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
@@ -71,6 +71,7 @@ use crate::views::status::{
 use crate::views::toasts::{toast_dock, toast_overlay};
 
 pub mod material_hold;
+mod side_pane_beside;
 
 #[cfg(target_os = "macos")]
 use material_hold::{MaterialHold, MaterialStep};
@@ -535,7 +536,7 @@ impl MainWindow {
     /// sidebar first (the name is edited in its row).
     pub fn run_hermes(
         &mut self,
-        session_id: &str,
+        session: &conduit_protocol::HermesSessionRef,
         command: HermesCommand,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -544,7 +545,7 @@ impl MainWindow {
             self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
         }
         self.sidebar
-            .update(cx, |s, cx| s.run_hermes(session_id, command, window, cx));
+            .update(cx, |s, cx| s.run_hermes(session, command, window, cx));
     }
 
     /// A Chat menu command on the open chat (the sidebar carries it out, as
@@ -584,7 +585,7 @@ impl MainWindow {
                 _ => None,
             };
             if let Some(hermes) = hermes {
-                self.run_hermes(&session.id, hermes, window, cx);
+                self.run_hermes(&hermes_sessions::of(&session), hermes, window, cx);
             }
             return;
         }
@@ -799,107 +800,6 @@ impl MainWindow {
         // once gone).
         frame = frame.overlay(self.palette.clone());
         frame.into_any_element()
-    }
-}
-
-impl MainWindow {
-    /// The sidebar's trailing edge, over its border: it resizes the
-    /// sidebar between its range and what the window leaves the content.
-    fn sidebar_edge(&self, window: &Window, cx: &App) -> AnyElement {
-        use conduit_components::views::split_edge::{Sizes, SplitEdge};
-        let width = SidebarWidth::of(cx);
-        let max = crate::prefs::sidebar_max_width(ContentWidth::of(window, cx));
-        let (resize, reset) = (self.layout.clone(), self.layout.clone());
-        div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(width - 3.))
-            .child(SplitEdge::new(
-                "sidebar-edge",
-                cx.l10n().desktop_resize_sidebar(),
-                Sizes::Before,
-                width,
-                (crate::prefs::SIDEBAR_MIN_WIDTH, max),
-                crate::prefs::SIDEBAR_WIDTH_STEP,
-                std::rc::Rc::new(move |w, _, cx| {
-                    resize.update(cx, |l, cx| l.set_sidebar_width(w, cx))
-                }),
-                std::rc::Rc::new(move |_, cx| reset.update(cx, |l, cx| l.reset_sidebar_width(cx))),
-            ))
-            .into_any_element()
-    }
-
-    /// The side pane beside the chat, when it is open and the window has
-    /// room for it beside a chat column ([`crate::views::side_pane::fitted_width`]);
-    /// otherwise its page is let go.
-    #[cfg(target_os = "macos")]
-    fn side_pane(
-        &mut self,
-        reveal: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let open = self.layout.read(cx).state.side_pane_open;
-        let width = open
-            .then(|| self.side_pane_width(reveal, window, cx))
-            .flatten();
-        match width {
-            Some(width) => Some(
-                self.side_pane
-                    .update(cx, |p, cx| p.element(width, window, cx)),
-            ),
-            None => {
-                self.release_side_pane(cx);
-                None
-            }
-        }
-    }
-
-    /// The width the side pane takes in this window, open or not, with the
-    /// sidebar showing `reveal` of itself; `None` when the window has no
-    /// room for it beside a chat column.
-    #[cfg(target_os = "macos")]
-    fn side_pane_width(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
-        let wanted = self.layout.read(cx).state.side_pane_width;
-        let sidebar = SidebarWidth::of(cx) * reveal;
-        let available = ContentWidth::of(window, cx) - sidebar;
-        crate::views::side_pane::fitted_width(available, wanted)
-    }
-
-    /// The side pane's width beside the chat this frame, when it shows.
-    #[cfg(target_os = "macos")]
-    fn side_pane_beside_chat(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
-        (self.shows_chat(cx) && self.layout.read(cx).state.side_pane_open)
-            .then(|| self.side_pane_width(reveal, window, cx))
-            .flatten()
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn side_pane_beside_chat(&self, _: f32, _: &Window, _: &App) -> Option<f32> {
-        None
-    }
-
-    /// Whether the side pane has room in this window now: Preview on a block
-    /// opens it there, else in a Preview window.
-    #[cfg(target_os = "macos")]
-    pub fn side_pane_fits(&self, window: &Window, cx: &App) -> bool {
-        let visible = self.layout.read(cx).state.sidebar_visible;
-        let reveal = SidebarReveal::of(visible, cx);
-        self.side_pane_width(reveal, window, cx).is_some()
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn side_pane(&mut self, _: f32, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
-        None
-    }
-
-    /// The side pane is not drawn: its page stops.
-    fn release_side_pane(&mut self, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
-        self.side_pane.update(cx, |p, _| p.release());
-        #[cfg(not(target_os = "macos"))]
-        let _ = cx;
     }
 }
 
@@ -1245,8 +1145,7 @@ impl Render for MainWindow {
                 }),
             )
             .on_action(cx.listener(|this, a: &HermesMenu, window, cx| {
-                let (id, command) = (a.session_id.clone(), a.command);
-                this.run_hermes(&id, command, window, cx);
+                this.run_hermes(&a.session, a.command, window, cx);
             }))
             .on_action(cx.listener(
                 |this, a: &crate::views::hermes_rooms::RoomMenu, window, cx| {
@@ -3603,7 +3502,10 @@ pub(crate) mod chat_menu_tests {
         layout.update(&mut vcx.cx, |l, cx| l.toggle_sidebar(cx));
         run(
             Box::new(HermesMenu {
-                session_id: "session-1".into(),
+                session: conduit_protocol::HermesSessionRef {
+                    id: "session-1".into(),
+                    connection: None,
+                },
                 command: HermesCommand::Rename,
             }),
             vcx,
@@ -4022,3 +3924,6 @@ mod channel_front_tests;
 
 #[cfg(test)]
 mod hermes_look_tests;
+
+#[cfg(test)]
+mod hermes_menu_tests;

@@ -9951,6 +9951,12 @@ pub struct HermesSessionDto {
     /// Mark as Unread are not offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<bool>,
+    /// The gateway it was read from: a change to it is asked with this, so
+    /// that a session of the same id on another is never the one changed. An
+    /// opaque value of its own, not `HermesChanged.connection`: it stays the
+    /// same while that gateway is used, and when it is used again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Reply to `hermes.markAllRead`.
@@ -9991,6 +9997,18 @@ pub struct HermesSessions {
 #[serde(rename_all = "camelCase")]
 pub struct HermesRef {
     pub id: String,
+}
+
+/// Params for `hermes.deleteSession` and `hermes.forkSession`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesSessionRef {
+    pub id: String,
+    /// As `HermesSessionDto.connection`, of the row the change was asked
+    /// on: refused once another gateway is in use. A delete, which can't
+    /// be undone, is refused without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Params naming a scheduled job by id, for an action on the connection
@@ -10039,6 +10057,9 @@ pub struct HermesSignInRequest {
 pub struct HermesRename {
     pub id: String,
     pub title: String,
+    /// As `HermesSessionRef.connection`. Null: not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Params for `hermes.sessions.update`: the flags to change on session
@@ -10057,6 +10078,9 @@ pub struct HermesSessionUpdate {
     /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<bool>,
+    /// As `HermesSessionRef.connection`. Null: not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Params for `hermes.sessions.search`: the gateway's full-text search of
@@ -10097,6 +10121,9 @@ pub struct HermesSessionSearchHitDto {
     /// Set aside in the list's Archived row: its menu offers Unarchive.
     #[serde(default)]
     pub archived: bool,
+    /// As `HermesSessionDto.connection`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
 }
 
 /// Reply to `hermes.sessions.search`.
@@ -17018,6 +17045,10 @@ pub struct ServerAddressSaveResult {
     /// The host `ServerAddressConfirmation.sendSession` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// What the question of `servers.useHttps` is about: a yes to it goes
+    /// back with this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -17088,6 +17119,11 @@ pub struct ServerUseHttpsRequest {
     /// in use at https already, it is done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// `ServerAddressSaveResult.confirmationId` of the last question. A yes
+    /// below counts only with it, for what was asked under it: with the address
+    /// in use or its https one another by now, it is asked again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
     /// As in `ServerAddressSaveRequest`.
     #[serde(default)]
     pub send_session_confirmed: bool,
@@ -26897,25 +26933,25 @@ pub mod methods {
         type Result = super::HermesSessions;
     }
 
-    /// `hermes.deleteSession`: HermesRef -> HermesSessions.
+    /// `hermes.deleteSession`: HermesSessionRef -> HermesSessions.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct HermesDeleteSession;
 
     impl RpcMethod for HermesDeleteSession {
         const NAME: &'static str = "hermes.deleteSession";
-        type Params = super::HermesRef;
+        type Params = super::HermesSessionRef;
         type Result = super::HermesSessions;
     }
 
     /// A copy of a session to go on from; answers with the new one.
     ///
-    /// `hermes.forkSession`: HermesRef -> HermesSessionDto.
+    /// `hermes.forkSession`: HermesSessionRef -> HermesSessionDto.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct HermesForkSession;
 
     impl RpcMethod for HermesForkSession {
         const NAME: &'static str = "hermes.forkSession";
-        type Params = super::HermesRef;
+        type Params = super::HermesSessionRef;
         type Result = super::HermesSessionDto;
     }
 
@@ -30530,12 +30566,12 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "hermes.deleteSession",
-        params: Some("HermesRef"),
+        params: Some("HermesSessionRef"),
         result: Some("HermesSessions"),
     },
     MethodSpec {
         name: "hermes.forkSession",
-        params: Some("HermesRef"),
+        params: Some("HermesSessionRef"),
         result: Some("HermesSessionDto"),
     },
     MethodSpec {
@@ -32643,6 +32679,7 @@ pub mod conformance {
         "HermesRoomView",
         "HermesRooms",
         "HermesSessionDto",
+        "HermesSessionRef",
         "HermesSessionSearch",
         "HermesSessionSearchHitDto",
         "HermesSessionSearchResults",
@@ -33538,6 +33575,7 @@ pub mod conformance {
             "HermesRoomView" => roundtrip::<super::HermesRoomView>(json),
             "HermesRooms" => roundtrip::<super::HermesRooms>(json),
             "HermesSessionDto" => roundtrip::<super::HermesSessionDto>(json),
+            "HermesSessionRef" => roundtrip::<super::HermesSessionRef>(json),
             "HermesSessionSearch" => roundtrip::<super::HermesSessionSearch>(json),
             "HermesSessionSearchHitDto" => roundtrip::<super::HermesSessionSearchHitDto>(json),
             "HermesSessionSearchResults" => roundtrip::<super::HermesSessionSearchResults>(json),
@@ -33983,6 +34021,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x05f31cbe7323, // constant kEventNotification
     0x234107725f72, // constant kMaxUiFontSize
     0x61047fdbc0c6, // constant kMinUiFontSize
+    0xee4e3ef42a7a, // constant kWaitNotification
+    0xe52ecd8e16cd, // constant kWaitToken
     0x2985ed73dc40, // constant negotiatedSubprotocol
     0xf3c6cae3e470, // constant redactedOutsideDart
     0xf87a215298e1, // constant reservedMethodPrefixes
@@ -34412,7 +34452,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9f9313ae485d, // dto HermesQueuedTurnEdit
     0x0048a2d1ba53, // dto HermesQueuedTurnRef
     0xb02d7ab62a17, // dto HermesRef
-    0xff46d6fc084d, // dto HermesRename
+    0xf0e1676169af, // dto HermesRename
     0x3f5212c48627, // dto HermesRoomActionDto
     0xa1dff598dd85, // dto HermesRoomAnswer
     0xb202c18e3fd4, // dto HermesRoomContextDto
@@ -34430,11 +34470,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0d1ad8850859, // dto HermesRoomStopped
     0x68fca178fd5b, // dto HermesRoomView
     0x58dddf87a30e, // dto HermesRooms
-    0xa9578d91ff8d, // dto HermesSessionDto
+    0x80b2502516e1, // dto HermesSessionDto
+    0x7a13e1d2801e, // dto HermesSessionRef
     0xed5a35a9173a, // dto HermesSessionSearch
-    0xaa992d1de32c, // dto HermesSessionSearchHitDto
+    0xf74930ac564a, // dto HermesSessionSearchHitDto
     0x54e49436bf73, // dto HermesSessionSearchResults
-    0xb60aeb065ec6, // dto HermesSessionUpdate
+    0xc8c9af6f7b29, // dto HermesSessionUpdate
     0xd79599d8c0aa, // dto HermesSessions
     0x9037816f95c8, // dto HermesSettingChange
     0xf505769c3ea7, // dto HermesSettingDto
@@ -34662,7 +34703,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa18b9b49c231, // dto ServerAddressRemoveRequest
     0x73ecd2759094, // dto ServerAddressReorderRequest
     0x3b323fe349e2, // dto ServerAddressSaveRequest
-    0xc8695e9b7286, // dto ServerAddressSaveResult
+    0x884fce236e6f, // dto ServerAddressSaveResult
     0xb493e478180a, // dto ServerAddresses
     0x99a3c82ac044, // dto ServerDraft
     0xa73633c7fcf6, // dto ServerFile
@@ -34672,7 +34713,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x4dd05af60b7d, // dto ServerRef
     0xc658b646802c, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
-    0xdfb88d5bc4dd, // dto ServerUseHttpsRequest
+    0x811b8fabe2bc, // dto ServerUseHttpsRequest
     0x52d8c5a35582, // dto ServerVersionRef
     0x9055f5085510, // dto ServerWrittenRowDto
     0x13b7186f2aad, // dto ServersChanged
@@ -35299,8 +35340,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x124714359c8b, // method hermes.dashboard.start
     0xa5ff9c0ff864, // method hermes.decisions.answer
     0x05d7cee2b62b, // method hermes.deleteJob
-    0xc7e223f9b35e, // method hermes.deleteSession
-    0xcf7532319c99, // method hermes.forkSession
+    0xa0c9103adc19, // method hermes.deleteSession
+    0x9e95cb4acfd7, // method hermes.forkSession
     0x3f6f033ac1b4, // method hermes.gatewayFallbacks.get
     0x2761c2176763, // method hermes.gatewayFallbacks.set
     0xbdaee73aea99, // method hermes.gatewayModel.get

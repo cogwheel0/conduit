@@ -5,73 +5,41 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     required String filePath,
     required String fileName,
     required bool isImage,
-    required bool selectedModelSupportsImages,
-    required bool selectedModelSupportsOpenRouterPdf,
-    required int maxImages,
+    required DirectAttachmentLimits limits,
     required UploadAttempt inflight,
   }) async {
     final shownName = directShownFileName(fileName);
-    if (!isImage) {
-      final isOpenRouterPdf =
-          selectedModelSupportsOpenRouterPdf &&
-          isDirectOpenRouterPdfFileNameSupported(fileName);
-      if (!isOpenRouterPdf &&
-          !isDirectLocalDocumentFileNameSupported(fileName)) {
-        throw DirectFileRefusedException(
-          FileRefusal(FileRefusalReason.fileUnsupported, name: shownName),
-        );
-      }
-      final attachments = _ref.read(attachedFilesProvider);
-      final documentPaths = <String>{
-        for (final attachment in attachments)
-          if (attachment.isImage != true &&
-              attachment.status != FileUploadStatus.failed)
-            attachment.file.path,
-        filePath,
-      };
-      if (documentPaths.length > kDirectMaxLocalDocuments) {
-        throw const DirectFileRefusedException(
-          FileRefusal(
-            FileRefusalReason.tooManyFiles,
-            limit: kDirectMaxLocalDocuments,
+    final file = File(filePath);
+    final stat = isImage ? null : await file.stat();
+    _throwIfOperationNotActive(filePath, inflight);
+    final others = <String, FileUploadState>{
+      for (final attachment in _ref.read(attachedFilesProvider))
+        if (attachment.file.path != filePath &&
+            attachment.status != FileUploadStatus.failed)
+          attachment.file.path: attachment,
+    };
+    // Pictures are weighed below, once each is known to need shrinking or not.
+    final verdict = directFileVerdict(
+      name: fileName,
+      bytes: stat?.size ?? 0,
+      isImage: isImage,
+      limits: limits,
+      others: [
+        for (final other in others.values)
+          DirectTrayFile(
+            name: other.fileName,
+            isImage: other.isImage == true,
+            bytes: other.isImage == true ? 0 : other.fileSize,
           ),
-        );
-      }
-      final file = File(filePath);
-      final stat = await file.stat();
-      _throwIfOperationNotActive(filePath, inflight);
-      if (stat.size > kDirectMaxLocalDocumentBytes) {
-        throw DirectFileRefusedException(
-          FileRefusal.over(
-            FileRefusalReason.fileTooLarge,
-            kDirectMaxLocalDocumentBytes,
-            name: shownName,
-          ),
-        );
-      }
-      if (isOpenRouterPdf) {
-        final pdfBytesByPath = <String, int>{
-          for (final attachment in attachments)
-            if (attachment.isImage != true &&
-                attachment.status != FileUploadStatus.failed &&
-                isDirectOpenRouterPdfFileNameSupported(attachment.fileName))
-              attachment.file.path: attachment.fileSize,
-          filePath: stat.size,
-        };
-        var aggregatePdfBytes = 0;
-        for (final bytes in pdfBytesByPath.values) {
-          aggregatePdfBytes += bytes;
-          _throwIfOperationNotActive(filePath, inflight);
-          if (aggregatePdfBytes > _kDirectMaxAggregatePdfBytes) {
-            throw DirectFileRefusedException(
-              FileRefusal.over(
-                FileRefusalReason.tooLargeTogether,
-                _kDirectMaxAggregatePdfBytes,
-              ),
-            );
-          }
-        }
-      }
+      ],
+    );
+    if (verdict.refusal case final refusal?) {
+      throw DirectFileRefusedException(
+        _directRefusal(refusal, verdict.limit, shownName),
+      );
+    }
+    if (stat != null) {
+      final isOpenRouterPdf = verdict.kind == DirectFileKind.openRouterPdf;
       final opaqueId = _localDocumentOpaqueId(file, stat);
       _updatePreparedDirectState(
         filePath: filePath,
@@ -85,49 +53,29 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       return;
     }
 
-    if (!selectedModelSupportsImages) {
-      throw const DirectFileRefusedException(
-        FileRefusal(FileRefusalReason.modelReadsNoImages),
-      );
-    }
-
-    final attachments = _ref.read(attachedFilesProvider);
-    final imagesByPath = <String, FileUploadState>{
-      for (final attachment in attachments)
-        if (attachment.isImage == true &&
-            attachment.status != FileUploadStatus.failed)
-          attachment.file.path: attachment,
-    };
-    final imagePaths = <String>{...imagesByPath.keys, filePath};
-    if (imagePaths.length > maxImages) {
-      throw DirectFileRefusedException(
-        FileRefusal(FileRefusalReason.tooManyImages, limit: maxImages),
-      );
-    }
-
     var settledImageBytes = 0;
     final shrinkable = <({String path, int bytes})>[];
-    for (final path in imagePaths) {
-      if (path == filePath) continue;
-      final attachment = imagesByPath[path];
+    final images = {
+      for (final MapEntry(key: path, value: other) in others.entries)
+        if (other.isImage == true) path: other,
+    };
+    for (final MapEntry(key: path, value: attachment) in images.entries) {
       final preparedDataUrl =
-          attachment?.base64DataUrl ??
-          ((attachment?.fileId?.startsWith('data:image/') ?? false)
-              ? attachment!.fileId
+          attachment.base64DataUrl ??
+          ((attachment.fileId?.startsWith('data:image/') ?? false)
+              ? attachment.fileId
               : null);
       final bytes = preparedDataUrl != null
           ? decodedImageByteLength(preparedDataUrl)
           : await File(path).length();
       _throwIfOperationNotActive(filePath, inflight);
-      if (preparedDataUrl == null &&
-          attachment != null &&
-          convertsImageToFit(attachment.fileName)) {
+      if (preparedDataUrl == null && convertsImageToFit(attachment.fileName)) {
         shrinkable.add((path: path, bytes: bytes));
         continue;
       }
       settledImageBytes += bytes;
       if (settledImageBytes > kDirectMaxDecodedImageBytes) {
-        throw _directImagesTooLarge(imagePaths.length == 1 ? shownName : null);
+        throw _directImagesTooLarge(null);
       }
     }
     final inline = await _inlineImageSource(
@@ -175,6 +123,38 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     // deletion from this async continuation cannot be made atomic with a user
     // cancelling and re-staging different bytes at the exact same pathname.
   }
+
+  FileRefusal _directRefusal(
+    DirectAttachmentRefusal refusal,
+    int? limit,
+    String? name,
+  ) => switch (refusal) {
+    DirectAttachmentRefusal.unsupportedDocument => FileRefusal(
+      FileRefusalReason.fileUnsupported,
+      name: name,
+    ),
+    DirectAttachmentRefusal.tooManyDocuments => FileRefusal(
+      FileRefusalReason.tooManyFiles,
+      limit: limit,
+    ),
+    DirectAttachmentRefusal.documentTooLarge => FileRefusal.over(
+      FileRefusalReason.fileTooLarge,
+      limit!,
+      name: name,
+    ),
+    DirectAttachmentRefusal.pdfsTooLarge ||
+    DirectAttachmentRefusal.imagesTooLarge => FileRefusal.over(
+      FileRefusalReason.tooLargeTogether,
+      limit!,
+    ),
+    DirectAttachmentRefusal.noImages => const FileRefusal(
+      FileRefusalReason.modelReadsNoImages,
+    ),
+    DirectAttachmentRefusal.tooManyImages => FileRefusal(
+      FileRefusalReason.tooManyImages,
+      limit: limit,
+    ),
+  };
 
   void _updatePreparedDirectState({
     required String filePath,

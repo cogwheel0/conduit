@@ -169,6 +169,7 @@ readOnly
 temporaryChat
 nativeChatPageStepAside
 chatBackendModelUnavailable
+unableToLoadModels
 chatBackendSignInRequired
 chatBackendHermesNotSetUp
 chatBackendHermesTurnedOff

@@ -421,6 +421,86 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
     }
   }
 
+  /// A session edit over REST ([method] `DELETE` or `PATCH` with [body]).
+  /// Hermes 0.22.3+ fences session edits: the edit must name the revision
+  /// and generation its `mutation-snapshot` reports, under a request id a
+  /// retry can repeat, or it is refused with 409 `client_upgrade_required`.
+  /// An older dashboard has no snapshot route (404) and takes the plain
+  /// edit. A session that no longer exists has nothing to edit.
+  ///
+  /// A chat made before the gateway kept sessions itself has no owner
+  /// there, and a session authority lets only its owner's socket take it
+  /// over: REST answers 403, and the same edit is sent as `session.mutate`.
+  Future<void> _fencedSessionWrite(
+    String storedId,
+    String method, {
+    Map<String, Object?>? body,
+    CancelToken? cancelToken,
+  }) async {
+    final path = '/api/sessions/${Uri.encodeComponent(storedId)}';
+    final scope = _sessionScope(storedId);
+    Map<String, dynamic>? snapshot;
+    try {
+      snapshot = _object(
+        await _requestJson(
+          'GET',
+          '$path/mutation-snapshot',
+          query: scope,
+          cancelToken: cancelToken,
+        ),
+      );
+    } catch (error) {
+      if (_hermesDesktopHttpStatus(error) != 404) rethrow;
+    }
+    if (snapshot != null && snapshot['exists'] == false) return;
+    final revision = snapshot?['runtime_revision'];
+    final generation = snapshot?['runtime_generation'];
+    final fences = <String, Object?>{
+      if (snapshot != null) ...{
+        'request_id': const Uuid().v4(),
+        if (revision is int) 'expected_revision': revision,
+        if (generation is int) 'expected_generation': generation,
+      },
+    };
+    Future<void> send() => _requestJson(
+      method,
+      path,
+      query: body == null ? {...scope, ...fences} : scope,
+      body: body == null ? null : {...body, ...scope, ...fences},
+      cancelToken: cancelToken,
+    );
+    try {
+      await send();
+    } catch (error) {
+      if (snapshot == null || _hermesDesktopHttpStatus(error) != 403) rethrow;
+      await _ensureConnected();
+      if (!_canonical) rethrow;
+      if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+      await _rpc.request<Object?>(
+        'session.mutate',
+        params: {
+          'session_id': storedId,
+          'operation': body == null ? 'delete' : 'sidebar',
+          'payload': body ?? const <String, Object?>{},
+          ...fences,
+          ...scope,
+        },
+      );
+      if (body != null) return;
+      // Hermes removes a deleted chat's files only when asked over REST. The
+      // same request is answered from its receipt there and does that.
+      try {
+        await send();
+      } catch (error) {
+        DebugLogger.warning(
+          'session-files-after-delete-failed',
+          scope: 'hermes/desktop/sessions',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+    }
+  }
+
   /// Leaves [binding]'s event stream on this socket (`session.detach`).
   Future<void> _canonicalDetach(HermesSessionBinding binding) async {
     final session = _canonicalSessions[binding.runtimeId];

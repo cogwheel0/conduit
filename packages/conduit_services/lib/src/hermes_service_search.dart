@@ -66,6 +66,7 @@ extension HermesServiceSearch on HermesService {
                   snippet: hit.snippet,
                   updatedAtMs: hit.updatedAt?.millisecondsSinceEpoch,
                   archived: hit.archived,
+                  connection: connection.row,
                 ),
           ],
         );
@@ -122,6 +123,7 @@ extension HermesServiceSearch on HermesService {
             title: session.title,
             updatedAtMs: session.updatedAt?.millisecondsSinceEpoch,
             archived: session.archived,
+            connection: connection.row,
           ),
       ],
     );

@@ -19,16 +19,37 @@ public func hermesRowActions(_ session: HermesSessionDto) -> [HermesRowAction] {
 }
 
 /// What a session's row actions go to: the Hermes list, or the chat page
-/// for its open session (`ChatPageHermesActions`).
+/// for its open session (`ChatPageHermesActions`). Each names the connection
+/// the row was read from as its menu was made: a session of the same id on
+/// another connection, in use by the time of the pick, is never the one
+/// changed.
 @MainActor
 public protocol HermesRowActing: AnyObject {
-  func setPinned(_ id: String, _ pinned: Bool) async
-  func setArchived(_ id: String, _ archived: Bool) async
-  func hide(_ id: String) async
-  func fork(_ id: String) async
-  func rename(_ id: String, to title: String) async
+  func setPinned(_ session: HermesSessionRef, _ pinned: Bool) async
+  func setArchived(_ session: HermesSessionRef, _ archived: Bool) async
+  func hide(_ session: HermesSessionRef) async
+  func fork(_ session: HermesSessionRef) async
+  func rename(_ session: HermesSessionRef, to title: String) async
   /// Asked once the person has confirmed it.
-  func delete(_ id: String) async
+  func delete(_ session: HermesSessionRef) async
+}
+
+extension HermesSessionDto {
+  /// The session and the connection it was read from, for a change to it.
+  var ref: HermesSessionRef { HermesSessionRef(id: id, connection: connection) }
+}
+
+extension HermesSessionRef {
+  func update(pinned: Bool? = nil, archived: Bool? = nil, hidden: Bool? = nil, unread: Bool? = nil)
+    -> HermesSessionUpdate
+  {
+    HermesSessionUpdate(
+      id: id, pinned: pinned, archived: archived, hidden: hidden, unread: unread, connection: connection)
+  }
+
+  func rename(_ title: String) -> HermesRename {
+    HermesRename(id: id, title: title, connection: connection)
+  }
 }
 
 /// An action on a session that did not happen, to say so.
@@ -1093,48 +1114,47 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
 
   // MARK: Actions
 
-  public func setPinned(_ id: String, _ pinned: Bool) async {
-    await change(id, failing: .update) {
-      try await $0.call(Methods.HermesSessionsUpdate.self, HermesSessionUpdate(id: id, pinned: pinned))
+  public func setPinned(_ session: HermesSessionRef, _ pinned: Bool) async {
+    await change(session.id, failing: .update) {
+      try await $0.call(Methods.HermesSessionsUpdate.self, session.update(pinned: pinned))
     }
   }
 
-  public func setArchived(_ id: String, _ archived: Bool) async {
-    await change(id, failing: .update, leaves: archived) {
-      try await $0.call(
-        Methods.HermesSessionsUpdate.self, HermesSessionUpdate(id: id, archived: archived))
+  public func setArchived(_ session: HermesSessionRef, _ archived: Bool) async {
+    await change(session.id, failing: .update, leaves: archived) {
+      try await $0.call(Methods.HermesSessionsUpdate.self, session.update(archived: archived))
     }
   }
 
   /// Out of every list; Hermes settings' Hidden Chats has it.
-  public func hide(_ id: String) async {
-    let hidden = await change(id, failing: .update, leaves: true, offHits: true) {
-      try await $0.call(Methods.HermesSessionsUpdate.self, HermesSessionUpdate(id: id, hidden: true))
+  public func hide(_ session: HermesSessionRef) async {
+    let hidden = await change(session.id, failing: .update, leaves: true, offHits: true) {
+      try await $0.call(Methods.HermesSessionsUpdate.self, session.update(hidden: true))
     }
     if hidden { notice = .hidden }
   }
 
-  public func rename(_ id: String, to title: String) async {
+  public func rename(_ session: HermesSessionRef, to title: String) async {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
-    await change(id, failing: .rename) {
-      try await $0.call(Methods.HermesRenameSession.self, HermesRename(id: id, title: trimmed))
+    await change(session.id, failing: .rename) {
+      try await $0.call(Methods.HermesRenameSession.self, session.rename(trimmed))
     }
   }
 
   /// Asked once the person has confirmed it.
-  public func delete(_ id: String) async {
-    await change(id, failing: .delete, leaves: true, offHits: true) {
-      try await $0.call(Methods.HermesDeleteSession.self, HermesRef(id: id))
+  public func delete(_ session: HermesSessionRef) async {
+    await change(session.id, failing: .delete, leaves: true, offHits: true) {
+      try await $0.call(Methods.HermesDeleteSession.self, session)
     }
   }
 
   /// A copy to go on from, listed as Hermes lists it; it does not open, as
   /// in the Flutter sidebar.
-  public func fork(_ id: String) async {
+  public func fork(_ session: HermesSessionRef) async {
     guard let client else { return }
     do {
-      _ = try await client.call(Methods.HermesForkSession.self, HermesRef(id: id))
+      _ = try await client.call(Methods.HermesForkSession.self, session)
     } catch {
       failure = .failed(.fork, error)
       return
@@ -1386,7 +1406,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
           ?? HermesSessionDto(
             id: hit.sessionId, chatId: hit.chatId, title: hit.title,
             listTitle: hit.title.isEmpty ? nil : hit.title, updatedAtMs: hit.updatedAtMs,
-            archived: hit.archived)
+            archived: hit.archived, connection: hit.connection)
         rows.append(line(session, inSearch: true))
       }
     }

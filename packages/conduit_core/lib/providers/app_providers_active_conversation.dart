@@ -169,6 +169,7 @@ class ActiveConversationNotifier extends Notifier<Conversation?> {
         ? conversation != null
         : conversation == null ||
               !isSameStoredConversation(previous, conversation);
+    if (previous != null && conversation == null) _boxLeaves(previous);
     if (selectionChanged) {
       ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
     }
@@ -190,7 +191,12 @@ class ActiveConversationNotifier extends Notifier<Conversation?> {
     );
   }
 
+  void _boxLeaves(Conversation chat) => ref
+      .read(attachedFilesProvider.notifier)
+      .chatChanged(from: chat.id, to: null);
+
   void clear() {
+    if (state case final Conversation left) _boxLeaves(left);
     ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
     state = null;
   }

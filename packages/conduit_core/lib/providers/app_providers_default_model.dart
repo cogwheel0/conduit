@@ -834,9 +834,41 @@ Model? resolveSafeRemoteDefaultModel(
 /// used on this device.
 const kDefaultModelWait = Duration(seconds: 5);
 
+/// Waits for LibreChat's catalog for a send, where it is unread
+/// ([libreChatCatalogUnread]): asked for again at once after a try that failed,
+/// which may have been the last. Throws when this try fails too, or takes longer
+/// than [kDefaultModelWait].
+final libreChatCatalogForSendProvider = Provider<Future<void> Function()>((
+  ref,
+) {
+  // Through the container: Riverpod pauses the listeners of a provider
+  // nothing listens to.
+  final container = ref.container;
+  return () async {
+    final before = container.read(libreChatModelCatalogProvider);
+    if (!libreChatCatalogUnread(before)) return;
+    if (before.hasError) container.invalidate(libreChatModelCatalogProvider);
+    final answered = Completer<void>();
+    final reading = container.listen(libreChatModelCatalogProvider, (_, now) {
+      if (answered.isCompleted) return;
+      if (!libreChatCatalogUnread(now)) {
+        answered.complete();
+      } else if (now.hasError && !identical(now.error, before.error)) {
+        answered.completeError(now.error!, now.stackTrace);
+      }
+    }, fireImmediately: true);
+    try {
+      await answered.future.timeout(kDefaultModelWait);
+    } finally {
+      reading.close();
+    }
+  };
+});
+
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
-/// charge, its catalog is waited for first. Null when there is none to take,
+/// charge, its catalog is waited for first
+/// ([libreChatCatalogForSendProvider]). Null when there is none to take,
 /// it can't be worked out, or a server that listed its models doesn't name its
 /// default in time; the header still shows it when it comes.
 ///
@@ -851,10 +883,9 @@ Future<Model?> modelForUnpickedSend(
   }
   if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
     try {
-      await read(libreChatModelCatalogProvider.future);
+      await read(libreChatCatalogForSendProvider)();
     } catch (_) {
-      // A refresh that failed keeps the models it last listed: one of
-      // those is taken, when there are any.
+      // A Direct or Hermes model may still be the default.
     }
   }
   final answer = read(defaultModelProvider.future);
@@ -878,6 +909,14 @@ Future<Model?> modelForUnpickedSend(
     return null;
   }
 }
+
+/// Whether a send that found no model has none because LibreChat, in charge,
+/// has not said what it offers.
+bool libreChatModelsUnread(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
+    libreChatCatalogUnread(read(libreChatModelCatalogProvider));
 
 /// The model a Hermes session's chat goes on with when none is selected: the
 /// first Hermes one listed ([hermesSessionChatModel]), else the connection's

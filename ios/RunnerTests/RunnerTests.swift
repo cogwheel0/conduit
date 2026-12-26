@@ -152,7 +152,7 @@ class RunnerTests: XCTestCase {
     let controller = NativeWebSignInViewController(
       request: PlatformWebSignInRequest(
         sessionId: "test-sign-in", title: "Sign In", url: start.absoluteString,
-        checkScript: "return false;", checkUrl: start.absoluteString,
+        pageScript: "", checkScript: "return false;", checkUrl: start.absoluteString,
         cancelLabel: "Cancel", reloadLabel: "Retry", loadFailedMessage: "Failed"),
       startURL: start,
       allowsNavigation: { _, answer in answer(true) },
