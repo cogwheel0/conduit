@@ -261,9 +261,12 @@ impl InterfaceStore {
     ) {
         use super::connection::ConnectionEvent;
         match event {
-            ConnectionEvent::Connected { .. }
-            | ConnectionEvent::Gap
-            | ConnectionEvent::LocalDataReset { .. } => self.account_changed(cx),
+            ConnectionEvent::Connected { .. } | ConnectionEvent::LocalDataReset { .. } => {
+                // One daemon session's word: the next list has the new one's.
+                self.in_charge.clear();
+                self.account_changed(cx);
+            }
+            ConnectionEvent::Gap => self.account_changed(cx),
             ConnectionEvent::Daemon(event) => match event.as_ref() {
                 conduit_protocol::Event::SettingsInterfaceChanged => self.refresh(cx),
                 conduit_protocol::Event::AccountsChanged(changed) => {
@@ -588,6 +591,70 @@ mod tests {
             changed("", cx);
             assert!(!shown(cx).0, "nobody known to be in charge kept them");
             read(cx);
+        }
+    }
+    /// Who is in charge is one daemon session's word: after a new one, the
+    /// list says it anew, and the first change by the same account keeps the
+    /// settings.
+    #[gpui_kit::test]
+    fn a_new_daemon_session_says_anew_who_is_in_charge(cx: &mut TestAppContext) {
+        use crate::stores::connection::ConnectionEvent;
+        use conduit_protocol::{AccountList, AccountsChanged, Event};
+        for reset in [false, true] {
+            let daemon = FakeDaemon::new();
+            let scratch = crate::temp_dir_kept_for_test();
+            let stores = cx.update(|cx| {
+                let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+                wire(&stores, cx);
+                stores
+            });
+            let store = stores.interface.clone();
+            let list = |in_charge: &str, cx: &mut TestAppContext| {
+                stores.accounts.update(cx, |a, cx| {
+                    a.list = Some(AccountList {
+                        in_charge: in_charge.into(),
+                        ..Default::default()
+                    });
+                    cx.notify();
+                });
+                cx.run_until_parked();
+            };
+            list("last session's", cx);
+            // As the stores do on a new session.
+            stores.accounts.update(cx, |a, cx| a.reset(cx));
+            let began = if reset {
+                ConnectionEvent::LocalDataReset {
+                    moved_to: scratch.clone(),
+                }
+            } else {
+                ConnectionEvent::Connected {
+                    handshake: Box::new(crate::stores::session::tests::handshake(None)),
+                    request: stores
+                        .connection
+                        .read_with(cx, |c, _| c.handshake_request()),
+                }
+            };
+            store.update(cx, |s, cx| s.on_connection(&began, cx));
+            cx.run_until_parked();
+            list("this session's", cx);
+            daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+                available: true,
+                speech_auto_send: true,
+                ..Default::default()
+            });
+            store.update(cx, |s, cx| s.refresh(cx));
+            cx.run_until_parked();
+            daemon.on::<methods::SettingsInterface>(|_| Err(refused()));
+            let changed = AccountsChanged {
+                in_charge: "this session's".into(),
+                ..Default::default()
+            };
+            let event = ConnectionEvent::Daemon(Box::new(Event::AccountsChanged(changed)));
+            store.update(cx, |s, cx| s.on_connection(&event, cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert!(s.settings().speech_auto_send, "local data reset: {reset}")
+            });
         }
     }
 }

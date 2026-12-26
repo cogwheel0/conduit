@@ -308,12 +308,16 @@ extension TurnsQueue on TurnsService {
     final scope = session.scope.container;
     session.holds++;
     try {
+      final queue = scope.read(chatDraftQueueProvider.notifier);
+      EarlierMessages? earlier;
       if (scope.read(selectedModelProvider) case final model?
-          when earlierMessagesNotSent(scope) != null) {
-        await _agreedToEarlier(session, model, request.earlierMessages);
+          when scope.read(activeChatDraftQueueProvider) != null) {
+        earlier = _agreedTo(session, model, request.earlierMessages);
       }
+      final agreed = earlier == null ? null : await _yesTo(earlier, session);
       if (!session.scope.isDisposed) {
-        scope.read(chatDraftQueueProvider.notifier).retryAdmission();
+        // The batch takes the chat along as it goes out, if one does.
+        queue.retryAdmission(agreed: agreed);
       }
       return _publishQueue(session, force: true);
     } finally {
@@ -441,6 +445,13 @@ extension TurnsQueue on TurnsService {
       admissionFailed: queue.admissionFailed,
       refusal: queue.admissionFailed ? queue.refusal : null,
       refusalArgs: switch (queue) {
+        _
+            when unsaid != null &&
+                !mayStartTemporaryChat(
+                  scope.read,
+                  scope.read(selectedModelProvider),
+                ) =>
+          _cannotGoOn.args,
         _ when unsaid != null =>
           _notAgreed(unsaid).args,
         ChatDraftQueue(admissionFailed: false) => null,
@@ -512,6 +523,7 @@ extension TurnsQueue on TurnsService {
     void Function(ChatSendPlaceholderHandle handle)?
     onAssistantPlaceholderCreated,
     void Function()? onCommitted,
+    EarlierMessagesYes? agreed,
   }) {
     final account = AccountScope.capture(_container);
     final scope = session.scope.container;
@@ -574,6 +586,7 @@ extension TurnsQueue on TurnsService {
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
                 onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+                agreed: agreed,
                 onCommitted: onCommitted,
                 sent: sent,
               ),
@@ -629,12 +642,14 @@ extension TurnsQueue on TurnsService {
     onAssistantPlaceholderCreated,
     void Function()? onCommitted,
     required Completer<void> sent,
+    EarlierMessagesYes? agreed,
   }) async {
     final pending = session.pending;
     final sending = durableSend(
       scope,
       text,
       fileIds,
+      agreed: agreed,
       attachmentStates: attachmentStates,
       toolIds: toolIds,
       contextAttachments: contextAttachments,
@@ -723,6 +738,17 @@ typedef _RemovedDraft = ({
 
 extension on _RemovedDraft {
   bool restorable(DateTime now) => now.difference(at) <= _restoreWindow;
+
+  /// The same, once its chat goes on as [chatId].
+  _RemovedDraft inChat(String chatId) => (
+    chatId: chatId,
+    queue: queue,
+    draft: draft,
+    index: index,
+    files: files,
+    seenOrder: seenOrder,
+    at: at,
+  );
 }
 
 /// A queued batch that found its queue held once it could go: nothing was

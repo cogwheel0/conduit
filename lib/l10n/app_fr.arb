@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Deuxième modèle",
   "chatCompareChooseModel": "Choisir un modèle",
   "chatCompareStart": "Comparer",
+  "chatCompareOnlySearches": "Seul {model} recherche sur le Web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Seul {model} crée des images.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "La comparaison de modèles n'est pas disponible dans ce chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} n'est pas disponible sur ce serveur.} other{{models} ne sont pas disponibles sur ce serveur.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4816,6 +4834,7 @@
   "computerZoom": "Agrandir",
   "temporaryChatsTurnedOff": "Votre serveur a désactivé les chats temporaires pour votre compte.",
   "temporaryChatNotAllowed": "Votre serveur a désactivé les chats temporaires pour votre compte. Désactivez le chat temporaire pour envoyer.",
+  "temporaryChatCannotGoOn": "Votre serveur a désactivé les chats temporaires pour votre compte. Enregistrez le chat pour envoyer avec ce modèle, ou choisissez-en un qui ne vient pas de ce serveur.",
   "temporaryChatFileNotUploaded": "Votre serveur a désactivé les chats temporaires pour votre compte, ce fichier n’a donc pas été envoyé. Une fois le chat temporaire désactivé, retirez-le et ajoutez-le à nouveau.",
   "libreChatTemporaryChatOff": "LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer.",
   "libreChatTitle": "LibreChat",
