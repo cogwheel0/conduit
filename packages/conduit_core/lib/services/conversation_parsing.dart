@@ -9,6 +9,8 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
     show ChatBlobMapper;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show kChatStorageKindMetadataKey;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show hermesSessionCandidate, kHermesSessionCandidateMetadataKey;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart'
@@ -540,6 +542,16 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
     ..._coerceJsonMap(msgData['metadata']),
     ..._coerceJsonMap(historyMsg?['metadata']),
   };
+
+  // The session a Hermes answer names stays as a candidate, under a name
+  // nothing takes for the real one.
+  final hermesSession = role == 'assistant'
+      ? hermesSessionCandidate(metadata)
+      : null;
+  metadata.remove(kHermesSessionCandidateMetadataKey);
+  if (hermesSession != null) {
+    metadata[kHermesSessionCandidateMetadataKey] = hermesSession;
+  }
 
   // Hermes transport/approval metadata is app-owned runtime provenance. Never
   // let an OpenWebUI payload manufacture authenticated Hermes actions.

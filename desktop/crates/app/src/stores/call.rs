@@ -687,16 +687,8 @@ impl CallStore {
                 if *done {
                     self.said.push(text.clone());
                 }
-                self.send(
-                    CallReport {
-                        kind: Some(CallReportKind::Words),
-                        listen: id,
-                        text: Some(text.clone()),
-                        done: *done,
-                        ..Default::default()
-                    },
-                    cx,
-                );
+                let words = self.ears.read(cx).words_report(id, text, *done);
+                self.send(words, cx);
             }
             DictationEvent::Ended { .. } => {
                 let notice = self.ears.read(cx).notice.clone();

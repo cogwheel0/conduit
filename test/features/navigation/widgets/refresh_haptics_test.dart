@@ -1,4 +1,8 @@
 import 'package:conduit/features/navigation/widgets/chats_drawer.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/features/notes/widgets/notes_list_tab.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -146,5 +150,38 @@ void main() {
         }
       },
     );
+
+    testWidgets('an empty Notes page is pulled down to refresh on $platform', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final calls = _recordHaptics(tester);
+        final controllers = SidebarTestSidebarHarnessControllers(
+          initialTab: SidebarTabId.notes,
+        );
+        await tester.pumpWidget(
+          sidebarTestBuildHarness(
+            controllers: controllers,
+            initialLocation: Routes.notes,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final page = find.byType(NotesListTab);
+        final empty = AppLocalizations.of(tester.element(page))!.noNotesYet;
+        expect(
+          find.descendant(of: page, matching: find.text(empty)),
+          findsOneWidget,
+        );
+        calls.clear();
+        await tester.drag(page, const Offset(0, 500));
+        await tester.pumpAndSettle();
+        expect(controllers.noteRefreshCalls, 1);
+        expect(calls, hasLength(1));
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   }
 }

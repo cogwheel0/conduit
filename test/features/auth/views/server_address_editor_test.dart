@@ -522,7 +522,7 @@ void main() {
     debugIsWebViewSupportedOverride = true;
     addTearDown(() => debugIsWebViewSupportedOverride = null);
     final previousOverrides = HttpOverrides.current;
-    HttpOverrides.global = _RedirectsToHttps();
+    HttpOverrides.global = _ProxiedBehindHttps();
     addTearDown(() => HttpOverrides.global = previousOverrides);
     final server = (await tester.runAsync(() async {
       await storage.saveServerConfigs([
@@ -674,26 +674,20 @@ void main() {
 }
 
 /// Answers every request with a sign-in proxy's page.
-final class _RedirectsToHttps extends InMemoryHttp {
-  @override
-  String? redirectOf(Uri url) =>
-      url.isScheme('http') ? '${url.replace(scheme: 'https')}' : null;
-
-  @override
-  Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async => (
-    status: HttpStatus.ok,
-    type: 'application/json',
-    body: '{"status":true,"version":"0.14.2","features":{}}',
-  );
-}
-
-final class _Proxied extends InMemoryHttp {
+base class _Proxied extends InMemoryHttp {
   @override
   Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async => (
     status: HttpStatus.ok,
     type: 'text/html',
     body: '<html><body>Sign in</body></html>',
   );
+}
+
+/// The same proxy, whose http address leads to its https one.
+final class _ProxiedBehindHttps extends _Proxied {
+  @override
+  String? redirectOf(Uri url) =>
+      url.isScheme('http') ? '${url.replace(scheme: 'https')}' : null;
 }
 
 /// Refuses to read the saved servers while [locked], as a locked Keychain
