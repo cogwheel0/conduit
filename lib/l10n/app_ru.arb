@@ -249,13 +249,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "Китайский (упрощённый)",
-  "chineseTraditional": "Китайский (традиционный)",
+  "chineseSimplified": "简体中文",
+  "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "Польский",
+  "polish": "Polski",
   "deleteMessagesTitle": "Удалить сообщения",
   "deleteMessagesMessage": "Удалить {count, plural, one{{count} сообщение} few{{count} сообщения} other{{count} сообщений}}?",
   "@deleteMessagesMessage": {
@@ -1458,6 +1458,8 @@
   "channelTypingMany": "Несколько человек печатают…",
   "channelMembers": "{count} {count, plural, =1{участник} few{участника} many{участников} other{участников}}",
   "channelMessageReply": "Ответить",
+  "channelReplies": "{count, plural, one{{count} ответ} few{{count} ответа} many{{count} ответов} other{{count} ответа}}",
+  "channelNoReplies": "Ответов пока нет",
   "channelMessageReact": "Реагировать",
   "channelMessageEdit": "Изменить",
   "channelMessageDelete": "Удалить",
@@ -5588,6 +5590,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Сообщение в папке {folderName}",
   "showModelNameInComposer": "Показывать название модели в поле сообщения",
   "showModelNameInComposerDescription": "В пустом поле сообщения указывается выбранная модель вместо Conduit.",
   "workspaceEditorAccountChanged": "Аккаунт, в который выполнен вход, изменился, поэтому изменение не было сохранено.",

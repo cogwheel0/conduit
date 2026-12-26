@@ -983,31 +983,31 @@
   "@system": {
     "description": "Option indicating the device/system default."
   },
-  "english": "Angličtina",
+  "english": "English",
   "@english": {
     "description": "Language name: English."
   },
-  "deutsch": "Nemčina",
+  "deutsch": "Deutsch",
   "@deutsch": {
     "description": "Language name: German."
   },
-  "francais": "Francúzština",
+  "francais": "Français",
   "@francais": {
     "description": "Language name: French."
   },
-  "italiano": "Taliančina",
+  "italiano": "Italiano",
   "@italiano": {
     "description": "Language name: Italian."
   },
-  "espanol": "Španielčina",
+  "espanol": "Español",
   "@espanol": {
     "description": "Language name: Spanish."
   },
-  "nederlands": "Holandčina",
+  "nederlands": "Nederlands",
   "@nederlands": {
     "description": "Language name: Dutch."
   },
-  "russian": "Ruština",
+  "russian": "Русский",
   "@russian": {
     "description": "Language name: Russian."
   },
@@ -1015,19 +1015,19 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "Čínština (zjednodušená)",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "Čínština (tradičná)",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
-  "korean": "Kórejčina",
+  "korean": "한국어",
   "@korean": {
     "description": "Language name: Korean."
   },
-  "japanese": "Japončina",
+  "japanese": "日本語",
   "@japanese": {
     "description": "Language name: Japanese."
   },
@@ -1039,7 +1039,7 @@
   "@slovak": {
     "description": "Language name: Slovak."
   },
-  "polish": "Poľština",
+  "polish": "Polski",
   "@polish": {
     "description": "Language name: Polish."
   },
@@ -3211,6 +3211,8 @@
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
   },
+  "channelReplies": "{count, plural, =1{1 odpoveď} few{{count} odpovede} other{{count} odpovedí}}",
+  "channelNoReplies": "Zatiaľ žiadne odpovede",
   "channelMessageReact": "Reagovať",
   "@channelMessageReact": {
     "description": "Context menu option to add a reaction"
@@ -7688,6 +7690,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Správa v priečinku {folderName}",
   "showModelNameInComposer": "Zobrazovať názov modelu v poli správy",
   "showModelNameInComposerDescription": "Prázdne pole správy uvádza názov vybraného modelu namiesto Conduitu.",
   "workspaceEditorAccountChanged": "Prihlásený účet sa zmenil, preto sa vaša zmena neuložila.",

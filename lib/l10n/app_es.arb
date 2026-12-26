@@ -243,13 +243,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "Chino (simplificado)",
-  "chineseTraditional": "Chino (tradicional)",
+  "chineseSimplified": "简体中文",
+  "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "Polaco",
+  "polish": "Polski",
   "deleteMessagesTitle": "Eliminar mensajes",
   "deleteMessagesMessage": "{count, plural, one{¿Eliminar 1 mensaje?} other{¿Eliminar {count} mensajes?}}",
   "@deleteMessagesMessage": {
@@ -1445,6 +1445,8 @@
   "channelTypingMany": "Varias personas están escribiendo…",
   "channelMembers": "{count} {count, plural, =1{miembro} other{miembros}}",
   "channelMessageReply": "Responder",
+  "channelReplies": "{count, plural, =1{1 respuesta} other{{count} respuestas}}",
+  "channelNoReplies": "Aún no hay respuestas",
   "channelMessageReact": "Reaccionar",
   "channelMessageEdit": "Editar",
   "channelMessageDelete": "Eliminar",
@@ -5551,6 +5553,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "Mensaje en {folderName}",
   "showModelNameInComposer": "Mostrar el nombre del modelo en el cuadro de mensaje",
   "showModelNameInComposerDescription": "El cuadro de mensaje vacío muestra el nombre del modelo seleccionado en lugar de Conduit.",
   "workspaceEditorAccountChanged": "La cuenta con la sesión iniciada ha cambiado, así que tu cambio no se guardó.",

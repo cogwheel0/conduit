@@ -39,7 +39,6 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
       fileRefusalOfStoredText(error.content)!,
     ),
     AssistantErrorWording.serverText => answerErrorText(error),
-    AssistantErrorWording.generic =>
-      'An error occurred while generating this response.',
+    AssistantErrorWording.generic => l10n.answerErrorUnknown,
   };
 }

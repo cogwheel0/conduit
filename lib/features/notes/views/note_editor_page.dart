@@ -2044,8 +2044,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   Widget _buildFloatingMetadataBar(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    final dateFormat = DateFormat.MMMd();
-    final timeFormat = DateFormat.jm();
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final dateFormat = DateFormat.MMMd(locale);
+    final timeFormat = MediaQuery.alwaysUse24HourFormatOf(context)
+        ? DateFormat.Hm(locale)
+        : DateFormat.jm(locale);
     final createdDate = _note != null
         ? '${dateFormat.format(_note!.createdDateTime)} ${timeFormat.format(_note!.createdDateTime)}'
         : '';

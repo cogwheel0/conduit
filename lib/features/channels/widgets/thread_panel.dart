@@ -548,7 +548,7 @@ class _ThreadReplies extends StatelessWidget {
       return _ThreadStatus(
         bottomPadding: bottomPadding,
         child: Text(
-          'No replies yet',
+          AppLocalizations.of(context)!.channelNoReplies,
           style: AppTypography.bodyMediumStyle.copyWith(
             color: theme.textSecondary,
           ),

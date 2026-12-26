@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, Uint8List, defaultTargetPlatform, immutable;
-import 'package:intl/intl.dart';
 import 'package:conduit_core/features/release_notes/models/release_note.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -1206,19 +1205,9 @@ String? nativeProfileDetailsSummary(
     _ => gender,
   };
   final birth = DateTime.tryParse(profile?.dateOfBirth?.trim() ?? '');
-  final birthLabel = birth == null ? null : _formatBirthday(l10n, birth);
+  final birthLabel = birth == null ? null : LocaleDisplayFormatters.date(l10n, birth);
   final parts = [?genderLabel, ?birthLabel];
   return parts.isEmpty ? null : parts.join(' · ');
-}
-
-/// [date] as the app's language writes a date, or the default locale's way
-/// when that language's date data is not loaded.
-String _formatBirthday(AppLocalizations l10n, DateTime date) {
-  try {
-    return DateFormat.yMMMd(l10n.localeName).format(date);
-  } on Exception {
-    return DateFormat.yMMMd().format(date);
-  }
 }
 
 String? resolveNativeSheetModelName(List<Model> models, String? modelId) {
@@ -1246,7 +1235,7 @@ String nativeSheetMemoryUpdatedSubtitle(
   AppLocalizations l10n,
   ServerMemory memory,
 ) {
-  final formatted = DateFormat.yMMMd().add_jm().format(memory.updatedAt);
+  final formatted = LocaleDisplayFormatters.date(l10n, memory.updatedAt, time: true);
   return l10n.memoryUpdatedAt(formatted);
 }
 

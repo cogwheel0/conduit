@@ -243,13 +243,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "簡體中文",
+  "chineseSimplified": "简体中文",
   "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "波蘭語",
+  "polish": "Polski",
   "deleteMessagesTitle": "刪除消息",
   "deleteMessagesMessage": "刪除 {count} 條消息？",
   "@deleteMessagesMessage": {
@@ -1445,6 +1445,8 @@
   "channelTypingMany": "多人正在輸入…",
   "channelMembers": "{count} {count, plural, =1{位成員} other{位成員}}",
   "channelMessageReply": "回覆",
+  "channelReplies": "{count, plural, other{{count} 則回覆}}",
+  "channelNoReplies": "尚無回覆",
   "channelMessageReact": "表情回應",
   "channelMessageEdit": "編輯",
   "channelMessageDelete": "刪除",
@@ -5551,6 +5553,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "在 {folderName} 中傳訊息",
   "showModelNameInComposer": "在訊息框中顯示模型名稱",
   "showModelNameInComposerDescription": "空白訊息框會顯示所選模型的名稱，而非 Conduit。",
   "workspaceEditorAccountChanged": "目前登入的帳戶已變更，因此未儲存你的變更。",
