@@ -108,7 +108,7 @@ final class CallsService {
     // Whose call it is, and in which chat, before the first wait.
     final accounts = chatAccountsNow(_container.read);
     late final int call;
-    bool wanted() => _call == call && _state.phase == CallPhase.starting;
+    bool wanted() => _call == call && _active;
     final asked = _turns.ask(request.chatId, wanted: wanted);
     // The call owns the speaker: a reading stops.
     try {
@@ -184,6 +184,7 @@ final class CallsService {
             startNewConversation: request.chatId == null,
             accounts: accounts,
             temporary: request.chatId == null ? request.temporary : null,
+            agreed: hold.agreed,
           )
           .then(
             (result) => _started(call, result),
