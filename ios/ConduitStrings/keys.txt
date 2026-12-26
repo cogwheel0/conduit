@@ -245,6 +245,8 @@ chatCompareNeedsMessage
 chatCompareFirstModel
 chatCompareSecondModel
 chatCompareChooseModel
+chatCompareOnlyDraws
+chatCompareOnlySearches
 chatCompareStart
 chatCompareErrorUnavailable
 chatCompareErrorModelUnavailable
