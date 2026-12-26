@@ -609,6 +609,63 @@ void main() {
     check(onDisk(rootOf('deleted'))).isEmpty();
   });
 
+  test('a chat that went on as another is deleted by its new id only: nothing '
+      'held for it stays, nor what was on its way to the old one', () async {
+    const name = 'went-on';
+    final chatId = await answeredChat('Start a chat that goes on');
+    final chat = (await files.chatOf(chatId)).chat;
+    final reached = Completer<void>();
+    final open = Completer<void>();
+    final service = serviceAt(
+      name,
+      beforeOwned: () {
+        if (!reached.isCompleted) reached.complete();
+        return open.future;
+      },
+    );
+    addTearDown(() {
+      if (!open.isCompleted) open.complete();
+    });
+    Future<UploadedFile> held(String file) => service.hold(
+      name: file,
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: chatId,
+      chat: chat,
+    );
+    final early = held('early.txt');
+    await reached.future;
+    service.goesOnAs(chatId, 'local:next');
+    open.complete();
+    await early;
+    check(onDisk(rootOf(name))).length.equals(1);
+    // The old id may be another account's to name by now.
+    await service.releaseChat(chatId);
+    check(onDisk(rootOf(name))).length.equals(1);
+    final late = held('late.txt');
+    await service.releaseChat('local:next');
+    await refused(late, ConduitErrorCodes.conflict, reason: 'chatDeleted');
+    check(onDisk(rootOf(name))).isEmpty();
+  });
+
+  test('a file is still its chat\'s after many others went on', () async {
+    final chatId = await answeredChat('Start a chat that goes on early');
+    final service = serviceAt('many-went-on');
+    await service.hold(
+      name: 'heron-notes.txt',
+      bytes: bytes('Herons at dawn.'),
+      model: shown,
+      chatId: chatId,
+      chat: (await files.chatOf(chatId)).chat,
+    );
+    service.goesOnAs(chatId, 'local:early');
+    for (var i = 0; i < 1100; i++) {
+      service.goesOnAs('was-$i', 'is-$i');
+    }
+    await service.releaseChat('local:early');
+    check(onDisk(rootOf('many-went-on'))).isEmpty();
+  });
+
   test('a deleted chat stays marked while an upload to it is on its way, '
       'however many chats are deleted after', () async {
     final chatId = await answeredChat('Start a chat to delete later');

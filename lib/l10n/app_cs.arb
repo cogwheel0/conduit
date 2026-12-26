@@ -6588,6 +6588,24 @@
   "chatCompareSecondModel": "Druhý model",
   "chatCompareChooseModel": "Vyberte model",
   "chatCompareStart": "Porovnat",
+  "chatCompareOnlySearches": "Na webu vyhledává jen {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Obrázky vytváří jen {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Porovnávání modelů není v tomto chatu k dispozici.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} není na tomto serveru k dispozici.} other{Modely {models} nejsou na tomto serveru k dispozici.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -6953,6 +6971,7 @@
   "computerZoom": "Přiblížit",
   "temporaryChatsTurnedOff": "Váš server pro váš účet vypnul dočasné chaty.",
   "temporaryChatNotAllowed": "Váš server pro váš účet vypnul dočasné chaty. Pro odeslání vypněte dočasný chat.",
+  "temporaryChatCannotGoOn": "Váš server pro váš účet vypnul dočasné chaty. Chcete-li odeslat s tímto modelem, chat uložte, nebo vyberte model, který není z tohoto serveru.",
   "temporaryChatFileNotUploaded": "Váš server pro váš účet vypnul dočasné chaty, proto se tento soubor nenahrál. S vypnutým dočasným chatem ho odeberte a přidejte znovu.",
   "libreChatTemporaryChatOff": "LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat.",
   "libreChatTitle": "LibreChat",
