@@ -48,6 +48,10 @@ final class HermesTurnUsageMeter {
       ..seq = seq
       ..epoch = epoch;
     final now = _Totals.of(usage);
+    // A new agent counts from zero: its totals say nothing of the turn so far.
+    if (now != null && (session.now?.replacedBy(now) ?? false)) {
+      session.atStart = null;
+    }
     switch (event.type) {
       case 'message.start':
         session.atStart = session.now;
@@ -62,7 +66,7 @@ final class HermesTurnUsageMeter {
     if (before == null || after == null) return null;
     final input = after.prompt - before.prompt;
     final output = after.completion - before.completion;
-    if (input < 0 || output < 0 || input + output == 0) return null;
+    if (input + output == 0) return null;
     return HermesTurnUsage(
       inputTokens: input,
       outputTokens: output,
@@ -104,17 +108,32 @@ HermesTurnUsage? hermesRequestUsage(Object? usage) => switch (usage) {
 };
 
 /// All an agent has read (`prompt`, what its cache held included) and written
-/// (`completion`) since it started.
+/// (`completion`) since it started, in so many model [calls].
 final class _Totals {
-  const _Totals(this.prompt, this.completion);
+  const _Totals(this.prompt, this.completion, this.calls);
 
   final int prompt;
   final int completion;
+  final int calls;
+
+  /// Whether [next], told after these, are another agent's: something fell, or
+  /// tokens came with no further call. Totals are told after each call or
+  /// every second, so a new agent's first ones hold its first call.
+  bool replacedBy(_Totals next) =>
+      next.prompt < prompt ||
+      next.completion < completion ||
+      next.calls < calls ||
+      next.calls == calls &&
+          (next.prompt > prompt || next.completion > completion);
 
   static _Totals? of(Object? usage) => switch (usage) {
-    {'prompt': final int prompt, 'completion': final int completion}
-        when prompt >= 0 && completion >= 0 =>
-      _Totals(prompt, completion),
+    {
+      'prompt': final int prompt,
+      'completion': final int completion,
+      'calls': final int calls,
+    }
+        when prompt >= 0 && completion >= 0 && calls >= 0 =>
+      _Totals(prompt, completion, calls),
     _ => null,
   };
 }

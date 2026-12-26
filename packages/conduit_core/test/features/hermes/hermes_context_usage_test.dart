@@ -712,7 +712,12 @@ void main() {
           'text': 'Synthetic reply.',
           'status': 'complete',
           'outcome': outcome,
-          'usage': {'prompt': prompt, 'completion': 90, 'avg_tps': 41.5},
+          'usage': {
+            'prompt': prompt,
+            'completion': 90,
+            'calls': 3,
+            'avg_tps': 41.5,
+          },
         });
         emit('session.info', {'running': false});
         return (await events.timeout(const Duration(seconds: 5)))
@@ -723,7 +728,7 @@ void main() {
       await service.contextReport('stored-1');
       emit('session.info', {
         'running': false,
-        'usage': {'prompt': 400, 'completion': 20},
+        'usage': {'prompt': 400, 'completion': 20, 'calls': 1},
       });
       final took = (await turn('completed', 1000)).single;
       check(took.inputTokens).equals(600);

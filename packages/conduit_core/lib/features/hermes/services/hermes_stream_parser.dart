@@ -143,6 +143,7 @@ Iterable<HermesRunEvent> parseHermesResponseFrame(SseFrame frame) sync* {
       final event = OpenAiResponsesCodec.decodeStreamEvent(
         withoutHermesCommentary(payload),
       );
+      if (_usageAtEnd(type, payload) case final usage?) yield usage;
       yield* _mapOpenAiResponseEvent(event);
       return;
     } catch (_) {
@@ -155,6 +156,26 @@ Iterable<HermesRunEvent> parseHermesResponseFrame(SseFrame frame) sync* {
   }
 
   yield* parseHermesRunFrame(frame);
+}
+
+/// What the turn took, by the frame [type] that ends it.
+HermesTurnUsage? _usageAtEnd(String? type, Map<String, dynamic> data) {
+  if (!const {
+    'response.completed',
+    'response.incomplete',
+    'response.failed',
+    'run.completed',
+    'run.failed',
+    'run.cancelled',
+    'run.canceled',
+    'run.stopped',
+  }.contains(type)) {
+    return null;
+  }
+  final response = data['response'];
+  return hermesRequestUsage(
+    (response is Map ? response['usage'] : null) ?? data['usage'],
+  );
 }
 
 Iterable<HermesRunEvent> _mapOpenAiResponseEvent(
@@ -390,13 +411,10 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
     yield const HermesLifecycle('created');
     return;
   }
+  if (_usageAtEnd(eventType, data) case final usage?) yield usage;
   if (eventType == 'response.completed') {
     final response = data['response'];
     final responseMap = response is Map ? response : null;
-    if (hermesRequestUsage(responseMap?['usage'] ?? data['usage'])
-        case final usage?) {
-      yield usage;
-    }
     final responseId =
         _strictString(responseMap?['id']) ?? _strictString(data['id']);
     if (responseId != null && responseId.isNotEmpty) {
@@ -618,7 +636,6 @@ Iterable<HermesRunEvent> parseHermesRunFrame(
         status == 'cancelled' ||
         status == 'canceled' ||
         status == 'stopped') {
-      if (hermesRequestUsage(data['usage']) case final usage?) yield usage;
       if (status != 'failed') {
         final output = _extractHermesTerminalOutput(data['output']);
         if (output == null) {
