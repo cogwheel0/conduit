@@ -25,36 +25,48 @@ final class AccountChangesTests: XCTestCase {
     }
     let a = account("a", name, email, signedIn)
     return AccountList(
-      accounts: others ? [a, account("b", "Lighthouse", "bo@example.com", true)] : [a], activeAccountId: active)
+      accounts: others ? [a, account("b", "Lighthouse", "bo@example.com", true)] : [a], activeAccountId: active,
+      inCharge: "\(active ?? "nobody") \(signedIn) \(email ?? "")")
   }
 
-  private func libreChat(_ id: String) -> AccountList {
+  private func libreChat(_ id: String, title: String = "Pier") -> AccountList {
     AccountList(
       accounts: accounts(active: nil).accounts,
       libreChatAccounts: [
-        LibreChatAccountSummary(id: id, baseUrl: "https://libre.example.com", title: "Pier", hasSession: true)
-      ], primary: .libreChat, activeLibreChatAccountId: id)
+        LibreChatAccountSummary(id: id, baseUrl: "https://libre.example.com", title: title, hasSession: true)
+      ], primary: .libreChat, activeLibreChatAccountId: id, inCharge: id)
+  }
+
+  private func say(_ list: AccountList, to host: FakeHost) {
+    host.send(
+      .accountsChanged(AccountsChanged(activeAccountId: list.activeAccountId, inCharge: list.inCharge)),
+      named: "accounts.changed")
   }
 
   /// The accounts are `list` now, and the host says so.
   private func changed(to list: AccountList) async {
     host.answer(Methods.AccountsList.self, list)
-    host.send(.accountsChanged(AccountsChanged(activeAccountId: list.activeAccountId)), named: "accounts.changed")
+    say(list, to: host)
     await settle()
   }
 
   func testARenameAnAddressOrAnotherAccountsSessionChangesNothing() async {
-    host.answer(Methods.AccountsList.self, accounts())
-    let changes = AccountChanges(host)
-    await settle()
-    for (what, list) in [
-      ("renamed", accounts(name: "Harbour Office")),
-      ("another address", accounts(url: "https://chat.internal.example.com")),
-      ("the other account removed", accounts(others: false)),
-      ("nothing seen", accounts()),
+    for (what, from, to) in [
+      ("renamed", accounts(), accounts(name: "Harbour Office")),
+      ("another address", accounts(), accounts(url: "https://chat.internal.example.com")),
+      ("the other account removed", accounts(), accounts(others: false)),
+      ("nothing seen", accounts(), accounts()),
+      ("renamed under LibreChat", libreChat("l1"), libreChat("l1", title: "Pier Two")),
+      ("no account in charge", accounts(active: nil), accounts(active: nil, name: "Harbour Office")),
     ] {
-      await changed(to: list)
+      let host = FakeHost()
+      host.answer(Methods.AccountsList.self, from)
+      let changes = AccountChanges(host)
+      await settle()
+      say(to, to: host)
+      await settle()
       XCTAssertEqual(changes.count, 0, what)
+      XCTAssertEqual(host.count(Methods.AccountsList.self), 1, "the event tells: \(what)")
     }
   }
 
@@ -72,47 +84,66 @@ final class AccountChangesTests: XCTestCase {
       var heard = 0
       let changes = AccountChanges(host) { heard += 1 }
       await settle()
-      host.answer(Methods.AccountsList.self, to)
-      host.send(.accountsChanged(AccountsChanged(activeAccountId: to.activeAccountId)), named: "accounts.changed")
-      await settle()
+      // By the event alone, before anything is read.
+      say(to, to: host)
       XCTAssertEqual(changes.count, 1, what)
       XCTAssertEqual(heard, 1, what)
     }
-  }
-
-  /// Another active id is told by the event alone, before anything is read.
-  func testAnotherActiveAccountCountsAtOnce() async {
-    host.answer(Methods.AccountsList.self, accounts())
-    let changes = AccountChanges(host)
-    await settle()
-    host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
-    XCTAssertEqual(changes.count, 1)
   }
 
   func testInDoubtItCounts() async {
     host.fail(Methods.AccountsList.self, .internal)
     let changes = AccountChanges(host)
     await settle()
-    await changed(to: accounts())
+    say(accounts(), to: host)
     XCTAssertEqual(changes.count, 1, "who was in charge is not known")
-    host.fail(Methods.AccountsList.self, .internal)
     host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    XCTAssertEqual(changes.count, 2, "the host doesn't say who is")
+    say(accounts(), to: host)
+    XCTAssertEqual(changes.count, 3)
+    host.emit(.disconnected(.closedByHost))
+    host.emit(.connected(ChatListModelTests.handshake))
     await settle()
-    XCTAssertEqual(changes.count, 2, "who is in charge now is not known")
+    XCTAssertEqual(changes.count, 4, "who is in charge after a lost session can't be read")
   }
 
-  /// The list can already name the next account while the event of the one
-  /// before it is being answered: what is read for that one meanwhile goes.
-  func testAChangeSeenBeforeItsEventStillCounts() async {
+  /// Once it can be read again, the account from before is no other one: what
+  /// was kept since the read that failed stays.
+  func testTheSameAccountAfterAReadThatFailedIsNoOther() async {
     host.answer(Methods.AccountsList.self, accounts())
     let changes = AccountChanges(host)
     await settle()
+    func reconnect() async {
+      host.emit(.disconnected(.closedByHost))
+      host.emit(.connected(ChatListModelTests.handshake))
+      await settle()
+    }
+    host.fail(Methods.AccountsList.self, .internal)
+    await reconnect()
+    XCTAssertEqual(changes.count, 1)
+    let unknown = await changes.activeAccountId()
+    XCTAssertNil(unknown)
+    XCTAssertEqual(changes.count, 1, "asked again, and still not known")
+
+    host.answer(Methods.AccountsList.self, accounts(name: "Harbour Office"))
+    await reconnect()
+    XCTAssertEqual(changes.count, 1)
+    let active = await changes.activeAccountId()
+    XCTAssertEqual(active, "a")
+    host.answer(Methods.AccountsList.self, accounts(active: "b"))
+    await reconnect()
+    XCTAssertEqual(changes.count, 2)
+  }
+
+  /// A list asked for before a change can come after it, with who was in charge then.
+  func testAListFromBeforeAChangeIsDropped() async {
     host.answer(Methods.AccountsList.self, accounts())
-    host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
+    let changes = AccountChanges(host)
+    say(accounts(active: "b"), to: host)
     await settle()
     XCTAssertEqual(changes.count, 1)
-    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
-    XCTAssertEqual(changes.count, 2)
+    let active = await changes.activeAccountId()
+    XCTAssertEqual(active, "b")
   }
 
   func testALostSessionChangesNothingUnlessTheAccountChangedMeanwhile() async {
@@ -120,8 +151,9 @@ final class AccountChangesTests: XCTestCase {
     let changes = AccountChanges(host)
     await settle()
     // The session ends while the list is being read.
+    host.emit(.disconnected(.closedByHost))
     host.fail(Methods.AccountsList.self, .daemonUnavailable)
-    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    host.emit(.connected(ChatListModelTests.handshake))
     host.emit(.disconnected(.closedByHost))
     await settle()
     host.answer(Methods.AccountsList.self, accounts())
@@ -136,22 +168,18 @@ final class AccountChangesTests: XCTestCase {
     XCTAssertEqual(changes.count, 1, "the host does not repeat the event")
   }
 
-  /// The session ends before the list after a change is read, and the account
-  /// changes again meanwhile: the new session's list is the one that counts.
-  func testAChangeWhileTheOneBeforeItWasBeingReadCounts() async {
+  /// The session ends right after a change that didn't say who is in charge,
+  /// and another can be meanwhile: what was kept in between goes.
+  func testALostSessionInDoubtCounts() async {
     host.answer(Methods.AccountsList.self, accounts())
     let changes = AccountChanges(host)
     await settle()
-    host.fail(Methods.AccountsList.self, .daemonUnavailable)
     host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
     host.emit(.disconnected(.closedByHost))
-    await settle()
     XCTAssertEqual(changes.count, 1)
-
-    host.answer(Methods.AccountsList.self, accounts())
     host.emit(.connected(ChatListModelTests.handshake))
     await settle()
-    XCTAssertEqual(changes.count, 2, "what was kept for b goes")
+    XCTAssertEqual(changes.count, 2)
     let active = await changes.activeAccountId()
     XCTAssertEqual(active, "a")
     await changed(to: accounts(name: "Harbour Office"))
@@ -163,7 +191,7 @@ final class AccountChangesTests: XCTestCase {
     let all = (0..<5).map { _ in AccountChanges(host) }
     await settle()
     await changed(to: accounts(name: "Harbour Office"))
-    XCTAssertEqual(host.count(Methods.AccountsList.self), 2)
+    XCTAssertEqual(host.count(Methods.AccountsList.self), 1)
     XCTAssertEqual(all.map(\.count), [0, 0, 0, 0, 0])
   }
 
