@@ -8,8 +8,15 @@ use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use super::ComposerStore;
 
-/// The pins on their way, by model: the newest one's number and its state.
-pub(super) type Pins = HashMap<String, (u64, bool)>;
+/// The pins on their way, by model.
+pub(super) type Pins = HashMap<String, Pin>;
+
+/// The newest one's number and what it asks for, and what the server last said.
+pub(super) struct Pin {
+    number: u64,
+    pinned: bool,
+    confirmed: bool,
+}
 
 impl ComposerStore {
     /// Pins or unpins a model in the account's settings.
@@ -17,7 +24,16 @@ impl ComposerStore {
         let query = self.list_query();
         let (scope, session) = (self.scope, self.session);
         let seq = self.next_list_seq();
-        self.pins.insert(id.to_string(), (seq, pinned));
+        let confirmed = match self.pins.get(id) {
+            Some(before) => before.confirmed,
+            None => self.shows_pin(id).unwrap_or(!pinned),
+        };
+        let pin = Pin {
+            number: seq,
+            pinned,
+            confirmed,
+        };
+        self.pins.insert(id.to_string(), pin);
         // Shown at once; the daemon's answer replaces it.
         self.show_pin(id, pinned);
         cx.notify();
@@ -48,10 +64,13 @@ impl ComposerStore {
                 if s.scope != scope || s.session != session {
                     return;
                 }
-                let newest = s.pins.get(&id).is_some_and(|(number, _)| *number == seq);
-                if newest {
-                    s.pins.remove(&id);
+                if result.is_ok()
+                    && let Some(pin) = s.pins.get_mut(&id)
+                {
+                    pin.confirmed = pinned;
                 }
+                let newest = s.pins.get(&id).is_some_and(|pin| pin.number == seq);
+                let settled = newest.then(|| s.pins.remove(&id)).flatten();
                 match result {
                     // The pin answers with the chat's list: shown while that
                     // chat is (when newer than the list shown), read again
@@ -74,8 +93,8 @@ impl ComposerStore {
                     Err(e) => {
                         log::warn!("models.setPinned: {e}");
                         // Pinned or unpinned again since: that one says.
-                        if newest {
-                            s.show_pin(&id, !pinned);
+                        if let Some(pin) = settled {
+                            s.show_pin(&id, pin.confirmed);
                             cx.notify();
                         }
                         s.refresh_models(cx);
@@ -87,12 +106,20 @@ impl ComposerStore {
     }
 
     /// A list can be older than the pins on their way, which stay shown.
-    pub(super) fn lay_pins_over(&self, list: &mut ModelList) {
+    pub(super) fn lay_pins_over(&mut self, list: &mut ModelList) {
         for m in &mut list.models {
-            if let Some((_, pinned)) = self.pins.get(&m.id) {
-                m.pinned = *pinned;
+            if let Some(pin) = self.pins.get_mut(&m.id) {
+                pin.confirmed = m.pinned;
+                m.pinned = pin.pinned;
             }
         }
+    }
+
+    /// Whether model `id` is shown pinned, where it is shown.
+    fn shows_pin(&self, id: &str) -> Option<bool> {
+        let kept = self.picker_list.as_ref().map(|k| &k.list);
+        let mut lists = self.models.iter().chain(kept);
+        lists.find_map(|list| Some(list.models.iter().find(|m| m.id == id)?.pinned))
     }
 
     /// Shows the pin of model `id` in the list, and on the row the open picker
@@ -214,6 +241,40 @@ mod tests {
             store.read_with(cx, |s, _| {
                 assert_eq!((is_pinned(s, "a"), is_pinned(s, "b")), (taken, true));
             });
+        }
+    }
+
+    /// A model pinned and unpinned again while neither is answered, on a row
+    /// whose model is gone: it ends as the server last had it.
+    #[gpui_kit::test]
+    fn a_refusal_goes_back_to_what_the_server_said(cx: &mut TestAppContext) {
+        let gone = || ModelList {
+            models: vec![model("a", "Alder")],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        };
+        for first_taken in [false, true] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ModelsList>(gone());
+            daemon.once::<methods::ModelsList>(Ok(ModelList {
+                models: vec![model("a", "Alder"), model("b", "Birch")],
+                ..gone()
+            }));
+            let store = store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| s.refresh_models(cx));
+            cx.run_until_parked();
+            store.update(cx, |s, cx| s.picker_opened(cx));
+            cx.run_until_parked();
+            daemon.on::<methods::ModelsSetPinned>(|_| Err(refused()));
+            if first_taken {
+                daemon.once::<methods::ModelsSetPinned>(Ok(gone()));
+            }
+            store.update(cx, |s, cx| {
+                s.set_pinned("b", true, cx);
+                s.set_pinned("b", false, cx);
+            });
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| assert_eq!(is_pinned(s, "b"), first_taken));
         }
     }
 }

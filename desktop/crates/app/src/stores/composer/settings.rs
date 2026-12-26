@@ -63,10 +63,13 @@ impl ComposerStore {
                 .is_some_and(|m| m.id == asked.model_id)
     }
 
-    /// Whether `asked` was asked in draft `round`, by this account and daemon
-    /// session.
-    pub(super) fn asked_in(&self, asked: &Asked, round: Option<u64>) -> bool {
-        self.scope == asked.scope && self.session == asked.session && asked.round == round
+    /// Whether `asked` was asked in draft `round` for `model_id`, by this
+    /// account and daemon session.
+    pub(super) fn asked_in(&self, asked: &Asked, round: u64, model_id: &str) -> bool {
+        self.scope == asked.scope
+            && self.session == asked.session
+            && asked.round == Some(round)
+            && asked.model_id == model_id
     }
 
     /// Where a read beside `settings` stands, as it begins and as it is
@@ -103,10 +106,16 @@ mod tests {
             draft: Some(serde_json::json!({"reasoning_effort": effort})),
             ..Default::default()
         };
-        for (refused, back_first) in [(false, false), (false, true), (true, false)] {
+        for (refused, back_first, moved) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, false),
+            // Another model is picked in the draft before the answer.
+            (false, false, true),
+        ] {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::ModelsList>(ModelList {
-                models: vec![model("a", "A")],
+                models: vec![model("a", "A"), model("b", "B")],
                 selected_id: Some("a".into()),
                 ..Default::default()
             });
@@ -143,6 +152,9 @@ mod tests {
             store.update(cx, |s, cx| {
                 s.set_draft_params(serde_json::json!({"reasoning_effort": "low"}), cx);
                 s.set_reasoning_effort("high", cx);
+                if moved {
+                    s.models.as_mut().unwrap().selected_id = Some("b".into());
+                }
                 assert!(s.begin_outside("Half a thought", vec![], cx));
             });
             cx.run_until_parked();
@@ -154,17 +166,29 @@ mod tests {
                 cx.run_until_parked();
                 store.update(cx, |s, cx| {
                     assert!(s.draft_params.is_null(), "it went to the text from outside");
-                    let shown = s.answered_model_options().unwrap();
-                    assert_eq!(shown.reasoning.current, "low");
+                    if let Some(shown) = s.answered_model_options() {
+                        assert_eq!(shown.reasoning.current, "low");
+                    }
+                    // Changed since: it is read again with the draft.
+                    if !refused && !moved {
+                        daemon.returns::<methods::ModelsOptions>(ModelOptionsDto {
+                            fast_tier: Some(true),
+                            ..options("high")
+                        });
+                    }
                     s.end_outside(cx);
                 });
             }
             cx.run_until_parked();
-            let expected = if refused { "low" } else { "high" };
+            let expected = if refused || moved { "low" } else { "high" };
             store.read_with(cx, |s, _| {
                 assert_eq!(s.draft_params["reasoning_effort"], expected);
-                let shown = s.answered_model_options().unwrap();
-                assert_eq!(shown.reasoning.current, expected, "{back_first}");
+                if !moved {
+                    let shown = s.answered_model_options().unwrap();
+                    assert_eq!(shown.reasoning.current, expected, "{back_first}");
+                    let read_again = !refused && !back_first;
+                    assert_eq!(shown.fast_tier, read_again.then_some(true));
+                }
                 assert!(s.turn_options(vec![]).chat_params.is_some());
             });
             let told = failures.load(std::sync::atomic::Ordering::SeqCst);

@@ -1776,7 +1776,12 @@ impl ComposerStore {
         let asked = self.asking(&model_id, false);
         let number = self.options_set.begin(asked.clone());
         let owner = self.params_owner.clone();
-        let draft_key = self.draft.clone();
+        let mark = ParamsOwner {
+            draft: self.draft.clone(),
+            folder: self.new_chat_folder.clone(),
+            round: self.draft_round,
+            rev: self.params_rev,
+        };
         let call = self.rpc.call::<methods::ModelsSetReasoningEffort>(
             &conduit_protocol::SetReasoningEffort {
                 model_id,
@@ -1796,7 +1801,7 @@ impl ComposerStore {
                     let newest = s.options_set.end(number);
                     // Another draft, account or model since: not its answer.
                     if !s.still_asking(&asked) {
-                        s.effort_for_aside(&asked, (owner, draft_key), result, cx);
+                        s.effort_for_aside(&asked, (owner, mark), result, cx);
                         return;
                     }
                     match result {

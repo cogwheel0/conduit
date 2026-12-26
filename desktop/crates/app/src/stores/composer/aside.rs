@@ -21,8 +21,8 @@ pub(super) struct Aside {
     model: Option<String>,
     /// Its Chat Settings, and whose they are.
     params: (serde_json::Value, Option<ParamsOwner>),
-    /// What its model offers, from an effort answered while it was aside.
-    options: Option<ModelOptionsDto>,
+    /// The model shown with it, named or not.
+    shown: Option<String>,
     /// What is stored for it, with words from outside in front of it or
     /// without.
     saved: String,
@@ -134,7 +134,7 @@ impl ComposerStore {
                     .filter(|_| !empty)
                     .map(|m| m.id.clone()),
                 params: (self.draft_params.clone(), self.params_owner.clone()),
-                options: None,
+                shown: self.selected_model().map(|m| m.id.clone()),
                 alone: self.draft_saved.clone(),
                 saved: std::mem::take(&mut self.draft_saved),
                 unknown: self.draft_unknown || self.draft.is_none(),
@@ -351,10 +351,9 @@ impl ComposerStore {
         let unread = aside.unknown || aside.text.is_none();
         let mentions = std::mem::take(&mut aside.used.mentions);
         self.put_draft(aside.used, cx);
-        if aside.options.is_some() {
-            self.model_options = aside.options;
-        }
         self.follow_model_options(cx);
+        // Its effort can have been answered while it was aside.
+        self.refresh_model_options(cx);
         cx.notify();
         match aside.text {
             Some(text) => cx.emit(ComposerEvent::DraftBack(text, mentions)),
@@ -367,17 +366,22 @@ impl ComposerStore {
         true
     }
 
-    /// The answer to an effort `asked` for the draft that was put aside since,
-    /// when its `settings` were these (whose, and in which draft).
+    /// The answer to an effort `asked` for the draft that was put aside since
+    /// with the same model: its own settings take it, if they are still
+    /// `owner`'s, and are `mark`'s then. What the model offers is read again
+    /// when the draft is back.
     pub(super) fn effort_for_aside(
         &mut self,
         asked: &Asked,
-        settings: (Option<ParamsOwner>, Option<DraftKey>),
+        (owner, mark): (Option<ParamsOwner>, ParamsOwner),
         answer: Result<ModelOptionsDto, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        let round = self.aside.as_ref().map(|aside| aside.used.draft);
-        if round.is_none() || !self.asked_in(asked, round) {
+        let shown = self.aside.as_ref().and_then(|aside| {
+            let model = aside.shown.as_deref()?;
+            Some((aside.used.draft, model))
+        });
+        if !shown.is_some_and(|(round, model)| self.asked_in(asked, round, model)) {
             return;
         }
         let options = match answer {
@@ -388,24 +392,15 @@ impl ComposerStore {
                 return;
             }
         };
-        let (owner, draft) = settings;
         self.params_rev += 1;
         let rev = self.params_rev;
-        let Some(aside) = &mut self.aside else { return };
-        // Settings sent or saved since stay.
-        if aside.params.1 == owner
-            && let Some(params) = options.draft.clone()
+        // Settings sent since went with their message.
+        if let Some(aside) = &mut self.aside
+            && aside.params.1 == owner
+            && let Some(params) = options.draft
         {
-            let round = aside.used.draft;
-            let owner = ParamsOwner {
-                draft,
-                folder: None,
-                round,
-                rev,
-            };
-            aside.params = (params, Some(owner));
+            aside.params = (params, Some(ParamsOwner { rev, ..mark }));
         }
-        aside.options = Some(options);
     }
 
     /// The settings `sent` with a message of the draft put aside went with it.
