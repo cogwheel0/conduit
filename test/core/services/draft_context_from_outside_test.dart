@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/share_receiver_service.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
@@ -32,6 +33,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() async {
+    NavigationService.detachRouter();
     SharedPreferences.setMockInitialValues({});
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
   });
