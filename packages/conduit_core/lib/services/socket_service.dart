@@ -2241,14 +2241,18 @@ class SocketService {
     if (ack is! Function) return null;
     return (dynamic payload) {
       try {
-        if (payload is List) {
-          Function.apply(ack, payload);
-        } else if (payload == null) {
-          Function.apply(ack, const []);
-        } else {
-          Function.apply(ack, [payload]);
-        }
-      } catch (_) {}
+        // The library's takes one argument, whatever there is to say: null goes
+        // out as no argument, a list as its elements.
+        ack(payload);
+      } catch (error) {
+        // Unsaid, the server would wait for ever, and nobody would know why.
+        // The error's text can hold the answer.
+        DebugLogger.error(
+          'ack-failed',
+          scope: 'socket/ack',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
     };
   }
 

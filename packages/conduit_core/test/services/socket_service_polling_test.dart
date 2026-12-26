@@ -68,6 +68,43 @@ void main() {
       check((event['data'] as Map)['type']).equals('chat:completion');
     });
 
+    // The server's function waits for ever for an answer that never leaves.
+    for (final (answer, sent) in [
+      (null, '[]'),
+      (false, '[false]'),
+      ('', '[""]'),
+      ('North', '["North"]'),
+      (const {'action': 'cancel'}, '[{"action":"cancel"}]'),
+      (const ['North', 'South'], '["North","South"]'),
+    ]) {
+      test('gets the answer $answer to what it asked', () async {
+        final service = SocketService(
+          serverConfig: _config(server),
+          authToken: 'token-1',
+          allowWebsocketUpgrade: false,
+        );
+        addTearDown(service.dispose);
+        check(
+          await service.ensureConnected(timeout: const Duration(seconds: 5)),
+        ).isTrue();
+        final subscription = service.addChatEventHandler(
+          conversationId: 'chat-1',
+          handler: (_, ack) => ack!(answer),
+        );
+        addTearDown(subscription.dispose);
+        final received = server.nextReceived(
+          (packet) => packet.startsWith('43'),
+        );
+        server.push(
+          '427["events",{"chat_id":"chat-1","message_id":"reply-1",'
+          '"data":{"type":"input","data":{"title":"Which harbour?"}}}]',
+        );
+        check(
+          await received.timeout(const Duration(seconds: 5)),
+        ).equals('437$sent');
+      });
+    }
+
     test('is reached under the path it is served under', () async {
       final under = await FakeEngineIoServer.start(basePath: '/webui');
       addTearDown(under.close);
