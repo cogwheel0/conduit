@@ -1,8 +1,10 @@
 """Reply pushes from the agent's turn hooks.
 
-Hermes fires ``post_llm_call`` and then ``on_session_end`` at the end of every
-turn, synchronously on the agent thread (``agent/turn_finalizer.py``). The
-first hook only remembers the reply; the second decides what it was:
+Hermes fires ``pre_llm_call`` as every turn begins, and ``post_llm_call`` and
+then ``on_session_end`` as it ends, synchronously on the agent thread
+(``agent/turn_context.py``, ``agent/turn_finalizer.py``). The first hook notes
+what is watched, the second only remembers the reply, and the third decides
+what it was:
 
 * finished turn -> ``reply`` with the final text,
 * ``failed`` and not ``interrupted`` -> ``reply_failed``,
@@ -24,9 +26,12 @@ wait ends, ``on_human_input_resolved`` with the same ``request_id``. A prompt
 still open after ``WAITING_GRACE_SECONDS`` pushes ``waiting`` to the devices
 that asked for that kind, with the chat's title and none of the prompt's text.
 
-Whether a reply pushes is decided against the watches read once as its turn ends, and a prompt's
-first push against those read as it comes due. So an ``unwatch`` (a voice call, whose replies are
-heard) or a ``watch`` landing while that push waits for a send thread doesn't change it. What can't
+Whether a reply pushes is decided once, as its turn ends: against the watches read then and those
+read as the turn began (``pre_llm_call``). A prompt's push is decided so as it comes due, and before
+each new try. The two together, since a session's watch is everybody's: a voice call ends it with an ``unwatch``, as its
+own replies are heard, and must not take along the reply another device was still waiting for. The
+call's own turn begins after its ``unwatch``, also when Hermes queued it. Neither an ``unwatch`` nor a
+``watch`` landing while a push waits for a send thread changes it. What can't
 be decided yet is looked at again until one deadline, and then dropped: a reply only while
 ``state.db`` can't be read, never for a watch that comes after its turn; a prompt while no watch
 covers it, since it stays true for as long as it is open.
@@ -36,7 +41,7 @@ nothing here can raise into Hermes. A reply is sent once. A prompt is worth more
 still until it is answered: it is kept until it settles or every device that wants it has accepted its
 push, and a push that failed in passing is sent again, with the same dedup key, for up to
 ``PROMPT_NEWS_SECONDS`` after the prompt opened. Each new try asks again which devices still want
-the kind and, before each of them, whether the chat is still watched.
+the kind and, before each of them, whether the chat is still covered.
 """
 
 from __future__ import annotations
@@ -52,7 +57,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Iterator, NamedTuple, Optional, Tuple
 
 from . import sender
-from .store import Store
+from .store import MAX_WATCH_TTL, Store
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +172,14 @@ class _Reply(NamedTuple):
     home: Path
 
 
+class _Turn(NamedTuple):
+    """A turn now running that began while Conduit watched some session, and which those were."""
+    at: float
+    session_id: str
+    home: Path
+    watched: FrozenSet[str]
+
+
 class _Job(NamedTuple):
     kind: str
     home: Path
@@ -195,6 +208,8 @@ class _Again(NamedTuple):
 
 _pending: Dict[Tuple[str, str], _Reply] = {}
 _first_turns: Dict[Tuple[str, str], _Reply] = {}
+# By turn id, which stays the same when Hermes moves a chat to a new session mid-turn.
+_running: Dict[str, _Turn] = {}
 _pending_lock = threading.Lock()
 _prompts: Dict[str, _Prompt] = {}
 _prompts_lock = threading.Lock()
@@ -408,9 +423,11 @@ def _may_push(platform: Any, home: Path) -> bool:
         return False
 
 
-def _capture_into(platform: Any, home: Path, now: float) -> Optional[Dict[Tuple[str, str], _Reply]]:
+def _capture_into(
+    platform: Any, home: Path, now: float, turn_id: str,
+) -> Optional[Dict[Tuple[str, str], _Reply]]:
     """Where the agent thread keeps a finished reply until its turn ends, if anywhere."""
-    if _may_push(platform, home):
+    if turn_id in _running or _may_push(platform, home):
         return _pending
     try:
         return _first_turns if Store(home).subscriptions(now) else None
@@ -431,7 +448,7 @@ def _log_unwatched(kind: str) -> None:
 
 
 def _send_reply(job: _Job) -> None:
-    """Sends the reply if the watches read as its turn ended cover its chat."""
+    """Sends the reply if the watches read as its turn began or as it ended cover its chat."""
     now = time.time()
     try:
         session_id = _pushed_session(job.home, job.platform, job.session_id, job.watched)
@@ -459,6 +476,39 @@ def _prune(replies: Dict[Tuple[str, str], _Reply], now: float) -> None:
         replies.pop(next(iter(replies)))
 
 
+def on_pre_llm_call(session_id: Any = None, turn_id: Any = None, platform: Any = None, **_: Any) -> None:
+    """Remembers what is watched as a turn begins, until it ends. Hermes also hands over the prompt and
+    the chat's history, which are left alone, and puts what a hook returns into the prompt: nothing."""
+    try:
+        if not session_id or not turn_id or platform in ALWAYS_PUSH:
+            return None
+        home = _hermes_home()
+        watched = _watched(home)
+        if not watched:
+            return None
+        now = time.time()
+        with _pending_lock:
+            # A turn that never said it ended: no longer than a watch can last.
+            for key in [key for key, turn in _running.items() if now - turn.at > MAX_WATCH_TTL]:
+                del _running[key]
+            while len(_running) >= _PENDING_MAX:
+                del _running[next(iter(_running))]
+            _running[str(turn_id)] = _Turn(now, str(session_id), home, watched)
+    except Exception as error:
+        logger.warning("conduit push: pre_llm_call hook failed (%s)", type(error).__name__)
+    return None
+
+
+def _watched_as_it_began(home: Path, session_id: str) -> FrozenSet[str]:
+    """What was watched as the turn now running in ``session_id`` began, here or in a session this one
+    was compressed from; none without such a turn. Raises when the lineage can't be read."""
+    with _pending_lock:
+        turns = {turn.session_id: turn.watched for turn in _running.values() if turn.home == home}
+    if not turns or session_id in turns:
+        return turns.get(session_id, frozenset())
+    return next((turns[a] for a in compression_ancestors(home, session_id) if a in turns), frozenset())
+
+
 def on_post_llm_call(
     session_id: Any = None, turn_id: Any = None, assistant_response: Any = None,
     platform: Any = None, **_: Any,
@@ -467,7 +517,7 @@ def on_post_llm_call(
     try:
         home = _hermes_home()
         now = time.time()
-        replies = _capture_into(platform, home, now) if session_id else None
+        replies = _capture_into(platform, home, now, str(turn_id or "")) if session_id else None
         if replies is None:
             return None
         reply = _Reply(now, str(platform), assistant_response if isinstance(assistant_response, str) else "", home)
@@ -490,11 +540,14 @@ def on_session_end(
         key = (str(session_id), str(turn_id or ""))
         with _pending_lock:
             reply = _pending.pop(key, None) or _first_turns.pop(key, None)
+            began = _running.pop(key[1], None)
         if interrupted:
             return None
         platform = reply.platform if reply else platform
         home = reply.home if reply else _hermes_home()
         watched = frozenset() if platform in ALWAYS_PUSH else _watched(home)
+        if began is not None:
+            watched |= began.watched
         if not watched and platform not in ALWAYS_PUSH and platform not in ALWAYS_CHECKED:
             return None
         if failed:
@@ -530,13 +583,13 @@ def _is_news(request_id: str, prompt: _Prompt) -> bool:
 
 
 def _watch_ended(prompt: _Prompt) -> bool:
-    """Whether Conduit no longer watches the prompt's chat: only when that is certain, since what
-    can't be read now must not cost the person the alert."""
+    """Whether the prompt's chat is no longer covered (``_covering``): only when that is certain, since
+    what can't be read now must not cost the person the alert."""
     if prompt.platform in ALWAYS_PUSH:
         return False
     try:
         watched = frozenset(Store(prompt.home).watched(time.time(), strict=True))
-        return watched_session(prompt.home, prompt.session_id, watched) is None
+        return _covering(prompt.home, prompt.platform, prompt.session_id, watched) is None
     except Exception:
         return False
 
@@ -603,12 +656,20 @@ def _send_waiting(request_id: str, session_id: str, again: Optional[Dict[str, _A
     scheduler.call_later(request_id, delay, _queue_waiting, request_id, session_id, left)
 
 
+def _covering(home: Path, platform: str, session_id: str, watched: FrozenSet[str]) -> Optional[str]:
+    """The session a push for a prompt in ``session_id`` names: the one rule for its first push and for
+    each new try. From ``watched``, the watches there are now, or from those as its turn began, for as
+    long as that runs; None when neither covers it. Raises as ``watched_session`` does."""
+    found = _pushed_session(home, platform, session_id, watched)
+    if found is not None:
+        return found
+    return _pushed_session(home, platform, session_id, _watched_as_it_began(home, session_id))
+
+
 def _covered(home: Path, platform: str, session_id: str) -> Optional[str]:
-    """The session a push for a prompt in ``session_id`` names, from the watches there are now; None
-    when none covers it, or none can be read."""
+    """``_covering`` with the watches there are now; None too when what it takes can't be read."""
     try:
-        watched = frozenset() if platform in ALWAYS_PUSH else _watched(home)
-        return _pushed_session(home, platform, session_id, watched)
+        return _covering(home, platform, session_id, frozenset() if platform in ALWAYS_PUSH else _watched(home))
     except Exception:
         return None
 
@@ -687,6 +748,7 @@ def on_human_input_resolved(request_id: Any = None, **_: Any) -> None:
 
 
 def register(ctx) -> None:
+    ctx.register_hook("pre_llm_call", on_pre_llm_call)
     ctx.register_hook("post_llm_call", on_post_llm_call)
     ctx.register_hook("on_session_end", on_session_end)
     ctx.register_hook("on_human_input_request", on_human_input_request)
