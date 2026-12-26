@@ -5822,6 +5822,7 @@
   "fileRefusalAttachedElsewhere": "Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.",
   "queuedFileForAnotherModel": "{name} se adjuntó para otro modelo. Vuelve a elegir ese modelo o quita el archivo.",
   "fileRefusalAttachedForAnotherModel": "{name} se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo.",
+  "fileRefusalUploadsNotAllowed": "Tu cuenta de Open WebUI no puede añadir archivos. Pregunta al administrador.",
   "fileRefusalNotSentWithEdit": "{name} no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto.",
   "fileRefusalNotRegenerated": "Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.",
   "attachmentLeftOut": "El modelo no recibió {name}, enviado antes en el chat.",

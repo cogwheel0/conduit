@@ -7,6 +7,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -172,6 +173,22 @@ void main() {
       isNot(contains(l10n.usageIncomplete)),
     );
   });
+
+  test(
+    'the native sheet text leaves out what Conduit adds to a Hermes turn',
+    () async {
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(
+        UsageStatsModal.buildUsageSummaryText(<String, dynamic>{
+          kHermesTurnUsageKey: true,
+          'input_tokens': 600,
+          'output_tokens': 70,
+          kHermesRecentCallsSpeedKey: 41.5,
+        }, l10n),
+        'Input Tokens: 600\nOutput Tokens: 70',
+      );
+    },
+  );
 
   group('on iOS', () {
     const channel = MethodChannel('cn_popover');

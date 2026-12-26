@@ -13683,6 +13683,10 @@
       }
     }
   },
+  "fileRefusalUploadsNotAllowed": "Your Open WebUI account may not add files. Ask its administrator.",
+  "@fileRefusalUploadsNotAllowed": {
+    "description": "Shown on a file that was attached, pasted or shared, or as a notice. The administrator of the Open WebUI server has switched file uploads off for this account."
+  },
   "fileRefusalNotSentWithEdit": "{name} can't go with an edit to this model. Send a new message with the file attached.",
   "@fileRefusalNotSentWithEdit": {
     "description": "Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.",

@@ -4175,11 +4175,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
-            allowsEdit: chatMessagesEditable(
-              terminalAgentChat: rowRef.watch(
-                activeChatUsesTerminalAgentProvider,
-              ),
-            ),
+            allowsEdit:
+                rowRef.watch(activeChatPermissionsProvider).edit &&
+                chatMessagesEditable(
+                  terminalAgentChat: rowRef.watch(
+                    activeChatUsesTerminalAgentProvider,
+                  ),
+                ),
           );
           // An edited message keeps each version as a sibling in the stored
           // graph. The branch controls offer a way to continue from another
@@ -4292,11 +4294,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onRegenerate: () => _regenerateMessage(rowMetadata.regenerateFrom),
       onRegenerateColumn: (answerId) =>
           _regenerateMessage(messageId, columnAnswerId: answerId),
-      allowsRegenerate: assistantAllowsRegenerate(
-        terminalAgentChat: rowRef.watch(activeChatUsesTerminalAgentProvider),
-        answerModel: latestMessage.model,
-        error: latestMessage.error,
-      ),
+      allowsReadAloud: rowRef.watch(activeChatPermissionsProvider).readAloud,
+      allowsRegenerate:
+          rowRef.watch(activeChatPermissionsProvider).regenerate &&
+          assistantAllowsRegenerate(
+            terminalAgentChat: rowRef.watch(
+              activeChatUsesTerminalAgentProvider,
+            ),
+            answerModel: latestMessage.model,
+            error: latestMessage.error,
+          ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(
               groupIds.isEmpty ? <String>[messageId] : groupIds,
@@ -4308,11 +4315,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// Whether the open chat's messages can be deleted here: not a LibreChat
   /// chat's, which a delete here would not take off its server.
-  bool _messagesDeletable(WidgetRef rowRef) => chatMessagesDeletable(
-    libreChatChat: rowRef.watch(
-      activeConversationProvider.select(isLibreChatConversation),
-    ),
-  );
+  bool _messagesDeletable(WidgetRef rowRef) =>
+      rowRef.watch(activeChatPermissionsProvider).deleteMessage &&
+      chatMessagesDeletable(
+        libreChatChat: rowRef.watch(
+          activeConversationProvider.select(isLibreChatConversation),
+        ),
+      );
 
   ChatMessage _messageWithGroupedHermesToolStatuses(
     WidgetRef rowRef,
@@ -5335,9 +5344,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       pageTextColor: theme.textPrimary.toARGB32(),
       sendOnEnter: ref.watch(appSettingsProvider.select((s) => s.sendOnEnter)),
       regenerates: !ref.watch(activeChatUsesTerminalAgentProvider),
-      deletes: chatMessagesDeletable(
-        libreChatChat: isLibreChatConversation(activeConversation),
-      ),
+      deletes: _messagesDeletable(ref),
       inlineActions: ref.watch(
         appSettingsProvider.select((s) => s.inlineMessageActions),
       ),

@@ -6358,9 +6358,9 @@ pub struct ChatFileDto {
 
 /// How an answer was produced, in the figures people read.
 ///
-/// Computed by the core's `UsageSummary` from whichever of the four shapes
-/// the provider used, so a field is null when that provider did not say --
-/// never zero.
+/// Computed by the core's `UsageSummary` from whatever shape the provider used:
+/// a field is null when it did not say, never zero. Hermes's own speed is its
+/// average over its last model calls, not this answer's: a line of its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatUsageDto {
@@ -6382,6 +6382,8 @@ pub struct ChatUsageDto {
     pub queue_seconds: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_recent_calls_per_second: Option<f64>,
     /// The context window of the model that answered, in tokens, when the
     /// model says (or one is set for a Direct model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34085,7 +34087,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5a753d68e806, // dto ChatTaskDto
     0x19878f0e3214, // dto ChatTree
     0xbc03ff00ca72, // dto ChatTreeNode
-    0xb0135ec22edb, // dto ChatUsageDto
+    0x79a7edbafc5d, // dto ChatUsageDto
     0x15cf23d7d872, // dto ChatsChanged
     0x16aeaec385ab, // dto CodeRunResult
     0x57d6d7fdb44b, // dto CompactChat
