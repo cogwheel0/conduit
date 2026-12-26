@@ -4450,6 +4450,24 @@
   "chatCompareSecondModel": "Tweede model",
   "chatCompareChooseModel": "Kies een model",
   "chatCompareStart": "Vergelijken",
+  "chatCompareOnlySearches": "Alleen {model} zoekt op het web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Alleen {model} maakt afbeeldingen.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Modellen vergelijken is niet beschikbaar in deze chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} is niet beschikbaar op deze server.} other{{models} zijn niet beschikbaar op deze server.}}",
   "@chatCompareErrorModelUnavailable": {

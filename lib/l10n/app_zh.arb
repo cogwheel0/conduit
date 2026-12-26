@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "第二个模型",
   "chatCompareChooseModel": "选择模型",
   "chatCompareStart": "比较",
+  "chatCompareOnlySearches": "只有 {model} 会搜索网页。",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "只有 {model} 会生成图片。",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "此聊天中无法比较模型。",
   "chatCompareErrorModelUnavailable": "{count, plural, other{{models} 在此服务器上不可用。}}",
   "@chatCompareErrorModelUnavailable": {
