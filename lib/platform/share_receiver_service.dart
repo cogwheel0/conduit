@@ -468,7 +468,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     }
 
     if (await revealChatForIncomingShare(ref)) {
-      startNewChat(ref);
+      startNewChat(ref, fromOutside: true);
       if (importId != null) {
         preparedShareImportIds.add(importId);
       }

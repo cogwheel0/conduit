@@ -40,7 +40,7 @@ public enum BackendRefusal: String, CaseIterable, Sendable {
     case .hermesTurnedOff: strings.chatBackendHermesTurnedOff
     case .directChatOtherModel: strings.chatStaysOnDeviceNeedsDirectModel
     case .modelCannotAnswer: strings.chatModelCannotAnswer
-    case .modelsUnread: strings.errorMessage
+    case .modelsUnread: strings.unableToLoadModels
     case .modelGone: strings.chatBackendModelUnavailable
     }
   }

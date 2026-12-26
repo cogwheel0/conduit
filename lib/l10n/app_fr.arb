@@ -1129,6 +1129,7 @@
     }
   },
   "usageLoadDuration": "Temps de chargement du modèle",
+  "usageHermesRecentSpeed": "Vitesse selon Hermes (derniers appels au modèle)",
   "usageIncomplete": "Certaines étapes n'ont pas signalé leur utilisation, ces chiffres peuvent donc être sous-estimés.",
   "usageQueueTime": "Temps d'attente",
   "usageReasoningTokens": "Tokens de raisonnement",

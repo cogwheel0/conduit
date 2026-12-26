@@ -305,9 +305,9 @@ final class ChatOwnerTests: XCTestCase {
 
   func testARefusedHermesPageActionSaysWhyInEachFamily() async {
     let cases: [(String, (ChatPageHermesActions) async -> Void)] = [
-      ("pin, archive or unread", { await $0.setPinned("s1", true) }),
-      ("rename", { await $0.rename("s1", to: "Kelp beds") }),
-      ("delete", { await $0.delete("s1") }),
+      ("pin, archive or unread", { await $0.setPinned(ref("s1"), true) }),
+      ("rename", { await $0.rename(ref("s1"), to: "Kelp beds") }),
+      ("delete", { await $0.delete(ref("s1")) }),
     ]
     host.refuse(Methods.HermesSessionsUpdate.self, reason: "notInBuild")
     host.refuse(Methods.HermesRenameSession.self, reason: "notInBuild")
@@ -316,7 +316,7 @@ final class ChatOwnerTests: XCTestCase {
       let actions = hermesActions { (self.hermesChat, 1) }
       var said: [HermesActionFailure] = []
       actions.onFailure = { said.append($0) }
-      actions.bind(hermesChat, session: "s1")
+      actions.bind(hermesChat, session: ref("s1"))
       await act(actions)
       XCTAssertEqual(said, [.refused(.notInBuild)], name)
     }
@@ -358,25 +358,25 @@ final class ChatOwnerTests: XCTestCase {
     host.answer(Methods.HermesSessionsUpdate.self, sessions())
     host.answer(Methods.HermesRenameSession.self, sessions())
     host.answer(Methods.HermesDeleteSession.self, HermesSessions())
-    actions.bind(hermesChat, session: "s1")
-    await actions.setPinned("s1", true)
-    await actions.setPinned("s1", false)
-    await actions.setArchived("s1", true)
-    await actions.setArchived("s1", false)
-    await actions.setUnread("s1", false)
-    await actions.setUnread("s1", true)
-    await actions.rename("s1", to: "  Rock pools ")
-    await actions.rename("s1", to: "   ")
-    await actions.delete("s1")
+    actions.bind(hermesChat, session: ref("s1"))
+    await actions.setPinned(ref("s1"), true)
+    await actions.setPinned(ref("s1"), false)
+    await actions.setArchived(ref("s1"), true)
+    await actions.setArchived(ref("s1"), false)
+    await actions.setUnread(ref("s1"), false)
+    await actions.setUnread(ref("s1"), true)
+    await actions.rename(ref("s1"), to: "  Rock pools ")
+    await actions.rename(ref("s1"), to: "   ")
+    await actions.delete(ref("s1"))
     XCTAssertEqual(
       host.params(Methods.HermesSessionsUpdate.self),
       [
-        HermesSessionUpdate(id: "s1", pinned: true), HermesSessionUpdate(id: "s1", pinned: false),
-        HermesSessionUpdate(id: "s1", archived: true), HermesSessionUpdate(id: "s1", archived: false),
-        HermesSessionUpdate(id: "s1", unread: false), HermesSessionUpdate(id: "s1", unread: true),
+        ref("s1").update(pinned: true), ref("s1").update(pinned: false),
+        ref("s1").update(archived: true), ref("s1").update(archived: false),
+        ref("s1").update(unread: false), ref("s1").update(unread: true),
       ])
-    XCTAssertEqual(host.params(Methods.HermesRenameSession.self), [HermesRename(id: "s1", title: "Rock pools")])
-    XCTAssertEqual(host.params(Methods.HermesDeleteSession.self), [HermesRef(id: "s1")])
+    XCTAssertEqual(host.params(Methods.HermesRenameSession.self), [HermesRename(id: "s1", title: "Rock pools", connection: "run1:2")])
+    XCTAssertEqual(host.params(Methods.HermesDeleteSession.self), [HermesSessionRef(id: "s1", connection: "run1:2")])
     XCTAssertEqual(host.count(Methods.ChatsSetPinned.self), 0, "never the Open WebUI chat's actions")
   }
 
@@ -385,14 +385,14 @@ final class ChatOwnerTests: XCTestCase {
     let actions = hermesActions { shown }
     host.answer(Methods.HermesSessionsUpdate.self, sessions())
     host.answer(Methods.HermesDeleteSession.self, HermesSessions())
-    actions.bind(hermesChat, session: "s1")
+    actions.bind(hermesChat, session: ref("s1"))
     // Left and opened again: the menu built before acts on nothing.
     shown = (hermesChat, 2)
-    await actions.setArchived("s1", true)
-    await actions.delete("s1")
+    await actions.setArchived(ref("s1"), true)
+    await actions.delete(ref("s1"))
     // Another session than the menu's: nothing either.
     shown = (hermesChat, 1)
-    await actions.setPinned("s2", true)
+    await actions.setPinned(ref("s2"), true)
     XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 0)
     XCTAssertEqual(host.count(Methods.HermesDeleteSession.self), 0)
   }
@@ -401,18 +401,18 @@ final class ChatOwnerTests: XCTestCase {
     let actions = hermesActions { (self.hermesChat, 1) }
     host.answer(Methods.HermesSessionsUpdate.self, sessions())
     host.hold(Methods.HermesSessionsUpdate.self)
-    actions.bind(hermesChat, session: "s1")
-    let pinning = Task { await actions.setPinned("s1", true) }
+    actions.bind(hermesChat, session: ref("s1"))
+    let pinning = Task { await actions.setPinned(ref("s1"), true) }
     _ = await host.untilHeld(Methods.HermesSessionsUpdate.self)
     // A second call that went would be answered at once, not held.
     host.unhold(Methods.HermesSessionsUpdate.self)
-    await actions.setPinned("s1", true)
-    await actions.setArchived("s1", true)
+    await actions.setPinned(ref("s1"), true)
+    await actions.setArchived(ref("s1"), true)
     host.release(Methods.HermesSessionsUpdate.self)
     await pinning.value
     XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 1)
     // Answered: the next press goes.
-    await actions.setArchived("s1", true)
+    await actions.setArchived(ref("s1"), true)
     XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 2)
   }
 
@@ -423,28 +423,40 @@ final class ChatOwnerTests: XCTestCase {
     actions.onFailure = { said.append($0) }
     host.fail(Methods.HermesRenameSession.self, .serverError)
     host.fail(Methods.HermesSessionsUpdate.self, .serverError)
-    actions.bind(hermesChat, session: "s1")
-    await actions.rename("s1", to: "Rock pools")
-    await actions.setUnread("s1", true)
+    actions.bind(hermesChat, session: ref("s1"))
+    await actions.rename(ref("s1"), to: "Rock pools")
+    await actions.setUnread(ref("s1"), true)
     // Refused once another chat shows: still said, as the page's chat
     // actions say theirs.
     host.hold(Methods.HermesDeleteSession.self)
     host.fail(Methods.HermesDeleteSession.self, .serverError)
-    let deleting = Task { await actions.delete("s1") }
+    let deleting = Task { await actions.delete(ref("s1")) }
     _ = await host.untilHeld(Methods.HermesDeleteSession.self)
     shown = ("c2", 2)
     host.release(Methods.HermesDeleteSession.self)
     await deleting.value
     // Refused after the account changed: not said.
     shown = (hermesChat, 3)
-    actions.bind(hermesChat, session: "s1")
+    actions.bind(hermesChat, session: ref("s1"))
     host.hold(Methods.HermesSessionsUpdate.self)
-    let pinning = Task { await actions.setPinned("s1", true) }
+    let pinning = Task { await actions.setPinned(ref("s1"), true) }
     _ = await host.untilHeld(Methods.HermesSessionsUpdate.self)
     accountChanged()
     host.release(Methods.HermesSessionsUpdate.self)
     await pinning.value
     XCTAssertEqual(said, [.rename, .update, .delete])
+  }
+
+  /// The host refuses a menu made before another Hermes connection came into
+  /// use. The page's account is the same, so it is said.
+  func testACommandRefusedForItsConnectionIsSaid() async {
+    let actions = hermesActions { (self.hermesChat, 1) }
+    var said: [HermesActionFailure] = []
+    actions.onFailure = { said.append($0) }
+    host.fail(Methods.HermesDeleteSession.self, .sessionExpired, args: ["connection": "run1:2"])
+    actions.bind(hermesChat, session: ref("s1"))
+    await actions.delete(ref("s1"))
+    XCTAssertEqual(said, [.delete])
   }
 
   /// Archive keeps the page on the session, whose next menu offers
@@ -456,20 +468,20 @@ final class ChatOwnerTests: XCTestCase {
     host.answer(Methods.HermesSessionsUpdate.self, sessions(archived: true))
     host.answer(Methods.HermesSessions.self, sessions(archived: true))
     host.answer(Methods.HermesDeleteSession.self, HermesSessions())
-    actions.bind(hermesChat, session: "s1")
-    await actions.setArchived("s1", true)
+    actions.bind(hermesChat, session: ref("s1"))
+    await actions.setArchived(ref("s1"), true)
     var facts = ChatMenuFacts(
       ChatDetail(
         summary: ChatSummary(id: hermesChat, title: "Tide pools", updatedAtMs: 0),
         abilities: ChatAbilities(), hermes: HermesChatDto(sessionId: "s1")))
     facts.session = await actions.session("s1", of: hermesChat)
     XCTAssertEqual(chatPageMoreItems(facts, chatSettings: .none), [.unarchive, .rename, .delete])
-    actions.bind(hermesChat, session: "s1")
-    await actions.delete("s1")
+    actions.bind(hermesChat, session: ref("s1"))
+    await actions.delete(ref("s1"))
     // The core leaves a deleted session's chat: the app shows a new one.
     shown = (nil, 2)
-    await actions.rename("s1", to: "Rock pools")
-    await actions.setArchived("s1", false)
+    await actions.rename(ref("s1"), to: "Rock pools")
+    await actions.setArchived(ref("s1"), false)
     XCTAssertEqual(host.count(Methods.HermesRenameSession.self), 0)
     XCTAssertEqual(host.count(Methods.HermesSessionsUpdate.self), 1)
   }

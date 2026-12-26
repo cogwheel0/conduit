@@ -370,7 +370,11 @@ Future<bool> resendEditedUserMessage(
 
   var asked = captureChatSendOwner(ref);
   Future<void>? prepare() {
-    final prepared = prepareChatTurnBackend(ref, agreed: agreed);
+    final prepared = prepareChatTurnBackend(
+      ref,
+      agreed: agreed,
+      question: asked.question,
+    );
     return prepared == null
         ? readyToTakeEarlierMessages(ref, agreed)
         : prepared.then((_) => readyToTakeEarlierMessages(ref, agreed));
@@ -423,6 +427,7 @@ Future<bool> resendEditedUserMessage(
         content: text,
         // Once more before its answer shows: finding the cut can wait.
         requireWanted: requireWanted,
+        question: asked.question,
       );
       taken();
       return true;
@@ -460,7 +465,7 @@ Future<bool> resendEditedUserMessage(
     if (takesContext) {
       refuseOtherModelFiles(
         messageFileIds(original),
-        taken: (id) => !isDeviceDocumentId(id),
+        taken: (id) => !staysOnDevice(id, states),
         states: states,
         files: original.files ?? const [],
         reason: FileRefusalReason.notSentWithEdit,
@@ -472,7 +477,7 @@ Future<bool> resendEditedUserMessage(
       includeTarget: false,
     );
     if (takeAgreedEarlierMessages(ref, agreed)) {
-      asked = captureChatSendOwner(ref);
+      asked = captureChatSendOwner(ref, question: asked.question);
     }
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);

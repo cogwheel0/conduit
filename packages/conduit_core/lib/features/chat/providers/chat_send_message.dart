@@ -41,7 +41,11 @@ Future<void> _sendMessageInternal(
       ref,
       ref.read(activeConversationProvider),
     );
-    final preparing = prepareChatTurnBackend(ref, temporary: asked.temporary);
+    final preparing = prepareChatTurnBackend(
+      ref,
+      temporary: asked.temporary,
+      question: asked.question,
+    );
     if (preparing != null) {
       await preparing;
       _requireChatStillOpen(ref, owner);
@@ -699,6 +703,7 @@ Future<void> _sendMessageInternal(
         assistantSeed: assistantPlaceholder,
         input: message,
         existingMessages: existingMessages,
+        question: asked.question,
         responseInput: useResponses ? preparedHermesTurn!.input : null,
         localDocumentPromptText: useResponses
             ? preparedHermesTurn!.localDocumentPromptText
