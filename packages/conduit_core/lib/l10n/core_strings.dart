@@ -3241,7 +3241,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get tailscaleIpLabel => 'Tailscale-IP';
 
   @override
-  String get tailscalePrivacyNote => 'Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder Ihrem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher Ihres Geräts.';
+  String get tailscalePrivacyNote => 'Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder deinem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher deines Geräts.';
 
   @override
   String get tailscaleRoutingDescription => 'Leitet *.ts.net, 100.64.0.0/10 und Tailnet-Geräte automatisch über Tailscale.';

@@ -18,6 +18,10 @@ import '../daos/search_dao.dart';
 import 'chat_blob_mapper.dart';
 import '../models/chat_transcript_window.dart';
 
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kSettledHereMetadataKey, kStoppedHereMetadataKey;
+import 'package:conduit_core/sync/server_print.dart' show printsText;
+
 /// Message count above which assembly MUST be offloaded to a worker isolate.
 /// (`ApiService` uses a separate payload byte-size heuristic for the same
 /// purpose.) Single source of truth — `local_conversation_loader.dart`
@@ -298,3 +302,33 @@ Map<String, int> _asStringIntMap(Object? value) {
         entry.key.toString(): (entry.value as num).toInt(),
   };
 }
+
+/// The ids of those of [messages] with a change still to be saved.
+Set<String> changedIds(List<MessageRow> messages) => {
+  for (final message in messages)
+    if (message.dirty) message.id,
+};
+
+/// Those of [rows], stored as [stored] with a change still to be saved, whose
+/// text is the one the server last gave. Not an answer stopped or cut off
+/// here: a push weighs its text against the server's.
+Set<String> textsNotChanged(ChatRows rows, List<MessageRow> stored) {
+  final prints = {
+    for (final row in stored)
+      if (row.dirty) row.id: row.serverPrint,
+  };
+  return {
+    for (final message in rows.messages)
+      if (prints[message.id] case final print?
+          when !_finishedHere(message) && printsText(print, message.payload))
+        message.id,
+  };
+}
+
+bool _finishedHere(MessageRowData message) =>
+    switch (message.payload['metadata']) {
+      final Map metadata =>
+        metadata[kStoppedHereMetadataKey] == true ||
+            metadata[kSettledHereMetadataKey] == true,
+      _ => false,
+    };

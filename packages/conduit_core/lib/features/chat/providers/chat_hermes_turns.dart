@@ -710,8 +710,12 @@ HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(
   return target == null || target.id == config.connectionId ? null : target;
 }
 
-Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
-  final answering = ref.read(selectedModelProvider) as Model?;
+Future<void>? _requireAnsweringBackendReady(
+  dynamic ref,
+  bool? temporary, [
+  EarlierMessagesYes? agreed,
+]) {
+  final answering = turnModelNow(ref, agreed);
   final owner = captureChatSendOwner(ref);
   final ready = requireChatBackendReady(
     ref,
@@ -722,7 +726,7 @@ Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
   if (ready == null) return null;
   return ready.then((_) {
     if (!chatSendOwnerIsCurrent(ref, owner) ||
-        !identical(ref.read(selectedModelProvider), answering)) {
+        !identical(turnModelNow(ref, agreed), answering)) {
       throw ChatSendNotSent(
         'The conversation changed while preparing the message.',
       );

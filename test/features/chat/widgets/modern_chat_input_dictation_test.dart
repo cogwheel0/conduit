@@ -8,6 +8,8 @@ import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
@@ -281,8 +283,11 @@ void main() {
       await startDictation(tester);
       if (kept.isNotEmpty) voice.say(kept);
       await tester.pump();
+      var emptied = false;
+      container.read(messageBoxesProvider).whenEmpty(() => emptied = true);
       act();
       await tester.pumpAndSettle();
+      if (kept.isEmpty) expect(emptied, isTrue, reason: what);
       expect(sends, isEmpty, reason: what);
       expect(posts, isEmpty, reason: what);
       expect(composerText(tester), kept, reason: what);

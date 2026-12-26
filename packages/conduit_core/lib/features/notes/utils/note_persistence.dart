@@ -59,7 +59,7 @@ bool isCurrentNoteEditorSession(
 /// [pageId] names the page of a paged note (Open WebUI 0.12.5+) the content
 /// belongs to; without it the content goes to the note's only page.
 ///
-/// [seen]: see [durableUpdateNote].
+/// [seen], and [onCopy], which needs a database: see [durableUpdateNote].
 Future<Note?> persistNoteUpdate(
   dynamic ref, {
   required String noteId,
@@ -71,6 +71,7 @@ Future<Note?> persistNoteUpdate(
   Map<String, dynamic> Function(Map<String, dynamic> existing)? dataFrom,
   String? pageId,
   NoteSeen? seen,
+  void Function(({String? id, int? fill, int newest}) copy)? onCopy,
   Object? authEpoch,
   String? accountId,
   ApiAuthSnapshot? authSnapshot,
@@ -103,6 +104,7 @@ Future<Note?> persistNoteUpdate(
       dataFrom: dataFrom,
       pageId: pageId,
       seen: seen,
+      onCopy: onCopy,
       owner: owner,
     );
   } else {
