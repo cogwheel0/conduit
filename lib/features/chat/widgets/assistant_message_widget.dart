@@ -36,6 +36,8 @@ import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesErrorSurfaceOf;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show hermesSessionNamedBy;
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directContextLengthOverridesProvider;
@@ -1594,7 +1596,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                             statuses: widget.message.statusHistory,
                             workingDirectory: ref.watch(
                               hermesReplyWorkingDirectoryProvider(
-                                _hermesSessionOf(widget.message),
+                                hermesSessionNamedBy(widget.message),
                               ),
                             ),
                           ),
@@ -3354,9 +3356,3 @@ String _buildTtsPlainTextFromRaw(String raw) => readAloudTextOf(raw);
 /// Whether any of [statuses] carries the diff of a Hermes edit.
 bool _hasHermesDiff(List<ChatStatusUpdate> statuses) =>
     statuses.any((status) => status.items.any(isHermesInlineDiffItem));
-
-/// The Hermes session [message] ran in, when it says.
-String? _hermesSessionOf(ChatMessage message) {
-  final session = message.metadata?['hermesSessionId'];
-  return session is String ? session : null;
-}
