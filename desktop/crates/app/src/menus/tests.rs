@@ -412,6 +412,19 @@ fn every_bound_command_has_a_menu_item() {
             "Close Window"
         ]
     );
+    // An account that may not have them, with no model that may.
+    let none = build_menus(
+        &l,
+        &MenuState {
+            no_temporary: true,
+            areas: vec![Area::Notes],
+            ..MenuState::default()
+        },
+    );
+    assert_eq!(
+        titles(menu(&none, "File"))[..3],
+        ["New Chat", "New Note", "New Folder"]
+    );
     assert_eq!(
         titles(menu(&menus, "View")),
         [

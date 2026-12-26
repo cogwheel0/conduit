@@ -464,7 +464,8 @@ impl MainWindow {
     }
 
     pub fn new_chat(&mut self, temporary: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.shows_main(cx) {
+        let offered = !temporary || self.chat_pane.read(cx).offers_temporary(cx);
+        if !self.shows_main(cx) || !offered {
             return;
         }
         self.stores
