@@ -1310,11 +1310,13 @@ class NoteAudioUploadCoordinator {
         NoteAudioUploadStatus.failed,
         lastError: safeError,
       );
+      // Told first: where it can't be written, on a full disk say, the editor
+      // still knows of a file the server has.
+      _notify(current);
       if (!await _store.save(current)) {
         _notify(null);
         return null;
       }
-      _notify(current);
       DebugLogger.error(
         'note-audio-upload-failed',
         scope: 'notes/audio',

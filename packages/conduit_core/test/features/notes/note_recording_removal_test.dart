@@ -64,13 +64,31 @@ class _NoSync extends SyncEngine {
   Future<void> drainOutbox() async {}
 }
 
+/// A store on a disk that may have no room left for a server's file id.
+class _Store extends NoteAudioUploadStore {
+  _Store({
+    required super.applicationSupportDirectory,
+    required super.temporaryDirectory,
+  });
+
+  bool full = false;
+
+  @override
+  Future<bool> save(PendingNoteAudioUpload item) {
+    if (full && item.serverFileId != null) {
+      throw const FileSystemException('No space left on device');
+    }
+    return super.save(item);
+  }
+}
+
 /// The user agrees to remove a recording, and an attempt to upload it has
 /// begun while they were asked.
 void main() {
   late _Api api;
   late AppDatabase db;
   late ProviderContainer container;
-  late NoteAudioUploadStore store;
+  late _Store store;
   late Note note;
   late List<NoteAudioNotice> notices;
 
@@ -131,7 +149,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    store = NoteAudioUploadStore(
+    store = _Store(
       applicationSupportDirectory: () async => root,
       temporaryDirectory: () async => root,
     );
@@ -233,6 +251,59 @@ void main() {
     });
     check((await stored()).single.serverFileId).equals('file-1');
     check(open.pending.single.serverFileId).equals('file-1');
+    check(notices).deepEquals([NoteAudioNotice.uploadFailed]);
+  });
+
+  test('it stays with the note when another editor had attached it before, and '
+      'that is said', () async {
+    final open = editor();
+    await open.loadPending();
+    final other = editor();
+    await other.loadPending();
+    api.uploaded.complete('file-1');
+    await other.retry();
+    check(open.pending).length.equals(1);
+
+    await open.removePending(open.pending.single.id);
+    check(open.pending).isEmpty();
+    check(note.data.files!.single['id']).equals('file-1');
+    check(notices).deepEquals([NoteAudioNotice.recordingSaved]);
+  });
+
+  test('it stays when its file is on the server, though that could not be '
+      'written down', () async {
+    final open = editor();
+    await open.loadPending();
+    final attempt = open.retry();
+    await api.entered.future;
+    final removal = open.removePending(open.pending.single.id);
+    store.full = true;
+    api.uploaded.complete('file-1');
+    await removal;
+    await attempt;
+    check(open.pending.single.serverFileId).equals('file-1');
+    check(await stored()).length.equals(1);
+    check(notices).deepEquals([NoteAudioNotice.uploadFailed]);
+  });
+
+  test('it stays when this editor knows of its file on the server and the '
+      'stored record cannot be read', () async {
+    final open = editor();
+    await open.loadPending();
+    final attempt = open.retry();
+    await api.entered.future;
+    await db.delete(db.notes).go();
+    api.uploaded.complete('file-1');
+    await attempt;
+    final item = open.pending.single;
+    check(item.serverFileId).equals('file-1');
+    final manifest = File('${File(item.localPath).parent.path}/manifest.json');
+    check(await manifest.exists()).isTrue();
+    await manifest.writeAsString('{');
+
+    await open.removePending(item.id);
+    check(open.pending.single.serverFileId).equals('file-1');
+    check(await stored()).length.equals(1);
     check(notices).deepEquals([NoteAudioNotice.uploadFailed]);
   });
 }
