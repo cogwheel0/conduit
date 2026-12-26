@@ -408,6 +408,15 @@ final class NotesService {
           debugMessage: 'no note $noteId',
         );
       }
+      try {
+        requireNoteWriteAccess(
+          row,
+          noteId: id,
+          accountId: _container.read(currentUserProvider2)?.id,
+        );
+      } on NoteWriteDeniedException {
+        throw _readOnly(id);
+      }
       final changed = change(decodeNoteData(row.data), pagesServer);
       if (changed == null) return;
       await db.notesDao.updateNoteWithOutbox(
@@ -426,13 +435,14 @@ final class NotesService {
           .catchError((Object _) {}),
     );
     _container.invalidate(noteByIdProvider(id));
-    final row = await db.notesDao.getNote(id);
-    return _withCopy(
-      account,
-      db,
+    final (row, copy) = await db.notesDao.getNoteWithCopy(id);
+    final access = await _access();
+    account.require('note attachments were changed');
+    return _naming(
+      copy,
       _detail(
         Note.fromJson(noteRowToServer(row!)),
-        await _access(),
+        access,
         pageId: pageId,
         scope: account.preferenceAccount,
       ),
@@ -527,6 +537,7 @@ final class NotesService {
         request.markdown == null &&
         (markdown == base || _rewritten(markdown) == _rewritten(base));
     final Note? saved;
+    ({String? id, int? fill, int newest})? copy;
     try {
       saved = await persistNoteUpdate(
         _container,
@@ -556,13 +567,10 @@ final class NotesService {
                 text: base,
                 shown: _rewritten,
               ),
+        onCopy: (it) => copy = it,
       );
     } on NoteWriteDeniedException {
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: const <String, String>{'reason': 'readOnly'},
-        debugMessage: 'the account may not edit note $id',
-      );
+      throw _readOnly(id);
     } on NotePageMissingException {
       throw _pageMissing(id, pageId);
     } on NotePageRequiredException {
@@ -570,11 +578,12 @@ final class NotesService {
     }
     if (saved != null) {
       _container.invalidate(noteByIdProvider(id));
-      return _withCopy(
-        account,
-        db,
-        _detail(saved, access, pageId: pageId, scope: scope),
-      );
+      account.require('note $id was saved');
+      final detail = _detail(saved, access, pageId: pageId, scope: scope);
+      return switch (copy) {
+        final copy? => _naming(copy, detail),
+        null => detail,
+      };
     }
     // Nothing was written. A note deleted while it was being written keeps
     // the text as a new note, as the phone's editor recovers it; anything
@@ -583,6 +592,12 @@ final class NotesService {
     if (row != null && !row.deleted) throw _saveFailed(creating: false);
     return _recover(id, title: title, markdown: markdown, access: access);
   }
+
+  static RpcError _readOnly(String id) => RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: const <String, String>{'reason': 'readOnly'},
+    debugMessage: 'the account may not edit note $id',
+  );
 
   /// [markdown] as an editor that was given it writes it.
   static String _rewritten(String markdown) =>

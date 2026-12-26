@@ -40,7 +40,8 @@
     "serverFiles": true,
     "images": true,
     "webPage": true,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": true,
   "context": true,
@@ -69,6 +70,7 @@
     }
   ],
   "voiceCall": true,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
 }
