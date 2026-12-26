@@ -216,6 +216,22 @@ final class _Bench {
   Future<void> remove(_Gateway gateway) =>
       admin.deleteConnection(_ids[gateway]!);
 
+  Future<void> renameHarbour(String name) => admin.saveConnection(
+    HermesConnectionEdit(
+      id: _ids[harbour],
+      name: name,
+      baseUrl: harbour.fake.baseUrl,
+      mode: 'desktop',
+    ),
+  );
+
+  /// Whose answer the chat's last one is said to be: by the message, and by
+  /// its row.
+  Future<(String?, String?)> answeredBy() async {
+    final last = (await chats.get(_chat))!.messages.last;
+    return (last.modelName, last.answer?.displayName);
+  }
+
   /// Harbour is saved with another token, as when the user renews it.
   Future<void> renewHarbour() => admin.saveConnection(
     HermesConnectionEdit(
@@ -257,7 +273,7 @@ void main() {
     final answer = await bench.chats.answerFor(_chat, chat.messages.last.id);
     expect(answer.content, 'Harbour answer');
     // Both connections' own agent has one id: the answer says whose it is.
-    expect(chat.messages.last.modelName, 'Harbour');
+    expect(await bench.answeredBy(), ('Harbour', 'Harbour'));
     for (final asked in <Future<Object?> Function()>[
       () => bench.chats.loadOlder(_chat),
       () => bench.chats.export(
@@ -271,8 +287,20 @@ void main() {
     await bench.remove(bench.harbour);
     final gone = (await bench.chats.get(_chat))!;
     expect(gone.messages.last.content, 'Harbour answer');
-    expect(gone.messages.last.modelName, 'Harbour');
+    expect(await bench.answeredBy(), ('Harbour', 'Harbour'));
   });
+
+  for (final inUse in [true, false]) {
+    test('a connection renamed ${inUse ? 'in use' : 'when left behind'} keeps '
+        'its new name in its chat, also once it is gone', () async {
+      final bench = await _Bench.start();
+      if (inUse) await bench.renameHarbour('Quay');
+      await bench.use(bench.orchard);
+      if (!inUse) await bench.renameHarbour('Quay');
+      await bench.remove(bench.harbour);
+      expect(await bench.answeredBy(), ('Quay', 'Quay'));
+    });
+  }
 
   final asks = <(String, String), Future<Object?> Function(_Bench)>{
     ('its checkpoints', 'rollback.list'): (bench) => bench.hermes.checkpoints(

@@ -33,7 +33,7 @@ final class HermesTranscript {
     pagingMoved = false;
   }
 
-  /// Its connection's name when it was last in use, for once that is gone.
+  /// Its connection's name while that was saved, for once it is gone.
   String? connectionName;
 
   /// The chat's header, as its connection's list had it.
@@ -80,6 +80,15 @@ final class HermesTranscripts {
   HermesTranscript keep(String sessionId, {String? connection}) =>
       _kept.putIfAbsent((_of(connection), sessionId), HermesTranscript.new)
         ..connectionName ??= _connection.nameOf(connection);
+
+  /// The saved connections changed: one may have another name now.
+  void connectionsSaved() {
+    for (final MapEntry(key: (owner, _), :value) in _kept.entries) {
+      if (_connection.nameOf(owner) case final name?) {
+        value.connectionName = name;
+      }
+    }
+  }
 
   /// Drops the connection in use's [sessionId].
   void remove(String sessionId) => _kept.remove((_of(null), sessionId));
