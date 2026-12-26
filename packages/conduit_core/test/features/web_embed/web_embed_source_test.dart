@@ -201,7 +201,7 @@ const run = (texts, draws = []) => {
   const nodes = texts.map(({text = 'Tide', ...on}) =>
     ({data: text, parentElement: element(on)}));
   let paint, at = -1;
-  const document = {currentScript: {remove() {}}, body,
+  const document = {currentScript: {remove() {}}, body, readyState: 'complete',
     createElement: () => ({getContext: () => ({clearRect() {}, fillRect() {},
       set fillStyle(colour) { paint = colours[colour]; },
       getImageData: () => ({data: [paint[0], paint[0], paint[0], paint[1]]})})}),
@@ -209,12 +209,12 @@ const run = (texts, draws = []) => {
     createTreeWalker: () => ({nextNode: () => nodes[++at],
       get currentNode() { return nodes[at]; }})};
   new Function('document', 'parent', 'addEventListener', 'matchMedia',
-    'getComputedStyle', ${jsonEncode(scriptOf(inner, 'conduit-embed-text'))})(
+    'getComputedStyle', 'MutationObserver', ${jsonEncode(scriptOf(inner, 'conduit-embed-text'))})(
     document, {postMessage: ({darkest, lightest}) => told.push(
       [darkest, lightest].map(Math.round))},
     (type, hear) => { hears[type] = hear; }, () => ({addEventListener() {}}),
-    (element) => element.style);
-  hears.load();
+    (element) => element.style, class { observe() {} disconnect() {} });
+  hears.load({target: document});
   return told.at(-1);
 };
 console.log(JSON.stringify([
@@ -264,6 +264,83 @@ console.log(JSON.stringify([
         [153, 153],
         [255, 255],
       ]);
+    });
+
+    test('it is told before the first text is painted, and again as more of the '
+        'page comes, not for what only moves', () {
+      final inner = _attributeText(
+        RegExp('srcdoc="([^"]*)"').firstMatch(page())![1]!,
+      );
+      final did = runNode('''
+const texts = [], told = [], hears = {}, colours = {none: [0, 0],
+  black: [0, 255], white: [255, 255]};
+let size = 3, at = -1, paint, drawn = [], changed, next = [], watched = true;
+const style = (color) => ({backgroundColor: 'none', backgroundImage: 'none',
+  opacity: '1', visibility: 'visible', color, fill: color});
+const element = (color) => ({style: style(color), getClientRects: () => [1]});
+const document = {currentScript: {remove() {}}, body: element('black'),
+  readyState: 'loading', getElementsByTagName: () => ({length: size}),
+  createElement: () => ({getContext: () => ({clearRect() {}, fillRect() {},
+    set fillStyle(colour) { paint = colours[colour]; },
+    getImageData: () => ({data: [paint[0], paint[0], paint[0], paint[1]]})})}),
+  querySelectorAll: (named) => drawn.filter((it) => named.includes(it.named)),
+  createTreeWalker: () => (at = -1, {nextNode: () => texts[++at],
+    get currentNode() { return texts[at]; }})};
+new Function('document', 'parent', 'addEventListener', 'matchMedia',
+  'getComputedStyle', 'MutationObserver', 'requestAnimationFrame',
+  ${jsonEncode(scriptOf(inner, 'conduit-embed-text'))})(
+  document, {postMessage: ({darkest, lightest}) => told.push(
+    [darkest, lightest].map(Math.round))},
+  (type, hear) => { hears[type] = hear; }, () => ({addEventListener() {}}),
+  (element) => element.style,
+  class { constructor(hear) { changed = hear; } observe() {}
+    disconnect() { watched = false; } },
+  (run) => next.push(run));
+const write = (color) => {
+  texts.push({data: 'Tide', parentElement: element(color)}); size++; };
+const steps = {}, step = (name, act) => {
+  told.length = 0;
+  act();
+  if (watched) changed();
+  const soon = told.length;
+  for (const run of next.splice(0)) run();
+  steps[name] = [soon, ...told];
+};
+step('nothing yet', () => {});
+step('a canvas', () => { drawn = [{...element('black'), named: 'canvas'}]; });
+step('text', () => write('white'));
+step('it moves', () => {});
+step('more text', () => { write('black'); changed(); });
+step('a sheet', () => {
+  texts[0].parentElement = element('black');
+  hears.load({target: {localName: 'link'}});
+});
+step('a picture', () => hears.load({target: {localName: 'img'}}));
+step('all of it', () => {
+  document.readyState = 'interactive';
+  hears.DOMContentLoaded();
+});
+step('loaded', () => {
+  document.readyState = 'complete';
+  hears.load({target: document});
+});
+step('more by a script', () => write('white'));
+console.log(JSON.stringify(steps));
+''');
+      if (did == null) return;
+      // What was told at once, then what was told before the next paint.
+      check(did as Map<String, dynamic>).deepEquals({
+        'nothing yet': [0],
+        'a canvas': [0],
+        'text': [0, [255, 255]],
+        'it moves': [0],
+        'more text': [0, [0, 255]],
+        'a sheet': [0, [0, 0]],
+        'a picture': [0],
+        'all of it': [0, [0, 0]],
+        'loaded': [1, [0, 0]],
+        'more by a script': [0],
+      });
     });
   });
 
