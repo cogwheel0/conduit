@@ -261,6 +261,7 @@ class _DeferredEmbeddedPreviewState extends State<_DeferredEmbeddedPreview> {
 
   void _activate() {
     if (widget.requiresExplicitActivation) {
+      const PageOpenedNotification().dispatch(context);
       _explicitlyActivated = true;
       _embeddedPreviewBudget.update(_budgetToken, eligible: _eligible);
     }

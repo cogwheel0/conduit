@@ -1066,6 +1066,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
           if (!mounted) {
             return;
           }
+          const PageOpenedNotification().dispatch(context);
           setState(() {
             _isExpanded = true;
           });

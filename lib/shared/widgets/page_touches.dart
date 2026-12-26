@@ -6,6 +6,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+/// Sent up from a page as the person opens it, before it grows.
+class PageOpenedNotification extends Notification {
+  const PageOpenedNotification();
+}
+
 /// Shares the touches on a web view between its page and what scrolls around
 /// it, a chat.
 ///

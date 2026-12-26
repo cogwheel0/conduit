@@ -186,6 +186,8 @@ import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/measure_size.dart';
+import '../../../shared/widgets/page_touches.dart'
+    show PageOpenedNotification;
 import '../../../shared/widgets/server_version_warning_card.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
@@ -3360,6 +3362,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _scheduleScrollToBottomVisibilitySync();
   }
 
+  /// A page opened in an answer grows downwards from where it is. Following the
+  /// chat's end would take its top out of view at once.
+  void _stayWherePageOpened() {
+    _cancelPinnedTurnAutomaticFollow();
+    _bottomAnchorController.detachByUser();
+    _scheduleScrollToBottomVisibilitySync();
+  }
+
   void _releasePinForUserDrag() {
     _cancelExplicitLatestNavigation();
     final shouldReleasePin =
@@ -3823,7 +3833,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       extentMemory.record(extentKeyFor(message), extent);
     }
 
-    return ChatTimelineViewport(
+    final viewport = ChatTimelineViewport(
       controller: _timelineViewportController,
       ownerGeneration: _conversationOwnerGeneration,
       messageIds: messageIds,
@@ -3919,6 +3929,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       onTrailingRefresh: _refreshActiveConversation,
       onNativeScrollToTop: _handleNativeScrollToTop,
       rowBuilder: rowBuilder,
+    );
+    return NotificationListener<PageOpenedNotification>(
+      onNotification: (_) {
+        _stayWherePageOpened();
+        return true;
+      },
+      child: viewport,
     );
   }
 

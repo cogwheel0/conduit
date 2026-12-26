@@ -7,6 +7,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/web_embed_media_player.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -476,6 +477,24 @@ void main() {
     await tester.pump();
     check(failure.evaluate()).isEmpty();
     check(find.byType(InAppWebView).evaluate()).isNotEmpty();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a page says that it is opened, once', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      NotificationListener<PageOpenedNotification>(
+        onNotification: (_) {
+          opened++;
+          return true;
+        },
+        child: _buildHarness(source: '<p>Tides</p>'),
+      ),
+    );
+    check(opened).equals(0);
+    await tester.tap(find.text('Open Preview'));
+    await tester.pump();
+    check(opened).equals(1);
     await tester.pumpWidget(const SizedBox());
   });
 
