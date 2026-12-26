@@ -7822,10 +7822,11 @@ pub struct ComposerOptions {
     /// that is not Hermes, LibreChat or an on-device Direct one.
     #[serde(default)]
     pub skills: bool,
-    /// `#` lists context (notes, knowledge bases and their files): where an
-    /// Open WebUI account is signed in and the send takes context (the
-    /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
-    /// nor a Direct (or Apple) model on this computer.
+    /// A message may carry context (notes, knowledge bases, their files and
+    /// web pages): where an Open WebUI account is signed in and the send
+    /// takes context (the core's `chatSendTakesContext`): not for a Hermes or
+    /// LibreChat model, nor a Direct (or Apple) model on this computer. What
+    /// may still be added is `attachments`' to say.
     #[serde(default)]
     pub context: bool,
     /// `#` includes notes: the account's notes feature is on.
@@ -8079,6 +8080,11 @@ pub struct AttachmentAvailability {
     /// A Direct MCP server's prompts and resources (`mcp.content`).
     #[serde(default)]
     pub mcp_content: bool,
+    /// `#` lists notes and knowledge bases with their files, which go with
+    /// the files' permission. What the message has already still goes
+    /// (`ComposerOptions.context`).
+    #[serde(default)]
+    pub notes_and_knowledge: bool,
 }
 
 impl Default for AttachmentAvailability {
@@ -8089,6 +8095,7 @@ impl Default for AttachmentAvailability {
             images: default_attachment_availability_images(),
             web_page: Default::default(),
             mcp_content: Default::default(),
+            notes_and_knowledge: Default::default(),
         }
     }
 }
@@ -33868,7 +33875,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xbac2f952ad73, // dto ArtifactDto
     0x289905de1db2, // dto ArtifactPageAnswer
     0x9800219f642e, // dto ArtifactPageMessage
-    0x9b630414ce12, // dto AttachmentAvailability
+    0xcc44de578d52, // dto AttachmentAvailability
     0x3d495fb98a69, // dto AttachmentRouteDto
     0xb9c1431ca81a, // dto AuthSnapshot
     0xfbfcf623c66b, // dto AuthUser

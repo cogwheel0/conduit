@@ -110,7 +110,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto ArtifactDto': 0xbac2f952ad73,
   'dto ArtifactPageAnswer': 0x289905de1db2,
   'dto ArtifactPageMessage': 0x9800219f642e,
-  'dto AttachmentAvailability': 0x9b630414ce12,
+  'dto AttachmentAvailability': 0xcc44de578d52,
   'dto AttachmentRouteDto': 0x3d495fb98a69,
   'dto AuthSnapshot': 0xb9c1431ca81a,
   'dto AuthUser': 0xfbfcf623c66b,

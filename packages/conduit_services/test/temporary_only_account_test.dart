@@ -119,6 +119,7 @@ void main() {
     String text, {
     String? chatId,
     bool temporary = false,
+    List<ContextAttachmentDto> context = const [],
     Future<void> Function(String chatId)? meanwhile,
   }) async {
     final hold = meanwhile == null ? null : Completer<void>();
@@ -135,6 +136,7 @@ void main() {
         model: 'gpt-5',
         chatId: chatId,
         temporary: temporary,
+        context: context,
       ),
     );
     await meanwhile?.call(sent.chatId);
@@ -280,6 +282,7 @@ void main() {
         if (attachments.images) 'images',
         if (attachments.serverFiles) 'serverFiles',
         if (attachments.webPage) 'webPage',
+        if (attachments.notesAndKnowledge) 'notesAndKnowledge',
         if (options.context) 'context',
         if (options.compareModels) 'compareModels',
         if (options.dictation) 'dictation',
@@ -290,6 +293,7 @@ void main() {
     const noModel = ComposerOptionsQuery(chatId: 'chat-elsewhere');
     expect(await offered(window: noModel), [
       'webPage',
+      'notesAndKnowledge',
       'context',
       'compareModels',
       'dictation',
@@ -299,29 +303,59 @@ void main() {
       'images',
       'serverFiles',
       'webPage',
+      'notesAndKnowledge',
       'context',
       'compareModels',
       'dictation',
     ]);
 
-    final told = Completer<void>();
-    final untap = events.tap((event, _, _) {
-      if (event == ConduitEvents.modelsChanged && !told.isCompleted) {
-        told.complete();
-      }
+    Future<void> allow(Map<String, bool> chat) async {
+      final told = Completer<void>();
+      final untap = events.tap((event, _, _) {
+        if (event == ConduitEvents.modelsChanged && !told.isCompleted) {
+          told.complete();
+        }
+      });
+      owui.permissions = {'chat': chat};
+      await app.read(userPermissionsRereadsProvider).changed();
+      await told.future;
+      untap();
+    }
+
+    // Without files, a web page may still be added, and it goes with its
+    // message. So does the note the message had already.
+    await allow({'file_upload': false});
+    final left = ['webPage', 'context', 'compareModels', 'dictation'];
+    expect(await offered(), left);
+    expect(await offered(window: noModel), left);
+    final chatId = await say(
+      'When do herons nest?',
+      context: const [
+        ContextAttachmentDto(
+          id: 'page-1',
+          kind: ContextAttachmentKind.web,
+          name: 'Heron calendar',
+          url: 'https://herons.example/calendar',
+          content: 'Herons nest in March.',
+        ),
+        ContextAttachmentDto(
+          id: 'note-1',
+          kind: ContextAttachmentKind.note,
+          name: 'Marsh walks',
+        ),
+      ],
+    );
+    expect((await chats.get(chatId))!.messages, hasLength(2));
+    final files = owui.chats.completions.last['files'] as List<dynamic>;
+    expect(files.map((file) => (file as Map)['type']), ['text', 'note']);
+
+    await allow({
+      'file_upload': false,
+      'web_upload': false,
+      'multiple_models': false,
+      'stt': false,
     });
-    addTearDown(untap);
-    owui.permissions = const {
-      'chat': {
-        'file_upload': false,
-        'web_upload': false,
-        'multiple_models': false,
-        'stt': false,
-      },
-    };
-    await app.read(userPermissionsRereadsProvider).changed();
-    await told.future;
-    expect(await offered(), isEmpty);
-    expect(await offered(window: noModel), isEmpty);
+    expect(await offered(), ['context']);
+    expect(await offered(window: noModel), ['context']);
   });
 }

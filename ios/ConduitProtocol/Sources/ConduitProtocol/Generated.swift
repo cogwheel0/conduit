@@ -18051,10 +18051,11 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// `$` lists Open WebUI skills: an Open WebUI account, and a model
   /// that is not Hermes, LibreChat or an on-device Direct one.
   public var skills: Bool
-  /// `#` lists context (notes, knowledge bases and their files): where an
-  /// Open WebUI account is signed in and the send takes context (the
-  /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
-  /// nor a Direct (or Apple) model on this computer.
+  /// A message may carry context (notes, knowledge bases, their files and
+  /// web pages): where an Open WebUI account is signed in and the send
+  /// takes context (the core's `chatSendTakesContext`): not for a Hermes or
+  /// LibreChat model, nor a Direct (or Apple) model on this computer. What
+  /// may still be added is [attachments]' to say.
   public var context: Bool
   /// `#` includes notes: the account's notes feature is on.
   public var notes: Bool
@@ -18598,19 +18599,25 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
   public var webPage: Bool
   /// A Direct MCP server's prompts and resources (`mcp.content`).
   public var mcpContent: Bool
+  /// `#` lists notes and knowledge bases with their files, which go with
+  /// the files' permission. What the message has already still goes
+  /// ([ComposerOptions.context]).
+  public var notesAndKnowledge: Bool
 
   public init(
     files: Bool = true,
     serverFiles: Bool = false,
     images: Bool = true,
     webPage: Bool = false,
-    mcpContent: Bool = false
+    mcpContent: Bool = false,
+    notesAndKnowledge: Bool = false
   ) {
     self.files = files
     self.serverFiles = serverFiles
     self.images = images
     self.webPage = webPage
     self.mcpContent = mcpContent
+    self.notesAndKnowledge = notesAndKnowledge
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -18619,6 +18626,7 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
     case images
     case webPage
     case mcpContent
+    case notesAndKnowledge
   }
 
   public init(from decoder: Decoder) throws {
@@ -18628,6 +18636,7 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
     self.images = try container.decodeIfPresent(Bool.self, forKey: .images) ?? true
     self.webPage = try container.decodeIfPresent(Bool.self, forKey: .webPage) ?? false
     self.mcpContent = try container.decodeIfPresent(Bool.self, forKey: .mcpContent) ?? false
+    self.notesAndKnowledge = try container.decodeIfPresent(Bool.self, forKey: .notesAndKnowledge) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18637,6 +18646,7 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
     try container.encode(self.images, forKey: .images)
     try container.encode(self.webPage, forKey: .webPage)
     try container.encode(self.mcpContent, forKey: .mcpContent)
+    try container.encode(self.notesAndKnowledge, forKey: .notesAndKnowledge)
   }
 }
 
@@ -59205,7 +59215,7 @@ let wireEntries: [UInt64] = [
   0xbac2f952ad73, // dto ArtifactDto
   0x289905de1db2, // dto ArtifactPageAnswer
   0x9800219f642e, // dto ArtifactPageMessage
-  0x9b630414ce12, // dto AttachmentAvailability
+  0xcc44de578d52, // dto AttachmentAvailability
   0x3d495fb98a69, // dto AttachmentRouteDto
   0xb9c1431ca81a, // dto AuthSnapshot
   0xfbfcf623c66b, // dto AuthUser

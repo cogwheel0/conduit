@@ -135,10 +135,11 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// that is not Hermes, LibreChat or an on-device Direct one.
     @Default(false) bool skills,
 
-    /// `#` lists context (notes, knowledge bases and their files): where an
-    /// Open WebUI account is signed in and the send takes context (the
-    /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
-    /// nor a Direct (or Apple) model on this computer.
+    /// A message may carry context (notes, knowledge bases, their files and
+    /// web pages): where an Open WebUI account is signed in and the send
+    /// takes context (the core's `chatSendTakesContext`): not for a Hermes or
+    /// LibreChat model, nor a Direct (or Apple) model on this computer. What
+    /// may still be added is [attachments]' to say.
     @Default(false) bool context,
 
     /// `#` includes notes: the account's notes feature is on.
@@ -375,6 +376,11 @@ abstract class AttachmentAvailability with _$AttachmentAvailability {
 
     /// A Direct MCP server's prompts and resources (`mcp.content`).
     @Default(false) bool mcpContent,
+
+    /// `#` lists notes and knowledge bases with their files, which go with
+    /// the files' permission. What the message has already still goes
+    /// ([ComposerOptions.context]).
+    @Default(false) bool notesAndKnowledge,
   }) = _AttachmentAvailability;
 
   factory AttachmentAvailability.fromJson(Map<String, dynamic> json) =>
