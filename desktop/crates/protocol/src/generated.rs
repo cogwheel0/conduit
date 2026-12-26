@@ -547,7 +547,8 @@ pub enum AdminRefusal {
     #[serde(rename = "changedElsewhere")]
     ChangedElsewhere,
     /// Nothing was sent: the group couldn't be read before the change (an
-    /// edit reads it first), so the server never saw it.
+    /// edit reads it first), or a password was held back from an address without
+    /// https, so the server never saw it.
     #[serde(rename = "notSent")]
     NotSent,
     /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
@@ -4356,6 +4357,10 @@ pub struct CallReport {
     pub level: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<CallListenFailure>,
+    /// With `CallReportKind.words`, the language this computer's own
+    /// recognizer listened in (`de-DE`). Null for words of a server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 impl Default for CallReport {
@@ -4371,6 +4376,7 @@ impl Default for CallReport {
             done: Default::default(),
             level: None,
             failure: None,
+            language: None,
         }
     }
 }
@@ -33881,7 +33887,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x53cb5cdc23a3, // dto CalendarVisibility
     0x69a839b4dc60, // dto CalendarWallTime
     0xc947d7b3c0e4, // dto CallCommand
-    0xd1ca5c701947, // dto CallReport
+    0x15224416dc82, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
     0x5347c96dd772, // dto CallState
     0x7ba30e87b971, // dto CallStopWork

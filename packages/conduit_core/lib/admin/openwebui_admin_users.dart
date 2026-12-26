@@ -198,6 +198,10 @@ enum OpenWebUiAdminFailure {
   /// A change whose answer never came, or a 5xx: it may have been made.
   outcomeUnknown,
 
+  /// A change that never went out: its password was held back
+  /// (`PasswordNotSent`). Nothing was changed.
+  notSent,
+
   /// A read that got no usable answer.
   unreachable,
 }

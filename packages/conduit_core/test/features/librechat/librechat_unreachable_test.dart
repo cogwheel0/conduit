@@ -37,7 +37,21 @@ final class _NoChatOpen extends ActiveConversationNotifier {
 }
 
 /// The screen while a LibreChat reply runs and its server goes away.
+FakeLibreChatResponse _json(Map<String, Object?> body, [int status = 200]) =>
+    FakeLibreChatResponse.json(body, statusCode: status);
+
+// As `POST /api/agents/chat/abort` says it (librechat-src).
+const _settled = {
+  'success': false,
+  'settled': true,
+  'code': 'RUN_ALREADY_SETTLED',
+};
+const _unsaved = {'success': true, 'persistenceFailed': true};
+const _replaced = {'code': 'RUN_REPLACED'};
+const _running = {'code': 'RUN_STILL_ACTIVE'};
+
 void main() {
+  late Duration stopWait;
   late FakeLibreChatServer fake;
   late ProviderContainer container;
   late bool online;
@@ -63,6 +77,7 @@ void main() {
     await PreferencesStore.ensureInitialized();
     addTearDown(PreferencesStore.debugReset);
     online = true;
+    stopWait = Duration.zero;
     resumeState = {};
     lostAtStream = false;
     streams = [];
@@ -137,7 +152,7 @@ void main() {
         libreChatTurnSleepProvider.overrideWithValue(
           (_) => Future<void>.delayed(Duration.zero),
         ),
-        libreChatStopFallbackProvider.overrideWithValue(Duration.zero),
+        libreChatStopFallbackProvider.overrideWith((_) => stopWait),
         chatWakelockToggleProvider.overrideWithValue(({
           required bool enable,
         }) async => screen.add(enable)),
@@ -219,6 +234,59 @@ void main() {
     release();
     check(await told()).isFalse();
   });
+
+  // What the abort answers; the server's last frame never comes but once.
+  for (final (what, answer, frame, taken) in [
+    ('that it stopped', () => _json({'success': true}), false, true),
+    ('that the reply was over', () => _json(_settled), false, true),
+    ('that nothing runs there', () => _json({}, 404), false, true),
+    ('that it could not save it', () => _json(_unsaved), false, true),
+    ('that a newer one runs', () => _json(_replaced, 409), false, true),
+    ('that it still runs', () => _json(_running, 409), false, false),
+    ('with a failure', () => _json({}, 500), false, false),
+    ('with a failure, and the end comes', () => _json({}, 500), true, true),
+    ('nothing', () => throw const SocketException('Gone'), false, false),
+  ]) {
+    test('a stop the server answers $what is '
+        '${taken ? 'confirmed' : 'not confirmed'}', () async {
+      fake.on('POST', '/api/agents/chat/abort', (request, match) => answer());
+      stopWait = const Duration(seconds: 8);
+      await sendMessageWithContainer(container, 'Hi', null);
+      await following.future;
+      await pumpEventQueue();
+      void Function()? wait;
+      final told = runZoned(
+        () => container.read(stopOneAnswerProvider)(
+          container.read(chatMessagesProvider).last.id,
+        ),
+        zoneSpecification: ZoneSpecification(
+          // How long the server's last frame is waited for.
+          createTimer: (self, parent, zone, duration, run) {
+            if (duration == stopWait) wait = run;
+            return parent.createTimer(zone, duration, run);
+          },
+        ),
+      );
+      await pumpEventQueue();
+      if (frame) {
+        streams.last.add(
+          utf8.encode(
+            'data: ${jsonEncode({
+              'final': true,
+              'aborted': true,
+              'conversation': {'conversationId': 'c1'},
+              'responseMessage': {'messageId': 'a1', 'content': <Object>[]},
+            })}\n\n',
+          ),
+        );
+        await pumpEventQueue();
+      } else {
+        wait!();
+      }
+      check(await told).equals(taken);
+      check(running()).isFalse();
+    });
+  }
 
   test('stopping the replies on some accounts leaves one on another account '
       'running', () async {
