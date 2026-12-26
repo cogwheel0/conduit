@@ -41,6 +41,20 @@ Map<String, String> failureArgsOf(Object? error) {
   return refusal == null ? const <String, String>{} : _wire(refusal).args;
 }
 
+/// Sends an answer to a card with [answer]; what it told, or, when it was held
+/// back for a server set to Always use Tailscale, why: the arguments of the
+/// refusal's wire error, which a card put again carries (`detail.heldBack`).
+Future<({T? told, Map<String, String>? heldBack})> sentOrHeldBack<T>(
+  Future<T> Function() answer,
+) async {
+  try {
+    return (told: await refusingAlways(answer), heldBack: null);
+  } catch (error) {
+    if (alwaysRefusalIn(error) == null) rethrow;
+    return (told: null, heldBack: failureArgsOf(error));
+  }
+}
+
 /// The codes a service gives a failure it does not tell apart: a request
 /// that never reached its server, or anything it did not expect (most
 /// services answer that `net.serverError`). A refusal is told as either.

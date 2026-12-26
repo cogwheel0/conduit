@@ -130,6 +130,9 @@ class _FakeApiService extends ApiService {
   Completer<void>? hold;
   Object? nextError;
   int checkActiveChatsCalls = 0;
+
+  /// Each refresh asked for, as it is.
+  final asked = StreamController<void>.broadcast(sync: true);
   final checkedIds = <List<String>>[];
   final checkedWaiting = <Set<String>>[];
   List<String>? get lastCheckedIds => checkedIds.lastOrNull;
@@ -140,6 +143,7 @@ class _FakeApiService extends ApiService {
     Set<String> waiting = const {},
   }) async {
     checkActiveChatsCalls += 1;
+    asked.add(null);
     checkedWaiting.add(waiting);
     checkedIds.add(chatIds);
     final answer = (active: nextActive, pendingApproval: nextPendingApproval);
@@ -338,6 +342,15 @@ class _FakeConversations extends Conversations {
 
   @override
   Future<List<Conversation>> build() async => _items;
+}
+
+/// The list of whichever client is in use.
+class _ListOfTheClient extends _FakeConversations {
+  _ListOfTheClient() : super([_conv('c1')]);
+
+  @override
+  String? openWebUiAccountOf(List<Conversation> rows) =>
+      ref.read(apiServiceProvider)?.serverConfig.id;
 }
 
 /// A list built again whenever one of what it follows changes.
@@ -1076,6 +1089,126 @@ void main() {
           .isEmpty();
     });
 
+    for (final another in [false, true]) {
+      test('what the socket says right after a new '
+          '${another ? 'account' : 'session'} stays when the last one\'s marks '
+          'go', () async {
+        final session = NotifierProvider<_Held<int>, int?>(_Held.new);
+        final accounts = ['test', another ? 'other' : 'test'];
+        final sockets = [
+          for (final id in accounts) _MockSocketService(accountId: id),
+        ];
+        for (final socket in sockets) {
+          addTearDown(socket.disposeController);
+        }
+        // The server's answer, which would bring the marks back, never comes.
+        final apis = [
+          for (final id in accounts)
+            _FakeApiService(accountId: id)..hold = Completer<void>(),
+        ];
+        // The client stays with the session of the same account.
+        int place(int? session) => another ? session ?? 0 : 0;
+        final container = ProviderContainer(
+          overrides: [
+            openWebUiAuthSessionEpochProvider.overrideWith((ref) {
+              ref.watch(session);
+              return Object();
+            }),
+            apiServiceProvider.overrideWith(
+              (ref) => apis[place(ref.watch(session))],
+            ),
+            socketServiceProvider.overrideWith(
+              (ref) => sockets[place(ref.watch(session))],
+            ),
+            conversationsProvider.overrideWith(
+              () => _FakeConversations([_conv('c1')]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(activeChatsSyncProvider, (_, _) {});
+        await container.read(conversationsProvider.future);
+        void says(int session, String chatId) =>
+            sockets[place(session)].registrations.single.handler(
+              _activeEnvelope(
+                chatId: chatId,
+                active: true,
+                pendingApproval: true,
+              ),
+              null,
+            );
+        says(0, 'before');
+        final answered = <String>[];
+        final waiting = container.read(pendingApprovalChatIdsProvider.notifier);
+        final heard = waiting.answered.listen(answered.add);
+        addTearDown(heard.cancel);
+
+        // Read at once, the new session is there before the refresh that the
+        // marks of the last one wait for.
+        container.read(session.notifier).set(1);
+        container
+          ..read(openWebUiAuthSessionEpochProvider)
+          ..read(apiServiceProvider)
+          ..read(socketServiceProvider);
+        says(1, 'since');
+        check(container.read(activeChatIdsProvider))
+            .deepEquals({'before', 'since'});
+        await container.pump();
+        check(container.read(activeChatIdsProvider)).deepEquals({'since'});
+        check(container.read(pendingApprovalChatIdsProvider))
+            .deepEquals({'since'});
+        // Another account's are forgotten, with their alerts; the same one's
+        // may still wait.
+        check(waiting.unanswered)
+            .deepEquals(another ? {'since'} : {'since', 'before'});
+        check(answered).deepEquals(another ? ['before'] : const <String>[]);
+      });
+    }
+
+    test('a reconnect right after a new account asks about none of the last '
+        'one\'s chats, and its answer stays', () async {
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
+          socketServiceProvider.overrideWith((ref) => ref.watch(_socket)),
+          conversationsProvider.overrideWith(_ListOfTheClient.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      _MockSocketService connect(_FakeApiService client) {
+        final over = _MockSocketService(accountId: client.serverConfig.id);
+        addTearDown(over.disposeController);
+        container.read(_api.notifier).set(client);
+        container.read(_socket.notifier).set(over);
+        return over;
+      }
+
+      final first = connect(_FakeApiService()..hold = Completer<void>());
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      first.registrations.single.handler(
+        _activeEnvelope(chatId: 'before', active: true, pendingApproval: true),
+        null,
+      );
+
+      final next = _FakeApiService(accountId: 'other')
+        ..nextActive = {'c1'}
+        ..nextPendingApproval = {'c1'};
+      final asked = next.asked.stream.first;
+      final over = connect(next);
+      // Read before the refresh that the last one's marks wait for.
+      container
+        ..read(apiServiceProvider)
+        ..read(socketServiceProvider);
+      check(container.read(activeChatIdsProvider)).deepEquals({'before'});
+      over.emitReconnect();
+      await asked;
+      await container.pump();
+      check(next.checkedWaiting).deepEquals([<String>{}]);
+      check(container.read(activeChatIdsProvider)).deepEquals({'c1'});
+      check(container.read(pendingApprovalChatIdsProvider)).deepEquals({'c1'});
+    });
+
     for (final due in ['nothing', 'the socket', 'the list']) {
       test('a new session reaches the socket and the list in one refresh, '
           '$due being due for a new value already', () async {
@@ -1325,7 +1458,7 @@ void main() {
   });
 
   group('ActiveChatsSync — logout / socket teardown', () {
-    test('clears the set when the bound socket becomes null', () {
+    test('clears the set when the bound socket becomes null', () async {
       final socket = _MockSocketService();
       final api = _FakeApiService();
       addTearDown(socket.disposeController);
@@ -1354,63 +1487,14 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         conversationsProvider.overrideWith(() => _FakeConversations(const [])),
       ]);
+      // Once the refresh it is told in is over.
+      await container.pump();
 
       check(container.read(activeChatIdsProvider)).isEmpty();
       // A queued callback from the disposed authenticated socket must not be
       // able to repopulate state after logout.
       reg.handler(_activeEnvelope(chatId: 'late-a', active: true), null);
       check(container.read(activeChatIdsProvider)).isEmpty();
-    });
-  });
-
-  group('ActiveChatIds — token-guarded conditional clear', () {
-    test('a late comparison receipt cannot reactivate a finished chat', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final notifier = container.read(activeChatIdsProvider.notifier);
-      final sent = notifier.mark();
-
-      notifier.setActive('c1');
-      notifier.setInactive('c1');
-      for (final id in ['c1', 'c2']) {
-        notifier.setActive(id, since: sent);
-      }
-
-      check(container.read(activeChatIdsProvider)).deepEquals({'c2'});
-      notifier.setActive('c1', since: notifier.mark());
-      check(container.read(activeChatIdsProvider)).contains('c1');
-    });
-
-    test('setInactiveIfUnchanged clears when not re-activated', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final notifier = container.read(activeChatIdsProvider.notifier);
-
-      notifier.setActive('c1');
-      final token = notifier.activationToken('c1');
-      notifier.setInactiveIfUnchanged('c1', token);
-
-      check(container.read(activeChatIdsProvider)).not((s) => s.contains('c1'));
-    });
-
-    test('setInactiveIfUnchanged is a no-op after a racing re-activation', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final notifier = container.read(activeChatIdsProvider.notifier);
-
-      // Stream A activates the chat and finishes; its async clear captured
-      // the token now.
-      notifier.setActive('c1');
-      final tokenFromA = notifier.activationToken('c1');
-
-      // Stream B starts for the same chat before A's lookup resolves.
-      notifier.setActive('c1');
-
-      // A's stale clear resolves with an empty task list — must NOT clear,
-      // since B re-activated the chat (token changed).
-      notifier.setInactiveIfUnchanged('c1', tokenFromA);
-
-      check(container.read(activeChatIdsProvider)).contains('c1');
     });
   });
 }

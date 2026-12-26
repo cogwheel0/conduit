@@ -6,7 +6,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:collection/collection.dart' show DeepCollectionEquality;
+import 'package:collection/collection.dart'
+    show DeepCollectionEquality, IterableIntegerExtension;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -77,8 +78,12 @@ final class ArtifactSaving {
   /// What the server had when it last said.
   Map<String, dynamic> _state;
 
-  /// The page's own values that it isn't known to have or not, by key.
-  final Map<String, Object?> _unsure = {};
+  /// The page's own values that it isn't known to have or not, by key, with the
+  /// length each came in.
+  final Map<String, ({Object? value, int length})> _unsure = {};
+
+  /// Why the server last couldn't say what it has.
+  ArtifactRefusal? _unreadable;
 
   Future<void> _last = Future.value();
   int _waiting = 0;
@@ -87,12 +92,16 @@ final class ArtifactSaving {
   bool _full = false;
   bool? _allowed;
   bool _mayWrite = true;
+
+  /// The save whose turn it is went to the server, which may have it.
+  bool _sent = false;
   final _closed = Completer<void>();
 
   /// Takes one message of the host page's (`ArtifactBridge.toHost`), and gives
   /// those to hand to it in turn (`ArtifactBridge.deliverName`). Never fails.
   Future<List<String>> receive(String payload) async {
     if (_closed.isCompleted) return const [];
+    if (payload == kArtifactPageEnded) return _ended();
     // The host page sends no such message. So it isn't read, and not kept.
     if (_waiting >= kArtifactSavesWaiting ||
         payload.length > kArtifactSaveMaxLength) {
@@ -107,7 +116,9 @@ final class ArtifactSaving {
     if (id == null) return const [];
     _full = false;
     _waiting++;
-    final saved = _last.then((_) => _save(id, key, value));
+    final saved = _last.then(
+      (_) => _saveInTurn(id, key, value, payload.length),
+    );
     _last = saved.then<void>((_) {}, onError: (_) {});
     try {
       return await saved;
@@ -121,14 +132,66 @@ final class ArtifactSaving {
     if (!_closed.isCompleted) _closed.complete();
   }
 
-  Future<List<String>> _save(Object id, String key, Object? value) async {
+  /// The page is gone from its frame, which its user still sees.
+  List<String> _ended() {
+    final words = _waiting == 0
+        ? null
+        // To check is also how to find out about those that were not sent.
+        : _sent
+        ? _strings().artifactSaveUnknown
+        : _strings().artifactSaveFailed;
+    close();
+    return [
+      if (words != null) jsonEncode({'type': 'saving', 'note': words}),
+    ];
+  }
+
+  /// Sends nothing while as much isn't known to be saved as may wait: each
+  /// value is kept until the server says what it has.
+  Future<List<String>> _saveInTurn(
+    Object id,
+    String key,
+    Object? value,
+    int length,
+  ) async {
+    _sent = false;
+    if (_closed.isCompleted) return const [];
+    if (_unsure.length < kArtifactSavesWaiting &&
+        _unsure.values.map((kept) => kept.length).sum <
+            kArtifactSaveMaxLength) {
+      return _save(id, key, value, length);
+    }
+    final settled = await _readState();
+    if (_closed.isCompleted) return const [];
+    if (settled == null) return _refused(id, _why(_unreadable, sent: false));
+    final told = await _save(id, key, value, length);
+    if (_closed.isCompleted) return const [];
+    return [_settles(settled), ...told];
+  }
+
+  /// What a save says that was refused for [reason].
+  String _why(ArtifactRefusal? reason, {required bool sent}) {
+    final strings = _strings();
+    return switch (reason) {
+      ArtifactRefusal.offline when !sent => strings.artifactSaveOffline,
+      ArtifactRefusal.notAllowed => strings.artifactSaveNotAllowed,
+      ArtifactRefusal.gone => strings.artifactGone,
+      _ => strings.artifactSaveFailed,
+    };
+  }
+
+  Future<List<String>> _save(
+    Object id,
+    String key,
+    Object? value,
+    int length,
+  ) async {
     if (_closed.isCompleted) return const [];
     var api = _api();
     final strings = _strings();
     if (api == null) {
       return _refused(id, strings.artifactSaveFailed);
     }
-    var sent = false;
     try {
       if (_mayWrite && _allowed == null) {
         final artifact = await api.getArtifactAccess(_id);
@@ -146,7 +209,7 @@ final class ArtifactSaving {
       if (api == null) return _refused(id, strings.artifactSaveFailed);
       if (!_mayWrite) return _refused(id, strings.artifactSaveNotAllowed);
       if (_allowed != true) return _refused(id, strings.artifactSaveDeclined);
-      sent = true;
+      _sent = true;
       await api.saveArtifactState(_id, key, value, client: _client);
       _unsure.remove(key);
       _state = {..._state, key: value}
@@ -155,7 +218,7 @@ final class ArtifactSaving {
       return _saved(id, settled);
     } on ArtifactRefusedException catch (refused) {
       final mayBeSaved =
-          sent &&
+          _sent &&
           const {
             ArtifactRefusal.offline,
             ArtifactRefusal.failed,
@@ -165,24 +228,20 @@ final class ArtifactSaving {
           : null;
       if (_closed.isCompleted) return const [];
       if (mayBeSaved && settled == null) {
-        return _notKnown(id, key, value);
+        return _notKnown(id, key, value, length);
       }
       if (mayBeSaved &&
           const DeepCollectionEquality().equals(_state[key], value)) {
         return _saved(id, settled);
       }
-      return _refused(id, switch (refused.reason) {
-        ArtifactRefusal.offline when !sent => strings.artifactSaveOffline,
-        ArtifactRefusal.notAllowed => strings.artifactSaveNotAllowed,
-        ArtifactRefusal.gone => strings.artifactGone,
-        _ => strings.artifactSaveFailed,
-      });
+      return _refused(id, _why(refused.reason, sent: _sent));
     }
   }
 
   /// Reads what the server has: what that settles, by key, or null where it
   /// can't say.
   Future<Map<String, Object?>?> _readState() async {
+    _unreadable = null;
     try {
       final state = await _api()?.getArtifactState(_id);
       if (state == null) return null;
@@ -190,17 +249,20 @@ final class ArtifactSaving {
       final settled = {for (final key in _unsure.keys) key: state[key]};
       _unsure.clear();
       return settled;
-    } on ArtifactRefusedException {
+    } on ArtifactRefusedException catch (refused) {
+      _unreadable = refused.reason;
       return null;
     }
   }
+
+  static String _settles(Map<String, Object?> settled) =>
+      jsonEncode({'type': 'change', 'changes': settled});
 
   /// It is saved. The page hears [settled] too.
   List<String> _saved(Object id, Map<String, Object?>? settled) {
     if (_closed.isCompleted) return const [];
     return [
-      if (settled?.isNotEmpty ?? false)
-        jsonEncode({'type': 'change', 'changes': settled}),
+      if (settled != null && settled.isNotEmpty) _settles(settled),
       jsonEncode({'type': 'result', 'id': id, 'value': null}),
       jsonEncode({
         'type': 'saving',
@@ -210,8 +272,8 @@ final class ArtifactSaving {
   }
 
   /// The page keeps [value], and hears that it may not be saved.
-  List<String> _notKnown(Object id, String key, Object? value) {
-    _unsure[key] = value;
+  List<String> _notKnown(Object id, String key, Object? value, int length) {
+    _unsure[key] = (value: value, length: length);
     final words = _strings().artifactSaveUnknown;
     return [
       jsonEncode({'type': 'result', 'id': id, 'error': words, 'kept': true}),
@@ -228,8 +290,11 @@ final class ArtifactSaving {
       jsonEncode({
         'type': 'state',
         'without': id,
-        'state': {..._state, ..._unsure}
-          ..removeWhere((_, value) => value == null),
+        'state': {
+          ..._state,
+          for (final MapEntry(:key, :value) in _unsure.entries)
+            key: value.value,
+        }..removeWhere((_, value) => value == null),
       }),
       jsonEncode({'type': 'result', 'id': id, 'error': words}),
       jsonEncode({'type': 'saving', 'note': words}),

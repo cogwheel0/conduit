@@ -13766,9 +13766,9 @@
   "@artifactSaveOffline": {
     "description": "Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached."
   },
-  "artifactSaveUnknown": "It isn't known whether a change was saved, because your server didn't answer. Check it once your server can be reached.",
+  "artifactSaveUnknown": "It isn't known whether a change was saved. Check it once your server can be reached.",
   "@artifactSaveUnknown": {
-    "description": "Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change."
+    "description": "Shown under a page (an artifact a model made) when the app couldn't find out whether what the user changed in it was saved: the server gave no answer or an error, and couldn't be asked afterwards. The page still shows the change."
   },
   "artifactSaveNotAllowed": "Changes aren't saved. This account can open this page, but not change it.",
   "@artifactSaveNotAllowed": {
@@ -13781,6 +13781,19 @@
   "artifactSaveFailed": "A change wasn't saved.",
   "@artifactSaveFailed": {
     "description": "Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, for a reason not known."
+  },
+  "artifactSaveTitle": "Let “{title}” save changes?",
+  "@artifactSaveTitle": {
+    "description": "Asked before a page a model made (an artifact, such as a tracker) saves a change for the first time. Allow and Deny follow.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "artifactSaveMessage": "What you change in this page is kept on your server. Everyone who can open the page sees it. Your answer is good until you close the page.",
+  "@artifactSaveMessage": {
+    "description": "The text under the question artifactSaveTitle."
   },
   "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
   "@answerErrorUnreachable": {

@@ -172,11 +172,17 @@ new Function('document', 'addEventListener', 'setTimeout', 'clearTimeout',
   (type, hear) => { if (type === 'message') heard.push(hear); },
   (run, time) => { const wait = {run, at: now + time}; waits.push(wait); return wait; },
   (wait) => { waits = waits.filter((other) => other !== wait); });
+// What a frame in the page says.
+const inside = (data) => {
+  for (const hear of heard) hear({data, ports: [], source: {}});
+};
+let leaves;
 // The document of the page starts, or starts again.
 const start = () => new Function('document', 'parent', 'addEventListener',
   'dispatchEvent', 'MessageEvent', ${jsonEncode(script(_frame(html)))})(
   {currentScript: {remove: () => {}}},
-  {postMessage: (data, _, ports) => say(data, ports)}, () => {},
+  {postMessage: (data, _, ports) => say(data, ports)},
+  (type, hear) => { if (type === 'pagehide') leaves = hear; },
   ({data, ports}) => {
     got.push(data.type + ' ' + JSON.stringify(data.state).includes('Ada'));
     ports[0].on('close', () => closed.push(got.length));
@@ -305,12 +311,12 @@ ${_running(html)}
   start();
   counts.own = await asks();
   passes(3000);
-  say('conduit:left');
+  leaves();
   counts.inItsPlace = await asks();
   passes(500);
   start();
   counts.putBack = await asks();
-  say('conduit:left');
+  leaves();
   passes(500);
   start();
   counts.ended = await asks();
@@ -335,37 +341,70 @@ ${_running(html)}
     });
   });
 
-  test('a page that loads itself again goes on, unless it never stops', () async {
+  test('a page that loads itself again goes on, unless it never stops: then '
+      'the app hears that it is gone, which no frame in it can say', () async {
     final server = await _Server.start();
+    final page = await server.open(
+      bridge: const ArtifactBridge(toHost: 'appTakes', deliverName: 'deliver'),
+    );
     final did = runNode('''
-${_running((await server.open()).document)}
+const sent = [];
+globalThis.window = {};
+globalThis.appTakes = (message) => sent.push(message);
+${_running(page.document)}
 (async () => {
   const seen = () => ({got: got.length, removed: frame.removed === true,
+    sent: [...sent],
     says: Object.keys(parts).filter((id) => parts[id].hidden === false)});
   const again = async (time) => {
     passes(time);
-    say('conduit:left');
+    leaves();
     start();
     await asks();
     passes(500);
   };
   start();
   await asks();
+  for (const data of ['conduit:left',
+      {type: 'conduit:left', word: 'a guess'}]) {
+    for (let n = 0; n < 3; n++) {
+      inside(data);
+      passes(500);
+    }
+  }
+  const claimed = seen();
   await again(100);
   const once = seen();
   for (let n = 0; n < 10; n++) await again(15000);
   const steady = seen();
   for (let n = 0; n < 6; n++) await again(100);
-  console.log(JSON.stringify({once, steady, endless: seen()}));
+  console.log(JSON.stringify({claimed, once, steady, endless: seen()}));
   process.exit();
 })();''');
     if (did == null) return;
     check(did as Map<String, dynamic>).deepEquals({
-      'once': {'got': 2, 'removed': false, 'says': <String>[]},
-      'steady': {'got': 12, 'removed': false, 'says': <String>[]},
+      'claimed': {
+        'got': 1,
+        'removed': false,
+        'sent': <String>[],
+        'says': <String>[],
+      },
+      'once': {
+        'got': 2,
+        'removed': false,
+        'sent': <String>[],
+        'says': <String>[],
+      },
+      'steady': {
+        'got': 12,
+        'removed': false,
+        'sent': <String>[],
+        'says': <String>[],
+      },
       'endless': {
         'got': 13,
         'removed': true,
+        'sent': ['{"type":"ended"}'],
         'says': ['restless'],
       },
     });
@@ -420,6 +459,12 @@ ${_running(page.document)}
   await saved(older);
   await deliver({type: 'change', changes: {items: 7, done: true}});
   await saved(newer);
+  // Set once the page has read what it was put back to: nothing undid it. The
+  // host page hears of the newer one only after the older one is saved.
+  const settled = await set(page, 40, 'items', 5);
+  page.port.postMessage({type: 'set', id: 41, key: 'items', value: 6});
+  await saved(settled);
+  await saved(sent.at(-1).id);
   // Set as the page is put back: the host page hears of it after that.
   const refused = await set(page, 4, 'name', 'y');
   page.port.postMessage({type: 'set', id: 5, key: 'items', value: 5});
@@ -436,8 +481,9 @@ ${_running(page.document)}
       1,
       2,
       {'done': true},
-      {'items': 4},
       3,
+      40,
+      41,
       {'items': 4},
       4,
       {'items': 5},
@@ -522,10 +568,7 @@ ${_running(page.document)}
       {'sent': 101, 'told': 99, 'note': note},
       {
         'sent': 101,
-        'told': [
-          {'n': 104},
-          'result',
-        ],
+        'told': ['result'],
         'note': '',
       },
       {
@@ -574,7 +617,7 @@ ${_running(page.document)}
   const shown = await set(first, 1, 'shown', 1);
   const over = await set(first, 2, 'over', 1);
   const lost = await set(first, 3, 'lost', 1);
-  say('conduit:left');
+  leaves();
   const second = await connect();
   const later = await set(second, 1, 'over', 2);
   second.told.length = 0;
@@ -583,7 +626,7 @@ ${_running(page.document)}
   await deliver({type: 'result', id: lost, error: 'who knows', kept: true});
   await deliver({type: 'result', id: later, value: null});
   await deliver({type: 'change', changes: {gone: null, name: null, more: 5}});
-  say('conduit:left');
+  leaves();
   const third = await connect();
   console.log(JSON.stringify({told: second.told, state: third.state}));
   process.exit();

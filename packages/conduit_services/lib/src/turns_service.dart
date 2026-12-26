@@ -150,6 +150,7 @@ import 'queued_completions_service.dart';
 import 'servers_service.dart' show AddressReplies;
 import 'settled.dart';
 import 'stored_chat.dart';
+import 'tailscale_refusal_error.dart';
 import 'temporary_chats.dart';
 import 'ui_requests_service.dart';
 
@@ -5115,8 +5116,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final hermes = pendingHermesApprovalOf(session.scope.container, answer);
     if (hermes != null &&
         session.scope.conversation != null &&
-        session.asked.add('hermes:${hermes.approvalId}')) {
-      unawaited(_answerHermesApproval(session, turn, hermes));
+        session.asked.add('hermes:${hermes.promptKey}')) {
+      // The next prompt of a run is also all that tells the last one is gone.
+      final before = session.hermesApprovalGone;
+      if (before != null && !before.isCompleted) before.complete();
+      final gone = session.hermesApprovalGone = Completer<void>();
+      unawaited(_answerHermesApproval(session, turn, hermes, gone));
     }
     // A clarify form, a sudo password, a secret or an MCP set-up the agent
     // waits on, docked above the composer until answered (or gone).
@@ -5423,28 +5428,40 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _ChatSession session,
     _Turn turn,
     HermesPendingApproval approval,
+    Completer<void> gone,
   ) async {
     final ask = _uiRequests;
-    final choice = ask == null
-        ? 'deny'
-        : await ask.askHermesApproval(
-            summary: approval.summary ?? '',
-            chatId: session.chatId,
-            choices: OpenChatApprovals._hermesApprovalChoices(approval),
-            cost: OpenChatApprovals._hermesApprovalCost(approval),
-            approvalKind: approval.kind,
-            access: approval.access,
-            // Its run is over: nothing waits on the answer.
-            until: turn.ended.future,
-          );
-    if (session.scope.isDisposed || turn.finished) return;
-    final answered = await resolveHermesApproval(
-      session.scope.container,
-      approval,
-      choice: choice,
-    );
-    if (!answered) {
+    // Nothing waits on the answer once its run is over, or the prompt gone.
+    final until = Future.any<void>([turn.ended.future, gone.future]);
+    bool over() =>
+        session.scope.isDisposed || turn.finished || gone.isCompleted;
+    Map<String, String>? heldBack;
+    while (true) {
+      final choice = ask == null
+          ? 'deny'
+          : await ask.askHermesApproval(
+              summary: approval.summary ?? '',
+              chatId: session.chatId,
+              choices: OpenChatApprovals._hermesApprovalChoices(approval),
+              cost: OpenChatApprovals._hermesApprovalCost(approval),
+              approvalKind: approval.kind,
+              access: approval.access,
+              heldBack: heldBack,
+              until: until,
+            );
+      if (choice == null || over()) return;
+      final sent = await sentOrHeldBack(
+        () => resolveHermesApproval(
+          session.scope.container,
+          approval,
+          choice: choice,
+        ),
+      );
+      if (sent.told == true) return;
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
+      heldBack = sent.heldBack;
+      // Asked again only for an answer Tailscale held back.
+      if (heldBack == null || ask == null || over()) return;
     }
   }
 
@@ -7034,6 +7051,16 @@ final class _ChatSession {
   /// Those of [appApprovals]' keys asked again because a window's Always
   /// could not be saved: the next request says so ([OpenChatApprovals]).
   final Set<String> appApprovalsSaveFailed = <String>{};
+
+  /// Those Tailscale held an answer back for, and why.
+  final Map<String, Map<String, String>> appApprovalsHeldBack = {};
+
+  /// Completes once a window's own Hermes approval gives way to the next.
+  Completer<void>? hermesApprovalGone;
+
+  /// Those a window's answer is out for. The core has one wait again before it
+  /// tells that its answer failed: put again only then, with why.
+  final Set<String> appApprovalsAnswering = <String>{};
 
   /// The LibreChat pause a card waits on: the answer it paused, and how to
   /// take its card back, at once, once that answer no longer waits on it.

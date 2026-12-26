@@ -45,6 +45,9 @@ const int kArtifactSaveMaxLength = 1024 * 1024;
 /// How many of a page's saves can be without an answer at a time.
 const int kArtifactSavesWaiting = 100;
 
+/// The host page's last message: the page is gone from its frame for good.
+const String kArtifactPageEnded = '{"type":"ended"}';
+
 /// An artifact's page as a web view shows it.
 @immutable
 final class ArtifactPage {
@@ -147,7 +150,8 @@ final class ArtifactBridge {
 /// so. One that goes as soon as it is there, or again and again, is ended: its
 /// frame goes, and nothing is answered any more. One that loads itself again is
 /// left alone, unless it does so more than five times in a minute: then it is
-/// ended too, and [restless] says that.
+/// ended too, and [restless] says that. The app hears of an end
+/// ([kArtifactPageEnded]), and of nothing else here.
 ///
 /// Only the document made here is answered, over a port of its own: what else
 /// comes to be in its frame gets neither [state] nor a channel.
@@ -198,11 +202,16 @@ String artifactHostPage(
     '<script nonce="$kPageScriptNonce">(() => {'
     'document.currentScript.remove();'
     'const {port1, port2} = new MessageChannel();'
-    'port1.onmessage = ({data, ports}) => dispatchEvent('
+    'port1.onmessage = ({data, ports}) => { dispatchEvent('
     'new MessageEvent("message", {data, ports: [...ports], source: parent}));'
+    // After the page's own script, which reads it first.
+    'ports[0]?.addEventListener("message", ({data}) => {'
+    'if (data.type === "state" || data.type === "change") '
+    'ports[0].postMessage({type: "conduit:read"}); }); };'
     'parent.postMessage({type: "conduit:here", word: "$word"}, "*", [port2]);'
     'addEventListener("pagehide", '
-    '() => parent.postMessage("conduit:left", "*"), true);})()</script>'
+    '() => parent.postMessage({type: "conduit:left", word: "$word"}, "*"), '
+    'true);})()</script>'
     '${_policyTags([for (final policy in served) _asText(policy, folder, closed ? files : null)])}',
   );
   final relay =
@@ -231,21 +240,27 @@ String artifactHostPage(
   // page's: one that was put back counts from the start again.
   const saves = new Map();
   let sequence = 0;
+  // What the page was told and has not read yet: the keys of each, or null for
+  // all. What it sets meanwhile gives way to that, and is told again once saved.
+  let unread = [];
+  const put = (message) => {
+    if (!port) return;
+    unread.push(message.changes ? Object.keys(message.changes) : null);
+    port.postMessage(message);
+  };
   // Tells the page what is saved. For a key it shows the newest value it has on
   // its way, whatever comes of the ones before.
-  let told = false;
   const tell = (message) => {
     const newer = Object.fromEntries([...saves]
       .filter(([id, save]) => save.port === port && id !== message.without)
       .map(([, save]) => [save.key, save.value]));
-    told = true;
     if (message.type === 'state') {
-      port?.postMessage({type: 'state', state: {...message.state, ...newer}});
+      put({type: 'state', state: {...message.state, ...newer}});
       return;
     }
     const changes = Object.fromEntries(Object.entries(message.changes)
       .filter(([key]) => !Object.hasOwn(newer, key)));
-    if (Object.keys(changes).length) port?.postMessage({type: 'change', changes});
+    if (Object.keys(changes).length) put({type: 'change', changes});
   };
   const note = (words) => {
     const line = document.getElementById('saving');
@@ -262,8 +277,7 @@ String artifactHostPage(
       .filter((save) => save.port === own && save.key === key).at(-1);
     const value = newer ? newer.value
       : Object.hasOwn(state, key) ? state[key] : null;
-    told = true;
-    own.postMessage({type: 'change', changes: {[key]: value}});
+    put({type: 'change', changes: {[key]: value}});
     own.postMessage({type: 'result', id, error: notSaved});
     over = sequence;
     note(notSaved);
@@ -283,7 +297,7 @@ String artifactHostPage(
           // The page shows it already, unless it loaded itself again since, or
           // was told something else as it set this. Not said without need: a
           // newer one it just set would give way for a moment.
-          if (port !== save.port || save.after) {
+          if (port !== save.port || save.crossed) {
             tell({type: 'change', changes: {[save.key]: save.value}});
           }
         }
@@ -315,6 +329,7 @@ String artifactHostPage(
     say(note);
     ended = true;
     frame().remove();
+    if (toHost) toHost(${jsonForInlineScript(kArtifactPageEnded)});
   };
   // Its document is gone. The same one says at once that it is there again.
   const leaves = () => {
@@ -331,9 +346,12 @@ String artifactHostPage(
   };
   addEventListener('message', (event) => {
     if (ended) return;
-    // Its sender is gone by then, so it may name none. A page that says so and
-    // stays starts anew as well.
-    if (event.data === 'conduit:left') { leaves(); return; }
+    // Its sender is gone by then, so it may name none: the word says that it is
+    // the page's document, and no frame in it.
+    if (event.data?.type === 'conduit:left' && event.data.word === '$word') {
+      leaves();
+      return;
+    }
     if (event.source !== frame().contentWindow) return;
     if (event.data?.type === 'conduit:here' && event.data.word === '$word') {
       hangUp();
@@ -350,11 +368,14 @@ String artifactHostPage(
     if (!door || port || event.data?.type !== 'artifact:connect') return;
     const channel = new MessageChannel();
     const own = port = channel.port1;
+    unread = [];
     own.onmessage = ({data}) => {
+      if (data?.type === 'conduit:read') { unread.shift(); return; }
       if (data?.type !== 'set' && data?.type !== 'call') return;
       if (toHost && data.type === 'set') {
-        const save = {port: own, id: data.id, key: String(data.key),
-          value: data.value ?? null, after: told};
+        const key = String(data.key);
+        const save = {port: own, id: data.id, key, value: data.value ?? null,
+          crossed: unread.some((keys) => keys === null || keys.includes(key))};
         const message = saves.size < $kArtifactSavesWaiting
           ? JSON.stringify({type: 'set', id: sequence + 1, key: save.key,
               value: save.value})
