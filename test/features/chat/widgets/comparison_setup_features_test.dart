@@ -134,5 +134,18 @@ void main() {
     await settle(tester);
     expect(searches, findsOneWidget);
     expect(draws, findsNothing);
+
+    // On a small phone with large text, Compare is still on the screen.
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await settle(tester);
+    expect(
+      tester.getRect(find.text(l10n.chatCompareStart)).bottom,
+      lessThanOrEqualTo(568),
+    );
   });
 }

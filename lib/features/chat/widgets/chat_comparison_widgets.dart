@@ -670,29 +670,42 @@ class _ComparisonSetupSheetState extends State<ComparisonSetupSheet> {
         children: [
           _ComparisonSheetHeader(title: l10n.chatCompareModelsAction),
           const SizedBox(height: Spacing.xs),
-          Text(
-            l10n.chatCompareModelsDescription,
-            style: theme.bodySmall?.copyWith(color: theme.textSecondary),
-          ),
-          const SizedBox(height: Spacing.md),
-          for (var index = 0; index < _slots.length; index++) ...[
-            _ComparisonSlotRow(
-              key: ValueKey<String>('comparison-slot-$index'),
-              title: _slotTitle(l10n, index),
-              model: _slots[index],
-              placeholder: l10n.chatCompareChooseModel,
-              onTap: () => _pick(index),
-            ),
-            const SizedBox(height: Spacing.sm),
-          ],
-          for (final line in _featureLines(l10n))
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                line,
-                style: theme.bodySmall?.copyWith(color: theme.textSecondary),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.chatCompareModelsDescription,
+                    style: theme.bodySmall?.copyWith(
+                      color: theme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                  for (var index = 0; index < _slots.length; index++) ...[
+                    _ComparisonSlotRow(
+                      key: ValueKey<String>('comparison-slot-$index'),
+                      title: _slotTitle(l10n, index),
+                      model: _slots[index],
+                      placeholder: l10n.chatCompareChooseModel,
+                      onTap: () => _pick(index),
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                  ],
+                  for (final line in _featureLines(l10n))
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        line,
+                        style: theme.bodySmall?.copyWith(
+                          color: theme.textSecondary,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
+          ),
           const SizedBox(height: Spacing.sm),
           ConduitButton(
             text: l10n.chatCompareStart,
