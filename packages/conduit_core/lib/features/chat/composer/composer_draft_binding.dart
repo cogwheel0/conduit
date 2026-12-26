@@ -119,9 +119,25 @@ final messageBoxesProvider = Provider((ref) => MessageBoxes());
 /// The message boxes there are, each while its composer is.
 class MessageBoxes {
   final _bindings = <ComposerDraftBinding>{};
+  final _whenEmpty = <void Function()>{};
 
   /// Whether a new chat is begun in one: words are in it, or it listens.
   bool get beginNewChat => _bindings.any((binding) => binding._beginsNewChat);
+
+  /// Runs [empty] when words or listening end and no new chat is begun; the
+  /// answer ends that.
+  void Function() whenEmpty(void Function() empty) {
+    _whenEmpty.add(empty);
+    return () => _whenEmpty.remove(empty);
+  }
+
+  /// A box holds nothing any more, or listens no more.
+  void ended() {
+    if (_whenEmpty.isEmpty || beginNewChat) return;
+    for (final empty in [..._whenEmpty]) {
+      empty();
+    }
+  }
 }
 
 /// Binds one input to its account/chat without letting a late read replace an
@@ -152,12 +168,24 @@ class ComposerDraftBinding {
 
   /// Whether the input hears words that are not in it yet.
   final bool Function()? listening;
+  bool _listened = false;
+
+  /// What [listening] answers may be another. Safe while widgets build: the
+  /// boxes hear of it after.
+  void listeningChanged() {
+    final listens = listening?.call() ?? false;
+    if (_listened && !listens) scheduleMicrotask(() => boxes?.ended());
+    _listened = listens;
+  }
 
   /// Of the chat it is bound to: on the way to another, it still holds that
-  /// one's words.
+  /// one's words. Words on their way in a send ([emptyFor]) count too: the chat
+  /// they were written for stays as it is until that is settled.
   bool get _beginsNewChat =>
       (_context?.chatId ?? '').isEmpty &&
-      (_controller.snapshotDraft().isNotEmpty || (listening?.call() ?? false));
+      (_controller.snapshotDraft().isNotEmpty ||
+          _draft?.emptiedFor != null ||
+          (listening?.call() ?? false));
 
   /// What [onFailure] told last no longer holds: the draft is saved now, or
   /// the input moved on.
@@ -211,6 +239,7 @@ class ComposerDraftBinding {
         _show(draft);
       }
       unawaited(_save());
+      if (_observed.isEmpty) boxes?.ended();
     });
   }
 

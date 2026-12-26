@@ -584,13 +584,16 @@ final class ModelsService {
       return _arranged([...models, ...agents], plain);
     } on Object catch (error) {
       // The pins and the default come from the account's settings; a list
-      // without them still lets the user pick.
+      // without them still lets the user pick. All that may be picked is
+      // named: an empty layout says that there is nothing.
       DebugLogger.warning(
         'models-unarranged',
         scope: 'daemon/models',
         data: <String, Object?>{'error': error.runtimeType.toString()},
       );
-      return plain;
+      return plain.copyWith(
+        featuredIds: <String>[for (final model in models) model.id],
+      );
     }
   }
 
