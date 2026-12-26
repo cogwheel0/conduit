@@ -736,7 +736,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             if (lostOwnership()) return;
             cancelIfRequested();
             try {
-              await _startRealtime(realtime, startToken, chatId: callChatId);
+              await _startRealtime(realtime, startToken, callChatId, agreed);
             } catch (_) {
               // Hung up while it connected: the stop ended it, which is no
               // failure.
@@ -745,7 +745,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             }
             if (lostOwnership()) return;
             cancelIfRequested();
-            if (takeAgreedEarlierMessages(ref, agreed)) _firstTurn = agreed;
+            takeAgreedEarlierMessages(ref, agreed);
             if (_isCurrent(startToken) && state.isActive) {
               result = ChatVoiceModeStartResult.started;
             }
@@ -924,9 +924,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   Future<void> _startRealtime(
     RealtimeCallEngine Function(BridgeCallHost host) build,
-    int token, {
-    required String? chatId,
-  }) async {
+    int token,
+    String? chatId,
+    EarlierMessagesYes? agreed,
+  ) async {
     // Another chat opened while the call set up: its voice was made for the
     // one the user left.
     final openChatId = ref.read(activeConversationProvider)?.id;
@@ -937,7 +938,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final host = ChatBridgeCallHost(
       ref,
       account: _account,
-      takeFirstTurn: _takeFirstTurn,
+      firstTurn: agreed,
       onNotice: (notice) {
         if (!_isCurrent(token) || _disposed) return;
         state = state.copyWith(
@@ -1966,12 +1967,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// The yes the chat was taken along with, until the call's first turn has it.
   EarlierMessagesYes? _firstTurn;
 
-  EarlierMessagesYes? _takeFirstTurn() {
-    final yes = _firstTurn;
-    _firstTurn = null;
-    return yes;
-  }
-
   Future<void> _sendTranscript(String transcript, int token) async {
     if (!_isCurrent(token)) return;
     _beginTurn();
@@ -2013,12 +2008,14 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (!_isCurrent(token)) return;
       final selectedToolIds = ref.read(selectedToolIdsProvider);
       if (!(_account?.speaks() ?? true)) return;
+      final agreed = _firstTurn;
+      _firstTurn = null;
       await ref.read(chatVoiceSendProvider)(
         ref,
         transcript,
         toolIds: selectedToolIds,
         isVoiceMode: true,
-        agreed: _takeFirstTurn(),
+        agreed: agreed,
       );
       if (!_isCurrent(token) || !_awaitingAssistant) return;
 

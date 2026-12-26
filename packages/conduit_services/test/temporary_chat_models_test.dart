@@ -647,6 +647,7 @@ void main() {
         messages: const [],
         metadata: const {'backend': 'direct'},
       );
+      addTearDown(open.clear);
       open.set(page('local:left'));
       await pumpEventQueue();
       open.set(page('local:opened'));
@@ -654,14 +655,13 @@ void main() {
       check(await deletesAt(() => chats.delete('local:left'))).isEmpty();
       check(runtime.container.read(activeConversationProvider)?.id)
           .equals('local:opened');
-      open.clear();
     });
 
     test('and closes the app\'s page where it shows the chat', () async {
       final chatId = await begunWith(_By.direct);
-      runtime.container
-          .read(activeConversationProvider.notifier)
-          .set(turns.temporary.conversation(chatId)!);
+      final open = runtime.container.read(activeConversationProvider.notifier);
+      addTearDown(open.clear);
+      open.set(turns.temporary.conversation(chatId)!);
       await pumpEventQueue();
       check(turns.temporary.contains(chatId)).isTrue();
       final done = deletesAt(
@@ -726,15 +726,17 @@ void main() {
   test('an account that may not have temporary chats is not asked', () async {
     final chatId = await begunWith(_By.direct);
     final yes = await yesFor(chatId);
-    Future<void> rights(bool temporary) async {
-      owui.permissions = {
-        'chat': {'temporary': temporary},
-      };
+    Future<void> rights(Map<String, dynamic> permissions) async {
+      owui.permissions = permissions;
       runtime.container.invalidate(userPermissionsProvider);
       await runtime.container.read(userPermissionsProvider.future);
     }
 
-    await rights(false);
+    final permitted = owui.permissions;
+    addTearDown(() => rights(permitted));
+    await rights({
+      'chat': {'temporary': false},
+    });
     final before = asked();
     for (final agreement in [null, yes]) {
       for (final start in <Future<Object?> Function()>[
@@ -763,15 +765,15 @@ void main() {
     check((await turns.readChat(chatId)).messages).length.equals(2);
     // With the Direct model it goes on.
     await ask(_By.direct, 'Egrets?', chatId);
-    await rights(true);
   });
 
   test('a Standard call takes it along as it listens, and says its words '
       'there', () async {
     final container = runtime.container;
-    await container
-        .read(appSettingsProvider.notifier)
-        .setVoiceCallMode(VoiceCallMode.standard);
+    final settings = container.read(appSettingsProvider.notifier);
+    final mode = container.read(appSettingsProvider).voiceCallMode;
+    addTearDown(() => settings.setVoiceCallMode(mode));
+    await settings.setVoiceCallMode(VoiceCallMode.standard);
     final speech = SpeechService(
       container,
       events: events,
@@ -799,13 +801,13 @@ void main() {
         earlierMessages: await yesFor(chatId),
       ),
     );
-    await window.until(() => window.listens.isNotEmpty);
+    await window.reaches(() => window.listens.isNotEmpty);
     check(window.listens).length.equals(1);
     final next = await moved.future;
-    await window.until(() => window.last?.phase == CallPhase.listening);
+    await window.reaches(() => window.last?.phase == CallPhase.listening);
     check(window.last!.chatId).equals(next);
     window.say(window.listens.single.listen, 'And egrets?');
-    await window.until(() => window.spoken.isNotEmpty);
+    await window.reaches(() => window.spoken.isNotEmpty);
     check(_wordsOf(owui.chats.completions.last['messages']))
         .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
     await calls.end();

@@ -1405,13 +1405,16 @@ Future<void> _sendMessageInternal(
 
   // Check feature toggles for API (gated by server availability)
   final webSearchEnabled =
+      choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+          ref.read(webSearchAvailableProvider);
   final imageGenerationEnabled =
+      choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+          ref.read(imageGenerationAvailableProvider);
 
-  final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
+  final selectedFilterIds =
+      choices?.filterIds ?? selectedFilterIdsForModel(ref, selectedModel);
   final List<String>? filterIdsForApi = selectedFilterIds.isNotEmpty
       ? selectedFilterIds
       : null;
@@ -1448,10 +1451,9 @@ Future<void> _sendMessageInternal(
 
     // The chat's own settings, read through the owner captured above (a chat
     // that does not exist yet carries the draft it was created with).
-    final pickerReasoningEffort = reasoningEffortForModel(
-      ref.read,
-      selectedModel,
-    );
+    final pickerReasoningEffort = choices != null
+        ? choices.reasoningEffort
+        : reasoningEffortForModel(ref.read, selectedModel);
     final turnSettings = submittedOwner == null
         ? _OpenWebUiTurnSettings(
             chatParams:

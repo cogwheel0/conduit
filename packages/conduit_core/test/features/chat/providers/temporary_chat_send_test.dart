@@ -24,7 +24,12 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
+    show localReasoningEffortsProvider;
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show ChatOwner, chatOwnerOf;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -921,6 +926,7 @@ void main() {
       List<ServerConfig> accounts = const [home],
       SocketService? socket,
       bool Function()? mayHaveOne,
+      List<Override> more = const [],
     }) async {
       final container = signedInTo(
         server,
@@ -928,6 +934,7 @@ void main() {
           activeServerProvider.overrideWith((_) async => at?.call() ?? home),
           personalConnectionsOfferedProvider.overrideWithValue(true),
           serverConfigsProvider.overrideWith((_) async => accounts),
+          ...more,
           if (mayHaveOne != null)
             temporaryChatAllowedProvider.overrideWith((_) => mayHaveOne()),
           if (socket != null)
@@ -1336,6 +1343,8 @@ void main() {
         });
       }
     }
+
+    _whatWasAgreedToCases(opened, starts, asked, chatId);
 
     test('stays as it was when the connection it would hang on changed after '
         'the waits', () async {

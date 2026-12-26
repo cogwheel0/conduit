@@ -5,6 +5,7 @@ void _batchEndCases() {
   test(
     'a yes stays its own queue\'s while another chat\'s batch ends',
     () async {
+      final asked = Completer<void>();
       final answered = Completer<void>();
       final hold = Completer<void>();
       Completer<void>? waits;
@@ -25,7 +26,10 @@ void _batchEndCases() {
           }) async {
             if (agreed == null) throw ChatSendNotSent('Nobody was asked.');
             sent[text] = agreed;
-            if (text == 'first') await answered.future;
+            if (text == 'first') {
+              asked.complete();
+              await answered.future;
+            }
             onCommitted?.call();
           }),
         ],
@@ -46,7 +50,7 @@ void _batchEndCases() {
       s.finishResponse();
       await s.reaches(() => s.active?.admissionFailed ?? false);
       s.queue.retryAdmission(agreed: yes.first);
-      await s.until(() => sent.containsKey('first'));
+      await asked.future;
 
       await _seedChat(s.db, 'chat-2');
       s.switchTo('chat-2');
@@ -57,7 +61,12 @@ void _batchEndCases() {
       s.queue.retryAdmission(agreed: yes.last);
       await s.reaches(() => s.active?.phase == ChatDraftQueuePhase.admitting);
       answered.complete();
-      await s.settle();
+      // The first batch has ended: its queue is gone.
+      await s.reaches(
+        () => !s.container
+            .read(chatDraftQueueProvider)
+            .any((queue) => queue.chatId == _Session.chatId),
+      );
       hold.complete();
       await s.reaches(() => s.active == null);
       check(sent).deepEquals({'first': yes.first, 'second': yes.last});

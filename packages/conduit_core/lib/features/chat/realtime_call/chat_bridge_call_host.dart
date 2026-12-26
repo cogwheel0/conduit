@@ -40,7 +40,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     this._ref, {
     required void Function(ChatVoiceModeNotice) onNotice,
     this._account,
-    this._takeFirstTurn,
+    this._firstTurn,
   }) : _onNotice = onNotice,
        _chat = _ref.read(activeConversationProvider);
 
@@ -52,7 +52,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   final VoiceCallAccount? _account;
 
   /// The yes the call took its chat along with, once.
-  final EarlierMessagesYes? Function()? _takeFirstTurn;
+  EarlierMessagesYes? _firstTurn;
   bool get _accountGone => _account?.isGone ?? false;
   Conversation? _chat;
   final _sentMessageIds = <String>{};
@@ -147,6 +147,12 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     }
   }
 
+  EarlierMessagesYes? _takeFirstTurn() {
+    final yes = _firstTurn;
+    _firstTurn = null;
+    return yes;
+  }
+
   Future<void> _saveExchange(RealtimeVoiceExchange exchange) async {
     _requireMaySpeak();
     await _ref.read(chatVoiceSendProvider)(
@@ -162,7 +168,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
         ),
       ),
       onAssistantPlaceholderCreated: _sent,
-      agreed: _takeFirstTurn?.call(),
+      agreed: _takeFirstTurn(),
     );
   }
 
@@ -198,7 +204,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
         placeholder = handle;
         if (!placed.isCompleted) placed.complete(handle.assistantMessageId);
       },
-      agreed: _takeFirstTurn?.call(),
+      agreed: _takeFirstTurn(),
     );
     unawaited(
       sending.then(

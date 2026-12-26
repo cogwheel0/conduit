@@ -435,7 +435,7 @@ Future<bool> resendEditedUserMessage(
     // Sent again it takes the composer's notes and pages where a send does:
     // refused before the transcript is cut. Elsewhere it leaves them be.
     final takesContext = chatSendTakesContext(
-      chatSendRouteFactsFor(ref, chat: active),
+      chatSendRouteFactsFor(ref, chat: active, model: selected),
     );
     if (takesContext && !chatSendTrayIsCurrent(ref, asked)) {
       throw ChatSendNotSent('Not sent: what it takes along changed.');

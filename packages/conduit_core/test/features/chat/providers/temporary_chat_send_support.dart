@@ -188,3 +188,116 @@ final class _Socket extends SocketService {
     Duration timeout = const Duration(seconds: 2),
   }) async => true;
 }
+
+typedef _Opened = Future<ProviderContainer> Function(
+  _Server server, {
+  List<ChatMessage>? messages,
+  List<Override> more,
+});
+
+/// What a turn agreed to goes by while the account is asked, and after.
+void _whatWasAgreedToCases(
+  _Opened opened,
+  Map<
+    String,
+    (
+      Future<void> Function(ProviderContainer, EarlierMessagesYes?),
+      List<String>,
+    )
+  >
+  starts,
+  List<ChatMessage> asked,
+  String chatId,
+) {
+  for (final what in ['message', 'regenerated answer']) {
+    test('a $what goes out with the switches, filters and effort it was agreed '
+        'to with', () async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final server = _Server();
+      final container = await opened(
+        server,
+        more: [
+          webSearchAvailableProvider.overrideWithValue(true),
+          imageGenerationAvailableProvider.overrideWithValue(true),
+        ],
+      );
+      const filter = ToggleFilter(id: 'tide-filter', name: 'Tides');
+      container
+          .read(selectedModelProvider.notifier)
+          .set(_model.copyWith(filters: const [filter]));
+      final filters = container.read(selectedFilterIdsProvider.notifier)
+        ..set([filter.id]);
+      server.onSettings = () {
+        container.read(webSearchEnabledProvider.notifier).set(true);
+        container.read(imageGenerationEnabledProvider.notifier).set(true);
+        filters.set(const []);
+        container
+            .read(localReasoningEffortsProvider.notifier)
+            .set('openwebui:first:model-1', 'high')
+            .ignore();
+      };
+      final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+      await starts[what]!.$1(container, yes);
+      await server.completed.future;
+      final request = server.completions.single;
+      check(request['filter_ids'] as List).deepEquals([filter.id]);
+      final features = request['features'] as Map?;
+      check(features?['web_search'] ?? false).equals(false);
+      check(features?['image_generation'] ?? false).equals(false);
+      check((request['params'] as Map?)?['reasoning_effort']).isNull();
+    });
+  }
+
+  test('an edit whose document is only on this device leaves the chat the '
+      'device\'s, whatever is picked while the account is asked', () async {
+    final server = _Server();
+    final container = await opened(
+      server,
+      messages: [
+        asked.first.copyWith(attachmentIds: ['direct-local:tides']),
+        asked.last,
+      ],
+    );
+    final direct = container
+        .read(directModelRegistryProvider)
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: 'reef',
+            name: 'Reef',
+            adapterKey: 'ollama',
+            baseUrl: 'http://reef.example.test',
+          ),
+          [DirectRemoteModel(id: 'reef')],
+        )
+        .single;
+    server.onSettings = () =>
+        container.read(selectedModelProvider.notifier).set(direct);
+    final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+    await check(starts['edit']!.$1(container, yes)).throws<Object>();
+    check(server.completions).isEmpty();
+    final chat = container.read(activeConversationProvider)!;
+    check(chat.id).equals(chatId);
+    check(chatOwnerOf(chat)).equals(ChatOwner.device);
+    check(container.read(chatMessagesProvider).map((m) => m.content))
+        .deepEquals(['Any herons?', 'Two.']);
+  });
+
+  test('stays as it was where a connection is needed by now and there is '
+      'none', () async {
+    var needed = false;
+    final container = await opened(
+      _Server(),
+      more: [temporaryChatNeedsSocketProvider.overrideWith((_) => needed)],
+    );
+    final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+    await readyToTakeEarlierMessages(container, yes);
+    needed = true;
+    container.invalidate(temporaryChatNeedsSocketProvider);
+    check(() => takeAgreedEarlierMessages(container, yes))
+        .throws<ChatSendNotSent>();
+    check(container.read(activeConversationProvider)?.id).equals(chatId);
+    await check(readyToTakeEarlierMessages(container, yes)!)
+        .throws<TemporaryChatNeedsConnectionException>();
+  });
+}

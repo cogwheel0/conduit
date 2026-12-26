@@ -1364,7 +1364,9 @@ Future<void> regenerateMessage(
     final turnSettings = await _resolveOpenWebUiTurnSettings(
       regenerationOwner,
       conversation: activeConversation,
-      pickerReasoningEffort: reasoningEffortForModel(ref.read, selectedModel),
+      pickerReasoningEffort: choices != null
+          ? choices.reasoningEffort
+          : reasoningEffortForModel(ref.read, selectedModel),
     );
     if (!ownsCurrentPreparationState()) return;
     requireRegenerationOwner();
@@ -1372,7 +1374,8 @@ Future<void> regenerateMessage(
     // Include selected tool ids so provider-native tool calling is triggered
     final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
     // Include selected filter ids (toggle filters enabled by user)
-    final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
+    final selectedFilterIds =
+        choices?.filterIds ?? selectedFilterIdsForModel(ref, selectedModel);
     // Get conversation history for context, skipping archived variants that are
     // kept locally only for the version switcher.
     final List<ChatMessage> messages = ref.read(chatMessagesProvider);

@@ -172,6 +172,8 @@ typedef _TurnChoices = ({
   bool webSearch,
   bool imageGeneration,
   bool codeInterpreter,
+  List<String> filterIds,
+  String? reasoningEffort,
 });
 
 /// What [readyToTakeEarlierMessages] waited for.
@@ -249,6 +251,10 @@ Future<void>? readyToTakeEarlierMessages(
         ref.read(codeInterpreterEnabledProvider) == true &&
         asked != null &&
         _codeInterpreterBlockForModel(ref, asked) == null,
+    filterIds: asked == null ? const [] : selectedFilterIdsForModel(ref, asked),
+    reasoningEffort: asked == null
+        ? null
+        : reasoningEffortForModel(ref.read, asked),
   );
   if (yes._ready case final ready? when _isStillReady(ref, ready)) return null;
   return () async {
@@ -289,13 +295,17 @@ Future<void>? readyToTakeEarlierMessages(
 }
 
 /// Whether the account is still the one [ready] waited for, and so is the
-/// socket session where the new chat would hang on it.
+/// socket session where the new chat would hang on it: one that was not needed
+/// then can be by now.
 bool _isStillReady(dynamic ref, _HandoverReady ready) =>
     identical(_readApiServiceOrNull(ref), ready.api) &&
     identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session) &&
     (ref.read(temporaryChatNeedsSocketProvider) != true ||
-        _connectedSocketSessionId(_readOpenWebUiSocketForApi(ref, ready.api)) ==
-            ready.socket);
+        ready.socket != null &&
+            _connectedSocketSessionId(
+                  _readOpenWebUiSocketForApi(ref, ready.api),
+                ) ==
+                ready.socket);
 
 /// The last step of what starts, once nothing can refuse it any more: goes on
 /// with the open temporary chat as one of the account's. A new temporary chat
