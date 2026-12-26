@@ -354,6 +354,7 @@ public final class ChatCompareStart {
         self.lines = self.setup.lines(answer, strings: self.strings)
         guard !self.lines.isEmpty else { return }
         self.tableView.reloadSections([0], with: .none)
+        guard self.navigationController?.isBeingDismissed != true else { return }
         UIAccessibility.post(notification: .announcement, argument: self.lines.joined(separator: " "))
       }
     }

@@ -87,9 +87,14 @@ final class ChatCompareSetupTests: XCTestCase {
       [strings.chatCompareOnlySearches(model: "Maple"), strings.chatCompareOnlyDraws(model: "Birch")])
     XCTAssertEqual(setup.lines(ComparisonFeaturesDto(), strings: strings), [])
 
+    host.hold(Methods.ComposerComparison.self)
+    let asking = Task { await start.features(sheet, of: models, chatId: "c1") }
+    _ = await host.untilHeld(Methods.ComposerComparison.self)
+    host.unhold(Methods.ComposerComparison.self)
     conversation = 2
-    let late = await start.features(sheet, of: models, chatId: "c1")
-    XCTAssertNil(late, "the page shows another chat")
+    host.release(Methods.ComposerComparison.self)
+    let late = await asking.value
+    XCTAssertNil(late, "the page shows another chat by the answer")
   }
 
   // MARK: Sending
