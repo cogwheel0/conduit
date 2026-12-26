@@ -27,9 +27,13 @@ class HermesClarifyFormCard extends StatefulWidget {
     super.key,
     required this.questions,
     required this.onSubmit,
+    this.held,
   });
 
   final List<HermesClarifyQuestion> questions;
+
+  /// Why the last answers were held back; null when they failed otherwise.
+  final String? held;
 
   /// Sends the answers of the questions still open, by id (null skips
   /// one). Resolves to whether Hermes took them.
@@ -140,8 +144,7 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
     final questions = widget.questions;
     final settled = questions
         .where(
-          (question) =>
-              question.locked || _draft(question).settles(question),
+          (question) => question.locked || _draft(question).settles(question),
         )
         .length;
     final maxHeight = math.max(
@@ -215,10 +218,13 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
             ),
             const SizedBox(height: Spacing.sm),
             if (_failed) ...[
-              Text(
-                l10n.hermesClarifySendFailed,
-                style: AppTypography.bodySmallStyle.copyWith(
-                  color: theme.error,
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  widget.held ?? l10n.hermesClarifySendFailed,
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: theme.error,
+                  ),
                 ),
               ),
               const SizedBox(height: Spacing.xs),
