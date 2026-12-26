@@ -819,6 +819,22 @@ Future<bool> _openSharedChat(SharedChatLink link) async {
       await openSharedChat(context, link, scope: 'share/receiver');
 }
 
+/// Says which shared files were left out of a new temporary chat the account
+/// may not have.
+void _showTemporaryChatNotAllowed(List<String> names) {
+  final context = NavigationService.context;
+  if (context == null) return;
+  final l10n = currentAppLocalizations();
+  AdaptiveSnackBar.show(
+    context,
+    message:
+        '${l10n.shareImportFailed(names.join(', '))}\n'
+        '${l10n.temporaryChatNotAllowed}',
+    type: AdaptiveSnackBarType.error,
+    duration: const Duration(seconds: 5),
+  );
+}
+
 Future<SharedPayloadProcessResult> _processPayload(
   ProviderContainer ref,
   SharedPayload payload, {
@@ -834,6 +850,7 @@ Future<SharedPayloadProcessResult> _processPayload(
         attachmentsAvailable: () =>
             ref.read(fileAttachmentServiceProvider) != null,
         uploads: () => ref.read(mediaUploadControllerProvider),
+        onTemporaryChatNotAllowed: _showTemporaryChatNotAllowed,
         nativeStagingRootResolver: nativeStagingRootResolver,
         incomingFileStager: incomingFileStager,
         stagedFileRollback: stagedFileRollback,

@@ -2594,6 +2594,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Handbook',
     description: 'Team policies',
   ),
+  'comparisonQuery': const ComparisonQuery(
+    chatId: 'chat-1',
+    models: <String>['tide', 'pebble'],
+    chatParams: <String, dynamic>{'function_calling': 'native'},
+  ),
+  'comparisonFeatures': const ComparisonFeaturesDto(
+    webSearch: <String>['tide'],
+    images: <String>['pebble'],
+  ),
   'knowledgeQuery': const KnowledgeQuery(query: 'hand', page: 2),
   'knowledgeList': const KnowledgeList(
     items: <KnowledgeSummary>[KnowledgeSummary(id: 'kb-1', name: 'Handbook')],

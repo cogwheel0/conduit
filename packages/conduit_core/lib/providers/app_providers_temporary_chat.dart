@@ -42,6 +42,13 @@ bool mayStartTemporaryChat(
     model != null && (isHermesModel(model) || isLibreChatModel(model)) ||
     read(temporaryChatAllowedProvider);
 
+/// Whether a new chat with [model], as the switch is now, would be a temporary
+/// one the account may not have: its message is refused, and so are its files.
+bool refusedAsTemporary(
+  T Function<T>(ProviderListenable<T>) read,
+  Model? model,
+) => !mayStartTemporaryChat(read, model) && read(temporaryChatEnabledProvider);
+
 /// Whether a new chat with [model] starts as a temporary one: the server
 /// enforces it, or the user's setting asks for it where it may be one.
 bool newChatStartsTemporary(
@@ -60,9 +67,8 @@ bool newChatStartsTemporary(
 /// temporary chats ([newChatStartsTemporary]).
 @riverpod
 class TemporaryChatEnabled extends _$TemporaryChatEnabled {
-  /// The setting asked for a temporary chat as this one began, and the switch
-  /// is not the user's own yet.
-  bool _bySetting = false;
+  /// The switch is the user's own in this new chat: it follows nothing.
+  bool _moved = false;
 
   /// Whether anything of the user's is in the new chat now.
   bool get _begun =>
@@ -84,38 +90,43 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     // The model and the rights arrive after a new chat began, or change
     // before its first message. What is in it by then was written for the
     // switch as it shows, which stays: nothing begun as temporary is ever saved
-    // unasked.
+    // unasked. Emptied, it follows them again.
     void follow() {
-      if (_bySetting &&
-          !_begun &&
-          ref.read(activeConversationProvider) == null) {
-        state =
-            ref.read(temporaryChatEnforcedProvider) ||
-            mayStartTemporaryChat(ref.read, ref.read(selectedModelProvider));
+      if (!_moved && !_begun && ref.read(activeConversationProvider) == null) {
+        state = _newChatValue;
       }
     }
 
     ref
+      // Another chat on show ends that one.
+      ..listen(activeConversationProvider, (_, chat) {
+        if (chat != null) _moved = false;
+      })
       ..listen(temporaryChatAllowedProvider, (_, _) => follow())
-      ..listen(selectedModelProvider, (_, _) => follow());
-    return _newChatValue();
+      ..listen(selectedModelProvider, (_, _) => follow())
+      ..listen(attachedFilesProvider, (_, _) => follow())
+      ..listen(contextAttachmentsProvider, (_, _) => follow())
+      ..onDispose(ref.read(messageBoxesProvider).whenEmpty(follow));
+    _moved = false;
+    return _newChatValue;
   }
 
   // Use ref.read (not watch) so settings changes don't reset
   // the ephemeral toggle state mid-conversation.
-  bool _newChatValue() {
-    _bySetting = ref.read(appSettingsProvider).temporaryChatByDefault;
-    return newChatStartsTemporary(ref.read, ref.read(selectedModelProvider));
-  }
+  bool get _newChatValue =>
+      newChatStartsTemporary(ref.read, ref.read(selectedModelProvider));
 
   void set(bool value) {
-    _bySetting = false;
+    _moved = true;
     state = value;
   }
 
   /// Sets the state a new chat starts in: temporary when the user's setting
   /// asks for it or the server enforces it.
-  void startNewChat() => state = _newChatValue();
+  void startNewChat() {
+    _moved = false;
+    state = _newChatValue;
+  }
 }
 
 /// Whether the chat on show is a temporary one. An open chat answers for itself;

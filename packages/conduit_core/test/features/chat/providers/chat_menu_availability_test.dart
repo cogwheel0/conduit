@@ -259,6 +259,7 @@ void main() {
     'the open chat\'s actions wait only on permissions that count',
     () async {
       final capabilities = Completer<LibreChatCapabilities>();
+      var away = false;
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(_Api()),
@@ -271,7 +272,8 @@ void main() {
           chatMarkUnreadSupportedProvider.overrideWithValue(true),
           // The server has not answered yet.
           libreChatCapabilitiesProvider.overrideWith(
-            (ref) => capabilities.future,
+            (ref) =>
+                away ? throw StateError('no answer') : capabilities.future,
           ),
           openWebUiChatActionAllowedProvider.overrideWith(
             (ref, action) => Completer<bool>().future,
@@ -305,6 +307,15 @@ void main() {
       capabilities.complete(const LibreChatCapabilities(sharedLinks: true));
       await opening;
       await container.read(libreChatCapabilitiesProvider.future);
+      check((await chatActionAvailability(container, libreChat)).share)
+          .isTrue();
+
+      // Read again and not to be had: what the server said last holds.
+      away = true;
+      container.invalidate(libreChatCapabilitiesProvider);
+      await check(
+        container.read(libreChatCapabilitiesProvider.future),
+      ).throws<StateError>();
       check((await chatActionAvailability(container, libreChat)).share)
           .isTrue();
     },

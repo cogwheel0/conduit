@@ -408,7 +408,7 @@ final class ToolSettingsModelTests: XCTestCase {
 
   func testAnotherAccountInUseClosesTheFormAndSavesNothing() async {
     let host = FakeHost()
-    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a", inCharge: "a"))
     host.answer(Methods.ValvesGet.self, document())
     let model = ToolSettingsModel(client: host, targets: [tide])
     var closed = 0
@@ -416,7 +416,8 @@ final class ToolSettingsModelTests: XCTestCase {
     await model.start()
     model.form.set("region", text: "South Bay")
 
-    host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
+    host.send(
+      .accountsChanged(AccountsChanged(activeAccountId: "account-a", inCharge: "a")), named: "accounts.changed")
     XCTAssertEqual(closed, 0)
     host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-b")), named: "accounts.changed")
     XCTAssertEqual(closed, 1)
