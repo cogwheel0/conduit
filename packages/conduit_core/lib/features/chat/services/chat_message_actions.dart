@@ -39,6 +39,7 @@ import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/temporary_chat_summaries.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
+import 'package:riverpod/riverpod.dart' show Provider;
 
 /// Every message id that deleting [messageIds] from [messages] removes
 /// (Open WebUI deletes a message with its direct children and reparents the
@@ -64,6 +65,24 @@ Set<String> chatMessageIdsRemovedByDelete(
   }
   return (removed: removed, left: left);
 }
+
+/// The messages deleted from a temporary chat while Save Chat runs, by the
+/// chat's id: each delete's, in the order they were asked for. Only a save under
+/// way has a list here, and takes it away as it ends.
+final deletedDuringSaveProvider = Provider<Map<String, List<List<String>>>>(
+  (_) => {},
+);
+
+/// What the [deletes] of a temporary chat leave of [messages], and of the
+/// summaries in them.
+List<ChatMessage> messagesLeftBy(
+  List<List<String>> deletes,
+  List<ChatMessage> messages,
+) => deletes.fold(
+  messages,
+  (before, ids) =>
+      withoutSummariesOfDeleted(before, _deletePlan(before, ids).left),
+);
 
 /// How a [deleteChatMessageGroup] call ended.
 enum ChatMessageDeleteOutcome {
@@ -167,6 +186,9 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   final activeConversation =
       ref.read(activeConversationProvider) as Conversation?;
   if (activeConversation == null) return ChatMessageDeleteOutcome.deleted;
+  (ref.read(deletedDuringSaveProvider)
+          as Map<String, List<List<String>>>)[activeConversation.id]
+      ?.add(messageIds);
 
   final updatedConversation = inheritNativeHermesConversationProvenance(
     activeConversation,
