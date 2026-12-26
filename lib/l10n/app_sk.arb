@@ -7959,6 +7959,7 @@
   "fileRefusalAttachedElsewhere": "Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.",
   "queuedFileForAnotherModel": "Súbor {name} bol priložený pre iný model. Vyberte znova ten model alebo súbor odstráňte.",
   "fileRefusalAttachedForAnotherModel": "Súbor {name} bol priložený pre iný model. Odstráňte ho a priložte ho znova.",
+  "fileRefusalUploadsNotAllowed": "Váš účet Open WebUI nesmie pridávať súbory. Opýtajte sa správcu.",
   "fileRefusalNotSentWithEdit": "Súbor {name} nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom.",
   "fileRefusalNotRegenerated": "Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.",
   "attachmentLeftOut": "Model nedostal súbor {name}, ktorý bol v chate skôr.",

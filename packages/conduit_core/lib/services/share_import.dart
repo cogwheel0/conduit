@@ -511,6 +511,7 @@ final class ShareImport {
     required bool Function() attachmentsAvailable,
     required MediaUploadCoordinator Function() uploads,
     void Function(List<String> names)? onTemporaryChatNotAllowed,
+    void Function(List<String> names)? onUploadsNotAllowed,
     NativeShareStagingRootResolver? nativeStagingRootResolver,
     SharedIncomingFileStager? incomingFileStager,
     SharedStagedFileRollback? stagedFileRollback,
@@ -658,6 +659,7 @@ final class ShareImport {
           }
           final mediaUpload = uploads();
           final receiptKeys = <String>[];
+          final notAllowed = <String>[];
           for (
             var index = 0;
             index < attachmentBatch!.prepared.length;
@@ -669,17 +671,25 @@ final class ShareImport {
             }
             final prepared = attachmentBatch.prepared[index];
             final attachment = prepared.attachment;
-            final acceptance = await mediaUpload.enqueueNativeShareUpload(
-              filePath: attachment.file.path,
-              fileName: attachment.displayName,
-              fileSize: prepared.fileSize,
-              identity: NativeShareUploadIdentity(
-                payloadId: nativePayloadId,
-                itemOrdinal: index,
-                model: model,
-              ),
-              publishAttachment: attachment,
-            );
+            final NativeShareUploadAcceptance acceptance;
+            try {
+              acceptance = await mediaUpload.enqueueNativeShareUpload(
+                filePath: attachment.file.path,
+                fileName: attachment.displayName,
+                fileSize: prepared.fileSize,
+                identity: NativeShareUploadIdentity(
+                  payloadId: nativePayloadId,
+                  itemOrdinal: index,
+                  model: model,
+                ),
+                publishAttachment: attachment,
+              );
+            } on UploadsNotAllowedException {
+              // No other attempt would take it either: the share goes on
+              // without it, and with what the queue has of it.
+              notAllowed.add(attachment.displayName);
+              continue;
+            }
             receiptKeys.add(acceptance.receiptKey);
             if (acceptance.providedPathOwned) {
               // A later item may still fail. Transfer only this accepted copy so
@@ -700,11 +710,13 @@ final class ShareImport {
             }
           }
 
-          // Every attachment now has a persisted row/receipt (or joined one).
+          // Every attachment now has a persisted row/receipt (or joined one),
+          // or is left out for good.
           // Only this whole-payload boundary permits native source cleanup + ack.
           await attachmentBatch.commit();
           _receipts.retain(nativePayloadId, receiptKeys);
           _queuedFor.remove(nativePayloadId);
+          if (notAllowed.isNotEmpty) onUploadsNotAllowed?.call(notAllowed);
         }
       }
 

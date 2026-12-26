@@ -637,6 +637,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalAttachedForAnotherModel": .format("Soubor %1$@ byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu."),
         "fileRefusalNotSentWithEdit": .format("Soubor %1$@ nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem."),
+        "fileRefusalUploadsNotAllowed": .text("Váš účet Open WebUI nesmí přidávat soubory. Zeptejte se správce."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
         "chatStatusSearchingKnowledge": .format("Hledání ve znalostech: „%1$@“"),
         "chatStatusSearching": .text("Vyhledávání"),
@@ -1270,6 +1271,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an."),
         "fileRefusalNotSentWithEdit": .format("%1$@ kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei."),
+        "fileRefusalUploadsNotAllowed": .text("Dein Open WebUI-Konto darf keine Dateien hinzufügen. Frag den Administrator."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
         "chatStatusSearchingKnowledge": .format("Wissen wird nach „%1$@“ durchsucht"),
         "chatStatusSearching": .text("Suche läuft"),
@@ -1903,6 +1905,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo."),
         "fileRefusalNotSentWithEdit": .format("%1$@ no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto."),
+        "fileRefusalUploadsNotAllowed": .text("Tu cuenta de Open WebUI no puede añadir archivos. Pregunta al administrador."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
         "chatStatusSearchingKnowledge": .format("Buscando «%1$@» en Conocimiento"),
         "chatStatusSearching": .text("Buscando"),
@@ -2536,6 +2539,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau."),
         "fileRefusalNotSentWithEdit": .format("%1$@ ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint."),
+        "fileRefusalUploadsNotAllowed": .text("Votre compte Open WebUI ne peut pas ajouter de fichiers. Demandez à l'administrateur."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
         "chatStatusSearchingKnowledge": .format("Recherche de « %1$@ » dans les connaissances"),
         "chatStatusSearching": .text("Recherche en cours"),
@@ -3169,6 +3173,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo."),
         "fileRefusalNotSentWithEdit": .format("%1$@ non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato."),
+        "fileRefusalUploadsNotAllowed": .text("Il tuo account Open WebUI non può aggiungere file. Chiedi all'amministratore."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
         "chatStatusSearchingKnowledge": .format("Ricerca di “%1$@” nella conoscenza"),
         "chatStatusSearching": .text("Ricerca in corso"),
@@ -3802,6 +3807,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。"),
         "fileRefusalNotSentWithEdit": .format("編集したメッセージでは %1$@ をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。"),
+        "fileRefusalUploadsNotAllowed": .text("この Open WebUI アカウントではファイルを追加できません。管理者にお問い合わせください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
         "chatStatusSearchingKnowledge": .format("ナレッジで「%1$@」を検索中"),
         "chatStatusSearching": .text("検索中"),
@@ -4435,6 +4441,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요."),
         "fileRefusalNotSentWithEdit": .format("수정한 메시지로는 %1$@ 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요."),
+        "fileRefusalUploadsNotAllowed": .text("이 Open WebUI 계정으로는 파일을 추가할 수 없습니다. 관리자에게 문의하세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
         "chatStatusSearchingKnowledge": .format("지식에서 “%1$@” 검색 중"),
         "chatStatusSearching": .text("검색 중"),
@@ -5068,6 +5075,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe."),
         "fileRefusalNotSentWithEdit": .format("%1$@ kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage."),
+        "fileRefusalUploadsNotAllowed": .text("Je Open WebUI-account mag geen bestanden toevoegen. Vraag het de beheerder."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
         "chatStatusSearchingKnowledge": .format("Kennis doorzoeken op ‘%1$@’"),
         "chatStatusSearching": .text("Zoeken"),
@@ -5701,6 +5709,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalAttachedForAnotherModel": .format("Plik %1$@ załączono dla innego modelu. Usuń go, a następnie załącz ponownie."),
         "fileRefusalNotSentWithEdit": .format("Pliku %1$@ nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem."),
+        "fileRefusalUploadsNotAllowed": .text("Twoje konto Open WebUI nie może dodawać plików. Zapytaj administratora."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
         "chatStatusSearchingKnowledge": .format("Przeszukiwanie wiedzy: „%1$@”"),
         "chatStatusSearching": .text("Wyszukiwanie"),
@@ -6334,6 +6343,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalAttachedForAnotherModel": .format("Файл %1$@ был приложен для другой модели. Удалите его и приложите ещё раз."),
         "fileRefusalNotSentWithEdit": .format("Файл %1$@ нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл."),
+        "fileRefusalUploadsNotAllowed": .text("Вашей учётной записи Open WebUI нельзя добавлять файлы. Обратитесь к администратору."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
         "chatStatusSearchingKnowledge": .format("Поиск в базе знаний: «%1$@»"),
         "chatStatusSearching": .text("Поиск"),
@@ -6967,6 +6977,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalAttachedForAnotherModel": .format("Súbor %1$@ bol priložený pre iný model. Odstráňte ho a priložte ho znova."),
         "fileRefusalNotSentWithEdit": .format("Súbor %1$@ nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom."),
+        "fileRefusalUploadsNotAllowed": .text("Váš účet Open WebUI nesmie pridávať súbory. Opýtajte sa správcu."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
         "chatStatusSearchingKnowledge": .format("Vyhľadávanie v znalostiach: „%1$@“"),
         "chatStatusSearching": .text("Vyhľadávanie"),
@@ -7600,6 +7611,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是为其他模型附加的。请将其移除，然后重新附加。"),
         "fileRefusalNotSentWithEdit": .format("编辑消息时无法将 %1$@ 发送给此模型。请附加该文件并发送新消息。"),
+        "fileRefusalUploadsNotAllowed": .text("你的 Open WebUI 账户不能添加文件。请联系管理员。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
         "chatStatusSearchingKnowledge": .format("正在知识库中搜索“%1$@”"),
         "chatStatusSearching": .text("正在搜索"),
@@ -8233,6 +8245,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是為其他模型附加的。請將其移除，然後重新附加。"),
         "fileRefusalNotSentWithEdit": .format("編輯訊息時無法將 %1$@ 傳送給此模型。請附加該檔案並傳送新訊息。"),
+        "fileRefusalUploadsNotAllowed": .text("你的 Open WebUI 帳號不能新增檔案。請聯絡管理員。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
         "chatStatusSearchingKnowledge": .format("正在知識庫中搜尋「%1$@」"),
         "chatStatusSearching": .text("正在搜尋"),
@@ -8866,6 +8879,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ was attached for another model. Remove it, then attach it again."),
         "fileRefusalNotSentWithEdit": .format("%1$@ can't go with an edit to this model. Send a new message with the file attached."),
+        "fileRefusalUploadsNotAllowed": .text("Your Open WebUI account may not add files. Ask its administrator."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
         "chatStatusSearchingKnowledge": .format("Searching Knowledge for “%1$@”"),
         "chatStatusSearching": .text("Searching"),
@@ -9430,6 +9444,7 @@ extension ConduitStrings {
     ("fileRefusalTooMuchText", \.fileRefusalTooMuchText),
     ("fileRefusalTooMuchChatPdfText", \.fileRefusalTooMuchChatPdfText),
     ("fileRefusalAttachedElsewhere", \.fileRefusalAttachedElsewhere),
+    ("fileRefusalUploadsNotAllowed", \.fileRefusalUploadsNotAllowed),
     ("fileRefusalNotRegenerated", \.fileRefusalNotRegenerated),
     ("chatStatusSearching", \.chatStatusSearching),
     ("chatStatusQuerying", \.chatStatusQuerying),
@@ -12699,6 +12714,11 @@ extension ConduitStrings {
   public func fileRefusalNotSentWithEdit(name a1: String) -> String {
     self.table.format("fileRefusalNotSentWithEdit", [a1 as NSString])
   }
+
+  /// Your Open WebUI account may not add files. Ask its administrator.
+  ///
+  /// Shown on a file that was attached, pasted or shared, or as a notice. The administrator of the Open WebUI server has switched file uploads off for this account.
+  public var fileRefusalUploadsNotAllowed: String { self.table.text("fileRefusalUploadsNotAllowed") }
 
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.
   ///
