@@ -1386,6 +1386,31 @@ impl ComposerStore {
         (self.channel.is_some() || self.options_answered()).then_some(&self.options)
     }
 
+    /// The model's name for the empty message box, or a Hermes bot's title, with
+    /// Settings › Chats › Show Model Name in Message Box on: the core's, once
+    /// it is for the chat and model on screen.
+    pub fn placeholder_name(&self) -> Option<&str> {
+        let named = self.prefs.show_model_name && self.channel.is_none();
+        self.answered_options()
+            .filter(|_| named)?
+            .placeholder_name
+            .as_deref()
+    }
+
+    /// Chat `id` changed (none: any may have). A Hermes bot's title comes with
+    /// the options, and only with them.
+    pub fn chats_changed(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let open = self.chat_id();
+        let bot = self.selected_model().is_some_and(is_hermes_agent);
+        if self.prefs.show_model_name
+            && bot
+            && open.is_some()
+            && (id.is_none() || id == open.as_deref())
+        {
+            self.refresh_options(cx);
+        }
+    }
+
     /// Whether a voice call can start with the model shown: its options
     /// answered and offer one.
     pub fn call_ready(&self) -> bool {
@@ -5532,28 +5557,6 @@ pub fn mentions_in(
         .collect()
 }
 
-/// The most of a model's name the empty message box shows, in characters
-/// as a reader counts them (mobile's `kChatComposerPlaceholderMaxNameLength`).
-pub const PLACEHOLDER_NAME_MAX: usize = 24;
-
-/// `name` as the empty message box names the model (mobile's
-/// `chatComposerPlaceholder`): its runs of white space as one space, and a
-/// name past [`PLACEHOLDER_NAME_MAX`] characters cut to one less and an
-/// ellipsis. None for a name with nothing to show.
-pub fn placeholder_model_name(name: &str) -> Option<String> {
-    use unicode_segmentation::UnicodeSegmentation as _;
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() {
-        return None;
-    }
-    let graphemes: Vec<&str> = name.graphemes(true).collect();
-    if graphemes.len() <= PLACEHOLDER_NAME_MAX {
-        return Some(name);
-    }
-    let kept = graphemes[..PLACEHOLDER_NAME_MAX - 1].concat();
-    Some(format!("{}\u{2026}", kept.trim_end()))
-}
-
 /// What Regenerate With offers under an answer, by id and name: the models
 /// of `list`, less the Hermes agents. An answer that offers it is not a
 /// Hermes chat's, and a regenerate runs on its chat's own server, which knows
@@ -6103,30 +6106,6 @@ mod tests {
             agent_id
         );
         assert_eq!(answer_model_name(Some(&list), agent_id, None), agent_id);
-    }
-
-    #[test]
-    fn the_message_box_names_a_model_in_at_most_24_characters() {
-        assert_eq!(placeholder_model_name("  "), None);
-        assert_eq!(
-            placeholder_model_name(" Kestrel\n  8B ").as_deref(),
-            Some("Kestrel 8B")
-        );
-        let exact = "a".repeat(24);
-        assert_eq!(
-            placeholder_model_name(&exact).as_deref(),
-            Some(exact.as_str())
-        );
-        // Cut to 23 and an ellipsis, with no space before it.
-        assert_eq!(
-            placeholder_model_name("Harbour Pilot Assistant Long Edition").as_deref(),
-            Some("Harbour Pilot Assistant\u{2026}")
-        );
-        // A flag is one character, as a reader counts it.
-        let flags = "\u{1F1F3}\u{1F1F4}".repeat(30);
-        let shown = placeholder_model_name(&flags).unwrap();
-        assert_eq!(shown.chars().filter(|c| *c == '\u{2026}').count(), 1);
-        assert_eq!(shown.chars().count(), 23 * 2 + 1);
     }
 
     #[test]
