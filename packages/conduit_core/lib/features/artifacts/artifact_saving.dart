@@ -127,20 +127,22 @@ final class ArtifactSaving {
     }
   }
 
-  /// The page is gone: what it still wanted to save is not sent.
-  void close() {
-    if (!_closed.isCompleted) _closed.complete();
+  /// The page is gone: what it still wanted to save is not sent. Gives what to
+  /// say of that, where it is not the user who closed the page.
+  String? close() {
+    if (_closed.isCompleted) return null;
+    _closed.complete();
+    if (_waiting == 0) return null;
+    // One may be there: this one, or an earlier one the server is asked about.
+    // To check is also how to find out about those that were not sent.
+    return _sent || _unsure.isNotEmpty
+        ? _strings().artifactSaveUnknown
+        : _strings().artifactSaveFailed;
   }
 
   /// The page is gone from its frame, which its user still sees.
   List<String> _ended() {
-    final words = _waiting == 0
-        ? null
-        // To check is also how to find out about those that were not sent.
-        : _sent
-        ? _strings().artifactSaveUnknown
-        : _strings().artifactSaveFailed;
-    close();
+    final words = close();
     return [
       if (words != null) jsonEncode({'type': 'saving', 'note': words}),
     ];
