@@ -232,6 +232,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            apiServiceProvider.overrideWithValue(null),
             selectedModelProvider.overrideWith(_ServedModel.new),
             defaultModelProvider.overrideWith((ref) async => _served),
           ],

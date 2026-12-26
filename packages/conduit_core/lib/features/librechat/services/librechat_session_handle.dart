@@ -86,10 +86,12 @@ final class LibreChatSessionHandle {
   /// renewed one when its token is about to lapse.
   ///
   /// Renewing ahead of time saves a refused request, and matters most for a
-  /// stream, which cannot be replayed once it has started. When that early
-  /// renewal fails for a reason that may pass, the current token is still
-  /// tried and the server decides.
-  Future<LibreChatSession> fresh() async {
+  /// stream, which cannot be replayed once it has started. When the server
+  /// fails that early renewal for a reason that may pass, the current token is
+  /// still tried and the server decides. No answer at all fails what waited
+  /// [forRead]: a server out of reach is tried once, not once more by every
+  /// read. Reads are made again anyway; a change is not, so it still goes.
+  Future<LibreChatSession> fresh({bool forRead = false}) async {
     if (_unsaved) await _save((latest) => latest);
     final session = _requireCurrent();
     if (!session.accessTokenExpiresSoon(_clock())) return session;
@@ -97,12 +99,10 @@ final class LibreChatSessionHandle {
       return await _renewOnce(session);
     } on LibreChatSessionExpiredException {
       rethrow;
-    } catch (error) {
-      DebugLogger.warning(
-        'early-renewal-failed',
-        scope: 'librechat/session',
-        data: {'error': error.runtimeType.toString()},
-      );
+    } on LibreChatApiException catch (error) {
+      if (forRead && error.reason != null) rethrow;
+      return _requireCurrent();
+    } catch (_) {
       return _requireCurrent();
     }
   }
@@ -126,7 +126,15 @@ final class LibreChatSessionHandle {
     // again.
     renewal.then<void>(
       (_) => _clearRenewal(renewal),
-      onError: (Object _) => _clearRenewal(renewal),
+      onError: (Object error) {
+        _clearRenewal(renewal);
+        if (error is LibreChatSessionExpiredException) return;
+        DebugLogger.warning(
+          'renewal-failed',
+          scope: 'librechat/session',
+          data: {'error': error.runtimeType.toString()},
+        );
+      },
     );
     return renewal;
   }

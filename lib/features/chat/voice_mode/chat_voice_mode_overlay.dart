@@ -273,7 +273,7 @@ class _VoiceIslandMetrics {
       linesHeight(smallStyle, _errorMaxLines),
       linesHeight(smallStyle, _captionMaxLines) +
           Spacing.xxs +
-          linesHeight(smallStyle, _ownAnswerMaxLines),
+          linesHeight(smallStyle, _modelLineMaxLines),
       for (final refusal in [
         l10n.microphonePermissionDenied,
         l10n.speechRecognitionPermissionDenied,
@@ -310,9 +310,9 @@ const double _pillVerticalPadding = 10;
 /// The lines an error may take in the panel.
 const int _errorMaxLines = 2;
 
-/// The lines the voice's words, and who answered, may take.
+/// The lines the voice's words, and the line about the model, may take.
 const int _captionMaxLines = 2;
-const int _ownAnswerMaxLines = 2;
+const int _modelLineMaxLines = 2;
 
 class _ExpandedVoicePanel extends ConsumerWidget {
   const _ExpandedVoicePanel({
@@ -333,30 +333,40 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final controller = ref.read(chatVoiceModeControllerProvider.notifier);
 
+    final oneLine = onGlass || controller.isRealtimeCall;
     final header = Row(
       children: [
         _StatusDot(snapshot: snapshot),
         const SizedBox(width: Spacing.sm),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _phaseLabel(l10n, snapshot),
-                style: AppTypography.labelStyle.copyWith(
-                  color: theme.textPrimary,
-                  fontWeight: FontWeight.w700,
+          child: _StateWithStopWork(
+            request: snapshot.canStopWork ? snapshot.workRequest : null,
+            stopping: snapshot.stoppingWork,
+            onStopWork: controller.stopWork,
+            state: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _phaseLabel(l10n, snapshot),
+                  style: AppTypography.labelStyle.copyWith(
+                    color: theme.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  // The island's panel keeps room for one line, and in a
+                  // realtime call Stop Work comes and goes beside it.
+                  maxLines: oneLine ? 1 : null,
+                  overflow: oneLine ? TextOverflow.ellipsis : null,
                 ),
-                // The island's panel keeps room for one line.
-                maxLines: onGlass ? 1 : null,
-                overflow: onGlass ? TextOverflow.ellipsis : null,
-              ),
-              Text(
-                _formatElapsed(snapshot.elapsed),
-                style: AppTypography.small.copyWith(color: theme.textSecondary),
-              ),
-            ],
+                Text(
+                  _formatElapsed(snapshot.elapsed),
+                  style: AppTypography.small.copyWith(
+                    color: theme.textSecondary,
+                  ),
+                  maxLines: oneLine ? 1 : null,
+                ),
+              ],
+            ),
           ),
         ),
         _AdaptiveVoiceAction(
@@ -525,7 +535,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     // A Standard call's reply is in the chat, and follows its speech below.
     final caption =
         controller.isRealtimeCall &&
-            snapshot.assistantPreview.trim().isNotEmpty
+            (snapshot.assistantPreview.trim().isNotEmpty ||
+                snapshot.modelMissedWords)
         ? _VoiceCaption(snapshot: snapshot, onGlass: onGlass)
         : null;
 
@@ -729,8 +740,9 @@ class _StatusDot extends StatelessWidget {
   }
 }
 
-/// What the voice of a realtime call says, and under an answer of its own that
-/// the chat's model was not asked. Not announced: the call's microphone could
+/// What the voice of a realtime call says, and under it whom the user's latest
+/// words did not reach: the chat's model was not asked, or works on without
+/// them. Not announced: the call's microphone could
 /// take a screen reader for the user.
 class _VoiceCaption extends ConsumerWidget {
   const _VoiceCaption({required this.snapshot, required this.onGlass});
@@ -741,20 +753,30 @@ class _VoiceCaption extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = context.conduitTheme;
+    final l10n = AppLocalizations.of(context)!;
     final model = ref.watch(selectedModelProvider)?.name;
+    final words = snapshot.assistantPreview.trim();
+    final sentence = snapshot.modelMissedWords
+        ? l10n.voiceCallModelMissedWords
+        : snapshot.answeredByVoice
+        ? l10n.voiceCallAnsweredByVoice
+        : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _LastLines(
-          snapshot.assistantPreview.trim(),
-          style: (onGlass ? AppTypography.small : AppTypography.bodyMediumStyle)
-              .copyWith(color: theme.textPrimary),
-          lines: _captionMaxLines,
-        ),
-        if (snapshot.answeredByVoice && model != null) ...[
-          const SizedBox(height: Spacing.xxs),
-          _OwnAnswerLine(
+        if (words.isNotEmpty)
+          _LastLines(
+            words,
+            style:
+                (onGlass ? AppTypography.small : AppTypography.bodyMediumStyle)
+                    .copyWith(color: theme.textPrimary),
+            lines: _captionMaxLines,
+          ),
+        if (sentence != null && model != null) ...[
+          if (words.isNotEmpty) const SizedBox(height: Spacing.xxs),
+          _ModelLine(
+            sentence,
             model,
             style: AppTypography.small.copyWith(color: theme.textSecondary),
           ),
@@ -782,22 +804,99 @@ TextPainter _linesPainter(BuildContext context, TextStyle style) => TextPainter(
   locale: Localizations.maybeLocaleOf(context),
 );
 
-/// That the voice answered and [model] was not asked. A long name is cut, so
-/// that the sentence around it is read to its end.
-class _OwnAnswerLine extends StatelessWidget {
-  const _OwnAnswerLine(this.model, {required this.style});
+/// The call's state, shortened for Stop Work beside it. The button is as wide
+/// as its words, up to half the room, so that Minimize behind the two keeps
+/// its place.
+class _StateWithStopWork extends StatelessWidget {
+  const _StateWithStopWork({
+    required this.state,
+    required this.request,
+    required this.stopping,
+    required this.onStopWork,
+  });
 
+  final Widget state;
+
+  /// The request that can be stopped now.
+  final int? request;
+
+  /// Its stop was asked for already.
+  final bool stopping;
+  final Future<void> Function(int request) onStopWork;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Row(
+      children: [
+        Expanded(child: state),
+        if (request case final request?)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+              child: _StopWorkButton(
+                onPressed: stopping ? null : () => onStopWork(request),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Stops the request the chat's model works on. Pressed, it is off until it is
+/// known what came of that: the voice tells, and a request that goes on can be
+/// stopped again. As high as the button beside it, so that the header stays as
+/// it is.
+class _StopWorkButton extends StatelessWidget {
+  const _StopWorkButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    final opaque = conduitUsesOpaqueGlassFallback();
+    return AdaptiveButton.child(
+      onPressed: onPressed,
+      style: opaque ? AdaptiveButtonStyle.filled : AdaptiveButtonStyle.glass,
+      color: opaque ? theme.surfaceContainerHighest : null,
+      size: AdaptiveButtonSize.small,
+      minSize: const Size(TouchTarget.micro, TouchTarget.micro),
+      padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
+      borderRadius: BorderRadius.circular(AppBorderRadius.circular),
+      useSmoothRectangleBorder: false,
+      child: Text(
+        AppLocalizations.of(context)!.voiceCallStopWork,
+        style: AppTypography.small.copyWith(
+          color: onPressed == null
+              ? theme.textPrimary.withValues(alpha: Alpha.disabled)
+              : theme.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+/// [sentence] about [model]. A long name is cut, so that the sentence around
+/// it is read to its end.
+class _ModelLine extends StatelessWidget {
+  const _ModelLine(this.sentence, this.model, {required this.style});
+
+  final String Function(String model) sentence;
   final String model;
   final TextStyle style;
 
   @override
   Widget build(BuildContext context) {
-    final sentence = AppLocalizations.of(context)!.voiceCallAnsweredByVoice;
     final style = _drawnStyle(context, this.style);
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = _linesPainter(context, style)
-          ..maxLines = _ownAnswerMaxLines;
+          ..maxLines = _modelLineMaxLines;
         bool fits(String name) {
           painter
             ..text = TextSpan(text: sentence(name), style: style)
@@ -824,7 +923,7 @@ class _OwnAnswerLine extends StatelessWidget {
           semanticsLabel: sentence(model),
           style: style,
           strutStyle: _evenLines(style),
-          maxLines: _ownAnswerMaxLines,
+          maxLines: _modelLineMaxLines,
           overflow: TextOverflow.ellipsis,
         );
       },
@@ -901,14 +1000,16 @@ class _CaptionRoom extends StatelessWidget {
               ),
               const SizedBox(height: Spacing.xxs),
               Text(
-                '\n' * (_ownAnswerMaxLines - 1),
+                '\n' * (_modelLineMaxLines - 1),
                 style: AppTypography.small,
                 strutStyle: _evenLines(AppTypography.small),
               ),
             ],
           ),
         ),
-        Positioned.fill(child: Align(alignment: AlignmentDirectional.topStart, child: child)),
+        Positioned.fill(
+          child: Align(alignment: AlignmentDirectional.topStart, child: child),
+        ),
       ],
     );
   }
