@@ -603,10 +603,7 @@ final class ChatsService {
       final result = await _pull('chats.list');
       // An older account's pull can finish after its successor has started.
       if (!identical(scope, _refreshScope)) return;
-      if (result != null) {
-        _listFailed = !result.success && result.failedFetches == 0;
-        _listPulled?.call();
-      }
+      if (result != null) _noteListPull(result);
       // A pull that failed, with the server out of reach, holds the next one
       // back only briefly. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
@@ -620,6 +617,11 @@ final class ChatsService {
     } finally {
       if (identical(scope, _refreshScope)) _refreshing = false;
     }
+  }
+
+  void _noteListPull(PullResult result) {
+    _listFailed = !result.success && result.failedFetches == 0;
+    _listPulled?.call();
   }
 
   /// The account's folders, or none.
@@ -678,16 +680,25 @@ final class ChatsService {
     return list();
   }
 
-  /// What the phone's pull to refresh does: a pull now, with the check for
+  /// What the phone's pull to refresh and the Mac's Sync Now do: a pull now, with the check for
   /// chats deleted elsewhere, whatever pulled a moment ago. The pull keeps
   /// its own failures, but a refusal of a server set to Always fails the
   /// refresh, for the screen to say why over the chats it shows.
   Future<ChatList> refresh() async {
     // The phone's pull to refresh reads the models too.
     readModelsAgain(_container);
-    await refusingAlways(() => _conversations.refresh(includeFolders: true));
-    // That was the pull: the list answered here asks for no other. The
-    // list's own throttle for this account is left as it was.
+    final scope = captureAccount();
+    final result = await refusingAlways(
+      () => _conversations.refresh(includeFolders: true),
+    );
+    if (result != null && scope.isCurrent) {
+      if (_refreshScope?.isCurrent != true) _refreshScope = scope;
+      // The list a window asks for next is this one: no pull of its own.
+      _lastRefresh = !result.success
+          ? _now().subtract(_refreshFloor - _retryFloor)
+          : _now();
+      _noteListPull(result);
+    }
     return _listed();
   }
 

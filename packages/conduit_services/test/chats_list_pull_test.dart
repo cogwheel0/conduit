@@ -281,6 +281,30 @@ void main() {
       expect(sync.pulls, ['chats.list']);
     });
 
+    test('a refresh somebody asks for always pulls, and says how it went', () async {
+      sync.result = const PullResult(success: true, watermarkAdvanced: true);
+      await listLibreChat();
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      check(sync.pulls).deepEquals(['chats.list']);
+
+      sync.result = const PullResult(success: false, watermarkAdvanced: false);
+      await service.refresh();
+      check(sync.pulls).deepEquals(['chats.list', 'refresh']);
+      check(service.syncState().lastError)
+          .equals(ConduitErrorCodes.connectionFailed);
+
+      // The list it announces asks for no pull of its own.
+      await listLibreChat();
+      check(sync.pulls).length.equals(2);
+      sync.result = const PullResult(success: true, watermarkAdvanced: true);
+      await service.refresh();
+      now = now.add(const Duration(seconds: 5));
+      await listLibreChat();
+      check(sync.pulls).length.equals(3);
+      check(service.syncState().lastError).isNull();
+    });
+
     test('a list that could not be read is said, and that it was read since; '
         'not single chats that were missed', () async {
       final events = EventBus();
@@ -349,8 +373,8 @@ void main() {
       // for no pull of its own.
       expect(sync.pulls.where((reason) => reason == 'chats.list'), isEmpty);
 
-      // And it leaves the lists' own throttle alone: whether the refresh
-      // reached its server is not known here, so the next list still pulls.
+      // And it leaves the lists' own throttle alone where it isn't known
+      // whether it reached its server: the next list still pulls.
       await service.list();
       expect(
         sync.pulls.where((reason) => reason == 'chats.list'),
