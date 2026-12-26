@@ -577,28 +577,27 @@ class FileUploadCapableModelsNotifier extends Notifier<List<String>> {
       return [];
     }
 
-    if (isHermesModel(selectedModel)) {
-      return [selectedModel.id];
-    }
-
-    final directIdentity =
-        isLocallyMintedDirectModel(selectedModel) ||
-        hasReservedDirectIdentity(selectedModel);
-    if (directIdentity) {
+    if (isLocallyMintedDirectModel(selectedModel) ||
+        hasReservedDirectIdentity(selectedModel)) {
       ref.watch(directModelDiscoveryProvider);
-      final directBinding = ref
-          .read(directModelRegistryProvider)
-          .resolve(selectedModel);
-      // Direct documents are extracted locally into bounded text and do not
-      // depend on the remote model's image-input capability.
-      return directBinding == null ? [] : [selectedModel.id];
     }
-
-    // Match OpenWebUI's missing-is-allowed policy while honoring an explicit
-    // per-model file-upload denial.
-    if (_explicitModelCapability(selectedModel, 'file_upload') == false) {
-      return [];
-    }
-    return [selectedModel.id];
+    return [if (modelTakesFiles(ref.read, selectedModel)) selectedModel.id];
   }
+}
+
+/// Whether [model], of Open WebUI, a Hermes or a Direct connection, takes
+/// files.
+bool modelTakesFiles(
+  T Function<T>(ProviderListenable<T> provider) read,
+  Model model,
+) {
+  if (isHermesModel(model)) return true;
+  if (isLocallyMintedDirectModel(model) || hasReservedDirectIdentity(model)) {
+    // Direct documents are extracted locally into bounded text and do not
+    // depend on the remote model's image-input capability.
+    return read(directModelRegistryProvider).resolve(model) != null;
+  }
+  // Match OpenWebUI's missing-is-allowed policy while honoring an explicit
+  // per-model file-upload denial.
+  return _explicitModelCapability(model, 'file_upload') != false;
 }

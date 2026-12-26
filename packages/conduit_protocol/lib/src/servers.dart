@@ -450,6 +450,10 @@ abstract class ServerAddressSaveResult with _$ServerAddressSaveResult {
 
     /// The host [ServerAddressConfirmation.sendSession] names.
     String? host,
+
+    /// What the question of `servers.useHttps` is about: a yes to it goes
+    /// back with this.
+    String? confirmationId,
     ServerAddressProblemCode? problem,
     String? errorText,
 
@@ -526,6 +530,11 @@ abstract class ServerUseHttpsRequest with _$ServerUseHttpsRequest {
     /// now. With none, nothing is saved ([ServerAddressProblemCode.unreachable]);
     /// in use at https already, it is done.
     String? address,
+
+    /// [ServerAddressSaveResult.confirmationId] of the last question. A yes
+    /// below counts only with it, for what was asked under it: with the address
+    /// in use or its https one another by now, it is asked again.
+    String? confirmationId,
 
     /// As in [ServerAddressSaveRequest].
     @Default(false) bool sendSessionConfirmed,

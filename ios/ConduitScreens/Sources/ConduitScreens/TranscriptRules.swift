@@ -45,7 +45,8 @@ public enum TranscriptRules {
   // MARK: Model names
 
   /// The name an answer's header shows for `model`: in a Hermes bot chat
-  /// the bot's title; else the model's name among the account's models
+  /// the bot's title; for a Hermes agent the name the answer kept, unless it
+  /// is only the id; else the model's name among the account's models
   /// (`models.list`), then a coding agent's name; else the name the answer
   /// kept; else the id. As the Mac names it (`answer_model_name`), which is
   /// what Flutter's `transcriptRowModelPresentation` shows for a listed
@@ -55,16 +56,17 @@ public enum TranscriptRules {
     model: String?, modelName: String?, models: ModelList?, botTitle: String?
   ) -> String? {
     if let botTitle { return botTitle }
+    // A Hermes agent's id is the same on every connection: the name the
+    // answer kept says which, unless it is only the id.
+    let kept = modelName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if let model, model.hasPrefix("hermes:agent:"), !kept.isEmpty, kept != model { return kept }
     if let model, let models {
       if let listed = (models.models + models.agents).first(where: { $0.id == model }) {
         return listed.name
       }
       if let agent = models.agentNames[model] { return agent }
     }
-    if let kept = modelName?.trimmingCharacters(in: .whitespacesAndNewlines), !kept.isEmpty {
-      return kept
-    }
-    return model
+    return kept.isEmpty ? model : kept
   }
 
   // MARK: Hermes tool statuses (`hermes_tool_statuses.json`)

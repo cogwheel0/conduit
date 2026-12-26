@@ -8,9 +8,12 @@ import 'package:conduit/features/chat/widgets/model_selector_sheet.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 
 void main() {
+  final l10n = AppLocalizationsEn();
+
   group('sortModelsWithPinnedOrder', () {
     const models = [
       Model(id: 'alpha', name: 'Alpha'),
@@ -54,15 +57,17 @@ void main() {
       ],
     );
 
-    check(modelSelectorSectionForQuery(section, '')).identicalTo(section);
-    check(modelSelectorSectionForQuery(section, 'olla')).identicalTo(section);
+    check(modelSelectorSectionForQuery(l10n, section, '')).identicalTo(section);
+    check(modelSelectorSectionForQuery(l10n, section, 'olla'))
+        .identicalTo(section);
     check(
       modelSelectorSectionForQuery(
+        l10n,
         section,
         'qwen',
       )?.models.map((model) => model.id).toList(),
     ).isNotNull().deepEquals(['qwen']);
-    check(modelSelectorSectionForQuery(section, 'gpt')).isNull();
+    check(modelSelectorSectionForQuery(l10n, section, 'gpt')).isNull();
   });
 
   test('model selector search matches a displayed Direct source label', () {
@@ -76,7 +81,26 @@ void main() {
       DirectRemoteModel(id: 'shared-name'),
     ]).single;
 
-    check(modelSelectorQueryMatches(model, 'home ollama')).isTrue();
+    check(modelSelectorQueryMatches(l10n, model, 'home ollama')).isTrue();
+  });
+
+  test('model selector search finds what a row shows', () {
+    final previous = installedModelLogoCatalog;
+    addTearDown(() => installedModelLogoCatalog = previous);
+    installedModelLogoCatalog = ModelLogoCatalog(
+      logos: const {'openai': 'OpenAI'},
+      names: const {'gpt-5-mini': 'GPT-5 Mini'},
+    );
+    const named = Model(id: 'openai/gpt-5-mini', name: 'gpt-5-mini');
+    const described = Model(
+      id: 'harbour',
+      name: 'Harbour',
+      description: 'Knows the tides',
+    );
+
+    check(modelSelectorQueryMatches(l10n, named, 'gpt-5 mini')).isTrue();
+    check(modelSelectorQueryMatches(l10n, described, 'tides')).isTrue();
+    check(modelSelectorQueryMatches(l10n, described, 'gpt')).isFalse();
   });
 
   test('custom server reasoning effort uses its configured level name', () {

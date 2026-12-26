@@ -1918,6 +1918,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               container,
               temporary: owner.temporary,
               agreed: yes,
+              question: owner.question,
             );
             if (preparing != null) await preparing;
           },
@@ -4460,9 +4461,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
     } catch (e) {
-      if (mounted && _onScreen) showFilesRefused(context, e);
+      if (mounted && _onScreen && !showFilesRefused(context, e)) {
+        _sayHermesHistoryChanged(e);
+      }
       DebugLogger.log('Regenerate failed: $e', scope: 'chat/page');
     }
+  }
+
+  /// The answer asked for again is as it was, so nothing in the chat says
+  /// that the new one was not asked for.
+  void _sayHermesHistoryChanged(Object error) {
+    if (error is! HermesHistoryChanged) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.channelSendError,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   // Inline editing handled by UserMessageBubble. Dialog flow removed.
