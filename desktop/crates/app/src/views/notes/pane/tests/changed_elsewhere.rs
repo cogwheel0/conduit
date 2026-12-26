@@ -361,3 +361,25 @@ fn a_note_shown_again_has_no_old_line(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(!says_copy(&pane, vcx));
 }
+
+/// Offline, a note this computer does not hold is not called missing: it opens
+/// once the network is back.
+#[gpui_kit::test]
+fn a_note_not_here_opens_once_its_server_is_reached(cx: &mut TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    daemon.on::<methods::NotesGet>(|_| {
+        Err(conduit_daemon::protocol::error("net.offline", "not stored"))
+    });
+    stores.navigation.update(vcx, |n, cx| {
+        n.open_item(crate::stores::navigation::AreaItem::Note("n2".into()), cx)
+    });
+    vcx.run_until_parked();
+    let pane = bench::pane(&area, vcx);
+    let load = |vcx: &mut VisualTestContext| pane.read_with(vcx, |p, _| p.load.clone());
+    assert_eq!(load(vcx), Load::NotHere);
+
+    let _stored = Stored::of(&daemon);
+    crate::stores::event_tests::offline_then_online(&stores, vcx);
+    assert_eq!(load(vcx), Load::Ready);
+    assert_eq!(bench::text(&pane, vcx), "Kept");
+}

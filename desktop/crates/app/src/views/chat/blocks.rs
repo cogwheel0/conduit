@@ -42,13 +42,13 @@ use gpui_kit::{
 use super::activity_line::{activity_line, line_mark, line_title, wrapping, wrapping_line};
 use super::code_runs::run_part;
 use super::lazy_chunk::LazyChunk;
-use super::made_artifact_chip::made_artifact_chips;
 use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
 use super::pace::Pace;
 use super::rows::AssistantRow;
 use super::terminal_file_chip::terminal_file_chips;
+use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{
     FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
@@ -1563,11 +1563,11 @@ impl AssistantRow {
                 let made = block.made_artifacts.as_deref()?;
                 made_artifact_chips(&format!("{key}-{i}"), made, &self.host, &l10n, &t)
             }
+            MessageBlockKind::MadeItems => made_item_chips(&key, i, block, &l10n, &t)?,
             // Drawn by the row itself.
-            MessageBlockKind::Sources
-            | MessageBlockKind::FollowUps
-            | MessageBlockKind::MadeItems
-            | MessageBlockKind::Unknown => return None,
+            MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
+                return None;
+            }
         })
     }
 
