@@ -317,6 +317,7 @@ pub fn open(
             // Only the document itself (and its about:srcdoc frame).
             .with_navigation_handler(|url: String| super::own_document(&url))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+        let builder = crate::views::chat::dropped_files::keep_from_page(builder);
         let webview = cx.new(|cx| {
             let webview =
                 WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
