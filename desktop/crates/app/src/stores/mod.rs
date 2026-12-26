@@ -57,6 +57,7 @@ pub mod hermes_tasks;
 pub mod hermes_work;
 pub mod interface;
 pub mod layout;
+mod list_retry;
 pub mod location;
 pub mod media;
 pub mod navigation;
@@ -283,6 +284,7 @@ impl Stores {
         };
         connection.update(cx, |c, _| c.subscribe("session", SESSION_EVENTS, vec![]));
         chat_list::wire(&stores, cx);
+        list_retry::wire(&stores, cx);
         areas::wire(&stores, cx);
         hermes_admin::wire(&stores, cx);
         app_settings::wire(&stores, cx);

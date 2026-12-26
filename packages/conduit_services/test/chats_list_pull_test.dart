@@ -280,6 +280,44 @@ void main() {
       await listLibreChat();
       expect(sync.pulls, ['chats.list']);
     });
+
+    test('a list that could not be read is said, and that it was read since; '
+        'not single chats that were missed', () async {
+      final events = EventBus();
+      final said = <String?>[];
+      events.attach('window', (e) {
+        if (e.event == ConduitEvents.syncStatus) {
+          said.add(SyncState.fromJson(e.payload).lastError);
+        }
+      });
+      service = ChatsService(scoped, events: events, now: () => now);
+      Future<void> pulls({required bool success, int missed = 0}) async {
+        sync.result = PullResult(
+          success: success,
+          failedFetches: missed,
+          watermarkAdvanced: success,
+        );
+        now = now.add(const Duration(minutes: 1));
+        await listLibreChat();
+      }
+
+      const failed = ConduitErrorCodes.connectionFailed;
+      await pulls(success: true);
+      await pulls(success: false, missed: 1);
+      check(said).isEmpty();
+      await pulls(success: false);
+      await pulls(success: false);
+      check(said).deepEquals([failed]);
+      check(service.syncState().lastError).equals(failed);
+      await pulls(success: true);
+      check(said).deepEquals([failed, null]);
+
+      // Of one account, it is no word on the next.
+      await pulls(success: false);
+      account = const PrimaryAccountRef(PrimaryAccountKind.libreChat, 'two');
+      scoped.invalidate(primaryAccountProvider);
+      check(service.syncState().lastError).isNull();
+    });
   });
 
   group('chats.refresh', () {

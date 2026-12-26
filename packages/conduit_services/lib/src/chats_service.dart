@@ -347,14 +347,18 @@ final class ChatsService {
   /// Whether this computer has a network at all, as the port last said.
   bool _online = true;
 
-  /// The sync engine's state, as the protocol carries it.
+  /// The sync engine's state, as the protocol carries it. A list that the
+  /// last pull for a window could not read, of whichever account is in charge,
+  /// is `net.connectionFailed`: the window then asks for it again.
   SyncState syncState() => _describe(_container.read(syncEngineProvider));
 
   SyncState _describe(SyncStatus status) => SyncState(
     running: status.phase == SyncPhase.running,
     progress: status.progress,
     everCompleted: status.lastSuccessUpdatedAtWatermark != null,
-    lastError: status.lastError,
+    lastError: _listFailed && _refreshScope?.isCurrent == true
+        ? ConduitErrorCodes.connectionFailed
+        : status.lastError,
     online: _online,
   );
 
@@ -411,7 +415,7 @@ final class ChatsService {
   /// to look again. It sat on "Still syncing" with no results indefinitely.
   void _announceSync() {
     var last = syncState();
-    _container.listen<SyncStatus>(syncEngineProvider, (_, next) {
+    void changed(SyncStatus next) {
       final now = _describe(next);
       final progressed =
           ((now.progress ?? 0) - (last.progress ?? 0)).abs() >= 0.05;
@@ -423,8 +427,17 @@ final class ChatsService {
       }
       last = now;
       _events?.emit(ConduitEventSpecs.syncStatus, now);
-    });
+    }
+
+    _container.listen<SyncStatus>(
+      syncEngineProvider,
+      (_, next) => changed(next),
+    );
+    _listPulled = () => changed(_container.read(syncEngineProvider));
   }
+
+  /// Says how a pull for the list ended ([_listFailed]).
+  void Function()? _listPulled;
 
   /// Publishes `chats.changed` whenever the list itself changes.
   ///
@@ -562,6 +575,10 @@ final class ChatsService {
   AccountScope? _refreshScope;
   bool _refreshing = false;
 
+  /// Whether the last pull of [_refreshScope] could not read the list: not
+  /// one that only missed single chats, whose server answers.
+  bool _listFailed = false;
+
   void _refreshInBackground() {
     final now = _now();
     if (_refreshScope?.isCurrent == true) {
@@ -571,6 +588,7 @@ final class ChatsService {
         return;
       }
     }
+    if (_refreshScope?.isCurrent != true) _listFailed = false;
     final scope = _refreshScope = captureAccount();
     _refreshing = true;
     _lastRefresh = now;
@@ -585,6 +603,10 @@ final class ChatsService {
       final result = await _pull('chats.list');
       // An older account's pull can finish after its successor has started.
       if (!identical(scope, _refreshScope)) return;
+      if (result != null) {
+        _listFailed = !result.success && result.failedFetches == 0;
+        _listPulled?.call();
+      }
       // A pull that failed, with the server out of reach, holds the next one
       // back only briefly. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
