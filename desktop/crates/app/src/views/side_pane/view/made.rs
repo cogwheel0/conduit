@@ -508,9 +508,7 @@ impl MadePage {
             return;
         }
         if let Some(view) = &self.view {
-            for message in &answer.deliver {
-                deliver(view.webview(), message);
-            }
+            deliver(view.webview(), &answer.deliver);
         }
         if let Some(link) = &answer.link {
             self.ask(link, window, cx);
@@ -710,6 +708,10 @@ mod tests {
             assert!(page(&view, vcx).is_some(), "{case}: not opened");
             vcx.run_until_parked();
             leave(&stores, &view, vcx);
+            // As it is closed, not once the window has drawn without it: what
+            // waits to be saved is not sent any more.
+            let told = daemon.calls::<methods::EmbedsArtifactMessage>();
+            assert_eq!(told.len(), n + 1, "{case}: not told at once");
             vcx.run_until_parked();
             let told = daemon.calls::<methods::EmbedsArtifactMessage>();
             assert_eq!(told.len(), n + 1, "{case}: not told, or more than once");

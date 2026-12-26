@@ -137,6 +137,19 @@ pub fn post_script(payload: &str) -> String {
     format!("window.webkit.messageHandlers.{HOST_HANDLER}.postMessage({payload})")
 }
 
+/// Hands one answer's `messages` to the page's [`APP_DELIVER`], in order and in
+/// one script: another answer's must not come between them.
+#[cfg(any(test, target_os = "macos"))]
+fn deliver_script(messages: &[String]) -> String {
+    messages
+        .iter()
+        .map(|message| {
+            let message = crate::views::chat::preview::js_string(message);
+            format!("{APP_DELIVER}({message});")
+        })
+        .collect()
+}
+
 #[cfg(target_os = "macos")]
 pub use macos::{Guard, deliver, guard, guard_with_links, take_activation, take_escape};
 
@@ -491,13 +504,15 @@ mod macos {
         Some(guard)
     }
 
-    /// Hands `message` to the page's [`super::APP_DELIVER`]. Not by wry's
+    /// Hands one answer's `messages` to the page ([`super::deliver_script`]). Not by wry's
     /// `evaluate_script`, which holds a script back until wry's own navigation
     /// delegate saw the page load: [`guard_with_links`] put ours there.
-    pub fn deliver(webview: &wry::WebView, message: &str) {
+    pub fn deliver(webview: &wry::WebView, messages: &[String]) {
         use wry::WebViewExtMacOS as _;
-        let message = crate::views::chat::preview::js_string(message);
-        let script = format!("{}({message});", super::APP_DELIVER);
+        if messages.is_empty() {
+            return;
+        }
+        let script = super::deliver_script(messages);
         // SAFETY: a main-thread WebKit call on a live web view.
         unsafe {
             webview
@@ -539,6 +554,21 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two changes refused together: with one answer's messages in several
+    /// scripts, the other's could come between and leave a value on the page
+    /// that was never saved.
+    #[test]
+    fn an_answer_is_handed_over_whole() {
+        let answer = [
+            r#"{"type":"state"}"#.to_string(),
+            "</script>\u{2028}".to_string(),
+        ];
+        let script = deliver_script(&answer);
+        assert_eq!(script.matches("conduitDeliver(").count(), 2);
+        assert!(script.starts_with(r#"conduitDeliver("{\"type\":\"state\"}");conduitDeliver("#));
+        assert!(!script.contains("</script>"));
+    }
 
     #[test]
     fn a_link_opens_only_once_after_a_click_in_its_web_view() {
