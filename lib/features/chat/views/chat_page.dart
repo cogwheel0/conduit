@@ -884,8 +884,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _isSavingTemporary = true;
     });
     try {
+      // Not `ref`: the chat is saved also when this page is gone by then.
       final outcome = await saveTemporaryChat(
-        ref,
+        _providers,
         isCurrentOwner: () =>
             mounted &&
             _conversationOwnerGeneration == sourceConversationGeneration,
@@ -893,7 +894,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted) return;
       switch (outcome) {
         case TemporaryChatSaveOutcome.saved:
-          if (ref.read(activeConversationProvider) case final saved?) {
+        case TemporaryChatSaveOutcome.savedAside:
+          if (ref.read(activeConversationProvider) case final saved?
+              when outcome == TemporaryChatSaveOutcome.saved) {
             ref
                 .read(screenRequestProvider)
                 ?.chatMoved(from: sourceId, to: conversationScopedId(saved));
