@@ -93,8 +93,7 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
         .default_global::<WaitingQuestions>()
         .0
         .chat_of(request_id);
-    let now = asked_in.zip(cx.try_global::<AppState>());
-    let now = now.map(|(chat, state)| state.stores.router.read(cx).resolve(&chat));
+    let now = asked_in.map(|chat| today(&chat, cx));
     let questions = &mut cx.default_global::<WaitingQuestions>().0;
     if let Some(chat) = now {
         questions.in_chat(request_id, chat);
@@ -104,6 +103,14 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
     };
     let asked = notify::waiting_route(&chat_id, &on_screen(cx));
     route(request_id, chat_id, asked, generation, raised_for, cx);
+}
+
+/// The id chat `id` has by now (`route.remap`).
+fn today(id: &str, cx: &App) -> String {
+    match cx.try_global::<AppState>() {
+        Some(state) => state.stores.router.read(cx).resolve(id),
+        None => id.to_string(),
+    }
 }
 
 /// What the user sees may have changed: a view shows another chat or none, or
@@ -187,8 +194,9 @@ fn route(
                     answer.surface,
                     NotifySurface::Banner | NotifySurface::System
                 );
-            // Seen while the core was asked: nothing to show, while it is.
-            let seen = in_charge && on_screen(cx).shows(&chat_id);
+            // Seen while the core was asked, under its id of today: nothing to
+            // show, while it is.
+            let seen = in_charge && on_screen(cx).shows(&today(&chat_id, cx));
             // Answered meanwhile: nothing to show either.
             let questions = &mut cx.default_global::<WaitingQuestions>().0;
             if shows && seen {

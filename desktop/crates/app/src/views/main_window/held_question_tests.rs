@@ -177,3 +177,39 @@ fn a_question_is_due_in_its_chat_of_today(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(notices(&stores, vcx), ["waiting:c42"]);
 }
+
+/// Its chat gets the server's id while the core is asked about the alert:
+/// with the chat open by then, nothing shows; else the alert opens the chat
+/// under its id of today.
+#[gpui_kit::test]
+fn an_alert_follows_a_chat_that_moves_while_it_is_routed(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    vcx.update(|_, cx| alerts::settled("r1", cx));
+    for (from, to, opened) in [("local:1", "c42", true), ("local:2", "c43", false)] {
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        let slow = daemon.hold::<methods::NotificationsRoute>();
+        vcx.update(|_, cx| alerts::asked(&question(from), cx));
+        vcx.executor()
+            .advance_clock(crate::shell::notify::WAITING_GRACE);
+        vcx.run_until_parked();
+        vcx.update(|_, cx| stores.on_route_remap(from.into(), to.into(), cx));
+        if opened {
+            stores.navigation.update(vcx, |n, cx| n.open(to, cx));
+        }
+        vcx.run_until_parked();
+        drop(slow);
+        vcx.run_until_parked();
+        assert_eq!(notices(&stores, vcx).is_empty(), opened, "{to}");
+        vcx.update(|_, cx| alerts::settled("r1", cx));
+    }
+    let old = crate::shell::deep_link::OpenRequest::Chat {
+        id: "local:2".into(),
+    };
+    vcx.update(|_, cx| crate::desktop::dispatch(old, cx));
+    vcx.run_until_parked();
+    let shown = stores
+        .navigation
+        .read_with(vcx, |n, _| n.selection().chat_id());
+    assert_eq!(shown.as_deref(), Some("c43"));
+}

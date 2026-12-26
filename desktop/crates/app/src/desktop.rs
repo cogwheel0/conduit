@@ -379,7 +379,7 @@ pub fn drain(cx: &mut App) {
 }
 
 /// Opens one request (the main frame shows, for those that need it).
-fn dispatch(request: OpenRequest, cx: &mut App) {
+pub(crate) fn dispatch(request: OpenRequest, cx: &mut App) {
     match request {
         OpenRequest::Settings { tab } => {
             let resolved = tab.as_deref().and_then(Tab::from_id);
@@ -397,6 +397,8 @@ fn dispatch(request: OpenRequest, cx: &mut App) {
             let Some(state) = cx.try_global::<AppState>() else {
                 return;
             };
+            // An alert can be older than its chat's id of today.
+            let id = state.stores.router.read(cx).resolve(&id);
             let navigation = state.stores.navigation.clone();
             navigation.update(cx, |n, cx| n.open(id, cx));
             crate::with_main_view(cx, |view, window, cx| {
