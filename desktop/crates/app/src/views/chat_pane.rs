@@ -7969,6 +7969,7 @@ mod tests {
         mod compare_refusals;
         mod files;
         mod settings;
+        mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;
 
