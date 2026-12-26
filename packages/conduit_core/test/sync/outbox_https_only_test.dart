@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -9,7 +10,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessageErrorFor;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -27,6 +31,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../support/fake_openwebui_sessions.dart';
+import '../support/sign_out_device.dart';
 
 /// A message sent to a server saved with http that sends it on to https,
 /// through the outbox and the client the app has.
@@ -114,6 +121,104 @@ void main() {
     check(server.asked).deepEquals(['http://chat.example/api/v1/auths/']);
     check(server.saves).equals(0);
     check(container.read(proxySignInNeededProvider)).isNull();
+  });
+
+  // Open WebUI 0.14's access token lasts 15 minutes, and what renews it is held
+  // back from an address that only leads to https.
+  test('a session that has run out: the message says that it waits for https, '
+      'nobody is signed out, and it is renewed there', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    final device = await SignOutDevice.open();
+    addTearDown(() async {
+      await device.close();
+      PreferencesStore.debugReset();
+      OpenWebUiServerVersions.debugReset();
+    });
+    final openWebUi = FakeOpenWebUiSessions()
+      ..users['ada@example.test'] = (id: 'user-a', password: 'invented-word');
+    final front = _SendsOn(openWebUi);
+    await device.storage.saveServerConfigs([
+      const ServerConfig(id: 'a', name: 'Reef', url: 'http://chat.example'),
+    ]);
+    await device.storage.setActiveServerId('a');
+    final process = await device.start(openWebUi: front);
+    check(
+      await process.auth.login(
+        'ada@example.test',
+        'invented-word',
+        rememberCredentials: true,
+      ),
+    ).isTrue();
+    front.toHttps = true;
+    openWebUi.expireAccessTokens();
+
+    final container = process.container;
+    final needed = container.read(proxySignInNeededProvider.notifier);
+    final outbox = await _Outbox.withMessage();
+    await outbox
+        .drainer(
+          container.read(apiServiceProvider)!,
+          serverAnswers: needed.serverAnswers,
+          needsHttps: needed.needsHttps,
+        )
+        .drain();
+
+    check(front.sentOverHttp).isEmpty();
+    final shown = await outbox.shown();
+    check(shown).isNotNull();
+    check(shown!.httpsOnly).isTrue();
+    check(shown.isOffline).isFalse();
+    final token = process.current.token;
+    check(token).isNotNull();
+    check(await device.storage.getSavedCredentialsStrict()).isNotNull();
+
+    final registry = await device.storage.getOpenWebUiRegistryStrict();
+    await device.storage.editServerEndpoints(
+      registry.servers.single.id,
+      (endpoints) => [
+        OpenWebUiEndpoint(id: endpoints.single.id, url: 'https://chat.example'),
+      ],
+    );
+    container.invalidate(serverConfigsProvider);
+    await container.read(activeServerProvider.future);
+    final user = await container.read(apiServiceProvider)!.getCurrentUser();
+    check(user.id).equals('user-a');
+    check(process.current.token).isNotNull().not((it) => it.equals(token!));
+  });
+
+  test('an address that leads to https at another port is said to, '
+      'too', () async {
+    for (final (path, leads) in [('/health', true), ('/sign-in', false)]) {
+      final server = _Server(
+        308,
+        (from) => ['${from.replace(scheme: 'https', port: 8443, path: path)}'],
+      );
+      final client = api('http://chat.example:8080', server);
+      check(because: path, await client.leadsToHttps()).equals(leads);
+    }
+  });
+
+  test('what waits in several chats asks once in a drain whether the address '
+      'leads to https', () async {
+    final outbox = await _Outbox.withMessage(chats: ['c1', 'c2', 'c3']);
+    var asked = 0;
+    final server = _Server(301, null);
+    final drainer = outbox.drainer(
+      api('http://chat.example', server),
+      serverAnswers: ({refused = true}) async => false,
+      needsHttps: () async {
+        asked++;
+        return false;
+      },
+    );
+    await drainer.drain();
+    check(server.sentOverHttp).equals(3);
+    check(asked).equals(1);
+
+    await drainer.resetBackoff();
+    await drainer.drain();
+    check(server.sentOverHttp).equals(6);
+    check(asked).equals(2);
   });
 
   for (final underWay in [false, true]) {
@@ -217,45 +322,53 @@ void main() {
 final class _Outbox {
   _Outbox._(this._db, this._remapper);
 
-  static Future<_Outbox> withMessage() async {
+  static Future<_Outbox> withMessage({
+    List<String> chats = const ['c1'],
+  }) async {
     final db = AppDatabase(NativeDatabase.memory());
     final remapper = IdRemapper(db);
     addTearDown(() async {
       await remapper.dispose();
       await db.close();
     });
-    await db
-        .into(db.chats)
-        .insert(
-          ChatsCompanion.insert(
-            id: 'c1',
-            title: 'Tide',
-            createdAt: 1,
-            updatedAt: 2,
-            dirty: const Value(true),
-            bodySynced: const Value(true),
-          ),
-        );
-    await db
-        .into(db.messages)
-        .insert(
-          MessagesCompanion.insert(
-            id: 'q1',
-            chatId: 'c1',
-            role: 'user',
-            content: 'When is low tide?',
-            payload: '{"childrenIds":[]}',
-            createdAt: 1,
-            orderIndex: 0,
-            dirty: const Value(true),
-          ),
-        );
-    await db.outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: 'c1');
-    await db.outboxDao.enqueue(
-      kind: OutboxKind.requestCompletion,
-      chatId: 'c1',
-      payload: {'assistantMessageId': 'a1', 'model': 'm', 'toolIds': []},
-    );
+    for (final chat in chats) {
+      await db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: chat,
+              title: 'Tide',
+              createdAt: 1,
+              updatedAt: 2,
+              dirty: const Value(true),
+              bodySynced: const Value(true),
+            ),
+          );
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: 'q-$chat',
+              chatId: chat,
+              role: 'user',
+              content: 'When is low tide?',
+              payload: '{"childrenIds":[]}',
+              createdAt: 1,
+              orderIndex: 0,
+              dirty: const Value(true),
+            ),
+          );
+      await db.outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chat);
+      await db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: chat,
+        payload: {
+          'assistantMessageId': chat == 'c1' ? 'a1' : 'a-$chat',
+          'model': 'm',
+          'toolIds': [],
+        },
+      );
+    }
     return _Outbox._(db, remapper);
   }
 
@@ -268,6 +381,7 @@ final class _Outbox {
   OutboxDrainer drainer(
     ApiService api, {
     Future<bool> Function({bool refused})? serverAnswers,
+    Future<bool> Function()? needsHttps,
   }) {
     final client = ApiSyncApiClient(api, ownsDatabase: (_) => true);
     final locks = ConversationLocks();
@@ -278,6 +392,7 @@ final class _Outbox {
       isOnline: () => true,
       completion: answers,
       serverAnswers: serverAnswers,
+      needsHttps: needsHttps,
       adapters: [
         ChatAdapter(
           pull: PullSync(
@@ -309,6 +424,40 @@ final class _Outbox {
     await _db.select(_db.outboxOps).get(),
     isOnline: true,
   )['a1'];
+}
+
+/// What stands in front of [server]: once [toHttps], it sends everything asked
+/// over http on there.
+final class _SendsOn implements HttpClientAdapter {
+  _SendsOn(this.server);
+
+  final HttpClientAdapter server;
+  bool toHttps = false;
+
+  /// The paths of what was sent, not read, over http since.
+  final sentOverHttp = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (!toHttps || !options.uri.isScheme('http')) {
+      return server.fetch(options, requestStream, cancelFuture);
+    }
+    if (options.method != 'GET') sentOverHttp.add(options.uri.path);
+    return ResponseBody.fromString(
+      '',
+      301,
+      headers: {
+        'location': ['${options.uri.replace(scheme: 'https')}'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _Server implements HttpClientAdapter {
@@ -365,7 +514,7 @@ final class _Server implements HttpClientAdapter {
     if (options.method == 'POST') saves++;
     return ResponseBody.fromString(
       jsonEncode({
-        'id': 'c1',
+        'id': options.uri.pathSegments.last,
         'user_id': 'me',
         'title': 'Tide',
         'chat': <String, dynamic>{},

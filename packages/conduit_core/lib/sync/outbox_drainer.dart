@@ -98,6 +98,7 @@ class OutboxDrainer {
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
     Future<bool> Function({bool refused})? serverAnswers,
+    Future<bool> Function()? needsHttps,
     void Function({int? timed, int? retry})? onWait,
     Future<void> Function()? testGate,
   }) : _db = db,
@@ -109,7 +110,8 @@ class OutboxDrainer {
        _completion = completion,
        _adapters = adapters,
        _isTerminal = terminalClassifier ?? _defaultTerminal,
-       _serverAnswers = serverAnswers;
+       _serverAnswers = serverAnswers,
+       _needsHttps = needsHttps;
 
   /// §7.2 pool of 2, matching legacy parallelism.
   static const int kPoolSize = 2;
@@ -152,6 +154,16 @@ class OutboxDrainer {
   /// Whether the server itself answers now: until then no refusal is its own
   /// ([RefusalUnconfirmed]).
   final Future<bool> Function({bool refused})? _serverAnswers;
+
+  /// Whether only the server's https address helps, asked about what would wait
+  /// for the server.
+  final Future<bool> Function()? _needsHttps;
+
+  /// Its answer in this drain, for all that would wait in it.
+  Future<bool>? _httpsThisDrain;
+
+  Future<bool> _waitsForHttps() =>
+      _httpsThisDrain ??= _needsHttps?.call() ?? Future.value(false);
 
   /// A test's hold on this drainer ([outboxDrainGateProvider]); null in the
   /// app and the daemon, where nothing waits.
@@ -298,6 +310,7 @@ class OutboxDrainer {
     }
     _draining = true;
     _heldThisDrain.clear();
+    _httpsThisDrain = null;
     final drained = _drained = Completer<void>();
     try {
       await _recoverStrandedOnce();
@@ -769,6 +782,9 @@ class OutboxDrainer {
     }
     if (error is RefusalUnconfirmed) return _waitForServer(op);
     if (error is OfflineOutboxDeferral) {
+      if (await _waitsForHttps()) {
+        return _waitForServer(op, httpsOnly: true);
+      }
       await _db.outboxDao.markOfflineDeferred(
         op.seq,
         nextAttemptAt: _retryAt(
@@ -899,6 +915,7 @@ class OutboxDrainer {
     bool notTaken = false,
     bool httpsOnly = false,
   }) async {
+    httpsOnly = httpsOnly || await _waitsForHttps();
     final now = _clock.nowEpochSeconds();
     final at = httpsOnly
         ? now + _httpsOnlyRetrySeconds

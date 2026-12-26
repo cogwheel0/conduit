@@ -97,6 +97,14 @@ final class ProxySignInNeeded extends Notifier<String?> {
     };
   }
 
+  /// Whether it is the server's http address that keeps something waiting: it
+  /// leads to https, where neither what is sent follows nor what renews a
+  /// session that has run out. A proxy that asks for its sign-in comes first.
+  Future<bool> needsHttps() async {
+    final api = ref.read(apiServiceProvider);
+    return api != null && state == null && await api.leadsToHttps();
+  }
+
   Future<bool> _takesTheSession(ApiService? api) async {
     final token = api?.authToken ?? '';
     if (api == null || token.isEmpty) return true;

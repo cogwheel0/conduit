@@ -45,14 +45,19 @@ const _passwordQuestionHops = 5;
 /// Without the headers a server has of its own ([hasHeaders]) a proxy may lead
 /// to its page, which they would pass. Such a redirect elsewhere counts only
 /// once Open WebUI answered at https without them.
+///
+/// Https at another port refuses nothing here; [anotherPort] is told of it.
 Future<PasswordNeedsHttps?> _passwordNeedsHttps(
   _ApiServiceBase api,
   String path, {
   required bool hasHeaders,
+  void Function()? anotherPort,
 }) async {
   final url = api.serverConfig.url;
   final server = Uri.parse(url);
-  if (!server.isScheme('http') || server.port != 80) return null;
+  if (!server.isScheme('http') || server.port != 80 && anotherPort == null) {
+    return null;
+  }
   final asking = Dio(
     BaseOptions(
       baseUrl: url,
@@ -74,6 +79,10 @@ Future<PasswordNeedsHttps?> _passwordNeedsHttps(
       unawaited(_cancelPublicHealthResponse(response));
       HttpsOnlyOrigins.note(response);
       if (leadsToHttpsOfItsHost(response)) break;
+      if (anotherPort != null && redirectsToHttps(response)) {
+        anotherPort();
+        return null;
+      }
       final next = nextSameOriginRedirectRequest(
         options: response.requestOptions,
         response: response,
@@ -151,6 +160,24 @@ mixin _AuthApi on _ApiServiceBase {
     } on PasswordNeedsHttps catch (refusal) {
       _httpsOfPassword[path] = refusal.address;
       rethrow;
+    }
+  }
+
+  /// Whether this http address only leads to the server's https one, at any
+  /// port, where nothing that is sent follows, a session's renewal neither.
+  /// Asked anew each time, with nothing of the user's; false when it can't be told, or not soon.
+  Future<bool> leadsToHttps() async {
+    var anotherPort = false;
+    try {
+      final refusal = await _passwordNeedsHttps(
+        this,
+        '/health',
+        hasHeaders: serverConfig.customHeaders.isNotEmpty,
+        anotherPort: () => anotherPort = true,
+      ).timeout(const Duration(seconds: 5), onTimeout: () => null);
+      return refusal != null || anotherPort;
+    } on PasswordNotSent {
+      return false;
     }
   }
 
@@ -495,9 +522,8 @@ mixin _AuthApi on _ApiServiceBase {
           // One of Open WebUI's two callbacks, after any base path WEBUI_URL
           // carries: /oauth/{provider}/login/callback, or the legacy
           // /oauth/{provider}/callback.
-          !RegExp(
-            '/oauth/${RegExp.escape(provider)}/(login/)?callback\$',
-          ).hasMatch(redirectUri.path)) {
+          !RegExp('/oauth/${RegExp.escape(provider)}/(login/)?callback\$')
+              .hasMatch(redirectUri.path)) {
         return null;
       }
       final audience = query['audience'];

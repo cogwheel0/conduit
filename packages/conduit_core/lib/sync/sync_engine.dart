@@ -819,6 +819,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     ];
   }
 
+  Future<bool> _needsHttps() async =>
+      ref.mounted &&
+      await ref.read(proxySignInNeededProvider.notifier).needsHttps();
+
   Future<bool> _serverAnswers({bool refused = true}) async =>
       ref.mounted &&
       await ref
@@ -894,6 +898,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           ref.read(proxySignInNeededProvider) == null &&
           ref.read(isOnlineProvider),
       serverAnswers: _serverAnswers,
+      needsHttps: _needsHttps,
       completion: completion,
       adapters: adapters,
       onWait: ({timed, retry}) {
