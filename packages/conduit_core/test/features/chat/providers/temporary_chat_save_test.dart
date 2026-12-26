@@ -300,30 +300,36 @@ void main() {
     });
 
     // The server has made the chat by then, as asked.
-    test('a chat switched during the request stays, and the saved one is in the '
-        'list', () async {
-      final gate = Completer<void>();
-      final ref = container(withApi: _CreatingApi(gate: gate.future));
-      await ref.read(conversationsProvider.future);
+    for (final (what, deleted, open) in [
+      ('a chat switched', false, 'local:temp-2'),
+      ('a chat deleted', true, 'local:temp-1'),
+    ]) {
+      test('$what during the request stays so, and the saved one is in the '
+          'list', () async {
+        final gate = Completer<void>();
+        final ref = container(withApi: _CreatingApi(gate: gate.future));
+        await ref.read(conversationsProvider.future);
 
-      Conversation? aside;
-      final saving = saveTemporaryChat(
-        ref,
-        onSavedAside: (saved) => aside = saved,
-      );
-      await api.requested.future;
-      ref
-          .read(activeConversationProvider.notifier)
-          .set(temporary('local:temp-2'));
-      gate.complete();
+        Conversation? aside;
+        var isDeleted = false;
+        final saving = saveTemporaryChat(
+          ref,
+          isDeleted: () => isDeleted,
+          onSavedAside: (saved) => aside = saved,
+        );
+        await api.requested.future;
+        isDeleted = deleted;
+        ref.read(activeConversationProvider.notifier).set(temporary(open));
+        gate.complete();
 
-      check(await saving).equals(TemporaryChatSaveOutcome.savedAside);
-      check(aside?.id).equals('server-chat');
-      check(ref.read(conversationsProvider).requireValue.map((c) => c.id))
-          .contains('server-chat');
-      check(ref.read(activeConversationProvider)!.id).equals('local:temp-2');
-      check(ref.read(temporaryChatEnabledProvider)).isTrue();
-    });
+        check(await saving).equals(TemporaryChatSaveOutcome.savedAside);
+        check(aside?.id).equals('server-chat');
+        check(ref.read(conversationsProvider).requireValue.map((c) => c.id))
+            .contains('server-chat');
+        check(ref.read(activeConversationProvider)!.id).equals(open);
+        check(ref.read(temporaryChatEnabledProvider)).isTrue();
+      });
+    }
 
     test('another account during the request drops the save', () async {
       final gate = Completer<void>();

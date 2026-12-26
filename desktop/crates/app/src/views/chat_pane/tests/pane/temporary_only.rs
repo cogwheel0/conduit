@@ -171,6 +171,39 @@ fn its_temporary_chat_cannot_be_saved(cx: &mut TestAppContext) {
     }
 }
 
+/// The saved chat opens where the temporary one still shows; a chat opened
+/// while the server made it stays.
+#[gpui_kit::test]
+fn a_saved_chat_opens_only_where_it_still_shows(cx: &mut TestAppContext) {
+    for (opened, shown) in [(None, "server-1"), (Some("chat-b"), "chat-b")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let mut chat = chat_a(serde_json::json!([
+            {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+            {"id": "a1", "role": "assistant", "content": "Runner beans.", "timestampMs": 2}
+        ]));
+        if let Some(d) = chat.chat.as_mut() {
+            d.temporary = true;
+        }
+        daemon.returns::<methods::ChatsGet>(chat);
+        daemon.on::<methods::ChatsSaveTemporary>(|_| Ok(serde_json::json!({"chatId": "server-1"})));
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let made = daemon.hold_one::<methods::ChatsSaveTemporary>(0);
+        pane.update_in(vcx, |p, window, cx| p.save_temporary(window, cx));
+        vcx.run_until_parked();
+        if let Some(id) = opened {
+            stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+            vcx.run_until_parked();
+        }
+        made.release();
+        vcx.run_until_parked();
+        let selected = stores
+            .navigation
+            .read_with(vcx, |n, _| n.selected_chat().map(str::to_string));
+        assert_eq!(selected.as_deref(), Some(shown));
+    }
+}
+
 /// The two kinds of new chat, each with its own pick, as the daemon keeps
 /// them. A window that asks without end is refused.
 fn picks_per_kind(daemon: &FakeDaemon, stored: &str, temporary: &str) -> Arc<AtomicUsize> {

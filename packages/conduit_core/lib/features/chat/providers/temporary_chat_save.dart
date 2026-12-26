@@ -20,7 +20,7 @@ enum TemporaryChatSaveOutcome {
   saved,
 
   /// The server has made the chat, but another one is on screen by now, which
-  /// stays: the saved one is in the list.
+  /// stays, or the temporary one was deleted: the saved one is in the list.
   savedAside,
 
   /// Nothing to do, or the chat on screen changed before the server was asked,
@@ -47,6 +47,7 @@ String temporaryChatTitle(List<ChatMessage> messages) {
 /// Saves the active temporary chat to the server and switches the chat to
 /// it. [isCurrentOwner] is the page's check that the chat it started saving
 /// is still the one on screen (the Flutter page's conversation generation).
+/// A chat the user deleted meanwhile ([isDeleted]) is no longer open.
 ///
 /// The save is dropped ([TemporaryChatSaveOutcome.skipped]) if the API client
 /// or the Open WebUI session changes on the way, or the chat before the server
@@ -58,6 +59,7 @@ String temporaryChatTitle(List<ChatMessage> messages) {
 Future<TemporaryChatSaveOutcome> saveTemporaryChat(
   dynamic ref, {
   bool Function()? isCurrentOwner,
+  bool Function()? isDeleted,
   void Function(Conversation saved)? onSavedAside,
 }) {
   if (ref.read(isChatStreamingProvider) == true) {
@@ -65,13 +67,14 @@ Future<TemporaryChatSaveOutcome> saveTemporaryChat(
   }
   return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
     (ref.read(activeConversationProvider) as Conversation?)?.id,
-    () => _saveTemporaryChat(ref, isCurrentOwner, onSavedAside),
+    () => _saveTemporaryChat(ref, isCurrentOwner, isDeleted, onSavedAside),
   );
 }
 
 Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   dynamic ref,
   bool Function()? isCurrentOwner,
+  bool Function()? isDeleted,
   void Function(Conversation saved)? onSavedAside,
 ) async {
   // Typed: `ref` is dynamic, and an untyped Conversation would take
@@ -88,6 +91,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
       identical(ref.read(openWebUiAuthSessionEpochProvider), authEpoch);
 
   bool isOpen() {
+    if (isDeleted?.call() ?? false) return false;
     final active = ref.read(activeConversationProvider);
     return active != null && conversationScopedId(active) == sourceId;
   }

@@ -2964,7 +2964,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       Conversation? aside;
       final outcome = await saveTemporaryChat(
         scope,
-        isCurrentOwner: () => !temporary.isDeleted(chatId),
+        isDeleted: () => temporary.isDeleted(chatId),
         onSavedAside: (saved) => aside = saved,
       );
       // The app opened another chat once the server had been asked: this one

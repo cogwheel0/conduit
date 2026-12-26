@@ -1132,11 +1132,12 @@ impl ChatPane {
     }
 
     /// Save Chat: the open temporary chat becomes a stored one, and stays
-    /// open under its new id.
+    /// open under its new id. A chat opened meanwhile stays instead.
     pub fn save_temporary(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else {
             return;
         };
+        let from = chat.store.read(cx).chat_id().to_string();
         let task = chat.store.update(cx, |s, cx| s.save_temporary(cx));
         cx.spawn(async move |this, cx| {
             let Some(saved) = task.await else {
@@ -1145,7 +1146,7 @@ impl ChatPane {
             let _ = this.update(cx, |p, cx| {
                 p.stores
                     .navigation
-                    .update(cx, |n, cx| n.open(saved.chat_id.clone(), cx));
+                    .update(cx, |n, cx| n.on_remap(&from, &saved.chat_id, cx));
                 p.stores.chat_list.update(cx, |c, cx| c.refresh(cx));
                 let text = cx.l10n().desktop_chat_saved();
                 p.toast(NoticeLevel::Success, text, cx);
