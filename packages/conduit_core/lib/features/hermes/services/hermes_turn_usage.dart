@@ -10,6 +10,11 @@ import 'package:conduit_core/utils/usage_summary.dart'
 /// The totals belong to the agent that runs now and start at zero with it.
 /// Events of one session are numbered, and another client can take them over
 /// for a while: after a gap nothing is known until an event brings totals.
+///
+/// A session authority brings none before a chat's first turn. It ends each
+/// turn with a `session.usage` that says in `last_turn_tokens` how much was
+/// written since the turn began. Where that is all the agent has written, the
+/// turn was its first, and its totals are the turn's.
 final class HermesTurnUsageMeter {
   /// The most sessions followed at a time.
   static const int _mostSessions = 64;
@@ -54,10 +59,25 @@ final class HermesTurnUsageMeter {
     }
     switch (event.type) {
       case 'message.start':
-        session.atStart = session.now;
+        session
+          ..atStart = session.now
+          ..firstTurn = null;
+      case 'session.usage':
+        session.firstTurn = switch (event.payload) {
+          {'last_turn_tokens': final int turn, 'output_tokens': final int all}
+              when turn == all && all > 0 =>
+            now,
+          _ => null,
+        };
       case 'message.complete':
-        if (usage is Map) _turns[event] = _turn(session.atStart, now, usage);
-        session.atStart = null;
+        // Compared, as a frame between turns speaks of the one before.
+        final before = now != null && (session.firstTurn?.isSame(now) ?? false)
+            ? const _Totals(0, 0, 0)
+            : session.atStart;
+        if (usage is Map) _turns[event] = _turn(before, now, usage);
+        session
+          ..atStart = null
+          ..firstTurn = null;
     }
     if (now != null) session.now = now;
   }
@@ -84,9 +104,13 @@ final class _Session {
   _Totals? now;
   _Totals? atStart;
 
+  /// The totals of an agent in its first turn, as last told.
+  _Totals? firstTurn;
+
   void forget() {
     now = null;
     atStart = null;
+    firstTurn = null;
   }
 }
 
@@ -115,6 +139,11 @@ final class _Totals {
   final int prompt;
   final int completion;
   final int calls;
+
+  bool isSame(_Totals other) =>
+      prompt == other.prompt &&
+      completion == other.completion &&
+      calls == other.calls;
 
   /// Whether [next], told after these, are another agent's: something fell, or
   /// tokens came with no further call. Totals are told after each call or

@@ -739,6 +739,81 @@ void main() {
     });
   }
 
+  // As a session authority sends it (`gateway/session_authority.py`,
+  // `gateway/session_usage.py`): what it says of a session before a turn has
+  // no usage, and each model call ends with one.
+  for (final (what, base, expected) in [
+    ('a new chat\'s first answer has its counts', 0, (1500, 130)),
+    (
+      'the first answer watched of an agent that had answered before has none',
+      40,
+      null,
+    ),
+  ]) {
+    test('a session authority: $what', () async {
+      final gateway = _Gateway(authority: true);
+      gateway.answers['session.create'] = {
+        'session_id': 'rt-1',
+        'stored_session_id': 'stored-1',
+        'running': false,
+        'revision': 5,
+        'execution_generation': 2,
+        'subscription_id': 'sub-1',
+        'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
+      };
+      final service = _service(gateway);
+      var seq = 0;
+      void emit(String type, Map<String, dynamic> payload) =>
+          gateway.emit(type, payload, seq: ++seq);
+      void pending({required bool running}) => emit('session.info', {
+        'stored_session_id': 'stored-1',
+        'pending': const <Object?>[],
+        'running': running,
+        'execution_generation': 2,
+        'revision': 5,
+      });
+      Map<String, Object?> totals(int prompt, int completion, int calls) => {
+        'prompt': prompt,
+        'completion': completion,
+        'calls': calls,
+      };
+      void told(int prompt, int completion, int calls) =>
+          emit('session.usage', {
+            'usage': totals(prompt, completion, calls),
+            'prompt_tokens': prompt,
+            'output_tokens': completion,
+            'api_calls': calls,
+            'last_turn_tokens': completion - base,
+          });
+
+      final session = await service.createSession();
+      final response = await service.streamDesktopResponse(
+        HermesChatInput.text('Plan a synthetic picnic'),
+        sessionId: session,
+        options: const HermesDesktopSessionOptions(),
+      );
+      final events = response.events.toList();
+      await _settle();
+      pending(running: true);
+      emit('message.start', const {});
+      told(700, 60, 1);
+      told(1500, 130, 2);
+      emit('message.complete', {
+        'text': 'Synthetic reply.',
+        'status': 'complete',
+        'outcome': 'completed',
+        'usage': totals(1500, 130, 2),
+      });
+      pending(running: false);
+
+      final took = (await events.timeout(const Duration(seconds: 5)))
+          .whereType<HermesTurnUsage>()
+          .singleOrNull;
+      check(took == null ? null : (took.inputTokens, took.outputTokens))
+          .equals(expected);
+    });
+  }
+
   group('a session authority', () {
     test('reads its stats instead of session usage', () async {
       final gateway = _Gateway(authority: true);
