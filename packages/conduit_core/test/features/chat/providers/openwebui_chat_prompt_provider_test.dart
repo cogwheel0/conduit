@@ -90,7 +90,7 @@ void main() {
         final responses = <Object?>[];
         final notifier = container.read(openWebUiLivePromptProvider.notifier)
           ..takeFromStream(
-            owned: true,
+            chat: OpenWebUiStreamChat.open,
             conversationId: 'chat-1',
             type: 'input',
             data: {'title': 'Which berth?', 'interaction_id': 'i-1'},
@@ -291,7 +291,7 @@ void main() {
       final responses = <dynamic>[];
       final notifier = container.read(openWebUiLivePromptProvider.notifier);
       notifier.takeFromStream(
-        owned: false,
+        chat: OpenWebUiStreamChat.gone,
         conversationId: 'chat-1',
         type: 'request:elicitation',
         data: request('i-1'),
@@ -303,7 +303,7 @@ void main() {
       check(container.read(openWebUiLivePromptProvider)).isNull();
 
       notifier.takeFromStream(
-        owned: true,
+        chat: OpenWebUiStreamChat.open,
         conversationId: 'chat-1',
         type: 'request:elicitation',
         data: request('i-2'),
@@ -313,7 +313,7 @@ void main() {
       // The person is in another chat now: the stream no longer owns its
       // chat, and the server stops waiting.
       notifier.takeFromStream(
-        owned: false,
+        chat: OpenWebUiStreamChat.gone,
         conversationId: 'chat-1',
         type: 'request:interaction:done',
         data: const {'interaction_id': 'i-2'},
@@ -344,7 +344,7 @@ void main() {
         final responses = <dynamic>[];
         final notifier = container.read(openWebUiLivePromptProvider.notifier);
         notifier.takeFromStream(
-          owned: true,
+          chat: OpenWebUiStreamChat.open,
           conversationId: 'chat-1',
           type: 'request:elicitation',
           data: request('i-1'),
@@ -464,7 +464,7 @@ void main() {
         final responses = <dynamic>[];
         final notifier = container.read(openWebUiLivePromptProvider.notifier);
         notifier.takeFromStream(
-          owned: true,
+          chat: OpenWebUiStreamChat.open,
           conversationId: chat,
           type: type,
           data: data,
@@ -606,7 +606,7 @@ void main() {
     }
 
     void asks(String chatId) => notifier.takeFromStream(
-      owned: true,
+      chat: OpenWebUiStreamChat.open,
       conversationId: chatId,
       type: 'confirmation',
       data: {'title': 'Ask $chatId?', 'interaction_id': 'i-$chatId'},
