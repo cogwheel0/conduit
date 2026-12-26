@@ -6990,7 +6990,7 @@
   "@hermesConfiguredReplacePlaceholder": {
     "description": "Placeholder for a configured Hermes secret."
   },
-  "hermesApiKeyPlaceholder": "Wpisz API_SERVER_KEY",
+  "hermesApiKeyPlaceholder": "Wpisz klucz API",
   "@hermesApiKeyPlaceholder": {
     "description": "Placeholder for an unconfigured Hermes API key."
   },
@@ -6998,7 +6998,7 @@
   "@hermesMemoryKeyTitle": {
     "description": "Label for the optional Hermes memory key."
   },
-  "hermesMemoryKeyDescription": "Klucz pamięci ogranicza długoterminową pamięć agenta do Ciebie (X-Hermes-Session-Key). Jeśli pozostawisz to pole puste, stabilny klucz zostanie wygenerowany automatycznie przy pierwszym czacie.",
+  "hermesMemoryKeyDescription": "Przechowuje pamięć długoterminową osobno dla tego urządzenia. Jeśli zostawisz to pole puste, Conduit utworzy klucz.",
   "@hermesMemoryKeyDescription": {
     "description": "Help text explaining how the optional Hermes memory key scopes long-term memory."
   },
@@ -8236,6 +8236,24 @@
   "chatCompareSecondModel": "Drugi model",
   "chatCompareChooseModel": "Wybierz model",
   "chatCompareStart": "Porównaj",
+  "chatCompareOnlySearches": "W sieci wyszukuje tylko {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Obrazy tworzy tylko {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Porównywanie modeli nie jest dostępne w tym czacie.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} jest niedostępny na tym serwerze.} other{Modele {models} są niedostępne na tym serwerze.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -9062,6 +9080,7 @@
   "computerZoom": "Powiększ",
   "temporaryChatsTurnedOff": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta.",
   "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
+  "temporaryChatCannotGoOn": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera.",
   "temporaryChatFileNotUploaded": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta, więc ten plik nie został przesłany. Przy wyłączonym czacie tymczasowym usuń go i dodaj ponownie.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
