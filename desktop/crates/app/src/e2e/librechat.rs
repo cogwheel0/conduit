@@ -414,7 +414,7 @@ fn pause_card(cx: &mut App) -> Option<conduit_protocol::UiRequest> {
         .stores
         .ui_requests
         .read(cx)
-        .top_for(chat.as_deref())
+        .top_at(crate::stores::ui_requests::Place::Main(chat.as_deref()))
         .filter(|r| {
             matches!(
                 r.kind,
