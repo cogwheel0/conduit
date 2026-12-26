@@ -146,6 +146,7 @@ part 'api_service_code_execution.dart';
 part 'api_service_evaluations.dart';
 part 'api_service_files.dart';
 part 'api_service_folders_tags.dart';
+part 'api_service_gone.dart';
 part 'api_service_health.dart';
 part 'api_service_knowledge_bases.dart';
 part 'api_service_media_retrieval.dart';

@@ -1250,6 +1250,8 @@ void main() {
 
     check(await controller.abandonPendingSignIn()).isTrue();
     check(storage.active).equals('a');
+    // Still going on from the account in use, the sign-in pages would stay.
+    check(container.read(accountAdditionOriginProvider)).isNull();
   });
 
   // Cancel pressed again while the first is still leaving, and another
@@ -1282,6 +1284,7 @@ void main() {
     check(await second).isFalse();
     check(auth.abandoned).deepEquals(['c']);
     check(storage.active).equals('c');
+    check(container.read(accountAdditionOriginProvider)).equals('b');
   });
 
   // Changing the address in use cuts off only what arrives through it.

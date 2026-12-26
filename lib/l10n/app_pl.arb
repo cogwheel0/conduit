@@ -11083,5 +11083,9 @@
       }
     }
   },
-  "toolSignOutFailed": "Nie udało się wylogować. Spróbuj ponownie."
+  "toolSignOutFailed": "Nie udało się wylogować. Spróbuj ponownie.",
+  "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
+  "@terminalFileTooLongToCopy": {
+    "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
+  }
 }

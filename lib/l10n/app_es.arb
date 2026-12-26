@@ -6006,5 +6006,6 @@
   "toolSignInsDescription": "Herramientas de este servidor en las que iniciaste sesión",
   "toolSignInsNone": "No has iniciado sesión en ninguna herramienta.",
   "toolSignOutConfirm": "¿Cerrar sesión en {tool}? Para volver a usarla, tendrás que iniciar sesión.",
-  "toolSignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo."
+  "toolSignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+  "terminalFileTooLongToCopy": "Este archivo es demasiado largo para copiarlo. Descárgalo."
 }
