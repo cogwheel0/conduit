@@ -107,9 +107,16 @@ Widget _host(ProviderContainer container, Widget child) =>
       ),
     );
 
-ProviderContainer _container(_FlagsService service) {
+ProviderContainer _container(
+  _FlagsService service, {
+  String Function()? connection,
+}) {
   final container = ProviderContainer(
-    overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+    overrides: [
+      hermesApiServiceProvider.overrideWithValue(service),
+      if (connection != null)
+        hermesActiveConnectionIdProvider.overrideWith((ref) => connection()),
+    ],
   );
   addTearDown(container.dispose);
   return container;
@@ -675,9 +682,13 @@ void main() {
     expect(find.text(_l10n.hermesScheduledRunsHidden(3)), findsOneWidget);
   });
 
-  testWidgets('hidden chats are listed in Settings and can be unhidden', (
-    tester,
-  ) async {
+  for (final switched in [false, true])
+    testWidgets(switched
+        ? 'a hidden chat is not shown again on a connection that came into use '
+              'since the list was read'
+        : 'hidden chats are listed in Settings and can be unhidden', (
+      tester,
+    ) async {
     final service = _FlagsService(
       rows: {
         'secret': {
@@ -695,7 +706,8 @@ void main() {
         kind: HermesSetAsideKind.hidden,
       ),
     );
-    final container = _container(service);
+    var connection = 'harbour';
+    final container = _container(service, connection: () => connection);
     final pages = container
         .read(settingsPageModulesProvider)
         .whereType<HermesSettingsPages>()
@@ -721,6 +733,10 @@ void main() {
 
     await settle(pages.hydrate(hermesHiddenChatsPageId, _l10n));
     check(titles()).contains('Synthetic hidden');
+    if (switched) {
+      connection = 'orchard';
+      container.invalidate(hermesActiveConnectionIdProvider);
+    }
 
     await settle(
       pages.handleChange(
@@ -730,6 +746,13 @@ void main() {
       ),
     );
 
+    if (switched) {
+      check(service.edits).isEmpty();
+      check(titles())
+        ..contains('Synthetic hidden')
+        ..contains(_l10n.hermesSessionUpdateFailed);
+      return;
+    }
     check(service.edits).deepEquals(['secret hidden=false']);
     check(titles()).not((it) => it.contains('Synthetic hidden'));
     // The last one shown again, the page says none are hidden.

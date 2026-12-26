@@ -92,7 +92,7 @@ import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
-    show libreChatModelCatalogProvider;
+    show libreChatCatalogUnread, libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';

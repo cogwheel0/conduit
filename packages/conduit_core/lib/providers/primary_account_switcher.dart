@@ -136,9 +136,6 @@ final class PrimaryAccountSwitcher {
   final Ref _ref;
   Future<void> _lastSwitch = Future<void>.value();
 
-  /// The addition whose Cancel put its account away and could not remove it.
-  String? _cancelling;
-
   Future<T> _afterLastSwitch<T>(Future<T> Function() run) {
     final next = _lastSwitch.then(
       (_) => _ref.read(accountChangeUnderWayProvider.notifier).during(() async {
@@ -222,34 +219,85 @@ final class PrimaryAccountSwitcher {
   }
 
   /// Makes [config] the Open WebUI account to sign in to: see
-  /// [AuthStateManager.selectUnauthenticatedServerConfig].
+  /// [AuthStateManager.selectUnauthenticatedServerConfig]. One not saved
+  /// before is the account of the addition in progress, which Cancel may
+  /// remove ([addedAccountProvider]).
   Future<bool> selectUnauthenticatedOpenWebUi(
     ServerConfig config, {
     bool Function()? canCommit,
     bool Function(OpenWebUiRegistry stored)? joins,
-  }) => _afterLastSwitch(
-    () => _ref
-        .read(authStateManagerProvider.notifier)
-        .selectUnauthenticatedServerConfig(
-          config,
-          canCommit: canCommit,
-          joins: joins,
-        ),
-  );
-
-  /// Leaves the addition in progress as this is asked: see
-  /// [OpenWebUiAccountsController.abandonPendingSignIn].
-  Future<bool> abandonPendingSignIn() {
-    final stillInProgress = _ref
+  }) {
+    final stillAdding = _ref
         .read(accountAdditionOriginProvider.notifier)
         .stillInProgress();
-    return _afterLastSwitch(
-      () async =>
-          stillInProgress() &&
+    return _afterLastSwitch(() async {
+      if (stillAdding()) {
+        final saved = await _ref
+            .read(optimizedStorageServiceProvider)
+            .getOpenWebUiRegistryStrict();
+        if (saved.account(config.id) == null && stillAdding()) {
+          _ref.read(addedAccountProvider.notifier).set(config.id);
+        }
+      }
+      return _ref
+          .read(authStateManagerProvider.notifier)
+          .selectUnauthenticatedServerConfig(
+            config,
+            canCommit: canCommit,
+            joins: joins,
+          );
+    });
+  }
+
+  /// Leaves the addition in progress as this is asked, unless its account
+  /// signed in, and ends it. Back to the account that has the chats at its
+  /// turn, which need not be the one it began from: a LibreChat one keeps them
+  /// ([cancelAddition]), and among Open WebUI's one takes over
+  /// ([OpenWebUiAccountsController.abandonPendingSignIn]).
+  Future<bool> abandonPendingSignIn() {
+    final addition = _ref.read(accountAdditionOriginProvider.notifier);
+    final stillInProgress = addition.stillInProgress();
+    final endAddition = addition.endLater();
+    return _afterLastSwitch(() async {
+      if (!stillInProgress()) return false;
+      final inCharge = _ref.read(primaryAccountProvider);
+      final left = switch (inCharge) {
+        PrimaryAccountRef(kind: PrimaryAccountKind.openWebUi) =>
           await _ref
               .read(openWebUiAccountsControllerProvider)
               .abandonPendingSignIn(),
-    );
+        PrimaryAccountRef(:final id?) => await _abandonForLibreChat(
+          id,
+          stillInProgress,
+        ),
+        _ => false,
+      };
+      if (left) endAddition();
+      return left;
+    });
+  }
+
+  Future<bool> _abandonForLibreChat(
+    String backTo,
+    bool Function() stillInProgress,
+  ) async {
+    final added = _ref.read(addedAccountProvider);
+    if (added == null) return false;
+    final active = await _ref
+        .read(optimizedStorageServiceProvider)
+        .getEffectiveActiveServerId();
+    // Put away, it is no longer signed in to: one whose sign-in came just
+    // before stays saved, and the addition is over all the same.
+    final putAway = active == null && added.putAway;
+    if (!putAway && (active != added.id || await _signedInOnce(added.id))) {
+      return false;
+    }
+    return await _cancelAddition(
+          added.id,
+          backTo: backTo,
+          stillAdding: stillInProgress,
+        ) !=
+        null;
   }
 
   /// Runs [change], a switch to [to]. One that fails with [to] in charge
@@ -441,6 +489,7 @@ final class PrimaryAccountSwitcher {
 
   /// Leaves [accountId], being added while LibreChat has the chats: it is
   /// signed out of and removed, and LibreChat account [backTo] is in charge.
+  /// One that signed in just before stays saved, with its session.
   /// Null, with nothing changed, once the addition is over at its turn:
   /// another account is active, or [stillAdding] says so.
   ///
@@ -451,11 +500,20 @@ final class PrimaryAccountSwitcher {
     String accountId, {
     required String backTo,
     required bool Function() stillAdding,
-  }) => _afterLastSwitch(() async {
+  }) => _afterLastSwitch(
+    () => _cancelAddition(accountId, backTo: backTo, stillAdding: stillAdding),
+  );
+
+  Future<PrimarySwitchResult?> _cancelAddition(
+    String accountId, {
+    required String backTo,
+    required bool Function() stillAdding,
+  }) async {
     if (!stillAdding()) return null;
     final storage = _ref.read(optimizedStorageServiceProvider);
     final active = await storage.getEffectiveActiveServerId();
-    if (active != null || _cancelling != accountId) {
+    final marked = _ref.read(addedAccountProvider);
+    if (active != null || marked != (id: accountId, putAway: true)) {
       try {
         if (!await _ref
             .read(authStateManagerProvider.notifier)
@@ -466,19 +524,29 @@ final class PrimaryAccountSwitcher {
         // It can fail after the account is put away, closing its database.
         if (await _isActiveOpenWebUi(accountId)) rethrow;
       }
-      _cancelling = accountId;
+      _ref.read(addedAccountProvider.notifier).set(accountId, putAway: true);
     }
-    await _ref
-        .read(openWebUiAccountsControllerProvider)
-        .signOut(accountId, force: true);
-    _cancelling = null;
+    // Asked once it is put away, when no sign-in reaches it any more.
+    if (!await _signedInOnce(accountId)) {
+      await _ref
+          .read(openWebUiAccountsControllerProvider)
+          .signOut(accountId, force: true);
+    }
+    _ref.read(addedAccountProvider.notifier).clear();
     // Signed out of meanwhile, there is none to go back to: whoever has the
     // chats keeps them.
     final back = await _useLibreChat(backTo, force: true);
     return back == PrimarySwitchResult.unknownAccount
         ? PrimarySwitchResult.done
         : back;
-  });
+  }
+
+  Future<bool> _signedInOnce(String accountId) async {
+    final storage = _ref.read(optimizedStorageServiceProvider);
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    return registry.account(accountId)?.userId != null ||
+        (await storage.accountIdsWithSession()).contains(accountId);
+  }
 
   Future<bool> _isActiveOpenWebUi(String accountId) async =>
       await _ref

@@ -174,21 +174,19 @@ void main() {
     );
   });
 
-  test(
-    'the native sheet text leaves out what Conduit adds to a Hermes turn',
-    () async {
-      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-      expect(
-        UsageStatsModal.buildUsageSummaryText(<String, dynamic>{
-          kHermesTurnUsageKey: true,
-          'input_tokens': 600,
-          'output_tokens': 70,
-          kHermesRecentCallsSpeedKey: 41.5,
-        }, l10n),
-        'Input Tokens: 600\nOutput Tokens: 70',
-      );
-    },
-  );
+  test('the native sheet text says Hermes\'s own speed in words', () async {
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(
+      UsageStatsModal.buildUsageSummaryText(<String, dynamic>{
+        kHermesTurnUsageKey: true,
+        'input_tokens': 600,
+        'output_tokens': 70,
+        kHermesRecentCallsSpeedKey: 41.5,
+      }, l10n),
+      'Input Tokens: 600\nOutput Tokens: 70\n'
+      'Hermes Speed (Last Model Calls): 41.5 t/s',
+    );
+  });
 
   group('on iOS', () {
     const channel = MethodChannel('cn_popover');

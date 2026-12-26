@@ -169,7 +169,7 @@
       if items.contains(.move) { await pageActions?.readFolders() }
       guard model.conversation == conversation, model.chatId == chatId else { return [] }
       if let chatId { pageActions?.bind(chatId) }
-      if let chatId, let session = facts?.session { hermesActions?.bind(chatId, session: session.id) }
+      if let chatId, let session = facts?.session { hermesActions?.bind(chatId, session: session.ref) }
       return items.compactMap { item -> UIMenuElement? in
         if let session = facts?.session {
           if let action = item.hermesAction { return hermesMenus?.element(action, session) }
@@ -220,7 +220,7 @@
         image: UIImage(systemName: unread ? "message.badge" : "message")
       ) { [weak self] _ in
         guard let actions = self?.hermesActions else { return }
-        Task { await actions.setUnread(session.id, unread) }
+        Task { await actions.setUnread(session.ref, unread) }
       }
     }
 

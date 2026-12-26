@@ -324,6 +324,14 @@ mod macos {
                 decision_handler.call((WKPermissionDecision::Deny,));
             }
         }
+
+        impl Refusing {
+            /// WebKit's own word for a scroll no part of the page took.
+            #[unsafe(method(_webView:didNotHandleWheelEvent:))]
+            fn scroll_left_over(&self, webview: &WKWebView, event: &NSEvent) {
+                super::super::page_scroll::left_over(webview, event);
+            }
+        }
     );
 
     impl Refusing {
@@ -359,6 +367,7 @@ mod macos {
         use wry::WebViewExtMacOS as _;
         let mtm = MainThreadMarker::new()?;
         watch();
+        super::super::page_scroll::install();
         let view = webview.webview();
         let controller = webview.manager();
         let host = Host::new(mtm, Box::new(on_message));

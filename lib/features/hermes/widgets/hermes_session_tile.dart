@@ -20,6 +20,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 
@@ -92,6 +93,7 @@ class HermesSessionTile extends ConsumerWidget {
     WidgetRef ref,
   ) {
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
+    final owner = hermesSessionOwner(ref);
     return [
       for (final item in hermesSessionRowItems(
         pinned: session.pinned,
@@ -104,21 +106,25 @@ class HermesSessionTile extends ConsumerWidget {
             materialIcon: Icons.visibility_off_outlined,
             label: l10n.hermesSessionHide,
             onBeforeClose: () => ConduitHaptics.lightImpact(),
-            onSelected: () => _hide(context, ref),
+            onSelected: () => _hide(context, ref, owner),
           ),
           ChatPageMoreItem.hermesFork => ConduitContextMenuAction(
             cupertinoIcon: CupertinoIcons.arrow_branch,
             sfSymbol: 'arrow.triangle.branch',
             materialIcon: Icons.call_split,
             label: l10n.hermesSessionFork,
-            onSelected: () => _fork(context, ref),
+            onSelected: () => _fork(context, ref, owner),
           ),
           _ => hermesSessionCommandAction(context, ref, session, item)!,
         },
     ];
   }
 
-  Future<void> _hide(BuildContext context, WidgetRef ref) async {
+  Future<void> _hide(
+    BuildContext context,
+    WidgetRef ref,
+    String owner,
+  ) async {
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
     final sessions = ref.read(hermesSessionsProvider.notifier);
     final messenger = Navigator.of(context, rootNavigator: true).context;
@@ -127,6 +133,7 @@ class HermesSessionTile extends ConsumerWidget {
       context,
       l10n.hermesSessionUpdateFailed,
       () async {
+        requireHermesSessionOwner(ref, owner);
         await sessions.setHidden(session, true);
         hidden = true;
       },
@@ -136,11 +143,18 @@ class HermesSessionTile extends ConsumerWidget {
     }
   }
 
-  Future<void> _fork(BuildContext context, WidgetRef ref) {
+  Future<void> _fork(
+    BuildContext context,
+    WidgetRef ref,
+    String owner,
+  ) {
     return runHermesSessionAction(
       context,
       AppLocalizations.of(context)!.hermesSessionForkFailed,
-      () => ref.read(hermesSessionsProvider.notifier).fork(session.id),
+      () {
+        requireHermesSessionOwner(ref, owner);
+        return ref.read(hermesSessionsProvider.notifier).fork(session.id);
+      },
     );
   }
 }
@@ -150,6 +164,20 @@ class HermesSessionTile extends ConsumerWidget {
 
 AppLocalizations _sessionL10n(BuildContext context) =>
     AppLocalizations.of(context) ?? AppLocalizationsEn();
+
+/// The gateway in use: whose the listed sessions are. The same for each client
+/// built for it (its secrets read after a start, its tokens renewed).
+String hermesSessionOwner(WidgetRef ref) =>
+    hermesConnectionIdentity(ref.read(hermesConfigProvider));
+
+/// Refuses a change to a session of [owner] ([hermesSessionOwner]), as its menu
+/// was made for, once another gateway is in use: that one can have a session
+/// of the same id.
+void requireHermesSessionOwner(WidgetRef ref, String owner) {
+  if (hermesSessionOwner(ref) != owner) {
+    throw StateError('The Hermes connection changed.');
+  }
+}
 
 /// Runs a session change, saying [failureMessage] if it fails instead of
 /// dropping the future (menu callbacks are fire-and-forget).
@@ -172,19 +200,24 @@ Future<void> runHermesSessionAction(
   }
 }
 
-/// Changes a session's flag (pin, archive, its read mark). The notifier is
+/// Changes the flag (pin, archive, its read mark) of a session of [owner]
+/// ([requireHermesSessionOwner]). The notifier is
 /// read before anything is awaited: a drawer row leaves its list as soon as
 /// its chat is archived.
 Future<void> setHermesSessionFlag(
   BuildContext context,
   WidgetRef ref,
+  String owner,
   Future<void> Function(HermesSessionsController sessions) change,
 ) {
   final sessions = ref.read(hermesSessionsProvider.notifier);
   return runHermesSessionAction(
     context,
     _sessionL10n(context).hermesSessionUpdateFailed,
-    () => change(sessions),
+    () {
+      requireHermesSessionOwner(ref, owner);
+      return change(sessions);
+    },
   );
 }
 
@@ -192,10 +225,10 @@ Future<void> setHermesSessionFlag(
 Future<void> renameHermesSessionAsking(
   BuildContext context,
   WidgetRef ref,
+  String owner,
   HermesSessionSummary session,
 ) async {
   final l10n = _sessionL10n(context);
-  final owner = ref.read(hermesApiServiceProvider);
   final name = await ThemedDialogs.promptTextInput(
     context,
     title: l10n.hermesSessionRenameTitle,
@@ -203,16 +236,11 @@ Future<void> renameHermesSessionAsking(
     initialValue: session.title,
   );
   final title = hermesSessionRename(name);
-  if (title == null ||
-      !context.mounted ||
-      !identical(owner, ref.read(hermesApiServiceProvider))) {
-    return;
-  }
-  await runHermesSessionAction(
-    context,
-    l10n.hermesSessionRenameFailed,
-    () => ref.read(hermesSessionsProvider.notifier).rename(session.id, title),
-  );
+  if (title == null || !context.mounted) return;
+  await runHermesSessionAction(context, l10n.hermesSessionRenameFailed, () {
+    requireHermesSessionOwner(ref, owner);
+    return ref.read(hermesSessionsProvider.notifier).rename(session.id, title);
+  });
 }
 
 /// Delete: asked first (it cannot be undone), then the session goes and its
@@ -221,10 +249,10 @@ Future<void> renameHermesSessionAsking(
 Future<void> deleteHermesSessionAsking(
   BuildContext context,
   WidgetRef ref,
+  String owner,
   String sessionId,
 ) async {
   final l10n = _sessionL10n(context);
-  final owner = ref.read(hermesApiServiceProvider);
   final confirmed = await ThemedDialogs.confirm(
     context,
     title: l10n.hermesSessionDeleteTitle,
@@ -233,16 +261,11 @@ Future<void> deleteHermesSessionAsking(
     isDestructive: true,
     anchorContext: context,
   );
-  if (!confirmed ||
-      !context.mounted ||
-      !identical(owner, ref.read(hermesApiServiceProvider))) {
-    return;
-  }
-  await runHermesSessionAction(
-    context,
-    l10n.hermesSessionDeleteFailed,
-    () => deleteHermesSessionLeavingIt(ref, sessionId),
-  );
+  if (!confirmed || !context.mounted) return;
+  await runHermesSessionAction(context, l10n.hermesSessionDeleteFailed, () {
+    requireHermesSessionOwner(ref, owner);
+    return deleteHermesSessionLeavingIt(ref, sessionId);
+  });
 }
 
 /// Session [session]'s command for [item] (one of a Hermes chat's own items
@@ -255,8 +278,9 @@ ConduitContextMenuAction? hermesSessionCommandAction(
   ChatPageMoreItem item,
 ) {
   final l10n = _sessionL10n(context);
+  final owner = hermesSessionOwner(ref);
   Future<void> flag(Future<void> Function(HermesSessionsController) change) =>
-      setHermesSessionFlag(context, ref, change);
+      setHermesSessionFlag(context, ref, owner, change);
   return switch (item) {
     ChatPageMoreItem.pin || ChatPageMoreItem.unpin => ConduitContextMenuAction(
       cupertinoIcon: item == ChatPageMoreItem.unpin
@@ -313,7 +337,7 @@ ConduitContextMenuAction? hermesSessionCommandAction(
       sfSymbol: 'pencil',
       materialIcon: Icons.edit_outlined,
       label: l10n.rename,
-      onSelected: () => renameHermesSessionAsking(context, ref, session),
+      onSelected: () => renameHermesSessionAsking(context, ref, owner, session),
       item: item,
     ),
     ChatPageMoreItem.delete => ConduitContextMenuAction(
@@ -322,7 +346,7 @@ ConduitContextMenuAction? hermesSessionCommandAction(
       materialIcon: Icons.delete_outline,
       label: l10n.delete,
       destructive: true,
-      onSelected: () => deleteHermesSessionAsking(context, ref, session.id),
+      onSelected: () => deleteHermesSessionAsking(context, ref, owner, session.id),
       item: item,
     ),
     _ => null,
@@ -711,6 +735,10 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     );
     read(chatBackOpensListProvider.notifier)
         .switchTo(conversation, chatOnScreen: chatPageOnScreen());
+    read(attachedFilesProvider.notifier).chatChanged(
+      from: read(activeConversationProvider)?.id,
+      to: conversation.id,
+    );
     read(activeConversationProvider.notifier).set(conversation);
 
     if (context.mounted) {

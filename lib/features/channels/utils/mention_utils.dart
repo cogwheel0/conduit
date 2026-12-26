@@ -11,7 +11,7 @@ TextSpan buildMentionSpan({
   required TextStyle baseStyle,
   required Color mentionColor,
 }) {
-  final matches = mentionRegex.allMatches(content);
+  final matches = labelledMentions(content).toList();
   if (matches.isEmpty) {
     return TextSpan(text: content, style: baseStyle);
   }
@@ -30,7 +30,7 @@ TextSpan buildMentionSpan({
         TextSpan(text: content.substring(cursor, m.start), style: baseStyle),
       );
     }
-    children.add(TextSpan(text: '@${m.group(2)}', style: mentionStyle));
+    children.add(TextSpan(text: '@${m.label}', style: mentionStyle));
     cursor = m.end;
   }
 

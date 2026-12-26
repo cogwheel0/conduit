@@ -111,7 +111,9 @@ fn open(id: &str, cx: &mut AsyncApp) {
 fn run(id: &str, command: HermesCommand, cx: &mut AsyncApp) {
     let id = id.to_string();
     in_main(cx, move |mw, window, cx| {
-        mw.run_hermes(&id, command, window, cx)
+        let stores = &cx.global::<AppState>().stores;
+        let session = crate::views::hermes_sessions::listed(stores, &id, cx);
+        mw.run_hermes(&session, command, window, cx)
     });
 }
 

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/flutter_app_lifecycle.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/conduit_core.dart'
     show AppLifecyclePhase, AppLifecyclePort;
 import 'package:conduit_core/models/chat_message.dart';
@@ -1111,7 +1112,7 @@ class _RecordingWarmupConversations extends Conversations {
   ];
 
   @override
-  Future<void> refresh({
+  Future<PullResult?> refresh({
     bool includeFolders = false,
     bool forceFresh = false,
   }) async {
@@ -1121,6 +1122,7 @@ class _RecordingWarmupConversations extends Conversations {
     state = AsyncData<List<Conversation>>(<Conversation>[
       _conversation('refreshed-chat'),
     ]);
+    return null;
   }
 }
 

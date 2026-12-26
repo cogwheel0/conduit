@@ -1,4 +1,5 @@
 {
   "id": "s1",
-  "title": "Trip"
+  "title": "Trip",
+  "connection": "run1:2"
 }
