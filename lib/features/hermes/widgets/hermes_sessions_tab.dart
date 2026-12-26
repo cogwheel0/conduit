@@ -690,9 +690,8 @@ class _SessionsMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    return AdaptivePopupMenuButton.icon<String>(
+    return AdaptivePopupMenuButton.widget<String>(
       key: const ValueKey<String>('hermes-sessions-menu'),
-      icon: Icons.more_horiz,
       semanticLabel: l10n.more,
       items: [
         AdaptivePopupMenuItem(
@@ -702,6 +701,17 @@ class _SessionsMenu extends ConsumerWidget {
         ),
       ],
       onSelected: (_, _) => unawaited(_markAllRead(context, ref)),
+      // As New Folder beside the Chats list's Folders.
+      child: SizedBox.square(
+        dimension: TouchTarget.minimum,
+        child: Icon(
+          PlatformUiCapabilities.isIOS
+              ? CupertinoIcons.ellipsis
+              : Icons.more_horiz,
+          size: IconSize.small,
+          color: context.conduitTheme.iconSecondary,
+        ),
+      ),
     );
   }
 }
@@ -769,24 +779,16 @@ class _SectionHeader extends StatelessWidget {
               ],
             ),
           ),
+          ?trailing,
         ],
       ),
     );
 
-    final row = onToggle == null
-        ? header
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onToggle,
-            child: header,
-          );
-    if (trailing == null) return row;
-    return Row(
-      children: [
-        Expanded(child: row),
-        trailing!,
-        const SizedBox(width: Spacing.sm),
-      ],
+    if (onToggle == null) return header;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onToggle,
+      child: header,
     );
   }
 }
