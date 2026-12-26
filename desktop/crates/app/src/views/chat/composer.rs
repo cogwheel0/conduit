@@ -2669,16 +2669,25 @@ impl ChatComposer {
             );
         }
         if code_shown {
-            // One that will not run stays visible, off, to say so; one chosen
-            // can always be turned off.
-            let blocked = options.code_interpreter_block.is_some();
+            // One that will not run stays visible, off, with why under it;
+            // one chosen can always be turned off.
+            let block = options.code_interpreter_block.as_deref();
             item(
                 &mut rows,
                 l10n.code_interpreter(),
-                blocked && !code,
+                block.is_some() && !code,
                 Some(code),
                 ComposerMenu::CodeInterpreter,
             );
+            if let Some(block) = block {
+                item(
+                    &mut rows,
+                    code_interpreter_reason(block, &l10n),
+                    true,
+                    None,
+                    ComposerMenu::Heading,
+                );
+            }
         }
         if compare {
             item(
@@ -3270,8 +3279,6 @@ impl ChatComposer {
     }
 }
 
-/// Why a chosen code interpreter will not run, by the core's
-/// `CodeInterpreterBlock` name, in mobile's words.
 /// Dictated `words` after `base`: a space between, as the phone joins them.
 pub fn join_dictated(base: &str, words: &str) -> String {
     let base = base.trim_end();
@@ -3284,6 +3291,8 @@ pub fn join_dictated(base: &str, words: &str) -> String {
     }
 }
 
+/// Why the code interpreter will not run, by the core's
+/// `CodeInterpreterBlock` name, in mobile's words.
 fn code_interpreter_reason(block: &str, l10n: &crate::l10n::L10n) -> String {
     match block {
         "unsupportedEngine" => l10n.code_interpreter_browser_engine(),
@@ -5519,6 +5528,7 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 
 #[cfg(test)]
 mod tests {
+    mod code_interpreter;
     mod comparison;
     mod menu_keys;
     mod waiting_answer;
