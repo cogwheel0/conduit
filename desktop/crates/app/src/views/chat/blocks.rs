@@ -50,9 +50,7 @@ use super::pace::Pace;
 use super::rows::AssistantRow;
 use super::terminal_file_chip::terminal_file_chips;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::files::{
-    FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
-};
+use crate::stores::files::{FileRef, file_image_state, open_or_say, retry_file_image};
 use crate::views::chat_pane::send_refusal::file_refusal_reason_text;
 use crate::views::words::{apple_error_text, refused_block};
 
@@ -2031,7 +2029,7 @@ pub fn file_list(
                 )
                 .on_click(move |_, _, cx| {
                     if let Some(f) = &open {
-                        open_attachment(f.clone(), &open_name, OpenWith::DefaultApp, cx).detach();
+                        open_or_say(f.clone(), &open_name, cx);
                     }
                 })
                 .into_any_element(),

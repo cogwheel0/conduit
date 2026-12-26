@@ -18,9 +18,12 @@ use std::sync::Arc;
 
 use conduit_daemon::http::HttpClient;
 use conduit_daemon::runtime;
+use conduit_protocol::NoticeLevel;
 use gpui_kit::{
-    App, Asset, Global, Image, ImageCacheError, ImageFormat, RenderImage, Task, Window,
+    App, Asset, AsyncApp, Global, Image, ImageCacheError, ImageFormat, RenderImage, Task, Window,
 };
+
+use crate::l10n::ActiveL10n as _;
 
 /// What file loads need: set by the connection store.
 #[derive(Clone, Default)]
@@ -453,6 +456,26 @@ pub fn open_attachment(
         }
         Ok(path)
     })
+}
+
+/// [`open_attachment`] in the file's app, for a click in a chat: one that
+/// could not be opened says so.
+pub fn open_or_say(file: FileRef, name: &str, cx: &mut App) {
+    let task = open_attachment(file, name, OpenWith::DefaultApp, cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let Err(e) = task.await else {
+            return;
+        };
+        log::warn!("opening an attached file: {e}");
+        cx.update(|cx| {
+            let text = cx.l10n().desktop_file_open_failed();
+            if let Some(state) = cx.try_global::<crate::AppState>() {
+                let toasts = state.stores.toasts.clone();
+                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+            }
+        });
+    })
+    .detach();
 }
 
 #[cfg(test)]
