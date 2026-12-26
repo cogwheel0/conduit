@@ -1,10 +1,12 @@
 import 'package:conduit/features/librechat/widgets/librechat_prompt_overlay.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show kLibreChatPendingActionKey;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -293,5 +295,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(resolved, hasLength(2));
     expect(resolved.last.answers, {'call-q': 'yes'});
+  });
+
+  testWidgets('an answer held back by Tailscale says why, not only that it '
+      'failed', (tester) async {
+    for (final (always, why) in [
+      (true, AppLocalizationsEn().tailscaleAlwaysNotConnected),
+      (false, AppLocalizationsEn().libreChatAnswerFailed),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(
+        tester,
+        const LibreChatPendingAction({
+          'actionId': 'act-4',
+          'payload': {
+            'type': 'tool_approval',
+            'action_requests': [
+              {'tool_call_id': 'call-a', 'name': 'echo'},
+            ],
+          },
+        }),
+        failWith: TailscaleRouteRefused(
+          TailscaleRefusalReason.needsLogin,
+          always: always,
+        ),
+      );
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+      expect(find.text(why), findsOneWidget);
+    }
   });
 }
