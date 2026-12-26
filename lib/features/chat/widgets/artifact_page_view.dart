@@ -151,6 +151,7 @@ class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
   void _close() {
     if (_closing) return;
     _closing = true;
+    widget.saves._saving?.close();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final route = mounted ? ModalRoute.of(context) : null;
       if (route == null || !route.isActive) return;
@@ -202,62 +203,68 @@ class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
 
     final l10n = AppLocalizations.of(context)!;
     final page = widget.page;
-    return AdaptiveRouteShell(
-      backgroundColor: theme.surfaceBackground,
-      bodySafeArea: true,
-      appBar: AdaptiveAppBar(
-        title: widget.title,
-        // The system's own button for such a page says Cancel.
-        leading: context.usesCupertinoChrome
-            ? AdaptiveButton(
-                label: l10n.close,
-                style: AdaptiveButtonStyle.plain,
-                onPressed: () => Navigator.of(context).maybePop(),
-              )
-            : null,
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: WebContentFrame.held(
-              document: page.document,
-              address: page.baseUrl,
-              hosts: page.hosts,
-              anySite: page.anySite,
-              onLink: _openLink,
-              channel: widget.saves.channel,
-              debugTreatAsSupported: widget.debugTreatAsSupported,
+    return PopScope(
+      // Not only once the page has moved out: nothing more is sent from now on.
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) widget.saves._saving?.close();
+      },
+      child: AdaptiveRouteShell(
+        backgroundColor: theme.surfaceBackground,
+        bodySafeArea: true,
+        appBar: AdaptiveAppBar(
+          title: widget.title,
+          // The system's own button for such a page says Cancel.
+          leading: context.usesCupertinoChrome
+              ? AdaptiveButton(
+                  label: l10n.close,
+                  style: AdaptiveButtonStyle.plain,
+                  onPressed: () => Navigator.of(context).maybePop(),
+                )
+              : null,
+        ),
+        body: Column(
+          children: [
+            Expanded(
+              child: WebContentFrame.held(
+                document: page.document,
+                address: page.baseUrl,
+                hosts: page.hosts,
+                anySite: page.anySite,
+                onLink: _openLink,
+                channel: widget.saves.channel,
+                debugTreatAsSupported: widget.debugTreatAsSupported,
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Spacing.md,
-              vertical: Spacing.xs,
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.md,
+                vertical: Spacing.xs,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: page.loadsOtherSites
+                        ? Text(
+                            l10n.htmlFileMissingParts,
+                            style: AppTypography.bodySmallStyle.copyWith(
+                              color: theme.textSecondary,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  const SizedBox(width: Spacing.sm),
+                  TerminalIconActionButton(
+                    tooltip: l10n.terminalOpenInBrowserAction,
+                    iosIcon: CupertinoIcons.arrow_up_right,
+                    materialIcon: Icons.open_in_new_rounded,
+                    onPressed: () =>
+                        unawaited(openArtifactInBrowser(_webAddress)),
+                  ),
+                ],
+              ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: page.loadsOtherSites
-                      ? Text(
-                          l10n.htmlFileMissingParts,
-                          style: AppTypography.bodySmallStyle.copyWith(
-                            color: theme.textSecondary,
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                const SizedBox(width: Spacing.sm),
-                TerminalIconActionButton(
-                  tooltip: l10n.terminalOpenInBrowserAction,
-                  iosIcon: CupertinoIcons.arrow_up_right,
-                  materialIcon: Icons.open_in_new_rounded,
-                  onPressed: () =>
-                      unawaited(openArtifactInBrowser(_webAddress)),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -346,12 +346,26 @@ void main() {
     check(server.saved.last).equals(('items', 0));
   });
 
+  Future<List<Object?>> ended() async => [
+    for (final message in await saving.receive('{"type":"ended"}'))
+      jsonDecode(message),
+  ];
+
+  test('a page gone before anything was sent says that nothing was', () async {
+    answer = () => Completer<bool>().future;
+    final asking = set('items', 3);
+    final waiting = set('items', 4);
+    await pumpEventQueue();
+    check(await ended()).deepEquals([
+      {'type': 'saving', 'note': strings.artifactSaveFailed},
+    ]);
+    check(await asking).isEmpty();
+    check(await waiting).isEmpty();
+    check(server.saved).isEmpty();
+  });
+
   test('once the page is gone from its frame, what was not sent is not, and '
-      'it says so', () async {
-    Future<List<Object?>> ended() async => [
-      for (final message in await saving.receive('{"type":"ended"}'))
-        jsonDecode(message),
-    ];
+      'the one that was may be saved', () async {
     server.holds = Completer();
     final sent = set('items', 3);
     final waiting = [
@@ -359,7 +373,7 @@ void main() {
     ];
     await pumpEventQueue();
     check(await ended()).deepEquals([
-      {'type': 'saving', 'note': strings.artifactSaveFailed},
+      {'type': 'saving', 'note': strings.artifactSaveUnknown},
     ]);
     server.holds!.complete();
     for (final save in [sent, ...waiting]) {

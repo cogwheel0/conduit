@@ -210,7 +210,8 @@ String artifactHostPage(
     'ports[0].postMessage({type: "conduit:read"}); }); };'
     'parent.postMessage({type: "conduit:here", word: "$word"}, "*", [port2]);'
     'addEventListener("pagehide", '
-    '() => parent.postMessage("conduit:left", "*"), true);})()</script>'
+    '() => parent.postMessage({type: "conduit:left", word: "$word"}, "*"), '
+    'true);})()</script>'
     '${_policyTags([for (final policy in served) _asText(policy, folder, closed ? files : null)])}',
   );
   final relay =
@@ -345,9 +346,12 @@ String artifactHostPage(
   };
   addEventListener('message', (event) => {
     if (ended) return;
-    // Its sender is gone by then, so it may name none. A page that says so and
-    // stays starts anew as well.
-    if (event.data === 'conduit:left') { leaves(); return; }
+    // Its sender is gone by then, so it may name none: the word says that it is
+    // the page's document, and no frame in it.
+    if (event.data?.type === 'conduit:left' && event.data.word === '$word') {
+      leaves();
+      return;
+    }
     if (event.source !== frame().contentWindow) return;
     if (event.data?.type === 'conduit:here' && event.data.word === '$word') {
       hangUp();

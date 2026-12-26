@@ -92,6 +92,9 @@ final class ArtifactSaving {
   bool _full = false;
   bool? _allowed;
   bool _mayWrite = true;
+
+  /// The save whose turn it is went to the server, which may have it.
+  bool _sent = false;
   final _closed = Completer<void>();
 
   /// Takes one message of the host page's (`ArtifactBridge.toHost`), and gives
@@ -133,8 +136,8 @@ final class ArtifactSaving {
   List<String> _ended() {
     final words = _waiting == 0
         ? null
-        // One alone may be on its way to the server, or there.
-        : _waiting == 1 && _allowed == true
+        // To check is also how to find out about those that were not sent.
+        : _sent
         ? _strings().artifactSaveUnknown
         : _strings().artifactSaveFailed;
     close();
@@ -151,6 +154,7 @@ final class ArtifactSaving {
     Object? value,
     int length,
   ) async {
+    _sent = false;
     if (_closed.isCompleted) return const [];
     if (_unsure.length < kArtifactSavesWaiting &&
         _unsure.values.map((kept) => kept.length).sum <
@@ -188,7 +192,6 @@ final class ArtifactSaving {
     if (api == null) {
       return _refused(id, strings.artifactSaveFailed);
     }
-    var sent = false;
     try {
       if (_mayWrite && _allowed == null) {
         final artifact = await api.getArtifactAccess(_id);
@@ -206,7 +209,7 @@ final class ArtifactSaving {
       if (api == null) return _refused(id, strings.artifactSaveFailed);
       if (!_mayWrite) return _refused(id, strings.artifactSaveNotAllowed);
       if (_allowed != true) return _refused(id, strings.artifactSaveDeclined);
-      sent = true;
+      _sent = true;
       await api.saveArtifactState(_id, key, value, client: _client);
       _unsure.remove(key);
       _state = {..._state, key: value}
@@ -215,7 +218,7 @@ final class ArtifactSaving {
       return _saved(id, settled);
     } on ArtifactRefusedException catch (refused) {
       final mayBeSaved =
-          sent &&
+          _sent &&
           const {
             ArtifactRefusal.offline,
             ArtifactRefusal.failed,
@@ -231,7 +234,7 @@ final class ArtifactSaving {
           const DeepCollectionEquality().equals(_state[key], value)) {
         return _saved(id, settled);
       }
-      return _refused(id, _why(refused.reason, sent: sent));
+      return _refused(id, _why(refused.reason, sent: _sent));
     }
   }
 

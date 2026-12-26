@@ -87,6 +87,7 @@ class _Server extends ApiService {
        );
 
   final saved = <(String, Object?)>[];
+  Completer<void>? holds;
 
   @override
   Future<({String title, bool mayWrite})> getArtifactAccess(String id) async =>
@@ -98,7 +99,10 @@ class _Server extends ApiService {
     String key,
     Object? value, {
     required String client,
-  }) async => saved.add((key, value));
+  }) async {
+    saved.add((key, value));
+    await holds?.future;
+  }
 }
 
 void main() {
@@ -325,6 +329,41 @@ void main() {
     expect(await change(3), isEmpty);
     expect(api.saved, hasLength(2));
   }, variant: _iPhone);
+
+  for (final (way, leave) in <(String, Future<void> Function(WidgetTester))>[
+    ('Close', (tester) => tester.tap(find.text('Close'))),
+    ('Back', (tester) => tester.binding.handlePopRoute()),
+  ]) {
+    testWidgets('after $way no change that waits is sent, while the page moves '
+        'out either', (tester) async {
+      final l10n = await pump(tester, {_card: 'Gift card'});
+      await tester.tap(find.text('Gift card'));
+      await tester.pumpAndSettle();
+      final receive = tester
+          .widget<WebContentFrame>(find.byType(WebContentFrame))
+          .channel!
+          .receive;
+      Future<List<String>> change(int id) =>
+          receive('{"type":"set","id":$id,"key":"packed","value":$id}');
+      final holds = api.holds = Completer();
+      final sent = change(1);
+      final waiting = change(2);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.mcpAppToolCallAllow));
+      await tester.pumpAndSettle();
+      expect(api.saved, [('packed', 1)]);
+
+      await leave(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(ArtifactPageView), findsOneWidget);
+      holds.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(ArtifactPageView), findsNothing);
+      expect(await sent, isEmpty);
+      expect(await waiting, isEmpty);
+      expect(api.saved, [('packed', 1)]);
+    }, variant: _iPhone);
+  }
 
   testWidgets('a page stays when its server is reached at another address, and '
       'goes with another server', (tester) async {
