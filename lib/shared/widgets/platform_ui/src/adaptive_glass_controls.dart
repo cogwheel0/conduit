@@ -15,11 +15,15 @@ class NativeGlassIconButton extends StatefulWidget {
     required this.onPressed,
     required this.symbol,
     required this.dimension,
+    this.semanticLabel,
   });
 
   final VoidCallback onPressed;
   final SFSymbol symbol;
   final double dimension;
+
+  /// The button's name, for a use that no labelled `Semantics` replaces.
+  final String? semanticLabel;
 
   @override
   State<NativeGlassIconButton> createState() => _NativeGlassIconButtonState();
@@ -66,6 +70,7 @@ class _NativeGlassIconButtonState extends State<NativeGlassIconButton> {
       return AdaptiveButton.sfSymbol(
         onPressed: widget.onPressed,
         sfSymbol: widget.symbol,
+        semanticLabel: widget.semanticLabel,
         style: AdaptiveButtonStyle.glass,
         minSize: Size.square(widget.dimension),
         padding: EdgeInsets.zero,
@@ -80,6 +85,7 @@ class _NativeGlassIconButtonState extends State<NativeGlassIconButton> {
       'buttonIconName': widget.symbol.name,
       'buttonIconSize': widget.symbol.size,
       if (symbolColor != null) 'buttonIconColor': symbolColor.toARGB32(),
+      'semanticLabel': ?widget.semanticLabel,
       'round': true,
       'buttonStyle': CNButtonStyle.glass.name,
       'enabled': true,

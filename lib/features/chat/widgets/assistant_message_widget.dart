@@ -3278,6 +3278,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
     final Widget menu = AdaptivePopupMenuButton.icon<String>(
       key: const ValueKey<String>('assistant-response-overflow-button'),
+      semanticLabel: l10n.more,
       icon: PlatformUiCapabilities.isIOS
           ? 'ellipsis'
           : Icons.more_horiz_rounded,
@@ -3302,8 +3303,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     return AdaptiveTooltip(
       key: _overflowButtonKey,
       message: l10n.more,
+      excludeFromSemantics: true,
       waitDuration: const Duration(milliseconds: 600),
-      child: Semantics(button: true, label: l10n.more, child: menu),
+      child: menu,
     );
   }
 

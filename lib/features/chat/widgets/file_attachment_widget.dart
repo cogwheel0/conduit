@@ -201,17 +201,12 @@ class _FileAttachmentCard extends ConsumerWidget {
           color: context.conduitTheme.success,
         );
       case FileUploadStatus.failed:
-        return GestureDetector(
-          onTap: () {
-            // Retry upload
-          },
-          child: Icon(
-            Platform.isIOS
-                ? CupertinoIcons.exclamationmark_circle_fill
-                : Icons.error,
-            size: IconSize.sm,
-            color: context.conduitTheme.error,
-          ),
+        return Icon(
+          Platform.isIOS
+              ? CupertinoIcons.exclamationmark_circle_fill
+              : Icons.error,
+          size: IconSize.sm,
+          color: context.conduitTheme.error,
         );
     }
   }

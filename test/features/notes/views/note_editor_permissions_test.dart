@@ -352,7 +352,7 @@ void main() {
 
   Future<void> startDictation(WidgetTester tester) async {
     ignoreSheetInk();
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
+    await tester.tap(find.byIcon(Icons.mic_rounded));
     await tester.pumpAndSettle();
     await tester.tap(find.text(l10n(tester).dictation).last);
     await tester.pumpAndSettle();

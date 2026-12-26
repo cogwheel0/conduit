@@ -445,7 +445,7 @@ void main() {
     // on the section title's line.
     final newFolderSymbol = tester.getCenter(
       find.descendant(
-        of: find.byTooltip(AppLocalizationsEn().newFolder),
+        of: find.bySemanticsLabel(AppLocalizationsEn().newFolder),
         matching: find.byType(Icon),
       ),
     );
@@ -515,7 +515,7 @@ void main() {
       const Size.square(TouchTarget.minimum),
     );
     expect(
-      tester.getSize(find.byTooltip(AppLocalizationsEn().newFolder)),
+      tester.getSize(find.bySemanticsLabel(AppLocalizationsEn().newFolder)),
       const Size.square(TouchTarget.minimum),
     );
 
