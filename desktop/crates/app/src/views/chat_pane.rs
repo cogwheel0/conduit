@@ -1950,6 +1950,10 @@ impl ChatPane {
                                 crate::views::chat::rows::queued_announcement(*state, &l10n);
                             conduit_components::announce::announce(text, priority, cx);
                         }
+                        ChatStoreEvent::EffortNotCleared => {
+                            let text = l10n.reasoning_effort_clear_incomplete();
+                            this.toast(NoticeLevel::Warning, text, cx);
+                        }
                         ChatStoreEvent::InsertText { text } => {
                             // The composition the words were given to: written
                             // into it only while it is still the one shown.
@@ -7733,6 +7737,7 @@ mod tests {
         mod compare_refusals;
         mod files;
         mod settings;
+        mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;
 

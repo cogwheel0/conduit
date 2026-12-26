@@ -1793,9 +1793,14 @@ impl ComposerStore {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 let newest = s.options_set.end(number);
-                // Another draft, account or model since: not its answer.
-                if !s.still_asking(&asked) || new_chat && !s.new_chat.has(pick) {
-                    s.effort_for_aside(&asked, pick, result, cx);
+                // Another draft, account or model since: not its answer. A new
+                // chat's is told by the pick, also after another was shown.
+                let shown = match new_chat {
+                    true => s.new_chat.has(pick) && s.asked_of_shown(&asked),
+                    false => s.still_asking(&asked),
+                };
+                if !shown {
+                    s.effort_for_waiting(&asked, pick, result, cx);
                     return;
                 }
                 match result {
@@ -1814,6 +1819,9 @@ impl ComposerStore {
                     }
                     Err(e) => {
                         log::warn!("models.setReasoningEffort: {e}");
+                        if s.new_chat.overtaken(pick) {
+                            return;
+                        }
                         // Read meanwhile, but not shown.
                         s.refresh_model_options(cx);
                         cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
@@ -4474,7 +4482,7 @@ impl ComposerStore {
     /// it, so the next new chat does not take them too.
     pub fn forget_sent_params(&mut self, sent: Turn, cx: &mut Context<Self>) {
         self.new_chat.taken(sent);
-        self.aside_taken(sent);
+        self.waiting_taken(sent);
         // What the model menu shows may have gone with it.
         self.follow_model_options(cx);
         cx.notify();

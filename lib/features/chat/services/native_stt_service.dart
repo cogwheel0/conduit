@@ -161,7 +161,12 @@ class NativeSttService implements NativeSpeechPort {
       }
       return controller.stream;
     } catch (_) {
-      await stopListening();
+      if (stops == _stops) {
+        await stopListening();
+      } else if (identical(_eventController, controller)) {
+        // The stop ended the rest, which may be the next start's by now.
+        await _closeEventDelivery();
+      }
       rethrow;
     }
   }
