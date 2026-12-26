@@ -777,9 +777,10 @@ final class ChatsService {
         final List<core.ChatMessage> messages;
         final int forgotten;
         final int? revision;
-        final open = turns?.openMessages(id);
         // On another connection than the one in use: that one is not asked.
         final other = await hermes.elsewhere(sessionId);
+        // After that wait, with the counts below: a restore can end in it.
+        final open = turns?.openMessages(id);
         if (open != null && open.isNotEmpty) {
           forgotten = hermes.forgets(sessionId);
           revision = turns?.staleHermesRevision(id);
@@ -1845,6 +1846,28 @@ final class ChatsService {
         : 'this chat could not be read again: $error',
   );
 
+  /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
+  /// undo left stale, only what its gateway answers now.
+  Future<List<core.ChatMessage>> _hermesAnswers(
+    String chatId,
+    String sessionId,
+    HermesService hermes,
+  ) async {
+    final other = await hermes.elsewhere(sessionId);
+    if (turns?.staleHermesRevision(chatId) == null) {
+      return other?.messages ?? await hermes.transcript(sessionId);
+    }
+    if (other != null) throw _staleNotRead(null);
+    try {
+      final read = await hermes.gatewayTranscript(sessionId, reload: true);
+      return read ?? (throw _staleNotRead(null));
+    } on RpcError {
+      rethrow;
+    } on Object catch (error) {
+      throw _staleNotRead(error);
+    }
+  }
+
   /// The text of answer [messageId] in [chatId] (or of the version with
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
@@ -1856,9 +1879,7 @@ final class ChatsService {
     final List<core.ChatMessage> messages;
     String? botTitle;
     if (hermesSessionOf(chatId) case final sessionId? when _hermes != null) {
-      messages =
-          (await _hermes.elsewhere(sessionId))?.messages ??
-          await _hermes.transcript(sessionId);
+      messages = await _hermesAnswers(chatId, sessionId, _hermes);
       botTitle = _hermes.chatState(sessionId).bot?.title;
     } else if (_temporary.contains(chatId)) {
       messages = _temporary.transcript(chatId);
