@@ -34,35 +34,21 @@ final codeInterpreterBlockProvider = Provider<CodeInterpreterBlock?>(
   _codeInterpreterBlock,
 );
 
-CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) {
-  final api = ref.watch(apiServiceProvider);
-  final model = ref.watch(selectedModelProvider);
-  if (api == null ||
-      model == null ||
-      !ref.watch(isAuthenticatedProvider2) ||
-      isHermesModel(model) ||
-      isLibreChatModel(model) ||
-      hasReservedDirectIdentity(model)) {
-    return CodeInterpreterBlock.notOpenWebUi;
-  }
-  return _evaluateCodeInterpreterSupport(
-    config: settledServerAnswer<BackendConfig?>(
-      ref.watch(backendConfigProvider),
-    ),
-    serverId: api.serverConfig.id,
-    user: ref.watch(currentUserProvider2),
-    permissions: ref.watch(accountPermissionsProvider),
-    model: model,
-    terminalId: ref.watch(selectedTerminalIdProvider),
-  );
-}
+CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) =>
+    codeInterpreterBlockFor(ref.watch, ref.watch(selectedModelProvider));
+
+CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) =>
+    codeInterpreterBlockFor(ref.read, model);
 
 /// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
 /// one selected.
-CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
-  final ChatModelRead read = ref.read;
+CodeInterpreterBlock? codeInterpreterBlockFor(
+  ChatModelRead read,
+  Model? model,
+) {
   final api = read(apiServiceProvider);
   if (api == null ||
+      model == null ||
       !read(isAuthenticatedProvider2) ||
       isHermesModel(model) ||
       isLibreChatModel(model) ||
@@ -96,11 +82,15 @@ CodeInterpreterOffer? _codeInterpreterOffer(Ref ref) {
   final selected = ref.watch(codeInterpreterEnabledProvider);
   final block = ref.watch(codeInterpreterBlockProvider);
   if (block == CodeInterpreterBlock.notOpenWebUi) return null;
-  if (selected || block == null) return (selected: selected, block: block);
-  return block == CodeInterpreterBlock.unsupportedEngine
-      ? (selected: false, block: block)
+  return selected || offersCodeInterpreter(block)
+      ? (selected: selected, block: block)
       : null;
 }
+
+/// Whether the action is there with nothing chosen yet, where [block] says
+/// whether the interpreter may run ([CodeInterpreterOffer]).
+bool offersCodeInterpreter(CodeInterpreterBlock? block) =>
+    block == null || block == CodeInterpreterBlock.unsupportedEngine;
 
 /// Why Open WebUI's code interpreter cannot run a turn.
 enum CodeInterpreterBlock {
