@@ -11,6 +11,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show refusingAlways;
 import 'package:conduit_core/utils/recency_sections.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -21,6 +23,7 @@ import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/timeline_day_headers.dart';
+import '../../chat/services/tailscale_held_answer.dart';
 import '../../navigation/utils/chat_list_back.dart';
 import '../../navigation/widgets/sidebar_page_leading_button.dart';
 import '../widgets/hermes_room_avatars.dart';
@@ -171,7 +174,7 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
     UiUtils.showMessage(
       context,
       detail == null
-          ? l10n.hermesRoomActionFailed
+          ? tailscaleHeldAnswerText(l10n, error) ?? l10n.hermesRoomActionFailed
           : l10n.hermesRoomRefused(detail),
       isError: true,
     );
@@ -196,7 +199,7 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
     if (_acting) return;
     setState(() => _acting = true);
     try {
-      await action();
+      await refusingAlways(action);
     } catch (error) {
       _showError(error);
     } finally {

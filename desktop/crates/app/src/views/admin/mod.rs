@@ -2224,6 +2224,7 @@ fn notice_text(notice: Notice, l: &L10n) -> String {
         Notice::EmailTaken => l.desktop_admin_email_taken(),
         Notice::InvalidEmail => l.desktop_admin_invalid_email(),
         Notice::Password => l.desktop_admin_password_refused(),
+        Notice::NotSent => l.desktop_admin_import_nothing_sent(),
         Notice::AddUnknown => l.desktop_admin_add_unknown(),
         Notice::PasswordSet => l.desktop_admin_password_set(),
         Notice::SignedOut => l.desktop_admin_signed_out(),

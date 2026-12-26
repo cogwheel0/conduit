@@ -1007,6 +1007,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       modelMissedWords: realtime.modelMissedWords,
       canStopWork: realtime.working,
       workRequest: () => realtime.request,
+      stoppingWork: realtime.stopping,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,

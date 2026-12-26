@@ -279,6 +279,21 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
     let state = store.state().clone();
     let status = status_line(store, &l10n);
 
+    // Beside the words: in a narrow strip the first row has no room for it.
+    let offers_stop = state.can_stop_work && state.work_request.is_some();
+    let stop_work = (offers_stop && !is_over(&state)).then(|| {
+        let weak = call.downgrade();
+        div()
+            .debug_selector(|| "call-stop-work".into())
+            .flex_none()
+            .child(
+                Button::new("call-stop-work", l10n.voice_call_stop_work())
+                    .disabled(!store.can_stop_work())
+                    .on_click(Rc::new(move |_, _, cx| {
+                        let _ = weak.update(cx, |c, cx| c.stop_work(cx));
+                    })),
+            )
+    });
     let mut controls: Vec<AnyElement> = vec![];
     if state.phase == CallPhase::Speaking {
         let weak = call.downgrade();
@@ -392,19 +407,28 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
     });
     // Read when the pointer or the keyboard comes to it, not announced: the
     // call's microphone could take VoiceOver for the user.
-    let own_answer = state
+    let sentence: Option<fn(&L10n, &str) -> String> = if is_over(&state) {
+        None
+    } else if state.model_missed_words {
+        Some(|l10n, model| l10n.voice_call_model_missed_words(model))
+    } else if state.answered_by_voice {
+        Some(|l10n, model| l10n.voice_call_answered_by_voice(model))
+    } else {
+        None
+    };
+    let model_line = state
         .model_name
         .as_deref()
-        .filter(|_| state.answered_by_voice && !is_over(&state))
-        .map(|model| {
-            let text = l10n.voice_call_answered_by_voice(model);
+        .zip(sentence)
+        .map(|(model, sentence)| {
+            let text = sentence(&l10n, model);
             const NAME: &str = "\u{1}";
-            let around = l10n.voice_call_answered_by_voice(NAME);
+            let around = sentence(&l10n, NAME);
             let (before, after) = around.split_once(NAME).unwrap_or((&around, ""));
             let (before, after) = (before.to_string(), after.to_string());
             div()
-                .id("call-own-answer")
-                .debug_selector(|| "call-own-answer".into())
+                .id("call-model-line")
+                .debug_selector(|| "call-model-line".into())
                 .role(Role::Label)
                 .aria_label(SharedString::from(text.clone()))
                 .text_size(px(m.small))
@@ -488,10 +512,19 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
                         .pl(px(42.))
                         .h(px(m.body * 1.4 * 2. + 4. + m.small * 1.4 * LINES as f32))
                         .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .children(words)
-                        .children(own_answer),
+                        .items_start()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .children(words)
+                                .children(model_line),
+                        )
+                        .children(stop_work),
                 )
             } else {
                 strip.children(words.map(|w| div().pl(px(42.)).child(w)))
@@ -743,9 +776,10 @@ mod tests {
             [
                 "call-strip",
                 "call-words",
-                "call-own-answer",
+                "call-model-line",
                 "call-words-all",
                 "named-sentence",
+                "call-stop-work",
             ]
             .map(|s| vcx.debug_bounds(s))
         };
@@ -765,7 +799,8 @@ mod tests {
                 "answeredByVoice": true
             }),
         );
-        let [strip, words, line, all, _] = own.map(|b| b.expect("not drawn"));
+        assert!(own[5].is_none(), "nothing works to be stopped");
+        let [strip, words, line, all] = [0, 1, 2, 3].map(|i| own[i].expect("not drawn"));
         assert!(strip.size.height < px(200.), "stretched");
         assert_eq!(Some(strip), quiet[0], "the strip moved");
         for shown in [words, line] {
@@ -777,15 +812,30 @@ mod tests {
         assert!(all.size.height > words.size.height, "not a long reply");
         assert_eq!(all.bottom(), words.bottom());
 
+        // While the model works: Stop Work, and that it did not get the words.
+        let missed = show(
+            width,
+            serde_json::json!({
+                "phase": "sending", "call": 1, "mode": "realtime", "chatId": "c1",
+                "modelName": "Kestrel 8B", "transcript": "No, stop",
+                "modelMissedWords": true, "canStopWork": true, "workRequest": 3
+            }),
+        );
+        assert_eq!(missed[0], quiet[0], "the strip moved");
+        let [line, stop] = [2, 5].map(|i| missed[i].expect("not drawn"));
+        assert!(stop.right() < strip.right() && stop.bottom() <= strip.bottom());
+        assert!(line.right() <= stop.left(), "the line runs into the button");
+
         // Both go as the call ends, whatever is still told of it.
         let over = show(
             width,
             serde_json::json!({
                 "phase": "ending", "call": 1, "mode": "realtime", "chatId": "c1",
-                "modelName": "Kestrel 8B", "reply": "Done.", "answeredByVoice": true
+                "modelName": "Kestrel 8B", "reply": "Done.", "answeredByVoice": true,
+                "modelMissedWords": true, "canStopWork": true, "workRequest": 3
             }),
         );
-        assert!(over[1].is_none() && over[2].is_none());
+        assert!(over[1].is_none() && over[2].is_none() && over[5].is_none());
         assert_eq!(over[0], quiet[0], "the strip moved");
 
         // Beside the side pane, a long name: the sentence takes both its lines
@@ -795,10 +845,11 @@ mod tests {
             serde_json::json!({
                 "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1",
                 "modelName": "Kestrel 8B Instruct Preview ".repeat(8),
-                "reply": "Done.", "answeredByVoice": true
+                "reply": "Done.", "modelMissedWords": true, "canStopWork": true, "workRequest": 3
             }),
         );
-        let [narrow, _, line, _, sentence] = long.map(|b| b.expect("not drawn"));
+        let [narrow, line, sentence, stop] = [0, 2, 4, 5].map(|i| long[i].expect("not drawn"));
+        assert!(line.right() <= stop.left() && stop.right() <= narrow.right());
         assert_eq!(narrow.size.height, strip.size.height, "the strip moved");
         // Each line is snapped to whole pixels.
         assert!((sentence.size.height - line.size.height).abs() < px(1.));
