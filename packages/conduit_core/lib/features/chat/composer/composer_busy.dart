@@ -140,10 +140,11 @@ typedef ComposerBusyActions = ({
 /// one handed to Hermes' turn to that turn's, so neither takes it: it waits in
 /// the box for the answer's end, and is sent by hand.
 ///
-/// Queue takes files alone, and files still uploading. Hermes takes words
-/// alone, and Return sends nothing while a file uploads, as an idle send
-/// waits for it. The round button starts a call only with nothing to send
-/// and no answer running, another person's included.
+/// Queue takes files alone, and files still uploading. A Hermes turn takes
+/// words alone: with [files] nothing is handed to it, as the words would go
+/// without them, and the message waits in the box for the turn's end. An idle
+/// send waits for a file still uploading. The round button starts a call only
+/// with nothing to send and no answer running, another person's included.
 ComposerBusyActions composerBusyActions(
   ComposerBusyFacts facts, {
   required bool typed,
@@ -163,7 +164,8 @@ ComposerBusyActions composerBusyActions(
     stop: facts.answering && facts.stop,
     queue:
         draft && facts.answering && !sendingDraft && facts.queue && !waits,
-    steer: typed && facts.hermes == ComposerBusyHermes.steer && !waits,
+    steer:
+        typed && !files && facts.hermes == ComposerBusyHermes.steer && !waits,
     returnKey: waits
         ? ComposerBusyReturn.nothing
         : facts.queue && draft
@@ -171,7 +173,7 @@ ComposerBusyActions composerBusyActions(
         : !draft || uploading
         ? ComposerBusyReturn.nothing
         : facts.hermes != ComposerBusyHermes.none
-        ? (typed ? ComposerBusyReturn.sendNext : ComposerBusyReturn.nothing)
+        ? (files ? ComposerBusyReturn.nothing : ComposerBusyReturn.sendNext)
         : facts.answering
         ? ComposerBusyReturn.nothing
         : ComposerBusyReturn.send,
