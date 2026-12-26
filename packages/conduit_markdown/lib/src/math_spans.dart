@@ -98,20 +98,11 @@ final class MathTokenizer {
   /// Suffix of every token.
   static const String tokenSuffix = '​​';
 
-  /// Matches `\[...\]` (block LaTeX), non-greedy, multiline.
-  static final _bracketBlockPattern = RegExp(
-    r'\\\[([\s\S]+?)\\\]',
-    multiLine: true,
-  );
-
   /// Matches `$$...$$` (block LaTeX), non-greedy, multiline.
   static final _dollarBlockPattern = RegExp(
     r'\$\$([\s\S]+?)\$\$',
     multiLine: true,
   );
-
-  /// Matches `\(...\)` (inline LaTeX), non-greedy.
-  static final _parenInlinePattern = RegExp(r'\\\(([\s\S]+?)\\\)');
 
   /// What may follow a closing `$`, for any span: whitespace,
   /// `] ) , . ; : ! ?`, or the end of the input.
@@ -207,10 +198,10 @@ final class MathTokenizer {
     var result = content;
 
     if (result.contains(r'\[')) {
-      result = result.replaceAllMapped(_bracketBlockPattern, (match) {
+      result = _replaceBetween(result, r'\[', r'\]', (source, tex) {
         final key = _record(
-          match,
-          tex: match.group(1)!.trim(),
+          source,
+          tex: tex.trim(),
           delimiter: MathDelimiter.bracket,
         );
         return '\n\n$key\n\n';
@@ -220,7 +211,7 @@ final class MathTokenizer {
     if (result.contains(r'$$')) {
       result = result.replaceAllMapped(_dollarBlockPattern, (match) {
         final key = _record(
-          match,
+          match[0]!,
           tex: match.group(1)!.trim(),
           delimiter: MathDelimiter.doubleDollar,
         );
@@ -229,10 +220,10 @@ final class MathTokenizer {
     }
 
     if (result.contains(r'\(')) {
-      result = result.replaceAllMapped(_parenInlinePattern, (match) {
+      result = _replaceBetween(result, r'\(', r'\)', (source, tex) {
         return _record(
-          match,
-          tex: match.group(1)!.trim(),
+          source,
+          tex: tex.trim(),
           delimiter: MathDelimiter.parenthesis,
         );
       });
@@ -241,7 +232,7 @@ final class MathTokenizer {
     if (result.contains(r'$')) {
       result = result.replaceAllMapped(_dollarInlinePattern, (match) {
         return _record(
-          match,
+          match[0]!,
           tex: match.group(1)!,
           delimiter: MathDelimiter.dollar,
         );
@@ -251,8 +242,44 @@ final class MathTokenizer {
     return result;
   }
 
+  /// [text] with each span from [open] to the first [close] after at least one
+  /// character replaced by what [replace] makes of it and its content.
+  ///
+  /// Stops at the first [open] that nothing closes, as nothing closes a later
+  /// one either. A pattern runs to the end of the text for each of them, which
+  /// takes seconds on a long text full of them.
+  static String _replaceBetween(
+    String text,
+    String open,
+    String close,
+    String Function(String source, String content) replace,
+  ) {
+    final buffer = StringBuffer();
+    var copied = 0;
+    while (true) {
+      final start = text.indexOf(open, copied);
+      if (start < 0) break;
+      final content = start + open.length;
+      if (content >= text.length) break;
+      final end = text.indexOf(close, content + 1);
+      if (end < 0) break;
+      buffer
+        ..write(text.substring(copied, start))
+        ..write(
+          replace(
+            text.substring(start, end + close.length),
+            text.substring(content, end),
+          ),
+        );
+      copied = end + close.length;
+    }
+    if (copied == 0) return text;
+    buffer.write(text.substring(copied));
+    return buffer.toString();
+  }
+
   String _record(
-    Match match, {
+    String source, {
     required String tex,
     required MathDelimiter delimiter,
   }) {
@@ -262,7 +289,7 @@ final class MathTokenizer {
     final key =
         '${display ? blockTokenPrefix : inlineTokenPrefix}${_next++}'
         '$tokenSuffix';
-    _spans[key] = MathSpan(tex: tex, delimiter: delimiter, source: match[0]!);
+    _spans[key] = MathSpan(tex: tex, delimiter: delimiter, source: source);
     return key;
   }
 

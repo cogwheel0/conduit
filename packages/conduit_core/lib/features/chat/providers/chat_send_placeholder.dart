@@ -322,7 +322,8 @@ Future<void> durableSend(
   /// since. Null reads the tray.
   List<FileUploadState>? attachmentStates,
 
-  /// The caller has run [prepareChatTurnBackend] for this turn already.
+  /// The caller has run [prepareChatTurnBackend] for this turn already, with
+  /// the question of its [askedBy].
   bool backendPrepared = false,
 
   /// The Hermes connection [attachmentStates] were held for, by a host that
@@ -465,6 +466,7 @@ Future<void> durableSend(
       ref,
       temporary: asked.temporary,
       agreed: agreed,
+      question: asked.question,
     );
     if (prepared != null) {
       await prepared;
@@ -1413,13 +1415,13 @@ void _refuseHermesFilesOutsideHermesChats(
   if (comparison) _refuseDeviceDocuments(attachments, states);
 }
 
-/// Refuses a message to an Open WebUI server that names a document only
-/// this device has, before anything of it is stored or sent.
+/// Refuses a message to an Open WebUI server that names a file that stays on
+/// this device ([staysOnDevice]), before anything of it is stored or sent.
 void _refuseDeviceDocuments(
   List<String>? attachments,
   List<FileUploadState> states,
 ) => refuseOtherModelFiles(
   attachments,
-  taken: (id) => !isDeviceDocumentId(id),
+  taken: (id) => !staysOnDevice(id, states),
   states: states,
 );

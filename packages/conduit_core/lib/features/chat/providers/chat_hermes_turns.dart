@@ -1130,6 +1130,7 @@ Future<void> _dispatchHermesRunFromChat(
   String? localDocumentPromptText,
   List<String> localDocumentEnvelopes = const <String>[],
   required String? reasoningEffort,
+  required HermesHistoryQuestion question,
   ChatSendPlaceholderHandle? sendHandle,
   _HermesConversationOwner? capturedOwner,
   DatabaseLifetimeLease? databaseLease,
@@ -1204,6 +1205,7 @@ Future<void> _dispatchHermesRunFromChat(
         localDocumentPromptText: localDocumentPromptText,
         localDocumentEnvelopes: localDocumentEnvelopes,
         reasoningEffort: reasoningEffort,
+        question: question,
         sendHandle: sendHandle,
         originConversation: originConversation,
         owner: owner,
@@ -1242,6 +1244,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   required String? localDocumentPromptText,
   required List<String> localDocumentEnvelopes,
   required String? reasoningEffort,
+  required HermesHistoryQuestion question,
   required ChatSendPlaceholderHandle? sendHandle,
   required Conversation? originConversation,
   required _HermesConversationOwner owner,
@@ -1469,6 +1472,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       capturedSessionConnectionIdentity: capturedSessionConnectionIdentity,
       capturedSessionRequiresConnectionIdentity: !originIsHermes,
       leavesConnection: leavesConnection,
+      question: question,
       mixedSessionProvenance: persistenceContext?.mixedSessionProvenance,
       notifier: notifier,
       registry: registry,
@@ -1602,6 +1606,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required String? capturedSessionConnectionIdentity,
   required bool capturedSessionRequiresConnectionIdentity,
   required bool leavesConnection,
+  required HermesHistoryQuestion question,
   required _HermesMixedSessionProvenance? mixedSessionProvenance,
   required ChatMessagesNotifier notifier,
   required HermesRunRegistry registry,
@@ -2019,7 +2024,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       final seeded = service is HermesSessionHistoryService &&
           history != null &&
           history.history.isNotEmpty &&
-          await _hermesHistoryGoesAlong(service);
+          await _hermesHistoryGoesAlong(service, question);
       if (seeded) noteLeftOut(history);
       final createdSessionId = seeded
           ? await service.createDesktopSession(
@@ -2712,6 +2717,7 @@ Future<void> dispatchHermesRunFromChatForTest(
   Duration lateSessionCleanupDeadline = _hermesLateSessionCleanupDeadline,
   String? voiceContext,
   bool voiceCall = false,
+  HermesHistoryQuestion? question,
 }) {
   // This seam deliberately snapshots before invoking the async dispatcher so
   // tests exercise the same ownership boundary as production callers.
@@ -2743,6 +2749,7 @@ Future<void> dispatchHermesRunFromChatForTest(
     localDocumentPromptText: localDocumentPromptText,
     localDocumentEnvelopes: localDocumentEnvelopes,
     reasoningEffort: ref.read(configuredReasoningEffortProvider),
+    question: question ?? HermesHistoryQuestion(),
     lateSessionCleanupDeadline: lateSessionCleanupDeadline,
     voiceContext: voiceContext,
     voiceCall: voiceCall,

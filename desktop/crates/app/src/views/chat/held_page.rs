@@ -324,7 +324,7 @@ impl<V: PageView + 'static> HeldPage<V> {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{Web, hold};
+pub use mac::{Web, hold, hold_at, load_at};
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -335,7 +335,7 @@ mod mac {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
-    use objc2_foundation::NSString;
+    use objc2_foundation::{NSString, NSURL};
     use objc2_web_kit::{WKUserContentController, WKWebView};
     use serde_json::Value;
     use wry::WebViewExtMacOS as _;
@@ -345,17 +345,38 @@ mod mac {
     pub struct Web {
         pub view: Retained<WKWebView>,
         pub content: Retained<WKUserContentController>,
+        /// The address its pages load at; without one, a blank page's.
+        pub address: Option<String>,
     }
 
     /// Holds `webview` to `rules`: its pages load through what this returns.
     pub fn hold(webview: &wry::WebView, rules: &Value) -> HeldPage<Web> {
+        hold_at(None, webview, rules)
+    }
+
+    /// [`hold`], with its pages loaded at `address`.
+    pub fn hold_at(
+        address: Option<String>,
+        webview: &wry::WebView,
+        rules: &Value,
+    ) -> HeldPage<Web> {
         HeldPage::new(
             Web {
                 view: Retained::into_super(webview.webview()),
                 content: webview.manager(),
+                address,
             },
             rules,
         )
+    }
+
+    /// Loads `html` in `view` as the page at `address`, or as a blank page.
+    pub fn load_at(view: &WKWebView, html: &str, address: Option<&str>) {
+        let base = address.and_then(|a| NSURL::URLWithString(&NSString::from_str(a)));
+        // SAFETY: as wry's own `load_html`.
+        unsafe {
+            view.loadHTMLString_baseURL(&NSString::from_str(html), base.as_deref());
+        }
     }
 
     /// A name no other list has, in this process or another. WebKit writes a
@@ -423,11 +444,7 @@ mod mac {
         }
 
         fn load(&self, html: &str) {
-            // SAFETY: as wry's own `load_html`.
-            unsafe {
-                self.view
-                    .loadHTMLString_baseURL(&NSString::from_str(html), None);
-            }
+            load_at(&self.view, html, self.address.as_deref());
         }
     }
 }

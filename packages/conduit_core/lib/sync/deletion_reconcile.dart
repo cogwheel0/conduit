@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
+import 'package:conduit_core/database/daos/missing_chats.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -13,7 +14,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/pull_sync.dart'
-    show kOpenWebUiChatListPageSize;
+    show kOpenWebUiChatListPageSize, kPullOverlapSeconds;
 import 'package:conduit_core/sync/read_state_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
@@ -67,6 +68,7 @@ class ReconcileResult {
     this.purged = 0,
     this.skipped = 0,
     this.aborted = false,
+    this.stored = 0,
   });
 
   /// False when the throttle skipped this run entirely (no enumeration done).
@@ -74,6 +76,9 @@ class ReconcileResult {
 
   /// Local server-keyed chats absent from the complete server id set.
   final int candidates;
+
+  /// Server chats this device lacked, stored as listed.
+  final int stored;
 
   /// Candidates confirmed gone (404/401) and hard-deleted this run.
   final int purged;
@@ -97,6 +102,11 @@ class ReconcileResult {
 /// server-keyed non-tombstoned chats, and purges a candidate ONLY after a
 /// per-chat existence probe confirms a 404/401. Throttled to once per 24h
 /// (background) or on demand (manual pull-to-refresh).
+///
+/// The other way round, a chat the server lists and this device lacks is stored
+/// as listed, its body to be read after (`readMissingChatBodies`). Open WebUI
+/// keeps the dates of an imported chat, so a chat can be new on the server and
+/// older than the watermark, and no pull reads it.
 ///
 /// Construction parity with [PullSync]/[PushSync]: constructor injection only,
 /// no Riverpod.
@@ -143,14 +153,20 @@ class DeletionReconcile {
     // And a chat renamed here meanwhile keeps its new title.
     final titleSince = _db.chatsDao.localTitleClock;
 
+    // Before the lists, whose chats may be deleted here while they are read.
+    final readAt = _db.chatsDao.beginServerRead();
+    final generation = _locks.generation;
+
     // 1. Enumerate the COMPLETE server id set: both the main list (pinned +
     //    folders + root, archived excluded server-side) and the archived list,
     //    each paged to EXHAUSTION with NO updated_at cutoff.
     final Map<String, String> completeServerChats;
     final serverReadStates = <String, int>{};
+    final listed = <ListedChat>[];
     try {
       completeServerChats = await _enumerateCompleteServerChats(
         serverReadStates,
+        listed,
       );
     } catch (error, stackTrace) {
       // A list-page failure makes the id set incomplete; purging against it
@@ -164,6 +180,9 @@ class DeletionReconcile {
       );
       return const ReconcileResult(ran: false);
     }
+
+    final stored = await _storeMissing(listed, readAt, generation);
+    if (stored == null) return const ReconcileResult(ran: false);
 
     // Open WebUI title generation updates the row title and chat blob without
     // advancing `updated_at`. A watermark pull therefore cannot recover a
@@ -199,11 +218,12 @@ class DeletionReconcile {
           'candidates': 0,
           'purged': 0,
           'skipped': 0,
+          'stored': stored,
           'titles': reconciledTitles,
           'readStates': reconciledReadStates,
         },
       );
-      return const ReconcileResult(ran: true);
+      return ReconcileResult(ran: true, stored: stored);
     }
 
     // 3. Verify the session once before the purge phase, then probe + purge
@@ -351,6 +371,7 @@ class DeletionReconcile {
         'candidates': candidates.length,
         'purged': purged,
         'skipped': skipped,
+        'stored': stored,
         'titles': reconciledTitles,
         'readStates': reconciledReadStates,
       },
@@ -360,7 +381,57 @@ class DeletionReconcile {
       candidates: candidates.length,
       purged: purged,
       skipped: skipped,
+      stored: stored,
     );
+  }
+
+  /// Stores the [listed] chats this device lacks and says how many; null when
+  /// an account-wide change has outdated the lists. One newer than the
+  /// watermark is the pull's: it may be on its way here, or a chat made here
+  /// whose creation got no answer.
+  Future<int?> _storeMissing(
+    List<ListedChat> listed,
+    int readAt,
+    int generation,
+  ) async {
+    final pulled =
+        await _db.syncMetaDao.getPullWatermark() - kPullOverlapSeconds;
+    final held = await _db.chatsDao.heldChatIds();
+    final missing = [
+      for (final chat in listed)
+        if (chat.updatedAt <= pulled && !held.contains(chat.id)) chat,
+    ];
+    if (missing.isEmpty) return 0;
+    var pinned = const <String>{};
+    try {
+      pinned = await _client.getPinnedChatIds();
+    } catch (error, stackTrace) {
+      // The next pull brings the pins in line.
+      DebugLogger.error(
+        'reconcile-pins-failed',
+        scope: 'sync/reconcile',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    bool outdated() => _locks.generation != generation || _locks.barrierActive;
+    final stored = await _db.chatsDao.storeListedChats(
+      [
+        for (final chat in missing)
+          (
+            id: chat.id,
+            title: chat.title,
+            createdAt: chat.createdAt,
+            updatedAt: chat.updatedAt,
+            lastReadAt: chat.lastReadAt,
+            pinned: pinned.contains(chat.id),
+            archived: chat.archived,
+          ),
+      ],
+      readAt: readAt,
+      outdated: outdated,
+    );
+    return outdated() ? null : stored;
   }
 
   /// Whether every probe in [reconcileValveSample] of [candidates] reports
@@ -393,13 +464,27 @@ class DeletionReconcile {
   /// Pages BOTH the main and archived lists to exhaustion (page until a page
   /// returns fewer than [kOpenWebUiChatListPageSize] items), unioning every
   /// id. NO `updated_at` early-stop — every page is read. Rows that carry a
-  /// `last_read_at` also land in [readStates].
+  /// `last_read_at` also land in [readStates], and every dated one in
+  /// [listed].
   Future<Map<String, String>> _enumerateCompleteServerChats(
     Map<String, int> readStates,
+    List<ListedChat> listed,
   ) async {
     final chats = <String, String>{};
-    await _pageToExhaustion(_client.getChatListPage, chats, readStates);
-    await _pageToExhaustion(_client.getArchivedChatListPage, chats, readStates);
+    await _pageToExhaustion(
+      _client.getChatListPage,
+      chats,
+      readStates,
+      listed,
+      archived: false,
+    );
+    await _pageToExhaustion(
+      _client.getArchivedChatListPage,
+      chats,
+      readStates,
+      listed,
+      archived: true,
+    );
     return chats;
   }
 
@@ -407,7 +492,9 @@ class DeletionReconcile {
     Future<List<Map<String, dynamic>>> Function(int page) fetch,
     Map<String, String> into,
     Map<String, int> readStates,
-  ) async {
+    List<ListedChat> listed, {
+    required bool archived,
+  }) async {
     var page = 1;
     while (true) {
       final items = await fetch(page);
@@ -417,6 +504,19 @@ class DeletionReconcile {
         final title = item['title'];
         final lastReadAt = item['last_read_at'];
         if (id is String && id.isNotEmpty) {
+          if (item['updated_at'] case final num updatedAt
+              when !into.containsKey(id)) {
+            final createdAt = item['created_at'];
+            listed.add((
+              id: id,
+              title: title is String ? title : '',
+              createdAt: (createdAt is num ? createdAt : updatedAt).toInt(),
+              updatedAt: updatedAt.toInt(),
+              lastReadAt: lastReadAt is num ? lastReadAt.toInt() : null,
+              pinned: false,
+              archived: archived,
+            ));
+          }
           into.putIfAbsent(id, () => title is String ? title : '');
           if (lastReadAt is num) {
             readStates.putIfAbsent(id, () => lastReadAt.toInt());

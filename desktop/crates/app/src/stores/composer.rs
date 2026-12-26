@@ -1793,9 +1793,14 @@ impl ComposerStore {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 let newest = s.options_set.end(number);
-                // Another draft, account or model since: not its answer.
-                if !s.still_asking(&asked) || new_chat && !s.new_chat.has(pick) {
-                    s.effort_for_aside(&asked, pick, result, cx);
+                // Another draft, account or model since: not its answer. A new
+                // chat's is told by the pick, also after another was shown.
+                let shown = match new_chat {
+                    true => s.new_chat.has(pick) && s.asked_of_shown(&asked),
+                    false => s.still_asking(&asked),
+                };
+                if !shown {
+                    s.effort_for_waiting(&asked, pick, result, cx);
                     return;
                 }
                 match result {
@@ -1814,6 +1819,9 @@ impl ComposerStore {
                     }
                     Err(e) => {
                         log::warn!("models.setReasoningEffort: {e}");
+                        if s.new_chat.overtaken(pick) {
+                            return;
+                        }
                         // Read meanwhile, but not shown.
                         s.refresh_model_options(cx);
                         cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
@@ -4474,7 +4482,7 @@ impl ComposerStore {
     /// it, so the next new chat does not take them too.
     pub fn forget_sent_params(&mut self, sent: Turn, cx: &mut Context<Self>) {
         self.new_chat.taken(sent);
-        self.aside_taken(sent);
+        self.waiting_taken(sent);
         // What the model menu shows may have gone with it.
         self.follow_model_options(cx);
         cx.notify();
@@ -5508,19 +5516,20 @@ pub fn beyond_account_rights(model: &ModelSummary) -> bool {
 /// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
 /// offers it); else by the name the answer kept when it was written
 /// (`fallback`, a Hermes answer's agent id after a confirmed model switch,
-/// as the phone's header falls back to it); else as it is.
+/// as the phone's header falls back to it); else as it is. A Hermes agent's
+/// id is the same on every connection: there the kept name comes first, unless
+/// it is only the id.
 pub fn answer_model_name(list: Option<&ModelList>, id: &str, fallback: Option<&str>) -> String {
+    let kept = fallback.map(str::trim).filter(|f| !f.is_empty());
+    if let Some(kept) = kept.filter(|kept| is_hermes_agent_id(id) && *kept != id) {
+        return kept.to_string();
+    }
     list.and_then(|list| {
         find_model(list, id)
             .map(|m| m.name.clone())
             .or_else(|| list.agent_names.get(id).cloned())
     })
-    .or_else(|| {
-        fallback
-            .map(str::trim)
-            .filter(|f| !f.is_empty())
-            .map(str::to_string)
-    })
+    .or_else(|| kept.map(str::to_string))
     .unwrap_or_else(|| id.to_string())
 }
 
@@ -5678,23 +5687,34 @@ pub fn picker_rows(
     rows
 }
 
-/// Models whose name or id matches `query`: those that start with it first.
+/// Models whose name, id, connection or place ([`model_place`]) matches
+/// `query`: those that start with it first, and last those only their
+/// connection or place names.
 pub fn match_models<'a>(
     query: &str,
     models: &'a [ModelSummary],
     limit: usize,
 ) -> Vec<&'a ModelSummary> {
     let query = query.to_lowercase();
-    let (mut starts, mut contains) = (vec![], vec![]);
+    let (mut starts, mut contains, mut beside) = (vec![], vec![], vec![]);
     for m in models {
         let (name, id) = (m.name.to_lowercase(), m.id.to_lowercase());
         if name.starts_with(&query) || id.starts_with(&query) {
             starts.push(m);
         } else if name.contains(&query) || id.contains(&query) {
             contains.push(m);
+        } else if m
+            .connection
+            .iter()
+            .cloned()
+            .chain(model_place(m))
+            .any(|at| at.to_lowercase().contains(&query))
+        {
+            beside.push(m);
         }
     }
     starts.extend(contains);
+    starts.extend(beside);
     starts.truncate(limit);
     starts
 }
@@ -6338,6 +6358,19 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["mini-2", "a/mini"]);
         assert_eq!(match_models("", &models, 2).len(), 2);
+
+        // What a row shows under the name finds it too, after the names.
+        let mut here = model("d", "Llama");
+        here.connection = Some("Pier models".into());
+        let mut there = model("t", "Qwen");
+        there.device = Some("Studio Mac \u{b7} Pier lab".into());
+        let found = [here, there, model("p", "The pier")];
+        let ids = |query: &str| -> Vec<String> {
+            let found = match_models(query, &found, 8);
+            found.iter().map(|m| m.id.clone()).collect()
+        };
+        assert_eq!(ids("pier"), ["p", "d", "t"]);
+        assert_eq!(ids("studio"), ["t"]);
         let mut direct = model("d", "Llama");
         direct.connection = Some("Local".into());
         assert_eq!(model_label(&direct), "Llama \u{b7} Local");

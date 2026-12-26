@@ -804,7 +804,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     ];
     refuseOtherModelFiles(
       [for (final state in states) state.fileId!],
-      taken: (id) => !isDeviceDocumentId(id),
+      taken: (id) => !staysOnDevice(id, states),
       states: states,
     );
   }

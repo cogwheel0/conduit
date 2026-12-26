@@ -20,6 +20,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 
@@ -734,6 +735,10 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     );
     read(chatBackOpensListProvider.notifier)
         .switchTo(conversation, chatOnScreen: chatPageOnScreen());
+    read(attachedFilesProvider.notifier).chatChanged(
+      from: read(activeConversationProvider)?.id,
+      to: conversation.id,
+    );
     read(activeConversationProvider.notifier).set(conversation);
 
     if (context.mounted) {

@@ -44,6 +44,9 @@ impl Aside {
     }
 }
 
+/// The settings of a composition that waits, and the model shown with it.
+type Waiting<'a> = (&'a mut new_chat::NewChatSettings, Option<&'a str>);
+
 /// The composition from outside, until it is sent or ends.
 #[derive(Default)]
 pub(super) struct Outside {
@@ -53,6 +56,10 @@ pub(super) struct Outside {
     /// Its words, their mentions and its model while another chat is shown.
     left: (String, Vec<ComposerMentionDto>),
     model: Option<String>,
+    /// Its own settings, while another chat is shown, and the model shown with
+    /// it.
+    settings: Option<new_chat::NewChatSettings>,
+    shown: Option<String>,
 }
 
 /// What a request brings belongs to the new chat it opened: to its draft, or to
@@ -307,9 +314,14 @@ impl ComposerStore {
         self.store_with_aside(text, cx);
         if self.outside_ends(false, text) {
             self.outside = None;
-        } else if let Some(outside) = &mut self.outside {
-            outside.left.0 = text.to_string();
-            outside.model = self.draft_model.clone();
+        } else {
+            let settings = self.no_settings();
+            let shown = self.selected_model().map(|m| m.id.clone());
+            if let Some(outside) = &mut self.outside {
+                outside.left.0 = text.to_string();
+                outside.model = self.draft_model.clone();
+                (outside.settings, outside.shown) = (Some(settings), shown);
+            }
             cx.emit(ComposerEvent::OutsideLeft);
         }
     }
@@ -332,13 +344,19 @@ impl ComposerStore {
         if !self.in_new_chat() {
             return false;
         }
-        if let Some(outside) = &self.outside {
+        if let Some(outside) = &mut self.outside {
             self.draft_unknown = true;
             self.draft_model = outside.model.clone();
+            if let Some(settings) = outside.settings.take() {
+                self.new_chat = settings;
+            }
             cx.emit(ComposerEvent::DraftBack(outside.left.0.clone(), vec![]));
             if self.aside.as_ref().is_some_and(Aside::unread) {
                 self.read_aside(cx);
             }
+            self.follow_model_options(cx);
+            // Its effort can have been answered while it waited.
+            self.refresh_model_options(cx);
             return true;
         }
         let Some(mut aside) = self.aside.take() else {
@@ -367,38 +385,55 @@ impl ComposerStore {
         true
     }
 
-    /// The answer to an effort `asked` for the draft that was put aside since
-    /// with the same model: its own settings take it. What the model offers is
-    /// read again when the draft is back.
-    pub(super) fn effort_for_aside(
+    /// The draft put aside, and the composition from outside while another chat
+    /// is shown.
+    fn waiting(&mut self) -> impl Iterator<Item = Waiting<'_>> {
+        let aside = self.aside.iter_mut();
+        let outside = self.outside.iter_mut();
+        aside
+            .map(|a| (&mut a.settings, a.shown.as_deref()))
+            .chain(outside.filter_map(|o| Some((o.settings.as_mut()?, o.shown.as_deref()))))
+    }
+
+    /// The answer to an effort `asked` for a composition that waits since, with
+    /// the same model: its own settings take it. What the model offers is read
+    /// again when it is back.
+    pub(super) fn effort_for_waiting(
         &mut self,
         asked: &Asked,
         pick: Turn,
         answer: Result<ModelOptionsDto, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        let aside = self.aside.as_ref().filter(|a| a.settings.has(pick));
-        let shown = aside.and_then(|aside| aside.shown.as_deref());
-        if !shown.is_some_and(|model| self.asked_of(asked, model)) {
+        if !self.asked_here(asked) {
             return;
         }
-        let options = match answer {
-            Ok(options) => options,
+        let Some((settings, _)) = self
+            .waiting()
+            .find(|(settings, shown)| settings.has(pick) && asked.is_for(*shown))
+        else {
+            return;
+        };
+        match answer {
+            Ok(options) => {
+                if let Some(draft) = &options.draft {
+                    settings.picked(pick, draft);
+                }
+            }
             Err(e) => {
                 log::warn!("models.setReasoningEffort: {e}");
-                cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
-                return;
+                if !settings.overtaken(pick) {
+                    cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
+                }
             }
-        };
-        if let (Some(aside), Some(draft)) = (&mut self.aside, &options.draft) {
-            aside.settings.picked(pick, draft);
         }
     }
 
-    /// The settings `sent` with a message of the draft put aside went with it.
-    pub(super) fn aside_taken(&mut self, sent: Turn) {
-        if let Some(aside) = &mut self.aside {
-            aside.settings.taken(sent);
+    /// The settings `sent` with a message of a composition that waits went with
+    /// it.
+    pub(super) fn waiting_taken(&mut self, sent: Turn) {
+        for (settings, _) in self.waiting() {
+            settings.taken(sent);
         }
     }
 
