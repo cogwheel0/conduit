@@ -29,7 +29,9 @@ import 'event_bus.dart';
 /// for a person on either, and its request only goes.
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
-    : _promptTimeout = promptTimeout ?? const Duration(minutes: 5);
+    : _promptTimeout = promptTimeout ?? const Duration(minutes: 5) {
+    _events.tap(_followRemaps);
+  }
 
   final EventBus _events;
 
@@ -42,6 +44,43 @@ final class UiRequestsService implements UiRequestPort {
 
   final Map<String, ({UiRequest request, Completer<UiResponse> answer})>
   _pending = <String, ({UiRequest request, Completer<UiResponse> answer})>{};
+
+  /// Chats' new ids by their old ones (`route.remap`).
+  final Map<String, String> _moved = <String, String>{};
+
+  /// A chat's id moved: the requests that name it do so by its new one from
+  /// now on, also for a window that connects later ([pending]).
+  void _followRemaps(String event, String? _, Map<String, dynamic> payload) {
+    if (event != ConduitEvents.routeRemap) return;
+    final remap = RouteRemap.fromJson(payload);
+    if (remap.fromId == remap.toId) return;
+    // An id a chat has again leads nowhere.
+    _moved
+      ..remove(remap.toId)
+      ..[remap.fromId] = remap.toId;
+    _pending.updateAll(
+      (_, entry) => (request: _named(entry.request), answer: entry.answer),
+    );
+  }
+
+  /// [request] with its chat's id of today.
+  UiRequest _named(UiRequest request) {
+    String? now(Object? id) {
+      String? current;
+      for (var next = _moved[id]; next != null; next = _moved[next]) {
+        current = next;
+      }
+      return current;
+    }
+
+    final detail = now(request.detail['chatId']);
+    final arg = now(request.messageArgs['chatId']);
+    if (detail == null && arg == null) return request;
+    return request.copyWith(
+      detail: {...request.detail, 'chatId': ?detail},
+      messageArgs: {...request.messageArgs, 'chatId': ?arg},
+    );
+  }
 
   /// Requests a window answered (not settled with their default), until
   /// the one who asked reads the answer.
@@ -586,16 +625,18 @@ final class UiRequestsService implements UiRequestPort {
     Future<void>? until,
     bool held = false,
   }) {
-    final request = UiRequest(
-      requestId: _uuid.v4(),
-      kind: kind,
-      messageCode: messageCode,
-      messageArgs: args,
-      detail: detail,
-      timeoutMs: timeout?.inMilliseconds,
-      defaultChoice: defaultChoice,
-      inputType: inputType,
-      options: options,
+    final request = _named(
+      UiRequest(
+        requestId: _uuid.v4(),
+        kind: kind,
+        messageCode: messageCode,
+        messageArgs: args,
+        detail: detail,
+        timeoutMs: timeout?.inMilliseconds,
+        defaultChoice: defaultChoice,
+        inputType: inputType,
+        options: options,
+      ),
     );
     // Nobody to ask means the conservative answer, now. Waiting would hang
     // the turn on a question that cannot be seen.

@@ -45,6 +45,29 @@ void main() {
     expect(await broker.promptForText(title: 'Name?'), isNull);
   });
 
+  test('a request names its chat by the id of today, for a window that '
+      'connects later and in a question asked under the old one', () async {
+    openWindow();
+    unawaited(broker.confirm(title: 'Switch?', chatId: 'local:1'));
+    unawaited(broker.confirm(title: 'Another chat?', chatId: 'chat-b'));
+    void moves(String from, String to) => events.emit(
+      ConduitEventSpecs.routeRemap,
+      RouteRemap(fromId: from, toId: to),
+    );
+    moves('local:1', 'local:2');
+    moves('local:2', 'c42');
+    List<Object?> waiting() => [
+      for (final request in broker.pending) request.detail['chatId'],
+    ];
+    expect(waiting(), ['c42', 'chat-b']);
+    unawaited(broker.promptForText(title: 'Which one?', chatId: 'local:1'));
+    expect(lastRequest().detail['chatId'], 'c42');
+    expect(waiting(), ['c42', 'chat-b', 'c42']);
+    // Back under an id it had before.
+    moves('c42', 'local:1');
+    expect(waiting(), ['local:1', 'chat-b', 'local:1']);
+  });
+
   test('a confirmation goes to the windows and waits for them', () async {
     openWindow();
     final answer = broker.confirm(title: 'Run tool?', message: 'rm -rf');

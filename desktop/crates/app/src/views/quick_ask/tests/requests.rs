@@ -96,8 +96,7 @@ fn a_question_shows_where_its_message_was_sent_from(cx: &mut TestAppContext) {
     assert_eq!(shown(vcx), (false, true));
 }
 
-/// A question up while its chat gets the server's id stays in Quick Ask, and
-/// so does one raised again under the old id.
+/// A question up while its chat gets the server's id stays in Quick Ask.
 #[gpui_kit::test]
 fn a_question_stays_while_its_chat_gets_another_id(cx: &mut TestAppContext) {
     let (_daemon, stores, view, vcx, _temp) = bench(cx);
@@ -109,21 +108,19 @@ fn a_question_stays_while_its_chat_gets_another_id(cx: &mut TestAppContext) {
     for kind in [UiRequestKind::Confirm, UiRequestKind::HermesModelSwitch] {
         let id = format!("{kind:?}");
         let question = asked(&id, kind, Some("local:1"));
-        for _ in 0..2 {
-            stores
-                .ui_requests
-                .update(vcx, |u, cx| u.on_request(question.clone(), cx));
-            vcx.update(|_, cx| stores.on_route_remap("local:1".into(), "c42".into(), cx));
-            vcx.run_until_parked();
-            let shown = vcx.update(|_, cx| {
-                (
-                    view.read(cx).requests.approvals.read(cx).has_request(cx),
-                    main.read(cx).has_request(cx),
-                    stores.ui_requests.read(cx).waits_in_chat("c42"),
-                )
-            });
-            assert_eq!(shown, (true, false, true), "{kind:?}");
-        }
+        stores
+            .ui_requests
+            .update(vcx, |u, cx| u.on_request(question, cx));
+        vcx.update(|_, cx| stores.on_route_remap("local:1".into(), "c42".into(), cx));
+        vcx.run_until_parked();
+        let shown = vcx.update(|_, cx| {
+            (
+                view.read(cx).requests.approvals.read(cx).has_request(cx),
+                main.read(cx).has_request(cx),
+                stores.ui_requests.read(cx).waits_in_chat("c42"),
+            )
+        });
+        assert_eq!(shown, (true, false, true), "{kind:?}");
         stores
             .ui_requests
             .update(vcx, |u, cx| u.on_settled(&id, cx));
@@ -227,4 +224,44 @@ fn a_long_card_keeps_its_buttons_and_the_message_box_in_the_panel(cx: &mut TestA
         store.update(vcx, |s, cx| s.on_event(&event(serde_json::Value::Null), cx));
         vcx.run_until_parked();
     }
+}
+
+/// A tool approval drawn, then covered by a form of the same chat that is not
+/// filled in: neither key reaches the approval. Once the form has gone, it
+/// does.
+#[gpui_kit::test]
+fn a_key_never_answers_the_card_under_the_one_shown(cx: &mut TestAppContext) {
+    let (daemon, stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatPromptsGet>(|_| {
+        Ok(serde_json::json!({"chatId": "chat-q", "prompt": {
+            "id": "live:1", "chatId": "chat-q", "kind": "toolApproval", "title": "tide_table",
+        }}))
+    });
+    daemon.on::<methods::ChatPromptsDecide>(|_| Ok(serde_json::json!({"accepted": true})));
+    view.update_in(vcx, |v, window, cx| {
+        v.open_chat("chat-q".into(), window, cx);
+        v.focus_composer(window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(view.read_with(vcx, |v, cx| v.requests.prompt.read(cx).has_prompt(cx)));
+
+    let mut form = asked("form", UiRequestKind::HermesClarify, Some("chat-q"));
+    form.detail["questions"] = serde_json::json!([
+        {"id": "q1", "text": "Which room?", "choices": [{"value": "a"}]},
+    ]);
+    stores
+        .ui_requests
+        .update(vcx, |u, cx| u.on_request(form, cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(AllowRequest);
+    vcx.run_until_parked();
+    assert!(daemon.calls::<methods::ChatPromptsDecide>().is_empty());
+
+    stores
+        .ui_requests
+        .update(vcx, |u, cx| u.on_settled("form", cx));
+    vcx.run_until_parked();
+    vcx.dispatch_action(AllowRequest);
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::ChatPromptsDecide>().len(), 1);
 }

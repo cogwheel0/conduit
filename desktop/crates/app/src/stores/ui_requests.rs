@@ -13,7 +13,7 @@
 //! `hermes.decisions.answer` instead ([`UiRequestsStore::answer_hermes`]),
 //! which waits for Hermes to take it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -678,9 +678,6 @@ pub struct UiRequestsStore {
     pub hermes_failed: HashSet<String>,
     /// The chat Quick Ask has: its questions are asked there.
     quick_chat: Option<String>,
-    /// Chats' new ids by their old ones (`route.remap`), for a question
-    /// raised again under the old one.
-    moved: HashMap<String, String>,
 }
 
 impl EventEmitter<UiRequestsEvent> for UiRequestsStore {}
@@ -695,7 +692,6 @@ impl UiRequestsStore {
             error_for: None,
             hermes_failed: HashSet::new(),
             quick_chat: None,
-            moved: HashMap::new(),
         }
     }
 
@@ -755,16 +751,15 @@ impl UiRequestsStore {
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
         self.answering.clear();
-        self.moved.clear();
         cx.notify();
     }
 
-    /// `route.remap`: the questions of chat `from` are `to`'s.
+    /// `route.remap`: the questions of chat `from` are `to`'s. One the daemon
+    /// sends from now on names `to` itself.
     pub fn on_remap(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         if from == to {
             return;
         }
-        self.moved.insert(from.to_string(), to.to_string());
         for request in &mut self.queue {
             rename_chat(request, from, to);
         }
@@ -774,15 +769,7 @@ impl UiRequestsStore {
     /// `ui.request`. The same request raised again is refreshed in place
     /// (what it says may have changed), not announced again: its card keeps
     /// what is typed into it.
-    pub fn on_request(&mut self, mut request: UiRequest, cx: &mut Context<Self>) {
-        // Once more than there are ids to follow would be a circle.
-        for _ in 0..self.moved.len() {
-            let Some((from, to)) = named_chat(&request).and_then(|c| self.moved.get_key_value(c))
-            else {
-                break;
-            };
-            rename_chat(&mut request, from, to);
-        }
+    pub fn on_request(&mut self, request: UiRequest, cx: &mut Context<Self>) {
         if let Some(shown) = self
             .queue
             .iter_mut()

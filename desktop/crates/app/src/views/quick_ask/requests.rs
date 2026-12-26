@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Div, Entity, Stateful, Window, canvas, div, px};
+use gpui_kit::{App, Context, Div, Entity, Stateful, Window, canvas, div, px};
 
 use super::QuickAskView;
 use crate::actions::{AllowRequest, DenyRequest, FocusComposer};
@@ -45,6 +45,13 @@ impl Requests {
     }
 }
 
+/// Which of the cards is on screen: one at a time.
+#[derive(Clone, Copy, PartialEq)]
+enum ShownCard {
+    Approval,
+    Prompt,
+}
+
 impl QuickAskView {
     /// The cards follow the chat Quick Ask has, also under a new id and while
     /// the panel is hidden.
@@ -55,18 +62,35 @@ impl QuickAskView {
         (self.requests.prompt).update(cx, |p, cx| p.follow(store, cx));
     }
 
-    /// ⌥⌘↩ / ⌥⌘⌫, as in the main window: the first card on screen.
+    /// The one card that is drawn, and that the shortcuts go to.
+    fn shown_card(&self, cx: &App) -> Option<ShownCard> {
+        if self.requests.approvals.read(cx).has_request(cx) {
+            Some(ShownCard::Approval)
+        } else if self.chat.is_some() && self.requests.prompt.read(cx).has_prompt(cx) {
+            Some(ShownCard::Prompt)
+        } else {
+            None
+        }
+    }
+
+    /// ⌥⌘↩ / ⌥⌘⌫, as in the main window: the card on screen. One it can't
+    /// take (a form not filled in yet) does nothing.
     fn answer_request(&mut self, allow: bool, cx: &mut Context<Self>) {
-        let answered = (self.requests.approvals)
-            .update(cx, |a, cx| if allow { a.allow(cx) } else { a.deny(cx) });
-        if !answered {
-            self.requests.prompt.update(cx, |p, cx| {
-                if allow {
-                    p.primary(cx)
-                } else {
-                    p.secondary(cx)
-                }
-            });
+        match self.shown_card(cx) {
+            Some(ShownCard::Approval) => {
+                (self.requests.approvals)
+                    .update(cx, |a, cx| if allow { a.allow(cx) } else { a.deny(cx) });
+            }
+            Some(ShownCard::Prompt) => {
+                self.requests.prompt.update(cx, |p, cx| {
+                    if allow {
+                        p.primary(cx)
+                    } else {
+                        p.secondary(cx)
+                    }
+                });
+            }
+            None => {}
         }
     }
 
@@ -85,9 +109,8 @@ impl QuickAskView {
     /// for it, so it gets the room the message box leaves, and the message
     /// box stays small beside it.
     pub(super) fn requests_and_composer(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let asked = self.requests.approvals.read(cx).has_request(cx);
-        let prompted = !asked && self.requests.prompt.read(cx).has_prompt(cx);
-        (self.composer).update(cx, |c, cx| c.set_crowded(asked || prompted, cx));
+        let shown = self.shown_card(cx);
+        (self.composer).update(cx, |c, cx| c.set_crowded(shown.is_some(), cx));
         let height = self.requests.composer_height.clone();
         let room = f32::from(window.viewport_size().height) - AROUND - height.get();
         let room = Some(px(room.max(LEAST_ROOM)));
@@ -108,9 +131,10 @@ impl QuickAskView {
         );
         div()
             .child(self.requests.approvals.clone())
-            .when(self.chat.is_some() && !asked, |d| {
-                d.child(self.requests.prompt.clone())
-            })
+            .when(
+                self.chat.is_some() && shown != Some(ShownCard::Approval),
+                |d| d.child(self.requests.prompt.clone()),
+            )
             .child(
                 div()
                     .relative()
