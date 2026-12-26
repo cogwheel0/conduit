@@ -1878,6 +1878,8 @@ impl ChatPane {
                 }
             }
             ConnectionEvent::Daemon(event) => {
+                self.composer_store
+                    .update(cx, |c, cx| c.comparison_heard(event, cx));
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
                         self.composer_store.update(cx, |c, cx| c.models_changed(cx));

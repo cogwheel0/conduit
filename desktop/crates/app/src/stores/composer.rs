@@ -1889,6 +1889,7 @@ impl ComposerStore {
         }
         self.lay_pins_over(&mut list);
         self.models = Some(list);
+        self.comparison_changed(cx);
         self.models_for = Some(query);
         self.keep_picker_list();
         self.list_failed = None;

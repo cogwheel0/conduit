@@ -509,6 +509,8 @@ impl QuickAskView {
                 }
             }
             ConnectionEvent::Daemon(event) => {
+                self.composer_store
+                    .update(cx, |c, cx| c.comparison_heard(event, cx));
                 if matches!(
                     event.as_ref(),
                     Event::ModelsChanged | Event::AccountsChanged(_)

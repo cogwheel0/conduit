@@ -105,3 +105,93 @@ fn the_models_that_search_or_draw_alone_are_named(cx: &mut TestAppContext) {
     assert!(said(cx).is_empty());
     assert!(!shown(cx));
 }
+
+/// A saved chat's settings are not in what is asked: the answer is asked for
+/// again once something it goes by has changed, and stays until that is there.
+#[gpui_kit::test]
+fn a_saved_chats_line_follows_its_settings_and_its_models(cx: &mut TestAppContext) {
+    use conduit_protocol::{ChatsChanged, Event};
+    let daemon = FakeDaemon::new();
+    let (view, cx, _) = composer_on(daemon.clone(), cx);
+    let offered = ComposerOptions {
+        web_search: true,
+        ..Default::default()
+    };
+    daemon.returns::<methods::ComposerOptions>(offered.clone());
+    daemon.returns::<methods::ModelsList>(ModelList {
+        models: vec![model("k", "Kestrel"), model("owl", "Owl")],
+        selected_id: Some("k".into()),
+        ..Default::default()
+    });
+    let alone = |ids: &[&str]| ComparisonFeaturesDto {
+        web_search: ids.iter().map(|id| id.to_string()).collect(),
+        ..Default::default()
+    };
+    daemon.returns::<methods::ComposerComparison>(alone(&["k"]));
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    store.update(cx, |s, cx| {
+        let chat = crate::stores::composer::DraftKey {
+            chat_id: Some("chat-kiln".into()),
+            folder_id: None,
+        };
+        s.switch_draft(Some(chat), "", cx);
+        s.refresh_models(cx)
+    });
+    cx.run_until_parked();
+    set_options(&view, offered, cx);
+    store.update(cx, |s, cx| {
+        s.toggle_compare_with(model("owl", "Owl"), cx);
+        s.toggle_web_search(cx);
+    });
+    cx.run_until_parked();
+    let said = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |c, cx| {
+            super::super::comparison::words(c.composer.read(cx), cx.l10n())
+        })
+    };
+    let asked = || daemon.calls::<methods::ComposerComparison>().len();
+    let only = ["Only Kestrel searches the web."];
+    assert_eq!(said(cx), only);
+    let before = asked();
+
+    let changed = |chat: Option<&str>| {
+        Event::ChatsChanged(ChatsChanged {
+            chat_id: chat.map(Into::into),
+            ..Default::default()
+        })
+    };
+    // Another chat's settings say nothing of this one.
+    store.update(cx, |s, cx| {
+        s.comparison_heard(&changed(Some("chat-glaze")), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(asked(), before);
+
+    // Tool Calling was set to Legacy, here or in another window: the server
+    // searches for both now.
+    daemon.returns::<methods::ComposerComparison>(alone(&[]));
+    let held = daemon.hold::<methods::ComposerComparison>();
+    store.update(cx, |s, cx| {
+        s.comparison_heard(&changed(Some("chat-kiln")), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(asked(), before + 1);
+    assert_eq!(said(cx), only, "gone before the answer was there");
+    held.release();
+    cx.run_until_parked();
+    assert!(said(cx).is_empty());
+
+    // So were the account's own defaults, and what it may do on the server.
+    for event in [Event::SettingsInterfaceChanged, Event::CapabilitiesChanged] {
+        let before = asked();
+        store.update(cx, |s, cx| s.comparison_heard(&event, cx));
+        cx.run_until_parked();
+        assert_eq!(asked(), before + 1, "{event:?}");
+    }
+
+    // The models are listed again, by the same ids: one can do more now.
+    daemon.returns::<methods::ComposerComparison>(alone(&["owl"]));
+    store.update(cx, |s, cx| s.models_changed(cx));
+    cx.run_until_parked();
+    assert_eq!(said(cx), ["Only Owl searches the web."]);
+}
