@@ -954,6 +954,8 @@
   "voiceInputUnavailable": "語音輸入不可用",
   "failedToStartDictation": "啟動聽寫失敗",
   "noteNotFound": "找不到筆記",
+  "noteNotOnDevice": "此筆記尚未儲存到此裝置。請連線後開啟。",
+  "madeItemCanvas": "畫布",
   "untitled": "無標題",
   "today": "今天",
   "yesterday": "昨天",

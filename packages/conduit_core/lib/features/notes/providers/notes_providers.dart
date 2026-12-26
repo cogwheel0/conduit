@@ -116,6 +116,19 @@ bool _canUseCachedNoteAfterDetailError(Object error) {
   return error.type != DioExceptionType.badResponse;
 }
 
+/// Whether [error], from reading a note, says only that its server was not
+/// reached: nobody knows then whether the note is there.
+bool noteServerNotReached(Object error) {
+  if (error is! DioException || error.type == DioExceptionType.cancel) {
+    return false;
+  }
+  final status = error.response?.statusCode;
+  return status == null
+      ? error.type != DioExceptionType.badResponse
+      // A proxy's word, while the server behind it is stopped.
+      : (status == 404 || status >= 500) && !isOpenWebUiError(error.response);
+}
+
 /// A 403 on the note detail is the server withdrawing this account's read
 /// access, not a missing note, so the cached read eligibility is retired. The
 /// row, any draft in it and any refused operation stay. A refusal that reached

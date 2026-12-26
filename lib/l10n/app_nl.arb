@@ -954,6 +954,8 @@
   "voiceInputUnavailable": "Spraakinvoer niet beschikbaar",
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
+  "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
+  "madeItemCanvas": "Canvas",
   "untitled": "Naamloos",
   "today": "Vandaag",
   "yesterday": "Gisteren",

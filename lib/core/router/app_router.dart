@@ -35,6 +35,7 @@ import '../../features/navigation/widgets/sidebar_tab_registry.dart';
 import '../../shared/widgets/adaptive_route_shell.dart';
 import '../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../features/channels/views/channel_page.dart';
+import '../../features/notes/utils/note_from_chat.dart';
 import '../../features/notes/views/note_editor_page.dart';
 import '../../features/settings/pages/server_address_settings_pages.dart'
     show serverAddressPageId, serverAddressesPageId;
@@ -184,6 +185,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
               name: RouteNames.chat,
               pageBuilder: (context, state) =>
                   _buildNoTransitionPage(state: state, child: const ChatPage()),
+              routes: [
+                chatNoteRoute(
+                  (state, child) =>
+                      _buildPlatformPage(state: state, child: child),
+                ),
+              ],
             ),
             GoRoute(
               path: Routes.folder,
