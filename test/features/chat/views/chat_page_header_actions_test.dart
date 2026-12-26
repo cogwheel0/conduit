@@ -428,7 +428,8 @@ void main() {
           "Your screen wasn't sent. Open the chat you want and ask again.",
         );
         var said = false;
-        for (var i = 0; i < 24; i++) {
+        // Behind "Chat saved", which comes in either case.
+        for (var i = 0; i < 45; i++) {
           await tester.pump(const Duration(milliseconds: 200));
           said |= notSent.tryEvaluate();
         }

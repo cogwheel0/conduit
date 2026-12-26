@@ -133,6 +133,19 @@ const String kDirectChatOtherModelMessage =
 const String kTemporaryChatNotAllowedMessage =
     'This account may not have temporary chats; turn it off to send.';
 
+/// A file for the Open WebUI server, whose account may not add any
+/// (`chat.file_upload`): it goes nowhere.
+final class UploadsNotAllowedException implements FileRefusalException {
+  const UploadsNotAllowedException();
+
+  @override
+  FileRefusal get refusal =>
+      const FileRefusal(FileRefusalReason.uploadsNotAllowed);
+
+  @override
+  String toString() => '$refusal';
+}
+
 /// A file of a message its chat's send will refuse, for [refusal]: it is
 /// uploaded nowhere.
 final class AttachmentRouteRefusedException implements Exception {

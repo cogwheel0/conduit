@@ -5821,6 +5821,7 @@
   "fileRefusalAttachedElsewhere": "Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.",
   "queuedFileForAnotherModel": "{name} is toegevoegd voor een ander model. Kies dat model opnieuw of verwijder het bestand.",
   "fileRefusalAttachedForAnotherModel": "{name} is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.",
+  "fileRefusalUploadsNotAllowed": "Je Open WebUI-account mag geen bestanden toevoegen. Vraag het de beheerder.",
   "fileRefusalNotSentWithEdit": "{name} kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.",
   "fileRefusalNotRegenerated": "Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.",
   "attachmentLeftOut": "Het model heeft {name} van eerder in de chat niet gekregen.",
@@ -6004,5 +6005,6 @@
   "toolSignInsDescription": "Hulpmiddelen op deze server waarbij je zelf bent ingelogd",
   "toolSignInsNone": "Je bent bij geen enkel hulpmiddel ingelogd.",
   "toolSignOutConfirm": "Uitloggen bij {tool}? Om het weer te gebruiken moet je opnieuw inloggen.",
-  "toolSignOutFailed": "Uitloggen is mislukt. Probeer het opnieuw."
+  "toolSignOutFailed": "Uitloggen is mislukt. Probeer het opnieuw.",
+  "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan."
 }
