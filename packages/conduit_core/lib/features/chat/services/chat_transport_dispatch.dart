@@ -8,7 +8,8 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         conversationsProvider,
         isTemporaryChat,
-        refreshConversationsCache;
+        refreshConversationsCache,
+        socketServiceProvider;
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
 
@@ -557,7 +558,12 @@ Future<bool> dispatchChatTransport({
     onInteractivePrompt: (type, data, acknowledge) => ref
         .read(openWebUiLivePromptProvider.notifier)
         .takeFromStream(
-          owned: ownsConversation(),
+          // The socket is one account's on one server.
+          chat: ownsConversation()
+              ? OpenWebUiStreamChat.open
+              : identical(ref.read(socketServiceProvider), socketService)
+              ? OpenWebUiStreamChat.left
+              : OpenWebUiStreamChat.gone,
           conversationId: activeConversationId,
           type: type,
           data: data,
