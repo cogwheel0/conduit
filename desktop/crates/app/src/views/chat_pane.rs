@@ -963,6 +963,7 @@ impl ChatPane {
                         this.composer_store
                             .update(cx, |c, cx| c.select_model(&model, cx));
                     }
+                    this.handed_off(cx);
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
                     return;
                 };
@@ -976,10 +977,19 @@ impl ChatPane {
                         c.outside_landed(&prompt);
                     }
                 });
+                this.handed_off(cx);
                 this.composer.update(cx, |c, cx| c.focus_input(window, cx));
             });
         })
         .detach();
+    }
+
+    /// The handoff's model is the new chat's now: it says whether the kept
+    /// chat was the user's to choose, which the model before could not.
+    fn handed_off(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_none() {
+            self.temporary_hand_chosen = !self.temporary_fixed(cx);
+        }
     }
 
     /// [`ChatComposer::start_outside`] for request `number`, apart from a first
@@ -1164,7 +1174,9 @@ impl ChatPane {
     /// The new chat's switch is the user's own from now on, and stands `on`.
     fn own_switch(&mut self, on: bool, cx: &mut Context<Self>) {
         self.temporary_by_setting = false;
-        self.temporary_hand_chosen = true;
+        // Where the server's rule holds it on, nobody chooses: once that ends,
+        // what is begun stays as it is.
+        self.temporary_hand_chosen = !self.temporary_fixed(cx);
         self.composer_store.update(cx, |c, _| c.ask_temporary(on));
         // The selection says so too.
         if self.selects_new_chat(!on, cx) {
@@ -1388,7 +1400,7 @@ impl ChatPane {
                 // A new chat starts temporary when the setting says so,
                 // unless the switch was just moved by hand.
                 let chosen = std::mem::take(&mut self.temporary_chosen);
-                self.temporary_hand_chosen = chosen;
+                self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
                 // all the same.
                 let folder = self
@@ -1941,6 +1953,10 @@ impl ChatPane {
                             let (text, priority) =
                                 crate::views::chat::rows::queued_announcement(*state, &l10n);
                             conduit_components::announce::announce(text, priority, cx);
+                        }
+                        ChatStoreEvent::EffortNotCleared => {
+                            let text = l10n.reasoning_effort_clear_incomplete();
+                            this.toast(NoticeLevel::Warning, text, cx);
                         }
                         ChatStoreEvent::InsertText { text } => {
                             // The composition the words were given to: written
@@ -7734,6 +7750,7 @@ mod tests {
         mod earlier_messages;
         mod files;
         mod settings;
+        mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;
 

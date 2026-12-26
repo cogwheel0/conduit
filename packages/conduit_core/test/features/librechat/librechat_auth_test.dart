@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:io';
+import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
@@ -7,6 +10,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 /// What [future] failed with, which must be a [T].
@@ -455,5 +459,116 @@ void main() {
         'looksLikeOpenWebUi',
       ).isTrue();
     });
+
+    group('of an http address that sends on to https', () {
+      const typed = LibreChatServer(
+        baseUrl: 'http://chat.example/team',
+        customHeaders: {'X-Gate': 'open'},
+      );
+
+      test('finds the server there, and nothing but the check went to '
+          'http', () async {
+        final network = _SendsOnToHttps();
+        final result = await probeLibreChatServer(
+          typed,
+          adapter: network,
+          toHttps: (atHttps) async => atHttps,
+        );
+        final found = (result as LibreChatProbeFound).server;
+        check(found.baseUrl).equals('https://chat.example/team');
+        check(found.customHeaders).deepEquals({'X-Gate': 'open'});
+        check(network.asked).deepEquals([
+          'GET http://chat.example/team/api/config',
+          'GET https://chat.example/team/api/config',
+        ]);
+      });
+
+      test('says what the check says there, and does not go back to '
+          'http', () async {
+        for (final (answer, wanted) in [
+          (
+            () => ResponseBody.fromString('busy', 503),
+            isA<LibreChatProbeUnreachable>(),
+          ),
+          (
+            () => ResponseBody.fromString('<html></html>', 200),
+            isA<LibreChatProbeNotLibreChat>(),
+          ),
+          (
+            () => throw const HandshakeException('not trusted'),
+            isA<LibreChatProbeUnreachable>(),
+          ),
+        ]) {
+          final network = _SendsOnToHttps(answer);
+          final result = await probeLibreChatServer(
+            typed,
+            adapter: network,
+            toHttps: (atHttps) async => atHttps,
+          );
+          expect(result, wanted);
+          check(network.asked).length.equals(2);
+        }
+      });
+
+      test('follows it nowhere else, and not at all for a saved '
+          'server', () async {
+        for (final (base, location, toHttps) in [
+          ('http://chat.example', 'https://else.example/api/config', true),
+          ('http://chat.example', 'https://chat.example/login', true),
+          ('http://chat.example:3080', 'https://chat.example/api/config', true),
+          ('http://chat.example', 'https://chat.example/api/config', false),
+        ]) {
+          final network = _SendsOnToHttps(null, location);
+          final result = await probeLibreChatServer(
+            LibreChatServer(baseUrl: base),
+            adapter: network,
+            toHttps: toHttps ? (atHttps) async => atHttps : null,
+          );
+          expect(result, isNot(isA<LibreChatProbeFound>()), reason: location);
+          check(because: location, network.asked).length.equals(1);
+        }
+      });
+    });
   });
+}
+
+/// Sends every http request on to https, or to [location], and answers at
+/// https with [answer], a LibreChat server's startup config if none is given.
+final class _SendsOnToHttps implements HttpClientAdapter {
+  _SendsOnToHttps([this.answer, this.location]);
+
+  final ResponseBody Function()? answer;
+  final String? location;
+  final asked = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    asked.add('${options.method} ${options.uri}');
+    if (options.uri.isScheme('http')) {
+      return ResponseBody.fromString(
+        '',
+        301,
+        headers: {
+          'location': [
+            location ?? '${options.uri.replace(scheme: 'https')}',
+          ],
+        },
+      );
+    }
+    return answer?.call() ??
+        ResponseBody.fromString(
+          jsonEncode(FakeLibreChatServer().startupConfig),
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

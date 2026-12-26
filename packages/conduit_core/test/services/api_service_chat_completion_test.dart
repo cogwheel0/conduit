@@ -3265,7 +3265,7 @@ void main() {
       },
     );
 
-    test('createConversation keeps done for responseDone streaming assistant messages', () async {
+    test('createConversation keeps done for responseDone streaming assistant messages, and a summary', () async {
       final adapter = _FakeAdapter.json({
         'id': 'conv-1',
         'title': 'New Chat',
@@ -3294,21 +3294,6 @@ void main() {
               },
             },
           },
-          'messages': [
-            {
-              'id': 'user-1',
-              'role': 'user',
-              'content': 'hello',
-              'timestamp': 1700000000,
-            },
-            {
-              'id': 'asst-1',
-              'role': 'assistant',
-              'content': 'Hi there',
-              'timestamp': 1700000001,
-              'done': true,
-            },
-          ],
         },
       });
       final api = _buildApiServiceForTest(adapter);
@@ -3322,6 +3307,7 @@ void main() {
             role: 'user',
             content: 'hello',
             timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+            contextSummary: 'They said hello.',
           ),
           ChatMessage(
             id: 'asst-1',
@@ -3343,6 +3329,12 @@ void main() {
       final serializedMessages = chat['messages'] as List<Map<String, dynamic>>;
       final history = chat['history'] as Map<String, dynamic>;
       final historyMessages = history['messages'] as Map<String, dynamic>;
+      for (final question in [
+        serializedMessages.first,
+        historyMessages['user-1'] as Map<String, dynamic>,
+      ]) {
+        check(question['contextSummary']).equals('They said hello.');
+      }
 
       final serializedAssistant = serializedMessages.last;
       final historyAssistant =

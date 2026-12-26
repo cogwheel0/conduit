@@ -322,7 +322,8 @@ Future<void> durableSend(
   /// since. Null reads the tray.
   List<FileUploadState>? attachmentStates,
 
-  /// The caller has run [prepareChatTurnBackend] for this turn already.
+  /// The caller has run [prepareChatTurnBackend] for this turn already, with
+  /// the question of its [askedBy].
   bool backendPrepared = false,
 
   /// The Hermes connection [attachmentStates] were held for, by a host that
@@ -465,6 +466,7 @@ Future<void> durableSend(
       ref,
       temporary: asked.temporary,
       agreed: agreed,
+      question: asked.question,
     );
     if (prepared != null) {
       await prepared;
