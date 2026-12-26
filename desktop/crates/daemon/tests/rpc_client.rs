@@ -265,7 +265,7 @@ async fn sends_origin_and_token_subprotocol_then_handshakes_first() {
     assert_eq!(hs["params"]["windowKind"], "main");
     assert_eq!(hs["params"]["locale"], "de");
     let (_, list) = fake.requests("chats.list")[0].clone();
-    assert_eq!(list["params"], json!({"limit": 5}));
+    assert_eq!(list["params"], json!({"limit": 5, "waitToken": list["id"]}));
     client.shutdown();
 }
 
@@ -706,7 +706,11 @@ async fn typed_calls_layer_on_untyped_ones() {
         "conduit.v1",
         standard(|_, req| match req["method"].as_str() {
             Some("system.exportDiagnostics") => {
-                assert_eq!(req["params"], json!({}), "NoParams is sent as {{}}");
+                assert_eq!(
+                    req["params"],
+                    json!({"waitToken": req["id"]}),
+                    "NoParams is sent as {{}}"
+                );
                 Reply::Result(json!({"path": "/tmp/d.zip", "sizeBytes": 12}))
             }
             _ => Reply::Silent,

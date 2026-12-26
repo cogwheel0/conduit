@@ -49,6 +49,8 @@ Map<String, String> expectedGoldenFiles() {
         'protocols': buildSubprotocols(_exampleToken),
       },
       'eventNotification': kEventNotification,
+      'waitNotification': kWaitNotification,
+      'waitToken': kWaitToken,
       'rpcErrorCode': kConduitRpcErrorCode,
       'httpRoutes': <String, String>{
         'rpc': ConduitHttpRoutes.rpc,

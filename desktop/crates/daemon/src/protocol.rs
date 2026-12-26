@@ -12,7 +12,7 @@ use serde_json::Value;
 pub use conduit_protocol::{
     APP_ORIGIN, EVENT_NOTIFICATION, ErrorCode, ErrorObject, Event, EventEnvelope, HandshakeRequest,
     HandshakeResponse, NoParams, NoResult, PROTOCOL_VERSION, RpcError, RpcMethod, SUBPROTOCOL,
-    WindowKind, events, methods,
+    WAIT_NOTIFICATION, WAIT_TOKEN, WindowKind, events, methods,
 };
 
 /// Error codes as strings: the daemon's (`ConduitErrorCodes`) and the

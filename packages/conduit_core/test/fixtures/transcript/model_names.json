@@ -30,6 +30,7 @@
     { "id": "research-helper", "name": "Research Helper" },
     { "id": "openai/gpt-5-mini", "name": "openai/gpt-5-mini" },
     { "id": "hermes-agent", "name": "Hermes Agent" },
+    { "id": "hermes:agent:default", "name": "Harbour" },
     { "id": "lab.qwen", "name": "Server Qwen" },
     { "id": "b", "name": "Bee" },
     { "id": "x", "name": "b" }
@@ -120,6 +121,21 @@
       "name": "Hermes: a session's answer by its agent's listed model",
       "message": { "role": "assistant", "model": "hermes-agent" },
       "expected": { "displayName": "Hermes Agent", "matchedModelId": "hermes-agent" }
+    },
+    {
+      "name": "Hermes: an answer of another connection's agent, whose id is the same, keeps that one's name",
+      "message": { "role": "assistant", "model": "hermes:agent:default", "metadata": { "modelName": " Orchard " } },
+      "expected": { "displayName": "Orchard", "matchedModelId": "hermes:agent:default" }
+    },
+    {
+      "name": "Hermes: an answer that stored its model's id for a name shows the listed name",
+      "message": { "role": "assistant", "model": "hermes:agent:default", "metadata": { "modelName": "hermes:agent:default" } },
+      "expected": { "displayName": "Harbour", "matchedModelId": "hermes:agent:default" }
+    },
+    {
+      "name": "Hermes: an answer without a stored name shows the listed one",
+      "message": { "role": "assistant", "model": "hermes:agent:default" },
+      "expected": { "displayName": "Harbour", "matchedModelId": "hermes:agent:default" }
     },
     {
       "name": "Hermes: after a model switch, the stored name of an unlisted model",

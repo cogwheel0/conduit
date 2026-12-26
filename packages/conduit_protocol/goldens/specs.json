@@ -9,6 +9,8 @@
     ]
   },
   "eventNotification": "event",
+  "waitNotification": "waiting",
+  "waitToken": "waitToken",
   "rpcErrorCode": -32000,
   "httpRoutes": {
     "rpc": "/rpc",

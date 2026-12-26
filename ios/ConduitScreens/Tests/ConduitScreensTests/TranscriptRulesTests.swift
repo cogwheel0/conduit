@@ -139,6 +139,14 @@ final class TranscriptRulesTests: XCTestCase {
       TranscriptRules.answerName(model: "hermes:agent:default", modelName: nil, models: models, botTitle: nil),
       "Harbour host")
     XCTAssertEqual(
+      TranscriptRules.answerName(
+        model: "hermes:agent:default", modelName: " Orchard host ", models: models, botTitle: nil),
+      "Orchard host", "another connection's agent has the same id")
+    XCTAssertEqual(
+      TranscriptRules.answerName(
+        model: "hermes:agent:default", modelName: "hermes:agent:default", models: models, botTitle: nil),
+      "Harbour host", "it kept only the id")
+    XCTAssertEqual(
       TranscriptRules.answerName(model: "agent:t1:codex:gpt-5-1", modelName: nil, models: models, botTitle: nil),
       "Codex · gpt-5.1")
     XCTAssertEqual(

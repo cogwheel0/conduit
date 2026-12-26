@@ -373,3 +373,51 @@ fn a_servers_model_named_like_hermes_has_the_accounts_rights(cx: &mut TestAppCon
         assert_eq!(shows(&pane, vcx).0, !agent, "{id}");
     }
 }
+
+/// Where the server allows only temporary chats, a handoff's new chat is one
+/// too, and with its words in the box it stays one as that rule ends: nothing
+/// of it is stored unasked.
+#[gpui_kit::test]
+fn a_handoff_stays_temporary_as_the_servers_rule_ends(cx: &mut TestAppContext) {
+    for from_a_chat in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        models(&daemon, false);
+        let only = |only: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    temporary_chats_only: only,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        only(true, vcx);
+        new_chat(false, &stores, vcx);
+        if from_a_chat {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+        }
+        pane.update_in(vcx, |p, window, cx| {
+            p.open_handoff(None, Some("Carry on from here".into()), window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(shows(&pane, vcx).0, "from a chat: {from_a_chat}");
+
+        only(false, vcx);
+        assert_eq!(text_of(&pane, vcx), "Carry on from here");
+        assert_eq!(
+            shows(&pane, vcx),
+            (true, true),
+            "from a chat: {from_a_chat}"
+        );
+        let stored = daemon.calls::<methods::DraftsSave>();
+        assert!(
+            stored.iter().all(|d| d["text"] != "Carry on from here"),
+            "{stored:?}"
+        );
+        // The user's to turn off.
+        toggle(&pane, vcx);
+        assert_eq!(shows(&pane, vcx), (false, true));
+    }
+}

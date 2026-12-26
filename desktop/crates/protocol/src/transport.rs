@@ -17,6 +17,15 @@ pub const SUBPROTOCOL: &str = "conduit.v1";
 /// [`crate::EventEnvelope`].
 pub const EVENT_NOTIFICATION: &str = "event";
 
+/// The member of a call's params that asks to be told while the call waits
+/// for a person (`kWaitToken` in the Dart package): its value names the call
+/// in [`WAIT_NOTIFICATION`].
+pub const WAIT_TOKEN: &str = "waitToken";
+
+/// The JSON-RPC notification that a call waits for a person (`waits`), or
+/// does no more (`kWaitNotification`).
+pub const WAIT_NOTIFICATION: &str = "waiting";
+
 const TOKEN_PREFIX: &str = "tk.";
 
 /// The `Sec-WebSocket-Protocol` list to offer with the upgrade:

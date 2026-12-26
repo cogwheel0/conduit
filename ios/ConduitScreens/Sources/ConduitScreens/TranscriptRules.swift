@@ -55,16 +55,17 @@ public enum TranscriptRules {
     model: String?, modelName: String?, models: ModelList?, botTitle: String?
   ) -> String? {
     if let botTitle { return botTitle }
+    // A Hermes agent's id is the same on every connection: the name the
+    // answer kept says which, unless it is only the id.
+    let kept = modelName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if let model, model.hasPrefix("hermes:agent:"), !kept.isEmpty, kept != model { return kept }
     if let model, let models {
       if let listed = (models.models + models.agents).first(where: { $0.id == model }) {
         return listed.name
       }
       if let agent = models.agentNames[model] { return agent }
     }
-    if let kept = modelName?.trimmingCharacters(in: .whitespacesAndNewlines), !kept.isEmpty {
-      return kept
-    }
-    return model
+    return kept.isEmpty ? model : kept
   }
 
   // MARK: Hermes tool statuses (`hermes_tool_statuses.json`)

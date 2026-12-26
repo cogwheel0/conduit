@@ -951,25 +951,37 @@ Future<void> _promptHermesConnectionSwitch(
 }
 
 /// Whether a new session on the connection in use starts without what was said
-/// in the open chat, which its gateway can't be given.
+/// in the open chat, which its gateway can't be given. Kept for that chat's
+/// send ([_takeHistorySaid]).
 Future<bool> _newHermesSessionStartsBare(dynamic ref) async {
+  final said = _historySaid[ref.read(chatMessagesProvider.notifier)] ??= {};
+  final chatId = (ref.read(activeConversationProvider) as Conversation?)?.id;
+  said.remove(chatId);
   final service = ref.read(hermesApiServiceProvider);
   if (service is! HermesSessionHistoryService ||
       (ref.read(chatMessagesProvider) as List<ChatMessage>).isEmpty) {
     return false;
   }
-  return !(_historySaid[service] = await service.takesSessionHistory());
+  return !(said[chatId] = await service.takesSessionHistory());
 }
 
-/// What the last question about a chat said of each gateway: whether the
-/// messages so far go along.
-final Expando<bool> _historySaid = Expando<bool>('hermes-history-said');
+/// What the last question about a chat said, by the place that shows it and
+/// its id: whether the messages so far go along. Another window's question, or
+/// another chat's, says nothing about this one.
+final Expando<Map<String?, bool>> _historySaid = Expando('hermes-history-said');
+
+/// What the question before this send in [chatId] said ([_historySaid]); null
+/// when none was asked. For this send alone.
+bool? _takeHistorySaid(ChatMessagesNotifier shownBy, String? chatId) =>
+    _historySaid[shownBy]?.remove(chatId);
 
 /// Whether a new session on [service] is given the messages so far. Refused
-/// when that is no longer what the question said ([_historySaid]): the next
-/// try asks again.
-Future<bool> _hermesHistoryGoesAlong(HermesSessionHistoryService service) async {
-  final said = _historySaid[service];
+/// when that is no longer what the send's question [said]: the next try asks
+/// again.
+Future<bool> _hermesHistoryGoesAlong(
+  HermesSessionHistoryService service, {
+  required bool? said,
+}) async {
   final takes = await service.takesSessionHistory();
   if (said != null && said != takes) {
     throw ChatSendNotSent('Not sent: the Hermes connection changed. Try again.');

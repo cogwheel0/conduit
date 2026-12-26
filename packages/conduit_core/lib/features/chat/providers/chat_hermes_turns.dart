@@ -1283,6 +1283,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       : null;
   final originIsHermes = isNativeHermesConversation(originConversation);
   final leavesConnection = _leavesHermesConnection(ref, originConversation);
+  final historySaid = _takeHistorySaid(notifier, originConversation?.id);
   final originSessionValue = originConversation?.metadata['hermesSessionId'];
   final originConnectionIdentityValue =
       originConversation?.metadata[kHermesConnectionIdentityMetadataKey];
@@ -1469,6 +1470,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       capturedSessionConnectionIdentity: capturedSessionConnectionIdentity,
       capturedSessionRequiresConnectionIdentity: !originIsHermes,
       leavesConnection: leavesConnection,
+      historySaid: historySaid,
       mixedSessionProvenance: persistenceContext?.mixedSessionProvenance,
       notifier: notifier,
       registry: registry,
@@ -1602,6 +1604,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required String? capturedSessionConnectionIdentity,
   required bool capturedSessionRequiresConnectionIdentity,
   required bool leavesConnection,
+  required bool? historySaid,
   required _HermesMixedSessionProvenance? mixedSessionProvenance,
   required ChatMessagesNotifier notifier,
   required HermesRunRegistry registry,
@@ -2019,7 +2022,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       final seeded = service is HermesSessionHistoryService &&
           history != null &&
           history.history.isNotEmpty &&
-          await _hermesHistoryGoesAlong(service);
+          await _hermesHistoryGoesAlong(service, said: historySaid);
       if (seeded) noteLeftOut(history);
       final createdSessionId = seeded
           ? await service.createDesktopSession(
