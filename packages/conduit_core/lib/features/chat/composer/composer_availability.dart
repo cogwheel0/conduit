@@ -34,7 +34,8 @@ typedef ComposerAvailabilityRead = T Function<T>(
 ///   `inputImages`.
 /// * Open WebUI and Direct: files and images by the model's capabilities;
 ///   the server's own files and a web page only on Open WebUI; a Direct MCP
-///   server's content only for a Direct model with one enabled.
+///   server's content only for a Direct model with one enabled. An Open WebUI
+///   account may have files, or web pages, switched off.
 typedef ComposerAttachmentKinds = ({
   bool file,
   bool serverFile,
@@ -68,10 +69,15 @@ ComposerAttachmentKinds composerAttachmentKinds(
     );
   }
   final directMode = model != null && hasReservedDirectIdentity(model);
+  final attaching = attachingAllowedFor(read, model);
   final imageInput =
-      model != null && read(visionCapableModelsProvider).contains(model.id);
+      attaching &&
+      model != null &&
+      read(visionCapableModelsProvider).contains(model.id);
   final fileInput =
-      model != null && read(fileUploadCapableModelsProvider).contains(model.id);
+      attaching &&
+      model != null &&
+      read(fileUploadCapableModelsProvider).contains(model.id);
   final mcpContent =
       directMode &&
       read(directMcpServersProvider).maybeWhen(
@@ -82,7 +88,7 @@ ComposerAttachmentKinds composerAttachmentKinds(
     file: fileInput,
     serverFile: !directMode && fileInput,
     image: imageInput,
-    web: !directMode,
+    web: !directMode && webPagesAllowedFor(read, model),
     mcpContent: mcpContent,
   );
 }

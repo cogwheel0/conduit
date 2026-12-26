@@ -19,6 +19,6 @@
     "generateTitle": true,
     "export": true,
     "tags": false,
-    "delete": true
+    "delete": false
   }
 }

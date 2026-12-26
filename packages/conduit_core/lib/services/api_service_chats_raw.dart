@@ -340,6 +340,17 @@ mixin _ChatsRawApi on _ApiServiceBase {
     return _keepsAnswersLeftOut;
   }
 
+  /// [ServerVersionCompat.mergesMessageFields] of the server, asked now as the
+  /// session of [authSnapshot]. False when it can't be asked.
+  Future<bool> mergesMessageFields({ApiAuthSnapshot? authSnapshot}) async {
+    try {
+      await keepsAnswersLeftOut(authSnapshot: authSnapshot, again: true);
+      return _mergesMessageFields;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// GET `/api/tasks/chat/{id}` (`/api/v1/chats/{id}/runs` from Open WebUI
   /// 0.14.0): the tasks the session's account runs in chat [chatId], as
   /// Open WebUI lists them (only that account's). Throws
