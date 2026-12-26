@@ -539,38 +539,35 @@ final class DirectFilesService {
   /// as it starts, and finished before this service makes its own folder.
   Future<void> sweepLeftovers() => _folders.sweepLeftovers();
 
-  /// What a turn to [model] in [chatId] (null: a new chat) sends for
-  /// [fileIds], as the core takes the phone's tray: the attachment ids and
-  /// the files they are read from. Every held id must still be held, for
-  /// that model, chat and the account in charge; a file held for another
-  /// stays held, for the message it was attached to, and nothing is sent.
-  /// Each file counts once, and all of them together are judged against the
-  /// model's limits before any is read.
-  Future<DirectTurnFiles> forTurn(
-    List<String> fileIds, {
+  /// Names the file, for the composer to offer Try Again on its chip.
+  static RpcError _gone(String id) => RpcError(
+    code: ConduitErrorCodes.notFound,
+    args: <String, String>{'reason': 'heldFileGone', 'fileId': id},
+    debugMessage: 'a file held on this computer is no longer here',
+  );
+
+  /// The files of [unique] held here, by id, each still held for [model],
+  /// [chatId] and the account in charge, and all of them judged against the
+  /// model's limits, after [beside]. Reads none.
+  Map<String, _Held> _judged(
+    List<String> unique, {
     required Model model,
     required String? chatId,
-  }) async {
-    // Names the file, for the composer to offer Try Again on its chip.
-    RpcError gone(String id) => RpcError(
-      code: ConduitErrorCodes.notFound,
-      args: <String, String>{'reason': 'heldFileGone', 'fileId': id},
-      debugMessage: 'a file held on this computer is no longer here',
-    );
-    final unique = fileIds.toSet().toList();
+    List<DirectTrayFile> beside = const <DirectTrayFile>[],
+  }) {
     final taken = <String, _Held>{};
     for (final id in unique) {
       final held = _held[id];
       if (held == null) {
-        if (holds(id)) throw gone(id);
+        if (holds(id)) throw _gone(id);
         continue;
       }
       if (held.modelId != model.id ||
-          _currentId(held.chatId) != _currentId(chatId) ||
+          !_isFor(held, chatId) ||
           !held.account.isSameAccount) {
-        throw const RpcError(
+        throw RpcError(
           code: ConduitErrorCodes.conflict,
-          args: <String, String>{'reason': 'heldForAnother'},
+          args: <String, String>{'reason': 'heldForAnother', 'fileId': id},
           debugMessage: 'a file held for another message',
         );
       }
@@ -588,7 +585,7 @@ final class DirectFilesService {
       // A picture sent inline counts among the message's pictures, by its
       // decoded size as the core counts it; one the core cannot read is the
       // core's to refuse.
-      final tray = <DirectTrayFile>[];
+      final tray = <DirectTrayFile>[...beside];
       for (final id in unique) {
         if (!id.startsWith('data:image/')) continue;
         var bytes = 0;
@@ -636,6 +633,50 @@ final class DirectFilesService {
         );
       }
     }
+    return taken;
+  }
+
+  /// What a message queued for [model] in [chatId] keeps of [fileIds] held
+  /// here, by id: judged as [forTurn] judges them, after [beside], the files
+  /// already waiting for the same batch. They stay held, and are read only
+  /// when the batch goes ([forTurn]).
+  Map<String, FileUploadState> forQueue(
+    List<String> fileIds, {
+    required Model model,
+    required String? chatId,
+    List<DirectTrayFile> beside = const <DirectTrayFile>[],
+  }) => <String, FileUploadState>{
+    for (final MapEntry(key: id, value: held) in _judged(
+      fileIds.toSet().toList(),
+      model: model,
+      chatId: chatId,
+      beside: beside,
+    ).entries)
+      id: FileUploadState(
+        file: held.file,
+        fileName: held.name,
+        fileSize: held.size,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: id,
+        isImage: held.imageType != null,
+      ),
+  };
+
+  /// What a turn to [model] in [chatId] (null: a new chat) sends for
+  /// [fileIds], as the core takes the phone's tray: the attachment ids and
+  /// the files they are read from. Every held id must still be held, for
+  /// that model, chat and the account in charge; a file held for another
+  /// stays held, for the message it was attached to, and nothing is sent.
+  /// Each file counts once, and all of them together are judged against the
+  /// model's limits before any is read.
+  Future<DirectTurnFiles> forTurn(
+    List<String> fileIds, {
+    required Model model,
+    required String? chatId,
+  }) async {
+    final unique = fileIds.toSet().toList();
+    final taken = _judged(unique, model: model, chatId: chatId);
     final ids = <String>[];
     final states = <FileUploadState>[];
     for (final id in unique) {
@@ -651,7 +692,7 @@ final class DirectFilesService {
         try {
           bytes = await held.file.readAsBytes();
         } on FileSystemException {
-          throw gone(id);
+          throw _gone(id);
         }
         attachmentId = 'data:$image;base64,${base64Encode(bytes)}';
       } else if (held.pdf) {
@@ -677,7 +718,7 @@ final class DirectFilesService {
     }
     // Let go while being read (sent elsewhere, removed): not sent.
     for (final entry in taken.entries) {
-      if (!identical(_held[entry.key], entry.value)) throw gone(entry.key);
+      if (!identical(_held[entry.key], entry.value)) throw _gone(entry.key);
     }
     return DirectTurnFiles(attachmentIds: ids, states: states);
   }
@@ -729,6 +770,20 @@ final class DirectFilesService {
   }
 
   String? _currentId(String? chatId) => _successors[chatId] ?? chatId;
+
+  /// A new chat's first message made [chatId]: what is held for a new chat by
+  /// now may go along there, with a message that waited for it to be made.
+  void chatMade(String chatId) {
+    for (final held in _held.values) {
+      if (held.chatId == null) held.madeSince.add(chatId);
+    }
+  }
+
+  bool _isFor(_Held held, String? chatId) {
+    final asked = _currentId(chatId);
+    return _currentId(held.chatId) == asked ||
+        held.madeSince.any((made) => _currentId(made) == asked);
+  }
 
   /// Lets go of every file held for [chatId], by the id it goes by now
   /// ([TemporaryChats.now]), and refuses any still on its way to it: the chat is
@@ -866,7 +921,7 @@ final class DirectTurnFiles {
 }
 
 final class _Held {
-  const _Held({
+  _Held({
     required this.file,
     required this.name,
     required this.size,
@@ -894,4 +949,7 @@ final class _Held {
   final AccountScope account;
   final String? key;
   final int sequence;
+
+  /// For one of a new chat: the chats made since ([DirectFilesService.chatMade]).
+  final madeSince = <String>{};
 }
