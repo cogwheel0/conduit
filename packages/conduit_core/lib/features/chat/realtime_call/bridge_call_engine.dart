@@ -147,9 +147,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         _receivingSpeech.isEmpty &&
         (next.assistantSpeaking || _activeResponse.isNotEmpty || next.ownReply);
     // So it does with what it says of the user's last words.
-    final running = _receivingSpeech.isEmpty
-        ? _calls.values.where((turn) => !turn.finished).lastOrNull
-        : null;
+    final newest = _calls.values.where((turn) => !turn.finished).lastOrNull;
+    final running = _receivingSpeech.isEmpty ? newest : null;
     _state = next.copyWith(
       assistantCaption: shown ? _words : '',
       missed: requestMissesWords(
@@ -157,8 +156,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         given: running?.spokenAt,
         finished: _repliedAt,
       ),
-      request: () =>
-          _calls.values.where((turn) => !turn.finished).lastOrNull?.request,
+      request: () => newest?.request,
+      stopping: newest?.stopping ?? false,
     );
     if (!_states.isClosed) _states.add(_state);
   }
@@ -725,6 +724,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         _write(() => _host.recordExchange(exchange));
       }
       _heldExchanges.clear();
+    } else {
+      _update(_state);
     }
     _mergeTurnSpeech(turn);
   }
@@ -761,6 +762,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       );
       told.add(turn.over.future.whenComplete(wait.cancel));
     }
+    _update(_state);
     await Future.wait(told);
   }
 
@@ -784,6 +786,8 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         } else if (!turn.over.isCompleted) {
           turn.over.complete();
           turn.over = Completer<void>();
+          _enqueue(BridgeCommands.status(BridgeCallStatus.working));
+          _update(_state);
         }
     }
   }

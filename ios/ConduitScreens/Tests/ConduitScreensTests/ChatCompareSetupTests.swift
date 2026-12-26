@@ -41,14 +41,22 @@ final class ChatCompareSetupTests: XCTestCase {
     XCTAssertEqual(ComparisonSetup(direct).slots, [nil, nil], "a chat's model it cannot compare starts nothing")
   }
 
-  /// A Direct model is one the core minted: its id in the core's `direct:`
-  /// namespace and a connection named. A server's model that only says it
-  /// is a connection's is the server's.
-  func testOnlyAModelTheCoreMintedForAConnectionIsLeftOut() {
+  /// A server chooses its models' ids; what the app made for a connection
+  /// is told by the connection.
+  func testAServersModelIsOfferedWhateverItsId() {
     var list = Self.list
-    list.models.append(ModelSummary(id: "harbor-model", name: "Harbor", connection: "Harbor box"))
-    list.moreSections[0].ids.append("harbor-model")
-    XCTAssertEqual(ComparisonSetup(list).candidates.map(\.id), ["birch-model", "maple-model", "harbor-model"])
+    list.models.append(ModelSummary(id: "direct:harbor", name: "Harbor"))
+    list.moreSections[0].ids.append("direct:harbor")
+    XCTAssertEqual(ComparisonSetup(list).candidates.map(\.id), ["birch-model", "maple-model", "direct:harbor"])
+  }
+
+  /// The chat's model, hidden by the server since, comes in the list but in
+  /// no layout: with nothing else to pick there is nothing to compare.
+  func testAnEmptyLayoutOffersNothing() {
+    let list = ModelList(models: [ModelSummary(id: "hidden-model", name: "Hidden")], selectedId: "hidden-model")
+    let setup = ComparisonSetup(list)
+    XCTAssertEqual(setup.candidates, [])
+    XCTAssertEqual(setup.slots, [nil, nil])
   }
 
   func testCompareWaitsForBothSlotsAndOneModelMayFillBoth() {

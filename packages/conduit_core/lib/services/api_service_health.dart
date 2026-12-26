@@ -13,6 +13,16 @@ void _configureServerDio(_ApiServiceBase api, Dio dio, {String? userAgent}) =>
       routerFor: api.routerFor,
     );
 
+/// Whether [response], to `/api/config`, has the fields Open WebUI always
+/// returns there.
+bool _isOpenWebUiConfig(Response<dynamic> response) =>
+    response.statusCode == 200 &&
+    switch (response.data) {
+      {'status': true, 'version': final String version, 'features': Map()} =>
+        version.isNotEmpty,
+      _ => false,
+    };
+
 mixin _HealthApi on _ApiServiceBase {
   /// Warms the service-wide Dio pool so the first real request (often a chat
   /// completion) does not pay DNS/TCP/TLS handshake latency. [checkHealth]
@@ -126,6 +136,9 @@ mixin _HealthApi on _ApiServiceBase {
   ///
   /// Set [throwOnConnectionError] when the caller needs to show the exact
   /// transport failure instead of a collapsed [HealthCheckResult.unreachable].
+  ///
+  /// An http address that only sends the app on to its https one is no proxy:
+  /// what answers there is looked at in its place, and a proxy there is one.
   Future<HealthCheckResult> checkHealthWithProxyDetection({
     bool throwOnConnectionError = false,
   }) async {
@@ -150,6 +163,18 @@ mixin _HealthApi on _ApiServiceBase {
         '/health',
         options: Options(responseType: ResponseType.stream),
       );
+      if (redirectsToHttps(response)) {
+        final secure = response.requestOptions.uri.replace(
+          scheme: 'https',
+          port: 443,
+        );
+        await _cancelPublicHealthResponse(response);
+        response = null;
+        response = await tempDio.getUri<dynamic>(
+          secure,
+          options: Options(responseType: ResponseType.stream),
+        );
+      }
       final statusCode = response.statusCode ?? 0;
 
       DebugLogger.log(
@@ -313,26 +338,9 @@ mixin _HealthApi on _ApiServiceBase {
   Future<BackendConfig?> verifyAndGetConfig({bool withAudio = true}) async {
     try {
       final response = await _sharedGet('/api/config');
-      if (response.statusCode != 200) {
-        return null;
-      }
+      if (!_isOpenWebUiConfig(response)) return null;
 
-      final data = response.data;
-      if (data is! Map<String, dynamic>) {
-        return null;
-      }
-
-      // Check for OpenWebUI-specific fields
-      // The /api/config endpoint always returns these fields on OpenWebUI
-      final hasStatus = data['status'] == true;
-      final hasVersion =
-          data['version'] is String && (data['version'] as String).isNotEmpty;
-      final hasFeatures = data['features'] is Map;
-
-      if (!hasStatus || !hasVersion || !hasFeatures) {
-        return null;
-      }
-
+      final data = response.data as Map<String, dynamic>;
       _setChatRequestMetadataFormatFromVersion(data['version']);
       _setMemoryDefaultFromConfig(data);
       if (!withAudio) return BackendConfig.fromJson(data);

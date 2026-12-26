@@ -162,6 +162,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
         finished: _answered,
       ),
       request: () => _works ? _running!.request : null,
+      stopping: _works && _running!.stopping,
     );
     if (!_states.isClosed) _states.add(_state);
   }
@@ -540,6 +541,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       return;
     }
     delegation.stopping = true;
+    _update(_state);
     final told = Completer<void>();
     final wait = Timer(stopAnswerWait, () {
       _stopAnswered(delegation, DelegatedStop.unconfirmed);
@@ -576,7 +578,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
         _settle(delegation, _unconfirmed);
       case DelegatedStop.notAsked:
         // Still owed when it was being handed over, else it goes on.
-        if (delegation.turn == null) _settle(delegation, _unconfirmed);
+        if (delegation.turn == null) return _settle(delegation, _unconfirmed);
+        _send('session.commentary.append', {
+          'delegation_id': delegation.id,
+          'content':
+              'That request could not be stopped just now, as the chat works '
+              'on another answer too. It goes on.',
+        });
+        _update(_state);
     }
   }
 

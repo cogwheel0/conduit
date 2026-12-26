@@ -55,6 +55,7 @@ class AdaptiveAuthHarness {
     this.applePccStatus,
     this.accountlessBackendUsable = false,
     this.authActions,
+    this.httpsOfPassword,
     this.savedUsername,
     this.savedAuthType,
     this.savedAccountId,
@@ -146,6 +147,9 @@ class AdaptiveAuthHarness {
 
   /// Replaces the sign-in actions, so a test controls the outcome of an attempt.
   final AuthActions? authActions;
+
+  /// Where the selected server's client found a password has to go.
+  final String? httpsOfPassword;
 
   /// The username of the sign-in saved on the device, if any.
   final String? savedUsername;
@@ -277,15 +281,21 @@ class AdaptiveAuthHarness {
         GoRoute(
           path: Routes.authentication,
           name: RouteNames.authentication,
-          builder: (_, _) => ValueListenableBuilder<bool>(
+          builder: (_, state) => ValueListenableBuilder<bool>(
             valueListenable: routeExtraLost,
-            builder: (_, extraLost, _) => extraLost
-                ? const AuthenticationRoute()
-                : AuthenticationRoute(
-                    serverConfig: server,
-                    backendConfig: backendConfig,
-                    browserSignIn: chosenBrowserSignIn,
-                  ),
+            builder: (_, extraLost, _) => switch (state.extra) {
+              _ when extraLost => const AuthenticationRoute(),
+              final AuthFlowConfig handed => AuthenticationRoute(
+                serverConfig: handed.serverConfig,
+                backendConfig: handed.backendConfig,
+                browserSignIn: handed.browserSignIn,
+              ),
+              _ => AuthenticationRoute(
+                serverConfig: server,
+                backendConfig: backendConfig,
+                browserSignIn: chosenBrowserSignIn,
+              ),
+            },
           ),
         ),
         // A stand-in for the in-app SSO page: what matters is leaving it.
@@ -449,6 +459,7 @@ class AdaptiveAuthHarness {
   ApiService _selectedServerApi() {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
+    when(() => api.httpsOfPassword).thenReturn(httpsOfPassword);
     when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;
