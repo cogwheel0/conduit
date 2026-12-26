@@ -23,6 +23,10 @@ export 'package:conduit_core/providers/backend_mode_providers.dart'
 @immutable
 final class PrimaryAccountRef {
   const PrimaryAccountRef(this.kind, this.id);
+  const PrimaryAccountRef.openWebUi(this.id)
+    : kind = PrimaryAccountKind.openWebUi;
+  const PrimaryAccountRef.libreChat(this.id)
+    : kind = PrimaryAccountKind.libreChat;
 
   final PrimaryAccountKind kind;
   final String? id;
@@ -69,7 +73,10 @@ final libreChatAuthNavigationStateProvider = Provider<AuthNavigationState>((
   return switch (session) {
     AsyncData(value: LibreChatSignedInState()) =>
       AuthNavigationState.authenticated,
-    AsyncData() || AsyncError() => AuthNavigationState.needsLogin,
+    // Not while it is read again, as after a sign-in: the chat, opened then,
+    // would lead back to the sign-in just done.
+    AsyncData(isLoading: false) ||
+    AsyncError(isLoading: false) => AuthNavigationState.needsLogin,
     _ => AuthNavigationState.loading,
   };
 });

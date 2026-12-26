@@ -708,6 +708,58 @@ const Map<String, String> protocolGoldens = <String, String>{
   }
 }''',
 
+  'serverHttpsOfferRequest': r'''
+{
+  "url": "http://chat.example",
+  "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "never",
+  "serverId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "endpointId": "route-home"
+}''',
+
+  'signInHttpsRequest': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "ldap": true
+}''',
+
+  'serverHttpsAddress': r'''
+{
+  "address": "https://chat.example"
+}''',
+
+  'serverHttpsAddressNone': r'''
+{}''',
+
+  'serverUseHttpsRequest': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "address": "https://chat.example",
+  "sendSessionConfirmed": true,
+  "stopReplies": true
+}''',
+
+  'serverUseHttpsRequestInUse': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "sendSessionConfirmed": false,
+  "stopReplies": false
+}''',
+
+  'serverUseHttpsRequestAdding': r'''
+{
+  "server": {
+    "name": "Lab",
+    "url": "http://chat.example",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "clearMutualTls": false
+  },
+  "address": "https://chat.example",
+  "sendSessionConfirmed": false,
+  "stopReplies": false
+}''',
+
   'serversChanged': r'''
 {
   "serverId": "b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d"
@@ -4031,7 +4083,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pinned": true,
   "archived": false,
   "hidden": false,
-  "running": false
+  "running": false,
+  "connection": "run1:2"
 }''',
 
   'hermesSessions': r'''
@@ -4130,16 +4183,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "s1"
 }''',
 
+  'hermesSessionRef': r'''
+{
+  "id": "s1",
+  "connection": "run1:2"
+}''',
+
   'hermesRename': r'''
 {
   "id": "s1",
-  "title": "Trip"
+  "title": "Trip",
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdate': r'''
 {
   "id": "s1",
-  "archived": true
+  "archived": true,
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdatePin': r'''
@@ -4183,7 +4244,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
       "updatedAtMs": 1767225600000,
-      "archived": false
+      "archived": false,
+      "connection": "run1:2"
     }
   ],
   "offered": true

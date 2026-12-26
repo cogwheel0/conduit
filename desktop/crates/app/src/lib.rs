@@ -1353,9 +1353,9 @@ fn register_actions(cx: &mut App) {
         });
     });
     cx.on_action(|a: &views::hermes_sessions::HermesMenu, cx| {
-        let (id, command) = (a.session_id.clone(), a.command);
+        let (session, command) = (a.session.clone(), a.command);
         with_main_view(cx, move |view, window, cx| {
-            view.run_hermes(&id, command, window, cx)
+            view.run_hermes(&session, command, window, cx)
         });
     });
     // Notes: a note's menu, New Note, and the note pane's toolbar

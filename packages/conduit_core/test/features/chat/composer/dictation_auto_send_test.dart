@@ -350,6 +350,33 @@ void main() {
       defaults.complete();
     });
 
+    test("a switch the account took isn't called failed when it can't be read "
+        'back', () async {
+      server.failGetsAfterPost = true;
+      final container = open();
+      await turnedOn(container);
+
+      await set(container, false, account: true);
+      check(server.settings['ui'] as Map)
+          .deepEquals({'speechAutoSend': false, 'theme': 'dark'});
+      check(on(container)).isFalse();
+    });
+
+    test('a switch that could not be stored on the device stays as it was, '
+        'also when the settings are read again', () async {
+      final store = _Full();
+      PreferencesStore.debugOverride(store);
+      final container = open(model: rig);
+      await set(container, true, account: false);
+      store.full = true;
+
+      await check(set(container, false, account: false)).throws<StateError>();
+      check(on(container)).isTrue();
+      container.invalidate(appSettingsProvider);
+      await pumpEventQueue();
+      check(on(container)).isTrue();
+    });
+
     test('a tap sets the switch that was shown, or none', () async {
       final accounts = open();
       await turnedOn(accounts);
@@ -639,6 +666,16 @@ final class _Flaky implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// A device whose storage takes nothing more once it is [full], while what was
+/// written is read back until the app is closed, as SharedPreferences has it.
+final class _Full extends InMemoryKeyValueStore {
+  bool full = false;
+
+  @override
+  Future<bool> setBool(String key, bool value) async =>
+      await super.setBool(key, value) && !full;
 }
 
 final class _Down implements HttpClientAdapter {

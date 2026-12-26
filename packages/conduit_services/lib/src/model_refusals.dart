@@ -1,9 +1,12 @@
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show libreChatModelsUnread;
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
 import 'tailscale_refusal_error.dart';
 
@@ -57,6 +60,16 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
     ),
   };
 }
+
+/// Refuses a turn there is no model for, while LibreChat has not said what it
+/// offers; [debugMessage] says it otherwise.
+RpcError noModelRefusal(ProviderContainer container, String debugMessage) =>
+    libreChatModelsUnread(container.read)
+    ? backendRefusal(ChatBackendNotReady.modelsUnread, model: '')
+    : RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: debugMessage,
+      );
 
 /// As a request to the connection would be refused.
 RpcError _outOfReach(TailscaleRefusalReason reason) =>

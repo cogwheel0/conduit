@@ -86,14 +86,7 @@ void main() {
         if (permissions == null)
           temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights))
         else ...[
-          currentUserProvider2.overrideWithValue(
-            const User(
-              id: 'heron',
-              username: 'heron',
-              email: 'heron@example.test',
-              role: 'user',
-            ),
-          ),
+          currentUserProvider2.overrideWithValue(_heron),
           userPermissionsProvider.overrideWith((ref) {
             ref.watch(client);
             return permissions();
@@ -123,15 +116,6 @@ void main() {
       (server, more) => signedInTo(server, overrides: more),
       () => store,
     ),
-  );
-
-  Conversation chat(String id, List<ChatMessage> messages) => Conversation(
-    id: id,
-    title: 'Birds',
-    createdAt: DateTime.utc(2026),
-    updatedAt: DateTime.utc(2026),
-    model: _model.id,
-    messages: messages,
   );
 
   // Whether a message is temporary is settled as it is sent. While it waits,

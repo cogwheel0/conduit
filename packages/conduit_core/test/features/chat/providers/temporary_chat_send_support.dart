@@ -458,6 +458,22 @@ final class _Reef implements DirectProviderAdapter {
   }
 }
 
+const _heron = User(
+  id: 'heron',
+  username: 'heron',
+  email: 'heron@example.test',
+  role: 'user',
+);
+
+Conversation chat(String id, List<ChatMessage> messages) => Conversation(
+  id: id,
+  title: 'Birds',
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+  model: _model.id,
+  messages: messages,
+);
+
 /// What the questions of a temporary chat say of the server's last summary.
 void _summaryCases(
   ProviderContainer Function(_Server server, List<Override> overrides) signedIn,

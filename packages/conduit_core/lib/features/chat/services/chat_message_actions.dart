@@ -465,7 +465,7 @@ Future<bool> resendEditedUserMessage(
     if (takesContext) {
       refuseOtherModelFiles(
         messageFileIds(original),
-        taken: (id) => !isDeviceDocumentId(id),
+        taken: (id) => !staysOnDevice(id, states),
         states: states,
         files: original.files ?? const [],
         reason: FileRefusalReason.notSentWithEdit,
