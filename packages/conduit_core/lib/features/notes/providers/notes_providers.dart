@@ -840,8 +840,12 @@ class NotesList extends _$NotesList {
   }
 }
 
+// While Riverpod retries, the note counts as loading: one that is gone kept its
+// reader waiting through every retry. Each opening asks anew.
+Duration? _doNotRetryNoteLoad(int retryCount, Object error) => null;
+
 /// Provider for a single note by ID.
-@Riverpod(keepAlive: true)
+@Riverpod(keepAlive: true, retry: _doNotRetryNoteLoad)
 Future<Note?> noteById(Ref ref, String id) async {
   if (!ref.watch(isAuthenticatedProvider2)) {
     return null;

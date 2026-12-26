@@ -11,6 +11,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -101,7 +102,7 @@ void main() {
     api = _Notes();
     addTearDown(api.dispose);
     container = ProviderContainer(
-      retry: (_, _) => null,
+      retry: retryUnlessTailscaleRefused,
       overrides: [
         appDatabaseProvider.overrideWith((ref) => db),
         apiServiceProvider.overrideWithValue(api),
