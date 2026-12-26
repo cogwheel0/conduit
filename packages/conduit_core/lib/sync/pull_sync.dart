@@ -197,19 +197,25 @@ int? _parseServerEpochSeconds(Object? value) {
 /// session rebind re-fetches once more, an additional self-heal. Callers
 /// must still verify the LOCAL row is clean/synced at the stamp before
 /// honoring a skip.
+///
+/// One memo is for one kind: chats' stamps are seconds, notes' nanoseconds.
 class PullFetchMemo {
-  PullFetchMemo({@visibleForTesting int Function()? elapsedMs})
-    : _elapsedMs = elapsedMs ?? _monotonicElapsedMs();
+  PullFetchMemo({
+    @visibleForTesting int Function()? elapsedMs,
+    @visibleForTesting this.maxEntries = 32768,
+  }) : _elapsedMs = elapsedMs ?? _monotonicElapsedMs();
 
   static int Function() _monotonicElapsedMs() {
     final stopwatch = Stopwatch()..start();
     return () => stopwatch.elapsedMilliseconds;
   }
 
-  /// Far more than are written at one moment, but for a batch from an import
-  /// or a script: with less room than the batch, none of it would ever be
-  /// confirmed.
-  static const int _maxEntries = 4096;
+  /// How many are remembered at most, about 6 MB. Between pulls it holds
+  /// only what the next one lists again ([keepAfter]), so only a batch of more
+  /// than this, written at one moment, fills it. Then those it has stay, and
+  /// the rest of the batch is read in each cycle: making room for them would
+  /// leave none of the batch confirmed.
+  final int maxEntries;
 
   /// Minimum monotonic spacing between the first and the confirming fetch.
   ///
@@ -227,8 +233,6 @@ class PullFetchMemo {
   final int Function() _elapsedMs;
 
   // id -> (stamp, monotonic time of FIRST fetch at this stamp, confirmed).
-  // Insertion-ordered for cheap oldest-first eviction; the overlap window
-  // mostly holds a handful of items.
   final Map<String, ({int updatedAt, int firstFetchedAtMs, bool confirmed})>
   _entries =
       <String, ({int updatedAt, int firstFetchedAtMs, bool confirmed})>{};
@@ -250,7 +254,8 @@ class PullFetchMemo {
   /// the same stamp confirms it.
   void recordFetched(String id, int updatedAt) {
     final now = _elapsedMs();
-    final entry = _entries.remove(id);
+    final entry = _entries[id];
+    if (entry == null && _entries.length >= maxEntries) return;
     final sameStamp = entry != null && entry.updatedAt == updatedAt;
     final confirmsPrior =
         sameStamp && now - entry.firstFetchedAtMs >= _confirmSpacingMs;
@@ -259,10 +264,12 @@ class PullFetchMemo {
       firstFetchedAtMs: sameStamp ? entry.firstFetchedAtMs : now,
       confirmed: confirmsPrior || (sameStamp && entry.confirmed),
     );
-    while (_entries.length > _maxEntries) {
-      _entries.remove(_entries.keys.first);
-    }
   }
+
+  /// Forgets what the next pull does not list: all that is not newer than its
+  /// [threshold].
+  void keepAfter(int threshold) =>
+      _entries.removeWhere((_, entry) => entry.updatedAt <= threshold);
 
   /// The chats the last cycle got a 404 for, by their dates. Open WebUI
   /// answers 401 for a chat it does not have: a 404 can be a proxy's, for a
@@ -848,6 +855,7 @@ class PullSync {
     final watermarkAdvanced = advances && maxSeen > watermark;
     if (advances) {
       await _db.syncMetaDao.setPullWatermark(maxSeen);
+      _fetchMemo?.keepAfter(maxSeen - kPullOverlapSeconds);
     }
 
     final changedCount =

@@ -307,6 +307,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     // Overlap-window skip decisions must never survive a dependency change:
     // a different server/db/session invalidates every confirmed stamp.
     _pullFetchMemo = PullFetchMemo();
+    _noteFetchMemo = PullFetchMemo();
     if (preserveDrainer) {
       if (retireActiveDrainerRemapper) {
         _retireActiveDrainerRemapperForCleanup();
@@ -676,6 +677,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// share, one built each cycle. A server or session switch starts with an
   /// empty one ([_bindDependencies] bumps [_sessionEpoch]).
   PullFetchMemo _pullFetchMemo = PullFetchMemo();
+
+  /// The same for notes.
+  PullFetchMemo _noteFetchMemo = PullFetchMemo();
 
   /// Engine-internal: [PushSync] shares the engine's [IdRemapper] so the §7.3
   /// remap stream is single (PullSync crash-heal + PushSync create remap both
@@ -1315,7 +1319,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
             total: total,
           ),
           missing: _pullFetchMemo.missingNotes,
-          memo: _pullFetchMemo,
+          memo: _noteFetchMemo,
         );
         DebugLogger.log(
           'note-cycle-done',
