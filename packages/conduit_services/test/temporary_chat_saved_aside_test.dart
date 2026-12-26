@@ -89,6 +89,7 @@ void main() {
       const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
     );
     await readSettled(runtime.container, modelsProvider.future);
+    await accountStorageOpen(runtime);
     chats =
         ChatsService(
             runtime.container,

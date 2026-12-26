@@ -4,7 +4,10 @@ import 'dart:isolate';
 
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
-    show appDatabaseProvider;
+    show
+        appDatabaseProvider,
+        openWebUiCertifiedDatabaseServerProvider,
+        openWebUiDatabaseAccessProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show
@@ -18,7 +21,10 @@ import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show modelsProvider, reviewerModeProvider;
+    show
+        modelsProvider,
+        openWebUiAccountStorageIsCertified,
+        reviewerModeProvider;
 import 'package:conduit_core/providers/storage_providers.dart'
     show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/settings_service.dart'
@@ -345,6 +351,32 @@ void holdAppChat(CoreRuntime runtime) {
     (_, _) {},
   );
   addTearDown(page.close);
+}
+
+/// Completes once the store of the Open WebUI account signed in to is open for
+/// it, which a sign-in doesn't wait for. Until then the core closes any chat of
+/// the account's that a test opens in the app: it may be the last account's.
+Future<void> accountStorageOpen(CoreRuntime runtime) async {
+  final container = runtime.container;
+  final open = Completer<void>();
+  void look(Object? _, Object? _) {
+    if (openWebUiAccountStorageIsCertified(container) && !open.isCompleted) {
+      open.complete();
+    }
+  }
+
+  final watches = [
+    container.listen<Object?>(openWebUiCertifiedDatabaseServerProvider, look),
+    container.listen<Object?>(
+      openWebUiDatabaseAccessProvider,
+      look,
+      fireImmediately: true,
+    ),
+  ];
+  await open.future;
+  for (final watch in watches) {
+    watch.close();
+  }
 }
 
 /// Completes once [runtime] neither syncs nor drains its outbox. Each turn
