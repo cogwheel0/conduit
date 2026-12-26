@@ -13,8 +13,12 @@ import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
-import 'package:conduit_core/sync/deletion_reconcile.dart' show ReconcileReason;
+import 'package:conduit_core/sync/deletion_reconcile.dart'
+    show ReconcileReason, ReconcileResult;
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
+import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -209,6 +213,48 @@ void main() {
         .run(ReconcileReason.manualRefresh);
     check(result.purged).equals(0);
     check(result.candidates).equals(0); // all three are on the server list
+  });
+
+  test('an old note shared with the account since is read and stored; one '
+      'deleted here is not, and a failed read is tried again', () async {
+    final client = FakeSyncApiClient(server);
+    await seedSyncedNote('waits');
+    await db.notesDao.tombstoneWithOutbox('waits', askedBy: 'reader');
+    server.seedNote(
+      id: 'shared',
+      title: 'Tide tables',
+      data: {
+        'content': {'md': 'High water at six.'},
+      },
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    Future<ReconcileResult> run() => NoteDeletionReconcile(
+      client: client,
+      db: db,
+      locks: locks,
+      clock: clock,
+      adapter: NoteAdapter(
+        pull: NotePullSync(client: client, db: db, locks: locks),
+        push: NotePushSync(
+          client: client,
+          db: db,
+          noteLocks: locks,
+          remapper: IdRemapper(db),
+        ),
+      ),
+    ).run(ReconcileReason.background);
+
+    client.failNoteIds.add('shared');
+    await run();
+    check(await db.notesDao.getNote('shared')).isNull();
+
+    client.failNoteIds.clear();
+    check((await run()).ran).isTrue();
+    check((await db.notesDao.getNote('shared'))!.title).equals('Tide tables');
+    check((await db.notesDao.getNote('waits'))!.deleted).isTrue();
+    // The day's pass is done now.
+    check((await run()).ran).isFalse();
   });
 
   test('a confirmed-gone note is purged after probe', () async {

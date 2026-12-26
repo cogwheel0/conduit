@@ -122,6 +122,30 @@ void main() {
       expect(route.uses.last, 'release');
     });
 
+    test('and the recognizer of the next dictation stay when the one stopped '
+        'before it ends', () async {
+      final first = Completer<bool>();
+      route.taken = first.future;
+      final refused = expectLater(
+        service.startListening(),
+        throwsA(isA<NativeSttException>()),
+      );
+      await pumpEventQueue();
+      await service.stopListening();
+      route.taken = Future.value(true);
+      var ended = false;
+      final heard = await service.startListening();
+      heard.listen((_) {}, onDone: () => ended = true);
+      route.uses.clear();
+
+      first.complete(false);
+      await refused;
+      await pumpEventQueue();
+      expect(starts, hasLength(1));
+      expect(route.uses, isEmpty);
+      expect(ended, isFalse);
+    });
+
     test('starts no recognizer when it is stopped while the last one still '
         'stops', () async {
       final stopped = Completer<void>();

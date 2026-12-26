@@ -52,6 +52,13 @@ class ChatSendNotSent extends StateError {
   ChatSendNotSent(super.message);
 }
 
+/// Not sent, as what the question about its Hermes chat said of the earlier
+/// messages no longer holds: the next try asks again.
+final class HermesHistoryChanged extends ChatSendNotSent {
+  HermesHistoryChanged()
+    : super('Not sent: the Hermes connection changed. Try again.');
+}
+
 /// A turn refused because the account's settings, which hold a tool server or
 /// terminal picked for it, could not be read: no answer was asked for. The
 /// outbox keeps a failure as its [toString].
