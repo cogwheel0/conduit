@@ -1170,6 +1170,21 @@ class NoteAudioUploadCoordinator {
     return true;
   }
 
+  /// Until what holds [item] now ends, a try to upload it or a move, in
+  /// whatever editor; null when nothing does.
+  static Future<void>? heldUntil(PendingNoteAudioUpload item) {
+    final key = _keyFor(item);
+    final Future<void>? held =
+        _inFlight[key] ??
+        _rebindReservations[key]?.future ??
+        _removalReservations[key]?.future;
+    return held?.then<void>((_) {}, onError: (Object _) {});
+  }
+
+  /// Whether an attempt to upload [item] is under way, in whatever editor.
+  static bool isTrying(PendingNoteAudioUpload item) =>
+      _inFlight.containsKey(_keyFor(item));
+
   static void releaseRemoval(PendingNoteAudioUpload item) {
     final reservation = _removalReservations.remove(_keyFor(item));
     if (reservation != null && !reservation.isCompleted) {
@@ -1295,11 +1310,13 @@ class NoteAudioUploadCoordinator {
         NoteAudioUploadStatus.failed,
         lastError: safeError,
       );
+      // Told first: where it can't be written, on a full disk say, the editor
+      // still knows of a file the server has.
+      _notify(current);
       if (!await _store.save(current)) {
         _notify(null);
         return null;
       }
-      _notify(current);
       DebugLogger.error(
         'note-audio-upload-failed',
         scope: 'notes/audio',

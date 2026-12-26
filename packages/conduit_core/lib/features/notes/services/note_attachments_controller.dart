@@ -117,6 +117,12 @@ class NoteAttachmentsController {
   final Map<String, PendingNoteAudioUpload> _movedCopies =
       <String, PendingNoteAudioUpload>{};
   final Set<String> _inFlight = <String>{};
+
+  /// The end of each upload attempt under way here, by recording.
+  final Map<String, Completer<void>> _attempts = <String, Completer<void>>{};
+
+  /// Recordings whose removal waits for such an end.
+  final Set<String> _toRemove = <String>{};
   final Set<String> _queued = <String>{};
   final Set<String> _feedbackIds = <String>{};
   final Set<String> _hidden = <String>{};
@@ -500,6 +506,7 @@ class NoteAttachmentsController {
     final CancelToken cancelToken = CancelToken();
     _activeCancelToken = cancelToken;
 
+    final Completer<void> attempt = _attempts[id] = Completer<void>();
     _inFlight.add(id);
     _notify();
     try {
@@ -580,7 +587,9 @@ class NoteAttachmentsController {
         final bool left = !_pending.any(
           (PendingNoteAudioUpload item) => item.id == id,
         );
-        if (showFeedback && left) _onNotice(NoteAudioNotice.recordingSaved);
+        if ((showFeedback || _toRemove.contains(id)) && left) {
+          _onNotice(NoteAudioNotice.recordingSaved);
+        }
       } else if (showFeedback) {
         _onNotice(NoteAudioNotice.uploadFailed);
       }
@@ -600,25 +609,63 @@ class NoteAttachmentsController {
       }
       _inFlight.remove(id);
       _notify();
+      if (identical(_attempts[id], attempt)) _attempts.remove(id);
+      attempt.complete();
     }
   }
 
   /// Removes a pending recording the user chose to delete (after asking).
-  /// Nothing happens while it uploads, or once the server owns its bytes.
+  /// While it uploads, that ends first: a recording it has attached stays with
+  /// the note, as does one whose bytes the server owns.
   Future<void> removePending(String id) =>
       _admit<void>(() => _removePending(id), null);
 
+  Future<void>? _heldUntil(String id) {
+    if (_attempts[id] case final attempt?) return attempt.future;
+    final item = _pending.where((item) => item.id == id).firstOrNull;
+    return item == null ? null : NoteAudioUploadCoordinator.heldUntil(item);
+  }
+
+  /// Whether [item] is one of its note's files, as another editor may have
+  /// attached it. A link in the text doesn't say which recording it is.
+  Future<bool> _isAttached(PendingNoteAudioUpload item) async {
+    final notes = _container.read(appDatabaseProvider)?.notesDao;
+    final row = await notes?.getNote(
+      await notes.resolveNoteRemapTarget(item.noteId),
+    );
+    final files = row == null ? null : decodeNoteData(row.data)['files'];
+    return files is List &&
+        files.any((file) => file is Map && file['itemId'] == item.id);
+  }
+
   Future<void> _removePending(String id) async {
-    if (_inFlight.contains(id)) return;
+    // One that began while the user was asked goes on: cut off, it could
+    // leave the recording on the server.
+    var triedElsewhere = false;
+    try {
+      for (
+        Future<void>? held = _heldUntil(id);
+        held != null;
+        held = _heldUntil(id)
+      ) {
+        _toRemove.add(id);
+        _queued.remove(id);
+        triedElsewhere =
+            !_attempts.containsKey(id) &&
+            _pending.any(
+              (item) =>
+                  item.id == id && NoteAudioUploadCoordinator.isTrying(item),
+            );
+        await held;
+      }
+    } finally {
+      _toRemove.remove(id);
+    }
     final int index = _pending.indexWhere(
       (PendingNoteAudioUpload item) => item.id == id,
     );
     if (index < 0) return;
     final PendingNoteAudioUpload item = _pending[index];
-    // Once the server owns the bytes, deleting only this local retry record
-    // would misleadingly leave a private orphan on the server. Keep it
-    // available for the idempotent attach retry instead.
-    if (item.serverFileId != null) return;
     if (!NoteAudioUploadCoordinator.tryReserveRemoval(item)) return;
     _queued.remove(id);
     _feedbackIds.remove(id);
@@ -627,7 +674,26 @@ class NoteAttachmentsController {
     _mutationGeneration++;
     _notify();
     try {
-      final bool ours = await _ifOurs(item, () => _store.remove(item));
+      // As stored now: another editor's attempt tells this one nothing.
+      final PendingNoteAudioUpload? current = await _store.loadCurrent(item);
+      if (current == null) {
+        _applyChange(id, null);
+        if ((triedElsewhere || await _isAttached(item)) && !_disposed) {
+          _onNotice(NoteAudioNotice.recordingSaved);
+        }
+        return;
+      }
+      // Once the server owns the bytes, deleting only this local retry record
+      // would misleadingly leave a private orphan on the server. Keep it
+      // available for the idempotent attach retry instead. A record rebuilt
+      // from an unreadable one has lost the id this editor may still have.
+      if (current.serverFileId != null || item.serverFileId != null) {
+        _hidden.remove(id);
+        _applyChange(id, current.serverFileId != null ? current : item);
+        if (!_disposed) _onNotice(NoteAudioNotice.uploadFailed);
+        return;
+      }
+      final bool ours = await _ifOurs(current, () => _store.remove(current));
       _applyChange(id, null);
       if (ours && !_disposed) _onNotice(NoteAudioNotice.removed);
     } catch (error, stackTrace) {
