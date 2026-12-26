@@ -127,6 +127,7 @@ import 'package:conduit_core/services/conversation_parsing.dart'
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
+import 'package:conduit_core/sync/chat_list_failed.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
@@ -348,15 +349,15 @@ final class ChatsService {
   bool _online = true;
 
   /// The sync engine's state, as the protocol carries it. A list that the
-  /// last pull for a window could not read, of whichever account is in charge,
-  /// is `net.connectionFailed`: the window then asks for it again.
+  /// last pull could not read, of whichever account is in charge, is
+  /// `net.connectionFailed`: the window then asks for it again.
   SyncState syncState() => _describe(_container.read(syncEngineProvider));
 
   SyncState _describe(SyncStatus status) => SyncState(
     running: status.phase == SyncPhase.running,
     progress: status.progress,
     everCompleted: status.lastSuccessUpdatedAtWatermark != null,
-    lastError: _listFailed && _refreshScope?.isCurrent == true
+    lastError: _container.read(chatListFailedProvider)
         ? ConduitErrorCodes.connectionFailed
         : status.lastError,
     online: _online,
@@ -433,11 +434,11 @@ final class ChatsService {
       syncEngineProvider,
       (_, next) => changed(next),
     );
-    _listPulled = () => changed(_container.read(syncEngineProvider));
+    _container.listen<bool>(
+      chatListFailedProvider,
+      (_, _) => changed(_container.read(syncEngineProvider)),
+    );
   }
-
-  /// Says how a pull for the list ended ([_listFailed]).
-  void Function()? _listPulled;
 
   /// Publishes `chats.changed` whenever the list itself changes.
   ///
@@ -576,10 +577,6 @@ final class ChatsService {
   AccountScope? _refreshScope;
   bool _refreshing = false;
 
-  /// Whether the last pull of [_refreshScope] could not read the list: not
-  /// one that only missed single chats, whose server answers.
-  bool _listFailed = false;
-
   void _refreshInBackground() {
     final now = _now();
     if (_refreshScope?.isCurrent == true) {
@@ -589,7 +586,6 @@ final class ChatsService {
         return;
       }
     }
-    if (_refreshScope?.isCurrent != true) _listFailed = false;
     final scope = _refreshScope = captureAccount();
     _refreshing = true;
     _lastRefresh = now;
@@ -604,7 +600,6 @@ final class ChatsService {
       final result = await _pull('chats.list');
       // An older account's pull can finish after its successor has started.
       if (!identical(scope, _refreshScope)) return;
-      if (result != null) _noteListPull(result);
       // A pull that failed, with the server out of reach, holds the next one
       // back only briefly. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
@@ -618,11 +613,6 @@ final class ChatsService {
     } finally {
       if (identical(scope, _refreshScope)) _refreshing = false;
     }
-  }
-
-  void _noteListPull(PullResult result) {
-    _listFailed = !result.success && result.failedFetches == 0;
-    _listPulled?.call();
   }
 
   /// The account's folders, or none.
@@ -689,16 +679,26 @@ final class ChatsService {
     // The phone's pull to refresh reads the models too.
     readModelsAgain(_container);
     final scope = captureAccount();
-    final result = await refusingAlways(
-      () => _conversations.refresh(includeFolders: true),
-    );
-    if (result != null && scope.isCurrent) {
-      if (_refreshScope?.isCurrent != true) _refreshScope = scope;
-      // The list a window asks for next is this one: no pull of its own.
-      _lastRefresh = !result.success
-          ? _now().subtract(_refreshFloor - _retryFloor)
-          : _now();
-      _noteListPull(result);
+    // The list a window asks for next is this one: no pull of its own, from
+    // now on, as what this one brings is announced before it is done.
+    final before = _refreshScope?.isCurrent == true ? _lastRefresh : null;
+    if (before != null) _lastRefresh = _now();
+    PullResult? result;
+    try {
+      result = await refusingAlways(
+        () => _conversations.refresh(includeFolders: true),
+      );
+    } finally {
+      if (scope.isCurrent) {
+        if (result == null) {
+          if (before != null) _lastRefresh = before;
+        } else {
+          if (_refreshScope?.isCurrent != true) _refreshScope = scope;
+          _lastRefresh = !result.success
+              ? _now().subtract(_refreshFloor - _retryFloor)
+              : _now();
+        }
+      }
     }
     return _listed();
   }
