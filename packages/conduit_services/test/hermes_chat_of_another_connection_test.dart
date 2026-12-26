@@ -96,7 +96,7 @@ final class _Bench {
         ports: runtime.calls,
         speech: speech,
       );
-      final window = CallWindow(events, calls, speech, id: 'call');
+      final window = CallWindow(events, calls, speech, name: 'call');
       await calls.start(CallStart(chatId: chatId, model: model));
       await window.until(() => window.listens.isNotEmpty);
       window.say(window.listens.single.listen, words);
