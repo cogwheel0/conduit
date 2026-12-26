@@ -9,9 +9,9 @@ part of 'api_service.dart';
 /// sent; not taken for it, the second has it sent again for ever, and holds up
 /// what comes after it.
 final class _GoneCheck {
-  _GoneCheck(this._dio);
+  _GoneCheck(this._api);
 
-  final Dio _dio;
+  final _ApiServiceBase _api;
 
   /// How long an answer is waited for.
   static const _patience = Duration(seconds: 5);
@@ -23,16 +23,18 @@ final class _GoneCheck {
   /// Runs [send]. A 404 of a proxy's comes out as Open WebUI's own when the
   /// server runs, a second try is answered so too, and the server still runs.
   /// The second, since the server may have come back after the first. Neither
-  /// has done anything. It is sent while [mayGoAgain]: the account may have
-  /// changed as the server was asked.
-  Future<T> sure<T>(
-    Future<T> Function() send, {
-    required bool Function() mayGoAgain,
-  }) async {
+  /// has done anything. It is sent only as the session that asked first: the
+  /// account may have changed as the server was asked.
+  Future<T> sure<T>(Future<T> Function() send) async {
+    final session = _api.captureAuthSnapshot();
     try {
       return await send();
     } on DioException catch (error) {
-      if (!_inDoubt(error) || !await _serverRuns() || !mayGoAgain()) rethrow;
+      if (!_inDoubt(error) ||
+          !await _serverRuns() ||
+          !_api.authSnapshotIsCurrent(session)) {
+        rethrow;
+      }
     }
     try {
       return await send();
@@ -66,7 +68,9 @@ final class _GoneCheck {
 
   Future<bool> _ask() => _asked = () async {
     try {
-      final config = await _dio.get<dynamic>('/api/config').timeout(_patience);
+      final config = await _api._dio
+          .get<dynamic>('/api/config')
+          .timeout(_patience);
       return _isOpenWebUiConfig(config);
     } catch (_) {
       return false;

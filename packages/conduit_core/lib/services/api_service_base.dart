@@ -63,14 +63,11 @@ abstract class _ApiServiceBase {
   final Dio _dio;
   final ServerConfig serverConfig;
 
-  late final _gone = _GoneCheck(_dio);
+  late final _gone = _GoneCheck(this);
 
   /// Runs [send], whose 404 says that something is gone, with a proxy's 404
   /// told from the server's ([isOpenWebUiError] then knows it).
-  Future<T> sureOf404<T>(Future<T> Function() send) {
-    final session = captureAuthSnapshot();
-    return _gone.sure(send, mayGoAgain: () => authSnapshotIsCurrent(session));
-  }
+  Future<T> sureOf404<T>(Future<T> Function() send) => _gone.sure(send);
 
   /// What routes a client checking an address about to be saved.
   final TailscaleRouter Function()? routerFor;
