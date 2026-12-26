@@ -9,10 +9,14 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show pendingApprovalChatIdsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
 /// Open WebUI's questions and approvals, one per chat, docked above that
@@ -267,6 +271,38 @@ void main() {
       expect(prompts.current(chatId), isNull);
     });
 
+    test('marks its chat while a session follows it, and by the server\'s '
+        'word alone once none does', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final server = container.read(pendingApprovalChatIdsProvider.notifier);
+      Set<String> marked() => container.read(awaitingApprovalChatIdsProvider);
+      prompts.onWaiting = container
+          .read(windowPromptChatIdsProvider.notifier)
+          .replace;
+      server.set(chatId, pending: true);
+      prompts.offerStored(chatId, pending, by: scope);
+      expect(marked(), {chatId});
+      // An older server says nothing of it.
+      server.set(chatId, pending: false);
+      expect(marked(), {chatId});
+      server.set(chatId, pending: true);
+
+      prompts.release(scope, keepStored: true);
+      expect(prompts.current(chatId), isNotNull);
+      expect(marked(), {chatId});
+      // Answered on another device.
+      server.set(chatId, pending: false);
+      expect(marked(), isEmpty);
+
+      // Followed again, by the app's chat and by a scope's turn.
+      prompts.followStored(chatId, pending, by: appChat);
+      expect(marked(), {chatId});
+      prompts.release(appChat, keepStored: true);
+      prompts.offerStored(chatId, pending, by: scope);
+      expect(marked(), {chatId});
+    });
+
     test('goes with the app\'s chat when that is left', () {
       prompts.followStored(chatId, pending, by: appChat);
       prompts.release(appChat, keepStored: false);
@@ -339,6 +375,31 @@ void main() {
       );
       expect(accepted.accepted, isTrue);
       expect(decided, <bool>[true]);
+    });
+
+    test('marks its chat while it waits, also behind a saved one that is '
+        'nobody\'s', () {
+      final marked = <Set<String>>[];
+      prompts.onWaiting = marked.add;
+      void offer() => prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.offerStored(chatId, saved);
+      expect(marked.last, isEmpty);
+      offer();
+      expect(marked.last, {chatId});
+      // The server stops waiting on the live one, or its session closes.
+      prompts.withdraw(chatId, live.identity);
+      expect(marked.last, isEmpty);
+      offer();
+      expect(marked.last, {chatId});
+      prompts.release(scope, keepStored: true);
+      expect(marked.last, isEmpty);
+      expect(prompts.current(chatId)?.id, saved.prompt.identity);
     });
 
     test('a saved prompt that arrives keeps the live one waiting behind it',

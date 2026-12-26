@@ -9,6 +9,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -75,6 +76,7 @@ final class _Gateway {
 
 final class _Bench {
   _Bench._(
+    this.container,
     this.harbour,
     this.orchard,
     this.hermes,
@@ -86,6 +88,7 @@ final class _Bench {
     this._finished,
   );
 
+  final ProviderContainer container;
   final _Gateway harbour;
   final _Gateway orchard;
   final HermesService hermes;
@@ -99,6 +102,9 @@ final class _Bench {
   /// The offers, each answered with [accept].
   final asked = <Map<String, String>>[];
   bool accept = true;
+
+  /// Run while the next offer is up, before it is answered.
+  Future<void> Function()? whileAsked;
 
   /// Harbour in use, with its chat read.
   static Future<_Bench> start({
@@ -161,6 +167,7 @@ final class _Bench {
         .id;
     await ModelsService(container).select(model);
     final bench = _Bench._(
+      container,
       harbour,
       orchard,
       hermes,
@@ -178,14 +185,17 @@ final class _Bench {
       if (envelope.event == ConduitEvents.uiRequest) {
         final request = UiRequest.fromJson(envelope.payload);
         bench.asked.add(request.messageArgs);
-        scheduleMicrotask(
-          () => broker.respond(
+        final first = bench.whileAsked;
+        bench.whileAsked = null;
+        scheduleMicrotask(() async {
+          await first?.call();
+          broker.respond(
             UiResponse(
               requestId: request.requestId,
               choice: bench.accept ? 'allow' : 'deny',
             ),
-          ),
-        );
+          );
+        });
       }
     });
     await hermes.sessions();
@@ -193,8 +203,26 @@ final class _Bench {
     return bench;
   }
 
+  /// A checkpoint of the chat, asked for under the connection in use, as the
+  /// sheet asks.
+  HermesCheckpointRef get checkpoint => HermesCheckpointRef(
+    chatId: _chat,
+    hash: 'b2c3d4e5f6a7',
+    connection: hermes.connection.current,
+  );
+
   Future<void> remove(_Gateway gateway) =>
       admin.deleteConnection(_ids[gateway]!);
+
+  /// Harbour is saved with another token, as when the user renews it.
+  Future<void> renewHarbour() => admin.saveConnection(
+    HermesConnectionEdit(
+      id: _ids[harbour],
+      baseUrl: harbour.fake.baseUrl,
+      mode: 'desktop',
+      legacyToken: 'renewed-token',
+    ),
+  );
 
   Future<void> use(_Gateway gateway) => admin.activate(_ids[gateway]!);
 
@@ -236,6 +264,153 @@ void main() {
     }
     expect(bench.orchard.mentions(bench.harbour), isEmpty);
   });
+
+  final asks = <(String, String), Future<Object?> Function(_Bench)>{
+    ('its checkpoints', 'rollback.list'): (bench) => bench.hermes.checkpoints(
+      HermesCheckpointsQuery(
+        chatId: _chat,
+        connection: bench.hermes.connection.current,
+      ),
+    ),
+    ('what a checkpoint would change', 'rollback.diff'): (bench) =>
+        bench.hermes.checkpointDiff(bench.checkpoint),
+    ('a restore', 'rollback.restore'): (bench) =>
+        bench.turns.restoreHermesCheckpoint(bench.checkpoint),
+    ('Continue Here', 'session.branch'): (bench) =>
+        bench.hermes.continueChat(const HermesContinue(chatId: _chat)),
+  };
+  for (final MapEntry(key: (name, method), value: action) in asks.entries) {
+    test('$name in a chat left behind: refused, and the connection in use '
+        'hears nothing; back on its own, that one is asked', () async {
+      final bench = await _Bench.start();
+      for (final gateway in [bench.harbour, bench.orchard]) {
+        gateway.fake.answers.addAll({
+          'rollback.list': (_) => {'enabled': true, 'checkpoints': <Object?>[]},
+          'rollback.diff': (_) => {'stat': '', 'diff': ''},
+          'rollback.restore': (_) => {'success': true, 'history_removed': 0},
+          'session.branch': (_) => {
+            'session_id': 'rt-branch',
+            'stored_session_id': 'branch-1',
+            'parent': _session,
+          },
+        });
+      }
+      await bench.use(bench.orchard);
+      await expectLater(
+        action(bench),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      expect(bench.orchard.mentions(bench.harbour), isEmpty);
+
+      await bench.use(bench.harbour);
+      expect(bench.harbour.fake.paramsOf(method), isEmpty);
+      await action(bench);
+      expect(bench.harbour.fake.paramsOf(method), hasLength(1));
+    });
+  }
+
+  test('a chat left behind comes on screen again, and its work is followed: '
+      'the connection in use is not asked about it', () async {
+    final bench = await _Bench.start();
+    await bench.use(bench.orchard);
+    await bench.hermes.sessions();
+    bench.hermes.setShown('window/quickAsk', _chat);
+    await pumpEventQueue();
+    final cards = HermesCardsService(
+      bench.container,
+      EventBus(),
+      hold: bench.turns.holdScope,
+      release: bench.turns.releaseScope,
+      connection: bench.hermes.connection,
+    );
+    await cards.watch('w', const HermesWorkWatch(chatId: _chat));
+    await pumpEventQueue();
+    expect(bench.orchard.mentions(bench.harbour), isEmpty);
+  });
+
+  for (final renewed in [false, true]) {
+    test('a chat is still known as left behind when its client was rebuilt '
+        'before${renewed ? ', for a new token' : ''}', () async {
+      final bench = await _Bench.start();
+      if (renewed) {
+        await bench.renewHarbour();
+      } else {
+        await bench.admin.setEnabled(false);
+        await bench.admin.setEnabled(true);
+      }
+      await bench.use(bench.orchard);
+      expect(await bench.shown(), ['Harbour question', 'Harbour answer']);
+      expect(bench.orchard.mentions(bench.harbour), isEmpty);
+    });
+  }
+
+  test('an answer a restore may have taken off is not read aloud either, once '
+      'the chat was not read again', () async {
+    final bench = await _Bench.start();
+    final last = (await bench.chats.get(_chat))!.messages.last.id;
+    await bench.turns.holdScope(_chat);
+    addTearDown(() => bench.turns.releaseScope(_chat));
+    bench.harbour.fake
+      ..answers['rollback.restore'] = ((_) => {
+        'success': true,
+        'history_removed': 2,
+      })
+      ..rest['GET /api/sessions/$_session/messages'] = (_, _) => (
+        500,
+        {'detail': 'Synthetic failure'},
+      );
+    final restored = await bench.turns.restoreHermesCheckpoint(
+      HermesCheckpointRef(
+        chatId: _chat,
+        hash: 'b2c3d4e5f6a7',
+        connection: bench.hermes.connection.current,
+      ),
+    );
+    expect(restored.refreshed, isFalse);
+    await bench.use(bench.orchard);
+    final stale = throwsA(
+      isA<RpcError>().having((e) => e.args['reason'], 'reason', 'staleNotRead'),
+    );
+    await expectLater(bench.chats.get(_chat), stale);
+    await expectLater(bench.chats.answerFor(_chat, last), stale);
+  });
+
+  for (final authority in [false, true]) {
+    test('a gateway that ${authority ? 'no longer takes' : 'now takes'} the '
+        'messages so far since the question gets nothing, and the next try '
+        'asks again', () async {
+      Map<String, Object?> ready(bool on) => {if (on) 'session_authority': true};
+      final bench = await _Bench.start(orchardReady: ready(!authority));
+      bench.accept = false;
+      await bench.use(bench.orchard);
+      final orchard = bench.orchard.fake;
+      bench.whileAsked = () async {
+        orchard.ready = ready(authority);
+        await orchard.dropSockets();
+        await pumpEventQueue();
+      };
+      final done = bench._finished.first;
+      await bench.turns
+          .send(
+            SendTurn(chatId: _chat, text: 'And tomorrow', model: bench.model),
+          )
+          .then<void>((_) => done, onError: (Object _) => done.ignore());
+      expect(orchard.paramsOf('session.create'), isEmpty);
+      orchard.answers['session.create'] = (_) =>
+          const FakeRpcRefusal(-32000, 'busy');
+      await bench.send('And tomorrow').then((_) {}, onError: (Object _) {});
+      expect(
+        [for (final asked in bench.asked) asked['message']!.contains('without')],
+        [!authority, authority],
+      );
+    });
+  }
 
   test('a session the connection in use lists is its own', () async {
     final bench = await _Bench.start(listed: true);
@@ -320,7 +495,7 @@ void main() {
       await bench.send('And tomorrow');
       final message = bench.asked.single['message']!;
       expect(message.contains('without the chat'), authority);
-      expect(message.contains('is sent to Orchard'), removed && !authority);
+      expect(message.contains('are sent to Orchard'), removed && !authority);
       final created = bench.orchard.fake.paramsOf('session.create').single;
       expect(
         created['messages'],

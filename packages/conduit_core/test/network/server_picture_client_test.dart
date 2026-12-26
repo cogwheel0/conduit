@@ -148,6 +148,33 @@ void main() {
     ).length.equals(6);
   });
 
+  test('a picture that is given up is, also at the address it was sent on '
+      'to', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final slow = Completer<void>();
+    server.listen((request) {
+      if (request.uri.path == '/slow') return slow.complete();
+      request.response
+        ..statusCode = HttpStatus.found
+        ..headers.set(HttpHeaders.locationHeader, '/slow')
+        ..close().ignore();
+    });
+    final client = ServerPictureClient();
+    addTearDown(client.close);
+    final givenUp = Completer<void>();
+    final sent = client.send(
+      http.AbortableRequest(
+        'GET',
+        Uri.parse('http://127.0.0.1:${server.port}/a.png'),
+        abortTrigger: givenUp.future,
+      ),
+    );
+    await slow.future;
+    givenUp.complete();
+    await check(sent).throws<http.RequestAbortedException>();
+  });
+
   test('only a web address is followed', () async {
     for (final to in ['file:///etc/hosts', 'ftp://home.example/a']) {
       final requests = await asked({_start: to}, () async {
