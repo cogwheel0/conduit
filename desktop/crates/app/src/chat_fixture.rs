@@ -79,6 +79,7 @@ impl Daemon for FixtureDaemon {
                     model("fixture-model", "Fixture model", true),
                     model("fixture-model-2", "Second fixture model", false),
                 ],
+                featured_ids: vec!["fixture-model".into(), "fixture-model-2".into()],
                 selected_id: Some("fixture-model".into()),
                 ..Default::default()
             })

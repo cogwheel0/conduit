@@ -175,3 +175,15 @@ void _replyEchoTests() {
     check(echo('lunch is served at noon', stillCaption: false)).isTrue();
   });
 }
+
+/// [text]'s words as a recognizer writes them: lower case, no punctuation.
+List<String> _words(String text) =>
+    RegExp(r"[\w']+")
+        .allMatches(text.toLowerCase())
+        .map((match) => match[0]!)
+        .toList();
+
+bool _endsWith(List<String> words, List<String> tail) =>
+    words.length >= tail.length &&
+    Iterable<int>.generate(tail.length)
+        .every((i) => words[words.length - tail.length + i] == tail[i]);

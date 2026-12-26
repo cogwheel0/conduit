@@ -47,6 +47,8 @@ import 'package:test/test.dart';
 
 import '../../../support/chat_app.dart' show questionRows;
 
+part 'chat_draft_queue_batch_end_cases.dart';
+
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
 
@@ -992,29 +994,7 @@ void main() {
       check((await s.sentUserRows()).single.content).equals('first\n\nsecond');
     });
 
-    test('a drain that fails after the commit never puts the drafts back',
-        () async {
-      final s = await _Session.start();
-      s.engine.drainError = StateError('drain failed');
-      s.queue.enqueue('first');
-      s.queue.enqueue('second');
-
-      s.finishResponse();
-      await s.until(() => s.engine.drains == 1);
-      await s.until(() => s.active == null);
-      await s.settle();
-
-      check(s.container.read(chatDraftQueueProvider)).isEmpty();
-      check((await s.sentUserRows()).single.content).equals('first\n\nsecond');
-      check(await s.completions()).length.equals(1);
-      check(s.engine.drains).equals(1);
-      // The admitted turn stays on screen; it is not treated as one that was
-      // refused and handed back to the queue.
-      final shown = s.container.read(chatMessagesProvider);
-      check(shown.map((m) => m.role))
-          .deepEquals(['user', 'assistant', 'user', 'assistant']);
-      check(shown[2].content).equals('first\n\nsecond');
-    });
+    _batchEndCases();
 
     test('is admitted for the outbox while offline, which replays it',
         () async {
