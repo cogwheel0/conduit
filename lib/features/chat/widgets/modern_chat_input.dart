@@ -883,6 +883,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _draftNotice.show(context, message, onRetry: retry);
       },
       onFailureOver: _draftNotice.close,
+      storeOf: (draft) =>
+          mounted ? newChatDraftStore(ref.read, draft) : null,
     );
     _draftSubscription = ref.listenManual(composerDraftContextProvider, (
       previous,
