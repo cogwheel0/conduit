@@ -315,14 +315,23 @@ class UsageStatsModal {
 
   static final _digit = RegExp(r'\p{Nd}', unicode: true);
 
-  /// The text the native iOS sheet shows: each field of [usage], then, when
+  /// The text the native iOS sheet shows: each field of [usage] but the two
+  /// Conduit adds to a Hermes turn's, then, when
   /// Open WebUI marked it incomplete, the same note the other sheet gives.
   @visibleForTesting
   static String buildUsageSummaryText(
     Map<String, dynamic> usage,
     AppLocalizations l10n,
   ) {
-    final sortedKeys = usage.keys.toList()..sort();
+    final sortedKeys =
+        usage.keys
+            .where(
+              (key) =>
+                  key != kHermesTurnUsageKey &&
+                  key != kHermesRecentCallsSpeedKey,
+            )
+            .toList()
+          ..sort();
     final fields = sortedKeys
         .map((key) {
           final value = usage[key];

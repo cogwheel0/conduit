@@ -38,6 +38,7 @@ yet.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Hermes's own speed in an answer's Info (`answer.usage.hermesRecentCallsPerSecond`) | No | A line of its own that says whose number it is and over what: Hermes's average over its last model calls, not this answer's speed. The turn's token counts show already, in the usual words. |
 | A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The native chat page to say so and to offer Sign In to Proxy Again, with the chat still open. Until then the connection issue page takes the chat's place where the native page is on: turn it on there too (`proxySignInShownByFlutter`). |
 | Model name in the empty composer | `composer.options` | Use `placeholderName` when `showModelNameInComposer` is on, including the Hermes bot title. Fall back to the generic hint when absent. |
 | Message Actions | `chats.get` | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
