@@ -45,6 +45,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import '../providers/unsent_edits_provider.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'chat_send_flight.dart';
+import 'earlier_messages_question.dart';
 import 'hermes_files_refused_notice.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
@@ -75,6 +76,10 @@ class _UserFilePartitions {
       localReferenceFiles.isNotEmpty ||
       nonImageFiles.isNotEmpty;
 }
+
+/// The user was asked whether an edit may go, and said no: the editor opens
+/// again with its words.
+enum _SaidNo { instance }
 
 class UserMessageBubble extends ConsumerStatefulWidget {
   final dynamic message;
@@ -207,6 +212,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   void _sayNotSent(Object refusal) {
     final l10n = AppLocalizations.of(context)!;
     switch (refusal) {
+      case _SaidNo():
+        break;
       case ChatBackendNotReadyException():
         showChatBackendNotReady(context, refusal.reason);
       case HermesFilesRefusedException():
@@ -1324,21 +1331,32 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     final messageId = _messageId;
     if (messageId.isEmpty) return;
     final edits = container.read(unsentEditsProvider.notifier);
-    final edit = edits.begin(messageId, newText);
-    if (edit == null) return;
+    final begun = edits.begin(messageId, newText);
+    if (begun == null) return;
+    var edit = begun;
     _shown = edit;
 
     try {
       // Core re-sends the edit: Hermes replays it, anything else truncates
       // after the message and sends the new text as a new turn.
-      final taken = await resendEditedUserMessage(
+      final asked = await runAskingForEarlierMessages(
+        context,
         container,
-        messageId: messageId,
-        newText: newText,
-        isCancelled: () => edit.cancelled,
-        onTaken: () => edits.done(edit),
+        (agreed) async {
+          final taken = await resendEditedUserMessage(
+            container,
+            agreed: agreed,
+            messageId: messageId,
+            newText: newText,
+            isCancelled: () => edit.cancelled,
+            onTaken: () => edits.done(edit),
+          );
+          if (!taken) {
+            throw ChatSendNotSent('Not sent: its message is not here.');
+          }
+        },
       );
-      if (!taken) throw ChatSendNotSent('Not sent: its message is not here.');
+      if (!asked) edits.refuse(edit, _SaidNo.instance);
     } on ChatEditCancelledException {
       // Cancelled before anything was sent.
     } catch (error, stackTrace) {

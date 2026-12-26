@@ -126,8 +126,8 @@
       spend.textColor = cost?.overLimit == true ? .systemOrange : .secondaryLabel
       overLimit.text = strings.hermesApprovalOverLimit
       overLimit.isHidden = cost?.overLimit != true
-      problem.text = strings.errorMessage
-      problem.isHidden = !failed
+      problem.text = failed ? strings.errorMessage : approval.heldBack?.words(strings)
+      problem.isHidden = problem.text == nil
       makeButtons(approval.buttons, kind: approval.kind, strings: strings)
       for (choice, button) in choiceButtons {
         button.isEnabled = !deciding

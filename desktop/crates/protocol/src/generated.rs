@@ -6358,9 +6358,9 @@ pub struct ChatFileDto {
 
 /// How an answer was produced, in the figures people read.
 ///
-/// Computed by the core's `UsageSummary` from whichever of the four shapes
-/// the provider used, so a field is null when that provider did not say --
-/// never zero.
+/// Computed by the core's `UsageSummary` from whatever shape the provider used:
+/// a field is null when it did not say, never zero. Hermes's own speed is its
+/// average over its last model calls, not this answer's: a line of its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatUsageDto {
@@ -6382,6 +6382,8 @@ pub struct ChatUsageDto {
     pub queue_seconds: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_recent_calls_per_second: Option<f64>,
     /// The context window of the model that answered, in tokens, when the
     /// model says (or one is set for a Direct model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -16190,6 +16192,11 @@ pub struct QueueRetry {
     /// Refused without it, they stay as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earlier_messages: Option<String>,
+    /// The one draft of a `queue.sendNow` that ended in `admissionFailed`, to go
+    /// on with just that one: the others wait for its answer. Nothing goes when
+    /// it is not queued any more. Null sends everything that waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_id: Option<String>,
 }
 
 /// Params for `queue.removeFile`: one file of a queued draft, by its
@@ -34080,7 +34087,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5a753d68e806, // dto ChatTaskDto
     0x19878f0e3214, // dto ChatTree
     0xbc03ff00ca72, // dto ChatTreeNode
-    0xb0135ec22edb, // dto ChatUsageDto
+    0x79a7edbafc5d, // dto ChatUsageDto
     0x15cf23d7d872, // dto ChatsChanged
     0x16aeaec385ab, // dto CodeRunResult
     0x57d6d7fdb44b, // dto CompactChat
@@ -34468,7 +34475,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x719a6ac36156, // dto QueueDraftRef
     0xe887a3347085, // dto QueueEdit
     0x5c4d7891dabc, // dto QueueFileRef
-    0xf914f1564f20, // dto QueueRetry
+    0x36287ce2d0ab, // dto QueueRetry
     0x6e8ea836d008, // dto QueueSendNowResult
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto

@@ -239,6 +239,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
         "channelSendError": .text("Zprávu se nepodařilo odeslat"),
         "settingsUnread": .text("Nepodařilo se načíst vaše nastavení na serveru, proto nebyla vyžádána žádná odpověď. Zkuste to znovu."),
+        "serverTakesHttpsOnly": .text("Tento server přijímá zprávy jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení."),
         "tailscaleAlwaysNoRoute": .text("Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
@@ -637,6 +638,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalAttachedForAnotherModel": .format("Soubor %1$@ byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu."),
         "fileRefusalNotSentWithEdit": .format("Soubor %1$@ nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem."),
+        "fileRefusalUploadsNotAllowed": .text("Váš účet Open WebUI nesmí přidávat soubory. Zeptejte se správce."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
         "chatStatusSearchingKnowledge": .format("Hledání ve znalostech: „%1$@“"),
         "chatStatusSearching": .text("Vyhledávání"),
@@ -872,6 +874,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
         "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
         "settingsUnread": .text("Deine Einstellungen auf dem Server konnten nicht gelesen werden, deshalb wurde keine Antwort angefordert. Versuche es erneut."),
+        "serverTakesHttpsOnly": .text("Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen."),
         "tailscaleAlwaysNotConnected": .text("Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden."),
         "tailscaleAlwaysNotInBuild": .text("Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist."),
         "tailscaleAlwaysNoRoute": .text("Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse."),
@@ -1270,6 +1273,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an."),
         "fileRefusalNotSentWithEdit": .format("%1$@ kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei."),
+        "fileRefusalUploadsNotAllowed": .text("Dein Open WebUI-Konto darf keine Dateien hinzufügen. Frag den Administrator."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
         "chatStatusSearchingKnowledge": .format("Wissen wird nach „%1$@“ durchsucht"),
         "chatStatusSearching": .text("Suche läuft"),
@@ -1505,6 +1509,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
         "channelSendError": .text("No se pudo enviar el mensaje"),
         "settingsUnread": .text("No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo."),
+        "serverTakesHttpsOnly": .text("Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones."),
         "tailscaleAlwaysNotConnected": .text("Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado."),
         "tailscaleAlwaysNotInBuild": .text("Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación."),
         "tailscaleAlwaysNoRoute": .text("Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección."),
@@ -1903,6 +1908,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo."),
         "fileRefusalNotSentWithEdit": .format("%1$@ no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto."),
+        "fileRefusalUploadsNotAllowed": .text("Tu cuenta de Open WebUI no puede añadir archivos. Pregunta al administrador."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
         "chatStatusSearchingKnowledge": .format("Buscando «%1$@» en Conocimiento"),
         "chatStatusSearching": .text("Buscando"),
@@ -2138,6 +2144,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
         "channelSendError": .text("Impossible d'envoyer le message"),
         "settingsUnread": .text("Impossible de lire vos réglages sur le serveur, aucune réponse n'a donc été demandée. Réessayez."),
+        "serverTakesHttpsOnly": .text("Ce serveur n'accepte les messages qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses."),
         "tailscaleAlwaysNotConnected": .text("Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté."),
         "tailscaleAlwaysNotInBuild": .text("Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version."),
         "tailscaleAlwaysNoRoute": .text("Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse."),
@@ -2536,6 +2543,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau."),
         "fileRefusalNotSentWithEdit": .format("%1$@ ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint."),
+        "fileRefusalUploadsNotAllowed": .text("Votre compte Open WebUI ne peut pas ajouter de fichiers. Demandez à l'administrateur."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
         "chatStatusSearchingKnowledge": .format("Recherche de « %1$@ » dans les connaissances"),
         "chatStatusSearching": .text("Recherche en cours"),
@@ -2771,6 +2779,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
         "channelSendError": .text("Impossibile inviare il messaggio"),
         "settingsUnread": .text("Impossibile leggere le tue impostazioni sul server, quindi non è stata richiesta alcuna risposta. Riprova."),
+        "serverTakesHttpsOnly": .text("Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi."),
         "tailscaleAlwaysNotConnected": .text("Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso."),
         "tailscaleAlwaysNotInBuild": .text("Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build."),
         "tailscaleAlwaysNoRoute": .text("Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo."),
@@ -3169,6 +3178,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo."),
         "fileRefusalNotSentWithEdit": .format("%1$@ non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato."),
+        "fileRefusalUploadsNotAllowed": .text("Il tuo account Open WebUI non può aggiungere file. Chiedi all'amministratore."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
         "chatStatusSearchingKnowledge": .format("Ricerca di “%1$@” nella conoscenza"),
         "chatStatusSearching": .text("Ricerca in corso"),
@@ -3404,6 +3414,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
         "channelSendError": .text("メッセージの送信に失敗しました"),
         "settingsUnread": .text("サーバー上の設定を読み込めなかったため、回答をリクエストしませんでした。もう一度お試しください。"),
+        "serverTakesHttpsOnly": .text("このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。"),
         "tailscaleAlwaysNotConnected": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。"),
         "tailscaleAlwaysNotInBuild": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。"),
         "tailscaleAlwaysNoRoute": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。"),
@@ -3802,6 +3813,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。"),
         "fileRefusalNotSentWithEdit": .format("編集したメッセージでは %1$@ をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。"),
+        "fileRefusalUploadsNotAllowed": .text("この Open WebUI アカウントではファイルを追加できません。管理者にお問い合わせください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
         "chatStatusSearchingKnowledge": .format("ナレッジで「%1$@」を検索中"),
         "chatStatusSearching": .text("検索中"),
@@ -4037,6 +4049,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
         "channelSendError": .text("메시지를 보내지 못했습니다"),
         "settingsUnread": .text("서버에서 설정을 읽을 수 없어 답변을 요청하지 않았습니다. 다시 시도하세요."),
+        "serverTakesHttpsOnly": .text("이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요."),
         "tailscaleAlwaysNotConnected": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다."),
         "tailscaleAlwaysNotInBuild": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다."),
         "tailscaleAlwaysNoRoute": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다."),
@@ -4435,6 +4448,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요."),
         "fileRefusalNotSentWithEdit": .format("수정한 메시지로는 %1$@ 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요."),
+        "fileRefusalUploadsNotAllowed": .text("이 Open WebUI 계정으로는 파일을 추가할 수 없습니다. 관리자에게 문의하세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
         "chatStatusSearchingKnowledge": .format("지식에서 “%1$@” 검색 중"),
         "chatStatusSearching": .text("검색 중"),
@@ -4670,6 +4684,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
         "channelSendError": .text("Bericht kon niet worden verzonden"),
         "settingsUnread": .text("Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw."),
+        "serverTakesHttpsOnly": .text("Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen."),
         "tailscaleAlwaysNotConnected": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden."),
         "tailscaleAlwaysNotInBuild": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit."),
         "tailscaleAlwaysNoRoute": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres."),
@@ -5068,6 +5083,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe."),
         "fileRefusalNotSentWithEdit": .format("%1$@ kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage."),
+        "fileRefusalUploadsNotAllowed": .text("Je Open WebUI-account mag geen bestanden toevoegen. Vraag het de beheerder."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
         "chatStatusSearchingKnowledge": .format("Kennis doorzoeken op ‘%1$@’"),
         "chatStatusSearching": .text("Zoeken"),
@@ -5303,6 +5319,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
         "channelSendError": .text("Nie udało się wysłać wiadomości"),
         "settingsUnread": .text("Nie udało się odczytać Twoich ustawień na serwerze, więc nie poproszono o odpowiedź. Spróbuj ponownie."),
+        "serverTakesHttpsOnly": .text("Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony."),
         "tailscaleAlwaysNotInBuild": .text("Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji."),
         "tailscaleAlwaysNoRoute": .text("Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu."),
@@ -5701,6 +5718,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalAttachedForAnotherModel": .format("Plik %1$@ załączono dla innego modelu. Usuń go, a następnie załącz ponownie."),
         "fileRefusalNotSentWithEdit": .format("Pliku %1$@ nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem."),
+        "fileRefusalUploadsNotAllowed": .text("Twoje konto Open WebUI nie może dodawać plików. Zapytaj administratora."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
         "chatStatusSearchingKnowledge": .format("Przeszukiwanie wiedzy: „%1$@”"),
         "chatStatusSearching": .text("Wyszukiwanie"),
@@ -5936,6 +5954,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
         "channelSendError": .text("Не удалось отправить сообщение"),
         "settingsUnread": .text("Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку."),
+        "serverTakesHttpsOnly": .text("Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса."),
         "tailscaleAlwaysNotConnected": .text("Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён."),
         "tailscaleAlwaysNotInBuild": .text("Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку."),
         "tailscaleAlwaysNoRoute": .text("Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу."),
@@ -6334,6 +6353,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalAttachedForAnotherModel": .format("Файл %1$@ был приложен для другой модели. Удалите его и приложите ещё раз."),
         "fileRefusalNotSentWithEdit": .format("Файл %1$@ нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл."),
+        "fileRefusalUploadsNotAllowed": .text("Вашей учётной записи Open WebUI нельзя добавлять файлы. Обратитесь к администратору."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
         "chatStatusSearchingKnowledge": .format("Поиск в базе знаний: «%1$@»"),
         "chatStatusSearching": .text("Поиск"),
@@ -6569,6 +6589,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
         "channelSendError": .text("Správu sa nepodarilo odoslať"),
         "settingsUnread": .text("Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova."),
+        "serverTakesHttpsOnly": .text("Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy."),
         "tailscaleAlwaysNoRoute": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
@@ -6967,6 +6988,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalAttachedForAnotherModel": .format("Súbor %1$@ bol priložený pre iný model. Odstráňte ho a priložte ho znova."),
         "fileRefusalNotSentWithEdit": .format("Súbor %1$@ nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom."),
+        "fileRefusalUploadsNotAllowed": .text("Váš účet Open WebUI nesmie pridávať súbory. Opýtajte sa správcu."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
         "chatStatusSearchingKnowledge": .format("Vyhľadávanie v znalostiach: „%1$@“"),
         "chatStatusSearching": .text("Vyhľadávanie"),
@@ -7202,6 +7224,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
         "channelSendError": .text("无法发送消息"),
         "settingsUnread": .text("无法读取你在服务器上的设置，因此没有请求回答。请重试。"),
+        "serverTakesHttpsOnly": .text("此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。"),
         "tailscaleAlwaysNotConnected": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。"),
         "tailscaleAlwaysNotInBuild": .text("此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。"),
         "tailscaleAlwaysNoRoute": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。"),
@@ -7600,6 +7623,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是为其他模型附加的。请将其移除，然后重新附加。"),
         "fileRefusalNotSentWithEdit": .format("编辑消息时无法将 %1$@ 发送给此模型。请附加该文件并发送新消息。"),
+        "fileRefusalUploadsNotAllowed": .text("你的 Open WebUI 账户不能添加文件。请联系管理员。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
         "chatStatusSearchingKnowledge": .format("正在知识库中搜索“%1$@”"),
         "chatStatusSearching": .text("正在搜索"),
@@ -7835,6 +7859,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
         "channelSendError": .text("無法傳送訊息"),
         "settingsUnread": .text("無法讀取你在伺服器上的設定，因此沒有請求回答。請再試一次。"),
+        "serverTakesHttpsOnly": .text("此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。"),
         "tailscaleAlwaysNotConnected": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。"),
         "tailscaleAlwaysNotInBuild": .text("此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。"),
         "tailscaleAlwaysNoRoute": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。"),
@@ -8233,6 +8258,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是為其他模型附加的。請將其移除，然後重新附加。"),
         "fileRefusalNotSentWithEdit": .format("編輯訊息時無法將 %1$@ 傳送給此模型。請附加該檔案並傳送新訊息。"),
+        "fileRefusalUploadsNotAllowed": .text("你的 Open WebUI 帳號不能新增檔案。請聯絡管理員。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
         "chatStatusSearchingKnowledge": .format("正在知識庫中搜尋「%1$@」"),
         "chatStatusSearching": .text("正在搜尋"),
@@ -8468,6 +8494,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
         "channelSendError": .text("Failed to send message"),
         "settingsUnread": .text("Couldn't read your settings on the server, so no answer was requested. Try again."),
+        "serverTakesHttpsOnly": .text("This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses."),
         "tailscaleAlwaysNotConnected": .text("This server is set to always use Tailscale, and Tailscale isn't connected."),
         "tailscaleAlwaysNotInBuild": .text("This server is set to always use Tailscale, which isn't included in this build."),
         "tailscaleAlwaysNoRoute": .text("This server is set to always use Tailscale, but Tailscale has no route to its address."),
@@ -8866,6 +8893,7 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ was attached for another model. Remove it, then attach it again."),
         "fileRefusalNotSentWithEdit": .format("%1$@ can't go with an edit to this model. Send a new message with the file attached."),
+        "fileRefusalUploadsNotAllowed": .text("Your Open WebUI account may not add files. Ask its administrator."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
         "chatStatusSearchingKnowledge": .format("Searching Knowledge for “%1$@”"),
         "chatStatusSearching": .text("Searching"),
@@ -9079,6 +9107,7 @@ extension ConduitStrings {
     ("heldReplyStillRunning", \.heldReplyStillRunning),
     ("channelSendError", \.channelSendError),
     ("settingsUnread", \.settingsUnread),
+    ("serverTakesHttpsOnly", \.serverTakesHttpsOnly),
     ("tailscaleAlwaysNotConnected", \.tailscaleAlwaysNotConnected),
     ("tailscaleAlwaysNotInBuild", \.tailscaleAlwaysNotInBuild),
     ("tailscaleAlwaysNoRoute", \.tailscaleAlwaysNoRoute),
@@ -9430,6 +9459,7 @@ extension ConduitStrings {
     ("fileRefusalTooMuchText", \.fileRefusalTooMuchText),
     ("fileRefusalTooMuchChatPdfText", \.fileRefusalTooMuchChatPdfText),
     ("fileRefusalAttachedElsewhere", \.fileRefusalAttachedElsewhere),
+    ("fileRefusalUploadsNotAllowed", \.fileRefusalUploadsNotAllowed),
     ("fileRefusalNotRegenerated", \.fileRefusalNotRegenerated),
     ("chatStatusSearching", \.chatStatusSearching),
     ("chatStatusQuerying", \.chatStatusQuerying),
@@ -10615,6 +10645,11 @@ extension ConduitStrings {
   ///
   /// Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent.
   public var settingsUnread: String { self.table.text("settingsUnread") }
+
+  /// This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.
+  ///
+  /// Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case.
+  public var serverTakesHttpsOnly: String { self.table.text("serverTakesHttpsOnly") }
 
   /// This server is set to always use Tailscale, and Tailscale isn't connected.
   ///
@@ -12699,6 +12734,11 @@ extension ConduitStrings {
   public func fileRefusalNotSentWithEdit(name a1: String) -> String {
     self.table.format("fileRefusalNotSentWithEdit", [a1 as NSString])
   }
+
+  /// Your Open WebUI account may not add files. Ask its administrator.
+  ///
+  /// Shown on a file that was attached, pasted or shared, or as a notice. The administrator of the Open WebUI server has switched file uploads off for this account.
+  public var fileRefusalUploadsNotAllowed: String { self.table.text("fileRefusalUploadsNotAllowed") }
 
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.
   ///

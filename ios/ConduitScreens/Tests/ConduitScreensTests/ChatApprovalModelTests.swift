@@ -601,6 +601,24 @@ final class ChatApprovalModelTests: XCTestCase {
     XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "m-1", choice: "allow")])
   }
 
+  func testAnApprovalAskedAgainForTailscaleSaysWhyAndKeepsItsChoices() async {
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    asked("r-1", choices: ["once", "deny"])
+    XCTAssertNil(model.approval?.heldBack)
+    _ = await model.choose("r-1", "once")
+    settled("r-1")
+    asked(
+      "r-2", choices: ["once", "deny"],
+      target: ["heldBack": .object(["reason": .string("needsLogin"), "routing": .string("always")])])
+    XCTAssertEqual(model.approval?.heldBack, .notConnected)
+    XCTAssertEqual(model.approval?.summary, "Prune the old branches")
+    let took = await model.choose("r-2", "once")
+    XCTAssertTrue(took)
+    settled("r-2")
+    asked("r-3", choices: ["once", "deny"])
+    XCTAssertNil(model.approval?.heldBack, "the next one was not held back")
+  }
+
   func testOnlyAnApprovalAskedAgainForAFailedSaveSaysSo() async {
     host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
     mcp("m-1")

@@ -363,6 +363,22 @@ final accountPermissionsProvider =
       AccountPermissions.new,
     );
 
+/// How long what comes from outside the app waits, as the app starts, to hear
+/// what the account may do.
+const Duration kAccountPermissionsWait = Duration(seconds: 3);
+
+/// Completes once the server has said what this account may do, or could not be
+/// asked, and after [kAccountPermissionsWait] at the latest: until it has said
+/// so, nothing counts as switched off.
+Future<void> accountPermissionsRead(FeatureAvailabilityReader read) async {
+  if (read(accountPermissionsProvider) != null) return;
+  try {
+    await read(userPermissionsProvider.future).timeout(kAccountPermissionsWait);
+  } on Object {
+    // Unknown, as before.
+  }
+}
+
 class AccountPermissions extends Notifier<Map<String, dynamic>?> {
   Object? _session;
   Map<String, dynamic>? _said;

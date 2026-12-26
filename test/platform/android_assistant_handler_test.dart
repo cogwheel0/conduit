@@ -336,7 +336,10 @@ final class _RecordingVoiceCallLauncher extends VoiceCallLauncher {
   final List<bool> launches;
 
   @override
-  Future<void> launch({required bool startNewConversation}) async {
+  Future<void> launch({
+    required bool startNewConversation,
+    Object? agreed,
+  }) async {
     launches.add(startNewConversation);
   }
 }

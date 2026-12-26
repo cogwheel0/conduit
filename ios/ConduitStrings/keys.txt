@@ -289,6 +289,7 @@ directModelToolsUnsupported
 heldReplyStillRunning
 channelSendError
 settingsUnread
+serverTakesHttpsOnly
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tailscaleAlwaysNoRoute
@@ -742,6 +743,7 @@ fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalAttachedForAnotherModel
 fileRefusalNotSentWithEdit
+fileRefusalUploadsNotAllowed
 fileRefusalNotRegenerated
 
 # The core's own lines of an answer's status timeline

@@ -5822,6 +5822,7 @@
   "fileRefusalAttachedElsewhere": "Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.",
   "queuedFileForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Wähle dieses Modell wieder oder entferne die Datei.",
   "fileRefusalAttachedForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.",
+  "fileRefusalUploadsNotAllowed": "Dein Open WebUI-Konto darf keine Dateien hinzufügen. Frag den Administrator.",
   "fileRefusalNotSentWithEdit": "{name} kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.",
   "fileRefusalNotRegenerated": "Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.",
   "attachmentLeftOut": "Das Modell hat {name} von weiter oben im Chat nicht erhalten.",
@@ -6005,5 +6006,10 @@
   "toolSignInsDescription": "Werkzeuge auf diesem Server, bei denen du dich selbst angemeldet hast",
   "toolSignInsNone": "Du bist bei keinem Werkzeug angemeldet.",
   "toolSignOutConfirm": "Bei {tool} abmelden? Um es wieder zu nutzen, musst du dich erneut anmelden.",
-  "toolSignOutFailed": "Abmelden fehlgeschlagen. Versuche es noch einmal."
+  "toolSignOutFailed": "Abmelden fehlgeschlagen. Versuche es noch einmal.",
+  "earlierMessagesTitle": "Frühere Nachrichten an {server} senden?",
+  "earlierMessagesMessage": "{model} läuft auf {server}. Um hier weiterzumachen, wird alles, was in diesem Chat bisher gesagt wurde, dorthin gesendet.",
+  "earlierMessagesStaysTemporary": "Der Chat bleibt temporär.",
+  "earlierMessagesDocuments": "Der Text deiner Dokumente bleibt auf diesem Gerät.",
+  "terminalFileTooLongToCopy": "Diese Datei ist zu lang zum Kopieren. Lade sie stattdessen herunter."
 }

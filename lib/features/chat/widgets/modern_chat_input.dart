@@ -13,6 +13,7 @@ import '../../../shared/theme/theme_extensions.dart';
 
 // app_theme not required here; using theme extension tokens
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import 'dart:io' show Platform;
 import 'dart:async';
@@ -250,7 +251,8 @@ bool composerAcceptsImageInput(ComposerRead read) {
     // transport cannot faithfully deliver.
     return read(hermesCapabilitiesProvider).asData?.value.inputImages == true;
   }
-  return read(visionCapableModelsProvider).contains(model.id);
+  return attachingAllowedFor(read, model) &&
+      read(visionCapableModelsProvider).contains(model.id);
 }
 
 /// Whether the selected model may accept locally pasted/picked images.
@@ -892,21 +894,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ++_voiceStartGeneration;
         unawaited(_stopVoiceListening());
       }
-      final nativeRemap =
+      final remapped =
           previous != null &&
-          previous.owner.backend == 'hermes' &&
-          ref
-                  .read(activeConversationInPlaceRemapProvider)
-                  ?.matches(
-                    previous.chatId,
-                    next.chatId,
-                    namespace: ActiveConversationRemapNamespace.hermes,
-                  ) ==
-              true;
+          draftFollowsChat(
+            ref.read,
+            previousId: previous.chatId,
+            nextId: next.chatId,
+          );
       unawaited(
         _draftBinding!.bind(
           next,
-          remapped: nativeRemap,
+          remapped: remapped,
           preserveInput: _draftSendOwner?.ownsActiveChat(ref) == true,
         ),
       );
@@ -2346,7 +2344,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       selectionStart: selection.start,
       selectionEnd: selection.end,
       allowSkills: _openWebUiSkillsAvailable,
-      allowContext: composerContextAvailable(model),
+      allowContext: composerContextAvailable(ref.read, model),
       triggers: {
         ComposerCommandTrigger.prompt,
         ComposerCommandTrigger.context,
@@ -3025,10 +3023,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return _openWebUiSkillsAvailable;
     }
     if (_currentPromptCommand.startsWith('@')) return _modelMentionsAvailable;
-    final model = ref.read(selectedModelProvider);
-    return !(model != null &&
-        isHermesModel(model) &&
-        _currentPromptCommand.startsWith('#'));
+    return !_currentPromptCommand.startsWith('#') ||
+        composerContextAvailable(ref.read, ref.read(selectedModelProvider));
   }
 
   bool get _canConfirmPromptSelection {
@@ -3621,6 +3617,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       camera: kinds.image && widget.onCameraCapture != null,
       web: kinds.web && widget.onWebAttachment != null,
       mcpContent: kinds.mcpContent,
+      filesAllowed: attachingAllowedFor(read, model),
+      webAllowed: webPagesAllowedFor(read, model),
     );
   }
 
@@ -4064,34 +4062,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         } catch (_) {}
       });
     });
-    ref.listen<bool>(webSearchAvailableProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<bool>(webSearchEnabledProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<bool>(imageGenerationAvailableProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
     ref.watch(openRouterImageListNeededProvider);
-    ref.listen<bool>(imageGenerationEnabledProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<CodeInterpreterOffer?>(codeInterpreterOfferProvider, (
-      previous,
-      next,
-    ) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<List<String>>(selectedToolIdsProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<List<String>>(selectedFilterIdsProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<AsyncValue<List<Tool>>>(toolsListProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
+    for (final offered in <ProviderListenable<Object?>>[
+      webSearchAvailableProvider,
+      webSearchEnabledProvider,
+      imageGenerationAvailableProvider,
+      imageGenerationEnabledProvider,
+      codeInterpreterOfferProvider,
+      selectedToolIdsProvider,
+      selectedFilterIdsProvider,
+      toolsListProvider,
+      hermesCapabilitiesProvider,
+      openWebUiAttachingSwitchedOnProvider,
+      openWebUiWebPagesSwitchedOnProvider,
+    ]) {
+      ref.listen(offered, (_, _) => _scheduleNativeKeyboardAttachmentSync());
+    }
     ref.listen<Model?>(selectedModelProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
       // A LibreChat model takes no `@` mention: a model list already open
@@ -4106,9 +4092,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _clearContextSuggestions();
         _hidePromptOverlay();
       }
-    });
-    ref.listen(hermesCapabilitiesProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
     });
 
     // What the open chat's answer allows (the core's busy rule): any reply
@@ -4249,12 +4232,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final isGenerating = busy.answering;
     final canStop = busy.stop;
     final desktopTurnRunning = busy.hermes == ComposerBusyHermes.steer;
-    // Watching the capabilities value makes a loading -> data transition
-    // rebuild the composer. Attachment access still fails closed below.
-    ref.watch(hermesCapabilitiesProvider);
     final visionCapableModelIds = ref.watch(visionCapableModelsProvider);
-    ref.watch(fileUploadCapableModelsProvider);
-    final attachmentAvailability = _overflowAttachmentAvailability;
+    // Watched: what the account may add, and what a Hermes server takes, can
+    // change while the panel is open.
+    final attachmentAvailability = _attachmentAvailability(ref.watch);
     final List<Tool> availableTools =
         (isDirectComposer ? directMcpToolsAsync : toolsAsync)
             .maybeWhen<List<Tool>>(

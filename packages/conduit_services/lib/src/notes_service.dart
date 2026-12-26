@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart';
@@ -449,11 +450,13 @@ final class NotesService {
     );
   }
 
-  /// A note the server no longer has: gone, not an error.
+  /// A note the server no longer has: gone, not an error. A 404 that isn't Open
+  /// WebUI's own is a proxy's, while the server is stopped.
   static bool _notFound(Object error) => switch (error) {
     ApiError(type: ApiErrorType.notFound) => true,
+    DioException(response: Response(statusCode: 404) && final response) =>
+      isOpenWebUiError(response),
     DioException(error: ApiError(type: ApiErrorType.notFound)) => true,
-    DioException(response: Response(statusCode: 404)) => true,
     _ => false,
   };
 

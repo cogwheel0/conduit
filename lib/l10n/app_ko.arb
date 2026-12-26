@@ -5594,6 +5594,7 @@
   "fileRefusalAttachedElsewhere": "Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.",
   "queuedFileForAnotherModel": "{name} 파일은 다른 모델용으로 첨부되었습니다. 그 모델을 다시 선택하거나 파일을 제거하세요.",
   "fileRefusalAttachedForAnotherModel": "{name} 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요.",
+  "fileRefusalUploadsNotAllowed": "이 Open WebUI 계정으로는 파일을 추가할 수 없습니다. 관리자에게 문의하세요.",
   "fileRefusalNotSentWithEdit": "수정한 메시지로는 {name} 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요.",
   "fileRefusalNotRegenerated": "재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.",
   "attachmentLeftOut": "이 채팅의 앞부분에 있는 {name} 파일은 모델에 전달되지 않았습니다.",
@@ -5777,5 +5778,10 @@
   "toolSignInsDescription": "이 서버에서 직접 로그인한 도구",
   "toolSignInsNone": "로그인한 도구가 없습니다.",
   "toolSignOutConfirm": "{tool}에서 로그아웃할까요? 다시 사용하려면 로그인해야 합니다.",
-  "toolSignOutFailed": "로그아웃하지 못했습니다. 다시 시도하세요."
+  "toolSignOutFailed": "로그아웃하지 못했습니다. 다시 시도하세요.",
+  "earlierMessagesTitle": "이전 메시지를 {server}(으)로 전송할까요?",
+  "earlierMessagesMessage": "{model}은(는) {server}에서 실행됩니다. 여기서 계속하려면 이 채팅에서 지금까지 나눈 모든 내용이 그곳으로 전송됩니다.",
+  "earlierMessagesStaysTemporary": "채팅은 임시로 유지됩니다.",
+  "earlierMessagesDocuments": "문서의 텍스트는 이 기기에 남습니다.",
+  "terminalFileTooLongToCopy": "파일이 너무 길어 복사할 수 없습니다. 대신 다운로드하세요."
 }

@@ -5822,6 +5822,7 @@
   "fileRefusalAttachedElsewhere": "Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。",
   "queuedFileForAnotherModel": "{name} 是為其他模型附加的。請重新選擇該模型，或移除此檔案。",
   "fileRefusalAttachedForAnotherModel": "{name} 是為其他模型附加的。請將其移除，然後重新附加。",
+  "fileRefusalUploadsNotAllowed": "你的 Open WebUI 帳號不能新增檔案。請聯絡管理員。",
   "fileRefusalNotSentWithEdit": "編輯訊息時無法將 {name} 傳送給此模型。請附加該檔案並傳送新訊息。",
   "fileRefusalNotRegenerated": "「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。",
   "attachmentLeftOut": "模型未收到此聊天前面的 {name}。",
@@ -6005,5 +6006,10 @@
   "toolSignInsDescription": "你在此伺服器上自行登入的工具",
   "toolSignInsNone": "你未登入任何工具。",
   "toolSignOutConfirm": "要登出 {tool} 嗎？再次使用時需要重新登入。",
-  "toolSignOutFailed": "無法登出。請再試一次。"
+  "toolSignOutFailed": "無法登出。請再試一次。",
+  "earlierMessagesTitle": "要將先前的訊息傳送到 {server} 嗎？",
+  "earlierMessagesMessage": "{model} 在 {server} 上執行。若要在此繼續，此聊天中到目前為止的所有內容都會傳送到該伺服器。",
+  "earlierMessagesStaysTemporary": "此聊天仍為暫時聊天。",
+  "earlierMessagesDocuments": "文件的文字會保留在此裝置上。",
+  "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。"
 }

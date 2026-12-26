@@ -5822,6 +5822,7 @@
   "fileRefusalAttachedElsewhere": "Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.",
   "queuedFileForAnotherModel": "{name} è stato allegato per un altro modello. Scegli di nuovo quel modello o rimuovi il file.",
   "fileRefusalAttachedForAnotherModel": "{name} è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo.",
+  "fileRefusalUploadsNotAllowed": "Il tuo account Open WebUI non può aggiungere file. Chiedi all'amministratore.",
   "fileRefusalNotSentWithEdit": "{name} non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato.",
   "fileRefusalNotRegenerated": "Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.",
   "attachmentLeftOut": "Il modello non ha ricevuto {name}, inviato in precedenza nella chat.",
@@ -6005,5 +6006,10 @@
   "toolSignInsDescription": "Strumenti di questo server a cui hai effettuato l'accesso",
   "toolSignInsNone": "Non hai effettuato l'accesso a nessuno strumento.",
   "toolSignOutConfirm": "Uscire da {tool}? Per usarlo di nuovo dovrai accedere.",
-  "toolSignOutFailed": "Impossibile uscire. Riprova."
+  "toolSignOutFailed": "Impossibile uscire. Riprova.",
+  "earlierMessagesTitle": "Inviare i messaggi precedenti a {server}?",
+  "earlierMessagesMessage": "{model} è in esecuzione su {server}. Per continuare qui, tutto ciò che è stato detto finora in questa chat viene inviato lì.",
+  "earlierMessagesStaysTemporary": "La chat resta temporanea.",
+  "earlierMessagesDocuments": "Il testo dei tuoi documenti resta su questo dispositivo.",
+  "terminalFileTooLongToCopy": "Questo file è troppo lungo per essere copiato. Scaricalo invece."
 }

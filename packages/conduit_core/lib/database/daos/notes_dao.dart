@@ -623,13 +623,21 @@ LIMIT 1
   /// Keeps an edit an earlier build made to the combined view of [note], a
   /// note with several pages, as a conflict copy holding that text, and puts
   /// the combined view back to what the pages hold, in one transaction: the
-  /// edit belongs to no page, and a retry must not copy it again. Returns
-  /// the note's data as now stored. Caller holds the note lock.
-  Future<Map<String, dynamic>> keepCombinedEditAsCopy(NoteRow note) {
+  /// edit belongs to no page, and a retry must not copy it again. The copy is
+  /// [accountId]'s, the account signed in. Returns the note's data as now
+  /// stored. Caller holds the note lock.
+  Future<Map<String, dynamic>> keepCombinedEditAsCopy(
+    NoteRow note, {
+    String? accountId,
+  }) {
     return transaction(() async {
       final data = decodeJsonMap(note.data);
       final Object? content = data['content'];
-      await spawnConflictCopy(note, data: _combinedEditCopyData(data));
+      await spawnConflictCopy(
+        note,
+        data: _combinedEditCopyData(data),
+        accountId: accountId,
+      );
       final restored = <String, dynamic>{
         ...data,
         'content': noteContentWithMarkdown(
