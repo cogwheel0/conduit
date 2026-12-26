@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -21,6 +22,8 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:dio/dio.dart'
+    show HttpClientAdapter, RequestOptions, ResponseBody;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -188,6 +191,7 @@ void main() {
         ),
         workerManager: WorkerManager(),
       );
+      api.dio.httpClientAdapter = _Away();
       addTearDown(api.dispose);
       container = ProviderContainer(
         overrides: [
@@ -220,12 +224,24 @@ void main() {
         onChanged: () {},
         onNotice: (_) {},
       );
-      addTearDown(controller.dispose);
+      // Waits for what it still writes, under a folder that goes next.
+      addTearDown(controller.close);
       return controller;
     }
 
     Future<File> recorded() =>
         File('${root.path}/reeds.m4a').writeAsBytes(List.filled(4096, 7));
+
+    /// An editor of [note] with a recording that waits. The attempt to upload
+    /// it at once has failed: until then it can't be deleted.
+    Future<NoteAttachmentsController> recordedIn(Note note) async {
+      final open = editor(note);
+      await open.stage(await recorded());
+      while (open.isUploading) {
+        await pumpEventQueue();
+      }
+      return open;
+    }
 
     // What is left of a move that was cut off, unreadable.
     File cutOff() => File(
@@ -262,7 +278,7 @@ void main() {
     });
 
     test('leaves a copy with the recording that waits for it', () async {
-      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await recordedIn(Note.fromJson(_herons));
       await checkForDeleted();
       await foundInTheCopy();
     });
@@ -270,8 +286,7 @@ void main() {
     test('leaves a copy whose recording an editor still open on it can '
         'neither delete nor take along', () async {
       final note = Note.fromJson(_herons);
-      final open = editor(note);
-      await open.stage(await recorded());
+      final open = await recordedIn(note);
       final id = open.pending.single.id;
       final other = editor(note);
       await other.loadPending();
@@ -343,12 +358,7 @@ void main() {
       test('leaves a copy with its recording though an editor still open on it '
           '$what at that moment', () async {
         final note = Note.fromJson(_herons);
-        final open = editor(note);
-        await open.stage(await recorded());
-        // It can't be deleted while it is tried.
-        while (open.isUploading) {
-          await pumpEventQueue();
-        }
+        final open = await recordedIn(note);
         Future<void>? changed;
         store.asked = () async {
           store.asked = null;
@@ -364,7 +374,7 @@ void main() {
 
     test('leaves a copy of its copy for a recording whose manifest cannot be '
         'read for a while', () async {
-      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await recordedIn(Note.fromJson(_herons));
       await checkForDeleted();
       final first = (await db.select(db.notes).get()).single;
       final remapper = IdRemapper(db);
@@ -397,7 +407,7 @@ void main() {
     test('leaves a copy for an account whose id has a space at its '
         'end', () async {
       container.read(_signedIn.notifier).use(_user.copyWith(id: 'user-1 '));
-      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await recordedIn(Note.fromJson(_herons));
       await checkForDeleted();
       await foundInTheCopy();
     });
@@ -444,4 +454,17 @@ class _Store extends NoteAudioUploadStore {
     await asked?.call();
     return waits;
   }
+}
+
+/// A server that cannot be reached.
+final class _Away implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => throw const SocketException('No route to host');
+
+  @override
+  void close({bool force = false}) {}
 }
