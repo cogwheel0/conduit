@@ -6774,7 +6774,7 @@
   "hermesKeepCurrentWithoutHistory": "Nová relácia sa začne bez predchádzajúcich správ chatu, pretože ich tomuto pripojeniu nemožno odovzdať.",
   "hermesConnectionRemovedPromptTitle": "Pokračovať s pripojením {name}?",
   "hermesConnectionRemovedPromptMessage": "Pripojenie Hermes tohto chatu bolo odstránené alebo teraz vedie na iný server.",
-  "hermesConnectionRemovedSendsHistory": "Ak budete pokračovať, všetko, čo v tomto chate doteraz odznelo, sa odošle do pripojenia {name}, ktoré s tým začne novú reláciu.",
+  "hermesConnectionRemovedSendsHistory": "Ak budete pokračovať, doterajšie správy sa v rozsahu, ktorý sa zmestí, odošlú do pripojenia {name}, ktoré s nimi začne novú reláciu. Súbory môžu chýbať.",
   "hermesSwitchConnectionConfirm": "Prepnúť",
   "hermesKeepCurrentConnection": "Ponechať aktuálne",
   "hermesModelSwitchConfirmTitle": "Prepnúť na {model}?",

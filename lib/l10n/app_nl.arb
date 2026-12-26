@@ -4636,7 +4636,7 @@
   "hermesKeepCurrentWithoutHistory": "De nieuwe sessie begint zonder de eerdere berichten van de chat, omdat die niet aan deze verbinding kunnen worden doorgegeven.",
   "hermesConnectionRemovedPromptTitle": "Doorgaan met {name}?",
   "hermesConnectionRemovedPromptMessage": "De Hermes-verbinding van deze chat is verwijderd of verwijst nu naar een andere server.",
-  "hermesConnectionRemovedSendsHistory": "Als je doorgaat, wordt alles wat tot nu toe in deze chat is gezegd naar {name} gestuurd, die er een nieuwe sessie mee begint.",
+  "hermesConnectionRemovedSendsHistory": "Als je doorgaat, worden de berichten tot nu toe, zoveel als er passen, naar {name} gestuurd, die er een nieuwe sessie mee begint. Bestanden kunnen ontbreken.",
   "hermesSwitchConnectionConfirm": "Overschakelen",
   "hermesKeepCurrentConnection": "Huidige houden",
   "hermesModelSwitchConfirmTitle": "Overschakelen naar {model}?",

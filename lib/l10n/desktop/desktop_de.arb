@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "Chat teilen…",
   "desktopCompareWithChip": "Auch {model}",
   "desktopStopComparing": "Nicht vergleichen",
+  "desktopCompareOnlySearches": "{count, plural, one{Nur {models} sucht im Web.} other{Nur {models} suchen im Web.}}",
+  "desktopCompareOnlyDraws": "{count, plural, one{Nur {models} erstellt Bilder.} other{Nur {models} erstellen Bilder.}}",
   "desktopHermesChatHidden": "Chat ausgeblendet. Du findest ihn unter „Ausgeblendete Chats“ im Bereich Hermes.",
   "desktopHermesHiddenChatsFooter": "Auf diesem Mac aus der Hermes-Liste ausgeblendete Chats. Klicke auf einen, um ihn zu öffnen, oder blende ihn wieder ein, damit er wieder in der Liste erscheint.",
   "desktopHermesHiddenChatsFooterPc": "Auf diesem Computer aus der Hermes-Liste ausgeblendete Chats. Klicke auf einen, um ihn zu öffnen, oder blende ihn wieder ein, damit er wieder in der Liste erscheint.",

@@ -6774,7 +6774,7 @@
   "hermesKeepCurrentWithoutHistory": "Nová relace začne bez dřívějších zpráv chatu, protože je tomuto připojení nelze předat.",
   "hermesConnectionRemovedPromptTitle": "Pokračovat s připojením {name}?",
   "hermesConnectionRemovedPromptMessage": "Připojení Hermes tohoto chatu bylo odebráno nebo teď vede na jiný server.",
-  "hermesConnectionRemovedSendsHistory": "Pokud budete pokračovat, vše, co v tomto chatu dosud zaznělo, se odešle do připojení {name}, které s tím začne novou relaci.",
+  "hermesConnectionRemovedSendsHistory": "Pokud budete pokračovat, dosavadní zprávy se v rozsahu, který se vejde, odešlou do připojení {name}, které s nimi začne novou relaci. Soubory mohou chybět.",
   "hermesSwitchConnectionConfirm": "Přepnout",
   "hermesKeepCurrentConnection": "Ponechat současné",
   "hermesModelSwitchConfirmTitle": "Přepnout na {model}?",

@@ -428,16 +428,18 @@ impl MainWindow {
 
     /// New Chat (⌘N, File › New Chat, the sidebar's button, the palette):
     /// a new chat, with the composer focused to type into.
-    /// ⌥⌘↩ / ⌥⌘⌫: the approvals card answers first, else the open chat's
-    /// prompt card (its first or second button: Allow or Deny, Submit or
-    /// Skip).
+    /// ⌥⌘↩ / ⌥⌘⌫: the approvals card while there is one, also when it can't
+    /// take the key (a form not filled in yet), else the open chat's prompt
+    /// card (its first or second button: Allow or Deny, Submit or Skip).
     pub fn answer_request(&mut self, allow: bool, cx: &mut Context<Self>) {
-        let answered = self
-            .approvals
-            .update(cx, |a, cx| if allow { a.allow(cx) } else { a.deny(cx) });
+        if self.approvals.read(cx).has_request(cx) {
+            self.approvals
+                .update(cx, |a, cx| if allow { a.allow(cx) } else { a.deny(cx) });
+            return;
+        }
         // The chat's prompt card only while its chat is what the window
         // shows (another area keeps the chat, and its card, out of sight).
-        if !answered && answers_chat_prompt(self.shows_main(cx), self.shows_chat(cx)) {
+        if answers_chat_prompt(self.shows_main(cx), self.shows_chat(cx)) {
             let card = self.chat_pane.read(cx).prompt_card.clone();
             card.update(cx, |p, cx| {
                 if allow {
@@ -464,7 +466,8 @@ impl MainWindow {
     }
 
     pub fn new_chat(&mut self, temporary: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.shows_main(cx) {
+        let offered = !temporary || self.chat_pane.read(cx).offers_temporary(cx);
+        if !self.shows_main(cx) || !offered {
             return;
         }
         self.stores
@@ -4001,6 +4004,9 @@ mod capabilities_tests;
 
 #[cfg(test)]
 mod area_toasts_tests;
+
+#[cfg(test)]
+mod request_keys_tests;
 
 #[cfg(test)]
 mod terminal_attach_tests;

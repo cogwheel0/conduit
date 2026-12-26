@@ -13,7 +13,7 @@
 //! `hermes.decisions.answer` instead ([`UiRequestsStore::answer_hermes`]),
 //! which waits for Hermes to take it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -288,6 +288,35 @@ pub fn shown_with(request: &UiRequest, chat: Option<&str>) -> bool {
         UiRequestKind::InputPrompt => owner_chat(request).is_none_or(|owner| chat == Some(owner)),
         _ => true,
     }
+}
+
+/// The chat `request` names, whether or not it shows with that one only.
+fn named_chat(request: &UiRequest) -> Option<&str> {
+    (request.detail.get("chatId").and_then(Value::as_str))
+        .or_else(|| request.message_args.get("chatId").map(String::as_str))
+        .filter(|id| !id.is_empty())
+}
+
+/// Has `request` name `to` where it names chat `from`.
+fn rename_chat(request: &mut UiRequest, from: &str, to: &str) {
+    if let Some(Value::String(id)) = request.detail.get_mut("chatId")
+        && id == from
+    {
+        *id = to.to_string();
+    }
+    if let Some(id) = request.message_args.get_mut("chatId")
+        && id == from
+    {
+        *id = to.to_string();
+    }
+}
+
+/// Where a card shows.
+#[derive(Clone, Copy, Debug)]
+pub enum Place<'a> {
+    /// The main window (or the setup window), with this chat open.
+    Main(Option<&'a str>),
+    QuickAsk,
 }
 
 /// The chat `request` is the question of, when it is one chat's alone.
@@ -645,8 +674,10 @@ pub struct UiRequestsStore {
     /// and no other.
     pub error_for: Option<String>,
     /// Hermes questions whose answer did not arrive (the card says so and
-    /// stays, to be answered again).
-    pub hermes_failed: HashSet<String>,
+    /// stays, to be answered again), each with the error, when there was one.
+    pub hermes_failed: HashMap<String, Option<RpcError>>,
+    /// The chat Quick Ask has: its questions are asked there.
+    quick_chat: Option<String>,
 }
 
 impl EventEmitter<UiRequestsEvent> for UiRequestsStore {}
@@ -659,7 +690,27 @@ impl UiRequestsStore {
             answering: HashSet::new(),
             error: None,
             error_for: None,
-            hermes_failed: HashSet::new(),
+            hermes_failed: HashMap::new(),
+            quick_chat: None,
+        }
+    }
+
+    pub fn set_quick_chat(&mut self, chat: Option<String>, cx: &mut Context<Self>) {
+        if self.quick_chat != chat {
+            self.quick_chat = chat;
+            cx.notify();
+        }
+    }
+
+    /// Whether `request` shows (and is answered) at `place`. One that names
+    /// Quick Ask's chat shows there, and in the main window only with that
+    /// chat open.
+    pub fn shows_at(&self, request: &UiRequest, place: Place) -> bool {
+        let quick = self.quick_chat.as_deref();
+        let of_quick = quick.is_some() && named_chat(request) == quick;
+        match place {
+            Place::QuickAsk => of_quick,
+            Place::Main(chat) => shown_with(request, chat) && (!of_quick || chat == quick),
         }
     }
 
@@ -667,19 +718,23 @@ impl UiRequestsStore {
         self.queue.first()
     }
 
-    /// The first request the dock shows while `chat` is open: a request
-    /// that is one chat's alone ([`shown_with`]) waits for that chat.
-    pub fn top_for(&self, chat: Option<&str>) -> Option<&UiRequest> {
-        self.queue.iter().find(|r| shown_with(r, chat))
+    /// The first request `place` shows: one that is another chat's alone
+    /// waits for that chat.
+    pub fn top_at(&self, place: Place) -> Option<&UiRequest> {
+        self.queue.iter().find(|r| self.shows_at(r, place))
     }
 
-    /// How many requests the dock has while `chat` is open.
-    pub fn shown_count(&self, chat: Option<&str>) -> usize {
-        self.queue.iter().filter(|r| shown_with(r, chat)).count()
+    /// How many requests `place` has.
+    pub fn count_at(&self, place: Place) -> usize {
+        self.queue
+            .iter()
+            .filter(|r| self.shows_at(r, place))
+            .count()
     }
 
-    /// Whether a paused LibreChat reply or a text question in `chat` waits on
-    /// a card: its row is marked, as the card shows only there.
+    /// Whether a paused LibreChat reply or a text question in `chat`, or any
+    /// question of Quick Ask's chat, waits on a card: its row is marked, as
+    /// the card shows only there.
     pub fn waits_in_chat(&self, chat: &str) -> bool {
         self.queue.iter().any(|r| {
             matches!(
@@ -688,6 +743,7 @@ impl UiRequestsStore {
                     | UiRequestKind::LibreChatQuestion
                     | UiRequestKind::InputPrompt
             ) && owner_chat(r) == Some(chat)
+                || self.quick_chat.as_deref() == Some(chat) && named_chat(r) == Some(chat)
         })
     }
 
@@ -695,6 +751,18 @@ impl UiRequestsStore {
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
         self.answering.clear();
+        cx.notify();
+    }
+
+    /// `route.remap`: the questions of chat `from` are `to`'s. One the daemon
+    /// sends from now on names `to` itself.
+    pub fn on_remap(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        if from == to {
+            return;
+        }
+        for request in &mut self.queue {
+            rename_chat(request, from, to);
+        }
         cx.notify();
     }
 
@@ -818,12 +886,12 @@ impl UiRequestsStore {
                     }
                     Ok(_) => {
                         s.answering.remove(&id);
-                        s.hermes_failed.insert(id.clone());
+                        s.hermes_failed.insert(id.clone(), None);
                     }
                     Err(e) => {
                         log::warn!("hermes.decisions.answer: {e}");
                         s.answering.remove(&id);
-                        s.hermes_failed.insert(id.clone());
+                        s.hermes_failed.insert(id.clone(), Some(e));
                     }
                 }
                 cx.notify();
@@ -1240,7 +1308,7 @@ mod tests {
         cx.run_until_parked();
         // Not taken: the card stays, saying so, to be answered again.
         store.read_with(cx, |s, _| {
-            assert!(s.hermes_failed.contains("s"));
+            assert!(s.hermes_failed.contains_key("s"));
             assert!(!s.answering.contains("s"));
             assert_eq!(s.queue.len(), 1);
         });
@@ -1249,7 +1317,7 @@ mod tests {
         });
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
-            assert!(!s.hermes_failed.contains("s"));
+            assert!(!s.hermes_failed.contains_key("s"));
             assert!(s.answering.contains("s"), "until ui.settled");
         });
         assert_eq!(

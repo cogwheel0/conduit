@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "Chat delen…",
   "desktopCompareWithChip": "Ook {model}",
   "desktopStopComparing": "Niet vergelijken",
+  "desktopCompareOnlySearches": "{count, plural, one{Alleen {models} zoekt op het web.} other{Alleen {models} zoeken op het web.}}",
+  "desktopCompareOnlyDraws": "{count, plural, one{Alleen {models} maakt afbeeldingen.} other{Alleen {models} maken afbeeldingen.}}",
   "desktopHermesChatHidden": "Chat verborgen. Je vindt hem onder Verborgen chats in het onderdeel Hermes.",
   "desktopHermesHiddenChatsFooter": "Chats die op deze Mac uit de Hermes-lijst zijn verborgen. Klik op een chat om hem te openen, of toon hem weer om hem opnieuw in de lijst te zien.",
   "desktopHermesHiddenChatsFooterPc": "Chats die op deze computer uit de Hermes-lijst zijn verborgen. Klik op een chat om hem te openen, of toon hem weer om hem opnieuw in de lijst te zien.",
