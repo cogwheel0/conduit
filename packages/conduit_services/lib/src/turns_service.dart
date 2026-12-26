@@ -98,6 +98,8 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart'
     show OpenWebUiChatSettingsAccess, kChatParamSystem;
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
+import 'package:conduit_core/providers/answering_chats.dart'
+    show windowPromptChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
@@ -110,6 +112,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported, tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/utils/after_refresh.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
@@ -252,8 +255,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // Open WebUI's questions and approvals in a chat: the ones saved in a
     // stored answer are found, and answered, in that chat's scope.
     chatPrompts
-      ?..storedPrompt = storedPrompt
+      ?..onWaiting = _promptsWait
+      ..storedPrompt = storedPrompt
       ..resolveStored = resolveStoredPrompt;
+    // What the service before this one said, on the same container, is over.
+    if (chatPrompts != null) _promptsWait(chatPrompts.waitingChatIds);
     // A chat belongs to the account it is stored in: a change of that
     // account closes it, its running turn with it. A chat stored in none
     // stays open, its answer running on ([accountChangeEndsChat]).
@@ -2267,8 +2273,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// and in the chat. `ok` is false when there was nothing to undo.
   /// Another Hermes app's session (read-only here): its history is not
   /// this app's to branch or undo, whoever asks. Read after the session's
-  /// scope opened, which is when its owner is known.
+  /// scope opened, which is when its owner is known. Nor is a session of
+  /// another connection.
   static void _refuseReadOnlyHermes(HermesService hermes, String sessionId) {
+    hermes.connection.requireSession(sessionId);
     if (hermes.chatState(sessionId).readOnly) {
       throw RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -3672,6 +3680,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<SteerResult> steer(SteerTurn request) async {
     final text = composerWireText(request.text, request.mentions).trim();
     if (text.isEmpty) return const SteerResult(accepted: false);
+    // Not taken: the window gives the words back.
+    final sessionId = hermesSessionOf(request.chatId);
+    if (sessionId != null &&
+        (_hermes?.connection.isElsewhere(sessionId) ?? false)) {
+      return const SteerResult(accepted: false);
+    }
     final account = AccountScope.capture(_container);
     final session = await _sessionFor(request.chatId, account: account);
     try {
@@ -6061,6 +6075,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
             transport: turn.transport,
           ),
     );
+  }
+
+  /// The chat lists follow the prompts held here: told of one in a listener
+  /// too, so once the refresh it runs in is over.
+  void _promptsWait(Set<String> chatIds) {
+    final waiting = _container.read(windowPromptChatIdsProvider.notifier);
+    unawaited(afterRefresh(_container, () => waiting.replace(chatIds)));
   }
 
   /// Closes the chats [change] ends. A direct or Hermes answer running in

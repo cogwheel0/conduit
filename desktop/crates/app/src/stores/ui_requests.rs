@@ -13,7 +13,7 @@
 //! `hermes.decisions.answer` instead ([`UiRequestsStore::answer_hermes`]),
 //! which waits for Hermes to take it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -674,8 +674,8 @@ pub struct UiRequestsStore {
     /// and no other.
     pub error_for: Option<String>,
     /// Hermes questions whose answer did not arrive (the card says so and
-    /// stays, to be answered again).
-    pub hermes_failed: HashSet<String>,
+    /// stays, to be answered again), each with the error, when there was one.
+    pub hermes_failed: HashMap<String, Option<RpcError>>,
     /// The chat Quick Ask has: its questions are asked there.
     quick_chat: Option<String>,
 }
@@ -690,7 +690,7 @@ impl UiRequestsStore {
             answering: HashSet::new(),
             error: None,
             error_for: None,
-            hermes_failed: HashSet::new(),
+            hermes_failed: HashMap::new(),
             quick_chat: None,
         }
     }
@@ -886,12 +886,12 @@ impl UiRequestsStore {
                     }
                     Ok(_) => {
                         s.answering.remove(&id);
-                        s.hermes_failed.insert(id.clone());
+                        s.hermes_failed.insert(id.clone(), None);
                     }
                     Err(e) => {
                         log::warn!("hermes.decisions.answer: {e}");
                         s.answering.remove(&id);
-                        s.hermes_failed.insert(id.clone());
+                        s.hermes_failed.insert(id.clone(), Some(e));
                     }
                 }
                 cx.notify();
@@ -1308,7 +1308,7 @@ mod tests {
         cx.run_until_parked();
         // Not taken: the card stays, saying so, to be answered again.
         store.read_with(cx, |s, _| {
-            assert!(s.hermes_failed.contains("s"));
+            assert!(s.hermes_failed.contains_key("s"));
             assert!(!s.answering.contains("s"));
             assert_eq!(s.queue.len(), 1);
         });
@@ -1317,7 +1317,7 @@ mod tests {
         });
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
-            assert!(!s.hermes_failed.contains("s"));
+            assert!(!s.hermes_failed.contains_key("s"));
             assert!(s.answering.contains("s"), "until ui.settled");
         });
         assert_eq!(

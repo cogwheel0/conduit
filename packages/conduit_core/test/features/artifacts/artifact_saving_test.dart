@@ -25,6 +25,9 @@ final class _Server implements ApiService {
 
   /// Why it does not say what it has.
   ArtifactRefusal? hides;
+
+  /// It says so only once this completes.
+  Completer<void>? reads;
   Completer<void>? holds;
   final saved = <(String, Object?)>[];
   final clients = <String>{};
@@ -37,6 +40,7 @@ final class _Server implements ApiService {
 
   @override
   Future<Map<String, dynamic>> getArtifactState(String id) async {
+    await reads?.future;
     if (hides case final reason?) throw ArtifactRefusedException(reason);
     if (unreachable) {
       throw const ArtifactRefusedException(ArtifactRefusal.offline);
@@ -362,6 +366,28 @@ void main() {
     check(await asking).isEmpty();
     check(await waiting).isEmpty();
     check(server.saved).isEmpty();
+  });
+
+  test('a page gone while the server is asked about earlier changes says that '
+      'it is not known', () async {
+    await set('items', 3);
+    server.losesAnswer = ArtifactRefusal.offline;
+    for (var n = 0; n < kArtifactSavesWaiting; n++) {
+      final lost = set('$n', n);
+      server.unreachable = true;
+      check(await lost).deepEquals(unknown(sequence));
+      server.unreachable = false;
+    }
+    server
+      ..losesAnswer = null
+      ..reads = Completer();
+    final waiting = set('more', 1);
+    await pumpEventQueue();
+    check(await ended()).deepEquals([
+      {'type': 'saving', 'note': strings.artifactSaveUnknown},
+    ]);
+    server.reads!.complete();
+    check(await waiting).isEmpty();
   });
 
   test('once the page is gone from its frame, what was not sent is not, and '

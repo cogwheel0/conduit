@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "Compartir chat…",
   "desktopCompareWithChip": "También {model}",
   "desktopStopComparing": "No comparar",
+  "desktopCompareOnlySearches": "{count, plural, one{Solo {models} busca en la web.} other{Solo {models} buscan en la web.}}",
+  "desktopCompareOnlyDraws": "{count, plural, one{Solo {models} crea imágenes.} other{Solo {models} crean imágenes.}}",
   "desktopHermesChatHidden": "Chat oculto. Lo encontrarás en Chats ocultos, en la sección Hermes.",
   "desktopHermesHiddenChatsFooter": "Chats ocultos de la lista de Hermes en este Mac. Haz clic en uno para abrirlo o vuelve a mostrarlo para que aparezca en la lista.",
   "desktopHermesHiddenChatsFooterPc": "Chats ocultos de la lista de Hermes en este equipo. Haz clic en uno para abrirlo o vuelve a mostrarlo para que aparezca en la lista.",

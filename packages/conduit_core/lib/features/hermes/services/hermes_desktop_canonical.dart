@@ -162,6 +162,15 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
     }
   }
 
+  Future<List<Map<String, String>>> _sendableHistory(
+    List<Map<String, String>> history,
+  ) async {
+    if (history.isEmpty) return history;
+    await _ensureConnected();
+    if (!_canonical) return history;
+    throw StateError('This Hermes gateway takes no earlier messages.');
+  }
+
   _HermesCanonicalSession _canonicalSession(String sessionId) {
     final session =
         _canonicalSessions.remove(sessionId) ?? _HermesCanonicalSession();
