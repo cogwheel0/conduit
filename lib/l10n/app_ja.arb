@@ -727,16 +727,6 @@
       }
     }
   },
-  "failedToLoadImage": "画像の読み込みに失敗しました: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "データ URL の形式が無効です",
   "@invalidDataUrl": {
     "description": "Error for malformed data: URLs."
@@ -2688,6 +2678,9 @@
   "@fileRemoved": {
     "description": "Success message after removing a file attachment."
   },
+  "noteSaveFailed": "このノートを保存できませんでした。入力したテキストはここに残っています。ノートを開いたまま、もう一度お試しください。",
+  "noteRefreshFailed": "ノートを更新できませんでした。",
+  "noteFileRemoveFailed": "ファイルを削除できませんでした。",
   "playAudio": "音声を再生",
   "@playAudio": {
     "description": "Tooltip for audio play button."

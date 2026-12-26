@@ -246,16 +246,6 @@
       }
     }
   },
-  "failedToLoadImage": "이미지 로드 실패: {error}",
-  "@failedToLoadImage": {
-    "description": "Error including the underlying reason when image loading fails.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "Network error"
-      }
-    }
-  },
   "invalidDataUrl": "잘못된 데이터 URL 형식",
   "failedToDecodeImage": "이미지 디코딩 실패",
   "invalidImageFormat": "잘못된 이미지 형식",
@@ -956,6 +946,9 @@
   "recordingFailed": "녹음 실패",
   "removeFileConfirm": "이 파일을 노트에서 제거하시겠습니까?",
   "fileRemoved": "파일 제거됨",
+  "noteSaveFailed": "이 노트를 저장할 수 없습니다. 입력한 텍스트는 그대로 남아 있습니다. 노트를 열어 둔 채 다시 시도하세요.",
+  "noteRefreshFailed": "노트를 새로 고칠 수 없습니다.",
+  "noteFileRemoveFailed": "파일을 제거할 수 없습니다.",
   "playAudio": "오디오 재생",
   "removeFile": "파일 제거",
   "audioFileType": "오디오",
