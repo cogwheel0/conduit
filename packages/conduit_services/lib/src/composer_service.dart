@@ -330,7 +330,7 @@ final class ComposerService {
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
       voiceCall: voiceCall,
-      dictation: dictationAllowedFor(read, model),
+      dictation: dictationAllowedFor(read, answersFor),
       webSearch: webSearch,
       imageGeneration: imageGeneration,
       tools: tools,
@@ -353,7 +353,7 @@ final class ComposerService {
         files: hermes ? hermesFiles != false : kinds.file,
         serverFiles: kinds.serverFile,
         images: hermes ? hermesFiles != false : kinds.image,
-        webPage: kinds.web,
+        webPage: kinds.web && webPagesAllowedFor(read, answersFor),
         mcpContent: kinds.mcpContent,
       ),
       skills: openWebUi,
@@ -361,7 +361,7 @@ final class ComposerService {
       // or a Hermes one would refuse it.
       context:
           _container.read(apiServiceProvider) != null &&
-          attachingAllowedFor(read, model) &&
+          attachingAllowedFor(read, answersFor) &&
           (model == null ||
               chatSendTakesContext(
                 chatSendRouteFactsFor(

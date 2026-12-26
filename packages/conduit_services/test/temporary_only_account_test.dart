@@ -268,10 +268,12 @@ void main() {
     app
         .read(selectedModelProvider.notifier)
         .set(models.firstWhere((model) => model.id == 'gpt-5'));
-    Future<List<String>> offered() async {
-      final options = await composer.options(
-        const ComposerOptionsQuery(modelId: 'gpt-5'),
-      );
+    Future<List<String>> offered({
+      ComposerOptionsQuery window = const ComposerOptionsQuery(
+        modelId: 'gpt-5',
+      ),
+    }) async {
+      final options = await composer.options(window);
       final attachments = options.attachments;
       return [
         if (attachments.files) 'files',
@@ -284,6 +286,14 @@ void main() {
       ];
     }
 
+    // A window that shows no model goes by the account's selection.
+    const noModel = ComposerOptionsQuery(chatId: 'chat-elsewhere');
+    expect(await offered(window: noModel), [
+      'webPage',
+      'context',
+      'compareModels',
+      'dictation',
+    ]);
     expect(await offered(), [
       'files',
       'images',
@@ -312,5 +322,6 @@ void main() {
     await app.read(userPermissionsRereadsProvider).changed();
     await told.future;
     expect(await offered(), isEmpty);
+    expect(await offered(window: noModel), isEmpty);
   });
 }
