@@ -167,6 +167,9 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   /// per-entity-type watermarks, never cross-compared).
   static const String kNotesPullWatermarkKey = 'notes_pull_watermark';
 
+  /// The last number given to a conflict copy ([Notes.conflictFill]).
+  static const String kConflictFillKey = 'notes_conflict_fill';
+
   /// `int.tryParse(sync_meta['notes_pull_watermark']) ?? 0` — server
   /// NANOSECONDS. NEVER comparable to [getPullWatermark] (seconds).
   Future<int> getNotesPullWatermark() async {

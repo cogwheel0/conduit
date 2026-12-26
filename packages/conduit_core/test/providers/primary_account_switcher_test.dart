@@ -440,14 +440,22 @@ void main() {
             fails(key, value) ? false : null,
       );
 
-  for (final backend in [PreferredBackend.owui, PreferredBackend.direct]) {
+  for (final (backend, intentStays) in [
+    (PreferredBackend.owui, false),
+    (PreferredBackend.direct, false),
+    (PreferredBackend.owui, true),
+  ]) {
     test('a switch whose backend does not reach disk goes back to who had the '
-        'chats, with ${backend.name} preferred', () async {
+        'chats, with ${backend.name} preferred'
+        '${intentStays ? ', also when its intent stays there' : ''}', () async {
       await switcher().chooseBackend(backend);
       failWrites(
         (key, value) =>
             key == PreferenceKeys.preferredBackend &&
-            value == PreferredBackend.libreChat.name,
+                value == PreferredBackend.libreChat.name ||
+            intentStays &&
+                key == PreferenceKeys.primarySwitchIntent &&
+                value == null,
       );
 
       await check(
@@ -458,7 +466,7 @@ void main() {
       check(container.read(preferredBackendProvider)).equals(backend);
       check(PreferencesStore.getString(PreferenceKeys.preferredBackend))
           .equals(backend.name);
-      check(PrimarySwitchIntent.read()).isNull();
+      check(PrimarySwitchIntent.read() == null).equals(!intentStays);
     });
   }
 

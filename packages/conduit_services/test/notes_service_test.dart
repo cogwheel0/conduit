@@ -349,6 +349,20 @@ void main() {
         ),
         refused,
       );
+      // Nor a file, put on it or taken off.
+      await expectLater(
+        notes.attach(
+          const NoteAttach(
+            noteId: 'trail-log',
+            file: NoteFile(id: 'f1', name: 'ridge.pdf'),
+          ),
+        ),
+        refused,
+      );
+      await expectLater(
+        notes.detach(const NoteDetach(noteId: 'trail-log', fileId: 'f1')),
+        refused,
+      );
       final kept = await second.notesDao.getNote('trail-log');
       expect(kept?.title, 'B log');
       expect(kept?.data, contains('B text'));
@@ -488,6 +502,42 @@ void main() {
         expect(await second.select(second.notes).get(), isEmpty);
       },
     );
+
+    test('a note comes with the last fill of the moment it was read', () async {
+      final gate = _ReadGate();
+      final gated = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+      addTearDown(gated.close);
+      active = gated;
+      container.invalidate(appDatabaseProvider);
+      Map<String, dynamic> says(String md, int at) => {
+        'id': 'trail-log',
+        'title': 'Trail log',
+        'data': {
+          'content': {'md': md},
+        },
+        'created_at': 1,
+        'updated_at': at,
+      };
+      await gated
+          .into(gated.notes)
+          .insert(
+            serverToNoteRow(says('Ridge at dawn', 1))
+                .copyWith(dirtyData: const Value(true)),
+          );
+      final held = gate.hold(of: 'FROM "notes"', answered: true);
+      final asked = NotesService(container).get('trail-log');
+      await gate.asked;
+      // Another device's text comes in, and this one goes into a copy.
+      final merged = gated.notesDao.mergeServerNote(
+        serverRaw: says('Rain at dusk', 2),
+      );
+      await pumpEventQueue();
+      held.complete();
+      await merged;
+      final shown = (await asked)!;
+      expect((shown.markdown, shown.conflictFills), ('Ridge at dawn', 0));
+      expect((await gated.notesDao.conflictCopyOf('trail-log')).fill, 1);
+    });
 
     test('a read that still looks for the conflict copy as the account '
         'changes answers nobody', () async {
@@ -876,6 +926,7 @@ void main() {
     expect((await notes.get(row.id))!.conflictCopyId, copy.id);
     final titled = await notes.save(NoteSave(id: row.id, title: 'Seeds'));
     expect(titled.conflictCopyId, copy.id);
+    expect((titled.conflictCopyFill, titled.conflictFills), (1, 1));
     final attached = await notes.attach(
       NoteAttach(
         noteId: row.id,
@@ -1052,9 +1103,13 @@ final class _ReadGate extends QueryInterceptor {
 
   Future<void> get asked => _asked.future;
 
-  /// Holds the next read, or the next that [of] is found in.
-  Completer<void> hold({Pattern of = ''}) {
+  var _answered = false;
+
+  /// Holds the next read, or the next that [of] is found in: before it is made,
+  /// or its answer once it is [answered].
+  Completer<void> hold({Pattern of = '', bool answered = false}) {
     _of = of;
+    _answered = answered;
     return _release = Completer<void>();
   }
 
@@ -1067,8 +1122,12 @@ final class _ReadGate extends QueryInterceptor {
     final release = _release;
     if (release != null && '$statement $args'.contains(_of)) {
       _release = null;
+      final answer = _answered
+          ? await executor.runSelect(statement, args)
+          : null;
       _asked.complete();
       await release.future;
+      if (answer != null) return answer;
     }
     return executor.runSelect(statement, args);
   }

@@ -495,6 +495,29 @@ void main() {
     }
   });
 
+  test('a password held back for want of an answer is not sent', () async {
+    api = ApiService(
+      serverConfig: _server.copyWith(url: 'http://owui.example.test'),
+      workerManager: WorkerManager(),
+    );
+    api.dio.httpClientAdapter = owui;
+    api.updateAuthToken('session-token');
+    container.invalidate(apiServiceProvider);
+    owui.lose('GET', '/api/v1/auths/add');
+    final added = await admin.add(
+      const AdminUserNew(
+        accountId: _account,
+        name: 'Wren Abernathy',
+        email: 'wren@example.test',
+        password: 'harbour-lantern-42',
+        role: AdminRole.user,
+      ),
+    );
+    check(added.outcome).equals(AdminChangeOutcome.refused);
+    check(added.refusal).equals(AdminRefusal.notSent);
+    check(owui.asked.where((request) => request.startsWith('POST'))).isEmpty();
+  });
+
   test('a blank password, or an email the server would not read as one, is '
       'refused with nothing sent; a password with spaces around it goes as '
       'given', () async {

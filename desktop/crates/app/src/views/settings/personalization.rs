@@ -77,7 +77,7 @@ impl PersonalizationPane {
                 .auto_grow(2, 8)
                 .placeholder(l10n.memory_hint())
         });
-        let image_model = forms::input("openai/gpt-5-image", false, window, cx);
+        let image_model = forms::input("openai/gpt-5.4-image-2", false, window, cx);
         let memory_path = forms::input(l10n.memory_path_hint(), false, window, cx);
         // Opened before settings.get answered: the saved image model goes in
         // the field once it is in (not over what was typed since).

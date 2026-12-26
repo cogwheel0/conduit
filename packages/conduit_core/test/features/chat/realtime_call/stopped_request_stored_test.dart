@@ -466,6 +466,20 @@ void main() {
     });
   }
 
+  test('a stop is told once the server took it, while its end is still being '
+      'stored', () async {
+    server.readGate = Completer<void>();
+    DelegatedStop? told;
+    unawaited(host.follows('a1').cancel().then((stop) => told = stop));
+    await pumpEventQueue();
+    check(server.reads).isGreaterThan(0);
+    check(told).equals(DelegatedStop.stopped);
+    server.readGate!.complete();
+    await pumpEventQueue();
+    final row = (await db.messagesDao.getMessage('c1', 'a1'))!;
+    check(row.content).equals(_shown);
+  });
+
   test('a stopped end that could not be stored is stored before the next '
       'turn', () async {
     await db.customStatement(
@@ -486,8 +500,7 @@ void main() {
     final next = await host.delegate('And the boat?', userVoice: const {});
     addTearDown(next.close);
     check(await done()).equals(true);
-    check(shown().map((message) => message.content))
-        .contains('And the boat?');
+    check(shown().map((message) => message.content)).contains('And the boat?');
     final row = (await db.messagesDao.getMessage('c1', 'a1'))!;
     check(row.content).equals(_shown);
   });
@@ -556,6 +569,11 @@ class _Server implements HttpClientAdapter {
   /// Holds the answer to a stop.
   Completer<void>? stopGate;
 
+  /// Holds the chat as the server has it, which a stopped answer is compared
+  /// with, and says that no task ran.
+  Completer<void>? readGate;
+  int reads = 0;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -565,10 +583,13 @@ class _Server implements HttpClientAdapter {
     if (options.path.contains('stop')) {
       stops += 1;
       await stopGate?.future;
+    } else if (readGate != null && options.path.contains('/chats/')) {
+      reads += 1;
+      await readGate!.future;
     }
     return ResponseBody.fromString(
       jsonEncode({
-        'task_ids': stops == 0 ? ['t1'] : const <String>[],
+        'task_ids': stops == 0 && readGate == null ? ['t1'] : const <String>[],
       }),
       200,
       headers: {

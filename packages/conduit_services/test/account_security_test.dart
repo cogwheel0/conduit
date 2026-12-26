@@ -139,6 +139,20 @@ void main() {
         }
       });
 
+  test('a password not sent, as http leads to https, was refused', () async {
+    final server = _LeadsToHttps();
+    api = ApiService(
+      serverConfig: _server.copyWith(url: 'http://owui.example.test'),
+      workerManager: WorkerManager(),
+    )..dio.httpClientAdapter = server;
+    container.invalidate(apiServiceProvider);
+    final change = await profile.changePassword(
+      const PasswordChange(currentPassword: 'old', newPassword: 'new'),
+    );
+    check(change.failure).equals('refused');
+    check(server.methods).deepEquals(['GET']);
+  });
+
   test('the API key is offered, and its calls answered, by one rule', () async {
     owui.answer('GET', '/api/v1/auths/api_key', 200, {'api_key': _key});
     final security = await profile.security();
@@ -1320,6 +1334,29 @@ final class _Held {
 
 /// Open WebUI's answers by method and path; a path set to [lose] fails as a
 /// request whose answer never came back, and one set to [hold] waits.
+final class _LeadsToHttps implements HttpClientAdapter {
+  final methods = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    methods.add(options.method);
+    return ResponseBody.fromString(
+      '',
+      301,
+      headers: {
+        'location': ['${options.uri.replace(scheme: 'https', port: 443)}'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 final class _Owui implements HttpClientAdapter {
   final _answers = <String, (int, Object)>{};
   final _lost = <String>{};

@@ -33,6 +33,7 @@ use conduit_protocol::{
 use futures::StreamExt as _;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
+mod call_words;
 mod failures;
 
 use super::connection::ConnectionStore;

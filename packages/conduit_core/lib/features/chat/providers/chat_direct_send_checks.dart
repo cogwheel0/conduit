@@ -1,9 +1,5 @@
 part of 'chat_providers.dart';
 
-/// Room for what goes around a document's text in a prompt
-/// ([DirectPreparedDocument.renderForPrompt]).
-const _kDocumentFrameCharacters = 1024;
-
 /// Asks for OpenRouter's image models while Image Generation is on for one of
 /// its models, so that a picture can be checked at Send without a wait. A host
 /// that shows the app's own composer keeps this watched.
@@ -54,12 +50,9 @@ String? _imageModelFor(
     words: question.content,
     pictures: pictures,
     pdf: pdfs.isEmpty ? null : directShownFileName(pdfs.first['name']) ?? '',
-    documentCharacters: documents.fold(
-      0,
-      (sum, file) =>
-          sum +
-          _kDocumentFrameCharacters +
-          '${file[kDirectDocumentTextKey] ?? ''}'.length,
+    prompt: withDirectDocuments(
+      question.content,
+      documents.map(untrustedDirectDocumentFromDescriptor).nonNulls,
     ),
     limit: lists.limitOf(profile, imageModel),
   );

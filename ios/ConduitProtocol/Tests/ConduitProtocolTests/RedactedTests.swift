@@ -125,13 +125,20 @@ final class RedactedTests: XCTestCase {
   }
 
   /// An opened artifact's page holds the address it was opened at, and what it
-  /// saved.
+  /// saved, which its messages carry too.
   func testAnOpenedArtifactPrintsNothing() {
     let page = ArtifactDocument(
       html: "<base href='https://chat.example.com/made-up-opening/'>", baseUrl: "https://embed.example/",
-      webAddress: "https://chat.example.com/artifacts/made-up")
-    for text in [String(describing: page), String(reflecting: page)] {
-      XCTAssertEqual(text, "ArtifactDocument(<redacted>)")
+      webAddress: "https://chat.example.com/artifacts/made-up", pageId: "p1")
+    let all: [(String, Any)] = [
+      ("ArtifactDocument", page),
+      ("ArtifactPageMessage", ArtifactPageMessage(pageId: "p1", payload: "made-up")),
+      ("ArtifactPageAnswer", ArtifactPageAnswer(deliver: ["made-up"])),
+    ]
+    for (name, value) in all {
+      for text in [String(describing: value), String(reflecting: value)] {
+        XCTAssertEqual(text, "\(name)(<redacted>)")
+      }
     }
   }
 }
