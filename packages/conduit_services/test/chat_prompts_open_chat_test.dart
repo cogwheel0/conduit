@@ -510,6 +510,56 @@ void main() {
     ]);
   });
 
+  test('a question waits while the app shows another chat with a question of '
+      'its own, and each is answered in its own', () async {
+    final said = <String, List<Object?>>{};
+    void ask(String chatId) => runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .handleSocketRequest(
+          conversationId: chatId,
+          type: 'confirmation',
+          data: {'title': 'Ask $chatId?', 'interaction_id': 'i-$chatId'},
+          acknowledge: (said[chatId] = []).add,
+        );
+    Future<ChatPromptDto> offered(String chatId, int times) async {
+      bool here(EventEnvelope e) => prompted(chatId, (p) => p != null)(e);
+      await hears((e) => here(e) && heard.where(here).length >= times);
+      return ChatPromptState.fromJson(heard.where(here).last.payload).prompt!;
+    }
+
+    const first = 'chat-left-first';
+    const second = 'chat-left-second';
+    seed(first);
+    seed(second);
+    await openInApp(first);
+    ask(first);
+    final asked = await offered(first, 1);
+    runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .leftConversation(first);
+    await openInApp(second);
+    ask(second);
+    await offered(second, 1);
+    check(said[first]!).isEmpty();
+
+    await openInApp(first);
+    final again = await offered(first, 2);
+    check(again.id).equals(asked.id);
+    check(again.expiresAtMs).equals(asked.expiresAtMs);
+    await prompts.decide(
+      ChatPromptDecision(chatId: first, promptId: again.id, approved: true),
+    );
+    await openInApp(second);
+    final other = await offered(second, 2);
+    await prompts.decide(
+      ChatPromptDecision(chatId: second, promptId: other.id, approved: false),
+    );
+    check(said).deepEquals({
+      first: [true],
+      second: [false],
+    });
+  });
+
   test('an MCP server\'s form the server stops waiting on while the app shows '
       'an idle chat is not offered when the app comes back', () async {
     const chatId = 'chat-berth';

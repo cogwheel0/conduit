@@ -51,8 +51,10 @@ class _HermesComposerPromptOverlayState
   /// Keeps the card, with what was typed in it, as the reason comes and goes.
   final _card = GlobalKey();
 
-  /// Why the last answer to the prompt [id] was held back.
+  /// Why the last answer to the prompt [id] was held back: its own key
+  /// (`promptKey`), so that no other prompt says it.
   ({String id, String why})? _held;
+  int _sent = 0;
 
   /// Sends an answer to the prompt [id]; [held] when Tailscale kept it here,
   /// which the card then says.
@@ -63,12 +65,14 @@ class _HermesComposerPromptOverlayState
   }) async {
     final l10n = AppLocalizations.of(context)!;
     if (_held != null) setState(() => _held = null);
+    final sent = ++_sent;
     try {
       return await refusingAlways(answer);
     } catch (error) {
       final why = tailscaleHeldAnswerText(l10n, error);
       if (why == null) rethrow;
-      if (mounted) setState(() => _held = (id: id, why: why));
+      // Told late, it must not take the place of a newer answer's.
+      if (mounted && sent == _sent) setState(() => _held = (id: id, why: why));
       return held;
     }
   }
@@ -153,7 +157,7 @@ class _HermesComposerPromptOverlayState
       }
       unawaited(
         _send(
-          approval.approvalId,
+          approval.promptKey,
           () => resolveHermesApproval(
             ref,
             approval,
@@ -177,7 +181,7 @@ class _HermesComposerPromptOverlayState
       onChoice: answer,
       onDecision: (approved) => answer(approved ? 'once' : 'deny'),
     );
-    return _withHeld(approval.approvalId, card);
+    return _withHeld(approval.promptKey, card);
   }
 
   Widget? _buildDecisionCard(ChatMessage message) {
@@ -195,10 +199,10 @@ class _HermesComposerPromptOverlayState
       return HermesClarifyFormCard(
         key: key,
         questions: pending.questions,
-        held: _whyHeld(pending.requestId),
+        held: _whyHeld(pending.promptKey),
         onSubmit: (answers) async {
           final outcome = await _send(
-            pending.requestId,
+            pending.promptKey,
             () => answerHermesDecision(
               ref,
               pending,
@@ -228,7 +232,7 @@ class _HermesComposerPromptOverlayState
       multiSelect: pending.multiSelect,
       onSubmit: (value) async {
         final outcome = await _send(
-          pending.requestId,
+          pending.promptKey,
           () => answerHermesDecision(
             ref,
             pending,
@@ -247,7 +251,7 @@ class _HermesComposerPromptOverlayState
         return outcome == HermesDecisionAnswerOutcome.answered;
       },
     );
-    return _withHeld(pending.requestId, card);
+    return _withHeld(pending.promptKey, card);
   }
 
   @override
