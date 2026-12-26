@@ -26,12 +26,27 @@ Widget _below() => Column(
 );
 
 /// A chat of [before] short messages, the answer, and a long message.
-Future<ScrollPosition> _openAtEnd(WidgetTester tester, int before) async {
+Future<ScrollPosition> _openAtEnd(WidgetTester tester, int before) => _openRows(
+  tester,
+  before + 2,
+  (index) => index < before
+      ? const SizedBox(height: 60)
+      : index == before
+      ? _shortLines()
+      : _below(),
+);
+
+/// A chat of [count] messages drawn by [row], at its end.
+Future<ScrollPosition> _openRows(
+  WidgetTester tester,
+  int count,
+  Widget Function(int index) row,
+) async {
   tester.view
     ..physicalSize = const Size(411, 914)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final ids = [for (var i = 0; i < before + 2; i++) 'message-$i'];
+  final ids = [for (var i = 0; i < count; i++) 'message-$i'];
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -55,11 +70,7 @@ Future<ScrollPosition> _openAtEnd(WidgetTester tester, int before) async {
           onPinEndSpaceChanged: (_) {},
           onTrailingRefresh: () async {},
           onNativeScrollToTop: () async {},
-          rowBuilder: (_, index) => index < before
-              ? const SizedBox(height: 60)
-              : index == before
-              ? _shortLines()
-              : _below(),
+          rowBuilder: (_, index) => row(index),
         ),
       ),
     ),
@@ -87,6 +98,43 @@ Map<String, double> _onScreen(WidgetTester tester) {
   return {for (final text in shown) text.text: text.rect.top};
 }
 
+/// Moves a finger down, a step a frame, until [there] is so of what is on
+/// screen, and expects all of it to stay under the finger. [between] runs
+/// before each step.
+Future<void> _dragUntil(
+  WidgetTester tester,
+  ScrollPosition position,
+  bool Function(Map<String, double> shown) there, {
+  void Function(Map<String, double> shown)? between,
+}) async {
+  final finger = await tester.startGesture(const Offset(200, 300));
+  await finger.moveBy(const Offset(0, 30));
+  await tester.pump();
+
+  var last = _onScreen(tester);
+  while (!there(last)) {
+    between?.call(last);
+    final offset = position.pixels;
+    await finger.moveBy(const Offset(0, 25));
+    await tester.pump();
+    final now = _onScreen(tester);
+    final kept = now.keys.where(last.containsKey);
+    check(
+      because: 'at $offset, ${last.keys} then ${now.keys}',
+      kept,
+    ).isNotEmpty();
+    check(
+      because: 'at $offset, ${kept.first}',
+      now[kept.first]! - last[kept.first]!,
+    ).isCloseTo(25, 1);
+    last = now;
+  }
+  await finger.up();
+  await tester.pumpAndSettle();
+}
+
+Widget _short(int index) => SizedBox(height: 60, child: Text('short $index'));
+
 void main() {
   // Up to 50 messages the list grows down from the oldest one; in a longer
   // chat it grows up and down from one in between.
@@ -95,27 +143,71 @@ void main() {
       tester,
     ) async {
       final position = await _openAtEnd(tester, before);
-      final finger = await tester.startGesture(const Offset(200, 300));
-      await finger.moveBy(const Offset(0, 30));
-      await tester.pump();
-
-      var last = _onScreen(tester);
-      while (!last.containsKey('line ${_lines - 5}')) {
-        final offset = position.pixels;
-        await finger.moveBy(const Offset(0, 25));
-        await tester.pump();
-        final now = _onScreen(tester);
-        final kept = now.keys.where(last.containsKey);
-        check(
-          because: 'at $offset, ${last.keys} then ${now.keys}',
-          kept,
-        ).isNotEmpty();
-        check(now[kept.first]! - last[kept.first]!).isCloseTo(25, 1);
-        last = now;
-      }
-      await finger.up();
-      await tester.pumpAndSettle();
+      await _dragUntil(
+        tester,
+        position,
+        (shown) => shown.containsKey('line ${_lines - 5}'),
+      );
     });
+  }
+
+  testWidgets('a finger keeps what it moves into an answer above the row the '
+      'list grows from', (tester) async {
+    final position = await _openRows(
+      tester,
+      63,
+      (index) => index == 2 ? _shortLines() : _short(index),
+    );
+    await _dragUntil(
+      tester,
+      position,
+      (shown) => shown.containsKey('line ${_lines - 25}'),
+    );
+  });
+
+  // A row off screen, on the side of it that the list grows from, changes its
+  // height under the finger: a picture that arrives, a section that folds.
+  for (final (from, to) in [(200.0, 700.0), (700.0, 200.0)]) {
+    final change = to > from ? 'grows' : 'shrinks';
+    for (final above in [false, true]) {
+      testWidgets(
+        'a finger keeps what it moves while a row off screen $change, '
+        '${above ? 'above' : 'below'} the row the list grows from',
+        (tester) async {
+          final height = ValueNotifier(from);
+          addTearDown(height.dispose);
+          final row = ValueListenableBuilder(
+            valueListenable: height,
+            builder: (_, height, _) => SizedBox(height: height),
+          );
+          // Of 80 rows the list grows from the 30th. From there up, the row
+          // before the screen is under it, and from there down, over it.
+          final at = above ? 28 : 40;
+          final position = await _openRows(
+            tester,
+            80,
+            (index) => index == at ? row : _short(index),
+          );
+          var changed = false;
+          await _dragUntil(
+            tester,
+            position,
+            (shown) => shown.containsKey('short ${above ? 2 : 34}'),
+            between: (shown) {
+              if (changed || !shown.containsKey('short ${above ? 10 : 50}')) {
+                return;
+              }
+              // Its neighbour towards the screen isn't on it.
+              check(shown.keys)
+                  .not((it) => it.contains('short ${above ? 27 : 41}'));
+              height.value = to;
+              changed = true;
+            },
+          );
+          check(changed).isTrue();
+        },
+      );
+    }
   }
 
   testWidgets('a fling passes from below into the last line and goes on', (
