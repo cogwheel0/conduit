@@ -6,7 +6,6 @@ that nothing differs: only what was recorded here is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
-| A sign-in proxy that asks for its sign-in (`proxySignInNeededProvider`) | #2320 | The daemon tells it by a check of `/health` of its own (`_noteProxySession`), which puts the connection issue in place of the chats. Carry the core's state to the window, offer Sign In to Proxy Again beside the chat, and keep stored chats and notes open. |
 | Model name in the empty composer | `composer.options` | Use `placeholderName` when `showModelNameInComposer` is on, including the Hermes bot title. Fall back to the generic hint when absent. |
 | Message Actions | `chats.get` | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
 | Folder knowledge search | `composer.knowledge` | Let Add Knowledge search and load later pages independently of Workspace. The menu currently takes only the first results. |

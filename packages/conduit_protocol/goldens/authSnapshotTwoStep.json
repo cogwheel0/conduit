@@ -11,5 +11,6 @@
     "expiresInSeconds": 300,
     "recoveryCodes": []
   },
-  "canRenewProxy": false
+  "canRenewProxy": false,
+  "proxyAsks": false
 }

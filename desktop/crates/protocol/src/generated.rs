@@ -2295,6 +2295,11 @@ pub struct AuthSnapshot {
     /// in to again in place (`auth.renewProxy`) rather than signed out of.
     #[serde(default)]
     pub can_renew_proxy: bool,
+    /// That proxy asks for its sign-in now. The account stays signed in
+    /// (`isAuthenticated`): what is stored here can be read, and nothing reaches
+    /// the server until `auth.renewProxy`. `auth.changed` tells of it.
+    #[serde(default)]
+    pub proxy_asks: bool,
     /// Shown on the sign-in page until the next sign-in begins: why the
     /// session ended, as a code the UI words (`twoStepCodesNotShown`: new
     /// recovery codes may have been made, but could not be shown). Unknown
@@ -34131,7 +34136,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9800219f642e, // dto ArtifactPageMessage
     0xcc44de578d52, // dto AttachmentAvailability
     0x3d495fb98a69, // dto AttachmentRouteDto
-    0xb9c1431ca81a, // dto AuthSnapshot
+    0x6a1bf41088e1, // dto AuthSnapshot
     0xfbfcf623c66b, // dto AuthUser
     0x1d6c8ea73ad9, // dto AutomationDetail
     0x42525286adaf, // dto AutomationDraftEdit
