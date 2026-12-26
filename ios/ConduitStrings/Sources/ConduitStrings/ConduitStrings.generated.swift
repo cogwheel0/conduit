@@ -199,6 +199,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("První model"),
         "chatCompareSecondModel": .text("Druhý model"),
         "chatCompareChooseModel": .text("Vyberte model"),
+        "chatCompareOnlyDraws": .format("Obrázky vytváří jen %1$@."),
+        "chatCompareOnlySearches": .format("Na webu vyhledává jen %1$@."),
         "chatCompareStart": .text("Porovnat"),
         "chatCompareErrorUnavailable": .text("Porovnávání modelů není v tomto chatu k dispozici."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ není na tomto serveru k dispozici.", .other: "Modely %1$@ nejsou na tomto serveru k dispozici."])]),
@@ -830,6 +832,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Erstes Modell"),
         "chatCompareSecondModel": .text("Zweites Modell"),
         "chatCompareChooseModel": .text("Modell auswählen"),
+        "chatCompareOnlyDraws": .format("Nur %1$@ erstellt Bilder."),
+        "chatCompareOnlySearches": .format("Nur %1$@ sucht im Web."),
         "chatCompareStart": .text("Vergleichen"),
         "chatCompareErrorUnavailable": .text("Der Modellvergleich ist in diesem Chat nicht verfügbar."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ist auf diesem Server nicht verfügbar.", .other: "%1$@ sind auf diesem Server nicht verfügbar."])]),
@@ -1461,6 +1465,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Primer modelo"),
         "chatCompareSecondModel": .text("Segundo modelo"),
         "chatCompareChooseModel": .text("Elegir un modelo"),
+        "chatCompareOnlyDraws": .format("Solo %1$@ crea imágenes."),
+        "chatCompareOnlySearches": .format("Solo %1$@ busca en la web."),
         "chatCompareStart": .text("Comparar"),
         "chatCompareErrorUnavailable": .text("Comparar modelos no está disponible en este chat."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no está disponible en este servidor.", .other: "%1$@ no están disponibles en este servidor."])]),
@@ -2092,6 +2098,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Premier modèle"),
         "chatCompareSecondModel": .text("Deuxième modèle"),
         "chatCompareChooseModel": .text("Choisir un modèle"),
+        "chatCompareOnlyDraws": .format("Seul %1$@ crée des images."),
+        "chatCompareOnlySearches": .format("Seul %1$@ recherche sur le Web."),
         "chatCompareStart": .text("Comparer"),
         "chatCompareErrorUnavailable": .text("La comparaison de modèles n'est pas disponible dans ce chat."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ n'est pas disponible sur ce serveur.", .other: "%1$@ ne sont pas disponibles sur ce serveur."])]),
@@ -2723,6 +2731,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Primo modello"),
         "chatCompareSecondModel": .text("Secondo modello"),
         "chatCompareChooseModel": .text("Scegli un modello"),
+        "chatCompareOnlyDraws": .format("Solo %1$@ crea immagini."),
+        "chatCompareOnlySearches": .format("Solo %1$@ cerca sul web."),
         "chatCompareStart": .text("Confronta"),
         "chatCompareErrorUnavailable": .text("Il confronto tra modelli non è disponibile in questa chat."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non è disponibile su questo server.", .other: "%1$@ non sono disponibili su questo server."])]),
@@ -3354,6 +3364,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("1つ目のモデル"),
         "chatCompareSecondModel": .text("2つ目のモデル"),
         "chatCompareChooseModel": .text("モデルを選択"),
+        "chatCompareOnlyDraws": .format("画像を作成するのは %1$@ だけです。"),
+        "chatCompareOnlySearches": .format("Web を検索するのは %1$@ だけです。"),
         "chatCompareStart": .text("比較する"),
         "chatCompareErrorUnavailable": .text("このチャットではモデルの比較を利用できません。"),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ はこのサーバーで利用できません。"])]),
@@ -3985,6 +3997,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("첫 번째 모델"),
         "chatCompareSecondModel": .text("두 번째 모델"),
         "chatCompareChooseModel": .text("모델 선택"),
+        "chatCompareOnlyDraws": .format("%1$@만 이미지를 만듭니다."),
+        "chatCompareOnlySearches": .format("%1$@만 웹을 검색합니다."),
         "chatCompareStart": .text("비교"),
         "chatCompareErrorUnavailable": .text("이 채팅에서는 모델 비교를 사용할 수 없습니다."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 이 서버에서 사용할 수 없습니다."])]),
@@ -4616,6 +4630,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Eerste model"),
         "chatCompareSecondModel": .text("Tweede model"),
         "chatCompareChooseModel": .text("Kies een model"),
+        "chatCompareOnlyDraws": .format("Alleen %1$@ maakt afbeeldingen."),
+        "chatCompareOnlySearches": .format("Alleen %1$@ zoekt op het web."),
         "chatCompareStart": .text("Vergelijken"),
         "chatCompareErrorUnavailable": .text("Modellen vergelijken is niet beschikbaar in deze chat."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ is niet beschikbaar op deze server.", .other: "%1$@ zijn niet beschikbaar op deze server."])]),
@@ -5247,6 +5263,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Pierwszy model"),
         "chatCompareSecondModel": .text("Drugi model"),
         "chatCompareChooseModel": .text("Wybierz model"),
+        "chatCompareOnlyDraws": .format("Obrazy tworzy tylko %1$@."),
+        "chatCompareOnlySearches": .format("W sieci wyszukuje tylko %1$@."),
         "chatCompareStart": .text("Porównaj"),
         "chatCompareErrorUnavailable": .text("Porównywanie modeli nie jest dostępne w tym czacie."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ jest niedostępny na tym serwerze.", .other: "Modele %1$@ są niedostępne na tym serwerze."])]),
@@ -5878,6 +5896,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Первая модель"),
         "chatCompareSecondModel": .text("Вторая модель"),
         "chatCompareChooseModel": .text("Выберите модель"),
+        "chatCompareOnlyDraws": .format("Изображения создаёт только %1$@."),
+        "chatCompareOnlySearches": .format("В интернете ищет только %1$@."),
         "chatCompareStart": .text("Сравнить"),
         "chatCompareErrorUnavailable": .text("Сравнение моделей недоступно в этом чате."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ недоступна на этом сервере.", .other: "Модели %1$@ недоступны на этом сервере."])]),
@@ -6509,6 +6529,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("Prvý model"),
         "chatCompareSecondModel": .text("Druhý model"),
         "chatCompareChooseModel": .text("Vyberte model"),
+        "chatCompareOnlyDraws": .format("Obrázky vytvára iba %1$@."),
+        "chatCompareOnlySearches": .format("Na webe vyhľadáva iba %1$@."),
         "chatCompareStart": .text("Porovnať"),
         "chatCompareErrorUnavailable": .text("Porovnávanie modelov nie je v tomto chate k dispozícii."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie je na tomto serveri k dispozícii.", .other: "Modely %1$@ nie sú na tomto serveri k dispozícii."])]),
@@ -7140,6 +7162,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("第一个模型"),
         "chatCompareSecondModel": .text("第二个模型"),
         "chatCompareChooseModel": .text("选择模型"),
+        "chatCompareOnlyDraws": .format("只有 %1$@ 会生成图片。"),
+        "chatCompareOnlySearches": .format("只有 %1$@ 会搜索网页。"),
         "chatCompareStart": .text("比较"),
         "chatCompareErrorUnavailable": .text("此聊天中无法比较模型。"),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 在此服务器上不可用。"])]),
@@ -7771,6 +7795,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("第一個模型"),
         "chatCompareSecondModel": .text("第二個模型"),
         "chatCompareChooseModel": .text("選擇模型"),
+        "chatCompareOnlyDraws": .format("只有 %1$@ 會產生圖片。"),
+        "chatCompareOnlySearches": .format("只有 %1$@ 會搜尋網頁。"),
         "chatCompareStart": .text("比較"),
         "chatCompareErrorUnavailable": .text("此聊天中無法比較模型。"),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 在此伺服器上無法使用。"])]),
@@ -8402,6 +8428,8 @@ extension ConduitStrings {
         "chatCompareFirstModel": .text("First Model"),
         "chatCompareSecondModel": .text("Second Model"),
         "chatCompareChooseModel": .text("Choose a model"),
+        "chatCompareOnlyDraws": .format("Only %1$@ makes pictures."),
+        "chatCompareOnlySearches": .format("Only %1$@ searches the web."),
         "chatCompareStart": .text("Compare"),
         "chatCompareErrorUnavailable": .text("Comparing models isn't available in this chat."),
         "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ isn't available on this server.", .other: "%1$@ aren't available on this server."])]),
@@ -10359,6 +10387,20 @@ extension ConduitStrings {
   ///
   /// Placeholder shown in a model slot of the Compare models sheet until a model is chosen.
   public var chatCompareChooseModel: String { self.table.text("chatCompareChooseModel") }
+
+  /// Only {model} makes pictures.
+  ///
+  /// Line in the Compare Models sheet once both models are chosen and image generation is on, when only one of them can use it. {model} is that model's name.
+  public func chatCompareOnlyDraws(model a1: String) -> String {
+    self.table.format("chatCompareOnlyDraws", [a1 as NSString])
+  }
+
+  /// Only {model} searches the web.
+  ///
+  /// Line in the Compare Models sheet once both models are chosen and web search is on, when only one of them can use it. {model} is that model's name.
+  public func chatCompareOnlySearches(model a1: String) -> String {
+    self.table.format("chatCompareOnlySearches", [a1 as NSString])
+  }
 
   /// Compare
   ///
