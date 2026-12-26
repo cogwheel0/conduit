@@ -236,9 +236,10 @@ final class UiRequestsService implements UiRequestPort {
   /// Puts [card], one card of a paused LibreChat run in [chatId], to the
   /// windows: a tool call with the decisions its server allows, or a
   /// question with its choices. [failed] says the answers could not be
-  /// sent; [refusal] why the last answer was not taken, with what was
-  /// [typed]. [until] completing (the turn ended, another account in charge)
-  /// takes the card back. [answered] says whether a window answered, rather
+  /// sent, and [heldBack] why, when Tailscale held them back
+  /// ([sentOrHeldBack]); [refusal] why the last answer was not taken, with
+  /// what was [typed]. [until] completing (the turn ended, another account in
+  /// charge) takes the card back. [answered] says whether a window answered, rather
   /// than the card being settled with its default, which decides nothing.
   /// [actionId] is the pause's own (`detail.actionId`): the same for every
   /// card of one pause and each time one is put again, another for another
@@ -248,6 +249,7 @@ final class UiRequestsService implements UiRequestPort {
     required LibreChatPauseCard card,
     String? actionId,
     bool failed = false,
+    Map<String, String>? heldBack,
     LibreChatPauseStep? refusal,
     String? typed,
     Future<void>? until,
@@ -256,6 +258,7 @@ final class UiRequestsService implements UiRequestPort {
     final marks = <String, dynamic>{
       'actionId': ?actionId,
       if (failed) 'failed': true,
+      'heldBack': ?heldBack,
       'refusal': ?refusal?.name,
       'typed': ?typed,
     };
@@ -350,13 +353,16 @@ final class UiRequestsService implements UiRequestPort {
   /// asks to reach comes with its [approvalKind] (`access`, `network`) and,
   /// for a folder, its [access] (`read`, `read_write`), as the core
   /// validated them, so the card words it as one: its [summary] is the
-  /// folder or site. Taken back, denied, once [until] completes.
+  /// folder or site. [heldBack]: it is asked again, as Tailscale held the
+  /// last answer back ([sentOrHeldBack]). Taken back, denied, once [until]
+  /// completes.
   Future<String> askHermesApproval({
     required String summary,
     required List<String> choices,
     Map<String, dynamic>? cost,
     String? approvalKind,
     String? access,
+    Map<String, String>? heldBack,
     String? chatId,
     Duration? timeout,
     Future<void>? until,
@@ -371,6 +377,7 @@ final class UiRequestsService implements UiRequestPort {
         'cost': ?cost,
         'approvalKind': ?approvalKind,
         'access': ?access,
+        'heldBack': ?heldBack,
       },
       timeout: timeout,
       until: until,
@@ -391,6 +398,7 @@ final class UiRequestsService implements UiRequestPort {
     Map<String, dynamic>? cost,
     String? approvalKind,
     String? access,
+    Map<String, String>? heldBack,
     required Future<void> until,
   }) async {
     final choice = await _askForAppChat(
@@ -403,6 +411,7 @@ final class UiRequestsService implements UiRequestPort {
         'cost': ?cost,
         'approvalKind': ?approvalKind,
         'access': ?access,
+        'heldBack': ?heldBack,
       },
       until: until,
     );

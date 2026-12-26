@@ -49,6 +49,10 @@ final class HermesPendingApproval {
   /// with the answer.
   final int? executionGeneration;
 
+  /// This prompt and no other, for what a host keeps of it: the next one of a
+  /// run can have the same ids.
+  String get promptKey => '$messageId\u0000$approvalId\u0000${_run?.prompt}';
+
   /// The desktop gateway's session, when the approval came from one.
   final String? storedSessionId;
 
@@ -69,11 +73,15 @@ final class HermesApprovalRun {
     required this.key,
     required this.generationToken,
     required this.cancelToken,
+    required this.prompt,
   });
 
   final HermesRunKey key;
   final Object generationToken;
   final CancelToken cancelToken;
+
+  /// Which of its approvals ([HermesRunRegistry.promptOf]).
+  final int prompt;
 }
 
 /// The newest open prompt, including an approval whose buttons are busy.
@@ -218,6 +226,7 @@ HermesApprovalRun? _hermesApprovalRunOf(
     key: key,
     generationToken: generationToken,
     cancelToken: cancelToken,
+    prompt: registry.promptOf(generationToken),
   );
 }
 
@@ -337,6 +346,8 @@ Future<bool> resolveHermesApproval(
   );
 
   bool setState(String next, {required String expected}) {
+    // The run asked for another since, which this answer is not for.
+    if (registry.promptOf(generationToken) != run.prompt) return false;
     final projection = updateProjectionState(
       expectedState: expected,
       nextState: next,

@@ -5,6 +5,7 @@ import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/services/librechat_pause_controller.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'tailscale_refusal_error.dart';
 import 'ui_requests_service.dart';
 
 /// What became of a pause put to the windows.
@@ -43,7 +44,18 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
   required LibreChatPauseResolver resume,
   required Future<void> until,
 }) async {
-  final pause = LibreChatPauseController(action, resolve: resume);
+  Map<String, String>? heldBack;
+  final pause = LibreChatPauseController(
+    action,
+    resolve: ({decisions, answers}) async {
+      heldBack = null;
+      final sent = await sentOrHeldBack(
+        () => resume(decisions: decisions, answers: answers),
+      );
+      heldBack = sent.heldBack;
+      if (heldBack != null) throw StateError('held back for Tailscale');
+    },
+  );
   // Why the card is put again, and what was typed: shown on it.
   LibreChatPauseStep? problem;
   String? typed;
@@ -61,6 +73,7 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
       card: card,
       actionId: action.actionId,
       failed: pause.failed,
+      heldBack: pause.failed ? heldBack : null,
       refusal: problem,
       typed: typed,
       until: until,

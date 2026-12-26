@@ -135,8 +135,9 @@ ProviderContainer _open(
   return container;
 }
 
-/// Starts run `run-1` for the answer, as the run transport does.
-void _startRun(ProviderContainer container) {
+/// Starts run `run-1` for the answer, as the run transport does. What it gives
+/// has the run ask for its next approval.
+void Function() _startRun(ProviderContainer container) {
   final key = hermesRunKeyForConversation(
     container,
     conversation: container.read(activeConversationProvider)!,
@@ -144,15 +145,19 @@ void _startRun(ProviderContainer container) {
   );
   final subscription = const Stream<void>.empty().listen(null);
   addTearDown(subscription.cancel);
+  final token = CancelToken();
   container
       .read(hermesRunRegistryProvider)
       .register(
         key,
         runId: 'run-1',
-        cancelToken: CancelToken(),
+        cancelToken: token,
         subscription: subscription,
         stopRemote: (_) async {},
       );
+  return () => container
+      .read(hermesRunRegistryProvider)
+      .promptAsked(key, cancelToken: token);
 }
 
 String? _stateOf(ProviderContainer container) {
@@ -187,6 +192,33 @@ void main() {
       expect(approval.choices, <String>['once', 'always', 'deny']);
       expect(approval.executionGeneration, 7);
       expect(approval.restoredDesktopDecision, isFalse);
+    });
+
+    test("an answer reaches no other approval of its run, though both have the "
+        "run's id", () async {
+      final hermes = _Hermes();
+      final container = _open([_asking()], service: hermes);
+      final asksNext = _startRun(container);
+      HermesPendingApproval waiting() => pendingHermesApprovalOf(
+        container,
+        container.read(chatMessagesProvider).single,
+      )!;
+      final first = waiting();
+      asksNext();
+      final second = waiting();
+      expect(second.promptKey, isNot(first.promptKey));
+
+      expect(
+        await resolveHermesApproval(container, first, choice: 'once'),
+        isFalse,
+      );
+      expect(hermes.sent, isEmpty);
+      expect(_stateOf(container), 'pending');
+      expect(
+        await resolveHermesApproval(container, second, choice: 'once'),
+        isTrue,
+      );
+      expect(_stateOf(container), 'approved');
     });
 
     test('ignores an approval whose run is not running here', () {

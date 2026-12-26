@@ -4,10 +4,13 @@ library;
 import 'dart:async';
 
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/librechat_pauses.dart';
 import 'package:test/test.dart';
+
+import 'support/held_back.dart';
 
 /// What a LibreChat run paused on, put to a window and answered.
 void main() {
@@ -124,6 +127,41 @@ void main() {
     answer(await placed, 'options', '[9]');
     expect(await after(unknown.outcome), 'again: empty');
     expect(unknown.answers, isEmpty);
+  });
+
+  test('answers Tailscale holds back say why on the card put again, and '
+      'answers that fail otherwise do not', () async {
+    Object? failure = const TailscaleRouteRefused(
+      TailscaleRefusalReason.needsLogin,
+      always: true,
+    );
+    var card = nextCard();
+    final (:outcome, :decisions, :answers) = pause(
+      _valued,
+      failWith: () => switch (failure) {
+        final TailscaleRouteRefused refusal => witnessed(refusal),
+        final other => other,
+      },
+    );
+    final first = await card;
+    expect(first.detail, isNot(contains('heldBack')));
+
+    card = nextCard();
+    answer(first, 'answer', 'North Ridge');
+    final held = await card;
+    expect(held.detail['failed'], isTrue);
+    expect(held.detail['heldBack'], heldBackArgs);
+
+    failure = StateError('lost');
+    card = nextCard();
+    answer(held, 'answer', 'North Ridge');
+    final failed = await card;
+    expect(failed.detail['failed'], isTrue);
+    expect(failed.detail, isNot(contains('heldBack')));
+
+    failure = null;
+    answer(failed, 'answer', 'North Ridge');
+    expect(await outcome, LibreChatPauseOutcome.resumed);
   });
 
   test(
