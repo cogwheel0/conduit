@@ -25,6 +25,7 @@ import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/sync/empty_answers.dart' show answerParts;
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/missing_chat_bodies.dart' show UnreadBodies;
 import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
@@ -269,9 +270,8 @@ class PullFetchMemo {
   /// The same for notes ([runPullFor]).
   final Map<String, int> missingNotes = {};
 
-  /// The listed chats whose body the server did not have when it was read
-  /// (`readMissingChatBodies`).
-  final Set<String> withoutBody = {};
+  /// The listed chats `readMissingChatBodies` got no body for.
+  final withoutBody = UnreadBodies();
 
   ({int server, int local})? _unsettledArchivedCounts;
 
