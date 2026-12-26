@@ -273,6 +273,33 @@ void main() {
         row as Map<Object?, Object?>,
     ];
 
+    testWidgets('an answer from Hermes has its speed on a row of its own', (
+      tester,
+    ) async {
+      final l10n = await openSheet(tester, <String, dynamic>{
+        kHermesTurnUsageKey: true,
+        'input_tokens': 1500,
+        'output_tokens': 120,
+        kHermesRecentCallsSpeedKey: 41.46,
+      }, anchorKey: GlobalKey());
+
+      expect(
+        [
+          for (final row in popoverRows())
+            (row['title'], row['subtitle'], row['trailingText']),
+        ],
+        [
+          (l10n.usageTokenGeneration, null, l10n.usageTokenCount(120)),
+          (l10n.usagePromptEval, null, l10n.usageTokenCount(1500)),
+          (
+            l10n.usageHermesRecentSpeed,
+            null,
+            l10n.usageTokensPerSecond('41.5'),
+          ),
+        ],
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets('the context window leads, with a gauge of how full it was', (
       tester,
     ) async {
