@@ -269,6 +269,12 @@ class UsageStatsModal {
         l10n.usageSecondsFormat(seconds.toStringAsFixed(2)),
       );
     }
+    if (summary.hermesRecentCallsPerSecond case final rate?) {
+      add(
+        l10n.usageHermesRecentSpeed,
+        l10n.usageTokensPerSecond(rate.toStringAsFixed(1)),
+      );
+    }
     return stats;
   }
 
@@ -315,8 +321,8 @@ class UsageStatsModal {
 
   static final _digit = RegExp(r'\p{Nd}', unicode: true);
 
-  /// The text the native iOS sheet shows: each field of [usage] but the two
-  /// Conduit adds to a Hermes turn's, then, when
+  /// The text the native iOS sheet shows: each field of [usage], of the two
+  /// Conduit adds to a Hermes turn's the speed in words, then, when
   /// Open WebUI marked it incomplete, the same note the other sheet gives.
   @visibleForTesting
   static String buildUsageSummaryText(
@@ -332,7 +338,8 @@ class UsageStatsModal {
             )
             .toList()
           ..sort();
-    final fields = sortedKeys
+    final summary = UsageSummary.fromUsage(usage);
+    var fields = sortedKeys
         .map((key) {
           final value = usage[key];
           final rendered = value is Map || value is List
@@ -341,9 +348,11 @@ class UsageStatsModal {
           return '${_humanizeKey(key)}: $rendered';
         })
         .join('\n');
-    return UsageSummary.fromUsage(usage).incomplete
-        ? '$fields\n\n${l10n.usageIncomplete}'
-        : fields;
+    if (summary.hermesRecentCallsPerSecond case final rate?) {
+      final speed = l10n.usageTokensPerSecond(rate.toStringAsFixed(1));
+      fields += '\n${l10n.usageHermesRecentSpeed}: $speed';
+    }
+    return summary.incomplete ? '$fields\n\n${l10n.usageIncomplete}' : fields;
   }
 
   static String _humanizeKey(String key) {

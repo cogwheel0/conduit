@@ -131,6 +131,10 @@ class FileUploadState {
   /// which then sets it, once.
   AttachedFor? attachedFor;
 
+  /// The chat it was added in ('' for a new one), once that chat was left with
+  /// the file still in the box; null in its own chat.
+  String? leftIn;
+
   FileUploadState({
     required this.file,
     required this.fileName,
@@ -174,6 +178,15 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
       final next = _successors[current];
       if (next == null) return current;
       current = next;
+    }
+  }
+
+  /// The box goes from the chat [from] to the chat [to] (null for a new one)
+  /// with its files ([FileUploadState.leftIn]).
+  void chatChanged({required String? from, required String? to}) {
+    for (final file in state) {
+      final addedIn = file.leftIn ?? from ?? '';
+      file.leftIn = addedIn == (to ?? '') ? null : addedIn;
     }
   }
 
@@ -244,7 +257,10 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
   }
 
   FileUploadState _succeed(FileUploadState previous, FileUploadState next) {
-    if (!identical(previous, next)) _successors[previous] = next;
+    if (!identical(previous, next)) {
+      _successors[previous] = next;
+      next.leftIn ??= previous.leftIn;
+    }
     return next;
   }
 
@@ -399,6 +415,7 @@ class QueuedDraftAttachmentsNotifier
         .where((entry) => identical(entry.upload, current))
         .firstOrNull;
     if (owner == null) return false;
+    next.leftIn ??= current.leftIn;
     state = [
       for (final entry in state)
         if (identical(entry.upload, current) ||

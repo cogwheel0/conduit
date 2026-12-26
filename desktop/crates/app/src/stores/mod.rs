@@ -57,6 +57,7 @@ pub mod hermes_tasks;
 pub mod hermes_work;
 pub mod interface;
 pub mod layout;
+mod list_retry;
 pub mod location;
 pub mod media;
 pub mod navigation;
@@ -74,7 +75,7 @@ pub mod tasks;
 pub mod toasts;
 pub mod ui_requests;
 
-use conduit_protocol::{Event, NoticeLevel, RefreshModels, events, methods};
+use conduit_protocol::{Event, NoParams, NoticeLevel, RefreshModels, events, methods};
 use gpui_kit::{App, AppContext as _, Entity};
 
 use accounts::{AccountsEvent, AccountsStore};
@@ -283,6 +284,7 @@ impl Stores {
         };
         connection.update(cx, |c, _| c.subscribe("session", SESSION_EVENTS, vec![]));
         chat_list::wire(&stores, cx);
+        list_retry::wire(&stores, cx);
         areas::wire(&stores, cx);
         hermes_admin::wire(&stores, cx);
         app_settings::wire(&stores, cx);
@@ -349,14 +351,22 @@ impl Stores {
     /// areas' lists, Hermes's and Hidden Chats among them; Hermes's bots and
     /// rooms), whether its last read failed or not. No retry follows.
     pub fn sync_now(&self, cx: &mut App) {
-        self.chat_list.update(cx, |c, cx| {
-            c.refresh(cx);
-            c.refresh_sync(cx);
-        });
+        self.chat_list.update(cx, |c, cx| c.refresh_sync(cx));
         self.areas.update(cx, |a, cx| a.refresh_all(cx));
         self.hermes_rooms.update(cx, |h, cx| h.refresh(cx));
-        // The models too, behind the lists shown (`models.changed`).
         let rpc = self.connection.read(cx).rpc();
+        // A pull now: the daemon holds one that a plain list prompts back for
+        // a while after the last.
+        let pull = rpc.call::<methods::ChatsRefresh>(&NoParams);
+        let chats = self.chat_list.downgrade();
+        cx.spawn(async move |cx| {
+            if let Err(e) = pull.await {
+                log::warn!("chats.refresh: {e}");
+            }
+            chats.update(cx, |c, cx| c.refresh(cx)).ok();
+        })
+        .detach();
+        // The models too, behind the lists shown (`models.changed`).
         let read = rpc.call::<methods::ModelsRefresh>(&RefreshModels { asked: true });
         cx.background_spawn(read).detach();
         // Of what had failed, somebody waits for these reads.
@@ -541,6 +551,20 @@ pub(crate) mod event_tests {
             stores.session.read_with(cx, |s, cx| s.backend(cx)),
             Some(Backend::Direct)
         );
+    }
+
+    /// Sync Now has the chats pulled, which the daemon holds back for a plain
+    /// list, and then lists them, also when the pull failed.
+    #[gpui_kit::test]
+    fn sync_now_always_pulls_the_chats(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (stores, _scratch) = over_network(&daemon, cx);
+        for pressed in 1..=2 {
+            cx.update(|cx| stores.sync_now(cx));
+            cx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ChatsRefresh>().len(), pressed);
+            assert_eq!(daemon.calls::<methods::ChatsList>().len(), pressed);
+        }
     }
 
     #[gpui_kit::test]

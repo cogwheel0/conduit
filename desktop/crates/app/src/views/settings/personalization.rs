@@ -504,11 +504,7 @@ impl PersonalizationPane {
             .into_any_element(),
         ];
         // OpenRouter's image model, when one of its models makes images.
-        let openrouter = models.models.iter().any(|m| {
-            m.capabilities.iter().any(|c| c == "openrouter")
-                && m.capabilities.iter().any(|c| c == "image_generation")
-        });
-        if openrouter {
+        if models.show_image_generation_model {
             let view = cx.entity().downgrade();
             out.push(
                 div()

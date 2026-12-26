@@ -14,6 +14,34 @@ typedef _ListBegan = ({
 /// ([HermesService.update], [HermesService.rename], [HermesService.delete],
 /// [HermesService.fork] and Mark All as Read).
 extension HermesServiceSessionChanges on HermesService {
+  /// [_serverGeneration], with a change of connection that nobody has read
+  /// yet counted: a row never names a connection it was not read from.
+  int get _generationNow {
+    connection.current;
+    return _serverGeneration;
+  }
+
+  /// The sessions hidden from every list, newest first: Hidden Chats.
+  Future<HermesSessions> hidden() => HermesService._guard(() async {
+    if (_container.read(hermesApiServiceProvider) == null) {
+      return const HermesSessions();
+    }
+    final generation = _generationNow;
+    _container.invalidate(hermesHiddenSessionsProvider);
+    final hidden = await readSettled(
+      _container,
+      hermesHiddenSessionsProvider.future,
+    );
+    if (generation != _generationNow) _stillServer(generation);
+    return HermesSessions(
+      sessions: <HermesSessionDto>[
+        for (final session in hidden)
+          if (!_deleted.contains(session.id))
+            _sessionDto(_known[session.id] = session.copyWith(hidden: true)),
+      ],
+    );
+  });
+
   /// The lists to answer a change the gateway made with: read again, or,
   /// when that read fails, the last lists read with every change made here
   /// since. The change is answered as made, as asked again a rename or a
@@ -26,7 +54,7 @@ extension HermesServiceSessionChanges on HermesService {
       return await sessions();
     } on Object catch (error) {
       // Another connection's lists are never answered with this one's.
-      final last = generation == _serverGeneration ? _lastListed() : null;
+      final last = generation == _generationNow ? _lastListed() : null;
       if (last == null) rethrow;
       DebugLogger.warning(
         'list-after-change-failed',

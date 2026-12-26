@@ -14,7 +14,7 @@ public final class ChatPageHermesActions: HermesRowActing {
   private let page: ChatPageActions
   /// What the menu was built for: the chat as the page showed it, and its
   /// session.
-  private var bound: (owner: ChatPageActions.Owner, session: String)?
+  private var bound: (owner: ChatPageActions.Owner, session: HermesSessionRef)?
   /// A call is out.
   private var acting = false
 
@@ -39,60 +39,64 @@ public final class ChatPageHermesActions: HermesRowActing {
 
   /// The menu is built for `chatId`, session `session`, as the page shows
   /// it now.
-  public func bind(_ chatId: String, session: String) {
+  public func bind(_ chatId: String, session: HermesSessionRef) {
     bound = page.owner(of: chatId).map { ($0, session) }
   }
 
-  public func setPinned(_ id: String, _ pinned: Bool) async {
-    await update(HermesSessionUpdate(id: id, pinned: pinned))
+  public func setPinned(_ session: HermesSessionRef, _ pinned: Bool) async {
+    await update(session, session.update(pinned: pinned))
   }
 
-  public func setArchived(_ id: String, _ archived: Bool) async {
-    await update(HermesSessionUpdate(id: id, archived: archived))
+  public func setArchived(_ session: HermesSessionRef, _ archived: Bool) async {
+    await update(session, session.update(archived: archived))
   }
 
   /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
-  public func setUnread(_ id: String, _ unread: Bool) async {
-    await update(HermesSessionUpdate(id: id, unread: unread))
+  public func setUnread(_ session: HermesSessionRef, _ unread: Bool) async {
+    await update(session, session.update(unread: unread))
   }
 
-  public func rename(_ id: String, to title: String) async {
+  public func rename(_ session: HermesSessionRef, to title: String) async {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
-    await run(id, failing: .rename) {
-      _ = try await $0.call(Methods.HermesRenameSession.self, HermesRename(id: id, title: trimmed))
+    await run(session, failing: .rename) {
+      _ = try await $0.call(Methods.HermesRenameSession.self, session.rename(trimmed))
     }
   }
 
-  public func delete(_ id: String) async {
-    await run(id, failing: .delete) {
-      _ = try await $0.call(Methods.HermesDeleteSession.self, HermesRef(id: id))
+  public func delete(_ session: HermesSessionRef) async {
+    await run(session, failing: .delete) {
+      _ = try await $0.call(Methods.HermesDeleteSession.self, session)
     }
   }
 
   /// Never offered on the page.
-  public func hide(_ id: String) async {}
-  public func fork(_ id: String) async {}
+  public func hide(_ session: HermesSessionRef) async {}
+  public func fork(_ session: HermesSessionRef) async {}
 
-  private func update(_ change: HermesSessionUpdate) async {
-    await run(change.id, failing: .update) {
+  private func update(_ session: HermesSessionRef, _ change: HermesSessionUpdate) async {
+    await run(session, failing: .update) {
       _ = try await $0.call(Methods.HermesSessionsUpdate.self, change)
     }
   }
 
-  /// Runs `call` for session `id` while the page still shows the chat the
+  /// Runs `call` for `session` while the page still shows the chat the
   /// menu was built for, one at a time. A failure is said, unless the
-  /// account it was for has gone.
+  /// account it was for has gone. Another Hermes connection in use is said,
+  /// too: the account is the same.
   private func run(
-    _ id: String, failing: HermesActionFailure, _ call: (ScreenHostClient) async throws -> Void
+    _ session: HermesSessionRef, failing: HermesActionFailure, _ call: (ScreenHostClient) async throws -> Void
   ) async {
-    guard !acting, let bound, bound.session == id, page.stillOwns(bound.owner) else { return }
+    guard !acting, let bound, bound.session == session, page.stillOwns(bound.owner) else { return }
     acting = true
     defer { acting = false }
     do {
       try await call(client)
     } catch {
-      guard (error as? RpcError)?.code != .sessionExpired, page.sameAccount(as: bound.owner) else { return }
+      let refusal = error as? RpcError
+      guard refusal?.code != .sessionExpired || refusal?.args["connection"] != nil,
+        page.sameAccount(as: bound.owner)
+      else { return }
       onFailure?(.failed(failing, error))
     }
   }

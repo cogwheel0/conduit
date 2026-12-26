@@ -14,10 +14,17 @@ final class UsesModel extends ChatModel {
 
 /// Still loading, or only its backend can tell: [find] waits or asks, and the
 /// question is put again after it. [shown], when it is the model in question,
-/// may go on if it cannot be found out.
+/// may go on if it cannot be found out. A send asks [again] instead, where a
+/// list could not be read.
 final class FindingModel extends ChatModel {
-  const FindingModel(this.find, {this.shown, this.loading = false});
+  const FindingModel(
+    this.find, {
+    this.shown,
+    this.loading = false,
+    Future<void> Function()? again,
+  }) : again = again ?? find;
   final Future<void> Function() find;
+  final Future<void> Function() again;
   final Model? shown;
 
   /// Whether a list is on its way, rather than one question to be asked.
@@ -243,31 +250,36 @@ ChatModel? offeredNow(
       .where((m) => m.id == id && !isLocallyMintedDirectModel(m))
       .firstOrNull;
   if (model != null) return UsesModel(model);
-  // LibreChat's catalog could not be read: nobody can say what is gone, and
-  // nobody waits for its next tries.
-  final catalog = service.isLibreChat
+  final catalog =
+      service.isLibreChat ||
+          read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
       ? read(libreChatModelCatalogProvider)
       : null;
-  if (catalog != null && catalog.hasError && !catalog.hasValue) {
+  final unread = catalog != null && libreChatCatalogUnread(catalog);
+  // LibreChat's catalog could not be read: nobody can say what is gone, and
+  // nobody waits for its next tries. No turn goes to a model it didn't confirm,
+  // shown or not.
+  if (service.isLibreChat && unread && catalog.hasError) {
     return FindingModel(
       () => Future<void>.error(catalog.error!, catalog.stackTrace),
-      shown: shown,
+      again: read(libreChatCatalogForSendProvider),
     );
   }
   // The list does not wait for the gateway's models or LibreChat's catalog.
   final Future<void> Function()? loading;
   if (service.isHermes) {
     loading = _hermesLoading(read);
-  } else if ((service.isLibreChat ||
-          read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) &&
-      !read(libreChatModelCatalogProvider).hasValue &&
-      !read(libreChatModelCatalogProvider).hasError) {
-    loading = () async => await read(libreChatModelCatalogProvider.future);
+  } else if (unread && !catalog.hasError) {
+    loading = read(libreChatCatalogForSendProvider);
   } else {
     loading = null;
   }
   if (loading != null) {
-    return FindingModel(loading, shown: shown, loading: true);
+    return FindingModel(
+      loading,
+      shown: service.isLibreChat ? null : shown,
+      loading: true,
+    );
   }
   if (list.isLoading || !list.hasValue) {
     return FindingModel(
@@ -564,11 +576,11 @@ FutureOr<Model?> _askChatModel(
         return use(model);
       case FindingModel(:final shown?) when left == 0:
         return use(shown);
-      case FindingModel(:final find) when left > 0:
+      case FindingModel(:final again) when left > 0:
         return () async {
           var next = left - 1;
           try {
-            await find();
+            await again();
           } catch (_) {
             // What was chosen meanwhile still counts, but nothing more is
             // waited for.

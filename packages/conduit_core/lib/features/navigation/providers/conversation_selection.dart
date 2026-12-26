@@ -9,6 +9,7 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
@@ -687,6 +688,9 @@ class ConversationSelectionController
     if (!isSameStoredConversation(outgoing, summary)) {
       chat.clearSelectedFiltersForConversationBoundary(ref);
       ref.read(contextAttachmentsProvider.notifier).clear();
+      ref
+          .read(attachedFilesProvider.notifier)
+          .chatChanged(from: outgoing?.id, to: summary.id);
       if (outgoing != null) {
         markConversationRead(ref, conversationScopedId(outgoing));
       }
