@@ -3208,7 +3208,7 @@
   "directConnectionError": "직접 연결 오류",
   "directAttachmentUnsupported": "이 직접 연결 모델에서는 해당 첨부 파일을 사용할 수 없습니다.",
   "backendChooserOpenWebUITitle": "Open WebUI",
-  "hermesMemoryKeyDescription": "메모리 키를 사용하면 에이전트의 장기 메모리가 사용자별로 분리됩니다(X-Hermes-Session-Key). 이 항목을 비워 두면 첫 채팅을 시작할 때 고정 키가 자동으로 생성됩니다.",
+  "hermesMemoryKeyDescription": "이 기기의 장기 메모리를 따로 보관합니다. 비워 두면 Conduit가 키를 만듭니다.",
   "moreModels": "더 많은 모델",
   "reasoningEffort": "추론 수준",
   "reasoningEffortLow": "낮음",

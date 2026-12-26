@@ -3429,7 +3429,7 @@
   "directConnectionError": "Fout in directe verbinding",
   "directAttachmentUnsupported": "Dit directe model ondersteunt deze bijlage niet.",
   "backendChooserOpenWebUITitle": "Open WebUI",
-  "hermesMemoryKeyDescription": "De geheugensleutel koppelt het langetermijngeheugen van de agent aan jou (X-Hermes-Session-Key). Als je dit leeg laat, wordt automatisch een vaste sleutel gemaakt wanneer je voor het eerst chat.",
+  "hermesMemoryKeyDescription": "Houdt het langetermijngeheugen apart voor dit apparaat. Als je dit leeg laat, maakt Conduit een sleutel.",
   "moreModels": "Meer modellen",
   "reasoningEffort": "Redeneerniveau",
   "reasoningEffortLow": "Laag",

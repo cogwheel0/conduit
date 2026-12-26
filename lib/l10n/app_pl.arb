@@ -6998,7 +6998,7 @@
   "@hermesMemoryKeyTitle": {
     "description": "Label for the optional Hermes memory key."
   },
-  "hermesMemoryKeyDescription": "Klucz pamięci ogranicza długoterminową pamięć agenta do Ciebie (X-Hermes-Session-Key). Jeśli pozostawisz to pole puste, stabilny klucz zostanie wygenerowany automatycznie przy pierwszym czacie.",
+  "hermesMemoryKeyDescription": "Przechowuje pamięć długoterminową osobno dla tego urządzenia. Jeśli zostawisz to pole puste, Conduit utworzy klucz.",
   "@hermesMemoryKeyDescription": {
     "description": "Help text explaining how the optional Hermes memory key scopes long-term memory."
   },

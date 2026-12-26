@@ -3430,7 +3430,7 @@
   "directConnectionError": "Error de conexión directa",
   "directAttachmentUnsupported": "Este modelo directo no admite este archivo adjunto.",
   "backendChooserOpenWebUITitle": "Open WebUI",
-  "hermesMemoryKeyDescription": "La clave de memoria vincula la memoria a largo plazo del agente con tu perfil (X-Hermes-Session-Key). Si dejas este campo en blanco, se generará automáticamente una clave estable la primera vez que chatees.",
+  "hermesMemoryKeyDescription": "Mantiene la memoria a largo plazo separada para este dispositivo. Si dejas el campo en blanco, Conduit crea una clave.",
   "moreModels": "Más modelos",
   "reasoningEffort": "Esfuerzo de razonamiento",
   "reasoningEffortLow": "Bajo",
