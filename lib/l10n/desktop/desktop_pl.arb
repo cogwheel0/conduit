@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "Udostępnij czat…",
   "desktopCompareWithChip": "Również {model}",
   "desktopStopComparing": "Nie porównuj",
+  "desktopCompareOnlySearches": "{count, plural, one{W sieci wyszukuje tylko {models}.} other{W sieci wyszukują tylko {models}.}}",
+  "desktopCompareOnlyDraws": "{count, plural, one{Obrazy tworzy tylko {models}.} other{Obrazy tworzą tylko {models}.}}",
   "desktopHermesChatHidden": "Czat ukryty. Znajdziesz go w sekcji Hermes, w pozycji Ukryte czaty.",
   "desktopHermesHiddenChatsFooter": "Czaty ukryte na liście Hermes na tym Macu. Kliknij czat, aby go otworzyć, lub odkryj go, aby wrócił na listę.",
   "desktopHermesHiddenChatsFooterPc": "Czaty ukryte na liście Hermes na tym komputerze. Kliknij czat, aby go otworzyć, lub odkryj go, aby wrócił na listę.",

@@ -28,6 +28,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'event_bus.dart';
 import 'models_service.dart' show currentModel;
 import 'settled.dart';
 import 'stored_chat.dart';
@@ -88,9 +89,11 @@ final class ChatSettingsService {
     ChatScopeLookup? scopeOf,
     OpenChat Function()? openChat,
     TemporaryChatAccess? temporary,
+    EventBus? events,
   }) : _scopeOf = scopeOf,
        _appChat = openChat,
-       _temporary = temporary;
+       _temporary = temporary,
+       _events = events;
 
   final ProviderContainer _container;
   final ChatScopeLookup? _scopeOf;
@@ -100,6 +103,9 @@ final class ChatSettingsService {
   final OpenChat Function()? _appChat;
 
   final TemporaryChatAccess? _temporary;
+
+  /// Told of a save, as what a window shows of the chat can go by it.
+  final EventBus? _events;
 
   /// Runs [change] on [chatId]'s settings, in the chat's own scope when it is
   /// a temporary chat: the only place they are changed.
@@ -175,7 +181,13 @@ final class ChatSettingsService {
     }
     // Refused if the chat was deleted meanwhile, before the pick below, which
     // is the model's in every chat.
-    if (edit.chatId case final chatId?) await _temporary?.read(chatId);
+    if (edit.chatId case final chatId?) {
+      _events?.emit(
+        ConduitEventSpecs.chatsChanged,
+        ChatsChanged(chatId: chatId),
+      );
+      await _temporary?.read(chatId);
+    }
     await recordChatSettingsReasoningPick(
       open.ref.read,
       model: model,
@@ -267,6 +279,7 @@ final class ChatSettingsService {
                 const <String, dynamic>{},
           )..remove(kChatParamSystem);
         }
+        _events?.emit(ConduitEventSpecs.settingsInterfaceChanged, null);
       }
       form = formFor(saved);
       wrote = true;
