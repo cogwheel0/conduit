@@ -137,6 +137,28 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     return [for (final row in rows) row.key.substring(prefix.length)];
   }
 
+  /// Every id a recording that is note [noteId]'s can be filed under: its own,
+  /// those it had, and all of the notes it is the copy of, or the copy of a
+  /// copy ([noteCopyKey]).
+  Future<Set<String>> noteIdsLeadingTo(String noteId) async {
+    final prefix = noteCopyKey('');
+    final found = <String>{};
+    var next = [noteId];
+    while (next.isNotEmpty) {
+      final id = next.removeLast();
+      if (!found.add(id)) continue;
+      final copied = await (select(
+        syncMeta,
+      )..where((t) => t.key.like('note_copy:%') & t.value.equals(id))).get();
+      next = [
+        ...next,
+        ...await noteIdsRemappedTo(id),
+        for (final row in copied) row.key.substring(prefix.length),
+      ];
+    }
+    return found;
+  }
+
   Future<void> deleteNoteRemapTargetsForServer(String serverId) {
     return (delete(syncMeta)
           ..where((t) => t.key.like('note_remap:%') & t.value.equals(serverId)))

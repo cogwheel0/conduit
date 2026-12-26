@@ -70,6 +70,33 @@ final class ChatCompareSetupTests: XCTestCase {
     XCTAssertEqual(setup.models, ["maple-model", "birch-model"])
   }
 
+  func testWhatOnlyOneModelDoesIsAskedByTheAppsSwitchesAndSaidByItsName() async {
+    var conversation = 1
+    let start = start { conversation }
+    host.answer(Methods.ModelsList.self, Self.list)
+    guard case .ready(let setup, let sheet) = await start.open(chatId: "c1") else { return XCTFail("opens") }
+    let answer = ComparisonFeaturesDto(webSearch: ["maple-model"], images: ["birch-model"])
+    host.answer(Methods.ComposerComparison.self, answer)
+    let models = ["birch-model", "maple-model"]
+    let features = await start.features(sheet, of: models, chatId: "c1")
+    XCTAssertEqual(features, answer)
+    XCTAssertEqual(
+      host.params(Methods.ComposerComparison.self), [ComparisonQuery(chatId: "c1", models: models, openChat: true)])
+    XCTAssertEqual(
+      setup.lines(answer, strings: strings),
+      [strings.chatCompareOnlySearches(model: "Maple"), strings.chatCompareOnlyDraws(model: "Birch")])
+    XCTAssertEqual(setup.lines(ComparisonFeaturesDto(), strings: strings), [])
+
+    host.hold(Methods.ComposerComparison.self)
+    let asking = Task { await start.features(sheet, of: models, chatId: "c1") }
+    _ = await host.untilHeld(Methods.ComposerComparison.self)
+    host.unhold(Methods.ComposerComparison.self)
+    conversation = 2
+    host.release(Methods.ComposerComparison.self)
+    let late = await asking.value
+    XCTAssertNil(late, "the page shows another chat by the answer")
+  }
+
   // MARK: Sending
 
   private func shown() async -> TranscriptModel {

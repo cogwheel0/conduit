@@ -4,10 +4,13 @@ library;
 import 'dart:async';
 
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/librechat_pauses.dart';
 import 'package:test/test.dart';
+
+import 'support/held_back.dart';
 
 /// What a LibreChat run paused on, put to a window and answered.
 void main() {
@@ -201,25 +204,51 @@ void main() {
   });
 
   test('a resume that fails puts the last card back, marked, to be answered '
-      'again, under its pause\'s id; a new run\'s identical card has its own', () async {
-    var failing = true;
+      'again, under its pause\'s id, with why when Tailscale held it back; a new '
+      'run\'s identical card has its own', () async {
+    Object? failure;
     var card = nextCard();
     final (:outcome, :decisions, :answers) = pause(
       _question,
-      failWith: () => failing ? StateError('unreachable') : null,
+      failWith: () => switch (failure) {
+        final TailscaleRouteRefused refusal => witnessed(refusal),
+        final other => other,
+      },
     );
     final first = await card;
     expect(first.detail.containsKey('failed'), isFalse);
-    card = nextCard();
-    answer(first, 'answer', 'Ridge');
-    final again = await card;
-    expect(again.detail['failed'], isTrue);
     expect(first.detail['actionId'], 'act-1');
-    expect(again.detail['actionId'], 'act-1', reason: 'the same pause');
-    failing = false;
+    var again = first;
+    for (final (fails, heldBack) in [
+      (
+        const TailscaleRouteRefused(
+          TailscaleRefusalReason.needsLogin,
+          always: true,
+        ),
+        heldBackArgs,
+      ),
+      (StateError('unreachable'), null),
+    ]) {
+      failure = fails;
+      card = nextCard();
+      answer(again, 'answer', 'Ridge');
+      again = await card;
+      expect(again.detail['failed'], isTrue);
+      expect(again.detail['heldBack'], heldBack);
+      expect(again.detail['actionId'], 'act-1', reason: 'the same pause');
+      // The next answer is not sent at all: that is why it is put again now.
+      card = nextCard();
+      answer(again, 'answer', ' ');
+      again = await card;
+      expect(again.detail['refusal'], 'empty');
+      expect(again.detail, isNot(contains('failed')));
+      expect(again.detail, isNot(contains('heldBack')));
+    }
+    failure = null;
     answer(again, 'answer', 'Lake');
     expect(await outcome, LibreChatPauseOutcome.resumed);
     expect(answers, [
+      {'call-1': 'Ridge'},
       {'call-1': 'Ridge'},
       {'call-1': 'Lake'},
     ]);

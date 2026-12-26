@@ -243,6 +243,11 @@ abstract class ModelOptionsQuery with _$ModelOptionsQuery {
 
     /// The chat a reasoning pick is saved on; null for a new chat.
     String? chatId,
+
+    /// A new chat's own settings, as it would be sent with
+    /// (`SendTurn.chatParams`), which decide the effort it sends. Not read for
+    /// a stored chat. Null: the answer goes by the model alone.
+    Map<String, dynamic>? draft,
   }) = _ModelOptionsQuery;
 
   factory ModelOptionsQuery.fromJson(Map<String, dynamic> json) =>
