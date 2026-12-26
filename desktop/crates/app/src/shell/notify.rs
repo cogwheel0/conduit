@@ -427,6 +427,14 @@ impl Waiting {
         }
     }
 
+    /// The alert `identifier` was never shown, as macOS took no notification:
+    /// it stands for no question, and the chat's next one alerts on its own.
+    pub fn refused(&mut self, identifier: &str) {
+        if let Some(chat) = waiting_chat_of(identifier) {
+            self.shown.remove(chat);
+        }
+    }
+
     /// The grace that started in `generation` ran out for `request_id`: its
     /// chat, to ask the core about an alert in, when it is still open and
     /// has not been asked about.

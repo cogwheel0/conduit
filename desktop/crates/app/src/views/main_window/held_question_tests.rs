@@ -280,6 +280,40 @@ fn a_notification_is_not_posted_for_a_chat_seen_by_then(cx: &mut TestAppContext)
     assert_eq!(asked(&daemon), [true, true]);
 }
 
+/// macOS takes no notification (here there is none to give it to): the chat's
+/// next question, told by the server, shows its own banner.
+#[gpui_kit::test]
+fn an_alert_macos_refused_stands_for_no_other_question(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    let answers = |surface: NotifySurface| {
+        daemon.returns::<methods::NotificationsRoute>(NotificationRoute {
+            surface,
+            ..Default::default()
+        });
+    };
+    answers(NotifySurface::System);
+    front(false, vcx);
+    vcx.deactivate_window();
+    settle(vcx);
+    assert_eq!(asked(&daemon), [false]);
+
+    answers(NotifySurface::Banner);
+    front(true, vcx);
+    let note = AreaItem::Note("n1".into());
+    stores.navigation.update(vcx, |n, cx| n.open_item(note, cx));
+    let notice = conduit_protocol::WaitingNotice {
+        key: "k1".into(),
+        chat_id: "c1".into(),
+        open: true,
+    };
+    vcx.update(|_, cx| alerts::told(&notice, cx));
+    vcx.executor()
+        .advance_clock(crate::shell::notify::WAITING_GRACE);
+    vcx.run_until_parked();
+    assert_eq!(asked(&daemon), [false, true]);
+    assert_eq!(notices(&stores, vcx), ["waiting:c1"]);
+}
+
 /// Asked while its chat had an id of this device, and due once it has the
 /// server's: the chat in view holds it back, and it alerts under the new id.
 #[gpui_kit::test]
