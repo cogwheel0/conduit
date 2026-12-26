@@ -216,7 +216,7 @@ impl Page {
 
 /// Has WebKit take the page for seen while its window is behind another: its
 /// own switch for its test runner, which the app itself never uses.
-fn always_seen(view: &InlineWebView) {
+pub(crate) fn always_seen(view: &InlineWebView) {
     use objc2::{msg_send, sel};
     use wry::WebViewExtMacOS as _;
     let web = view.webview().webview();
@@ -231,7 +231,7 @@ fn always_seen(view: &InlineWebView) {
 }
 
 /// Keeps macOS from slowing this program down while nobody sees it.
-fn stay_awake() {
+pub(crate) fn stay_awake() {
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
@@ -266,13 +266,13 @@ fn around() -> Around {
     }
 }
 
-async fn pause(cx: &AsyncApp, ms: u64) {
+pub(crate) async fn pause(cx: &AsyncApp, ms: u64) {
     cx.background_executor()
         .timer(Duration::from_millis(ms))
         .await;
 }
 
-async fn until(cx: &AsyncApp, done: impl Fn() -> bool) -> bool {
+pub(crate) async fn until(cx: &AsyncApp, done: impl Fn() -> bool) -> bool {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
         if done() {
@@ -284,10 +284,10 @@ async fn until(cx: &AsyncApp, done: impl Fn() -> bool) -> bool {
 }
 
 /// What came: the first line of each connection, and a line for each packet.
-type Came = Arc<Mutex<Vec<String>>>;
+pub(crate) type Came = Arc<Mutex<Vec<String>>>;
 
 /// Counts at a free port, over TCP and UDP.
-fn serve() -> std::io::Result<(u16, Came)> {
+pub(crate) fn serve() -> std::io::Result<(u16, Came)> {
     let tcp = std::net::TcpListener::bind("127.0.0.1:0")?;
     let port = tcp.local_addr()?.port();
     let udp = std::net::UdpSocket::bind(("127.0.0.1", port))?;

@@ -186,7 +186,8 @@ cargo test --workspace --features conduit-desktop/harness --locked
 ```
 
 Some tests open real windows (the AccessKit walks of the gallery, the chat
-view and the shell windows, the web views' media policy and a chart's page); set
+view and the shell windows, the web views' media policy, a chart's page and a
+page a model made); set
 `CONDUIT_SKIP_UI_TESTS=1` on a machine without a logged-in session. On the
 Dart side, `conduitd`, the services it hosts and the protocol have their own
 suites (`dart test` in `apps/daemon`, `packages/conduit_services` and
