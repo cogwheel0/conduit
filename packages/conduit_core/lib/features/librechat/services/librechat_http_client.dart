@@ -176,7 +176,7 @@ final class _LibreChatInterceptor extends Interceptor {
       return handler.next(options);
     }
     try {
-      final session = await handle.fresh();
+      final session = await handle.fresh(forRead: options.method == 'GET');
       _client._prepare(options, session.cookies);
       options.headers['Authorization'] = 'Bearer ${session.accessToken}';
       options.extra[LibreChatRequestExtra.token] = session.accessToken;

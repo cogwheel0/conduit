@@ -555,7 +555,7 @@ void main() {
     await runtime.container.pump();
     final handoverTrace = traces['handover'] as Map<String, dynamic>;
     expect(defaults, handoverTrace['settingsPages.changed']);
-    expect(owui.signedOut.skip(before), contains('bob@example.com'));
+    await owui.signsOut('bob@example.com', after: before);
     final status = await auth.status();
     expect(status.isAuthenticated, isTrue);
     expect(status.user?.name, 'Ada');
@@ -571,7 +571,7 @@ void main() {
       expect(removed.accounts.accounts, isEmpty);
       expect(removed.accounts.activeAccountId, isNull);
       gone();
-      expect(owui.signedOut, contains('ada@example.com'));
+      await owui.signsOut('ada@example.com');
       checkTrace('signOut');
       // Nothing left to sign out of.
       await expectLater(

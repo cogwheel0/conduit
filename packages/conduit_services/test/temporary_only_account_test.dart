@@ -8,6 +8,8 @@ import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -117,6 +119,7 @@ void main() {
     String text, {
     String? chatId,
     bool temporary = false,
+    List<ContextAttachmentDto> context = const [],
     Future<void> Function(String chatId)? meanwhile,
   }) async {
     final hold = meanwhile == null ? null : Completer<void>();
@@ -133,6 +136,7 @@ void main() {
         model: 'gpt-5',
         chatId: chatId,
         temporary: temporary,
+        context: context,
       ),
     );
     await meanwhile?.call(sent.chatId);
@@ -165,6 +169,7 @@ void main() {
     expect(shown.temporary, isTrue);
     expect(shown.messages, hasLength(4));
     expect(shown.abilities.saveTemporary, isFalse);
+    expect(shown.summary.menu.delete, isTrue);
     await refused(chatId);
     // Refused, it still answers.
     expect((await chats.get(chatId))!.messages, hasLength(4));
@@ -253,5 +258,104 @@ void main() {
     final chatId = await say('Herons?');
     expect((await chats.get(chatId))!.temporary, isFalse);
     expect(owui.chats.stored.keys, [chatId]);
+  });
+
+  test('what is taken from the account leaves its composer, and the windows '
+      'are told', () async {
+    await start(enforced: false);
+    await app
+        .read(appSettingsProvider.notifier)
+        .setAdvancedFeaturesEnabled(true);
+    final models = await app.read(modelsProvider.future);
+    app
+        .read(selectedModelProvider.notifier)
+        .set(models.firstWhere((model) => model.id == 'gpt-5'));
+    Future<List<String>> offered({
+      ComposerOptionsQuery window = const ComposerOptionsQuery(
+        modelId: 'gpt-5',
+      ),
+    }) async {
+      final options = await composer.options(window);
+      final attachments = options.attachments;
+      return [
+        if (attachments.files) 'files',
+        if (attachments.images) 'images',
+        if (attachments.serverFiles) 'serverFiles',
+        if (attachments.webPage) 'webPage',
+        if (attachments.notesAndKnowledge) 'notesAndKnowledge',
+        if (options.context) 'context',
+        if (options.compareModels) 'compareModels',
+        if (options.dictation) 'dictation',
+      ];
+    }
+
+    // A window that shows no model goes by the account's selection.
+    const noModel = ComposerOptionsQuery(chatId: 'chat-elsewhere');
+    expect(await offered(window: noModel), [
+      'webPage',
+      'notesAndKnowledge',
+      'context',
+      'compareModels',
+      'dictation',
+    ]);
+    expect(await offered(), [
+      'files',
+      'images',
+      'serverFiles',
+      'webPage',
+      'notesAndKnowledge',
+      'context',
+      'compareModels',
+      'dictation',
+    ]);
+
+    Future<void> allow(Map<String, bool> chat) async {
+      final told = Completer<void>();
+      final untap = events.tap((event, _, _) {
+        if (event == ConduitEvents.modelsChanged && !told.isCompleted) {
+          told.complete();
+        }
+      });
+      owui.permissions = {'chat': chat};
+      await app.read(userPermissionsRereadsProvider).changed();
+      await told.future;
+      untap();
+    }
+
+    // Without files, a web page may still be added, and it goes with its
+    // message. So does the note the message had already.
+    await allow({'file_upload': false});
+    final left = ['webPage', 'context', 'compareModels', 'dictation'];
+    expect(await offered(), left);
+    expect(await offered(window: noModel), left);
+    final chatId = await say(
+      'When do herons nest?',
+      context: const [
+        ContextAttachmentDto(
+          id: 'page-1',
+          kind: ContextAttachmentKind.web,
+          name: 'Heron calendar',
+          url: 'https://herons.example/calendar',
+          content: 'Herons nest in March.',
+        ),
+        ContextAttachmentDto(
+          id: 'note-1',
+          kind: ContextAttachmentKind.note,
+          name: 'Marsh walks',
+        ),
+      ],
+    );
+    expect((await chats.get(chatId))!.messages, hasLength(2));
+    final files = owui.chats.completions.last['files'] as List<dynamic>;
+    expect(files.map((file) => (file as Map)['type']), ['text', 'note']);
+
+    await allow({
+      'file_upload': false,
+      'web_upload': false,
+      'multiple_models': false,
+      'stt': false,
+    });
+    expect(await offered(), ['context']);
+    expect(await offered(window: noModel), ['context']);
   });
 }

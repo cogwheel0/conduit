@@ -6009,7 +6009,7 @@ pub struct ChatSummary {
 /// (the phone's conversation menu rules), as loaded when it was listed: a
 /// permission still loading reads as not allowed, and the list is sent
 /// again once it loads. A window leaves out what is false.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMenuAbilities {
     /// Share Chat… (a LibreChat chat where its server allows links).
@@ -6036,27 +6036,8 @@ pub struct ChatMenuAbilities {
     /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
     /// selection, the archive. False for another user's chat, and where the
     /// Open WebUI account may not delete chats (its server refuses it).
-    #[serde(default = "default_chat_menu_abilities_delete")]
+    #[serde(default)]
     pub delete: bool,
-}
-
-impl Default for ChatMenuAbilities {
-    fn default() -> Self {
-        Self {
-            share: Default::default(),
-            duplicate: Default::default(),
-            r#move: Default::default(),
-            mark_unread: Default::default(),
-            generate_title: Default::default(),
-            export: Default::default(),
-            tags: Default::default(),
-            delete: default_chat_menu_abilities_delete(),
-        }
-    }
-}
-
-fn default_chat_menu_abilities_delete() -> bool {
-    true
 }
 
 /// A folder as the sidebar shows it.
@@ -7791,7 +7772,7 @@ pub struct ComposerTemporary {
 /// Decided by the daemon from the server's permissions and the selected
 /// model, the same way the mobile app decides it, so the two front ends
 /// offer the same switches for the same account.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerOptions {
     /// The model display name or native Hermes bot title, already shortened
@@ -7833,17 +7814,19 @@ pub struct ComposerOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_interpreter_block: Option<String>,
     /// What the + menu may attach for the selected model, as mobile's
-    /// `_overflowAttachmentAvailability` decides it.
+    /// `_overflowAttachmentAvailability` decides it. What is dropped, pasted or
+    /// shared goes by it as well. Files a message has already still go.
     #[serde(default)]
     pub attachments: AttachmentAvailability,
     /// `$` lists Open WebUI skills: an Open WebUI account, and a model
     /// that is not Hermes, LibreChat or an on-device Direct one.
     #[serde(default)]
     pub skills: bool,
-    /// `#` lists context (notes, knowledge bases and their files): where an
-    /// Open WebUI account is signed in and the send takes context (the
-    /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
-    /// nor a Direct (or Apple) model on this computer.
+    /// A message may carry context (notes, knowledge bases, their files and
+    /// web pages): where an Open WebUI account is signed in and the send
+    /// takes context (the core's `chatSendTakesContext`): not for a Hermes or
+    /// LibreChat model, nor a Direct (or Apple) model on this computer. What
+    /// may still be added is `attachments`' to say.
     #[serde(default)]
     pub context: bool,
     /// `#` includes notes: the account's notes feature is on.
@@ -7891,8 +7874,9 @@ pub struct ComposerOptions {
     #[serde(default)]
     pub image_conversions: Vec<String>,
     /// "Compare Models" may send one message to two models: an Open WebUI
-    /// account and model, a stored chat, and the Advanced setting on, as
-    /// the core's `comparisonCommandAvailableProvider` decides.
+    /// account that may, and its model, a stored chat, and the Advanced setting
+    /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
+    /// models chosen before: the first one answers, and the composer says so.
     #[serde(default)]
     pub compare_models: bool,
     /// The quick pills Settings › Chats chose that this model can turn on,
@@ -7908,6 +7892,10 @@ pub struct ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     #[serde(default)]
     pub voice_call: bool,
+    /// False where the Open WebUI account may not dictate to its models: no
+    /// microphone then, though this device could listen itself.
+    #[serde(default = "default_composer_options_dictation")]
+    pub dictation: bool,
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
     /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -7925,6 +7913,45 @@ pub struct ComposerOptions {
     /// Terminal section offers no other. Null when the folder fixes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_terminal: Option<FolderTerminal>,
+}
+
+impl Default for ComposerOptions {
+    fn default() -> Self {
+        Self {
+            placeholder_name: None,
+            web_search: Default::default(),
+            image_generation: Default::default(),
+            tools: Default::default(),
+            mcp_tools: Default::default(),
+            filters: Default::default(),
+            filter_defaults: Default::default(),
+            code_interpreter: Default::default(),
+            code_interpreter_block: None,
+            attachments: Default::default(),
+            skills: Default::default(),
+            context: Default::default(),
+            notes: Default::default(),
+            mentions: Default::default(),
+            steer: Default::default(),
+            redirect: Default::default(),
+            hermes_paths: Default::default(),
+            hermes_files: None,
+            attachment_route: None,
+            direct_limits: None,
+            image_conversions: Default::default(),
+            compare_models: Default::default(),
+            quick_pills: Default::default(),
+            voice_call: Default::default(),
+            dictation: default_composer_options_dictation(),
+            agent_chat: Default::default(),
+            own_effort_control: Default::default(),
+            folder_terminal: None,
+        }
+    }
+}
+
+fn default_composer_options_dictation() -> bool {
+    true
 }
 
 /// Params for `composer.options`: the chat the composer is for. Nothing set
@@ -7948,6 +7975,43 @@ pub struct ComposerOptionsQuery {
     /// (`ComposerOptions.attachmentRoute`). Null for the app's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temporary: Option<bool>,
+}
+
+/// Params for `composer.comparison`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonQuery {
+    /// The open chat; null for a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// The models chosen, in their order.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// The chat is the one the app has open, sent with its composer's switches
+    /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+    /// there names no model. Without it the window goes by its own switches. A
+    /// host with an open chat of its own sends that chat so either way: say it
+    /// for that one.
+    #[serde(default)]
+    pub open_chat: bool,
+    /// A new chat's own settings, as it would be sent with
+    /// (`SendTurn.chatParams`). Not read for a stored chat. With `openChat`
+    /// and none here, the ones that chat keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_params: Option<serde_json::Value>,
+}
+
+/// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
+/// that use a switch of the composer once it is on, while others of the
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonFeaturesDto {
+    #[serde(default)]
+    pub web_search: Vec<String>,
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 /// A folder's machine, which every chat in the folder runs on.
@@ -8053,6 +8117,11 @@ pub struct AttachmentAvailability {
     /// A Direct MCP server's prompts and resources (`mcp.content`).
     #[serde(default)]
     pub mcp_content: bool,
+    /// `#` lists notes and knowledge bases with their files, which go with
+    /// the files' permission. What the message has already still goes
+    /// (`ComposerOptions.context`).
+    #[serde(default)]
+    pub notes_and_knowledge: bool,
 }
 
 impl Default for AttachmentAvailability {
@@ -8063,6 +8132,7 @@ impl Default for AttachmentAvailability {
             images: default_attachment_availability_images(),
             web_page: Default::default(),
             mcp_content: Default::default(),
+            notes_and_knowledge: Default::default(),
         }
     }
 }
@@ -23924,6 +23994,20 @@ pub mod methods {
         type Result = super::KnowledgeList;
     }
 
+    /// Which of the models chosen for Compare Models search the web, and which
+    /// make pictures, where the others don't. For the line that says so before
+    /// the message goes; the message carries one switch for all of them.
+    ///
+    /// `composer.comparison`: ComparisonQuery -> ComparisonFeaturesDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerComparison;
+
+    impl RpcMethod for ComposerComparison {
+        const NAME: &'static str = "composer.comparison";
+        type Params = super::ComparisonQuery;
+        type Result = super::ComparisonFeaturesDto;
+    }
+
     /// The temporary chat switch of the app's own composer, for the chat it
     /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
     /// such chat, such as the desktop's daemon, whose windows send
@@ -29170,6 +29254,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("KnowledgeList"),
     },
     MethodSpec {
+        name: "composer.comparison",
+        params: Some("ComparisonQuery"),
+        result: Some("ComparisonFeaturesDto"),
+    },
+    MethodSpec {
         name: "composer.setTemporary",
         params: Some("ComposerTemporary"),
         result: Some("OkResult"),
@@ -32210,6 +32299,8 @@ pub mod conformance {
         "ChatsChanged",
         "CodeRunResult",
         "CompactChat",
+        "ComparisonFeaturesDto",
+        "ComparisonQuery",
         "ComparisonSlotDto",
         "ComposerInsertText",
         "ComposerMentionDto",
@@ -33095,6 +33186,8 @@ pub mod conformance {
             "ChatsChanged" => roundtrip::<super::ChatsChanged>(json),
             "CodeRunResult" => roundtrip::<super::CodeRunResult>(json),
             "CompactChat" => roundtrip::<super::CompactChat>(json),
+            "ComparisonFeaturesDto" => roundtrip::<super::ComparisonFeaturesDto>(json),
+            "ComparisonQuery" => roundtrip::<super::ComparisonQuery>(json),
             "ComparisonSlotDto" => roundtrip::<super::ComparisonSlotDto>(json),
             "ComposerInsertText" => roundtrip::<super::ComposerInsertText>(json),
             "ComposerMentionDto" => roundtrip::<super::ComposerMentionDto>(json),
@@ -33842,7 +33935,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xbac2f952ad73, // dto ArtifactDto
     0x289905de1db2, // dto ArtifactPageAnswer
     0x9800219f642e, // dto ArtifactPageMessage
-    0x9b630414ce12, // dto AttachmentAvailability
+    0xcc44de578d52, // dto AttachmentAvailability
     0x3d495fb98a69, // dto AttachmentRouteDto
     0xb9c1431ca81a, // dto AuthSnapshot
     0xfbfcf623c66b, // dto AuthUser
@@ -33949,7 +34042,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
-    0xca103a1dd194, // dto ChatMenuAbilities
+    0xa2d7dab0204b, // dto ChatMenuAbilities
     0x9814f10d4214, // dto ChatMessageDto
     0x13659068ef4a, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
@@ -33986,10 +34079,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x15cf23d7d872, // dto ChatsChanged
     0x16aeaec385ab, // dto CodeRunResult
     0x57d6d7fdb44b, // dto CompactChat
+    0x054632a586c4, // dto ComparisonFeaturesDto
+    0x992ee6b2de8d, // dto ComparisonQuery
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x6177cf9615a6, // dto ComposerOptions
+    0x83a095545aec, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -34969,6 +35064,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3243a647c73b, // method chats.unshare
     0x253c5366dc31, // method composer.beginToolSignIn
     0xf0e07dc504e5, // method composer.cancelToolSignIn
+    0x171f3f37d3ab, // method composer.comparison
     0xd49a25de689d, // method composer.completeToolSignIn
     0x962b9a4ef6a2, // method composer.knowledge
     0x31e918d298c8, // method composer.options
@@ -35625,6 +35721,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x458879ca7fc4, // name ConduitMethods.chatsUnshare
     0x731b15ea434a, // name ConduitMethods.composerBeginToolSignIn
     0x2cfcb8ae52e2, // name ConduitMethods.composerCancelToolSignIn
+    0x5e385694db8d, // name ConduitMethods.composerComparison
     0x519ca3865464, // name ConduitMethods.composerCompleteToolSignIn
     0x9de2faafe212, // name ConduitMethods.composerKnowledge
     0xc5b0b36606b5, // name ConduitMethods.composerOptions

@@ -21,6 +21,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../../shared/widgets/reveal_on_show.dart';
 import '../../profile/widgets/account_actions.dart'
     show abandonAddedAccount, confirmLeavingActiveAccount;
 
@@ -101,7 +102,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   late ServerConfig? _serverConfig = widget.serverConfig;
   late BackendConfig? _backendConfig = widget.backendConfig;
   String? _loginError;
-  ({String from, String to})? _passwordRefused;
+  ({AuthMode mode, String from, String to})? _passwordRefused;
   bool _isSigningIn = false;
 
   /// The second step a password or LDAP sign-in stopped at, while it is
@@ -444,7 +445,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (_isSigningIn) return;
 
     final l10n = AppLocalizations.of(context)!;
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndReveal(_formKey.currentState!)) return;
     // Sign in with what was validated and submitted: the method and fields
     // can change while the sign-in waits on a confirmation or the server.
     final mode = _authMode;
@@ -524,7 +525,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       // Don't clear server config on auth failure - user should be able to retry
       // The server config is valid (passed OpenWebUI verification), only the
       // credentials were wrong or there was a network issue
-      _learnHttpsOfPassword();
+      _learnHttpsOfPassword(mode);
       setState(() {
         _loginError = _formatLoginError(e);
       });
@@ -1095,24 +1096,6 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       return providers.map(_oauthProviders.getProviderDisplayName).join(' · ');
     }
     return l10n.ssoDescription;
-  }
-
-  String _serverAddressForDisplay(String? rawUrl) {
-    if (rawUrl == null || rawUrl.trim().isEmpty) {
-      return AppLocalizations.of(context)!.serverAddressUnavailable;
-    }
-
-    final value = rawUrl.trim();
-    final uri = Uri.tryParse(value);
-    final scheme = uri?.scheme.toLowerCase();
-    if (uri == null ||
-        uri.host.isEmpty ||
-        (scheme != 'http' && scheme != 'https')) {
-      return AppLocalizations.of(context)!.serverAddressUnavailable;
-    }
-
-    final path = uri.path == '/' ? '' : uri.path;
-    return '${uri.origin}$path';
   }
 
   Widget _buildAuthForm() {
