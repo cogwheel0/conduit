@@ -492,7 +492,7 @@ fn mono_box(label: &str, content: String, t: &ConduitTheme) -> Div {
 
 /// What a card's status icon shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Run {
+pub(super) enum Run {
     Running,
     Done,
     Failed,
@@ -504,7 +504,7 @@ fn embed_id(i: usize, k: usize) -> String {
 }
 
 /// The key of the `k`th embed tool call `j` of block `i` showed.
-fn tool_embed_id(i: usize, j: usize, k: usize) -> String {
+pub(super) fn tool_embed_id(i: usize, j: usize, k: usize) -> String {
     format!("t{i}.{j}.{k}")
 }
 
@@ -1013,21 +1013,11 @@ impl AssistantRow {
             }
             MessageBlockKind::ToolCalls => {
                 let calls = block.calls.clone().unwrap_or_default();
-                // What a finished call showed (HTML, a page, an MCP App)
-                // goes under the group, as the phone shows it even with
-                // the group closed.
-                let embeds: Vec<AnyElement> = calls
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, call)| call.done && !call.pending)
-                    .flat_map(|(j, call)| {
-                        call.shown_embeds
-                            .iter()
-                            .enumerate()
-                            .map(move |(k, e)| (tool_embed_id(i, j, k), e.clone()))
-                    })
-                    .map(|(id, embed)| self.embed_view(&id, &embed, true, cx).into_any_element())
-                    .collect();
+                // In a group they go under it, closed or not.
+                let embeds = match block.group {
+                    Some(_) => None,
+                    None => self.tool_embeds(i, block, cx),
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -1038,16 +1028,7 @@ impl AssistantRow {
                             .enumerate()
                             .map(|(j, call)| self.tool_call(i, j, call, &l10n, &t, cx)),
                     )
-                    .when(!embeds.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .pt(px(4.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(8.))
-                                .children(embeds),
-                        )
-                    })
+                    .children(embeds)
                     .into_any_element()
             }
             MessageBlockKind::Embeds => {
@@ -1615,7 +1596,7 @@ impl AssistantRow {
     /// Port Wren ›") that opens to what ran, with a spinner while it runs
     /// and the line in red if it failed.
     #[allow(clippy::too_many_arguments)]
-    fn card(
+    pub(super) fn card(
         &self,
         id: String,
         toggle_key: String,
@@ -1648,6 +1629,7 @@ impl AssistantRow {
             .child(
                 div()
                     .id(ElementId::Name(format!("{id}-toggle").into()))
+                    .debug_selector(move || id)
                     .role(Role::Button)
                     .aria_label(SharedString::from(label))
                     .aria_expanded(self.is_open(&toggle_key))
@@ -1718,7 +1700,7 @@ impl AssistantRow {
             })
     }
 
-    fn tool_call(
+    pub(super) fn tool_call(
         &self,
         i: usize,
         j: usize,

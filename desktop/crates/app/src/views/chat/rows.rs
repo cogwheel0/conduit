@@ -1286,10 +1286,9 @@ impl AssistantRow {
             return self.item.text.trim().to_string();
         }
         let (l10n, t) = (cx.l10n(), cx.conduit());
-        self.item
-            .blocks
+        super::section_group::runs(&self.item.blocks)
             .iter()
-            .filter_map(|b| super::blocks::block_header(b, l10n, t))
+            .filter_map(|run| super::section_group::header(run, l10n, t))
             .collect::<Vec<_>>()
             .join(". ")
     }
@@ -1905,11 +1904,13 @@ impl AssistantRow {
 
         let mut parts: Vec<(bool, AnyElement)> = vec![];
         self.selection_now = None;
-        let numbers = super::blocks::block_numbers(&item.blocks);
-        for (block, (i, n)) in item.blocks.iter().zip(numbers) {
-            if let Some(el) = self.render_block(i, n, block, window, cx) {
-                parts.push((is_activity(block.kind), el));
-            }
+        for run in super::section_group::runs(&item.blocks) {
+            let (block, (i, n)) = run[0];
+            let el = match &block.group {
+                Some(group) => Some(self.section_group(group, &run, window, cx)),
+                None => self.render_block(i, n, block, window, cx),
+            };
+            parts.extend(el.map(|el| (is_activity(block.kind), el)));
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
         // A comparison's columns are built once the row's own actions are,
