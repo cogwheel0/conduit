@@ -375,6 +375,28 @@ Future<void> _regenerateDirectMessage(
       (ref.read(selectedToolIdsProvider) as Iterable<String>)
           .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
           .toList(growable: false);
+  final shown = ref.read(activeConversationProvider) as Conversation?;
+  if (shown == null) throw StateError('No active conversation');
+  final active = _askedNext(shown, route);
+  final directMutationOwner = captureChatMutationOwner(ref, active);
+  final Object? sourceApi = directMutationOwner.usesOpenWebUiContext
+      ? directMutationOwner.openWebUiApi
+      : ref.read(apiServiceProvider);
+  final sourceAuthSnapshot = sourceApi is ApiService
+      ? sourceApi.captureAuthSnapshot()
+      : null;
+  final Object? sourceAuthSessionEpoch = sourceApi == null
+      ? null
+      : _readOpenWebUiAuthSessionEpoch(ref);
+  Stream<RemapEvent>? remapEvents;
+  SyncEngine? openWebUiSyncEngine;
+  if (directMutationOwner.usesOpenWebUiContext) {
+    try {
+      final engine = ref.read(syncEngineProvider.notifier);
+      openWebUiSyncEngine = engine;
+      remapEvents = engine.remapEvents;
+    } catch (_) {}
+  }
   final existing = List<ChatMessage>.from(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
     growable: false,
@@ -396,28 +418,6 @@ Future<void> _regenerateDirectMessage(
     enableImageGeneration: enableImageGeneration,
   );
 
-  _markAskedLast(ref, route.binding, existing);
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active == null) throw StateError('No active conversation');
-  final directMutationOwner = captureChatMutationOwner(ref, active);
-  final Object? sourceApi = directMutationOwner.usesOpenWebUiContext
-      ? directMutationOwner.openWebUiApi
-      : ref.read(apiServiceProvider);
-  final sourceAuthSnapshot = sourceApi is ApiService
-      ? sourceApi.captureAuthSnapshot()
-      : null;
-  final Object? sourceAuthSessionEpoch = sourceApi == null
-      ? null
-      : _readOpenWebUiAuthSessionEpoch(ref);
-  Stream<RemapEvent>? remapEvents;
-  SyncEngine? openWebUiSyncEngine;
-  if (directMutationOwner.usesOpenWebUiContext) {
-    try {
-      final engine = ref.read(syncEngineProvider.notifier);
-      openWebUiSyncEngine = engine;
-      remapEvents = engine.remapEvents;
-    } catch (_) {}
-  }
   final visiblePreviousAssistant = existing.lastOrNull?.role == 'assistant'
       ? existing.last
       : null;
@@ -459,6 +459,7 @@ Future<void> _regenerateDirectMessage(
   final initialRunKey = _directRunKeyForConversation(ref, active, assistant.id);
   final reservation = registry.reserve(initialRunKey, route.binding.profileId);
   stopIndex.track(initialRunKey);
+  if (!identical(active, shown)) _showAskedNext(ref, active);
   final preflightCancelToken = CancelToken();
   ChatDatabaseLocation? location;
   DatabaseLifetimeLease? databaseLease;

@@ -11,20 +11,24 @@ Conversation _askedLast(Conversation chat, DirectModelBinding binding) =>
       },
     );
 
-/// Marks the open chat ([_askedLast]) where it is stored nowhere: an answer in
-/// it is given again there. Before the chat's owner is captured, which the mark
-/// is part of.
-void _markAskedLast(
-  dynamic ref,
-  DirectModelBinding binding,
-  List<ChatMessage> messages,
-) {
-  final chat = ref.read(activeConversationProvider) as Conversation?;
-  if (chat == null || !isUnstoredChat(chat)) return;
-  ref
-      .read(activeConversationProvider.notifier)
-      .set(_askedLast(chat.copyWith(messages: messages), binding));
-}
+/// The open [chat] as the one an answer is given again in on [route]: with its
+/// mark where the chat is stored nowhere and lacks it. The chat's model goes
+/// with it, as one that changes owner shows its own in the picker.
+Conversation _askedNext(Conversation chat, _ResolvedDirectRoute route) =>
+    isUnstoredChat(chat) && chat.metadata['backend'] != kDirectTransport
+    ? _askedLast(chat, route.binding).copyWith(model: route.model.id)
+    : chat;
+
+/// Opens [chat] with its mark ([_askedNext]), which is part of what owns it:
+/// once the run is named under that owner, and with the answer begun in it, as
+/// the transcript is read again from the chat.
+void _showAskedNext(dynamic ref, Conversation chat) => ref
+    .read(activeConversationProvider.notifier)
+    .set(
+      chat.copyWith(
+        messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+      ),
+    );
 
 Future<_DirectConversationOwner?> _persistDirectTurnStart(
   dynamic ref, {

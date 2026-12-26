@@ -333,6 +333,7 @@ void _whatWasAgreedToCases(
     await pumpEventQueue();
 
     final answer = container.read(chatMessagesProvider).last;
+    check(answer.content.trim()).equals('Three.');
     check(answer.metadata!['transport']).equals('direct');
     check(answer.isStreaming).isFalse();
     check(answer.error).isNull();
