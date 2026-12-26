@@ -20,6 +20,7 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'held_files_folder.dart';
 
 /// Implements `POST /direct-files`: a Direct (or Apple) model's files from
 /// this computer, held here until their message goes, then carried by the
@@ -39,7 +40,7 @@ import 'account_scope.dart';
 /// out, when its chat is deleted ([releaseChat]), and with the folder at
 /// [dispose]. A
 /// folder left by a run that ended without [dispose] is deleted by the next
-/// run's [sweep], once no live process holds its lock.
+/// run ([sweepLeftovers]), once no live process holds its lock.
 final class DirectFilesService {
   DirectFilesService(
     this._container, {
@@ -47,8 +48,11 @@ final class DirectFilesService {
     required this.readChat,
     Directory? root,
     Future<void> Function()? beforeOwned,
-  }) : _root = root,
-       _beforeOwned = beforeOwned {
+  }) : _folders = HeldFilesFolders(
+         folderPrefix,
+         root: root,
+         beforeOwned: beforeOwned,
+       ) {
     _followAccount();
     // A chat deleted elsewhere (its server, another device): what is held
     // for it goes too.
@@ -62,16 +66,7 @@ final class DirectFilesService {
 
   final ProviderContainer _container;
 
-  /// Where this service's folder is made, and swept: the system's temporary
-  /// folder unless given.
-  final Directory? _root;
-
-  /// Waited for between making a folder and taking its lock: a test's gate.
-  final Future<void> Function()? _beforeOwned;
-
-  /// The folders services in this process hold: a file lock tells processes
-  /// apart, not services in one process, so [sweep] skips these itself.
-  static final Set<String> _live = <String>{};
+  final HeldFilesFolders _folders;
 
   /// The model a message goes to, by its id, as `turns.send` finds it.
   final Future<Model> Function(String id) resolveModel;
@@ -87,15 +82,6 @@ final class DirectFilesService {
 
   /// The folders this service makes, in the system's temporary folder.
   static const String folderPrefix = 'conduit-direct-files-';
-
-  /// The file in each folder its process holds locked while it runs.
-  static const String _ownerName = '.owner';
-
-  /// A folder being made, under a name [sweep] never takes: it is renamed
-  /// to [folderPrefix] only once its lock is held, so an unlocked folder of
-  /// that name was left by a process that has ended. One a process ended
-  /// in while making holds no file, only its lock's.
-  static const String _makingPrefix = '.conduit-direct-files-new-';
 
   /// Whether [id] names a file held here (never an Open WebUI file).
   static bool holds(String id) => id.startsWith(_prefix);
@@ -136,11 +122,10 @@ final class DirectFilesService {
   final Map<String, int> _undeleted = <String, int>{};
   int _reserved = 0;
   int _reading = 0;
-  Future<_Folder>? _folder;
+  Future<HeldFilesFolder>? _folder;
 
   /// [_folder], once made.
-  _Folder? _made;
-  Future<int>? _swept;
+  HeldFilesFolder? _made;
   final Set<Future<void>> _writing = <Future<void>>{};
   bool _disposed = false;
   /// Completes when the service stops: waits begun for it end.
@@ -527,95 +512,29 @@ final class DirectFilesService {
   /// Forgets [folder], gone from under this service (a cleaner, or a sweep
   /// that took it for a dead run's): the files held in it went with it, and
   /// the next hold makes a new one.
-  void _lost(_Folder folder) {
+  void _lost(HeldFilesFolder folder) {
     if (identical(_made, folder)) {
       _made = null;
       _folder = null;
-      _live.remove(folder.directory.path);
-      unawaited(folder.owner.close().then((_) {}, onError: (Object _) {}));
+      unawaited(folder.letGo().then((_) {}, onError: (Object _) {}));
     }
     final inside = '${folder.directory.path}${Platform.pathSeparator}';
     _held.removeWhere((_, held) => held.file.path.startsWith(inside));
     _undeleted.removeWhere((path, _) => path.startsWith(inside));
   }
 
-  Future<_Folder> _makeFolder() async {
-    Directory? making;
-    RandomAccessFile? owner;
+  Future<HeldFilesFolder> _makeFolder() async {
     try {
-      final root = _root ?? Directory.systemTemp;
-      await sweepLeftovers();
-      making = await root.createTemp(_makingPrefix);
-      owner = await File('${making.path}${Platform.pathSeparator}$_ownerName')
-          .open(mode: FileMode.write);
-      await _beforeOwned?.call();
-      // Held while this process runs; the system lets it go when the process
-      // ends, however it ends ([sweep]).
-      await owner.lock(FileLock.exclusive);
-      final suffix = making.uri.pathSegments
-          .where((s) => s.isNotEmpty)
-          .last
-          .substring(_makingPrefix.length);
-      final directory = await making.rename(
-        '${root.path}${Platform.pathSeparator}$folderPrefix$suffix',
-      );
-      _live.add(directory.path);
-      return _made = _Folder(directory, owner);
+      return _made = await _folders.make();
     } on Object {
       _folder = null;
-      try {
-        await owner?.close();
-        await making?.delete(recursive: true);
-      } on Object {
-        // Gone already: nothing of a file was in it.
-      }
       rethrow;
     }
   }
 
-  /// [sweep]s this service's root once a run: begun by the host as it
-  /// starts, and finished before this service makes its own folder there.
-  Future<void> sweepLeftovers() =>
-      _swept ??= sweep(_root ?? Directory.systemTemp);
-
-  /// Deletes the folders runs that ended without [dispose] left in [root]
-  /// (the system's temporary folder): each one whose owner lock no live
-  /// process holds. Another daemon's folder, still locked, is left alone.
-  static Future<int> sweep([Directory? root]) async {
-    final parent = root ?? Directory.systemTemp;
-    var removed = 0;
-    List<FileSystemEntity> entries;
-    try {
-      entries = await parent.list().toList();
-    } on Object {
-      return 0;
-    }
-    for (final entry in entries) {
-      if (entry is! Directory) continue;
-      final base = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
-      if (!base.startsWith(folderPrefix) || _live.contains(entry.path)) {
-        continue;
-      }
-      final owner = File('${entry.path}${Platform.pathSeparator}$_ownerName');
-      RandomAccessFile? handle;
-      try {
-        handle = await owner.open(mode: FileMode.append);
-        await handle.lock(FileLock.exclusive);
-      } on Object {
-        // Held by a live run, or not one of ours as it stands: left alone.
-        await handle?.close();
-        continue;
-      }
-      await handle.close();
-      try {
-        await entry.delete(recursive: true);
-        removed++;
-      } on Object {
-        // Gone already, or still in use: the next sweep tries again.
-      }
-    }
-    return removed;
-  }
+  /// Deletes what runs that ended without [dispose] left: begun by the host
+  /// as it starts, and finished before this service makes its own folder.
+  Future<void> sweepLeftovers() => _folders.sweepLeftovers();
 
   /// What a turn to [model] in [chatId] (null: a new chat) sends for
   /// [fileIds], as the core takes the phone's tray: the attachment ids and
@@ -856,10 +775,7 @@ final class DirectFilesService {
     _made = null;
     if (folder != null) {
       try {
-        final made = await folder;
-        _live.remove(made.directory.path);
-        await made.owner.close();
-        await made.directory.delete(recursive: true);
+        await (await folder).delete();
       } on Object {
         // Never made, gone already, or left for the next run's sweep.
       }
@@ -943,15 +859,6 @@ final class DirectTurnFiles {
 
   final List<String> attachmentIds;
   final List<FileUploadState> states;
-}
-
-final class _Folder {
-  const _Folder(this.directory, this.owner);
-
-  final Directory directory;
-
-  /// Locked while this process holds the folder.
-  final RandomAccessFile owner;
 }
 
 final class _Held {
