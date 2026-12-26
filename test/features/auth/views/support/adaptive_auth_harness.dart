@@ -94,6 +94,7 @@ class AdaptiveAuthHarness {
     when(() => _storage.saveLocalUser(null)).thenAnswer((_) async {});
     when(() => _storage.saveLocalUserAvatar(null)).thenAnswer((_) async {});
     when(() => _storage.getReviewerMode()).thenAnswer((_) async => false);
+    when(() => _storage.endpointSelection).thenReturn(const {});
     when(
       () => _storage.droppedBrowserSessions,
     ).thenAnswer((_) => const Stream.empty());
@@ -143,7 +144,8 @@ class AdaptiveAuthHarness {
   /// Replaces the sign-in actions, so a test controls the outcome of an attempt.
   final AuthActions? authActions;
 
-  /// Where the selected server's client found a password has to go.
+  /// Where the selected server's client found a password has to go, but for
+  /// LDAP.
   final String? httpsOfPassword;
 
   /// The username of the sign-in saved on the device, if any.
@@ -454,7 +456,7 @@ class AdaptiveAuthHarness {
   ApiService _selectedServerApi() {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
-    when(() => api.httpsOfPassword).thenReturn(httpsOfPassword);
+    when(() => api.httpsOfPassword(ldap: false)).thenReturn(httpsOfPassword);
     when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;

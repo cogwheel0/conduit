@@ -264,6 +264,15 @@ void main() {
     await settle(tester);
     expect(notice, findsNothing);
     expect(find.byType(EditableText), findsNWidgets(2));
+    // One that ends before anything is asked learns nothing of the other's.
+    await tester.enterText(find.byType(EditableText).at(0), 'ada');
+    await tester.enterText(find.byType(EditableText).at(1), 'synthetic-word');
+    await settle(tester);
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
+    await settle(tester);
+    expect(notice, findsNothing);
+    expect(find.byType(EditableText), findsNWidgets(2));
     await tester.tap(find.text(l10n.credentials).first);
     await settle(tester);
     expect(notice, findsOneWidget);
@@ -439,4 +448,11 @@ final class _RefusesForTheRedirect extends Fake implements AuthActions {
     String password, {
     bool rememberCredentials = false,
   }) async => throw Exception('Server redirect detected.');
+
+  @override
+  Future<bool> ldapLogin(
+    String username,
+    String password, {
+    bool rememberCredentials = false,
+  }) async => throw StateError('ended before the request');
 }
