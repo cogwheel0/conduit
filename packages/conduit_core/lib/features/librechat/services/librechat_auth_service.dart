@@ -6,6 +6,7 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/models/answer_failure.dart';
 
 /// Where a password sign-in landed.
 @immutable
@@ -203,6 +204,7 @@ final class LibreChatAuthService {
         throw LibreChatApiException(
           message: refusal.message,
           sent: refusal.sent,
+          reason: AnswerErrorCode.unreachable,
         );
       }
       throw refusal;
@@ -216,9 +218,9 @@ final class LibreChatAuthService {
       if (data is String && data.trim() == _noRefreshCookieReply) {
         throw const LibreChatSessionExpiredException();
       }
-      throw LibreChatApiException(
+      throw const LibreChatApiException(
         message: 'The LibreChat server sent an unexpected renewal response.',
-        statusCode: response.statusCode,
+        reason: AnswerErrorCode.unreachable,
       );
     }
     final user =
