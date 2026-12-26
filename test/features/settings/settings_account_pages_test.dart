@@ -97,7 +97,7 @@ final class _Profile extends AccountProfile {
   _Profile({required this.cached, this.fresh});
 
   final AccountMetadata? cached;
-  final AccountMetadata? fresh;
+  AccountMetadata? fresh;
   final List<({String password, String newPassword})> passwordChanges = [];
   final List<String> savedNames = [];
 
@@ -530,13 +530,15 @@ void main() {
       ).equals('Ada Lovelace');
     });
 
-    testWidgets('says it cannot be loaded with no profile at all', (
-      tester,
-    ) async {
+    testWidgets('says it cannot be loaded with no profile at all, and Retry '
+        'loads it', (tester) async {
       final rig = await open(tester);
+      final rows = rig.rows(NativeSheetRoutes.profile);
 
-      check(rig.rows(NativeSheetRoutes.profile).single.title)
-          .equals(_l10n.unableToLoadProfile);
+      check(rows.first.title).equals(_l10n.unableToLoadProfile);
+      rig.profile.fresh = _profile('New');
+      await rig.change(rows.last.id, true);
+      check(about(rig)).equals('New');
     });
   });
 

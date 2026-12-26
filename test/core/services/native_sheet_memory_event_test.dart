@@ -58,9 +58,13 @@ class _MemoryOn extends PersonalizationSettings {
   /// What the next read throws, once, when set.
   static Object? failure;
 
+  /// What every read throws, while set.
+  static Object? down;
+
   @override
   Future<ServerUserSettings> build() async {
     await gate?.future;
+    if (down case final error?) throw error;
     if (failure case final error?) {
       failure = null;
       throw error;
@@ -657,11 +661,11 @@ void main() {
       await native.detailAppeared('personalization-memory');
       expect(memoryRows(native), [
         'personalization-memory-error',
-        nativeMemoryRetryId,
+        '${nativeDetailRetryPrefix}personalization-memory',
       ]);
 
       native.api.listFailure = null;
-      await native.control(nativeMemoryRetryId, true);
+      await native.control('${nativeDetailRetryPrefix}personalization-memory', true);
       expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
 
@@ -681,7 +685,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(memoryRows(native), [
         'personalization-memory-error',
-        nativeMemoryRetryId,
+        '${nativeDetailRetryPrefix}personalization-memory',
       ]);
     });
 
@@ -699,6 +703,50 @@ void main() {
 
       expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
+  });
+
+  group('a page of the server\'s settings that cannot be read', () {
+    final away = DioException.connectionError(
+      requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+      reason: 'offline',
+    );
+    for (final page in ['personalization', 'ai-memory', 'system-prompt']) {
+      testWidgets('$page loads by itself once a passing failure is over', (
+        tester,
+      ) async {
+        final native = await _pumpApp(tester);
+        _MemoryOn.failure = away;
+        native.container.invalidate(personalizationSettingsProvider);
+
+        await native.detailAppeared(page);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(
+          native.items(page).map((item) => item.id),
+          isNot(contains('$page-error')),
+        );
+      });
+
+      testWidgets('$page says so, and Retry loads it', (tester) async {
+        final native = await _pumpApp(tester);
+        _MemoryOn.down = away;
+        addTearDown(() => _MemoryOn.down = null);
+        native.container.invalidate(personalizationSettingsProvider);
+        List<String> rows() => [
+          for (final item in native.items(page)) item.id,
+        ];
+
+        await native.detailAppeared(page);
+        await tester.pump(const Duration(minutes: 2));
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+        expect(rows(), ['$page-error', '$nativeDetailRetryPrefix$page']);
+
+        _MemoryOn.down = null;
+        await native.control('$nativeDetailRetryPrefix$page', true);
+        expect(rows(), isNot(contains('$page-error')));
+      });
+    }
   });
 
   group('memory permission', () {
