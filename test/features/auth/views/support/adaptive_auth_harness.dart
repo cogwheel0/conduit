@@ -467,7 +467,7 @@ class AdaptiveAuthHarness {
     when(
       () => api.httpsOfPassword(ldap: true),
     ).thenAnswer((_) => httpsOfLdap);
-    when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
+    when(() => api.serverConfig).thenAnswer((_) => _switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;
       return serverSays;
