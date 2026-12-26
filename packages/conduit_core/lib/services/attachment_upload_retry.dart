@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:dio/dio.dart';
 
 /// What an upload failure says about trying again.
@@ -19,6 +20,10 @@ enum UploadFailureKind {
   /// gives every upload a new id and has no idempotency key, so another try
   /// could store the file twice: only the user may ask for it.
   indeterminate,
+
+  /// The server takes files at its https address only, and this one is http:
+  /// not tried again, as the file goes out unencrypted each time.
+  needsHttps,
 
   /// The server answered and refused, or something else failed: tried
   /// again a few times ([kUploadMaxRetries]), with growing delays.
@@ -33,6 +38,7 @@ const Duration _maxRetryDelay = Duration(minutes: 5);
 
 /// What [error] says about trying the upload again.
 UploadFailureKind classifyUploadFailure(Object error) {
+  if (failedForHttps(error)) return UploadFailureKind.needsHttps;
   if (_isSafeTransientTransportFailure(error)) return UploadFailureKind.offline;
   if (_isIndeterminateUploadFailure(error)) {
     return UploadFailureKind.indeterminate;

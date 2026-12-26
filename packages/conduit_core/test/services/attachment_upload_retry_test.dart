@@ -37,6 +37,23 @@ void main() {
       UploadFailureKind.retryable,
     );
     expect(classifyUploadFailure(StateError('x')), UploadFailureKind.retryable);
+    final sentOn = RequestOptions(path: 'http://chat.example/api/v1/files/');
+    expect(
+      classifyUploadFailure(
+        DioException.badResponse(
+          statusCode: 301,
+          requestOptions: sentOn,
+          response: Response<void>(
+            requestOptions: sentOn,
+            statusCode: 301,
+            headers: Headers.fromMap({
+              'location': ['https://chat.example/api/v1/files/'],
+            }),
+          ),
+        ),
+      ),
+      UploadFailureKind.needsHttps,
+    );
   });
 
   test('the wait doubles from five seconds up to five minutes', () {

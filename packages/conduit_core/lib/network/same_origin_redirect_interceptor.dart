@@ -91,6 +91,11 @@ bool redirectsToHttps(Response<dynamic>? response) {
   return to != null && to.path == from!.path && to.query == from.query;
 }
 
+/// Whether [error] is such an answer ([redirectsToHttps]): trying the address
+/// again can't help.
+bool failedForHttps(Object? error) =>
+    error is DioException && redirectsToHttps(error.response);
+
 /// Whether [response] sends an http address on to https on the same host, both
 /// ports the default, wherever that leads there.
 bool leadsToHttpsOfItsHost(Response<dynamic>? response) =>
@@ -125,11 +130,61 @@ Uri sameOriginRedirectStart(RequestOptions options) {
 }
 
 /// Replays only credential-safe, idempotent redirects surfaced by Dio.
+///
+/// It also holds back a file for an address whose last answer sent the app on
+/// to https: no file follows there, and each try would leave unencrypted.
 final class SameOriginRedirectInterceptor extends Interceptor {
   SameOriginRedirectInterceptor(this.dio, {required this.prepareReplay});
 
   final Dio dio;
   final void Function(RequestOptions options) prepareReplay;
+
+  /// The origin whose last answer at http sent a request on to https.
+  String? _sendsOnToHttps;
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    if (options.data is! FormData ||
+        !options.uri.isScheme('http') ||
+        options.uri.origin != _sendsOnToHttps) {
+      return handler.next(options);
+    }
+    // As the server would answer it.
+    handler.reject(
+      DioException.badResponse(
+        statusCode: HttpStatus.movedPermanently,
+        requestOptions: options,
+        response: Response<void>(
+          requestOptions: options,
+          statusCode: HttpStatus.movedPermanently,
+          headers: Headers.fromMap({
+            HttpHeaders.locationHeader: [
+              '${options.uri.replace(scheme: 'https')}',
+            ],
+          }),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
+    _answered(response);
+    handler.next(response);
+  }
+
+  void _answered(Response<dynamic> response) {
+    final asked = response.requestOptions.uri;
+    if (!asked.isScheme('http')) return;
+    if (redirectsToHttps(response)) {
+      _sendsOnToHttps = asked.origin;
+    } else if (asked.origin == _sendsOnToHttps) {
+      _sendsOnToHttps = null;
+    }
+  }
 
   @override
   Future<void> onError(
@@ -137,6 +192,7 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final response = err.response;
+    if (response != null) _answered(response);
     final redirectedOptions = response == null
         ? null
         : nextSameOriginRedirectRequest(

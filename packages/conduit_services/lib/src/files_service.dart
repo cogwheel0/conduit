@@ -384,13 +384,17 @@ final class FilesService {
 /// rules ([classifyUploadFailure], [uploadRetryDelay]): `retry` is
 /// `offline` (wait for the network), `indeterminate` (the server may hold
 /// the file: only the user retries), `retryable` (try again after
-/// `retryAfterMs`) or `exhausted` (try [attempt] was the last).
+/// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One that can't
+/// work at the server's http address is `exhausted` at once, with `httpsOnly`.
 Map<String, String> uploadRetryArgs(Object error, int attempt) {
   final kind = classifyUploadFailure(error);
+  final needsHttps = kind == UploadFailureKind.needsHttps;
   final exhausted =
+      needsHttps ||
       kind == UploadFailureKind.retryable && attempt >= kUploadMaxRetries;
   return <String, String>{
     'retry': exhausted ? 'exhausted' : kind.name,
     'retryAfterMs': '${uploadRetryDelay(attempt).inMilliseconds}',
+    if (needsHttps) 'httpsOnly': 'true',
   };
 }

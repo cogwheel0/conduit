@@ -814,6 +814,26 @@ void main() {
       uploadRetryArgs(dio(DioExceptionType.badResponse), 4)['retry'],
       'exhausted',
     );
+    expect(refused, isNot(contains('httpsOnly')));
+
+    // Sent on from http to https, a file is not tried a second time.
+    final sentOn = RequestOptions(path: 'http://chat.example/api/v1/files/');
+    final needsHttps = uploadRetryArgs(
+      DioException.badResponse(
+        statusCode: 301,
+        requestOptions: sentOn,
+        response: Response<void>(
+          requestOptions: sentOn,
+          statusCode: 301,
+          headers: Headers.fromMap({
+            'location': ['https://chat.example/api/v1/files/'],
+          }),
+        ),
+      ),
+      1,
+    );
+    expect(needsHttps['retry'], 'exhausted');
+    expect(needsHttps['httpsOnly'], 'true');
   });
 
   test("a draft asked for under one account is not the next one's", () async {
