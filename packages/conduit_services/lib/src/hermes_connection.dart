@@ -87,6 +87,21 @@ final class HermesConnectionKey {
   /// What is kept here of the sessions' transcripts, by connection.
   late final transcripts = HermesTranscripts(this);
 
+  /// Whether [sessionId] is another connection's than the one in use, by what
+  /// is kept of it and the list of the one in use, as far as that is read:
+  /// nothing typed or named in its chat goes to this one.
+  bool isElsewhere(String sessionId) {
+    if (transcripts.elsewhere(sessionId) == null) return false;
+    final listed = _container.read(hermesSessionsProvider);
+    return listed.isLoading ||
+        !(listed.value?.any((session) => session.id == sessionId) ?? false);
+  }
+
+  /// Refuses what would name [sessionId] to a connection it isn't on.
+  void requireSession(String sessionId) {
+    if (isElsewhere(sessionId)) throw otherGateway();
+  }
+
   /// Refuses work kept for another gateway than the one in use; names
   /// neither, as a gateway's identity holds its address.
   static RpcError otherGateway() => const RpcError(

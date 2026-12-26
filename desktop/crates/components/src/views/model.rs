@@ -34,6 +34,11 @@ pub struct ChatRow {
     /// open chat). VoiceOver hears `unread_spoken` after the title.
     pub unread: bool,
     pub unread_spoken: Option<SharedString>,
+    /// It waits for the user's answer: a hand in the status column, as the
+    /// phone's, on the open chat too and while an answer runs. VoiceOver
+    /// hears `waiting_spoken` after the title.
+    pub waiting: bool,
+    pub waiting_spoken: Option<SharedString>,
     /// What VoiceOver says for the pin after the time ("Pinned"); English
     /// when unset.
     pub pinned_spoken: Option<SharedString>,

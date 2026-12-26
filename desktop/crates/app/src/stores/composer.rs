@@ -50,6 +50,8 @@ use gpui_kit::{
 };
 
 mod aside;
+mod comparison;
+mod kind;
 mod owed;
 mod pins;
 mod settings;
@@ -755,7 +757,11 @@ const HERMES_FILES_RETRY: Duration = Duration::from_secs(2);
 /// A Hermes agent's model id: the prefix the core reserves for them
 /// (`kHermesModelIdPrefix`), which a server's model may not claim.
 fn is_hermes_agent(model: &ModelSummary) -> bool {
-    model.id.starts_with("hermes:agent:")
+    is_hermes_agent_id(&model.id)
+}
+
+pub fn is_hermes_agent_id(id: &str) -> bool {
+    id.starts_with("hermes:agent:")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -779,6 +785,8 @@ pub enum ComposerEvent {
     /// Files were offered for a message the core says would be refused
     /// ([`Files::Refused`]).
     FilesRefusedForMessage,
+    /// The same, as it would start a temporary chat the account may not have.
+    FilesRefusedForTemporaryChat,
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
@@ -844,8 +852,9 @@ pub enum LibreChatTool {
     },
 }
 
-/// A chat (none for a new one), a model and a new chat's folder.
-type OptionsKey = (Option<String>, Option<String>, Option<String>);
+/// A chat (none for a new one), a model, a new chat's folder, and whether it
+/// is temporary.
+type OptionsKey = (Option<String>, Option<String>, Option<String>, Option<bool>);
 
 pub struct ComposerStore {
     rpc: Rpc,
@@ -1086,6 +1095,7 @@ pub struct ComposerStore {
     _searches: [Option<Task<()>>; 5],
     _draft: Option<Task<()>>,
     tool_sign_in_page: tool_sign_in::Page,
+    comparison: comparison::Comparison,
 }
 
 /// Which composition an async result belongs to: the account scope and
@@ -1234,6 +1244,7 @@ impl ComposerStore {
             _searches: [None, None, None, None, None],
             _draft: None,
             tool_sign_in_page: crate::shell::sso::tool_sign_in::show,
+            comparison: Default::default(),
         }
     }
 
@@ -1351,14 +1362,17 @@ impl ComposerStore {
     }
 
     /// What the options answer for: the chat (none for a new one), the model
-    /// on screen, and a new chat's folder, which may fix its machine.
+    /// on screen, and a new chat's folder, which may fix its machine, and
+    /// whether it is temporary, which may refuse its message and files.
     fn options_key(&self) -> OptionsKey {
         let chat = self.chat_id();
         let folder = chat
             .is_none()
             .then(|| self.new_chat_folder.clone())
             .flatten();
-        (chat, self.selected_model().map(|m| m.id.clone()), folder)
+        let temporary = chat.is_none().then(|| self.list_query().temporary);
+        let model = self.selected_model().map(|m| m.id.clone());
+        (chat, model, folder, temporary)
     }
 
     /// The options shown, once answered for the chat and model on screen (a
@@ -1887,6 +1901,7 @@ impl ComposerStore {
         }
         self.lay_pins_over(&mut list);
         self.models = Some(list);
+        self.comparison_changed(cx);
         self.models_for = Some(query);
         self.keep_picker_list();
         self.list_failed = None;
@@ -1997,14 +2012,14 @@ impl ComposerStore {
         // The options are the shown model's: the next turn goes to it.
         let answers = self.options_key();
         self.route_pending = true;
-        let (chat, model_id, folder) = answers.clone();
+        let (chat, model_id, folder, temporary) = answers.clone();
         let call =
             self.rpc
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
                     chat_id: chat.clone(),
                     model_id: model_id.clone(),
                     folder_id: folder,
-                    temporary: None,
+                    temporary,
                 });
         let scope = self.scope;
         let session = self.session;
@@ -2517,8 +2532,8 @@ impl ComposerStore {
     /// and a new chat's folder.
     fn mention_key(&self) -> Option<OptionsKey> {
         let model = self.mention.as_ref()?;
-        let (chat, _, folder) = self.options_key();
-        Some((chat, Some(model.id.clone()), folder))
+        let (chat, _, folder, temporary) = self.options_key();
+        Some((chat, Some(model.id.clone()), folder, temporary))
     }
 
     /// Asks the core where an `@` model's files go (`composer.options` for
@@ -2537,14 +2552,14 @@ impl ComposerStore {
         {
             return;
         }
-        let (chat, model_id, folder) = key.clone();
+        let (chat, model_id, folder, temporary) = key.clone();
         let call =
             self.rpc
                 .call::<methods::ComposerOptions>(&conduit_protocol::ComposerOptionsQuery {
                     chat_id: chat,
                     model_id,
                     folder_id: folder,
-                    temporary: None,
+                    temporary,
                 });
         let (scope, session, round) = (self.scope, self.session, self.gateway_round);
         let asked = key.clone();
@@ -2718,9 +2733,7 @@ impl ComposerStore {
     pub fn is_hermes(&self) -> bool {
         self.chat_id()
             .is_some_and(|id| id.starts_with("local:hermes_"))
-            || self
-                .selected_model()
-                .is_some_and(|m| m.id.starts_with("hermes:"))
+            || self.selected_model().is_some_and(is_hermes_agent)
     }
 
     /// [`Self::is_hermes`], going by the model only once the open chat's own
@@ -2728,10 +2741,7 @@ impl ComposerStore {
     fn is_hermes_for_certain(&self) -> bool {
         self.chat_id()
             .is_some_and(|id| id.starts_with("local:hermes_"))
-            || (self.list_answered()
-                && self
-                    .selected_model()
-                    .is_some_and(|m| m.id.starts_with("hermes:")))
+            || (self.list_answered() && self.selected_model().is_some_and(is_hermes_agent))
     }
 
     /// The agent's skills were read again (Reload Skills) on
@@ -3205,6 +3215,9 @@ impl ComposerStore {
                 None
             }
             Files::Hermes => Some(self.hermes_refusal()),
+            Files::Refused if self.refused_as_temporary() => {
+                Some(ComposerEvent::FilesRefusedForTemporaryChat)
+            }
             Files::Refused => Some(ComposerEvent::FilesRefusedForMessage),
         }
     }
@@ -3658,6 +3671,7 @@ impl ComposerStore {
         let accepted = self.get(id).and_then(|a| a.to);
         let refusal = self.hermes_refusal();
         let elsewhere = self.refusal_for(files);
+        let as_temporary = self.refused_as_temporary();
         // Bytes go where they were accepted for, or nowhere.
         let to = match (files, accepted) {
             (Files::Gateway, None | Some(UploadTo::HermesGateway)) => Some(UploadTo::HermesGateway),
@@ -3720,7 +3734,7 @@ impl ComposerStore {
                         error: "this model's files cannot be sent yet".into(),
                         retry: true,
                     };
-                    a.refused = Some(Refusal::NotYetForModel);
+                    a.refused = (!as_temporary).then_some(Refusal::NotYetForModel);
                     if let Some(refusal) = elsewhere {
                         cx.emit(refusal);
                     }
@@ -4880,63 +4894,6 @@ impl ComposerStore {
         }
     }
 
-    /// The user made the new chat shown temporary.
-    pub(crate) fn asked_temporary(&self) -> bool {
-        self.asked_temporary == Some(true)
-    }
-
-    /// Its switch was moved. It stays the same chat ([`Self::set_temporary`]).
-    pub(crate) fn ask_temporary(&mut self, on: bool) {
-        self.asked_temporary = Some(on);
-    }
-
-    /// Nothing typed in a temporary chat is stored. Its draft, stored before,
-    /// goes once its words are sent or deleted.
-    fn may_store(&self, text: &str) -> bool {
-        !self.temporary || text.is_empty()
-    }
-
-    /// Whether the new chat shown is a temporary one.
-    pub(crate) fn is_temporary(&self) -> bool {
-        self.temporary
-    }
-
-    /// The new chat shown becomes a `temporary` one, or no longer is. It is the
-    /// same chat: all it holds stays, its stored draft too.
-    pub(crate) fn set_temporary(&mut self, temporary: bool, cx: &mut Context<Self>) {
-        // The two kinds each keep a pick with the daemon. The model shown goes
-        // along whatever the other's is, and is kept there too, for the next
-        // new chat. Not a folder's or a handoff's own, nor a coding agent,
-        // which no temporary chat takes.
-        if let Some(model) = self.selected_model().filter(|_| self.models_settled()) {
-            let model = model.clone();
-            let lent = self.new_chat_folder.is_some() || self.from_outside();
-            if !(lent && self.draft_model.is_some() || temporary && model.agent.is_some()) {
-                drop(self.rpc.call::<methods::ModelsSelect>(&SelectModel {
-                    id: model.id.clone(),
-                    chat_id: None,
-                    temporary,
-                }));
-            }
-            self.draft_model = Some(model.id);
-        }
-        self.temporary = temporary;
-        self.refresh_models(cx);
-        // One opened as temporary has the stored draft from now on: at once, or
-        // when what came from outside is gone.
-        if !temporary && self.draft.is_none() {
-            let key = DraftKey {
-                chat_id: None,
-                folder_id: self.new_chat_folder.clone(),
-            };
-            self.draft = Some(key.clone());
-            if !self.from_outside() {
-                self.read_draft(key, cx);
-            }
-        }
-        cx.notify();
-    }
-
     fn read_draft(&mut self, key: DraftKey, cx: &mut Context<Self>) {
         let call = self.get_draft(&key, cx);
         let ticket = self.ticket();
@@ -5554,6 +5511,13 @@ pub fn regenerate_with_models(list: &ModelList) -> Vec<(String, String)> {
 /// The model `id` among the account's models, then the coding agents.
 pub fn find_model<'a>(list: &'a ModelList, id: &str) -> Option<&'a ModelSummary> {
     list.models.iter().chain(&list.agents).find(|m| m.id == id)
+}
+
+/// Whether the account's right to temporary chats says nothing about a new
+/// chat with `model`: it runs from this computer, or is a Hermes agent's or
+/// LibreChat's, which have rules of their own.
+pub fn beyond_account_rights(model: &ModelSummary) -> bool {
+    model.from_device || is_hermes_agent(model) || model.id.starts_with("librechat:")
 }
 
 /// An answer's model, `id`, as its header names it: as the picker names it
@@ -9565,8 +9529,10 @@ mod tests {
             Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
         });
         daemon.on::<methods::ModelsList>(|_| {
-            Ok(json!({"models": [{"id": "hermes:agent", "name": "Hermes"}],
-                      "selectedId": "hermes:agent"}))
+            Ok(
+                json!({"models": [{"id": "hermes:agent:default", "name": "Hermes"}],
+                      "selectedId": "hermes:agent:default"}),
+            )
         });
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| {

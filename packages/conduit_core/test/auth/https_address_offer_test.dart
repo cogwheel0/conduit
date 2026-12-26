@@ -591,6 +591,30 @@ void main() {
       check(await inUse()).equals(https);
     });
 
+    for (final (used, urls) in [
+      ('first', [https, http.url]),
+      ('second', [http.url, https]),
+    ]) {
+      test('with its http address saved twice, the $used one moves when it is '
+          'the one in use', () async {
+        final (container, server) = await signedIn(http);
+        await storage.editServerEndpoints(
+          server.id,
+          (endpoints) => [
+            ...endpoints,
+            OpenWebUiEndpoint(id: 'again', url: http.url),
+          ],
+        );
+        if (used == 'second') {
+          await storage.selectEndpoint(server.id, 'again');
+        }
+        final (failure, saved, _) = await moved(container, user: 'user-a');
+        check(failure).isNull();
+        check(saved).deepEquals(urls);
+        check(await inUse()).equals(https);
+      });
+    }
+
     test('is not used at https as an edit there comes in just before', () async {
       final container = await withHttps();
       final server =

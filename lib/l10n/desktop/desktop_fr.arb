@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "Partager le chat…",
   "desktopCompareWithChip": "Également {model}",
   "desktopStopComparing": "Ne pas comparer",
+  "desktopCompareOnlySearches": "{count, plural, one{Seul {models} recherche sur le Web.} other{Seuls {models} recherchent sur le Web.}}",
+  "desktopCompareOnlyDraws": "{count, plural, one{Seul {models} crée des images.} other{Seuls {models} créent des images.}}",
   "desktopHermesChatHidden": "Conversation masquée. Retrouvez-la dans Conversations masquées, dans la section Hermes.",
   "desktopHermesHiddenChatsFooter": "Conversations masquées de la liste Hermes sur ce Mac. Cliquez sur l’une d’elles pour l’ouvrir, ou affichez-la pour qu’elle revienne dans la liste.",
   "desktopHermesHiddenChatsFooterPc": "Conversations masquées de la liste Hermes sur cet ordinateur. Cliquez sur l’une d’elles pour l’ouvrir, ou affichez-la pour qu’elle revienne dans la liste.",
