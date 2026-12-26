@@ -2,8 +2,11 @@ import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'chat_timeline_row.dart';
+
 /// A [SliverList] that keeps what is on screen in place when a row it has
-/// scrolled past changes height.
+/// scrolled past changes height, or a line comes or goes above the content of
+/// the first one on screen ([ChatTimelineRow.lead]).
 ///
 /// A long answer comes in above the screen with its first blocks and gets the
 /// rest over the next frames. A plain list pushes the rows after it down, and
@@ -50,8 +53,8 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
     super.performLayout();
   }
 
-  /// Lays out the rows that ended before the screen, and returns how much
-  /// taller they are than they were.
+  /// Lays out the rows that ended before the screen and the first one on it,
+  /// and returns how much taller those are than they were, and its lead.
   double _growthBeforeScreen() {
     final rowConstraints = constraints.asBoxConstraints();
     var growth = 0.0;
@@ -59,10 +62,29 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
       final offset = childScrollOffset(row);
       if (offset == null || !row.hasSize) break;
       final extent = paintExtentOf(row);
-      if (offset + extent > constraints.scrollOffset) break;
+      if (offset + extent > constraints.scrollOffset) {
+        // In a list that grows upwards a lead moves no content.
+        final timelineRow = _timelineRowOf(row);
+        if (timelineRow == null ||
+            constraints.growthDirection == GrowthDirection.reverse) {
+          break;
+        }
+        final lead = timelineRow.laidOutLeadExtent;
+        row.layout(rowConstraints, parentUsesSize: true);
+        growth += timelineRow.laidOutLeadExtent - lead;
+        break;
+      }
       row.layout(rowConstraints, parentUsesSize: true);
       growth += paintExtentOf(row) - extent;
     }
     return growth;
   }
+}
+
+/// The row under the delegate's proxies.
+RenderTimelineRowLayout? _timelineRowOf(RenderObject? row) {
+  while (row is RenderProxyBox && row is! RenderTimelineRowLayout) {
+    row = row.child;
+  }
+  return row is RenderTimelineRowLayout ? row : null;
 }

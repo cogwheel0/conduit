@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/chat_branch_actions.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/transcript_time_line.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -245,6 +246,37 @@ void main() {
     _user('u2', parent: 'a1'),
     _assistant('a2', parent: 'u2'),
   ];
+
+  testWidgets('a line with the time stands above the first message and after '
+      'a pause', (tester) async {
+    await mountPage(
+      tester,
+      messages: [
+        _user('u1'),
+        _assistant('a1', parent: 'u1'),
+        _user('u2', parent: 'a1')
+            .copyWith(timestamp: _at.add(const Duration(minutes: 50))),
+        _user('u3', parent: 'u2')
+            .copyWith(timestamp: _at.add(const Duration(minutes: 111))),
+      ],
+    );
+    expect(
+      [
+        for (final line in tester.widgetList<TranscriptTimeLine>(
+          find.byType(TranscriptTimeLine),
+        ))
+          line.time,
+      ],
+      [_at, _at.add(const Duration(minutes: 111))],
+    );
+    expect(
+      tester.getTopLeft(find.byType(TranscriptTimeLine).last).dy,
+      inExclusiveRange(
+        tester.getTopLeft(find.text('question u2')).dy,
+        tester.getTopLeft(find.text('question u3')).dy,
+      ),
+    );
+  });
 
   testWidgets('with Advanced off, a first message with stored edits offers '
       'its versions', (tester) async {

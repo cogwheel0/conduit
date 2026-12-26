@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -354,6 +355,11 @@ void main() {
       check(
         keepShownHermesMessageIds(second, shown).map((m) => m.id),
       ).deepEquals(['sent-q1', 'sent-a1', 'sent-q2', 'sent-a2']);
+      // These rows have no time: the one each was sent at stays.
+      check(
+        keepShownHermesMessageIds(second, shown).map(knownMessageTime),
+      ).deepEquals(shown.take(4).map(knownMessageTime));
+      check(shown.map(knownMessageTime)).not((it) => it.contains(null));
 
       // A turn sent from elsewhere comes after them, under its own ids.
       final longer = hermesMessagesToChatMessages([
