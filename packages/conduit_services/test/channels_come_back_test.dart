@@ -13,6 +13,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/unanswered_reads.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_protocol/conduit_protocol.dart' show ConduitEventSpecs;
 import 'package:conduit_services/conduit_services.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
@@ -52,6 +53,7 @@ void main() {
   late ApiService api;
   late ProviderContainer container;
   late ChannelsService channels;
+  late int changes;
 
   setUp(() {
     server = _Server();
@@ -90,7 +92,12 @@ void main() {
     );
     addTearDown(container.dispose);
     reads.readAgainIn(container);
-    channels = ChannelsService(container, events: EventBus());
+    changes = 0;
+    final events = EventBus()
+      ..tap((event, _, _) {
+        if (event == ConduitEventSpecs.channelsChanged.name) changes++;
+      });
+    channels = ChannelsService(container, events: events);
   });
 
   Future<List<String>> names() async => [
@@ -123,6 +130,24 @@ void main() {
     }
     server.status = 200;
     expect(await names(), ['garden-club']);
+  });
+
+  test('is asked for anew by Try Again over a list from before', () async {
+    expect(await names(), ['garden-club']);
+    server.status = 500;
+    container.invalidate(channelsListProvider);
+    await expectLater(channels.list(), throwsA(anything));
+    expect(container.read(channelsListProvider).hasValue, isTrue);
+    server.channelReads = changes = 0;
+    await expectLater(channels.list(), throwsA(anything));
+    await pumpEventQueue();
+    expect(server.channelReads, 1);
+    // A window asks again on each.
+    expect(changes, 0);
+    server.status = 200;
+    expect(await names(), ['garden-club']);
+    await pumpEventQueue();
+    expect(changes, 1);
   });
 }
 

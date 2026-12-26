@@ -8,6 +8,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 
 typedef _Read = ({ProviderContainer container, ProviderBase<Object?> provider});
@@ -25,8 +26,8 @@ final class UnansweredReads extends ProviderObserver {
   /// others, waits before it is made once more.
   static const Duration again = Duration(minutes: 5);
 
-  /// Each read, and the server it was for; null where its error doesn't say.
-  final Map<_Read, String?> _unanswered = {};
+  /// Each read, and the address it asked; null where its error doesn't say.
+  final Map<_Read, Uri?> _unanswered = {};
 
   /// When each was last made again, until it is answered.
   final Map<_Read, DateTime> _madeAt = {};
@@ -38,9 +39,8 @@ final class UnansweredReads extends ProviderObserver {
     _container = container;
     _traffic = ConnectivityService.successfulTraffic.listen((server) {
       if (_unanswered.isEmpty) return;
-      final origin = ConnectivityService.originKey(server);
       // Not in the midst of what told of the answer: a provider's own build.
-      if (_due(origin).isNotEmpty) scheduleMicrotask(() => _readAgain(origin));
+      if (_due(server).isNotEmpty) scheduleMicrotask(() => _readAgain(server));
     });
   }
 
@@ -84,28 +84,28 @@ final class UnansweredReads extends ProviderObserver {
       (container: context.container, provider: context.provider);
 
   void _failed(_Read read, Object error) {
-    if (_unansweredBy(error) case (:final server)) {
-      _unanswered[read] = ConnectivityService.originKey(server);
+    if (_unansweredBy(error) case (:final asked)) {
+      _unanswered[read] = asked;
     } else {
       _unanswered.remove(read);
       _madeAt.remove(read);
     }
   }
 
-  List<_Read> _due(String? origin) {
+  List<_Read> _due(Uri server) {
     final now = clock.now();
     return [
-      for (final MapEntry(key: read, value: server) in _unanswered.entries)
-        if (server == null || server == origin)
+      for (final MapEntry(key: read, value: asked) in _unanswered.entries)
+        if (asked == null || _isAt(server, asked))
           if (_madeAt[read] case final made
               when made == null || now.difference(made) >= again)
             read,
     ];
   }
 
-  void _readAgain(String? origin) {
+  void _readAgain(Uri server) {
     if (_container == null) return;
-    for (final read in _due(origin)) {
+    for (final read in _due(server)) {
       _unanswered.remove(read);
       _madeAt[read] = clock.now();
       read.container.invalidate(read.provider);
@@ -121,10 +121,19 @@ final class UnansweredReads extends ProviderObserver {
   }
 }
 
-/// The server that gave [error]'s request no answer, null inside where it
+/// Whether [asked] is an address of [server]: another server can be at the
+/// same host, under a path of its own.
+bool _isAt(Uri server, Uri asked) {
+  final path = server.path.replaceFirst(RegExp(r'/+$'), '');
+  return ConnectivityService.originKey(asked) ==
+          ConnectivityService.originKey(server) &&
+      '${asked.path}/'.startsWith('$path/');
+}
+
+/// The address that gave [error]'s request no answer, null inside where it
 /// isn't known; null for any other error. A proxy that says it can't reach
 /// the server behind it answers for itself alone.
-({Uri? server})? _unansweredBy(Object error) {
+({Uri? asked})? _unansweredBy(Object error) {
   if (error is ProviderException) return _unansweredBy(error.exception);
   if (tailscaleRefusalIn(error) != null) return null;
   switch (error) {
@@ -141,11 +150,15 @@ final class UnansweredReads extends ProviderObserver {
               cause is ApiError && _unansweredBy(cause) != null,
         _ => const {502, 503, 504}.contains(response?.statusCode),
       };
-      return unanswered ? (server: requestOptions.uri) : null;
+      // The server's saved address, also where that sends on to HTTPS.
+      return unanswered
+          ? (asked: sameOriginRedirectStart(requestOptions))
+          : null;
     case ApiError(:final DioException originalError):
       return _unansweredBy(originalError);
-    case ApiError(type: ApiErrorType.network || ApiErrorType.timeout):
-      return (server: null);
+    case ApiError(type: ApiErrorType.network || ApiErrorType.timeout) ||
+        ApiError(statusCode: 502 || 503 || 504):
+      return (asked: null);
     default:
       return null;
   }

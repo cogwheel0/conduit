@@ -84,7 +84,9 @@ final class ChannelsService {
         _,
         next,
       ) {
-        if (next.hasValue) {
+        // Not for a read that failed over the list there was: a window asks
+        // again on this, and [list] then asks the server.
+        if (next.hasValue && !next.hasError) {
           events.emit(ConduitEventSpecs.channelsChanged, null);
         }
       }),
@@ -231,7 +233,6 @@ final class ChannelsService {
     // A read that failed for good would only hand out its error again.
     if (_container.read(channelsListProvider) case AsyncError(
       isLoading: false,
-      hasValue: false,
     )) {
       await _container.read(channelsListProvider.notifier).refresh();
     }

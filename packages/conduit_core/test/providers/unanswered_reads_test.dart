@@ -1,9 +1,15 @@
-import 'dart:io' show HttpException;
+import 'dart:io' show HttpException, SocketException;
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/unanswered_reads.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/prompts_service.dart';
+import 'package:conduit_core/services/tools_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -12,8 +18,41 @@ import 'package:test/test.dart';
 final _server = Uri.parse('https://openwebui.example.com');
 final _other = Uri.parse('https://other.example.com');
 
-DioException _failure(DioExceptionType type, {int? status, Object? cause}) {
-  final request = RequestOptions(baseUrl: '$_server', path: '/api/v1/tools/');
+/// Answers every request with [answer].
+final class _Adapter implements HttpClientAdapter {
+  _Adapter(this.answer);
+
+  ResponseBody Function(Uri uri) answer;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => answer(options.uri);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _json(String body, {int status = 200}) => ResponseBody.fromString(
+  body,
+  status,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
+
+DioException _failure(
+  DioExceptionType type, {
+  int? status,
+  Object? cause,
+  Uri? server,
+}) {
+  final request = RequestOptions(
+    baseUrl: '${server ?? _server}',
+    path: '/api/v1/tools/',
+  );
   return DioException(
     requestOptions: request,
     type: type,
@@ -138,6 +177,18 @@ void main() {
     });
   });
 
+  test('another server at the same host makes no read again', () {
+    final server = _server.replace(path: '/home');
+    final failure = _failure(DioExceptionType.connectionError, server: server);
+    afterFailure(failure, (time) {
+      answers(time, _server.replace(path: '/work'));
+      answers(time, _server.replace(path: '/homes'));
+      check(asked).equals(1);
+      answers(time, _server.replace(path: '/home/'));
+      check(asked).equals(2);
+    });
+  });
+
   test('a read that gets no answer again waits, however often its server '
       'answers others', () {
     afterFailure(_failure(DioExceptionType.connectionError), (time) {
@@ -149,6 +200,73 @@ void main() {
       time.elapse(const Duration(seconds: 10));
       answers(time, _server);
       check(asked).equals(3);
+    });
+  });
+
+  group("through the server's own client,", () {
+    /// Reads [list] from the server saved as [url], which answers with
+    /// [away] at first and with an empty list after that, and expects it to
+    /// be there once the server has answered something else.
+    Future<void> comesBack(
+      String url,
+      ResponseBody Function(Uri uri) away,
+      Future<List<Object>> Function(ApiService api) read,
+    ) async {
+      final adapter = _Adapter(away);
+      final api = ApiService(
+        serverConfig: ServerConfig(id: 'home', name: 'Home', url: url),
+        workerManager: WorkerManager(),
+        authToken: 'token',
+      );
+      api.dio.httpClientAdapter = adapter;
+      addTearDown(api.dispose);
+      final reads = UnansweredReads();
+      final container = ProviderContainer(
+        observers: [reads],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      reads.readAgainIn(container);
+      final list = FutureProvider<List<Object>>((_) => read(api));
+      await check(container.read(list.future)).throws<Object>();
+      adapter.answer = (_) => _json('[]');
+      check(container.read(list).hasError).isTrue();
+      ConnectivityService.noteSuccessfulTraffic(Uri.parse(url));
+      await pumpEventQueue();
+      check(container.read(list).value).isNotNull().isEmpty();
+    }
+
+    final lists = <String, Future<List<Object>> Function(ApiService api)>{
+      'tools': (api) => ToolsService(api).getTools(),
+      'prompts': (api) => PromptsService(api).getPrompts(),
+    };
+    for (final MapEntry(key: name, value: read) in lists.entries) {
+      for (final status in [502, 503, 504]) {
+        test('$name come back after a proxy answered $status', () async {
+          await comesBack(
+            '$_server',
+            (_) => _json('{"detail":"away"}', status: status),
+            read,
+          );
+        });
+      }
+    }
+
+    test('a list comes back whose server, saved with http, sends on to '
+        'https', () async {
+      await comesBack(
+        'http://openwebui.example.com',
+        (uri) => uri.isScheme('https')
+            ? throw const SocketException('No route to host')
+            : ResponseBody.fromString(
+                '',
+                301,
+                headers: {
+                  'location': ['${uri.replace(scheme: 'https')}'],
+                },
+              ),
+        (api) => api.getTools(),
+      );
     });
   });
 }
