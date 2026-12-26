@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -40,6 +39,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
 import 'package:conduit/shared/services/raster_media_policy.dart';
 import 'package:conduit/shared/utils/platform_utils.dart';
+import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
+import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 
@@ -2496,10 +2497,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
   int _loadRequestId = 0;
   bool _loadScheduled = false;
   bool _retryLoadScheduled = false;
-  final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers =
-      <Factory<OneSequenceGestureRecognizer>>{
-        Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
-      };
+  late final _touches = PageTouches(this);
 
   bool get _isRunningInTestEnvironment => _isRunningInWidgetTest();
 
@@ -2571,33 +2569,36 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
       child: Stack(
         children: [
           Positioned.fill(
-            child: InAppWebView(
-              gestureRecognizers: _gestureRecognizers,
-              initialUserScripts: UnmodifiableListView([heldNetworkScript()]),
-              initialSettings: InAppWebViewSettings(
-                javaScriptEnabled: true,
-                transparentBackground: true,
+            child: HorizontalGestureExclusion(
+              excludePrioritizedGestures: true,
+              child: InAppWebView(
+                gestureRecognizers: _touches.recognizers,
+                initialUserScripts: UnmodifiableListView([heldNetworkScript()]),
+                initialSettings: InAppWebViewSettings(
+                  javaScriptEnabled: true,
+                  transparentBackground: true,
+                ),
+                onWebViewCreated: (controller) {
+                  _controller = controller;
+                  unawaited(_loadHtml());
+                },
+                onLoadStop: (controller, _) async {
+                  if (!mounted || controller != _controller) {
+                    return;
+                  }
+                  await _scheduleHeightUpdates(_loadRequestId);
+                },
+                onReceivedError: (controller, request, error) {
+                  if (!mounted ||
+                      controller != _controller ||
+                      !(request.isForMainFrame ?? false)) {
+                    return;
+                  }
+                  setState(() {
+                    _isLoading = false;
+                  });
+                },
               ),
-              onWebViewCreated: (controller) {
-                _controller = controller;
-                unawaited(_loadHtml());
-              },
-              onLoadStop: (controller, _) async {
-                if (!mounted || controller != _controller) {
-                  return;
-                }
-                await _scheduleHeightUpdates(_loadRequestId);
-              },
-              onReceivedError: (controller, request, error) {
-                if (!mounted ||
-                    controller != _controller ||
-                    !(request.isForMainFrame ?? false)) {
-                  return;
-                }
-                setState(() {
-                  _isLoading = false;
-                });
-              },
             ),
           ),
           if (_isLoading)
