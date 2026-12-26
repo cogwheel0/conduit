@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/widgets/auth_grouped_form.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart' hide ProgressCallback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -228,6 +230,39 @@ void main() {
     await controller.signIn();
 
     check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
+  });
+
+  test('a server typed with http that sends on to https is signed in to and '
+      'saved there, as it is saved already', () async {
+    fake.addUser();
+    final http = fake.baseUrl.replaceFirst('https:', 'http:');
+    final network = _SendsOnToHttps(fake);
+    LibreChatServer? saved;
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async {
+        saved = server;
+        return LibreChatAccount.forUser(server, session.user);
+      },
+      serverAt: (baseUrl) async => LibreChatServer(
+        baseUrl: baseUrl,
+        tailscaleRouting: baseUrl == fake.baseUrl
+            ? ServerTailscaleRouting.always
+            : ServerTailscaleRouting.auto,
+      ),
+      adapter: network,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(http);
+    expect(controller.step, LibreChatSignInStep.methods);
+    controller.email.text = 'dev@example.com';
+    controller.password.text = 'devpassword';
+    await controller.signIn();
+
+    check(saved?.baseUrl).equals(fake.baseUrl);
+    check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
+    // The password's request among those at https.
+    check(network.inTheClear).deepEquals(['GET $http/api/config']);
   });
 
   test('saved accounts that cannot be read are said to be why, and nothing is '
@@ -775,4 +810,34 @@ final class _FailingWrites extends InMemorySecureKeyValueStore {
   @override
   Future<void> write({required String key, required String? value}) =>
       Future.error(StateError('secure storage unavailable'));
+}
+
+/// Sends every http request on to https, where [_server] answers.
+final class _SendsOnToHttps implements HttpClientAdapter {
+  _SendsOnToHttps(this._server);
+
+  final HttpClientAdapter _server;
+  final inTheClear = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.uri.isScheme('https')) {
+      return _server.fetch(options, requestStream, cancelFuture);
+    }
+    inTheClear.add('${options.method} ${options.uri}');
+    return ResponseBody.fromString(
+      '',
+      301,
+      headers: {
+        'location': ['${options.uri.replace(scheme: 'https')}'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

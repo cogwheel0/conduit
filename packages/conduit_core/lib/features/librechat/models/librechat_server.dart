@@ -70,6 +70,17 @@ final class LibreChatServer {
     r'/(c/.*|login|register|forgot-password|search|agents|api(/.*)?)/?$',
   );
 
+  /// This server, an http one, at https on the same host.
+  LibreChatServer atHttps() => LibreChatServer(
+    baseUrl: Uri.parse(baseUrl).replace(scheme: 'https').toString(),
+    customHeaders: customHeaders,
+    allowSelfSignedCertificates: allowSelfSignedCertificates,
+    mtlsCertificateChainPem: mtlsCertificateChainPem,
+    mtlsPrivateKeyPem: mtlsPrivateKeyPem,
+    mtlsPrivateKeyPassword: mtlsPrivateKeyPassword,
+    tailscaleRouting: tailscaleRouting,
+  );
+
   /// This server, reached by [routing].
   LibreChatServer withRouting(ServerTailscaleRouting routing) =>
       LibreChatServer(

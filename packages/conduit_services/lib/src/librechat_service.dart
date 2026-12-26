@@ -138,6 +138,7 @@ final class LibreChatService {
     final result = await probeLibreChatServer(
       await _serverToAsk(baseUrl, request.tailscaleRouting),
       adapter: _container.read(libreChatHttpAdapterProvider),
+      toHttps: true,
     );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):

@@ -153,10 +153,17 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.savedServersUnread;
       return;
     }
-    final result = await probeLibreChatServer(candidate, adapter: _adapter);
+    final result = await probeLibreChatServer(
+      candidate,
+      adapter: _adapter,
+      toHttps: true,
+    );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
-        this.server = server;
+        // One saved at https already is reached as it is there.
+        this.server = server.baseUrl == candidate.baseUrl
+            ? server
+            : await _serverAt?.call(server.baseUrl) ?? server;
         this.info = info;
         step = LibreChatSignInStep.methods;
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):

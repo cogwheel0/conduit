@@ -7,6 +7,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter;
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 
 /// What checking an address for a LibreChat server found.
 @immutable
@@ -40,11 +41,18 @@ final class LibreChatProbeUnreachable extends LibreChatProbeResult {
 /// Checks whether [server] is a LibreChat server and reads how to sign in to
 /// it, from its public startup config. [routerFor] as in
 /// [LibreChatHttpClient].
+///
+/// With [toHttps], for a server about to be signed in to, an http address
+/// whose server sends the check on to https on the same host, both ports the
+/// default, is checked there instead, and the server found is the one at
+/// https. Nothing works at such an http address: no sign-in or renewal
+/// follows the redirect, and a password would go out before it.
 Future<LibreChatProbeResult> probeLibreChatServer(
   LibreChatServer server, {
   HttpClientAdapter? adapter,
   CancelToken? cancelToken,
   TailscaleRouter Function()? routerFor,
+  bool toHttps = false,
 }) async {
   final client = LibreChatHttpClient(
     server: server,
@@ -70,6 +78,14 @@ Future<LibreChatProbeResult> probeLibreChatServer(
           (data['name'] is String || data['features'] is Map),
     );
   } on DioException catch (error) {
+    if (toHttps && _wasSentOnToHttps(error.requestOptions)) {
+      return await probeLibreChatServer(
+        server.atHttps(),
+        adapter: adapter,
+        cancelToken: cancelToken,
+        routerFor: routerFor,
+      );
+    }
     final status = error.response?.statusCode;
     // A busy or failing server says nothing about what it is.
     if (status != null && (status >= 500 || status == 429)) {
@@ -80,4 +96,16 @@ Future<LibreChatProbeResult> probeLibreChatServer(
   } finally {
     client.close();
   }
+}
+
+/// Whether [options] is what an http request became as its server sent it on
+/// to the same place at https. The client refuses that one.
+bool _wasSentOnToHttps(RequestOptions options) {
+  final asked = sameOriginRedirectStart(options);
+  final to = options.uri;
+  return asked.isScheme('http') &&
+      to.isScheme('https') &&
+      isCredentialSafeRedirectTarget(asked, to) &&
+      to.path == asked.path &&
+      to.query == asked.query;
 }
