@@ -1,8 +1,6 @@
 import 'dart:convert';
 
-import 'package:clock/clock.dart';
 import 'package:drift/drift.dart' show Value;
-import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/app_database.dart';
@@ -55,25 +53,6 @@ class CompletionDatabaseUnavailableException
 
   @override
   String toString() => 'CompletionDatabaseUnavailableException()';
-}
-
-/// When each answer's request went out, by the answer's id, while the app
-/// runs: a message can wait long for its server, and its answer is as old as
-/// the message. Not in it: an answer sent without the outbox, which goes at
-/// once, or in an earlier run.
-final answerRequestedAtProvider =
-    NotifierProvider<AnswerRequestedAt, Map<String, DateTime>>(
-      AnswerRequestedAt.new,
-    );
-
-final class AnswerRequestedAt extends Notifier<Map<String, DateTime>> {
-  @override
-  Map<String, DateTime> build() => const {};
-
-  void note(Iterable<String> answerIds) => state = {
-    ...state,
-    for (final id in answerIds) id: clock.now(),
-  };
 }
 
 /// Concrete [RequestCompletionRunner] (Wiring D). Re-enters the EXISTING
@@ -204,7 +183,6 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
           );
       requireCurrentConversationOwner();
       if (!marked && !(api is ApiService && answers.any(api.sendStopped))) {
-        _ref.read(answerRequestedAtProvider.notifier).note(answers);
         return false;
       }
       await settleStoppedOpenWebUiCompletion(

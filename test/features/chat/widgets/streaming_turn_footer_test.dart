@@ -3,8 +3,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
-import 'package:conduit_core/features/chat/services/request_completion_runner.dart'
-    show answerRequestedAtProvider;
+import 'package:conduit_core/features/chat/providers/answer_requested_at.dart';
 import 'package:conduit/features/chat/widgets/conduit_streaming_orbit.dart';
 import 'package:conduit/features/chat/widgets/streaming_turn_footer.dart';
 import 'package:conduit/features/chat/widgets/thinking_status_label.dart';
@@ -94,11 +93,12 @@ void main() {
   ) async {
     final container = _buildContainer();
     addTearDown(container.dispose);
+    final now = DateTime.now();
     final empty = ChatMessage(
       id: 'assistant-live',
       role: 'assistant',
       content: '',
-      timestamp: DateTime.now(),
+      timestamp: now.subtract(const Duration(minutes: 2)),
       isStreaming: true,
     );
 
@@ -108,6 +108,19 @@ void main() {
     await tester.pump();
     expect(find.byType(ThinkingStatusLabel), findsOneWidget);
     expect(find.byType(ConduitStreamingOrbit), findsOneWidget);
+
+    // It counts from when the request went out, once one did, and not from
+    // the message, which may have waited for its server.
+    DateTime started() => tester
+        .widget<ThinkingStatusLabel>(find.byType(ThinkingStatusLabel))
+        .startedAt;
+    expect(started(), empty.timestamp);
+    withClock(
+      Clock.fixed(now),
+      () => container.read(answerRequestedAtProvider.notifier).note([empty.id]),
+    );
+    await tester.pump();
+    expect(started(), now);
 
     await tester.pumpWidget(
       _buildHarness(
@@ -119,36 +132,6 @@ void main() {
     // The label leaves; the orbit stays where it was.
     expect(find.byType(ThinkingStatusLabel), findsNothing);
     expect(find.byType(ConduitStreamingOrbit), findsOneWidget);
-  });
-
-  testWidgets('counts from when the request went out, not from the message '
-      'that waited for it', (tester) async {
-    final container = _buildContainer();
-    addTearDown(container.dispose);
-    final now = DateTime.now();
-    final waited = ChatMessage(
-      id: 'assistant-live',
-      role: 'assistant',
-      content: '',
-      timestamp: now.subtract(const Duration(minutes: 2)),
-      isStreaming: true,
-    );
-    await tester.pumpWidget(
-      _buildHarness(container: container, message: waited),
-    );
-    DateTime started() => tester
-        .widget<ThinkingStatusLabel>(find.byType(ThinkingStatusLabel))
-        .startedAt;
-    expect(started(), waited.timestamp);
-
-    withClock(
-      Clock.fixed(now),
-      () => container.read(answerRequestedAtProvider.notifier).note([
-        waited.id,
-      ]),
-    );
-    await tester.pump();
-    expect(started(), now);
   });
 
   testWidgets('stays visible once streaming content arrives', (tester) async {

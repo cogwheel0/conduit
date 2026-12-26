@@ -13,8 +13,7 @@ import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dar
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
-import 'package:conduit_core/features/chat/services/request_completion_runner.dart'
-    show answerRequestedAtProvider;
+import 'package:conduit_core/features/chat/providers/answer_requested_at.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
