@@ -153,6 +153,8 @@ Future<int> syncServerPinsAndArchives({
       bool gone;
       try {
         gone = !await client.probeChatExists(id);
+      } on ChatSeemsGone {
+        gone = true;
       } catch (_) {
         gone = false;
       }
