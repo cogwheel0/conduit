@@ -229,6 +229,16 @@
       "name": "the answer's own words still count beside a tool",
       "content": "<details type=\"tool_calls\" done=\"true\" id=\"call-1\" name=\"tide_table\" arguments=\"{}\" result=\"six\">\n<summary>Tool Executed</summary>\n</details>\nError: upstream failed",
       "expected": true
+    },
+    {
+      "name": "nor is a tool the answer was cut off in",
+      "content": "High tide is at six.\n<details type=\"tool_calls\" done=\"false\" id=\"call-1\" name=\"tide_table\" arguments=\"{}\">\n<summary>Executing...</summary>\nError: timeout",
+      "expected": false
+    },
+    {
+      "name": "words before a thought it was cut off in still count",
+      "content": "Error: upstream failed\n<details type=\"reasoning\" done=\"false\">\n<summary>Thinking</summary>\nTry again.",
+      "expected": true
     }
   ]
 }
