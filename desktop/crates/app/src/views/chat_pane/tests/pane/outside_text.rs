@@ -653,10 +653,8 @@ fn a_new_chat_that_changes_its_kind_keeps_the_two_apart(cx: &mut TestAppContext)
         }
         for on in [true, false, true, false] {
             only_temporary(on, vcx);
-            assert_eq!(
-                pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary),
-                on
-            );
+            // Begun under the rule, it stays temporary as the rule ends.
+            assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
             assert_eq!(text_of(&pane, vcx), text);
             let stored = match changed {
                 true => format!("{text}\n\n{DRAFT}"),
@@ -664,6 +662,8 @@ fn a_new_chat_that_changes_its_kind_keeps_the_two_apart(cx: &mut TestAppContext)
             };
             assert_eq!(kept.lock().unwrap()[""], stored);
         }
+        pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+        wait_past_saves(vcx);
         empty_by_hand(&pane, vcx);
         assert_draft_is_back(&pane, vcx);
         assert_eq!(kept.lock().unwrap()[""], DRAFT);
@@ -867,10 +867,9 @@ fn a_draft_is_stored_again_after_a_text_in_a_temporary_chat(cx: &mut TestAppCont
         assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
         if by_rule {
             only_temporary(false, vcx);
-        } else {
-            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
-            wait_past_saves(vcx);
         }
+        pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+        wait_past_saves(vcx);
         empty_by_hand(&pane, vcx);
         let words = match by_rule {
             true => format!("{DRAFT}Typed there"),
@@ -1180,4 +1179,27 @@ fn the_draft_keeps_its_recordings_when_the_shared_text_is_sent(cx: &mut TestAppC
         .map(|call| call["id"].clone())
         .collect();
     assert_eq!(gone, ["shareds"]);
+}
+
+/// The setting turned the switch on; the user turning it off is not New Chat
+/// pressed again, which a text from outside gives way to.
+#[gpui_kit::test]
+fn the_switch_of_the_setting_keeps_a_text_from_outside(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    pane.update(vcx, |p, cx| {
+        p.composer_store
+            .update(cx, |c, _| c.prefs.temporary_by_default = true)
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
+    share(SHARED, false, &pane, vcx);
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    wait_past_saves(vcx);
+    assert!(!pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
+    assert_eq!(text_of(&pane, vcx), SHARED);
 }

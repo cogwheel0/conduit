@@ -311,6 +311,8 @@ pub struct ChatComposer {
     pub call_on: bool,
     /// The field grown into a larger editor (⇧⌘E).
     pub expanded: bool,
+    /// A card shares a small window with it ([`Self::set_crowded`]).
+    pub crowded: bool,
     /// Enter sends (the Chats setting, as the field was last told).
     send_on_enter: bool,
     /// The + menu offers Compare Models (where the daemon says it can run
@@ -646,6 +648,7 @@ impl ChatComposer {
             call_ready: false,
             call_on: false,
             expanded: false,
+            crowded: false,
             send_on_enter,
             compare_ui: true,
             message_pair: false,
@@ -1017,10 +1020,27 @@ impl ChatComposer {
     /// ⇧⌘E: the larger editor for a long prompt, or back.
     pub fn set_expanded(&mut self, expanded: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.expanded = expanded;
-        let (min, max) = if expanded { (12, 36) } else { (1, 10) };
-        self.input.update(cx, |s, cx| s.set_auto_grow(min, max, cx));
+        self.fit_rows(cx);
         self.focus_input(window, cx);
         cx.notify();
+    }
+
+    /// Two rows at most while `crowded`: the rest scrolls in the field.
+    pub fn set_crowded(&mut self, crowded: bool, cx: &mut Context<Self>) {
+        if self.crowded != crowded {
+            self.crowded = crowded;
+            self.fit_rows(cx);
+            cx.notify();
+        }
+    }
+
+    fn fit_rows(&mut self, cx: &mut Context<Self>) {
+        let (min, max) = match (self.crowded, self.expanded) {
+            (true, _) => (1, 2),
+            (_, true) => (12, 36),
+            _ => (1, 10),
+        };
+        self.input.update(cx, |s, cx| s.set_auto_grow(min, max, cx));
     }
 
     pub fn text(&self, cx: &App) -> String {

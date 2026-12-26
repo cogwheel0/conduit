@@ -4088,6 +4088,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
                   message: text.message,
                   confirmLabel: map['confirm_text']?.toString(),
                   cancelLabel: map['cancel_text']?.toString(),
+                  chatId: activeConversationId,
                 );
                 try {
                   ack(confirmed);

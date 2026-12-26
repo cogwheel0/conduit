@@ -764,6 +764,65 @@ fn an_at_models_verdict_is_asked_again_for_another_account(cx: &mut TestAppConte
     );
 }
 
+/// An `@` model's verdict is for one kind of new chat: the switch turned, it
+/// is asked again, and the other kind's, late, is thrown away.
+#[gpui_kit::test]
+fn an_at_models_verdict_is_not_the_other_kind_of_chats(cx: &mut TestAppContext) {
+    const NAMED: &str = "directory-bot";
+    const LISTS: &[(&str, &[&str])] = &[("", &["kestrel", NAMED])];
+    let (daemon, store, asked) = routed_store(LISTS, true, cx);
+    store.update(cx, |s, cx| s.set_temporary(false, cx));
+    cx.run_until_parked();
+    let answer = verdicts(Some(true));
+    daemon.on::<methods::ComposerOptions>(move |params| {
+        let mut options = answer(params)?;
+        if params["temporary"] == json!(true) {
+            options["attachmentRoute"] = json!({
+                "destination": "refused",
+                "sendRefusal": "temporaryChatNotAllowed",
+            });
+        }
+        Ok(options)
+    });
+    let late = daemon.hold_one::<methods::ComposerOptions>(0);
+    store.update(cx, |s, cx| s.set_mention(Some(model(NAMED, NAMED)), cx));
+    let seen = events(&store, cx);
+    let add = |name: &str, cx: &mut TestAppContext| {
+        let file = a_file(name);
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&file), cx));
+        cx.run_until_parked();
+    };
+    add("Tide table.txt", cx);
+    store.read_with(cx, |s, _| assert!(s.attachments[0].waiting()));
+
+    store.update(cx, |s, cx| s.set_temporary(true, cx));
+    cx.run_until_parked();
+    // It is the kind of chat that refuses it, not the model.
+    let id = store.read_with(cx, |s, _| {
+        assert_eq!(s.files(), Files::Refused);
+        let a = &s.attachments[0];
+        assert!(a.can_retry());
+        assert_eq!(a.refusal(), None);
+        a.local_id
+    });
+    late.release();
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Refused));
+    // One added now is not taken.
+    add("Reeds.txt", cx);
+    store.read_with(cx, |s, _| assert_eq!(s.attachments.len(), 1));
+    let refused = ComposerEvent::FilesRefusedForTemporaryChat;
+    assert_eq!(*seen.lock().unwrap(), [refused.clone(), refused]);
+
+    store.update(cx, |s, cx| s.set_temporary(false, cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert_eq!(s.files(), Files::Take));
+    assert_eq!(*asked.lock().unwrap(), vec![], "sent somewhere");
+    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Tide table.txt"]);
+}
+
 /// Review (4875607547): while the selected model's options are asked
 /// again, its last verdict is not used: a file waits, sent nowhere.
 #[gpui_kit::test]
