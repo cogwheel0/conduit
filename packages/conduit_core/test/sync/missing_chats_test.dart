@@ -1,13 +1,16 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/missing_chats.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/missing_chat_bodies.dart';
+import 'package:conduit_core/sync/more_chats_on_server.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
@@ -46,6 +49,12 @@ final class _Client extends ChatSyncClient {
   /// No request gets through once this many bodies were read.
   int? offlineAfter;
 
+  /// Listed by the server, but not to a full pass, which reads the first page
+  /// a second time.
+  String? leftOutOfPasses;
+  bool get _inPass => firstPages > 1;
+  var firstPages = 0;
+
   /// Runs once, after the server gave the first page.
   Future<void> Function()? whileListLoads;
 
@@ -53,7 +62,11 @@ final class _Client extends ChatSyncClient {
   Future<List<Map<String, dynamic>>> getChatListPage(int page) async {
     pages++;
     if (listFails) throw StateError('no list');
-    final items = await super.getChatListPage(page);
+    if (page == 1) firstPages++;
+    final items = [
+      for (final item in await super.getChatListPage(page))
+        if (item['id'] != leftOutOfPasses || !_inPass) item,
+    ];
     final hook = whileListLoads;
     whileListLoads = null;
     await hook?.call();
@@ -502,6 +515,146 @@ void main() {
           await db.close();
           await device.close();
         }
+      }),
+    );
+
+    /// A signed-in device with 101 chats whose day's pass is done. [body] gets
+    /// the app, and what tells how many pages of the list a sync asked for.
+    void signedIn(
+      Future<void> Function(ChatApp app, Future<int> Function(String) sync)
+      body,
+    ) => onFakeTime(() async {
+      db = AppDatabase(NativeDatabase.memory());
+      final device = AppDatabase(NativeDatabase.memory());
+      final app = ChatApp(db, device, client, online: true);
+      try {
+        for (var i = 0; i < 100; i++) {
+          server.seedChat(
+            id: 'own-$i',
+            blob: _blob('own $i'),
+            createdAt: 5000 + i,
+            updatedAt: 5000 + i,
+          );
+        }
+        await app.engine.requestPull(reason: 'start');
+        await body(app, (reason) async {
+          client
+            ..pages = 0
+            ..firstPages = 0;
+          await app.engine.requestPull(reason: reason);
+          await Future<void>.delayed(const Duration(seconds: 1));
+          return client.pages;
+        });
+      } finally {
+        app.container.dispose();
+        await db.close();
+        await device.close();
+      }
+    });
+
+    test(
+      'one of the newest that is not here brings the full pass at once, '
+      'and one the pass leaves out brings no other',
+      () => signedIn((app, sync) async {
+        check(await sync('periodic')).equals(1);
+        import('imported', updatedAt: 5095);
+        // The first page, and the whole list.
+        check(await sync('periodic')).equals(3);
+        check(await without()).isEmpty();
+        check(await db.chatsDao.getChat('imported')).isNotNull();
+        check(await sync('periodic')).equals(1);
+
+        // Deleted here: the server lists it still as the sync begins.
+        await db.chatsDao.tombstoneWithOutbox('imported');
+        check(await sync('periodic')).equals(1);
+
+        import('stubborn', updatedAt: 5096);
+        client.leftOutOfPasses = 'stubborn';
+        check(await sync('periodic')).equals(3);
+        check(await db.chatsDao.getChat('stubborn')).isNull();
+        check(await sync('periodic')).equals(1);
+      }),
+    );
+
+    test(
+      'one more page as the app comes back tells of older ones, an hour '
+      'apart at the least',
+      () => signedIn((app, sync) async {
+        Future<void> twoHoursPass() async {
+          final last = jsonDecode(
+            (await db.syncMetaDao.getValue(kMoreChatsKey))!,
+          ) as Map<String, dynamic>;
+          await db.syncMetaDao.setValue(
+            kMoreChatsKey,
+            jsonEncode({...last, 'at': (last['at'] as int) - 7200}),
+          );
+        }
+
+        for (var i = 0; i < 30; i++) {
+          import('old-$i');
+        }
+        // The start looked already.
+        check(await sync('foreground')).equals(1);
+
+        await twoHoursPass();
+        check(await sync('periodic')).equals(1);
+        // The first page, the look, and the whole list.
+        check(await sync('foreground')).equals(5);
+        check(await db.chatsDao.heldChatIds()).length.equals(131);
+
+        await twoHoursPass();
+        check(await sync('foreground')).equals(2);
+
+        // The same difference, once a pass did not settle it.
+        import('stubborn');
+        client.leftOutOfPasses = 'stubborn';
+        await twoHoursPass();
+        check(await sync('foreground')).equals(5);
+        await twoHoursPass();
+        check(await sync('foreground')).equals(2);
+
+        await twoHoursPass();
+        client.pagesChatsAsKnown = false;
+        check(await sync('foreground')).equals(1);
+        client.pagesChatsAsKnown = true;
+        // The day's pass is due: it looks at everything anyway.
+        await db.syncMetaDao.setLastFullReconcileAt(1);
+        check(await sync('foreground')).equals(4);
+      }),
+    );
+
+    test(
+      'an old note shared since brings the notes\' full pass at once, and '
+      'one that cannot be read brings no other',
+      () => signedIn((app, sync) async {
+        const day = 86400 * 1000000000;
+        server.seedNote(
+          id: 'own',
+          title: 'Own',
+          createdAt: 1,
+          updatedAt: day * 9,
+        );
+        await sync('periodic');
+        server
+          ..seedNote(
+            id: 'shared',
+            title: 'Tides',
+            createdAt: 1,
+            updatedAt: day * 2,
+          )
+          ..seedNote(id: 'gone', title: 'Gone', createdAt: 1, updatedAt: day);
+        client.nullNoteIds.add('gone');
+        await sync('periodic');
+        check((await db.notesDao.getNote('shared'))!.title).equals('Tides');
+
+        int asked() =>
+            client.noteFetchStarts.where((id) => id == 'gone').length;
+        check(asked()).equals(1);
+        // Once more alone, as after any full pass; another pass would ask again.
+        await sync('periodic');
+        check(asked()).equals(2);
+        await sync('periodic');
+        check(asked()).equals(2);
       }),
     );
   });
