@@ -886,6 +886,9 @@ abstract final class ConduitMethods {
 
   static const String embedsArtifact = 'embeds.artifact';
   static const String embedsArtifactMessage = 'embeds.artifactMessage';
+  static const String embedsVisualization = 'embeds.visualization';
+  static const String embedsVisualizationLibrary =
+      'embeds.visualizationLibrary';
 
   // ---------------------------------------------------------------------
   // diagrams.* -- the Mermaid diagrams in an answer, laid out by the core.
