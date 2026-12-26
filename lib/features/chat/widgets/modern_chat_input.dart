@@ -892,21 +892,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ++_voiceStartGeneration;
         unawaited(_stopVoiceListening());
       }
-      final nativeRemap =
+      final remapped =
           previous != null &&
-          previous.owner.backend == 'hermes' &&
-          ref
-                  .read(activeConversationInPlaceRemapProvider)
-                  ?.matches(
-                    previous.chatId,
-                    next.chatId,
-                    namespace: ActiveConversationRemapNamespace.hermes,
-                  ) ==
-              true;
+          draftFollowsChat(
+            ref.read,
+            previousId: previous.chatId,
+            nextId: next.chatId,
+          );
       unawaited(
         _draftBinding!.bind(
           next,
-          remapped: nativeRemap,
+          remapped: remapped,
           preserveInput: _draftSendOwner?.ownsActiveChat(ref) == true,
         ),
       );

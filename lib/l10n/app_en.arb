@@ -14455,5 +14455,34 @@
   "toolSignOutFailed": "Couldn't sign out. Try again.",
   "@toolSignOutFailed": {
     "description": "On the Tool Sign-Ins page under a tool whose Sign Out did not work."
+  },
+  "earlierMessagesTitle": "Send earlier messages to {server}?",
+  "@earlierMessagesTitle": {
+    "description": "Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "earlierMessagesMessage": "{model} runs on {server}. To go on here, everything said so far in this chat is sent there.",
+  "@earlierMessagesMessage": {
+    "description": "Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "earlierMessagesStaysTemporary": "The chat stays temporary.",
+  "@earlierMessagesStaysTemporary": {
+    "description": "A sentence after earlierMessagesMessage: the chat is still not saved. Left out for an account whose chats are all temporary."
+  },
+  "earlierMessagesDocuments": "The text of your documents stays on this device.",
+  "@earlierMessagesDocuments": {
+    "description": "The last sentence of the question, where the chat has documents: only their names go to the server, not what this device read from them."
   }
 }

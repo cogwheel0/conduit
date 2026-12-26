@@ -5985,5 +5985,9 @@
   "toolSignInsDescription": "Herramientas de este servidor en las que iniciaste sesión",
   "toolSignInsNone": "No has iniciado sesión en ninguna herramienta.",
   "toolSignOutConfirm": "¿Cerrar sesión en {tool}? Para volver a usarla, tendrás que iniciar sesión.",
-  "toolSignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo."
+  "toolSignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+  "earlierMessagesTitle": "¿Enviar los mensajes anteriores a {server}?",
+  "earlierMessagesMessage": "{model} se ejecuta en {server}. Para continuar aquí, se envía allí todo lo dicho hasta ahora en este chat.",
+  "earlierMessagesStaysTemporary": "El chat sigue siendo temporal.",
+  "earlierMessagesDocuments": "El texto de tus documentos permanece en este dispositivo."
 }

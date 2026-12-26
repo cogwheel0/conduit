@@ -1,0 +1,494 @@
+/// The chat page asks before what a temporary chat told a Direct model goes to
+/// the account's server, wherever a turn is asked for by hand.
+library;
+
+import 'dart:convert';
+import 'dart:io' show File;
+import 'dart:typed_data';
+
+import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
+import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _model = Model(id: 'harbor', name: 'Harbor');
+const _home = ServerConfig(
+  id: 'home',
+  name: 'Home',
+  url: 'https://home.example.test',
+);
+const _chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
+
+/// Answers every question at once, and keeps what it was asked.
+final class _Server implements HttpClientAdapter {
+  final asked = <List<Object?>>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    Object body = const <String, dynamic>{};
+    if (options.path == '/api/chat/completions') {
+      final request = jsonDecode(jsonEncode(options.data)) as Map;
+      asked.add([
+        for (final message in request['messages'] as List)
+          (message as Map)['content'],
+      ]);
+      body = const {
+        'choices': [
+          {
+            'message': {'content': 'Low at six.'},
+          },
+        ],
+      };
+    }
+    if (options.path == '/api/v1/users/user/settings') {
+      body = const {'ui': <String, dynamic>{}};
+    }
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _Conversations extends Conversations {
+  @override
+  Future<List<Conversation>> build() async => const [];
+}
+
+class _Models extends Models {
+  @override
+  Future<List<Model>> build() async => const [_model];
+}
+
+class _Folders extends Folders {
+  @override
+  Future<List<Folder>> build() async => const [];
+}
+
+class _Tools extends ToolsList {
+  @override
+  Future<List<Tool>> build() async => const [];
+}
+
+/// The message box's files, one of them uploaded.
+class _Tray extends AttachedFilesNotifier {
+  @override
+  List<FileUploadState> build() => [
+    FileUploadState(
+      file: File('/tides/chart.txt'),
+      fileName: 'chart.txt',
+      fileSize: 1,
+      progress: 1,
+      status: FileUploadStatus.completed,
+      fileId: 'chart',
+    ),
+  ];
+}
+
+class _Storage extends Fake implements OptimizedStorageService {
+  @override
+  Future<Model?> getLocalDefaultModel() async => null;
+
+  @override
+  Future<void> saveLocalDefaultModel(Model? model) async {}
+}
+
+/// Starts a call as far as the question and the handover go.
+class _Calls implements VoiceCallLauncher {
+  _Calls(this.ref);
+  final Ref ref;
+  static int started = 0;
+
+  @override
+  Future<void> launch({
+    required bool startNewConversation,
+    EarlierMessagesYes? agreed,
+  }) async {
+    requireEarlierMessagesSent(ref, agreed);
+    // As a call does once it listens.
+    takeAgreedEarlierMessages(ref, agreed);
+    started++;
+  }
+}
+
+void main() {
+  late _Server server;
+  late ProviderContainer container;
+  final en = lookupAppLocalizations(const Locale('en'));
+
+  /// A cursor or a pulse can go on for ever: two seconds do for the rest.
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> mount(
+    WidgetTester tester, {
+    bool enforced = false,
+    bool file = false,
+    bool mayHaveOne = true,
+  }) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    addTearDown(() => PlatformUiCapabilities.debugPlatformOverride = null);
+    server = _Server();
+    _Calls.started = 0;
+    final api = ApiService(serverConfig: _home, workerManager: WorkerManager());
+    api.dio
+      ..httpClientAdapter = server
+      ..interceptors.clear();
+    final database = AppDatabase(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    addTearDown(database.close);
+    container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: database),
+        apiServiceProvider.overrideWithValue(api),
+        socketServiceProvider.overrideWithValue(null),
+        activeServerProvider.overrideWith((_) async => _home),
+        serverConfigsProvider.overrideWith((_) async => const [_home]),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        reviewerModeProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWithValue(enforced),
+        temporaryChatAllowedProvider.overrideWithValue(mayHaveOne),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        conversationsProvider.overrideWith(_Conversations.new),
+        modelsProvider.overrideWith(_Models.new),
+        foldersProvider.overrideWith(_Folders.new),
+        toolsListProvider.overrideWith(_Tools.new),
+        voiceCallLauncherProvider.overrideWith(_Calls.new),
+        if (file) attachedFilesProvider.overrideWith(_Tray.new),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'me',
+            username: 'me',
+            email: 'me@example.test',
+            role: 'user',
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(activeServerProvider.future);
+    await container.read(serverConfigsProvider.future);
+    container
+        .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+        .set(_home.id);
+    final originalErrorWidgetBuilder = ErrorWidget.builder;
+    final originalFlutterErrorOnError = FlutterError.onError;
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      ErrorWidget.builder = originalErrorWidgetBuilder;
+      FlutterError.onError = originalFlutterErrorOnError;
+    });
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: _chatId,
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: 'direct:reef:reef',
+            metadata: const {'backend': 'direct', 'directProfileId': 'reef'},
+            messages: [
+              ChatMessage(
+                id: 'q1',
+                role: 'user',
+                content: 'High tide?',
+                timestamp: DateTime.utc(2026),
+              ),
+              ChatMessage(
+                id: 'a1',
+                role: 'assistant',
+                content: 'At noon.',
+                model: 'direct:reef:reef',
+                timestamp: DateTime.utc(2026),
+                metadata: const {'transport': 'direct', 'parentId': 'q1'},
+              ),
+            ],
+          ),
+        );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const ChatPage(),
+        ),
+      ),
+    );
+    await settle(tester);
+    container.read(isManualModelSelectionProvider.notifier).set(true);
+    container.read(selectedModelProvider.notifier).set(_model);
+    await settle(tester);
+  }
+
+  String chat() => container.read(activeConversationProvider)!.id;
+  List<String> said() => [
+    for (final message in container.read(chatMessagesProvider))
+      // A regenerated answer stays as a version, which is not shown.
+      if (message.metadata?['archivedVariant'] != true) message.content.trim(),
+  ];
+  final field = find.descendant(
+    of: find.byType(ModernChatInput),
+    matching: find.byType(EditableText),
+  );
+  String typed(WidgetTester tester) =>
+      tester.widget<EditableText>(field).controller.text;
+  final regenerate = find.byWidgetPredicate(
+    (widget) => widget is Tooltip && widget.message == en.regenerate,
+  );
+  final question = find.text(en.earlierMessagesTitle('Home'));
+
+  Future<void> answer(WidgetTester tester, String button) async {
+    expect(question, findsOneWidget);
+    await tester.tap(find.text(button).last);
+    await settle(tester);
+    expect(question, findsNothing);
+  }
+
+  Future<void> send(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await settle(tester);
+  }
+
+  testWidgets('Send asks first: a no leaves the chat and the words, a yes goes '
+      'on with everything said, the tools and the terminal', (tester) async {
+    await mount(tester);
+    // The app's own rules for a model's tools and terminal.
+    container
+      ..listen(modelToolsAutoSelectionProvider, (_, _) {})
+      ..listen(modelTerminalAutoSelectionProvider, (_, _) {});
+    await settle(tester);
+    container.read(selectedToolIdsProvider.notifier).set(['tide-tables']);
+    container.read(selectedTerminalIdProvider.notifier).set('pier');
+    await tester.enterText(field, 'Low tide?');
+    await settle(tester);
+    await send(tester);
+    expect(
+      find.text(
+        '${en.earlierMessagesMessage('Harbor', 'Home')} '
+        '${en.earlierMessagesStaysTemporary}',
+      ),
+      findsOneWidget,
+    );
+    await answer(tester, en.cancel);
+    expect(server.asked, isEmpty);
+    expect(chat(), _chatId);
+    expect(said(), ['High tide?', 'At noon.']);
+    expect(typed(tester), 'Low tide?');
+
+    await send(tester);
+    await answer(tester, en.send);
+    expect(server.asked, [
+      ['High tide?', 'At noon.', 'Low tide?'],
+    ]);
+    expect(chat(), isNot(_chatId));
+    expect(said(), ['High tide?', 'At noon.', 'Low tide?', 'Low at six.']);
+    expect(typed(tester), isEmpty);
+    expect(container.read(selectedToolIdsProvider), ['tide-tables']);
+    expect(container.read(selectedTerminalIdProvider), 'pier');
+
+    // All of it has been there now.
+    await tester.enterText(field, 'And neap?');
+    await settle(tester);
+    await send(tester);
+    expect(question, findsNothing);
+    expect(server.asked, hasLength(2));
+  });
+
+  testWidgets('what is in the message box stays there when something else '
+      'takes the chat along', (tester) async {
+    await mount(tester, enforced: true, file: true);
+    await tester.enterText(field, 'Half a thought');
+    await settle(tester);
+    await tester.tap(regenerate);
+    await settle(tester);
+    // Every chat of this account is temporary: that goes without saying.
+    expect(
+      find.text(en.earlierMessagesMessage('Harbor', 'Home')),
+      findsOneWidget,
+    );
+    await answer(tester, en.cancel);
+    expect(said(), ['High tide?', 'At noon.']);
+    expect(chat(), _chatId);
+
+    await tester.tap(regenerate);
+    await settle(tester);
+    await answer(tester, en.send);
+    expect(server.asked, [
+      ['High tide?'],
+    ]);
+    expect(said(), ['High tide?', 'Low at six.']);
+    expect(chat(), isNot(_chatId));
+    expect(typed(tester), 'Half a thought');
+    expect(container.read(attachedFilesProvider).single.fileId, 'chart');
+  });
+
+  testWidgets('Edit asks: a no opens the editor with its words again, a yes '
+      'sends them', (tester) async {
+    await mount(tester);
+    final editor = find.descendant(
+      of: find.byType(AdaptiveTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .first
+        .onSelected();
+    await settle(tester);
+    await tester.enterText(editor.first, 'Spring tide?');
+    await tester.tap(find.text(en.save));
+    await settle(tester);
+    await answer(tester, en.cancel);
+    expect(said(), ['High tide?', 'At noon.']);
+    expect(
+      tester.widget<EditableText>(editor.first).controller.text,
+      'Spring tide?',
+    );
+
+    await tester.tap(find.text(en.save));
+    await settle(tester);
+    await answer(tester, en.send);
+    expect(server.asked, [
+      ['Spring tide?'],
+    ]);
+    expect(said(), ['Spring tide?', 'Low at six.']);
+  });
+
+  testWidgets('an account that may not have temporary chats is told so and not '
+      'asked, wherever a turn is asked for', (tester) async {
+    await mount(tester, mayHaveOne: false);
+    Future<void> isTold() async {
+      await settle(tester);
+      expect(question, findsNothing);
+      expect(find.text(en.temporaryChatCannotGoOn), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(field)).clearSnackBars();
+      await settle(tester);
+      expect(find.text(en.temporaryChatCannotGoOn), findsNothing);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('primary-btn-voice-call')));
+    await isTold();
+    expect(_Calls.started, 0);
+    await tester.tap(regenerate);
+    await isTold();
+    await tester.enterText(field, 'Low tide?');
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await isTold();
+    expect(typed(tester), 'Low tide?');
+
+    // A message that waited says it on its card.
+    final messages = container.read(chatMessagesProvider.notifier);
+    messages.updateMessageById('a1', (m) => m.copyWith(isStreaming: true));
+    await tester.pump();
+    container.read(chatDraftQueueProvider.notifier).enqueue('And neap?');
+    messages.finishStreaming();
+    await settle(tester);
+    expect(find.text(en.temporaryChatCannotGoOn), findsOneWidget);
+    expect(server.asked, isEmpty);
+    expect(chat(), _chatId);
+    expect(said(), ['High tide?', 'At noon.']);
+  });
+
+  testWidgets('a call asks before it starts', (tester) async {
+    await mount(tester);
+    await tester.tap(find.byKey(const ValueKey('primary-btn-voice-call')));
+    await settle(tester);
+    await answer(tester, en.cancel);
+    expect(_Calls.started, 0);
+    expect(chat(), _chatId);
+    await tester.tap(find.byKey(const ValueKey('primary-btn-voice-call')));
+    await settle(tester);
+    await answer(tester, en.send);
+    expect(_Calls.started, 1);
+    expect(chat(), isNot(_chatId));
+  });
+
+  testWidgets('a queued message waits for a yes to its own Send', (
+    tester,
+  ) async {
+    await mount(tester);
+    final messages = container.read(chatMessagesProvider.notifier);
+    messages.updateMessageById('a1', (m) => m.copyWith(isStreaming: true));
+    await tester.pump();
+    expect(
+      container.read(chatDraftQueueProvider.notifier).enqueue('Low tide?'),
+      isNotNull,
+    );
+    messages.finishStreaming();
+    await settle(tester);
+    expect(server.asked, isEmpty);
+
+    await tester.tap(find.byKey(const Key('chat-draft-queue-row')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
+    await settle(tester);
+    await answer(tester, en.cancel);
+    expect(server.asked, isEmpty);
+    expect(
+      container.read(activeChatDraftQueueProvider)?.drafts.single.text,
+      'Low tide?',
+    );
+
+    await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
+    await settle(tester);
+    await answer(tester, en.send);
+    expect(server.asked, [
+      ['High tide?', 'At noon.', 'Low tide?'],
+    ]);
+    expect(container.read(activeChatDraftQueueProvider), isNull);
+  });
+}

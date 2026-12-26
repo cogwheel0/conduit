@@ -7816,5 +7816,9 @@
   "toolSignInsDescription": "このサーバーで自分でサインインしたツール",
   "toolSignInsNone": "サインインしているツールはありません。",
   "toolSignOutConfirm": "{tool} からサインアウトしますか？もう一度使うにはサインインが必要です。",
-  "toolSignOutFailed": "サインアウトできませんでした。もう一度お試しください。"
+  "toolSignOutFailed": "サインアウトできませんでした。もう一度お試しください。",
+  "earlierMessagesTitle": "以前のメッセージを {server} に送信しますか？",
+  "earlierMessagesMessage": "{model} は {server} で動作しています。ここで続けるには、このチャットのこれまでの内容がすべてそこに送信されます。",
+  "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
+  "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。"
 }

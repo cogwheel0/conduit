@@ -5985,5 +5985,9 @@
   "toolSignInsDescription": "Outils de ce serveur auxquels vous vous êtes connecté",
   "toolSignInsNone": "Vous n'êtes connecté à aucun outil.",
   "toolSignOutConfirm": "Se déconnecter de {tool} ? Pour l'utiliser à nouveau, vous devrez vous connecter.",
-  "toolSignOutFailed": "Échec de la déconnexion. Réessayez."
+  "toolSignOutFailed": "Échec de la déconnexion. Réessayez.",
+  "earlierMessagesTitle": "Envoyer les messages précédents à {server} ?",
+  "earlierMessagesMessage": "{model} fonctionne sur {server}. Pour continuer ici, tout ce qui a été dit jusqu'à présent dans cette conversation y est envoyé.",
+  "earlierMessagesStaysTemporary": "La conversation reste temporaire.",
+  "earlierMessagesDocuments": "Le texte de vos documents reste sur cet appareil."
 }

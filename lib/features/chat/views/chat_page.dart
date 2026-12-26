@@ -130,14 +130,14 @@ import '../../navigation/widgets/chats_drawer.dart'
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_send_refusal_notice.dart';
+import '../widgets/earlier_messages_question.dart';
 import '../widgets/shared_link_notice.dart';
 import '../widgets/unlisted_chat_navigation.dart';
 import '../widgets/hermes_files_refused_notice.dart';
-import '../widgets/temporary_chat_refused_notice.dart';
 import '../services/once_stored.dart';
 import '../widgets/chat_branch_actions.dart';
 import '../widgets/chat_export_sheet.dart';
-import '../widgets/chat_comparison_widgets.dart';
 import '../widgets/model_selector_sheet.dart';
 import '../widgets/openwebui_chat_settings_sheet.dart';
 import '../widgets/modern_chat_input.dart';
@@ -1875,6 +1875,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     void Function(ChatSendPlaceholderHandle)? onSendPrepared,
     void Function(ChatSendPlaceholderHandle)? onDraftCommitted,
   }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
     final settlePinImmediately = debugShouldSettlePinImmediatelyForTesting(
       transcriptWasEmpty: ref.read(chatMessagesProvider).isEmpty,
     );
@@ -1885,7 +1886,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // knows why it can't be had.
     if (selectedModel == null) {
       final model = await takeModelForSend(
-        ProviderScope.containerOf(context, listen: false),
+        container,
         owner,
         stillSends: () =>
             mounted &&
@@ -1902,17 +1903,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ChatSendPlaceholderHandle? pendingSend;
     var pendingSends = const <ChatSendPlaceholderHandle>[];
     var didDispatch = false;
+    EarlierMessagesYes? agreed;
     try {
       if (compareModels == null) {
-        final preparing = prepareChatTurnBackend(
-          ref,
-          temporary: owner.temporary,
+        final asked = await runAskingForEarlierMessages(
+          context,
+          container,
+          (yes) async {
+            agreed = yes;
+            final preparing = prepareChatTurnBackend(
+              container,
+              temporary: owner.temporary,
+              agreed: yes,
+            );
+            if (preparing != null) await preparing;
+          },
         );
-        if (preparing != null) await preparing;
+        if (!asked) return false;
         if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
           return null;
         }
-        selectedModel = ref.read(selectedModelProvider);
+        selectedModel = turnModelNow(ref, agreed);
       }
       // Collect uploaded file IDs (including data URLs for images)
       final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
@@ -2002,6 +2013,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           contextAttachments: contextAttachments,
           askedBy: owner,
           backendPrepared: true,
+          agreed: agreed,
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
@@ -2057,53 +2069,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           duration: const Duration(seconds: 3),
         );
       }
-    } on ChatBackendNotReadyException catch (error) {
-      // Refused before anything was written; the draft stays for once the
-      // backend is signed in or set up.
-      if (mounted) showChatBackendNotReady(context, error.reason);
-      return false;
-    } on HermesFilesRefusedException catch (error) {
-      // Refused before anything was written; the draft and its files stay.
-      if (mounted) showHermesFilesRefused(context, error.reason);
-      return false;
-    } on ComparisonAdmissionException catch (error) {
-      // Refused before anything was written; the composer text is still there
-      // for the user to adjust and try again.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: comparisonAdmissionMessage(
-            AppLocalizations.of(context)!,
-            error,
-            models: ref.read(modelsProvider).asData?.value,
-          ),
-          type: AdaptiveSnackBarType.error,
-        );
-      }
-      return false;
-    } on ChatContextNotTakenException {
-      // Refused before anything was written; the draft and its context stay
-      // for the context to be removed or another model chosen.
-      if (mounted) showChatContextNotTaken(context);
-      return false;
-    } on TemporaryChatRefused catch (error) {
-      // Refused before anything was sent; the draft stays for once temporary
-      // chat is off.
-      if (mounted) showTemporaryChatRefused(context, error);
-      return false;
-    } on LibreChatReplyRunningException {
-      // Refused before anything was written; the draft stays for once the
-      // reply is done or stopped.
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!
-              .chatDataControlsResponseRunning,
-          type: AdaptiveSnackBarType.error,
-        );
-      }
-      return false;
     } catch (e, stackTrace) {
+      // Refused before anything was written: the draft and its files stay.
+      if (chatSendRefusalNotice(ref, e) case final say?) {
+        if (mounted) say(context);
+        return false;
+      }
       // With no turn in the chat, it was refused before anything was written.
       // Said only in the chat it was asked for, while that is on screen.
       final refusal = pendingSend == null ? fileRefusalOf(e) : null;
@@ -2838,9 +2809,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   Future<void> _handleVoiceCall() async {
     try {
-      await ref
-          .read(voiceCallLauncherProvider)
-          .launch(startNewConversation: false);
+      final launcher = ref.read(voiceCallLauncherProvider);
+      await runAskingForEarlierMessages(
+        context,
+        ProviderScope.containerOf(context, listen: false),
+        (agreed) =>
+            launcher.launch(startNewConversation: false, agreed: agreed),
+      );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'launch-failed',
@@ -4451,11 +4426,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     String assistantMessageId, {
     String? columnAnswerId,
   }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
-      await regenerateHistoricalMessageById(
-        ref,
-        assistantMessageId,
-        columnAnswerId: columnAnswerId,
+      await runAskingForEarlierMessages(
+        context,
+        container,
+        (agreed) => regenerateHistoricalMessageById(
+          container,
+          assistantMessageId,
+          agreed: agreed,
+          columnAnswerId: columnAnswerId,
+        ),
       );
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);

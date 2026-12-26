@@ -13,16 +13,22 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ComposerTextInsertionNotifier,
         chatComposerTextInsertionTargetId,
-        composerTextInsertionProvider;
+        composerTextInsertionProvider,
+        EarlierMessagesYes,
+        earlierMessagesNotSent,
+        prepareChatTurnBackend;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show mayStartTemporaryChat, selectedModelProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/chat_backend_not_ready_notice.dart'
     show chatBackendNotReadyMessage;
+import 'package:conduit/features/chat/widgets/earlier_messages_question.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/file_refusal_text.dart';
@@ -129,6 +135,14 @@ String? _refusalWords(
         final refusal? => _fileRefusalWords(l10n, refusal),
         null => switch (queue.backendRefusal) {
           final reason? => chatBackendNotReadyMessage(l10n, reason),
+          // The account may not have the chat the messages wait in.
+          null
+              when earlierMessagesNotSent(ref) != null &&
+                  !mayStartTemporaryChat(
+                    ref.watch,
+                    ref.watch(selectedModelProvider),
+                  ) =>
+            l10n.temporaryChatCannotGoOn,
           null => queue.refusal,
         },
       };
@@ -464,10 +478,34 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
     );
   }
 
+  /// Sends what waits for the user's Send. What refuses it but the question
+  /// asked first is the queue's to say, as it is sent.
+  Future<void> _sendWaiting() async {
+    final queue = _queue;
+    final container = ProviderScope.containerOf(context, listen: false);
+    EarlierMessagesYes? agreed;
+    try {
+      final mayGo = await runAskingForEarlierMessages(
+        context,
+        container,
+        (yes) async {
+          agreed = yes;
+          await prepareChatTurnBackend(container, agreed: yes);
+        },
+      );
+      if (!mayGo) return;
+    } catch (_) {}
+    queue.retryAdmission(agreed: agreed);
+  }
+
   Future<void> _sendNow(QueuedChatDraft draft) async {
     final l10n = AppLocalizations.of(context)!;
     final outcome = await _queue.sendNow(draft.id);
     if (!mounted) return;
+    if (outcome == ChatDraftSendNowOutcome.admissionFailed &&
+        earlierMessagesNotSent(ref) != null) {
+      return _sendWaiting();
+    }
     switch (outcome) {
       case ChatDraftSendNowOutcome.admitted:
         _close();
@@ -592,7 +630,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                 key: const Key('chat-draft-queue-retry'),
                 text: queue.admissionFailed ? l10n.retry : l10n.send,
                 isCompact: true,
-                onPressed: _queue.retryAdmission,
+                onPressed: () => unawaited(_sendWaiting()),
               ),
             ],
             // "Sent when the response finishes" is not so while they wait
