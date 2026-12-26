@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
+import 'package:conduit_core/features/web_embed/page_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -113,7 +114,8 @@ void main() {
 
     test('keep to the same limits', () {
       expect(cases['maxMessageLength'], kVisualizationMaxMessageChars);
-      expect(cases['maxSendLength'], kVisualizationMaxSendMessageChars);
+      expect(cases['maxSendLength'], kPageMessageMaxChars);
+      expect(cases['maxErrorLength'], kVisualizationMaxErrorChars);
     });
 
     for (final item in cases['fromPage'] as List) {

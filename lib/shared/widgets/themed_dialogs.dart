@@ -92,6 +92,32 @@ class ThemedDialogs {
     bool barrierDismissible = true,
     bool goesWithPage = false,
     BuildContext? anchorContext,
+  }) async =>
+      await ask(
+        context,
+        title: title,
+        message: message,
+        confirmText: confirmText,
+        cancelText: cancelText,
+        isDestructive: isDestructive,
+        barrierDismissible: barrierDismissible,
+        goesWithPage: goesWithPage,
+        anchorContext: anchorContext,
+      ) ??
+      false;
+
+  /// [confirm], but null where nobody answered: the question went with the page
+  /// it was over. It never completes where the navigator itself went.
+  static Future<bool?> ask(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String? confirmText,
+    String? cancelText,
+    bool isDestructive = false,
+    bool barrierDismissible = true,
+    bool goesWithPage = false,
+    BuildContext? anchorContext,
   }) async {
     final l10n = AppLocalizations.of(context);
     final effectiveConfirmText = confirmText ?? l10n?.confirm ?? 'Confirm';
@@ -122,7 +148,7 @@ class ThemedDialogs {
       // The system alert from iOS 26 answers a press with no haptic of its
       // own; the earlier Cupertino alert keeps its behaviour.
       final answerHaptic = PlatformUiCapabilities.usesNativeIOS26;
-      final completer = Completer<bool>();
+      bool? answer;
       await AdaptiveAlertDialog.show(
         context: context,
         title: title,
@@ -133,7 +159,7 @@ class ThemedDialogs {
             title: effectiveCancelText,
             onPressed: () {
               if (answerHaptic) unawaited(ConduitHaptics.selectionClick());
-              if (!completer.isCompleted) completer.complete(false);
+              answer ??= false;
             },
             style: AlertActionStyle.cancel,
           ),
@@ -141,7 +167,7 @@ class ThemedDialogs {
             title: effectiveConfirmText,
             onPressed: () {
               if (answerHaptic) unawaited(ConduitHaptics.selectionClick());
-              if (!completer.isCompleted) completer.complete(true);
+              answer ??= true;
             },
             style: isDestructive
                 ? AlertActionStyle.destructive
@@ -149,42 +175,46 @@ class ThemedDialogs {
           ),
         ],
       );
-      if (!completer.isCompleted) completer.complete(false);
-      return completer.future;
+      return answer;
     }
 
     // Android — fully themed Material dialog.
+    // A tap beside it and Back say no as well.
+    var closed = false;
     final result = await showDialog<bool>(
       context: context,
       anchorPoint: popupAnchorOf(context),
       barrierDismissible: barrierDismissible,
       builder: (ctx) {
         final theme = ctx.conduitTheme;
-        return buildBase(
-          context: ctx,
-          title: title,
-          content: Text(
-            message,
-            style: AppTypography.bodyMediumStyle.copyWith(
-              color: theme.textSecondary,
+        return PopScope<bool>(
+          onPopInvokedWithResult: (didPop, _) => closed = closed || didPop,
+          child: buildBase(
+            context: ctx,
+            title: title,
+            content: Text(
+              message,
+              style: AppTypography.bodyMediumStyle.copyWith(
+                color: theme.textSecondary,
+              ),
             ),
+            actions: [
+              ConduitTextButton(
+                text: effectiveCancelText,
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
+              ConduitTextButton(
+                text: effectiveConfirmText,
+                onPressed: () => Navigator.of(ctx).pop(true),
+                isDestructive: isDestructive,
+                isPrimary: !isDestructive,
+              ),
+            ],
           ),
-          actions: [
-            ConduitTextButton(
-              text: effectiveCancelText,
-              onPressed: () => Navigator.of(ctx).pop(false),
-            ),
-            ConduitTextButton(
-              text: effectiveConfirmText,
-              onPressed: () => Navigator.of(ctx).pop(true),
-              isDestructive: isDestructive,
-              isPrimary: !isDestructive,
-            ),
-          ],
         );
       },
     );
-    return result ?? false;
+    return result ?? (closed ? false : null);
   }
 
   /// Where an action sheet appears: over [anchorContext] when it is laid

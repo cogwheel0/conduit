@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The yes/no questions on iOS 26: a destructive one is a system action sheet,
@@ -228,4 +231,38 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
+
+  testWidgets('a tap beside the question says no, and one that goes with its page '
+      'has no answer', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    PlatformUiCapabilities.debugNativeIOS26Override = false;
+    final router = GoRouter(
+      initialLocation: '/chat',
+      routes: [
+        GoRoute(path: '/chat', builder: (_, _) => const Text('Chat')),
+        GoRoute(path: '/other', builder: (_, _) => const Text('Other')),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    final answers = <bool?>[];
+    Future<void> ask() async {
+      unawaited(
+        ThemedDialogs.ask(
+          tester.element(find.text('Chat')),
+          title: 'Send this?',
+          message: 'Show June',
+        ).then(answers.add),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await ask();
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    await ask();
+    router.go('/other');
+    await tester.pumpAndSettle();
+    expect(answers, [false, null]);
+  });
 }

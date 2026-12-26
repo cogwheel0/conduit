@@ -161,9 +161,11 @@ void main() {
     final page = pages.page(query);
     final library = pages.library(chart);
     await pumpEventQueue();
+    expect(server.asked, [endsWith('/chart.umd.min.js')]);
     container.read(_session.notifier).renew();
     known.complete('');
     await pumpEventQueue();
+    expect(server.asked.skip(1), [endsWith('/purify.min.js')]);
     container.read(_session.notifier).renew();
     answer.complete();
     expect((await page).purifier, contains('harbour.example'));
@@ -188,10 +190,11 @@ void main() {
     await use('pier');
     known.complete('');
     await refused;
+    expect(server.asked, isEmpty);
   });
 
   test(
-    'the scripts are read once for an account, and anew for another',
+    'the scripts are read once for a server, and anew for another',
     () async {
       await use('harbour');
       await pages.page(query);
@@ -240,6 +243,7 @@ void main() {
         ),
       );
       await pumpEventQueue();
+      expect(server.asked, [endsWith('/purify.min.js')]);
       await use('pier');
       answer.complete();
       await refused;
