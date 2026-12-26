@@ -368,9 +368,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   /// more ahead of their turn, in the middle of a sign-in too.
   void _refreshSoon() => _refreshWaits ??= afterRefresh(ref.container, () {
     _refreshWaits = null;
-    if (!ref.mounted) return;
-    _clear();
-    _refreshListed();
+    if (ref.mounted) _refreshListed();
   });
 
   /// One wait at a time: it reads what there is once it is over.
@@ -541,6 +539,9 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     if (api == null) {
       return;
     }
+    // Whoever asks: the server is told of no chat of the last session's, and
+    // what it answers is not emptied with them.
+    _clear();
     final ids = chatIds
         .where((id) => id.isNotEmpty && !isTemporaryChat(id))
         .toList();
