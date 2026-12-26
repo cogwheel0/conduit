@@ -50,7 +50,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   // Over the open chat as it is by then: its settings or its name may have
   // changed since the send read [active].
   Conversation withTurn(Conversation open) =>
-      _askedLast(open, route.binding).copyWith(
+      asToldTo(open, route.profile).copyWith(
         model: route.model.id,
         messages: allMessages,
         updatedAt: DateTime.now(),

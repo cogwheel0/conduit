@@ -135,10 +135,9 @@ Future<void> _sendMessageInternal(
       : _readOpenWebUiAuthSessionEpoch(ref);
   final selectedModelCandidate = libreChatSelected;
   final choices = agreed?._takenChoices;
-  final reasoningEffortAtSendStart = _reasoningEffortOf(
-    ref,
-    selectedModelCandidate,
-  );
+  final reasoningEffortAtSendStart = choices != null
+      ? choices.reasoningEffort
+      : _reasoningEffortOf(ref, selectedModelCandidate);
   final webSearchAtSendStart =
       choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&

@@ -1,6 +1,8 @@
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'
+    show DirectConnectionProfile;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
@@ -81,12 +83,52 @@ Conversation keepAccountAnswered(Conversation previous, Conversation next) =>
 
 /// The temporary chat [conversation] as the account's from here on, whoever
 /// answered in it.
-Conversation asTheAccounts(Conversation conversation) =>
-    conversation.copyWith(
-      metadata: {...conversation.metadata, _kAccountAnswered: true}
-        ..remove('backend')
-        ..remove('directProfileId'),
-    );
+Conversation asTheAccounts(Conversation conversation) => conversation.copyWith(
+  metadata: {...conversation.metadata, _kAccountAnswered: true}
+    ..remove('backend')
+    ..remove('directProfileId')
+    ..remove(_kToldConnection),
+);
+
+const _kToldConnection = 'toldConnection';
+
+/// Which connection an open temporary chat was last sent to in full, by its id
+/// and address; null where that is the account's server, or no one yet.
+String? toldConnectionOf(Conversation conversation) =>
+    conversation.metadata['backend'] == kDirectTransport
+    ? '${conversation.metadata[_kToldConnection] ?? ''}'
+    : null;
+
+/// [conversation], a chat in which [profile] is asked next and so told all of
+/// it.
+Conversation asToldTo(
+  Conversation conversation,
+  DirectConnectionProfile profile,
+) => conversation.copyWith(
+  metadata: <String, dynamic>{
+    ...conversation.metadata,
+    'backend': kDirectTransport,
+    'directProfileId': profile.id,
+    _kToldConnection: connectionTold(profile),
+  },
+);
+
+/// [conversation] with the mark [before] has, or with none as that one: what it
+/// was told since never went out.
+Conversation asToldBefore(Conversation conversation, Conversation before) {
+  const mark = ['backend', 'directProfileId', _kToldConnection];
+  return conversation.copyWith(
+    metadata: <String, dynamic>{
+      for (final MapEntry(:key, :value) in conversation.metadata.entries)
+        if (!mark.contains(key)) key: value,
+      for (final key in mark) key: ?before.metadata[key],
+    },
+  );
+}
+
+/// [profile] as [toldConnectionOf] names it.
+String connectionTold(DirectConnectionProfile profile) =>
+    '${profile.id} ${profile.baseUrl}';
 
 /// [conversation] for what belongs to its owner, as its settings do: a
 /// temporary chat of an account's without the mark that a Direct connection
