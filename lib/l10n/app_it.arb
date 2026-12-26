@@ -6005,5 +6005,6 @@
   "toolSignInsDescription": "Strumenti di questo server a cui hai effettuato l'accesso",
   "toolSignInsNone": "Non hai effettuato l'accesso a nessuno strumento.",
   "toolSignOutConfirm": "Uscire da {tool}? Per usarlo di nuovo dovrai accedere.",
-  "toolSignOutFailed": "Impossibile uscire. Riprova."
+  "toolSignOutFailed": "Impossibile uscire. Riprova.",
+  "terminalFileTooLongToCopy": "Questo file è troppo lungo per essere copiato. Scaricalo invece."
 }

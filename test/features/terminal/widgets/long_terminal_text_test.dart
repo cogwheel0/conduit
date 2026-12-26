@@ -16,16 +16,18 @@ void main() {
   ].join('\n');
 
   late String? clipboard;
-  late bool clipboardFull;
+  late String? refusal;
 
   Future<void> open(WidgetTester tester, String text) async {
     clipboard = null;
-    clipboardFull = false;
+    refusal = null;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
         if (call.method == 'Clipboard.setData') {
-          if (clipboardFull) throw PlatformException(code: 'error');
+          if (refusal case final message?) {
+            throw PlatformException(code: 'error', message: message);
+          }
           clipboard = (call.arguments as Map)['text'] as String?;
         }
         return null;
@@ -103,11 +105,20 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(find.text('Copy'), findsOne);
 
-      clipboardFull = true;
-      await tester.tap(find.text('Copy'));
-      await tester.pump();
-      expect(find.text('Copied'), findsNothing);
-      expect(find.text('Something went wrong. Please try again.'), findsOne);
+      for (final (message, words) in [
+        (
+          'android.os.TransactionTooLargeException: data parcel size '
+              '10485860 bytes',
+          'This file is too long to copy. Download it instead.',
+        ),
+        ('Not allowed', 'Something went wrong. Please try again.'),
+      ]) {
+        refusal = message;
+        await tester.tap(find.text('Copy'));
+        await tester.pump();
+        expect(find.text('Copied'), findsNothing);
+        expect(find.text(words), findsOne);
+      }
     });
   }
 

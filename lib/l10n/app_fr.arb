@@ -6005,5 +6005,6 @@
   "toolSignInsDescription": "Outils de ce serveur auxquels vous vous êtes connecté",
   "toolSignInsNone": "Vous n'êtes connecté à aucun outil.",
   "toolSignOutConfirm": "Se déconnecter de {tool} ? Pour l'utiliser à nouveau, vous devrez vous connecter.",
-  "toolSignOutFailed": "Échec de la déconnexion. Réessayez."
+  "toolSignOutFailed": "Échec de la déconnexion. Réessayez.",
+  "terminalFileTooLongToCopy": "Ce fichier est trop long pour être copié. Téléchargez-le plutôt."
 }

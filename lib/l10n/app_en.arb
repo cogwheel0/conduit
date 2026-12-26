@@ -14488,5 +14488,9 @@
   "toolSignOutFailed": "Couldn't sign out. Try again.",
   "@toolSignOutFailed": {
     "description": "On the Tool Sign-Ins page under a tool whose Sign Out did not work."
+  },
+  "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
+  "@terminalFileTooLongToCopy": {
+    "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."
   }
 }

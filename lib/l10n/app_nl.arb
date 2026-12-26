@@ -6004,5 +6004,6 @@
   "toolSignInsDescription": "Hulpmiddelen op deze server waarbij je zelf bent ingelogd",
   "toolSignInsNone": "Je bent bij geen enkel hulpmiddel ingelogd.",
   "toolSignOutConfirm": "Uitloggen bij {tool}? Om het weer te gebruiken moet je opnieuw inloggen.",
-  "toolSignOutFailed": "Uitloggen is mislukt. Probeer het opnieuw."
+  "toolSignOutFailed": "Uitloggen is mislukt. Probeer het opnieuw.",
+  "terminalFileTooLongToCopy": "Dit bestand is te lang om te kopiëren. Download het in plaats daarvan."
 }

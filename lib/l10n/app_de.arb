@@ -6005,5 +6005,6 @@
   "toolSignInsDescription": "Werkzeuge auf diesem Server, bei denen du dich selbst angemeldet hast",
   "toolSignInsNone": "Du bist bei keinem Werkzeug angemeldet.",
   "toolSignOutConfirm": "Bei {tool} abmelden? Um es wieder zu nutzen, musst du dich erneut anmelden.",
-  "toolSignOutFailed": "Abmelden fehlgeschlagen. Versuche es noch einmal."
+  "toolSignOutFailed": "Abmelden fehlgeschlagen. Versuche es noch einmal.",
+  "terminalFileTooLongToCopy": "Diese Datei ist zu lang zum Kopieren. Lade sie stattdessen herunter."
 }

@@ -8142,5 +8142,6 @@
   "toolSignInsDescription": "Nástroje na tomto serveru, ke kterým jste se sami přihlásili",
   "toolSignInsNone": "Nejste přihlášeni k žádnému nástroji.",
   "toolSignOutConfirm": "Odhlásit se od nástroje {tool}? Chcete-li ho znovu používat, budete se muset přihlásit.",
-  "toolSignOutFailed": "Odhlášení se nezdařilo. Zkuste to znovu."
+  "toolSignOutFailed": "Odhlášení se nezdařilo. Zkuste to znovu.",
+  "terminalFileTooLongToCopy": "Tento soubor je na zkopírování příliš dlouhý. Místo toho ho stáhněte."
 }

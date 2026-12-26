@@ -29,11 +29,14 @@ class LongTerminalText extends StatefulWidget {
   State<LongTerminalText> createState() => _LongTerminalTextState();
 }
 
+/// Why the clipboard did not take the text.
+enum _Refusal { tooLong, other }
+
 class _LongTerminalTextState extends State<LongTerminalText> {
   late List<TextPiece> _pieces = textPieces(widget.text);
   final _joined = _JoinedPieces();
   bool _copied = false;
-  bool _copyFailed = false;
+  _Refusal? _refusal;
   Timer? _copiedShown;
 
   @override
@@ -50,12 +53,15 @@ class _LongTerminalTextState extends State<LongTerminalText> {
   }
 
   Future<void> _copy() async {
-    var copied = false;
+    _Refusal? refusal;
     try {
       await Clipboard.setData(ClipboardData(text: sanitizeUtf16(widget.text)));
-      copied = true;
     } on PlatformException catch (error) {
-      // Android's holds about a megabyte.
+      // Android's takes about a megabyte, less while the app hands other
+      // things over, so only trying tells.
+      refusal = '${error.message}'.contains('TransactionTooLarge')
+          ? _Refusal.tooLong
+          : _Refusal.other;
       DebugLogger.warning(
         'copy-failed',
         scope: 'terminal/files',
@@ -65,10 +71,10 @@ class _LongTerminalTextState extends State<LongTerminalText> {
     if (!mounted) return;
     _copiedShown?.cancel();
     setState(() {
-      _copied = copied;
-      _copyFailed = !copied;
+      _copied = refusal == null;
+      _refusal = refusal;
     });
-    if (!copied) return;
+    if (refusal != null) return;
     unawaited(ConduitHaptics.lightImpact());
     unawaited(
       SemanticsService.sendAnnouncement(
@@ -118,13 +124,16 @@ class _LongTerminalTextState extends State<LongTerminalText> {
               ),
             ),
           ),
-          if (_copyFailed)
+          if (_refusal case final refusal?)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.sm),
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  l10n.errorMessage,
+                  switch (refusal) {
+                    _Refusal.tooLong => l10n.terminalFileTooLongToCopy,
+                    _Refusal.other => l10n.errorMessage,
+                  },
                   style: AppTypography.bodySmallStyle.copyWith(
                     color: theme.error,
                   ),

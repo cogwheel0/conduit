@@ -6005,5 +6005,6 @@
   "toolSignInsDescription": "你在此服务器上自行登录的工具",
   "toolSignInsNone": "你未登录任何工具。",
   "toolSignOutConfirm": "要退出登录 {tool} 吗？再次使用时需要重新登录。",
-  "toolSignOutFailed": "无法退出登录。请重试。"
+  "toolSignOutFailed": "无法退出登录。请重试。",
+  "terminalFileTooLongToCopy": "此文件过长，无法复制。请改为下载。"
 }

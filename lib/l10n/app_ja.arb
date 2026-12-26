@@ -7836,5 +7836,6 @@
   "toolSignInsDescription": "このサーバーで自分でサインインしたツール",
   "toolSignInsNone": "サインインしているツールはありません。",
   "toolSignOutConfirm": "{tool} からサインアウトしますか？もう一度使うにはサインインが必要です。",
-  "toolSignOutFailed": "サインアウトできませんでした。もう一度お試しください。"
+  "toolSignOutFailed": "サインアウトできませんでした。もう一度お試しください。",
+  "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。"
 }
