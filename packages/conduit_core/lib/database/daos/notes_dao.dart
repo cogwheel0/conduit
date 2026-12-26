@@ -892,14 +892,18 @@ LIMIT 1
   });
 
   /// The note a recording made in note [id] goes to: that one, by the id it has
-  /// now, or the copy that is left of it ([letGoneNoteGo]).
+  /// now, or the copy that is left of it ([letGoneNoteGo]), or of that copy.
   Future<String> noteOfRecording(String id) async {
-    final noteId = await _resolveLocalRemapTarget(id);
-    if (await getNote(noteId) != null) return noteId;
-    final copy = await attachedDatabase.syncMetaDao.getValue(
-      SyncMetaDao.noteCopyKey(noteId),
-    );
-    return copy == null ? noteId : _resolveLocalRemapTarget(copy);
+    final passed = <String>{};
+    var noteId = await _resolveLocalRemapTarget(id);
+    while (passed.add(noteId) && await getNote(noteId) == null) {
+      final copy = await attachedDatabase.syncMetaDao.getValue(
+        SyncMetaDao.noteCopyKey(noteId),
+      );
+      if (copy == null) break;
+      noteId = await _resolveLocalRemapTarget(copy);
+    }
+    return noteId;
   }
 
   /// The server refused to delete the note: what this device holds of it goes

@@ -37,7 +37,7 @@ class _Offline extends ConnectivityStatusNotifier {
 /// written in it stays as a conflict copy.
 void main() {
   test('a recording that waits for a note deleted elsewhere is found in the '
-      'copy that is left of it', () async {
+      'copy that is left of it, and in the copy of that copy', () async {
     final root = await Directory.systemTemp.createTemp('gone_note_recording_');
     addTearDown(() => root.delete(recursive: true));
     final db = AppDatabase(NativeDatabase.memory());
@@ -105,13 +105,17 @@ void main() {
       );
       waiting.add(item.id);
     }
-    await db.notesDao.updateNoteWithOutbox(
-      'herons',
-      data: Value(jsonEncode(says('Two'))),
-      localUpdatedAtNs: 2,
-      enqueue: true,
-    );
-    await db.notesDao.letGoneNoteGo('herons');
+    Future<void> writtenInAndGone(String id, String md) async {
+      await db.notesDao.updateNoteWithOutbox(
+        id,
+        data: Value(jsonEncode(says(md))),
+        localUpdatedAtNs: 2,
+        enqueue: true,
+      );
+      await db.notesDao.letGoneNoteGo(id);
+    }
+
+    await writtenInAndGone('herons', 'Two');
 
     Future<List<String>> found() async {
       final row = (await db.select(db.notes).get()).single;
@@ -131,14 +135,19 @@ void main() {
       return [for (final item in controller.pending) item.id];
     }
 
-    check(await found()).unorderedEquals(waiting);
-    final copy = (await db.select(db.notes).get()).single;
-    await remapper.remapNote(
-      localId: copy.id,
-      serverId: 'copy-1',
-      serverCreatedAt: 3,
-      serverUpdatedAt: 3,
-    );
+    // The copy is sent, and goes the same way.
+    for (final sent in ['copy-1', 'copy-2']) {
+      check(await found()).unorderedEquals(waiting);
+      final copy = (await db.select(db.notes).get()).single;
+      await remapper.remapNote(
+        localId: copy.id,
+        serverId: sent,
+        serverCreatedAt: 3,
+        serverUpdatedAt: 3,
+      );
+      check(await found()).unorderedEquals(waiting);
+      await writtenInAndGone(sent, 'After $sent');
+    }
     check(await found()).unorderedEquals(waiting);
   });
 }
