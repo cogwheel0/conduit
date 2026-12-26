@@ -83,17 +83,19 @@ final class QueuedAnswerTests: XCTestCase {
       "tailscaleNoRoute": strings.tailscaleAlwaysNoRoute,
       "tailscaleNotConnected": strings.tailscaleAlwaysNotConnected,
       "savedServersUnread": strings.savedServersUnread,
-      "settingsUnread": strings.settingsUnread, "failed": strings.chatQueuedFailedMessage,
+      "settingsUnread": strings.settingsUnread, "httpsOnly": strings.serverTakesHttpsOnly,
+      "failed": strings.chatQueuedFailedMessage,
       "offline": strings.chatQueuedOfflineMessage, "pending": strings.chatQueuedPendingMessage,
     ]
-    for testCase in file["cases"] as! [[String: Any]] {
+    let cases = file["cases"] as! [[String: Any]]
+    for testCase in cases + (file["httpsOnlyCases"] as! [[String: Any]]) {
       let name = testCase["name"] as! String
       let waits = testCase["waits"] as! [String: Any]
       let expected = testCase["expected"] as! [String: String]
       let card = TranscriptWords(strings).queued(
         QueuedCompletionDto(
           failed: waits["failed"] as? Bool ?? false, offline: waits["offline"] as? Bool ?? false,
-          errorType: waits["settingsUnread"] as? Bool == true ? "settingsUnread" : nil,
+          errorType: ["settingsUnread", "httpsOnly"].first { waits[$0] as? Bool == true },
           parentGone: waits["parentGone"] as? Bool ?? false, alwaysRefused: waits["alwaysRefused"] as? String))
       XCTAssertEqual(card.title, try XCTUnwrap(titles[expected["title"]!], name), name)
       if expected["line"] == "none" {
