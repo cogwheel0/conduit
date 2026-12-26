@@ -1666,6 +1666,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "certificatePem": "-----BEGIN CERTIFICATE-----",
   "certificateLabel": "client.pem",
+  "allowPlainHttp": false,
   "filledWith": {
     "id": "azure",
     "name": "Azure",

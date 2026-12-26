@@ -21046,6 +21046,10 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
   public var privateKeyPem: String?
   public var privateKeyLabel: String?
   public var privateKeyPassword: String?
+  /// The user agreed to send this connection's key or headers unencrypted
+  /// (asked when the daemon refuses with `invalidParams` and
+  /// `reason: plainHttpConsent`).
+  public var allowPlainHttp: Bool
   /// The connection as the window was given it when its form was filled.
   /// The edit is refused (`resource.conflict`) once anything the form can
   /// edit is saved otherwise by now. Null asks nothing.
@@ -21073,6 +21077,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     privateKeyPem: String? = nil,
     privateKeyLabel: String? = nil,
     privateKeyPassword: String? = nil,
+    allowPlainHttp: Bool = false,
     filledWith: DirectConnectionSummary? = nil
   ) {
     self.id = id
@@ -21096,6 +21101,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = privateKeyPem
     self.privateKeyLabel = privateKeyLabel
     self.privateKeyPassword = privateKeyPassword
+    self.allowPlainHttp = allowPlainHttp
     self.filledWith = filledWith
   }
 
@@ -21121,6 +21127,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     case privateKeyPem
     case privateKeyLabel
     case privateKeyPassword
+    case allowPlainHttp
     case filledWith
   }
 
@@ -21147,6 +21154,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = try container.decodeIfPresent(String.self, forKey: .privateKeyPem)
     self.privateKeyLabel = try container.decodeIfPresent(String.self, forKey: .privateKeyLabel)
     self.privateKeyPassword = try container.decodeIfPresent(String.self, forKey: .privateKeyPassword)
+    self.allowPlainHttp = try container.decodeIfPresent(Bool.self, forKey: .allowPlainHttp) ?? false
     self.filledWith = try container.decodeIfPresent(DirectConnectionSummary.self, forKey: .filledWith)
   }
 
@@ -21173,6 +21181,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.privateKeyPem, forKey: .privateKeyPem)
     try container.encodeIfPresent(self.privateKeyLabel, forKey: .privateKeyLabel)
     try container.encodeIfPresent(self.privateKeyPassword, forKey: .privateKeyPassword)
+    try container.encode(self.allowPlainHttp, forKey: .allowPlainHttp)
     try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
@@ -59526,7 +59535,7 @@ let wireEntries: [UInt64] = [
   0x94c74b64d5e5, // dto DictationTarget
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
-  0xe0e259967dce, // dto DirectConnectionEdit
+  0x3dde62c49084, // dto DirectConnectionEdit
   0x0785edf50bce, // dto DirectConnectionList
   0x35fbe5da3857, // dto DirectConnectionSummary
   0xe102756a4960, // dto DirectContextLimit
