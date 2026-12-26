@@ -1558,20 +1558,29 @@ final class ChatsService {
   Future<void> _deleteNow(String id) async {
     bool isOpen(String id) =>
         _container.read(activeConversationProvider)?.id == id;
+    // Never on the server: forgetting it here is the whole delete.
+    Future<void> forget(String chatId) async {
+      _temporary.delete(chatId);
+      // The app's own page, where it shows the chat.
+      if (isOpen(chatId)) {
+        await mutations.deleteConversation(_container, chatId);
+      }
+      await directFiles?.releaseChat(chatId);
+      _events?.emit(
+        ConduitEventSpecs.chatsChanged,
+        ChatsChanged(chatId: chatId),
+      );
+    }
+
     final now = _temporary.now(id, isOpen: isOpen);
     switch (now) {
-      // Never on the server: forgetting it here is the whole delete.
       case TemporaryChatKept(:final chatId):
-        _temporary.delete(chatId);
-        // The app's own page, where it shows the chat.
-        if (isOpen(chatId)) {
-          await mutations.deleteConversation(_container, chatId);
-        }
-        await directFiles?.releaseChat(chatId);
-        _events?.emit(
-          ConduitEventSpecs.chatsChanged,
-          ChatsChanged(chatId: chatId),
-        );
+        await forget(chatId);
+      // Kept by the app alone. A save under way must hear that it was
+      // deleted, not that the app closed it.
+      case NoTemporaryChat(:final chatId)
+          when turns?.appChatTemporary(chatId) ?? false:
+        await forget(chatId);
       case TemporaryChatEnded(:final chatId):
         await directFiles?.releaseChat(chatId);
       case NoTemporaryChat(:final chatId):
