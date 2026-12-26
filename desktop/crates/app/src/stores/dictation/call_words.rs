@@ -2,9 +2,17 @@
 
 use conduit_protocol::{CallReport, CallReportKind};
 
-use super::DictationStore;
+use super::{DictationStore, Phase};
 
 impl DictationStore {
+    /// Closes the microphone and lets what was said become words, also when
+    /// it is being transcribed already.
+    pub fn finish(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        if self.phase != Phase::Transcribing {
+            self.stop(cx);
+        }
+    }
+
     /// `text`, heard in the daemon's listen `listen`.
     pub fn words_report(&self, listen: i64, text: &str, done: bool) -> CallReport {
         CallReport {

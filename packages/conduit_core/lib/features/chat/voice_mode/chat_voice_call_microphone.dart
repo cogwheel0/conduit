@@ -70,10 +70,15 @@ extension _LastWords on ChatVoiceModeController {
   /// muted.
   Future<void> _sendLastWords(Future<String> coming, int token) async {
     final pauses = _facts.pauses;
+    final turn = _facts.turn;
     final language = _transcriptLanguage;
-    // A pause throws it away, and a reply asked for meanwhile goes first.
+    // A pause throws it away, and so does anything said or asked for since,
+    // also once its reply is over.
     bool dropped() =>
-        !_isCurrent(token) || pauses != _facts.pauses || _replying;
+        !_isCurrent(token) ||
+        pauses != _facts.pauses ||
+        turn != _facts.turn ||
+        _replying;
 
     final String words;
     try {

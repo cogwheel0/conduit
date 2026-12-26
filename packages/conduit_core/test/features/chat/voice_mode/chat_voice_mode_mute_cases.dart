@@ -71,6 +71,26 @@ void _muteTests() {
     }),
   );
 
+  test(
+    'what was said before a mute is not sent once something newer was, also '
+    'when that has its reply',
+    () => onFakeTime(() async {
+      final call = await _startMuteCall();
+      final recognized = Completer<String>();
+      call.input.lastWords = recognized.future;
+
+      await call.controller.toggleMute();
+      await call.controller.toggleMute();
+      await call.input.completeCurrent('Is the pier open');
+      await _until(() => call.tts.finishedTexts.isNotEmpty);
+      await _until(() => call.state.phase == ChatVoiceModePhase.listening);
+      recognized.complete('When does the ferry leave');
+      await Future<void>.delayed(const Duration(seconds: 3));
+      check(call.sent).deepEquals(['Is the pier open']);
+      await _stopsAtOnce(call.controller);
+    }),
+  );
+
   for (final (what, words, then) in [
     ('a cough', 'Um.', (ChatVoiceModeController call) async {}),
     ('silence', '', (ChatVoiceModeController call) async {}),
