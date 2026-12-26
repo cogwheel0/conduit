@@ -17,6 +17,8 @@ import 'package:conduit_core/sync/deletion_reconcile.dart'
         kReconcileMaxPurgeFraction,
         kReconcileMinCandidatesForValve,
         reconcileValveSample;
+import 'package:conduit_core/sync/missing_chat_bodies.dart'
+    show isFailureOfAll, kMostUnreadable;
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
@@ -99,6 +101,7 @@ class NoteDeletionReconcile {
           scope: 'sync/reconcile',
           data: {'last': last, 'now': now},
         );
+        await _readAgain(reader);
         return const ReconcileResult(ran: false);
       }
     }
@@ -153,10 +156,14 @@ class NoteDeletionReconcile {
         if (!listed.containsKey(id)) id,
     ];
     await _showListed(listed, reader);
-    // One that could not be read is asked for with the next sync.
-    final readAll = await _readMissing(listed);
+    // One that could not be read is asked for with the next sync, without the
+    // list.
+    final unread = await _read(await _missing(listed));
+    if (_readerAccountId?.call() == reader) {
+      await _db.syncMetaDao.setNotesStillToRead(reader, unread);
+    }
     if (candidates.isEmpty) {
-      if (readAll) await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
+      await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
       return const ReconcileResult(ran: true);
     }
 
@@ -284,7 +291,7 @@ class NoteDeletionReconcile {
 
     // A note left for want of an answer is asked about with the next sync, not
     // a day later.
-    if (!unknown && readAll) {
+    if (!unknown) {
       await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
     }
     return ReconcileResult(
@@ -308,32 +315,59 @@ class NoteDeletionReconcile {
     }
   }
 
-  /// Reads the notes of [listed] that are not here, and not deleted here
-  /// either, or that are newer than the copy held here; whether each was
-  /// answered for.
-  Future<bool> _readMissing(Map<String, int?> listed) async {
-    final adapter = _adapter;
-    if (adapter == null) return true;
+  /// The notes of [listed] that are not here, and not deleted here either, or
+  /// that are newer than the copy held here.
+  Future<List<String>> _missing(Map<String, int?> listed) async {
     final held = await _db.notesDao.heldNoteDates();
     bool older(int? here, int? there) =>
         here != null && there != null && here < there;
-    final missing = [
+    return [
       for (final MapEntry(key: id, value: date) in listed.entries)
         if (!held.containsKey(id) || older(held[id], date)) id,
     ];
+  }
+
+  /// Asks for the notes the last full list named and nobody could read yet.
+  Future<void> _readAgain(String? reader) async {
+    final ids = await _db.syncMetaDao.getNotesStillToRead(reader);
+    if (ids.isEmpty) return;
+    // Gone twice is gone.
+    final unread = await _read(ids, unlessGone: true);
+    if (_readerAccountId?.call() != reader) return;
+    await _db.syncMetaDao.setNotesStillToRead(reader, unread);
+  }
+
+  /// Reads and stores [ids], and returns those still to be read, the ones that
+  /// failed last. A failure that is not the note's own ends it, and so do
+  /// [kMostUnreadable] that are. The server's 403 is an answer. Its 404, for a
+  /// note it has just listed, can be a proxy's: it is one [unlessGone].
+  Future<List<String>> _read(
+    List<String> ids, {
+    bool unlessGone = false,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) return const [];
     var next = 0;
-    var answered = true;
+    var goesOn = true;
+    final failed = <String>[];
     Future<void> worker() async {
-      while (answered && next < missing.length) {
-        final id = missing[next++];
+      while (goesOn && next < ids.length) {
+        final id = ids[next++];
         try {
           final raw = await adapter.fetchRaw(id);
-          if (raw != null) await adapter.mergeServer(raw);
+          if (raw != null) {
+            await adapter.mergeServer(raw);
+          } else if (!unlessGone) {
+            failed.add(id);
+          }
         } catch (error, stackTrace) {
           if (error is SyncTerminalException && error.statusCode == 403) {
             continue;
           }
-          answered = false;
+          failed.add(id);
+          if (isFailureOfAll(error) || failed.length >= kMostUnreadable) {
+            goesOn = false;
+          }
           DebugLogger.error(
             'note-reconcile-missing-unread',
             scope: 'sync/reconcile',
@@ -348,7 +382,7 @@ class NoteDeletionReconcile {
     await Future.wait([
       for (var i = 0; i < kAdapterPullFetchConcurrency; i++) worker(),
     ]);
-    return answered;
+    return [...ids.skip(next), ...failed];
   }
 
   /// Whether every probe in [reconcileValveSample] of [candidates] answers
