@@ -480,10 +480,8 @@ final class ChatsService {
 
     follow(openWebUiChatActionAllowedProvider('export'));
     follow(openWebUiChatPermissionsProvider);
-    // As loaded: a read that fails and is retried says nothing new.
-    follow(
-      libreChatCapabilitiesProvider.select((state) => state.asData?.value),
-    );
+    // As last loaded: a read that fails and is retried says nothing new.
+    follow(libreChatCapabilitiesProvider.select((state) => state.value));
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);

@@ -243,6 +243,16 @@ void main() {
         away = false;
         async.elapse(const Duration(seconds: 20));
         check(said).equals(1);
+
+        // Known once, they are read again: not to be had, then as before.
+        final before = reads;
+        away = true;
+        container.invalidate(libreChatCapabilitiesProvider);
+        async.elapse(const Duration(seconds: 20));
+        away = false;
+        async.elapse(const Duration(seconds: 20));
+        check(reads).isGreaterThan(before + 1);
+        check(said).equals(1);
         container.dispose();
         async.flushMicrotasks();
       });
