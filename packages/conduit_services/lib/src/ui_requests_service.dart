@@ -30,7 +30,9 @@ import 'event_bus.dart';
 /// asked again because the answer to it was held back ([askHermesApproval]).
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
-    : _promptTimeout = promptTimeout ?? const Duration(minutes: 5);
+    : _promptTimeout = promptTimeout ?? const Duration(minutes: 5) {
+    _events.tap(_followRemaps);
+  }
 
   final EventBus _events;
 
@@ -43,6 +45,43 @@ final class UiRequestsService implements UiRequestPort {
 
   final Map<String, ({UiRequest request, Completer<UiResponse> answer})>
   _pending = <String, ({UiRequest request, Completer<UiResponse> answer})>{};
+
+  /// Chats' new ids by their old ones (`route.remap`).
+  final Map<String, String> _moved = <String, String>{};
+
+  /// A chat's id moved: the requests that name it do so by its new one from
+  /// now on, also for a window that connects later ([pending]).
+  void _followRemaps(String event, String? _, Map<String, dynamic> payload) {
+    if (event != ConduitEvents.routeRemap) return;
+    final remap = RouteRemap.fromJson(payload);
+    if (remap.fromId == remap.toId) return;
+    // An id a chat has again leads nowhere.
+    _moved
+      ..remove(remap.toId)
+      ..[remap.fromId] = remap.toId;
+    _pending.updateAll(
+      (_, entry) => (request: _named(entry.request), answer: entry.answer),
+    );
+  }
+
+  /// [request] with its chat's id of today.
+  UiRequest _named(UiRequest request) {
+    String? now(Object? id) {
+      String? current;
+      for (var next = _moved[id]; next != null; next = _moved[next]) {
+        current = next;
+      }
+      return current;
+    }
+
+    final detail = now(request.detail['chatId']);
+    final arg = now(request.messageArgs['chatId']);
+    if (detail == null && arg == null) return request;
+    return request.copyWith(
+      detail: {...request.detail, 'chatId': ?detail},
+      messageArgs: {...request.messageArgs, 'chatId': ?arg},
+    );
+  }
 
   /// Requests a window answered (not settled with their default), until
   /// the one who asked reads the answer.
@@ -92,6 +131,7 @@ final class UiRequestsService implements UiRequestPort {
     String message = '',
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   }) async {
     final response = await _ask(
       UiRequestKind.confirm,
@@ -101,6 +141,7 @@ final class UiRequestsService implements UiRequestPort {
         'confirmLabel': ?confirmLabel,
         'cancelLabel': ?cancelLabel,
       },
+      detail: <String, dynamic>{'chatId': ?chatId},
     );
     return response.choice == 'allow';
   }
@@ -318,13 +359,14 @@ final class UiRequestsService implements UiRequestPort {
     required String serverName,
     required String toolName,
     required String argumentsJson,
+    String? chatId,
     Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpAppToolCall,
       messageCode: 'mcpApp.toolCall',
       args: <String, String>{'serverName': serverName, 'toolName': toolName},
-      detail: <String, dynamic>{'arguments': argumentsJson},
+      detail: <String, dynamic>{'arguments': argumentsJson, 'chatId': ?chatId},
       until: until,
     );
     return response.choice == 'allow';
@@ -336,12 +378,14 @@ final class UiRequestsService implements UiRequestPort {
   /// settled as refused and every window closes its card.
   Future<bool> askMcpAppOpenLink({
     required String url,
+    String? chatId,
     Future<void>? until,
   }) async {
     final response = await _ask(
       UiRequestKind.mcpAppOpenLink,
       messageCode: 'mcpApp.openLink',
       args: <String, String>{'url': url},
+      detail: <String, dynamic>{'chatId': ?chatId},
       until: until,
     );
     return response.choice == 'allow';
@@ -602,16 +646,18 @@ final class UiRequestsService implements UiRequestPort {
     Future<void>? until,
     bool held = false,
   }) {
-    final request = UiRequest(
-      requestId: _uuid.v4(),
-      kind: kind,
-      messageCode: messageCode,
-      messageArgs: args,
-      detail: detail,
-      timeoutMs: timeout?.inMilliseconds,
-      defaultChoice: defaultChoice,
-      inputType: inputType,
-      options: options,
+    final request = _named(
+      UiRequest(
+        requestId: _uuid.v4(),
+        kind: kind,
+        messageCode: messageCode,
+        messageArgs: args,
+        detail: detail,
+        timeoutMs: timeout?.inMilliseconds,
+        defaultChoice: defaultChoice,
+        inputType: inputType,
+        options: options,
+      ),
     );
     // Nobody to ask means the conservative answer, now. Waiting would hang
     // the turn on a question that cannot be seen.
@@ -676,11 +722,14 @@ final class UiRequestsService implements UiRequestPort {
   /// detail is unchanged, or nothing waits for it.
   bool refresh(String requestId, Map<String, dynamic> detail) {
     final entry = _pending[requestId];
-    if (entry == null ||
-        const DeepCollectionEquality().equals(entry.request.detail, detail)) {
+    if (entry == null) return false;
+    final request = _named(entry.request.copyWith(detail: detail));
+    if (const DeepCollectionEquality().equals(
+      entry.request.detail,
+      request.detail,
+    )) {
       return false;
     }
-    final request = entry.request.copyWith(detail: detail);
     _pending[requestId] = (request: request, answer: entry.answer);
     _events.emit(ConduitEventSpecs.uiRequest, request);
     return true;

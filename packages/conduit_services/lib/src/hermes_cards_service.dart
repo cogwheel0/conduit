@@ -345,6 +345,7 @@ final class HermesCardsService {
     final sessionId = hermesSessionOf(watch.chatId);
     if (service is! HermesDesktopApiService ||
         sessionId == null ||
+        _connection.isElsewhere(sessionId) ||
         watch.closed ||
         identical(watch.queueReading, service) ||
         (!force &&
@@ -604,6 +605,10 @@ final class HermesCardsService {
     final service = _desktop();
     final chatId = request.chatId;
     final storedId = chatId == null ? null : hermesSessionOf(chatId);
+    // What is being typed there is not another connection's to read.
+    if (storedId != null && _connection.isElsewhere(storedId)) {
+      return const HermesCompletions();
+    }
     final result = await _guard(() => complete(service, storedId));
     return HermesCompletions(
       items: <HermesCompletionDto>[
@@ -640,6 +645,7 @@ final class HermesCardsService {
   );
 
   HermesBackgroundWorkController _controller(String chatId) {
+    _sessionOf(chatId);
     final watch = _watches[chatId];
     if (watch == null) {
       throw const RpcError(
@@ -693,7 +699,8 @@ final class HermesCardsService {
   // hermes.context.*
   // ---------------------------------------------------------------------------
 
-  /// The Hermes session behind [chatId]: a Hermes chat's own.
+  /// The Hermes session behind [chatId]: a Hermes chat's own. Refused for one
+  /// of another connection than the one in use.
   String _sessionOf(String chatId) {
     final sessionId = hermesSessionOf(chatId);
     if (sessionId == null) {
@@ -702,6 +709,7 @@ final class HermesCardsService {
         debugMessage: 'not a Hermes chat',
       );
     }
+    _connection.requireSession(sessionId);
     return sessionId;
   }
 

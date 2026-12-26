@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/apple_pcc_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/connectivity_port.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -53,6 +54,8 @@ void main() {
       runtime.container.read(workerPortProvider),
       isNot(isA<InlineWorkerPort>()),
     );
+    // A note deleted elsewhere would go although a recording waits for it.
+    expect(runtime.container.read(noteAudioUploadStoreProvider), isNotNull);
   });
 
   test("Apple's models run through the window, never on Apple's servers", () {

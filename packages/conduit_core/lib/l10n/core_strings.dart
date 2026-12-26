@@ -1309,9 +1309,9 @@ abstract base class CoreStrings {
   /// Shown under a page (an artifact a model made) when what the user changed in it couldn't be saved, as the server can't be reached.
   String get artifactSaveOffline;
 
-  /// It isn't known whether a change was saved, because your server didn't answer. Check it once your server can be reached.
+  /// It isn't known whether a change was saved. Check it once your server can be reached.
   ///
-  /// Shown under a page (an artifact a model made) when the server didn't answer what the user changed in it, so that it may be saved or not. The page still shows the change.
+  /// Shown under a page (an artifact a model made) when the app couldn't find out whether what the user changed in it was saved: the server gave no answer or an error, and couldn't be asked afterwards. The page still shows the change.
   String get artifactSaveUnknown;
 
   /// Switch to {name}?
@@ -1339,7 +1339,7 @@ abstract base class CoreStrings {
   /// First line of the dialog shown before a chat whose own Hermes connection was removed, or moved to another server, goes on with the connection in use.
   String get hermesConnectionRemovedPromptMessage;
 
-  /// If you continue, everything said in this chat so far is sent to {name}, which starts a new session with it.
+  /// If you continue, the messages so far, as many as fit, are sent to {name}, which starts a new session with them. Files may be left out.
   ///
   /// Second line of the dialog shown before a chat whose own Hermes connection was removed goes on with the connection in use, which is sent the chat so far.
   String hermesConnectionRemovedSendsHistory(Object name);
@@ -2132,7 +2132,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get artifactSaveOffline => 'A change wasn\'t saved, because your server can\'t be reached.';
 
   @override
-  String get artifactSaveUnknown => 'It isn\'t known whether a change was saved, because your server didn\'t answer. Check it once your server can be reached.';
+  String get artifactSaveUnknown => 'It isn\'t known whether a change was saved. Check it once your server can be reached.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Switch to $name?';
@@ -2150,7 +2150,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'The Hermes connection of this chat was removed, or now points to another server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'If you continue, everything said in this chat so far is sent to $name, which starts a new session with it.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'If you continue, the messages so far, as many as fit, are sent to $name, which starts a new session with them. Files may be left out.';
 
   @override
   String get continueAction => 'Continue';
@@ -2934,7 +2934,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get artifactSaveOffline => 'Změna se neuložila, protože server není dostupný.';
 
   @override
-  String get artifactSaveUnknown => 'Není známo, zda se změna uložila, protože server neodpověděl. Zkontrolujte ji, až bude server dostupný.';
+  String get artifactSaveUnknown => 'Není známo, zda se změna uložila. Zkontrolujte ji, až bude server dostupný.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Přepnout na $name?';
@@ -2952,7 +2952,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Připojení Hermes tohoto chatu bylo odebráno nebo teď vede na jiný server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Pokud budete pokračovat, vše, co v tomto chatu dosud zaznělo, se odešle do připojení $name, které s tím začne novou relaci.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Pokud budete pokračovat, dosavadní zprávy se v rozsahu, který se vejde, odešlou do připojení $name, které s nimi začne novou relaci. Soubory mohou chybět.';
 
   @override
   String get continueAction => 'Pokračovat';
@@ -3736,7 +3736,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get artifactSaveOffline => 'Eine Änderung wurde nicht gespeichert, weil dein Server nicht erreichbar ist.';
 
   @override
-  String get artifactSaveUnknown => 'Es ist nicht bekannt, ob eine Änderung gespeichert wurde, weil dein Server nicht geantwortet hat. Prüfe sie, sobald dein Server erreichbar ist.';
+  String get artifactSaveUnknown => 'Es ist nicht bekannt, ob eine Änderung gespeichert wurde. Prüfe sie, sobald dein Server erreichbar ist.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Zu $name wechseln?';
@@ -3754,7 +3754,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Die Hermes-Verbindung dieses Chats wurde entfernt oder führt jetzt zu einem anderen Server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Wenn du fortfährst, wird alles, was in diesem Chat bisher gesagt wurde, an $name gesendet und dort eine neue Sitzung damit begonnen.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Wenn du fortfährst, werden die bisherigen Nachrichten, so viele wie passen, an $name gesendet und dort eine neue Sitzung damit begonnen. Dateien fehlen dabei eventuell.';
 
   @override
   String get continueAction => 'Weiter';
@@ -4538,7 +4538,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get artifactSaveOffline => 'Un cambio no se guardó porque no se puede acceder a tu servidor.';
 
   @override
-  String get artifactSaveUnknown => 'No se sabe si un cambio se guardó, porque tu servidor no respondió. Compruébalo cuando se pueda acceder a tu servidor.';
+  String get artifactSaveUnknown => 'No se sabe si un cambio se guardó. Compruébalo cuando se pueda acceder a tu servidor.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '¿Cambiar a $name?';
@@ -4556,7 +4556,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'La conexión de Hermes de este chat se eliminó o ahora apunta a otro servidor.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Si continúas, todo lo dicho hasta ahora en este chat se envía a $name, que inicia una sesión nueva con ello.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si continúas, los mensajes anteriores, tantos como quepan, se envían a $name, que inicia una sesión nueva con ellos. Puede que falten archivos.';
 
   @override
   String get continueAction => 'Continuar';
@@ -5340,7 +5340,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get artifactSaveOffline => 'Une modification n\'a pas été enregistrée, car votre serveur est injoignable.';
 
   @override
-  String get artifactSaveUnknown => 'On ne sait pas si une modification a été enregistrée, car votre serveur n\'a pas répondu. Vérifiez-la dès que votre serveur est joignable.';
+  String get artifactSaveUnknown => 'On ne sait pas si une modification a été enregistrée. Vérifiez-la dès que votre serveur est joignable.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passer à $name ?';
@@ -5358,7 +5358,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'La connexion Hermes de cette conversation a été supprimée ou mène désormais à un autre serveur.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Si vous continuez, tout ce qui a été dit jusqu\'ici dans cette conversation est envoyé à $name, qui démarre une nouvelle session avec.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Si vous continuez, les messages précédents, dans la limite de ce qui tient, sont envoyés à $name, qui démarre une nouvelle session avec ces messages. Des fichiers peuvent manquer.';
 
   @override
   String get continueAction => 'Continuer';
@@ -6142,7 +6142,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get artifactSaveOffline => 'Una modifica non è stata salvata perché il tuo server non è raggiungibile.';
 
   @override
-  String get artifactSaveUnknown => 'Non si sa se una modifica è stata salvata, perché il server non ha risposto. Controllala quando il server sarà raggiungibile.';
+  String get artifactSaveUnknown => 'Non si sa se una modifica è stata salvata. Controllala quando il server sarà raggiungibile.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Passare a $name?';
@@ -6160,7 +6160,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'La connessione Hermes di questa chat è stata rimossa o ora punta a un altro server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Se continui, tutto ciò che è stato detto finora in questa chat viene inviato a $name, che avvia una nuova sessione con questi messaggi.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Se continui, i messaggi precedenti, quanti ne entrano, vengono inviati a $name, che avvia una nuova sessione con questi messaggi. Alcuni file potrebbero mancare.';
 
   @override
   String get continueAction => 'Continua';
@@ -6944,7 +6944,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get artifactSaveOffline => 'サーバーに接続できないため、保存されなかった変更があります。';
 
   @override
-  String get artifactSaveUnknown => 'サーバーから応答がなかったため、保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。';
+  String get artifactSaveUnknown => '保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name に切り替えますか？';
@@ -6962,7 +6962,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'このチャットの Hermes 接続は削除されたか、別のサーバーを指すようになりました。';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '続けると、このチャットのこれまでの内容がすべて $name に送信され、それをもとに新しいセッションが始まります。';
+  String hermesConnectionRemovedSendsHistory(Object name) => '続けると、これまでのメッセージが収まる範囲で $name に送信され、それをもとに新しいセッションが始まります。ファイルは含まれないことがあります。';
 
   @override
   String get continueAction => '続行';
@@ -7746,7 +7746,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get artifactSaveOffline => '서버에 연결할 수 없어 저장되지 않은 변경 내용이 있습니다.';
 
   @override
-  String get artifactSaveUnknown => '서버가 응답하지 않아 저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요.';
+  String get artifactSaveUnknown => '저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '$name(으)로 전환할까요?';
@@ -7764,7 +7764,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => '이 채팅의 Hermes 연결이 삭제되었거나 이제 다른 서버를 가리킵니다.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '계속하면 이 채팅에서 지금까지 나눈 모든 내용이 $name(으)로 전송되고, 그 내용으로 새 세션이 시작됩니다.';
+  String hermesConnectionRemovedSendsHistory(Object name) => '계속하면 지금까지의 메시지가 들어가는 만큼 $name(으)로 전송되고, 그 메시지로 새 세션이 시작됩니다. 파일은 빠질 수 있습니다.';
 
   @override
   String get continueAction => '계속';
@@ -8548,7 +8548,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get artifactSaveOffline => 'Een wijziging is niet opgeslagen, omdat je server niet bereikbaar is.';
 
   @override
-  String get artifactSaveUnknown => 'Het is niet bekend of een wijziging is opgeslagen, omdat je server niet antwoordde. Controleer dit zodra je server bereikbaar is.';
+  String get artifactSaveUnknown => 'Het is niet bekend of een wijziging is opgeslagen. Controleer dit zodra je server bereikbaar is.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Overschakelen naar $name?';
@@ -8566,7 +8566,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'De Hermes-verbinding van deze chat is verwijderd of verwijst nu naar een andere server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Als je doorgaat, wordt alles wat tot nu toe in deze chat is gezegd naar $name gestuurd, die er een nieuwe sessie mee begint.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Als je doorgaat, worden de berichten tot nu toe, zoveel als er passen, naar $name gestuurd, die er een nieuwe sessie mee begint. Bestanden kunnen ontbreken.';
 
   @override
   String get continueAction => 'Doorgaan';
@@ -9350,7 +9350,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get artifactSaveOffline => 'Zmiana nie została zapisana, ponieważ serwer jest nieosiągalny.';
 
   @override
-  String get artifactSaveUnknown => 'Nie wiadomo, czy zmiana została zapisana, bo serwer nie odpowiedział. Sprawdź ją, gdy serwer będzie osiągalny.';
+  String get artifactSaveUnknown => 'Nie wiadomo, czy zmiana została zapisana. Sprawdź ją, gdy serwer będzie osiągalny.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Przełączyć na „$name”?';
@@ -9368,7 +9368,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Połączenie Hermes tego czatu zostało usunięte lub prowadzi teraz do innego serwera.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Jeśli będziesz kontynuować, wszystko, co dotąd powiedziano w tym czacie, zostanie wysłane do połączenia „$name”, które rozpocznie z tym nową sesję.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Jeśli będziesz kontynuować, dotychczasowe wiadomości, tyle, ile się zmieści, zostaną wysłane do połączenia „$name”, które rozpocznie z nimi nową sesję. Plików może brakować.';
 
   @override
   String get continueAction => 'Kontynuuj';
@@ -10152,7 +10152,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get artifactSaveOffline => 'Одно из изменений не сохранено, потому что сервер недоступен.';
 
   @override
-  String get artifactSaveUnknown => 'Неизвестно, сохранилось ли одно из изменений: сервер не ответил. Проверьте его, когда сервер станет доступен.';
+  String get artifactSaveUnknown => 'Неизвестно, сохранилось ли одно из изменений. Проверьте его, когда сервер станет доступен.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Переключиться на $name?';
@@ -10170,7 +10170,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Подключение Hermes этого чата удалено или теперь ведёт на другой сервер.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Если вы продолжите, всё сказанное в этом чате до сих пор будет отправлено подключению $name, которое начнёт с этим новый сеанс.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Если вы продолжите, предыдущие сообщения, сколько поместится, будут отправлены подключению $name, которое начнёт с ними новый сеанс. Файлы могут не попасть.';
 
   @override
   String get continueAction => 'Продолжить';
@@ -10954,7 +10954,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get artifactSaveOffline => 'Zmena sa neuložila, pretože server nie je dostupný.';
 
   @override
-  String get artifactSaveUnknown => 'Nie je známe, či sa zmena uložila, pretože server neodpovedal. Skontrolujte ju, keď bude server dostupný.';
+  String get artifactSaveUnknown => 'Nie je známe, či sa zmena uložila. Skontrolujte ju, keď bude server dostupný.';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => 'Prepnúť na $name?';
@@ -10972,7 +10972,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => 'Pripojenie Hermes tohto chatu bolo odstránené alebo teraz vedie na iný server.';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => 'Ak budete pokračovať, všetko, čo v tomto chate doteraz odznelo, sa odošle do pripojenia $name, ktoré s tým začne novú reláciu.';
+  String hermesConnectionRemovedSendsHistory(Object name) => 'Ak budete pokračovať, doterajšie správy sa v rozsahu, ktorý sa zmestí, odošlú do pripojenia $name, ktoré s nimi začne novú reláciu. Súbory môžu chýbať.';
 
   @override
   String get continueAction => 'Pokračovať';
@@ -11756,7 +11756,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get artifactSaveOffline => '由于无法连接你的服务器，有一项更改未保存。';
 
   @override
-  String get artifactSaveUnknown => '服务器没有响应，因此不清楚某项更改是否已保存。请在能够连接服务器后检查。';
+  String get artifactSaveUnknown => '不清楚某项更改是否已保存。请在能够连接服务器后检查。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切换到 $name？';
@@ -11774,7 +11774,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 连接已被移除，或现在指向另一台服务器。';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '如果继续，此聊天到目前为止的所有内容都会发送到 $name，并由其据此开始新会话。';
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果继续，之前的消息会在容量允许的范围内发送到 $name，并由其据此开始新会话。文件可能不会包含在内。';
 
   @override
   String get continueAction => '继续';
@@ -12558,7 +12558,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get artifactSaveOffline => '由於無法連線至你的伺服器，有一項變更未儲存。';
 
   @override
-  String get artifactSaveUnknown => '伺服器沒有回應，因此不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。';
+  String get artifactSaveUnknown => '不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。';
 
   @override
   String hermesSwitchConnectionPromptTitle(Object name) => '切換到 $name？';
@@ -12576,7 +12576,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get hermesConnectionRemovedPromptMessage => '此聊天的 Hermes 連線已被移除，或現在指向另一部伺服器。';
 
   @override
-  String hermesConnectionRemovedSendsHistory(Object name) => '如果繼續，此聊天到目前為止的所有內容都會傳送到 $name，並由其據此開始新的工作階段。';
+  String hermesConnectionRemovedSendsHistory(Object name) => '如果繼續，先前的訊息會在容量允許的範圍內傳送到 $name，並由其據此開始新的工作階段。檔案可能不會包含在內。';
 
   @override
   String get continueAction => '繼續';
