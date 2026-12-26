@@ -950,7 +950,8 @@ void main() {
     );
     expect(replies.stopped, 0, reason: 'a reply was stopped for nothing');
     expect(saved.outcome, ServerAddressChangeOutcome.notSaved);
-    expect(saved.problem, ServerAddressProblemCode.differentServer);
+    expect(saved.problem, ServerAddressProblemCode.savedOnAnotherServer);
+    expect(saved.savedAs, 'Annex');
     expect(
       (await list()).addresses.singleWhere((a) => a.id == inUse.id).url,
       inUse.url,
@@ -1067,7 +1068,8 @@ void main() {
     );
     expect(replies.stopped, 0, reason: 'a reply was stopped for nothing');
     expect(saved.outcome, ServerAddressChangeOutcome.notSaved);
-    expect(saved.problem, ServerAddressProblemCode.differentServer);
+    expect(saved.problem, ServerAddressProblemCode.savedOnAnotherServer);
+    expect(saved.savedAs, 'Annex');
   });
 
   test('a header saved during the check keeps an in-use edit its own: '

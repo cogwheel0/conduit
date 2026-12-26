@@ -656,7 +656,8 @@ void main() {
         joining
             ? null
             : const ServerAddressProblemFailure(
-                ServerAddressProblem.differentServer,
+                ServerAddressProblem.savedOnAnotherServer,
+                savedAs: 'Other',
               ),
       );
       check(urls).unorderedEquals([http.url, '$https/']);

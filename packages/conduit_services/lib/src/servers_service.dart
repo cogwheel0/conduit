@@ -669,7 +669,7 @@ final class ServersService {
           outcome: ServerAddressChangeOutcome.done,
           addresses: addresses,
         );
-      case core.ServerAddressNotSaved(:final problem):
+      case core.ServerAddressNotSaved(:final problem, :final savedAs):
         final question = asked;
         if (problem == null && question != null) {
           // Kept for the call that answers it.
@@ -683,6 +683,7 @@ final class ServersService {
         return ServerAddressSaveResult(
           outcome: ServerAddressChangeOutcome.notSaved,
           problem: problem == null ? null : _code(problem),
+          savedAs: savedAs,
           addresses: await _addressesNow(checked.serverId),
         );
     }
@@ -1060,6 +1061,9 @@ final class ServersService {
       return ServerAddressSaveResult(
         outcome: ServerAddressChangeOutcome.notSaved,
         problem: unusable.problem,
+        savedAs: failure is core.ServerAddressProblemFailure
+            ? failure.savedAs
+            : null,
         errorText: unusable.errorText,
       );
     }

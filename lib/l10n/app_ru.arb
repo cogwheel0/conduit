@@ -4726,6 +4726,7 @@
   "accountsAddressName": "Название (необязательно)",
   "accountsAddressNameHint": "Домашняя сеть, Tailscale…",
   "accountsAddressDifferentServer": "Этот адрес ведёт на другой сервер или к другому аккаунту на нём.",
+  "accountsAddressSavedAs": "Этот адрес уже сохранён как {server}. Чтобы использовать его, переключитесь на свой аккаунт на этом сервере: Настройки › Аккаунты.",
   "accountsAddressNeedsSignIn": "Сначала войдите в аккаунт на этом сервере, чтобы адрес можно было проверить.",
   "accountsRemoveAddress": "Удалить адрес",
   "accountsRemoveAddressMessage": "Conduit перестанет пробовать этот адрес. Вход в ваши аккаунты сохранится.",

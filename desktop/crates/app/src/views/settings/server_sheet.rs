@@ -1412,13 +1412,10 @@ impl AddressEditor {
                             save.proxy = None;
                         }
                         _ => {
-                            return match (result.problem, result.error_text) {
-                                (Some(p), _) => {
-                                    fail(cx, words::server_address_problem(p, None, &l10n), false)
-                                }
-                                (None, Some(text)) => fail(cx, text, false),
+                            return match words::server_address_not_saved(&result, &l10n) {
+                                Some(text) => fail(cx, text, false),
                                 // The user chose not to go on.
-                                (None, None) => stop(cx),
+                                None => stop(cx),
                             };
                         }
                     }

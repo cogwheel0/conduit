@@ -55,6 +55,8 @@ void main() {
     ServerAddressProblem.serverMissing: (l) => l.errorMessage,
     ServerAddressProblem.differentServer: (l) =>
         l.accountsAddressDifferentServer,
+    ServerAddressProblem.savedOnAnotherServer: (l) =>
+        l.accountsAddressSavedAs('Reef'),
     ServerAddressProblem.needsSignIn: (l) => l.accountsAddressNeedsSignIn,
     ServerAddressProblem.proxySessionRevoked: (l) => l.proxyAuthFailed,
   };
@@ -66,7 +68,12 @@ void main() {
       for (final MapEntry(key: problem, value: words) in before.entries) {
         check(
           because: '${problem.name} in $locale',
-          serverAddressProblemText(problem, l10n, headerName: 'X-Gate'),
+          serverAddressProblemText(
+            problem,
+            l10n,
+            headerName: 'X-Gate',
+            savedAs: 'Reef',
+          ),
         ).equals(words(l10n));
       }
     }

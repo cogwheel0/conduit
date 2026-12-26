@@ -47,10 +47,16 @@ fn a_server_typed_with_http_is_offered_its_https_address(cx: &mut TestAppContext
     let (form, vcx) = cx.add_window_view(move |window, cx| ServerForm::new(stores, window, cx));
     let done = json!({"outcome": "done"});
     let failed = json!({"outcome": "notSaved", "problem": "unreachable"});
+    let elsewhere = json!({
+        "outcome": "notSaved",
+        "problem": "savedOnAnotherServer",
+        "savedAs": "Home Lab",
+    });
     let left = json!({"outcome": "notSaved"});
     for (yes, moved, added, error) in [
         (false, &done, Some(HTTP), false),
         (true, &failed, None, true),
+        (true, &elsewhere, None, true),
         (true, &left, None, false),
         (true, &done, Some(HTTPS), false),
     ] {
@@ -81,6 +87,9 @@ fn a_server_typed_with_http_is_offered_its_https_address(cx: &mut TestAppContext
             assert!(!f.busy);
             if added.is_none() {
                 assert_eq!(f.error.is_some(), error);
+                // The server it is saved on is named.
+                let named = f.error.as_ref().is_some_and(|e| e.contains("Home Lab"));
+                assert_eq!(named, moved == &elsewhere);
             } else {
                 assert_eq!(Some(f.url.read(cx).value().as_ref()), added);
             }
