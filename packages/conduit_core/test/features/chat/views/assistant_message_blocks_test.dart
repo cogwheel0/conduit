@@ -686,6 +686,9 @@ void main() {
       'Tides first.',
     ]);
     expect(pieces('Edited here.', more, streaming: false), ['Edited here.']);
+    // The answer has no output any more: nothing of it is kept.
+    expect(pieces(render(done), done), ['Tides first.', 'done:In short.']);
+    expect(pieces(render(done), null), ['Tides first.']);
     expect(pieces('Plain.', null), ['Plain.']);
     expect(pieces(' ', null), isEmpty);
   });

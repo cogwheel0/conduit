@@ -39,8 +39,9 @@ Map<String, dynamic> _compaction(String status, [String? summary]) => {
 ChatMessage _answer(
   List<Map<String, dynamic>> output, {
   bool streaming = false,
+  String id = 'answer',
 }) => ChatMessage(
-  id: 'answer',
+  id: id,
   role: 'assistant',
   content: renderStructuredOutputBlocks(parseOpenWebUIStructuredOutput(output)),
   timestamp: DateTime.utc(2026, 12, 26),
@@ -132,6 +133,47 @@ void main() {
     );
     check(words('Compacting context…').evaluate()).isEmpty();
     check(words('Context compaction failed').evaluate()).isNotEmpty();
+  });
+
+  testWidgets('a line stays open when the one before it goes', (tester) async {
+    final output = [
+      _text('Tides first.'),
+      _compaction('in_progress'),
+      _compaction('completed', 'Earlier, in short.'),
+    ];
+    await show(tester, answer(_answer(output, streaming: true)));
+    await tester.tap(find.text('Context compacted'));
+    await tester.pump();
+    check(words('in short.').evaluate()).isNotEmpty();
+
+    // Finished: the one that never ended is hidden.
+    await show(tester, answer(_answer(output)));
+    check(words('Compacting context…').evaluate()).isEmpty();
+    check(words('in short.').evaluate()).isNotEmpty();
+  });
+
+  testWidgets("another answer in its place has none of the last one's lines", (
+    tester,
+  ) async {
+    await show(
+      tester,
+      answer(
+        _answer([
+          _text('Tides first.'),
+          _compaction('completed', 'Earlier, in short.'),
+        ], streaming: true),
+      ),
+    );
+    check(words('Context compacted').evaluate()).isNotEmpty();
+
+    await show(
+      tester,
+      answer(
+        _answer([_text('Tides first.')], streaming: true, id: 'another'),
+      ),
+    );
+    check(words('Tides first.').evaluate()).isNotEmpty();
+    check(words('Context compacted').evaluate()).isEmpty();
   });
 
   for (final role in ['user', 'assistant']) {

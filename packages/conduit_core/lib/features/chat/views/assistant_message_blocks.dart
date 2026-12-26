@@ -956,7 +956,7 @@ final class AnswerCompactions {
     required bool streaming,
   }) {
     if (output == null) {
-      _split = null;
+      _split = _shown = null;
     } else if (_output case final kept? when _sameItems(kept, output)) {
       // The same split.
     } else {

@@ -12,15 +12,18 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveSelectionArea;
 import '../../../shared/widgets/quiet_disclosure_line.dart';
 
-/// An answer's [pieces]: each stretch of its text as [text] draws it, with the
-/// lines for the compactions between them.
+/// The [pieces] of answer [answerId]: each stretch of its text as [text] draws
+/// it, with the lines for the compactions between them. A line stays open or
+/// closed as it is while others come and go.
 List<Widget> answerPieces(
   List<AnswerPiece> pieces, {
+  required String answerId,
   required Widget Function(String text, int piece) text,
 }) => [
   for (final (index, piece) in pieces.indexed)
     if (piece.compaction case final compaction?)
       Padding(
+        key: ValueKey((answerId, compaction.index)),
         padding: const EdgeInsets.only(top: Spacing.sm, bottom: Spacing.xs),
         child: ContextCompactionLine.inAnswer(compaction),
       )

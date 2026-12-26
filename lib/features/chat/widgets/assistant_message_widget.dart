@@ -299,7 +299,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   late CurvedAnimation _streamingContentFade;
   String _displayedContent = '';
   late final ValueNotifier<String> _displayedContentListenable;
-  final _compactions = AnswerCompactions();
+  var _compactions = AnswerCompactions();
   Widget? _cachedAvatar;
   String? _cachedAvatarModelName;
   String? _cachedAvatarIconUrl;
@@ -469,6 +469,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       _displayedContent = '';
       _displayedContentListenable.value = '';
       _pendingDisplayedContent = null;
+      _compactions = AnswerCompactions();
       _cachedAvatar = null;
       _cachedAvatarModelName = null;
       _cachedAvatarIconUrl = null;
@@ -980,6 +981,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         output,
         streaming: _uiTreatsAsStreaming,
       ),
+      answerId: widget.message.id,
       text: (text, piece) => _buildEnhancedMarkdownContent(
         text,
         piece: piece,
