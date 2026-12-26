@@ -188,8 +188,8 @@ pub fn queue_panel(
                         l10n.queued_draft_send_now(),
                     )
                     .disabled(frozen)
-                    .on_click(Rc::new(move |_, _, cx| {
-                        let _ = now.update(cx, |p, cx| p.send_queued_now(&now_id, cx));
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let _ = now.update(cx, |p, cx| p.send_queued_now(&now_id, window, cx));
                     }))
                     .into_any_element()
                 }))
@@ -221,8 +221,8 @@ pub fn queue_panel(
             l10n.send()
         };
         Button::new("queue-retry", label)
-            .on_click(Rc::new(move |_, _, cx| {
-                let _ = pane.update(cx, |p, cx| p.retry_queue(cx));
+            .on_click(Rc::new(move |_, window, cx| {
+                let _ = pane.update(cx, |p, cx| p.retry_queue(None, window, cx));
             }))
             .into_any_element()
     });

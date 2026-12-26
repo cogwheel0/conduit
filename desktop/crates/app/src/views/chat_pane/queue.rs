@@ -99,33 +99,32 @@ impl ChatPane {
     }
 
     /// Stop & Send: the answer stops and this message goes now.
-    pub fn send_queued_now(&mut self, draft_id: &str, cx: &mut Context<Self>) {
+    pub fn send_queued_now(&mut self, draft_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else {
             return;
         };
         let task = chat
             .store
             .update(cx, |s, cx| s.queue_send_now(draft_id, cx));
-        cx.spawn(async move |this, cx| {
+        let draft_id = draft_id.to_string();
+        cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
                 let message = match outcome.as_deref() {
                     Some("admitted") | None => return,
                     Some("stopFailed") => l10n.queued_draft_stop_failed(),
                     Some("blockedByUpload") => l10n.queued_draft_uploading(),
+                    // It waits for a yes: asked as Try Again asks.
+                    Some("admissionFailed") if this.queue_unsaid(cx) => {
+                        return this.retry_queue(Some(draft_id), window, cx);
+                    }
                     _ => l10n.queued_drafts_send_failed(),
                 };
                 this.toast(NoticeLevel::Warning, message, cx);
             });
         })
         .detach();
-    }
-
-    pub fn retry_queue(&mut self, cx: &mut Context<Self>) {
-        if let Some(chat) = &self.chat {
-            chat.store.update(cx, |s, cx| s.queue_retry(cx)).detach();
-        }
     }
 
     // ── A Hermes chat's queue (the gateway's) ───────────────────────────

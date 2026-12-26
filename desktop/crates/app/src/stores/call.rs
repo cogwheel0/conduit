@@ -40,7 +40,7 @@ use conduit_protocol::{
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{
-    App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, WeakEntity,
+    App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
 };
 
 use super::Stores;
@@ -51,6 +51,8 @@ use crate::l10n::ActiveL10n as _;
 use crate::voice::InputOverride;
 use crate::voice::peer::{self, PeerHost, PeerStats, Said};
 use crate::voice::realtime::{self, AudioCommand, AudioOut};
+
+mod start;
 
 /// The events this store follows.
 pub const EVENTS: &[&str] = &[events::CALLS_CHANGED, events::CALLS_COMMAND];
@@ -360,42 +362,6 @@ impl CallStore {
     // ---------------------------------------------------------------
     // Actions.
 
-    /// Starts a call in `chat_id` (a new chat when None) with `model`. A
-    /// reading stops: the call owns the speaker.
-    pub fn start(
-        &mut self,
-        chat_id: Option<String>,
-        model: Option<String>,
-        folder_id: Option<String>,
-        temporary: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if self.is_active() {
-            return;
-        }
-        self.failure = None;
-        self.collapsed = false;
-        self.follow_new = chat_id.is_none();
-        if let Some(speech) = cx
-            .try_global::<crate::AppState>()
-            .map(|s| s.stores.speech.clone())
-        {
-            speech.update(cx, |s, cx| {
-                if s.is_active() {
-                    s.stop(cx);
-                }
-            });
-        }
-        let call = self.rpc.call::<methods::CallsStart>(&CallStart {
-            chat_id,
-            model,
-            folder_id,
-            temporary,
-            earlier_messages: None,
-        });
-        self.adopt(call, None, cx);
-    }
-
     pub fn end(&mut self, cx: &mut Context<Self>) {
         if self.state.phase == CallPhase::Error {
             // Dismissed.
@@ -510,18 +476,7 @@ impl CallStore {
                     });
                 }
                 Err(e) => {
-                    log::warn!("calls: {e}");
-                    let _ = this.update(cx, |_, cx| {
-                        let text = cx.l10n().voice_call_failed();
-                        if let Some(toasts) = cx
-                            .try_global::<crate::AppState>()
-                            .map(|s| s.stores.toasts.clone())
-                        {
-                            toasts.update(cx, |t, cx| {
-                                t.show(conduit_protocol::NoticeLevel::Error, text, cx)
-                            });
-                        }
-                    });
+                    let _ = this.update(cx, |_, cx| Self::refused(&e, cx));
                 }
             },
         )

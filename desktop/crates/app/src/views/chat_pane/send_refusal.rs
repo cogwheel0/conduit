@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use conduit_protocol::{ModelList, QueueState};
 
 use crate::l10n::L10n;
-use crate::stores::chat::ChatAction;
+use crate::stores::chat::{ChatAction, EarlierMessages};
 use crate::stores::composer::find_model;
 use crate::views::words::tailscale_always_words;
 
@@ -75,6 +75,7 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
         "hermesTurnedOff" => l10n.chat_backend_hermes_turned_off(),
         "directChatOtherModel" => l10n.chat_stays_on_device_needs_direct_model(),
         "modelCannotAnswer" => l10n.chat_model_cannot_answer(),
+        "temporaryChatCannotGoOn" => l10n.temporary_chat_cannot_go_on(),
         "modelsUnread" => l10n.error_message(),
         _ => return None,
     })
@@ -110,6 +111,7 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .as_ref()
         .and_then(|args| match args.get("reason").map(String::as_str) {
             Some("fileRefused") => file_refusal_text(args, l10n),
+            Some("earlierMessagesNotSent") => EarlierMessages::of(args).map(|e| e.goes_to(l10n)),
             None if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
             reason => tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
         })
@@ -345,6 +347,19 @@ mod tests {
             l10n.chat_stays_on_device_needs_direct_model()
         );
         assert_eq!(said(&[("reason", "modelsUnread")]), l10n.error_message());
+        assert_eq!(
+            said(&[("reason", "temporaryChatCannotGoOn")]),
+            l10n.temporary_chat_cannot_go_on()
+        );
+        assert_eq!(
+            said(&[
+                ("reason", "earlierMessagesNotSent"),
+                ("agreement", "up-to-m4"),
+                ("model", "Kestrel"),
+                ("server", "Harbour"),
+            ]),
+            l10n.earlier_messages_message("Kestrel", "Harbour")
+        );
         assert_eq!(
             said(&[("model", "")]),
             l10n.chat_backend_model_unavailable()
