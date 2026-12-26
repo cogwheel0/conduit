@@ -250,8 +250,9 @@ abstract class _ApiServiceBase {
           try {
             if ((response.statusCode ?? 0) >= 200 &&
                 (response.statusCode ?? 0) < 400 &&
+                // Judged by where a replay started, as a failure is below.
                 requestUsesServerConnectivityOrigin(
-                  response.requestOptions.uri,
+                  sameOriginRedirectStart(response.requestOptions),
                   connectivityOrigin,
                 )) {
               ConnectivityService.suppressOfflineGlobally(

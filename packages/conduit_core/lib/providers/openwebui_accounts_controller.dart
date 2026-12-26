@@ -430,15 +430,20 @@ class OpenWebUiAccountsController {
   ///
   /// Only an account that never signed in -- no proven user, no session --
   /// is dropped, and only when another account can take over: the most
-  /// recently used one that is still signed in. Returns whether it did.
+  /// recently used one that is still signed in. Returns whether it did; the
+  /// addition is over then.
   Future<bool> abandonPendingSignIn() {
     // Which addition is left is decided now, not when its turn comes: one
     // begun meanwhile -- after Cancel was pressed twice, say -- is not it,
     // even from the same account.
-    final stillInProgress = _ref
-        .read(accountAdditionOriginProvider.notifier)
-        .stillInProgress();
-    return _afterLastChange(() => _abandonPendingSignIn(stillInProgress));
+    final addition = _ref.read(accountAdditionOriginProvider.notifier);
+    final stillInProgress = addition.stillInProgress();
+    final endAddition = addition.endLater();
+    return _afterLastChange(() async {
+      final left = await _abandonPendingSignIn(stillInProgress);
+      if (left) endAddition();
+      return left;
+    });
   }
 
   Future<bool> _abandonPendingSignIn(bool Function() stillInProgress) async {

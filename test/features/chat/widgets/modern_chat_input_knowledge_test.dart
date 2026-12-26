@@ -49,6 +49,32 @@ void main() {
     expect(attached.id, 'base-garden');
     expect(find.text('Entire Knowledge Base'), findsNothing);
   });
+
+  testWidgets('an open # list closes when the account may add no files any '
+      'more', (tester) async {
+    final container = await _pumpComposer(tester);
+    await tester.enterText(find.byType(TextField), '#');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.text('Browse Knowledge Base'), findsOneWidget);
+
+    container.read(_permissions.notifier).noFiles();
+    await tester.pumpAndSettle();
+    expect(find.text('Browse Knowledge Base'), findsNothing);
+  });
+}
+
+final _permissions = NotifierProvider<_Permissions, Map<String, dynamic>>(
+  _Permissions.new,
+);
+
+final class _Permissions extends Notifier<Map<String, dynamic>> {
+  @override
+  Map<String, dynamic> build() => const {};
+
+  void noFiles() => state = const {
+    'chat': {'file_upload': false},
+  };
 }
 
 Future<ProviderContainer> _pumpComposer(WidgetTester tester) async {
@@ -63,6 +89,9 @@ Future<ProviderContainer> _pumpComposer(WidgetTester tester) async {
         webSearchAvailableProvider.overrideWithValue(false),
         imageGenerationAvailableProvider.overrideWithValue(false),
         knowledgeCacheProvider.overrideWith(_OneEmptyBase.new),
+        userPermissionsProvider.overrideWith(
+          (ref) async => ref.watch(_permissions),
+        ),
       ],
       child: MaterialApp(
         localizationsDelegates: conduitLocalizationsDelegates,
