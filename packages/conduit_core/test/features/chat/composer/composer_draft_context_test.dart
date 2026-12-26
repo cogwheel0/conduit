@@ -11,6 +11,9 @@ import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -18,6 +21,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:drift/native.dart';
@@ -45,6 +49,13 @@ class _Input implements ComposerDraftInput {
     replacePlainText(snapshot);
     return true;
   }
+}
+
+class _Selected extends SelectedModel {
+  _Selected(this.model);
+  final Model? model;
+  @override
+  Model? build() => model;
 }
 
 String snapshot(String text) =>
@@ -346,6 +357,154 @@ void main() {
     ]) {
       expect(newChatDraftStore(starting.read, draft), isNull);
     }
+  });
+
+  group('a new chat\'s draft left before its storage was open', () {
+    late AppDatabase? opened;
+    late bool account;
+    late Model? picked;
+    late Completer<ServerConfig?> accounts;
+    late ProviderContainer starting;
+    late _DraftInput input;
+    late ComposerDraftBinding binding;
+
+    setUp(() {
+      opened = null;
+      account = true;
+      picked = null;
+      accounts = Completer()..complete(null);
+      starting = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith((ref) => accounts.future),
+          currentUserProvider2.overrideWithValue(null),
+          appDatabaseProvider.overrideWith((ref) => opened),
+          selectedModelProvider.overrideWith(() => _Selected(picked)),
+          libreChatDatabaseProvider.overrideWithValue(null),
+          directLocalDatabaseProvider.overrideWithValue(local),
+          openWebUiAccountAvailableProvider.overrideWith((ref) => account),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
+          hermesActiveConnectionIdProvider.overrideWithValue('shed'),
+          hermesConnectionsProvider.overrideWithValue(const [
+            HermesConnectionProfile(
+              id: 'shed',
+              name: 'Shed',
+              documentTrustPrincipalId: 'wren',
+              baseUrl: 'https://hermes.example.com',
+            ),
+          ]),
+        ],
+      );
+      addTearDown(starting.dispose);
+      input = _DraftInput();
+      binding = ComposerDraftBinding(
+        input,
+        onFailure: (_, _) => fail('No'),
+        storeOf: (draft) => newChatDraftStore(starting.read, draft),
+      );
+      addTearDown(binding.dispose);
+      starting.listen(newChatDraftStoresProvider, (_, _) => binding.saveLeft());
+    });
+
+    ComposerDraftContext newChat({bool hermes = false, bool temporary = false}) =>
+        resolveComposerDraftContext(
+          starting.read,
+          active: null,
+          selected: hermes ? hermesSyntheticModel() : null,
+          pendingFolderId: null,
+          temporaryEnabled: temporary,
+        );
+
+    Future<String?> savedIn(AppDatabase database, String scope) async {
+      await starting.pump();
+      await binding.flush();
+      // The left draft's own write, which the flush does not wait for.
+      await pumpEventQueue();
+      return ComposerDraftStore(database).read(scope, '');
+    }
+
+    for (final hermes in [false, true]) {
+      for (final temporary in [false, true]) {
+        test('is saved once it is: ${hermes ? 'a Hermes' : 'an account\'s'} one, '
+            'with ${temporary
+                ? 'a temporary chat'
+                : hermes
+                ? 'the account\'s new chat'
+                : 'a new Hermes chat'} on screen', () async {
+          await starting.read(activeServerProvider.future);
+          final left = newChat(hermes: hermes);
+          expect(left.store, isNull);
+          await binding.bind(left);
+          input.replacePlainText('Pack the kite.');
+          picked = hermes ? null : hermesSyntheticModel();
+          starting.invalidate(selectedModelProvider);
+          await binding.bind(newChat(hermes: !hermes, temporary: temporary));
+
+          opened = server;
+          starting.invalidate(appDatabaseProvider);
+          expect(await savedIn(server, left.scope), snapshot('Pack the kite.'));
+        });
+      }
+    }
+
+    test('goes to the device only once it is known that no account is there',
+        () async {
+      account = false;
+      accounts = Completer();
+      starting
+        ..invalidate(openWebUiAccountAvailableProvider)
+        ..invalidate(activeServerProvider);
+      final left = (
+        owner: newChat(hermes: true).owner,
+        scope: newChat(hermes: true).scope,
+        chatId: '',
+        store: null,
+        temporary: false,
+      );
+      await binding.bind(left);
+      input.replacePlainText('Pack the kite.');
+      await binding.bind(newChat(temporary: true));
+      expect(await savedIn(local, left.scope), isNull);
+
+      accounts.complete(null);
+      await starting.read(activeServerProvider.future);
+      expect(await savedIn(local, left.scope), snapshot('Pack the kite.'));
+    });
+
+    test('waits while another account or Hermes connection is there', () async {
+      await starting.read(activeServerProvider.future);
+      opened = server;
+      starting.invalidate(appDatabaseProvider);
+      for (final hermes in [false, true]) {
+        final here = newChat(hermes: hermes);
+        for (final owner in [
+          (
+            backend: here.owner.backend,
+            account: 'another',
+            principal: here.owner.principal,
+            session: here.owner.session,
+          ),
+          (
+            backend: here.owner.backend,
+            account: here.owner.account,
+            principal: 'another',
+            session: here.owner.session,
+          ),
+        ]) {
+          expect(
+            newChatDraftStore(starting.read, (
+              owner: owner,
+              scope: here.scope,
+              chatId: '',
+              store: null,
+              temporary: false,
+            )),
+            isNull,
+          );
+        }
+      }
+    });
   });
 
   test('beside a LibreChat account, a new chat\'s draft is the account\'s with a '

@@ -911,6 +911,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ),
       );
     }, fireImmediately: true);
+    ref.listenManual(
+      newChatDraftStoresProvider,
+      (_, _) => _draftBinding!.saveLeft(),
+    );
 
     if (!kIsWeb && Platform.isIOS) {
       IosNativePasteService.instance.registerHandler(

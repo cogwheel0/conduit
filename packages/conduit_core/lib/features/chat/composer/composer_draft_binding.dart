@@ -333,11 +333,14 @@ class ComposerDraftBinding {
       remapped: remapped,
     ));
     if (_current(next, version) && _context == next) onBound?.call();
-    if (!_disposed) _saveLeft();
+    saveLeft();
   }
 
-  /// Saves what was left in other chats before there was a store.
-  void _saveLeft() {
+  /// Saves what was left in other chats before there was a store, where there
+  /// is one by now. For the host to call when one opens, too: the chat on
+  /// screen need not change then.
+  void saveLeft() {
+    if (_disposed) return;
     for (final draft in _drafts) {
       if (draft == _draft ||
           draft.context.store != null ||
