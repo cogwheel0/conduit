@@ -6192,7 +6192,7 @@
   "chatForkFailed": "Chat se nepodařilo rozvětvit. Zkuste to znovu.",
   "codeInterpreter": "Interpret kódu",
   "codeInterpreterDescription": "Spouštějte kód na serveru pro analýzu dat a vytváření souborů.",
-  "codeInterpreterBrowserEngine": "Tento server spouští kód v prohlížeči, což Conduit neumí.",
+  "codeInterpreterBrowserEngine": "Tento server spouští kód ve webovém prohlížeči, což Conduit zatím neumí.",
   "codeInterpreterUnavailable": "Pro tento server, účet nebo model není dostupný.",
   "folderProjectSettings": "Nastavení projektu",
   "folderProjectSettingsDescription": "Výchozí hodnoty pro nové chaty v této složce. Server na každý chat v ní použije její znalosti a systémový prompt.",

@@ -4055,7 +4055,7 @@
   "chatForkFailed": "Impossible de créer une branche de ce chat. Réessayez.",
   "codeInterpreter": "Interpréteur de code",
   "codeInterpreterDescription": "Exécutez du code sur le serveur pour analyser des données et créer des fichiers.",
-  "codeInterpreterBrowserEngine": "Ce serveur exécute le code dans le navigateur, ce que Conduit ne peut pas faire.",
+  "codeInterpreterBrowserEngine": "Ce serveur exécute le code dans le navigateur web, ce que Conduit ne peut pas encore faire.",
   "codeInterpreterUnavailable": "Non disponible pour ce serveur, ce compte ou ce modèle.",
   "folderProjectSettings": "Paramètres du projet",
   "folderProjectSettingsDescription": "Valeurs par défaut des nouvelles discussions de ce dossier. Le serveur applique ses connaissances et son prompt système à chaque discussion.",

@@ -8627,8 +8627,8 @@
   "@codeInterpreter": {"description": "Label for the composer action that lets the server run code to answer the next messages."},
   "codeInterpreterDescription": "Run code on the server to analyze data and make files.",
   "@codeInterpreterDescription": {"description": "Subtitle for the Code interpreter composer action explaining that code runs on the server."},
-  "codeInterpreterBrowserEngine": "This server runs code in the browser, which Conduit can't do.",
-  "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server asks the client to run code in a browser, which the app cannot do."},
+  "codeInterpreterBrowserEngine": "This server runs code in the web browser, which Conduit can't do yet.",
+  "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server leaves running code to the web browser, which the app cannot do yet. Plain words, with no engine's name."},
   "codeInterpreterUnavailable": "Not available for this server, account, or model.",
   "@codeInterpreterUnavailable": {
     "description": "Subtitle of the code interpreter option when the server, the account or the selected model cannot run it."
