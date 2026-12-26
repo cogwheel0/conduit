@@ -9,6 +9,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
 import 'package:conduit_core/providers/host_ports.dart'
     show uiRequestPortProvider;
 import 'package:conduit_core/services/openwebui_input_question.dart';
@@ -59,6 +61,25 @@ String openWebUiInteractionKey(Map<String, dynamic> data, String fallback) {
 /// WebUI waits that long for a joined session once it notices.
 const Duration kOpenWebUiFormReconnectWait = Duration(seconds: 60);
 
+/// The chats of the app's own page that a question or confirmation of Open
+/// WebUI waits in, the one open or one the person left: the chat list marks
+/// them. A form's are in `openWebUiWaitingFormsProvider`.
+final openWebUiQuestionChatIdsProvider =
+    NotifierProvider<OpenWebUiQuestionChats, Set<String>>(
+      OpenWebUiQuestionChats.new,
+    );
+
+class OpenWebUiQuestionChats extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const <String>{};
+
+  void _put(Set<String> chats) {
+    if (chats.length != state.length || !chats.containsAll(state)) {
+      state = chats;
+    }
+  }
+}
+
 final openWebUiLivePromptProvider =
     NotifierProvider<OpenWebUiLivePromptNotifier, OpenWebUiLivePromptState?>(
       OpenWebUiLivePromptNotifier.new,
@@ -100,6 +121,11 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   Map<String, dynamic>? _heldData;
   SocketService? _heldSocket;
 
+  /// Questions and confirmations the person left unanswered in other chats,
+  /// while another chat's prompt holds the one live place, by chat. Opening
+  /// their chat brings them back ([_opened]).
+  final Map<String, _LeftPrompt> _left = <String, _LeftPrompt>{};
+
   /// The text questions the host is asking. They are its dialogs, not the
   /// prompt held, and end as that does.
   final Set<_TextQuestion> _textQuestions = <_TextQuestion>{};
@@ -111,17 +137,28 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       _reconnectWait?.cancel();
       _unwatchEnd();
       _respondToAbandonedPrompt();
+      for (final chat in [..._left.keys]) {
+        _letLeftGo(chat, answer: true);
+      }
       _cancelTextQuestions();
     });
-    // A form that waited behind the prompt held takes its place once it has
-    // gone (the app's own chat only: a window's chat keeps no forms).
+    // The app's own chat only: a window's chat keeps nothing for another.
     if (ref.read(openWebUiFormsRejoinProvider)) {
+      // A form that waited behind the prompt held takes its place once it has
+      // gone.
       listenSelf((_, next) {
-        if (next != null) return;
         scheduleMicrotask(() {
-          if (ref.mounted) _waitingForms()?.offerWaiting();
+          if (!ref.mounted) return;
+          _tellQuestionChats();
+          if (next == null) _waitingForms()?.offerWaiting();
         });
       });
+      ref.listen<String?>(
+        activeConversationProvider.select((chat) => chat?.id),
+        (_, _) => scheduleMicrotask(() {
+          if (ref.mounted) _opened(ref.read(activeConversationProvider)?.id);
+        }),
+      );
     }
     return null;
   }
@@ -183,7 +220,10 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         _waitBehind(conversationId, data, acknowledge, socket)) {
       return;
     }
-    if (!_stepAsideFor(conversationId)) cancel();
+    _letLeftGo(conversationId, answer: true);
+    if (!_stepAsideFor(conversationId) && !_leaveWaiting(conversationId)) {
+      cancel();
+    }
     if (type == 'request:elicitation') {
       final elicitation = parseOpenWebUiElicitation(data);
       if (elicitation == null) {
@@ -340,29 +380,17 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     );
   }
 
-  /// The person left [conversationId]. Its question or confirmation is
-  /// cancelled. An MCP server's form waits on, shown again when they come
-  /// back, until it is answered or the server stops waiting (its deadline,
-  /// or its connection gone).
-  void leftConversation(String? conversationId) {
-    _cancelTextQuestions(conversationId);
-    final current = state;
-    if (conversationId == null ||
-        current?.conversationId != conversationId ||
-        current?.prompt.kind == OpenWebUiComposerPromptKind.elicitation) {
-      return;
-    }
-    cancel();
-  }
+  /// The person left [conversationId], which answers nothing: what it asks
+  /// waits on, shown again when they come back, until it is answered or the
+  /// server stops waiting (its deadline, or its connection gone). Its text
+  /// questions are cancelled: they are dialogs, and would stand over another
+  /// chat.
+  void leftConversation(String? conversationId) =>
+      _cancelTextQuestions(conversationId);
 
   /// The page that shows prompts went away (the person opened a folder, a
-  /// note or a channel in its place). A question or confirmation is
-  /// cancelled; an MCP server's form waits on, as when they leave its chat.
-  void pageClosed() {
-    _cancelTextQuestions();
-    if (state?.prompt.kind == OpenWebUiComposerPromptKind.elicitation) return;
-    cancel();
-  }
+  /// note or a channel in its place): as when they leave its chat.
+  void pageClosed() => _cancelTextQuestions();
 
   Future<void> _askText(
     String conversationId,
@@ -458,6 +486,92 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     }
     _waitingForms()!.park(conversationId, data, acknowledge, socket);
     return true;
+  }
+
+  /// The person opened [chatId]: what waits there takes the one live place,
+  /// and another chat's prompt that holds it waits aside.
+  void _opened(String? chatId) {
+    if (chatId == null || state?.conversationId == chatId) return;
+    final forms = _waitingForms();
+    if (!_left.containsKey(chatId) && !(forms?.isParked(chatId) ?? false)) {
+      return;
+    }
+    if (state != null && !_stepAsideFor(chatId) && !_leaveWaiting(chatId)) {
+      return;
+    }
+    final left = _left.remove(chatId);
+    if (left == null) {
+      forms?.offerWaiting(chatId);
+      return;
+    }
+    left.end();
+    _acknowledge = left.acknowledge;
+    _pendingKind = left.shown.prompt.kind;
+    _heldSocket = left.socket;
+    _heldUserId = _signedInUserId();
+    state = left.shown;
+    _timeout = Timer(left.shown.expiresAt.difference(clock.now()), cancel);
+    _interaction = left.interaction;
+    _watchEnd(left.socket);
+  }
+
+  /// The question or confirmation held in another chat than [conversationId],
+  /// whose prompt takes the one live place, waits aside unanswered: until its
+  /// chat is opened, its deadline passes (answered as nobody answering it),
+  /// or its server or connection ends it.
+  bool _leaveWaiting(String conversationId) {
+    final held = state;
+    final interaction = _interaction;
+    if (held == null ||
+        interaction == null ||
+        held.conversationId == conversationId ||
+        held.prompt.kind == OpenWebUiComposerPromptKind.elicitation ||
+        !ref.read(openWebUiFormsRejoinProvider)) {
+      return false;
+    }
+    final chatId = held.conversationId;
+    final socket = _heldSocket;
+    final acknowledge = _letGo();
+    if (acknowledge == null) return true;
+    final left = _LeftPrompt(held, acknowledge, interaction, socket);
+    left.timeout = Timer(
+      held.expiresAt.difference(clock.now()),
+      () => _letLeftGo(chatId, answer: true),
+    );
+    left.stopWatching = socket?.onInteractionDone(
+      interaction,
+      (_) => scheduleMicrotask(() {
+        if (ref.mounted && identical(_left[chatId], left)) {
+          _letLeftGo(chatId, answer: false);
+        }
+      }),
+    );
+    _left[chatId] = left;
+    return true;
+  }
+
+  void _letLeftGo(String chatId, {required bool answer}) {
+    final left = _left.remove(chatId);
+    if (left == null) return;
+    left.end();
+    if (answer) {
+      _safeAcknowledge(
+        left.acknowledge,
+        _cancelledAnswer(left.shown.prompt.kind),
+      );
+    }
+    if (ref.mounted) scheduleMicrotask(_tellQuestionChats);
+  }
+
+  void _tellQuestionChats() {
+    if (!ref.mounted) return;
+    final held = state;
+    ref.read(openWebUiQuestionChatIdsProvider.notifier)._put(<String>{
+      ..._left.keys,
+      if (held != null &&
+          held.prompt.kind != OpenWebUiComposerPromptKind.elicitation)
+        held.conversationId,
+    });
   }
 
   /// A form kept in another chat than [conversationId], whose prompt takes
@@ -635,18 +749,10 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// timed out, or its connection went): it goes without an answer, which
   /// nobody would read.
   void _ended(String interactionId) {
-    if (state == null || _interaction != interactionId) return;
-    _forgetHeld();
-    _reconnectWait?.cancel();
-    _reconnectWait = null;
-    _acknowledge = null;
-    _pendingKind = null;
-    _timeout?.cancel();
-    _timeout = null;
-    _heldData = null;
-    _heldSocket = null;
-    _unwatchEnd();
-    state = null;
+    for (final MapEntry(key: chat, value: left) in [..._left.entries]) {
+      if (left.interaction == interactionId) _letLeftGo(chat, answer: false);
+    }
+    if (state != null && _interaction == interactionId) _letGo();
   }
 
   void _unwatchEnd() {
@@ -657,6 +763,12 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   }
 
   void _settle(dynamic response) {
+    final acknowledge = _letGo();
+    if (acknowledge != null) _safeAcknowledge(acknowledge, response);
+  }
+
+  /// Nothing is held any more; what would have answered it.
+  void Function(dynamic response)? _letGo() {
     _forgetHeld();
     _reconnectWait?.cancel();
     _reconnectWait = null;
@@ -669,7 +781,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _heldData = null;
     _heldSocket = null;
     state = null;
-    if (acknowledge != null) _safeAcknowledge(acknowledge, response);
+    return acknowledge;
   }
 
   void _respondToAbandonedPrompt() {
@@ -697,6 +809,24 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     try {
       acknowledge(response);
     } catch (_) {}
+  }
+}
+
+/// A question or confirmation that waits in a chat the person left, as it was
+/// held.
+final class _LeftPrompt {
+  _LeftPrompt(this.shown, this.acknowledge, this.interaction, this.socket);
+
+  final OpenWebUiLivePromptState shown;
+  final void Function(dynamic response) acknowledge;
+  final String interaction;
+  final SocketService? socket;
+  Timer? timeout;
+  void Function()? stopWatching;
+
+  void end() {
+    timeout?.cancel();
+    stopWatching?.call();
   }
 }
 

@@ -10627,7 +10627,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   'modelOptionsQuery': r'''
 {
   "modelId": "fake-model",
-  "chatId": "chat-1"
+  "chatId": "chat-1",
+  "draft": {
+    "reasoning_effort": "high"
+  }
 }''',
 
   'reasoningOptions': r'''

@@ -196,7 +196,7 @@ final class _NoConfig extends BackendConfigNotifier {
   Future<BackendConfig?> build() async => null;
 
   @override
-  Future<void> refresh() async {}
+  Future<void> refresh({bool firstWillDo = false}) async {}
 }
 
 /// A cached config from before the server turned automations on; its
@@ -207,7 +207,7 @@ final class _CachedThenFresh extends BackendConfigNotifier {
       const BackendConfig(enableAutomations: false);
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool firstWillDo = false}) async {
     state = const AsyncData(BackendConfig(enableAutomations: true));
   }
 }
