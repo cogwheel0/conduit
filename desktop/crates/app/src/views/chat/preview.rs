@@ -364,7 +364,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
 
 /// An embed's reported height is kept in these bounds (the phone's
 /// `kWebEmbedMinHeight`/`kWebEmbedMaxHeight`), and starts at the default.
-pub const EMBED_MIN_HEIGHT: f32 = 220.;
+pub const EMBED_MIN_HEIGHT: f32 = 48.;
 pub const EMBED_MAX_HEIGHT: f32 = 900.;
 pub const EMBED_DEFAULT_HEIGHT: f32 = 360.;
 
@@ -378,30 +378,17 @@ pub fn js_string(value: &str) -> String {
         .replace('>', "\\u003E")
 }
 
-/// What an embedded page tells its host, from every frame (the phone's
-/// `webEmbedAllFrameBootstrapScript`): its height, and a link the user
-/// clicked, which opens in the browser rather than in the frame, unless it
-/// leads to a part of this very page. The
-/// height is the content's, measured from the body: the document's own
-/// scroll height is never less than the frame, so an embed could grow but
-/// never shrink to a short page.
-pub const EMBED_FRAME_SCRIPT: &str = "(()=>{\
-const report=()=>{const b=document.body;if(!b)return;\
-const r=b.getBoundingClientRect(),m=parseFloat(getComputedStyle(b).marginBottom)||0;\
-const height=Math.ceil(Math.max(r.bottom,r.top+b.scrollHeight)+scrollY+m);\
-if(parent!==window)parent.postMessage({type:'conduit-embed-height',height},'*');};\
-addEventListener('load',report);\
-if(typeof ResizeObserver!=='undefined'){const o=new ResizeObserver(report);\
-const go=()=>{if(document.documentElement)o.observe(document.documentElement);\
-if(document.body)o.observe(document.body);};\
-if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',go,{once:true});}\
-else{go();}}\
-setTimeout(report,0);setTimeout(report,250);setTimeout(report,1000);\
+/// Runs in the embed's own frame. Its height is told by the core's script, as
+/// on the phones, and a link the user clicked goes to the app.
+pub const EMBED_FRAME_SCRIPT: &str = concat!(
+    include_str!("../../../assets/embed/height.js"),
+    "(()=>{\
 addEventListener('click',(e)=>{if(!e.isTrusted||parent===window)return;\
 const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;\
 const url=a.href;if(!/^https?:/i.test(url))return;\
 if(url.includes('#')&&url.split('#')[0]===location.href.split('#')[0])return;e.preventDefault();\
-parent.postMessage({type:'conduit-open-link',url},'*');},true);})();";
+parent.postMessage({type:'conduit-open-link',url},'*');},true);})();"
+);
 
 /// Tells the app of an Esc in any of the page's frames, those the page makes
 /// too, once the page has had the key and left it unused:
@@ -426,21 +413,34 @@ if(Number.isFinite(h)&&h>0)host({type:'height',height:h});}\
 else if(d.type==='conduit-open-link'&&typeof d.url==='string'){\
 host({type:'open',url:d.url});}});</script>";
 
+/// The core's scripts that keep the text of an answer's page readable, as on
+/// the phones: what is seen of it is told by the page itself, before its own
+/// scripts, and the page around it takes the ground for it. The core's tests
+/// hold these copies to its own.
+const EMBED_TEXT_SCRIPT: &str = include_str!("../../../assets/embed/text.js");
+const EMBED_GROUND_SCRIPT: &str = include_str!("../../../assets/embed/ground.js");
+
 /// The page for HTML or SVG a tool returned, shown inline in an answer:
-/// the Preview window's page and policy (no network: inline scripts and
-/// styles, `data:`/`blob:` media, nothing fetched), the markup in a
+/// the Preview window's policy (no network: inline scripts and styles,
+/// `data:`/`blob:` media, nothing fetched), the markup in a
 /// `sandbox="allow-scripts allow-forms"` frame, given the tool call's
 /// arguments as `window.args` (as the phone gives them) and reporting its
 /// height. Chart.js is offered to a page that uses it, its CDN being
-/// blocked.
-pub fn embed_document(source: &str, args_text: &str, theme: &PreviewTheme) -> String {
-    let mut head = format!(
-        "<meta name=\"color-scheme\" content=\"{scheme}\">\
-         <style>:root{{color-scheme:{scheme}}}\
-         html{{background:transparent;color:{fg}}}</style>",
-        scheme = theme.scheme(),
-        fg = theme.text,
-    );
+/// blocked. It gets no colours of the app's, which a card of its own could
+/// swallow, but a ground its text shows on.
+pub fn embed_document(source: &str, args_text: &str, dark: bool) -> String {
+    let head = format!("<script>{EMBED_TEXT_SCRIPT}</script>");
+    let ground = format!("<script>{EMBED_GROUND_SCRIPT}conduitEmbedDark({dark});</script>");
+    html_document(source, args_text, head, &ground)
+}
+
+/// The same for an HTML file, on the paper a browser puts behind a page that
+/// names no colour of its own.
+pub fn file_document(source: &str) -> String {
+    html_document(source, "", String::new(), "")
+}
+
+fn html_document(source: &str, args_text: &str, mut head: String, around: &str) -> String {
     if !args_text.trim().is_empty() {
         head.push_str(&format!(
             "<script>window.args = {};</script>",
@@ -454,10 +454,10 @@ pub fn embed_document(source: &str, args_text: &str, theme: &PreviewTheme) -> St
     }
     let inner = into_head(source, &head);
     embed_page(
-        theme,
+        "light",
         CSP,
         &format!(
-            "<iframe id=\"embed-frame\" sandbox=\"allow-scripts allow-forms\" \
+            "{around}<iframe id=\"embed-frame\" sandbox=\"allow-scripts allow-forms\" \
              referrerpolicy=\"no-referrer\" srcdoc=\"{}\"></iframe>",
             escape_html(&inner)
         ),
@@ -475,7 +475,7 @@ pub fn remote_embed_document(url: &url::Url, theme: &PreviewTheme) -> String {
          form-action 'none'; base-uri 'none'"
     );
     embed_page(
-        theme,
+        theme.scheme(),
         &csp,
         &format!(
             "<iframe id=\"embed-frame\" sandbox=\"allow-scripts allow-forms\" \
@@ -486,8 +486,7 @@ pub fn remote_embed_document(url: &url::Url, theme: &PreviewTheme) -> String {
 }
 
 /// The host page around an embed's frame, which fills it.
-fn embed_page(theme: &PreviewTheme, csp: &str, body: &str) -> String {
-    let scheme = theme.scheme();
+fn embed_page(scheme: &str, csp: &str, body: &str) -> String {
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">\
@@ -1291,7 +1290,8 @@ mod tests {
         let source = "<a href=\"#end\">End</a>";
         for page in [
             preview_document(PreviewKind::Html, source, &theme),
-            embed_document(source, "", &theme),
+            embed_document(source, "", false),
+            file_document(source),
         ] {
             assert!(page.contains(&escape_html(PART_LINKS_HEAD)));
             // Without this the browser ignores the base.
@@ -1304,7 +1304,7 @@ mod tests {
         let doc = embed_document(
             "<p>Board</p><script>draw(window.args)</script>",
             "{\"port\":\"</script>\"}",
-            &PreviewTheme::plain(false),
+            false,
         );
         assert!(doc.contains("connect-src 'none'") && doc.contains("default-src 'none'"));
         assert!(doc.contains("sandbox=\"allow-scripts allow-forms\" referrerpolicy"));

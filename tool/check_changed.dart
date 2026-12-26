@@ -624,6 +624,18 @@ Plan planChecks(
     );
   }
 
+  // The Mac app's copies of the core's scripts: a test of the core holds them
+  // to their source.
+  if (any((path) => path.startsWith('desktop/crates/app/assets/embed/'))) {
+    steps.add(
+      const Step('Embed scripts', [
+        'dart',
+        'test',
+        'test/features/web_embed/web_embed_source_test.dart',
+      ], directory: 'packages/conduit_core'),
+    );
+  }
+
   if (any((path) => path.startsWith('desktop/'))) {
     final crates = desktopWorkspace?.affectedCrates(changed);
     steps

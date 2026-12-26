@@ -292,7 +292,7 @@ String _blockedLinksScript(String address) =>
 /// light its text gets, of what stands on the ground around the page. Where all
 /// of it stands on grounds of the page's own, any ground does. A page without
 /// text, or one that draws there, goes by the body's colour, as a drawing may.
-const String _embedTextScript = '''
+const String webEmbedTextScript = '''
 (() => {
   document.currentScript.remove();
   const paint = document.createElement('canvas')
@@ -369,7 +369,7 @@ const String kWebEmbedDarkFunction = 'conduitEmbedDark';
 /// In the page around an inline one: a ground its text shows on. The app's,
 /// unless some of the text is lost there and the other ground is better for what
 /// it suits least. One the page draws itself covers it.
-String _embedGroundScript(bool? dark) =>
+String webEmbedGroundScript(bool? dark) =>
     '''
       (() => {
         const system = matchMedia('(prefers-color-scheme: dark)');
@@ -438,7 +438,7 @@ String wrapSandboxedHtmlDocument(
 }) {
   final own = _injectSandboxBootstrap(source, argsText: argsText);
   final sandboxedSource = onAppGround
-      ? _withFirstScript(own, _embedTextScript)
+      ? _withFirstScript(own, webEmbedTextScript)
       : own;
   final encodedSource = escapeHtmlAttribute(
     network == WebEmbedNetwork.blocked
@@ -453,7 +453,7 @@ String wrapSandboxedHtmlDocument(
         pageScriptPolicy(),
       ],
     ],
-    script: onAppGround ? _embedGroundScript(dark) : '',
+    script: onAppGround ? webEmbedGroundScript(dark) : '',
     fillAvailableHeight: fillAvailableHeight,
   );
 }
