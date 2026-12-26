@@ -66,7 +66,8 @@ enum AdminRefusal {
   changedElsewhere,
 
   /// Nothing was sent: the group couldn't be read before the change (an
-  /// edit reads it first), so the server never saw it.
+  /// edit reads it first), or a password was held back from an address without
+  /// https, so the server never saw it.
   notSent,
 
   /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
