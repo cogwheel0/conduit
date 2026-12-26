@@ -157,7 +157,6 @@ fn a_saved_chats_line_follows_its_settings_and_its_models(cx: &mut TestAppContex
     let changed = |chat: Option<&str>| {
         Event::ChatsChanged(ChatsChanged {
             chat_id: chat.map(Into::into),
-            ..Default::default()
         })
     };
     // Another chat's settings say nothing of this one.
