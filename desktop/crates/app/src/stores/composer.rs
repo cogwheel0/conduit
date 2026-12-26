@@ -1756,7 +1756,7 @@ impl ComposerStore {
             .call::<methods::ModelsOptions>(&conduit_protocol::ModelOptionsQuery {
                 model_id: Some(model_id.clone()),
                 chat_id: self.chat_id(),
-                draft: None,
+                draft: self.new_chat_params(),
             });
         let session = self.session;
         let since = self.settled(&self.options_set);
@@ -4411,8 +4411,7 @@ impl ComposerStore {
                 // list catches up.
                 .or_else(|| self.selected_model().map(|m| m.id.clone())),
             folder_id: new_chat.then(|| self.new_chat_folder.clone()).flatten(),
-            chat_params: (new_chat && has_params(&self.draft_params))
-                .then(|| self.draft_params.clone()),
+            chat_params: self.new_chat_params(),
             tool_ids: self.tool_ids.iter().cloned().collect(),
             filter_ids: self.filter_ids.iter().cloned().collect(),
             knowledge: self.knowledge.clone(),
@@ -4501,6 +4500,12 @@ impl ComposerStore {
         }
     }
 
+    /// A new chat's own settings, as its first message takes them.
+    fn new_chat_params(&self) -> Option<serde_json::Value> {
+        let new_chat = self.draft.as_ref().is_none_or(|k| k.chat_id.is_none());
+        (new_chat && has_params(&self.draft_params)).then(|| self.draft_params.clone())
+    }
+
     /// Who owns the settings now: what a send takes with it, so its late
     /// answer forgets only those ([`Self::forget_sent_params`]).
     pub fn params_owner(&self) -> Option<ParamsOwner> {
@@ -4544,6 +4549,8 @@ impl ComposerStore {
     /// Keeps a new chat's settings for its first message.
     pub fn set_draft_params(&mut self, params: serde_json::Value, cx: &mut Context<Self>) {
         self.set_params(params);
+        // They can set the effort the model menu shows.
+        self.refresh_model_options(cx);
         cx.notify();
     }
 

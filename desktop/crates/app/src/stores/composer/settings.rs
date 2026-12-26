@@ -195,4 +195,50 @@ mod tests {
             assert_eq!(told, usize::from(refused));
         }
     }
+    /// The menu shows the effort a new chat's own settings send, as the daemon
+    /// answers it for them, once they change; a stored chat's never go by them.
+    #[gpui_kit::test]
+    fn a_new_chats_settings_decide_the_effort_shown(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ModelsList>(ModelList {
+            models: vec![model("a", "A")],
+            selected_id: Some("a".into()),
+            ..Default::default()
+        });
+        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+        daemon.on::<methods::ModelsOptions>(|params| {
+            let effort = params["draft"]["reasoning_effort"].as_str();
+            Ok(serde_json::json!({
+                "modelId": "a",
+                "reasoning": {"current": effort.unwrap_or("low")},
+            }))
+        });
+        let store = store(&daemon, Arc::default(), cx);
+        let draft = |chat_id: Option<&str>| DraftKey {
+            chat_id: chat_id.map(Into::into),
+            folder_id: None,
+        };
+        let shown = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                let options = s.answered_model_options().unwrap();
+                options.reasoning.current.clone()
+            })
+        };
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(draft(None)), "", cx);
+            s.refresh_models(cx);
+        });
+        assert_eq!(shown(cx), "low");
+        store.update(cx, |s, cx| {
+            s.set_draft_params(serde_json::json!({"reasoning_effort": "high"}), cx);
+        });
+        assert_eq!(shown(cx), "high");
+        store.update(cx, |s, cx| {
+            s.switch_draft(Some(draft(Some("c1"))), "", cx);
+            s.refresh_model_options(cx);
+        });
+        assert_eq!(shown(cx), "low");
+    }
 }
