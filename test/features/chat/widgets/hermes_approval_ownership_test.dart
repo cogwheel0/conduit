@@ -50,6 +50,9 @@ class _GatedApprovalService extends HermesApiService {
 
   /// What the router keeps the answer here with.
   TailscaleRouteRefused? refusal;
+
+  /// Set, it does so only once this completes.
+  Completer<void>? late;
   final StreamController<HermesRunEvent> events =
       StreamController<HermesRunEvent>(sync: true);
   final Completer<void> runEventsStarted = Completer<void>();
@@ -90,7 +93,10 @@ class _GatedApprovalService extends HermesApiService {
     int? executionGeneration,
     String? choice,
   }) async {
-    if (refusal case final refusal?) throw witnessed(refusal);
+    if (refusal case final refusal?) {
+      await late?.future;
+      throw witnessed(refusal);
+    }
     decisions.add((runId, approvalId, approved));
     choices.add(choice);
     await gate.future;
@@ -157,6 +163,7 @@ ChatMessage _approvalMessage({
   required String runId,
   required String approvalId,
   List<String>? choices,
+  String summary = 'Continue?',
 }) => ChatMessage(
   id: 'assistant',
   role: 'assistant',
@@ -171,7 +178,7 @@ ChatMessage _approvalMessage({
       'state': 'pending',
       'runId': runId,
       'approvalId': approvalId,
-      'summary': 'Continue?',
+      'summary': summary,
       'choices': ?choices,
     },
   },
@@ -450,7 +457,7 @@ void main() {
 
     final message = _approvalMessage(
       runId: 'run-scope',
-      approvalId: 'approval-scope',
+      approvalId: 'run-scope',
       choices: const ['once', 'session', 'deny'],
     );
     final conversation = markNativeHermesConversation(
@@ -480,6 +487,19 @@ void main() {
       subscription: const Stream<void>.empty().listen((_) {}),
       stopRemote: (_) async {},
     );
+    // The run's next prompt, which has its id too.
+    void asksNext(String summary) {
+      registry.promptAsked(key, cancelToken: token, id: 'run-scope');
+      container.read(chatMessagesProvider.notifier).updateMessageById(
+        message.id,
+        (_) => _approvalMessage(
+          runId: 'run-scope',
+          approvalId: 'run-scope',
+          choices: const ['once', 'session', 'deny'],
+          summary: summary,
+        ),
+      );
+    }
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -505,6 +525,37 @@ void main() {
     check(why.evaluate()).length.equals(1);
     check(service.decisions).isEmpty();
 
+    // Answered on another device: the next one was not held back.
+    asksNext('The second?');
+    await tester.pump();
+    check(why.evaluate()).isEmpty();
+    // Nor is the one after it, when that is told of the second only now.
+    final late = service.late = Completer<void>();
+    await tester.tap(find.text('Allow for Session'));
+    await tester.pump();
+    asksNext('The third?');
+    await tester.pump();
+    late.complete();
+    await tester.pump();
+    await tester.pump();
+    check(why.evaluate()).isEmpty();
+    // And told late, it does not take the place of the current one's.
+    final later = service.late = Completer<void>();
+    await tester.tap(find.text('Allow for Session'));
+    await tester.pump();
+    asksNext('The fourth?');
+    await tester.pump();
+    service.late = null;
+    await tester.tap(find.text('Allow for Session'));
+    await tester.pump();
+    await tester.pump();
+    check(why.evaluate()).length.equals(1);
+    later.complete();
+    await tester.pump();
+    await tester.pump();
+    check(why.evaluate()).length.equals(1);
+    check(service.decisions).isEmpty();
+
     service.refusal = null;
     await tester.tap(find.text('Allow for Session'));
     await tester.pump();
@@ -513,7 +564,7 @@ void main() {
 
     check(
       service.decisions,
-    ).deepEquals([('run-scope', 'approval-scope', true)]);
+    ).deepEquals([('run-scope', 'run-scope', true)]);
     check(service.choices).deepEquals(['session']);
     final current = container.read(chatMessagesProvider).single;
     check((current.metadata!['hermesApproval'] as Map)['state'])

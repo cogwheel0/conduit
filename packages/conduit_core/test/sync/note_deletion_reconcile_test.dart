@@ -113,6 +113,19 @@ class _RefusingNoteProbeClient extends FakeSyncApiClient {
   }
 }
 
+/// A client whose note is gone, and whose session ends as it says so.
+class _LeavingClient extends FakeSyncApiClient {
+  _LeavingClient(super.server, this._leave);
+
+  final void Function() _leave;
+
+  @override
+  Future<Map<String, dynamic>?> getNoteRaw(String id) async {
+    _leave();
+    return null;
+  }
+}
+
 class _FeatureDisabledExpiredSessionClient extends FakeSyncApiClient {
   _FeatureDisabledExpiredSessionClient(super.server);
 
@@ -681,6 +694,36 @@ void main() {
     final result = await reconcileWith(client).run(ReconcileReason.background);
     check(result.ran).isFalse();
   });
+
+  test(
+    'an account change while a note is asked about leaves it, and its unsent '
+    'words, to the next run',
+    () async {
+      await seedLocalOnly('ghost');
+      await db.notesDao.updateNoteWithOutbox(
+        'ghost',
+        data: Value(
+          jsonEncode({
+            'content': {'md': 'my words'},
+          }),
+        ),
+        localUpdatedAtNs: 2,
+        enqueue: false,
+      );
+      String? reader = 'user-1';
+      final client = _LeavingClient(server, () => reader = null);
+      final result = await reconcileWith(
+        client,
+        reader: () => reader,
+      ).run(ReconcileReason.manualRefresh);
+
+      check(result.aborted).isTrue();
+      check(result.purged).equals(0);
+      check((await db.select(db.notes).get()).single.id).equals('ghost');
+      check(await db.select(db.outboxOps).get()).isEmpty();
+      check(await db.syncMetaDao.getNotesLastFullReconcileAt()).equals(0);
+    },
+  );
 
   // The account could write in another's shared note once. Its words are in a
   // copy, which is its own, whatever became of the note.

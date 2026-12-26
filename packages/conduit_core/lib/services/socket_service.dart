@@ -1875,15 +1875,9 @@ class SocketService {
     if (ack == null) return;
 
     // The reference client sends the `[data, headers]` pair as one wire
-    // argument. Both this wrapper and the socket's ack callback spread a list
-    // into separate arguments, so the pair needs two levels around it.
-    void answer(Object? reply) => ack(
-      reply is List
-          ? <Object?>[
-              <Object?>[reply],
-            ]
-          : reply,
-    );
+    // argument. The socket's ack callback spreads a list into separate
+    // arguments, so the pair needs one level around it.
+    void answer(Object? reply) => ack(reply is List ? <Object?>[reply] : reply);
 
     final callId = call['id']?.toString();
     final callKey = callId == null ? null : '$session\u0000$callId';
