@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,

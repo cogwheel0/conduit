@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
+import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart'
@@ -4583,14 +4584,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     turn.hasParsedBlocks = true;
     _events.emit(
       ConduitEventSpecs.turnBlocks,
-      TurnBlocks(
-        chatId: turn.chatId,
-        messageId: turn.messageId,
-        openWebUiLinks: _openWebUiLinks(session, turn),
-        blocks: parsed.blocks,
-        artifacts: parsed.artifacts,
-        tasks: _tasksOf(session),
-      ),
+      _lastBlocks(session, turn),
       scope: turn.chatId,
     );
     if (turn.blocksReschedule) {
@@ -4713,13 +4707,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     companion.hasParsedBlocks = true;
     _events.emit(
       ConduitEventSpecs.turnBlocks,
-      TurnBlocks(
-        chatId: turn.chatId,
-        messageId: id,
-        openWebUiLinks: _openWebUiLinks(session, turn, id),
-        blocks: parsed.blocks,
-        artifacts: parsed.artifacts,
-      ),
+      _lastCompanionBlocks(session, turn, id),
       scope: turn.chatId,
     );
     if (companion.blocksReschedule) {

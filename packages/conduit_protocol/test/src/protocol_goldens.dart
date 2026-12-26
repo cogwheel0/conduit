@@ -9769,6 +9769,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "title": "Gift card"
 }''',
 
+  'madeItem': r'''
+{
+  "kind": "canvas",
+  "id": "canvas-1",
+  "title": "Harbour plan",
+  "opens": true,
+  "webAddress": "https://chat.example.com/canvases/canvas-1"
+}''',
+
   'artifactDocumentQuery': r'''
 {
   "artifact": {
@@ -12555,6 +12564,19 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "artifact-1",
       "title": "Gift card"
+    }
+  ]
+}''',
+
+  'messageBlockMadeItems': r'''
+{
+  "kind": "madeItems",
+  "madeItems": [
+    {
+      "kind": "note",
+      "id": "note-1",
+      "title": "Tide times",
+      "opens": true
     }
   ]
 }''',

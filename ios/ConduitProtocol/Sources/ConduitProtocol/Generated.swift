@@ -6713,7 +6713,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [madeArtifacts] -- at most one;
+/// 5. [madeArtifacts], then [madeItems] -- at most one of each;
 /// 6. [error] -- at most one;
 /// 7. [codeExecution] -- one per execution;
 /// 8. [sources] -- at most one;
@@ -6796,6 +6796,11 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// with `embeds.artifact`. Not [ChatMessageDto.artifacts], which are written
   /// into the answer's text.
   case madeArtifacts
+  /// The notes and canvases the answer made or changed with Open WebUI's
+  /// `manage_note` and `manage_canvas` tools, which its server keeps
+  /// ([MessageBlockDto.madeItems]): one chip each, under those of
+  /// [madeArtifacts].
+  case madeItems
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -6817,6 +6822,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "changedFiles": self = .changedFiles
     case "compaction": self = .compaction
     case "madeArtifacts": self = .madeArtifacts
+    case "madeItems": self = .madeItems
     default: self = .unknown(rawValue)
     }
   }
@@ -6840,6 +6846,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .changedFiles: return "changedFiles"
     case .compaction: return "compaction"
     case .madeArtifacts: return "madeArtifacts"
+    case .madeItems: return "madeItems"
     case .unknown(let raw): return raw
     }
   }
@@ -6851,6 +6858,96 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// What a [MadeItemDto] is.
+public enum MadeItemKindDto: Codable, Hashable, Sendable {
+  case note
+  case canvas
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "note": self = .note
+    case "canvas": self = .canvas
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .note: return "note"
+    case .canvas: return "canvas"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// A note or a canvas Open WebUI's server keeps, as an answer names it.
+public struct MadeItemDto: Codable, Equatable, Sendable {
+  public var kind: MadeItemKindDto
+  public var id: String
+  /// The model's words: plain text on one line, never markdown. May be
+  /// empty.
+  public var title: String
+  /// Whether a click opens it: a note in the app's own Notes, by [id]; a
+  /// canvas in the browser, at [webAddress]. Otherwise the chip is its title
+  /// alone, and not a button.
+  public var opens: Bool
+  /// The canvas in the server's web client, which asks for a sign-in; null
+  /// for a note, and where no browser can reach the server.
+  public var webAddress: String?
+
+  public init(
+    kind: MadeItemKindDto,
+    id: String,
+    title: String,
+    opens: Bool = false,
+    webAddress: String? = nil
+  ) {
+    self.kind = kind
+    self.id = id
+    self.title = title
+    self.opens = opens
+    self.webAddress = webAddress
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case id
+    case title
+    case opens
+    case webAddress
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(MadeItemKindDto.self, forKey: .kind)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.title = try container.decode(String.self, forKey: .title)
+    self.opens = try container.decodeIfPresent(Bool.self, forKey: .opens) ?? false
+    self.webAddress = try container.decodeIfPresent(String.self, forKey: .webAddress)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.opens, forKey: .opens)
+    try container.encodeIfPresent(self.webAddress, forKey: .webAddress)
   }
 }
 
@@ -7182,6 +7279,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   public var embeds: [EmbedDto]?
   /// `madeArtifacts`: in the order the answer last changed them.
   public var madeArtifacts: [MadeArtifactDto]?
+  /// `madeItems`: in the order the answer last changed them.
+  public var madeItems: [MadeItemDto]?
   /// `changedFiles`: each changed file, in the order the tools changed
   /// them.
   public var changedFiles: [ChangedFileDto]?
@@ -7218,6 +7317,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     followUps: [String]? = nil,
     embeds: [EmbedDto]? = nil,
     madeArtifacts: [MadeArtifactDto]? = nil,
+    madeItems: [MadeItemDto]? = nil,
     changedFiles: [ChangedFileDto]? = nil,
     hermesError: HermesErrorDto? = nil,
     group: SectionGroupDto? = nil
@@ -7247,6 +7347,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.followUps = followUps
     self.embeds = embeds
     self.madeArtifacts = madeArtifacts
+    self.madeItems = madeItems
     self.changedFiles = changedFiles
     self.hermesError = hermesError
     self.group = group
@@ -7278,6 +7379,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case followUps
     case embeds
     case madeArtifacts
+    case madeItems
     case changedFiles
     case hermesError
     case group
@@ -7310,6 +7412,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.followUps = try container.decodeIfPresent([String].self, forKey: .followUps)
     self.embeds = try container.decodeIfPresent([EmbedDto].self, forKey: .embeds)
     self.madeArtifacts = try container.decodeIfPresent([MadeArtifactDto].self, forKey: .madeArtifacts)
+    self.madeItems = try container.decodeIfPresent([MadeItemDto].self, forKey: .madeItems)
     self.changedFiles = try container.decodeIfPresent([ChangedFileDto].self, forKey: .changedFiles)
     self.hermesError = try container.decodeIfPresent(HermesErrorDto.self, forKey: .hermesError)
     self.group = try container.decodeIfPresent(SectionGroupDto.self, forKey: .group)
@@ -7342,6 +7445,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.followUps, forKey: .followUps)
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encodeIfPresent(self.madeArtifacts, forKey: .madeArtifacts)
+    try container.encodeIfPresent(self.madeItems, forKey: .madeItems)
     try container.encodeIfPresent(self.changedFiles, forKey: .changedFiles)
     try container.encodeIfPresent(self.hermesError, forKey: .hermesError)
     try container.encodeIfPresent(self.group, forKey: .group)
@@ -58313,6 +58417,7 @@ public enum Conformance {
     "LocationCommand",
     "LocationReport",
     "MadeArtifactDto",
+    "MadeItemDto",
     "MarkUnread",
     "McpAppContext",
     "McpAppDto",
@@ -59191,6 +59296,7 @@ public enum Conformance {
     case "LocationCommand": return try json.roundTrip(LocationCommand.self)
     case "LocationReport": return try json.roundTrip(LocationReport.self)
     case "MadeArtifactDto": return try json.roundTrip(MadeArtifactDto.self)
+    case "MadeItemDto": return try json.roundTrip(MadeItemDto.self)
     case "MarkUnread": return try json.roundTrip(MarkUnread.self)
     case "McpAppContext": return try json.roundTrip(McpAppContext.self)
     case "McpAppDto": return try json.roundTrip(McpAppDto.self)
@@ -60083,6 +60189,7 @@ let wireEntries: [UInt64] = [
   0xef27195931f6, // dto LocationCommand
   0xc80dffb92aae, // dto LocationReport
   0xc0098bb9f996, // dto MadeArtifactDto
+  0x9cf38f2ccc85, // dto MadeItemDto
   0x1563b49db164, // dto MarkUnread
   0x82b2b1d2e12b, // dto McpAppContext
   0x88e0fcae1bda, // dto McpAppDto
@@ -60117,7 +60224,7 @@ let wireEntries: [UInt64] = [
   0x7b0eefb814d0, // dto MergeProgress
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
-  0x3e6d7abefb12, // dto MessageBlockDto
+  0xcd1447670715, // dto MessageBlockDto
   0x9021171d04b4, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
@@ -60527,10 +60634,11 @@ let wireEntries: [UInt64] = [
   0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
   0x1ddb857248d1, // enum LocationCommandKind
   0x46e870e9663d, // enum LocationPermission
+  0xcfb09fb3dddd, // enum MadeItemKindDto
   0xaf8a6808ed66, // enum McpAppEventKind
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
-  0xcec97d8544ac, // enum MessageBlockKind
+  0x2894e1398b93, // enum MessageBlockKind
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel
