@@ -116,6 +116,7 @@ pub fn landed_in<V: PartialEq>(hit: &V, webview: &V, parent: impl Fn(&V) -> Opti
 /// the frames inside the content. The content's own frame, which shows
 /// `about:srcdoc` or a part of it, goes nowhere else: from a blank or a `data:`
 /// page it could go on to any site.
+#[cfg(any(test, target_os = "macos"))]
 fn stays(url: &str, frame: Option<(bool, &str)>, address: &str, sites: bool) -> bool {
     match frame {
         None => false,
