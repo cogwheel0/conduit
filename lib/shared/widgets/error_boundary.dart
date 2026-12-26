@@ -24,10 +24,16 @@ class ConduitFriendlyErrorView extends StatelessWidget {
   Widget build(BuildContext context) {
     // ErrorWidget.builder may be invoked because an inherited widget failed.
     // Keep this last-resort surface independent of theme, localization, and
-    // MediaQuery lookups so the fallback itself cannot repeat that failure.
-    final dark =
-        WidgetsBinding.instance.platformDispatcher.platformBrightness ==
-        Brightness.dark;
+    // MediaQuery lookups so the fallback itself cannot repeat that failure: its
+    // words are in the device's language, not in the one chosen in the app.
+    final platform = WidgetsBinding.instance.platformDispatcher;
+    final sentence = lookupAppLocalizations(
+      basicLocaleListResolution(
+        platform.locales,
+        AppLocalizations.supportedLocales,
+      ),
+    ).errorMessage;
+    final dark = platform.platformBrightness == Brightness.dark;
     final background = dark ? const Color(0xFF111214) : const Color(0xFFF7F7F8);
     final foreground = dark ? const Color(0xFFF5F5F7) : const Color(0xFF1D1D1F);
     final secondary = dark ? const Color(0xFFA7A7AC) : const Color(0xFF6E6E73);
@@ -44,7 +50,7 @@ class ConduitFriendlyErrorView extends StatelessWidget {
             final compact = constraints.maxHeight < 300;
             final content = Semantics(
               liveRegion: true,
-              label: 'Something went wrong',
+              label: sentence,
               child: Padding(
                 padding: const EdgeInsets.all(Spacing.pagePadding),
                 child: ConstrainedBox(
@@ -59,7 +65,7 @@ class ConduitFriendlyErrorView extends StatelessWidget {
                       ),
                       SizedBox(height: compact ? Spacing.sm : Spacing.lg),
                       Text(
-                        'Something went wrong. Please try again.',
+                        sentence,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: foreground,

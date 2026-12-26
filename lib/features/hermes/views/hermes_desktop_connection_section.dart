@@ -141,7 +141,7 @@ class _HermesDesktopConnectionSectionState
         if (!mounted) return;
         setState(() {
           _profilesLoading = false;
-          _profilesError = 'Enter the Hermes server URL first.';
+          _profilesError = AppLocalizations.of(context)!.hermesProfilesNeedUrl;
         });
         return;
       // Listing profiles sends the draft's credentials, which go unencrypted
@@ -151,8 +151,7 @@ class _HermesDesktopConnectionSectionState
         setState(() {
           _profiles = const [];
           _profilesLoading = false;
-          _profilesError =
-              'Test the connection, then refresh the profile list.';
+          _profilesError = AppLocalizations.of(context)!.hermesProfilesNeedTest;
         });
         return;
       case _:
@@ -222,7 +221,7 @@ class _HermesDesktopConnectionSectionState
       setState(() {
         _profiles = profiles;
         _profilesError = profiles.isEmpty
-            ? 'No Hermes profiles were returned.'
+            ? AppLocalizations.of(context)!.hermesProfilesNone
             : null;
       });
     } catch (_) {
@@ -230,7 +229,8 @@ class _HermesDesktopConnectionSectionState
       final current = _controller.buildDraft(widget.savedConfig()).config;
       if (epoch == _profileEpoch && _profileIdentity(current) == identity) {
         setState(() {
-          _profilesError = 'Sign in, then refresh the profile list.';
+          _profilesError = AppLocalizations.of(context)!
+              .hermesProfilesNeedSignIn;
         });
       }
     } finally {
@@ -266,6 +266,7 @@ class _HermesDesktopConnectionSectionState
   }
 
   Future<void> _signInNative() async {
+    final failed = AppLocalizations.of(context)!.hermesNativeSignInFailed;
     if (!await widget.prepareSignIn()) return;
     final saved = ref.read(hermesConfigProvider);
     if (saved.mode != HermesBackendMode.desktopGateway) return;
@@ -289,9 +290,7 @@ class _HermesDesktopConnectionSectionState
         scope: 'hermes/desktop/auth',
         data: {'errorType': error.runtimeType.toString()},
       );
-      _controller.reportFailure(
-        'Hermes sign-in failed or was cancelled. Check that native PKCE is enabled and try again.',
-      );
+      _controller.reportFailure(failed);
     }
   }
 

@@ -212,8 +212,9 @@ String? ttsVoiceSubtitleFor(
     if (languageName == null) ?locale,
     ?quality,
     ?locality,
-    if (voice['isPersonalVoice'] == true) 'Personal Voice',
-    if (voice['isNoveltyVoice'] == true) 'Novelty',
+    if (voice['isPersonalVoice'] == true)
+      l10n?.ttsVoicePersonal ?? 'Personal Voice',
+    if (voice['isNoveltyVoice'] == true) l10n?.ttsVoiceNovelty ?? 'Novelty',
   ];
   return parts.isEmpty ? null : parts.join(' · ');
 }

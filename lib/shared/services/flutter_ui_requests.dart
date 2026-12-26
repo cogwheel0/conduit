@@ -5,6 +5,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_extensions.dart';
+import '../../l10n/app_localizations.dart';
 import '../widgets/themed_dialogs.dart';
 import '../widgets/adaptive_dropdown_field.dart';
 import 'navigation_service.dart';
@@ -52,12 +53,13 @@ class FlutterUiRequests implements UiRequestPort {
     final ctx = NavigationService.context;
     if (ctx == null) return false;
 
+    final l10n = AppLocalizations.of(ctx)!;
     return ThemedDialogs.confirm(
       ctx,
       title: title,
       message: message,
-      confirmText: confirmLabel ?? 'Confirm',
-      cancelText: cancelLabel ?? 'Cancel',
+      confirmText: confirmLabel ?? l10n.confirm,
+      cancelText: cancelLabel ?? l10n.cancel,
       // The server is waiting on an answer; a stray tap outside must not
       // count as one.
       barrierDismissible: false,
@@ -162,6 +164,7 @@ class _TextInputDialogState extends State<_TextInputDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return ThemedDialogs.buildBase(
       context: context,
       title: widget.title,
@@ -200,7 +203,7 @@ class _TextInputDialogState extends State<_TextInputDialog> {
               autofocus: true,
               placeholder: widget.placeholder?.isNotEmpty == true
                   ? widget.placeholder
-                  : 'Enter a value',
+                  : l10n.openWebUiPromptAnswerHint,
               onSubmitted: (_) => Navigator.of(context).pop(_answer()),
             ),
         ],
@@ -208,7 +211,7 @@ class _TextInputDialogState extends State<_TextInputDialog> {
       actions: [
         AdaptiveButton(
           onPressed: () => Navigator.of(context).pop(null),
-          label: widget.cancelLabel ?? 'Cancel',
+          label: widget.cancelLabel ?? l10n.cancel,
           textColor: context.conduitTheme.textSecondary,
           style: AdaptiveButtonStyle.plain,
         ),
