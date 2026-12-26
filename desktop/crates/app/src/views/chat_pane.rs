@@ -626,14 +626,8 @@ impl ChatPane {
             ),
             cx.subscribe(&stores.router, |this, _, event: &RouterEvent, cx| {
                 let RouterEvent::Remapped { from, to } = event;
-                if let Some(chat) = &this.chat {
-                    chat.store.update(cx, |s, cx| s.remap(from, to, cx));
-                }
+                this.chat_moved(from, to, cx);
                 this.report_shown(cx);
-                // The composer's own state for that chat moves too, whether
-                // or not it is the chat shown.
-                this.composer_store
-                    .update(cx, |c, cx| c.rekey_chat(from, to, cx));
             }),
             cx.subscribe_in(
                 &composer,
@@ -1305,6 +1299,10 @@ impl ChatPane {
                 return;
             };
             let _ = this.update(cx, |p, cx| {
+                let shown = p.chat.as_ref().map(|c| c.store.read(cx).chat_id());
+                if shown == Some(saved.chat_id.as_str()) {
+                    p.box_saved(&from, &saved.chat_id, cx);
+                }
                 p.stores
                     .navigation
                     .update(cx, |n, cx| n.on_remap(&from, &saved.chat_id, cx));
@@ -1315,6 +1313,35 @@ impl ChatPane {
             });
         })
         .detach();
+    }
+
+    /// A chat's id moved, shown here or not: what this pane keeps for it
+    /// follows. A temporary chat leaves its `local:` id only by Save Chat.
+    fn chat_moved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let mut saved = false;
+        if let Some(chat) = &self.chat {
+            chat.store.update(cx, |s, cx| {
+                saved = s.chat_id() == from
+                    && !to.starts_with("local:")
+                    && (s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary));
+                s.temporary &= !saved;
+                s.remap(from, to, cx);
+            });
+        }
+        if saved {
+            self.box_saved(from, to, cx);
+        } else {
+            self.composer_store
+                .update(cx, |c, cx| c.rekey_chat(from, to, cx));
+        }
+    }
+
+    /// The temporary chat shown was saved as `to`: what its box holds stays,
+    /// and is stored there.
+    fn box_saved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        self.composer_store
+            .update(cx, |c, cx| c.saved_as(from, to, cx));
+        self.composer.update(cx, |c, cx| c.text_changed(cx));
     }
 
     /// A sub-agent report's Thread: its own chat opens here, read-only, as
@@ -1404,9 +1431,7 @@ impl ChatPane {
                         return;
                     }
                     if resolved == id {
-                        chat.store.update(cx, |s, cx| s.remap(&current, &id, cx));
-                        self.composer_store
-                            .update(cx, |c, cx| c.rekey_chat(&current, &id, cx));
+                        self.chat_moved(&current, &id, cx);
                         self.chat_on_screen = self.window_shown;
                         return;
                     }

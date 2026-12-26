@@ -72,4 +72,31 @@ impl ComposerStore {
         }
         cx.notify();
     }
+
+    /// Save Chat stored the temporary chat shown, `from`, as `to`. The box
+    /// keeps all it holds; its words are stored from now on (none were).
+    pub(crate) fn saved_as(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let key = |id: &str| DraftKey {
+            chat_id: Some(id.to_string()),
+            folder_id: None,
+        };
+        if self.draft.as_ref() == Some(&key(to)) {
+            return;
+        }
+        self.temporary = false;
+        self.draft_saved = String::new();
+        self.draft_unknown = false;
+        // One opened as temporary has had no key.
+        self.draft.get_or_insert_with(|| key(from));
+        self.followed_chat = None;
+        self.rekey_chat(from, to, cx);
+    }
+}
+
+#[cfg(test)]
+impl ComposerStore {
+    /// Sends files with `uploader` from now on.
+    pub(crate) fn upload_with_for_test(&mut self, uploader: super::Uploader) {
+        self.uploader = Some(uploader);
+    }
 }

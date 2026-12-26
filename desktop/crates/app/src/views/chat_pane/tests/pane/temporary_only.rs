@@ -215,6 +215,296 @@ fn a_saved_chat_opens_only_where_it_still_shows(cx: &mut TestAppContext) {
     }
 }
 
+/// Save Chat changes nothing in the box, however the temporary chat was begun
+/// and whichever says so first, the event or the answer. Its words are stored
+/// in the saved chat from then on, and never were before.
+#[gpui_kit::test]
+fn a_saved_chat_keeps_its_box(cx: &mut TestAppContext) {
+    for begun in ["asked", "switched", "reopened"] {
+        for event_first in [true, false] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": ""})));
+            daemon.on::<methods::DraftsSave>(|p| {
+                let stored = p["chatId"] == "server-1";
+                Ok(serde_json::json!({"text": p["text"], "stored": stored}))
+            });
+            daemon.on::<methods::ChatsGet>(|p| {
+                let mut chat = chat_a(serde_json::json!([
+                    {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "content": "Runner beans.", "timestampMs": 2}
+                ]));
+                let detail = chat.chat.as_mut().unwrap();
+                detail.summary.id = p["id"].as_str().unwrap().to_string();
+                detail.temporary = p["id"] == "local:t1";
+                Ok(serde_json::to_value(chat).unwrap())
+            });
+            daemon.on::<methods::TurnsSend>(|_| {
+                Ok(serde_json::json!({
+                    "chatId": "local:t1", "userMessageId": "u1", "assistantMessageId": "a1"
+                }))
+            });
+            daemon.on::<methods::ChatsSaveTemporary>(|_| {
+                Ok(serde_json::json!({"chatId": "server-1"}))
+            });
+            if begun == "reopened" {
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.open("local:t1", cx));
+            } else {
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.new_chat(begun == "asked", cx));
+                vcx.run_until_parked();
+                if begun == "switched" {
+                    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+                    vcx.run_until_parked();
+                }
+                pane.update_in(vcx, |p, window, cx| {
+                    p.send_text("Which beans first?".into(), vec![], window, cx)
+                });
+            }
+            vcx.run_until_parked();
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("And the north bed?", window, cx));
+                p.composer_store.update(cx, |s, cx| {
+                    s.adopt_attachments(vec![uploaded("beds.md")], cx);
+                    s.knowledge = vec![
+                        serde_json::from_value(serde_json::json!({"id": "k1", "name": "Garden"}))
+                            .unwrap(),
+                    ];
+                    s.context = vec![
+                        serde_json::from_value(serde_json::json!({
+                            "id": "p1", "kind": "web", "name": "Sowing calendar",
+                            "url": "https://garden.example.test/calendar",
+                            "content": "Sow in May.",
+                        }))
+                        .unwrap(),
+                    ];
+                });
+            });
+            wait_past_saves(vcx);
+
+            let case = format!("{begun}, event first: {event_first}");
+            let made = daemon.hold_one::<methods::ChatsSaveTemporary>(0);
+            pane.update_in(vcx, |p, window, cx| p.save_temporary(window, cx));
+            vcx.run_until_parked();
+            let remap = |vcx: &mut VisualTestContext| {
+                vcx.update(|_, cx| stores.on_route_remap("local:t1".into(), "server-1".into(), cx));
+                vcx.run_until_parked();
+            };
+            if event_first {
+                remap(vcx);
+            }
+            made.release();
+            vcx.run_until_parked();
+            if !event_first {
+                remap(vcx);
+            }
+            wait_past_saves(vcx);
+
+            let stored = |daemon: &FakeDaemon| -> Vec<String> {
+                daemon
+                    .calls::<methods::DraftsSave>()
+                    .iter()
+                    .filter(|c| c["chatId"] == "server-1")
+                    .map(|c| c["text"].as_str().unwrap().to_string())
+                    .collect()
+            };
+            assert_eq!(text_of(&pane, vcx), "And the north bed?", "{case}");
+            assert_eq!(attached(&pane, vcx), ["beds.md", "Garden"], "{case}");
+            let pages = pane.read_with(vcx, |p, cx| {
+                let context = &p.composer_store.read(cx).context;
+                context.iter().map(|c| c.name.clone()).collect::<Vec<_>>()
+            });
+            assert_eq!(pages, ["Sowing calendar"], "{case}");
+            assert_eq!(stored(&daemon), ["And the north bed?"], "{case}");
+
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("And the south bed?", window, cx));
+            });
+            wait_past_saves(vcx);
+            assert_eq!(
+                stored(&daemon),
+                ["And the north bed?", "And the south bed?"],
+                "{case}"
+            );
+
+            // The next temporary chat is its own: empty, and stored nowhere.
+            let before = saves(&daemon).len();
+            stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
+            vcx.run_until_parked();
+            assert_eq!(text_of(&pane, vcx), "", "{case}");
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("Only between us", window, cx));
+            });
+            wait_past_saves(vcx);
+            assert_eq!(saves(&daemon).len(), before, "{case}");
+        }
+    }
+}
+
+/// A temporary chat's box is that chat's from its first message: it shows the
+/// chat's model, not the one the next temporary chat would start with, and
+/// a file added for that model is sent as it is once the chat is saved,
+/// on its way at the save or not.
+#[gpui_kit::test]
+fn a_temporary_chats_box_asks_for_its_own_model(cx: &mut TestAppContext) {
+    use crate::stores::composer::UploadTo;
+    use conduit_protocol::UploadedFile;
+    for begun in ["asked", "switched", "reopened"] {
+        for on_its_way in [false, true] {
+            let case = format!("{begun}, on its way: {on_its_way}");
+            let (daemon, stores, pane, vcx) = bench(cx);
+            drafts(&daemon);
+            daemon.on::<methods::ModelsList>(|p| {
+                let new_chat = p["chatId"].is_null();
+                Ok(serde_json::json!({
+                    "models": [
+                        {"id": "k", "name": "Kestrel"},
+                        {"id": "direct:p1:tern", "name": "Tern"},
+                    ],
+                    "selectedId": if new_chat { "direct:p1:tern" } else { "k" },
+                }))
+            });
+            daemon.on::<methods::ModelsSelect>(|p| {
+                Ok(serde_json::json!({
+                    "models": [{"id": p["id"], "name": "Picked"}], "selectedId": p["id"],
+                }))
+            });
+            daemon.on::<methods::ComposerOptions>(|p| {
+                let direct = p["modelId"] == "direct:p1:tern";
+                let to = if direct { "device" } else { "openWebUi" };
+                Ok(serde_json::json!({"attachmentRoute": {"destination": to}}))
+            });
+            daemon.on::<methods::ChatsGet>(|p| {
+                let mut chat = chat_a(serde_json::json!([
+                    {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "content": "Runner beans.", "timestampMs": 2}
+                ]));
+                let detail = chat.chat.as_mut().unwrap();
+                detail.summary.id = p["id"].as_str().unwrap().to_string();
+                detail.temporary = p["id"] == "local:t1";
+                Ok(serde_json::to_value(chat).unwrap())
+            });
+            daemon.on::<methods::TurnsSend>(|_| {
+                Ok(serde_json::json!({
+                    "chatId": "local:t1", "userMessageId": "u1", "assistantMessageId": "a1"
+                }))
+            });
+            daemon.on::<methods::ChatsSaveTemporary>(|_| {
+                Ok(serde_json::json!({"chatId": "server-1"}))
+            });
+            let went = Arc::new(Mutex::new(Vec::new()));
+            let (arrive, arrived) = futures::channel::oneshot::channel::<()>();
+            let arrived = Mutex::new(on_its_way.then_some(arrived));
+            pane.update(vcx, |p, cx| {
+                let went = went.clone();
+                p.composer_store.update(cx, |s, _| {
+                    s.upload_with_for_test(Arc::new(move |req| {
+                        went.lock().unwrap().push(req.to);
+                        let arrived = arrived.lock().unwrap().take();
+                        Box::pin(async move {
+                            if let Some(arrived) = arrived {
+                                let _ = arrived.await;
+                            }
+                            Ok(UploadedFile {
+                                id: "file-beds".into(),
+                                name: "beds.txt".into(),
+                                size: 1,
+                                content_type: None,
+                            })
+                        })
+                    }))
+                });
+            });
+
+            if begun == "reopened" {
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.open("local:t1", cx));
+            } else {
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.new_chat(begun == "asked", cx));
+                vcx.run_until_parked();
+                if begun == "switched" {
+                    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+                    vcx.run_until_parked();
+                }
+                pane.update_in(vcx, |p, window, cx| {
+                    p.send_text("Which beans first?".into(), vec![], window, cx)
+                });
+            }
+            vcx.run_until_parked();
+            let shown = |vcx: &mut VisualTestContext| {
+                pane.read_with(vcx, |p, cx| {
+                    let model = p.composer_store.read(cx).selected_model();
+                    model.map(|m| m.id.clone())
+                })
+            };
+            assert_eq!(shown(vcx).as_deref(), Some("k"), "{case}");
+
+            let file = crate::temp_dir_kept_for_test().join("beds.txt");
+            std::fs::write(&file, b"North bed: runner beans").unwrap();
+            pane.update(vcx, |p, cx| {
+                p.composer_store
+                    .update(cx, |s, cx| s.add_paths(&[file], cx))
+            });
+            wait_past_saves(vcx);
+            pane.update_in(vcx, |p, window, cx| p.save_temporary(window, cx));
+            vcx.run_until_parked();
+            vcx.update(|_, cx| stores.on_route_remap("local:t1".into(), "server-1".into(), cx));
+            vcx.run_until_parked();
+            let _ = arrive.send(());
+            wait_past_saves(vcx);
+            assert_eq!(*went.lock().unwrap(), [UploadTo::OpenWebUi], "{case}");
+            pane.update_in(vcx, |p, window, cx| {
+                p.send_text("And the north bed?".into(), vec![], window, cx)
+            });
+            vcx.run_until_parked();
+            let sent = daemon.calls::<methods::TurnsSend>();
+            let last = sent.last().expect("a message");
+            assert_eq!(last["chatId"], "server-1", "{case}");
+            assert_eq!(last["model"], "k", "{case}");
+            assert_eq!(last["fileIds"][0], "file-beds", "{case}: {last}");
+        }
+    }
+}
+
+/// A pick while the chat is still temporary is that chat's; the next temporary
+/// chat's is its own again.
+#[gpui_kit::test]
+fn a_pick_in_a_temporary_chat_is_that_chats(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    drafts(&daemon);
+    daemon.on::<methods::TurnsSend>(|_| {
+        Ok(serde_json::json!({
+            "chatId": "local:t1", "userMessageId": "u1", "assistantMessageId": "a1"
+        }))
+    });
+    stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.send_text("Which beans first?".into(), vec![], window, cx)
+    });
+    vcx.run_until_parked();
+    let pick = |vcx: &mut VisualTestContext| {
+        pane.update(vcx, |p, cx| {
+            p.composer_store.update(cx, |s, cx| s.select_model("k", cx))
+        });
+        vcx.run_until_parked();
+        let picks = daemon.calls::<methods::ModelsSelect>();
+        picks.last().expect("a pick")["chatId"].clone()
+    };
+    assert_eq!(pick(vcx), "local:t1");
+    stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
+    vcx.run_until_parked();
+    assert!(pick(vcx).is_null(), "the next chat's pick went to the last");
+}
+
 /// The two kinds of new chat, each with its own pick, as the daemon keeps
 /// them. A window that asks without end is refused.
 fn picks_per_kind(daemon: &FakeDaemon, stored: &str, temporary: &str) -> Arc<AtomicUsize> {
