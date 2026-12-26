@@ -3,16 +3,25 @@ import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show addressChangeReplyGuardProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../../shared/widgets/themed_dialogs.dart';
+import '../../profile/widgets/account_actions.dart'
+    show confirmChangingAddressInUse;
 
 /// [address], [typed] with http, at its https address when the user chose
 /// that. Asked before the address is checked: the check takes the redirect
 /// there for a sign-in proxy. Not asked where [typed] is null: the page that
 /// handed the address over did. Null when the question was left without an
 /// answer, which is none for http either.
+///
+/// Where an account is added, one [serverId] doesn't name, the saved server
+/// that has the http address moves too: the account would join a second one.
+/// Throws why it couldn't.
 Future<ServerConfig?> atHttpsIfChosen(
   BuildContext context,
   String? typed,
@@ -21,8 +30,9 @@ Future<ServerConfig?> atHttpsIfChosen(
   String? endpointId,
 }) async {
   if (typed == null || !hasExplicitHttpScheme(typed)) return address;
+  final container = ProviderScope.containerOf(context, listen: false);
   final offered = await httpsAddressToOffer(
-    ProviderScope.containerOf(context, listen: false),
+    container,
     address,
     serverId: serverId,
     endpointId: endpointId,
@@ -47,12 +57,63 @@ Future<ServerConfig?> atHttpsIfChosen(
     ],
   );
   if (agreed != true) return agreed == null ? null : address;
-  // A proxy's cookie was issued to the http address.
-  return address.copyWith(
-    url: offered,
-    customHeaders: {
-      for (final entry in address.customHeaders.entries)
-        if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
-    },
-  );
+  if (serverId == null) {
+    if (!context.mounted) return null;
+    try {
+      switch (await moveToHttps(
+        context,
+        container,
+        server: address,
+        to: offered,
+        joining: true,
+      )) {
+        case ServerAddressProblemFailure(:final problem):
+          throw ServerAddressInputException(problem);
+        case ServerAddressErrorText(:final text):
+          throw Exception(text);
+        case null:
+      }
+    } on HttpsMoveDeclined {
+      return null;
+    }
+  }
+  return atHttps(address, offered);
 }
+
+/// [server] at [address], its https one.
+ServerConfig atHttps(ServerConfig server, String address) => server.copyWith(
+  url: address,
+  // A proxy's cookie was issued to the http address.
+  customHeaders: {
+    for (final entry in server.customHeaders.entries)
+      if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+  },
+);
+
+/// [moveSavedAddressToHttps], its questions asked over [context].
+Future<ServerAddressFailure?> moveToHttps(
+  BuildContext context,
+  ProviderContainer container, {
+  required ServerConfig server,
+  required String to,
+  required bool joining,
+}) => moveSavedAddressToHttps(
+  container,
+  server: server,
+  to: to,
+  joining: joining,
+  confirmSendingSession: (address) async {
+    if (!context.mounted) return false;
+    final l10n = AppLocalizations.of(context)!;
+    return ThemedDialogs.confirm(
+      context,
+      title: l10n.accountsAddressConfirmTitle,
+      message: l10n.accountsAddressConfirmMessage(address.authority),
+      confirmText: l10n.accountsAddressConfirmAction,
+    );
+  },
+  confirmChangingInUse: () async =>
+      context.mounted && await confirmChangingAddressInUse(context, container),
+  replyArrives: container.read(addressChangeReplyGuardProvider),
+  stillWanted: () => context.mounted,
+);
