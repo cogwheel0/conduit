@@ -22,12 +22,13 @@ Future<void> _sendMessageInternal(
 
   /// This message as the caller has shown it: it goes on under the same ids.
   ChatSendPlaceholderHandle? shown,
+  EarlierMessagesYes? agreed,
 ]) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   // Everything below is captured from the chat on show: it must still be the
   // one this was asked for in.
   _requireChatStillOpen(ref, asked.chat);
-  _refuseFilesHeldForAnotherModel(ref, filesModelId);
+  _refuseFilesHeldForAnotherModel(ref, filesModelId, agreed);
   // Before anything below is captured: switching connections replaces the
   // Hermes runtime and the selected model. Thrown refusals keep the
   // composer's text, as for any send that did not go.
@@ -49,7 +50,9 @@ Future<void> _sendMessageInternal(
   }
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, libreChatActive);
-  final turnModel = chatTurnModel(ref, libreChatActive, askedAs: owner);
+  final turnModel = agreed != null
+      ? turnModelNow(ref, agreed)
+      : chatTurnModel(ref, libreChatActive, askedAs: owner);
   final libreChatSelected = turnModel is Future<Model?>
       ? await turnModel
       : turnModel;
@@ -90,6 +93,7 @@ Future<void> _sendMessageInternal(
     chat: conversationAtSendStart,
     attachments: attachments,
     states: sentStates,
+    agreed: agreed,
   );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
@@ -116,19 +120,23 @@ Future<void> _sendMessageInternal(
   final Object? directSourceAuthSessionEpoch = directSourceApi == null
       ? null
       : _readOpenWebUiAuthSessionEpoch(ref);
-  final selectedModelCandidate = ref.read(selectedModelProvider) as Model?;
+  final selectedModelCandidate = turnModelNow(ref, agreed);
+  final choices = agreed?._takenChoices;
   final reasoningEffortAtSendStart = ref.read(
     configuredReasoningEffortProvider,
   );
   final webSearchAtSendStart =
+      choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+          ref.read(webSearchAvailableProvider);
   final imageGenerationAtSendStart =
+      choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+          ref.read(imageGenerationAvailableProvider);
   // Admitted with the account and model this send started under. The request
   // below drops it if a terminal turns out to be part of the same request.
-  final codeInterpreterAtSendStart = _admitCodeInterpreter(ref);
+  final codeInterpreterAtSendStart =
+      choices?.codeInterpreter ?? _admitCodeInterpreter(ref);
   final localMcpToolIdsAtSendStart = (toolIds ?? const <String>[])
       .where((id) => id.startsWith(kDirectMcpToolIdPrefix))
       .toList(growable: false);
@@ -169,7 +177,8 @@ Future<void> _sendMessageInternal(
     );
   }
   if (resolvedDirectRoute != null &&
-      !_directRouteIsStillSelected(ref, resolvedDirectRoute)) {
+      choices == null &&
+      !_directRouteIsStillSelected(ref, resolvedDirectRoute, agreed)) {
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -239,7 +248,7 @@ Future<void> _sendMessageInternal(
       ChatBackendNotReady.directChatOtherModel,
     );
   }
-  requireEarlierMessagesSent(ref);
+  requireEarlierMessagesSent(ref, agreed);
 
   if (!usesHermes && directRoute == null) {
     _refuseDeviceDocuments(attachments, sentStates);
@@ -248,6 +257,32 @@ Future<void> _sendMessageInternal(
   if (ownContext == null) onContextTaken?.call(contextAttachments);
   if (directRoute != null && contextAttachments.isNotEmpty) {
     throw const ChatContextNotTakenException();
+  }
+  // Nothing refuses it any more, and nothing of it is written yet: the same
+  // send goes on in the chat that took this one's place.
+  if (takeAgreedEarlierMessages(ref, agreed)) {
+    return _sendMessageInternal(
+      ref,
+      message,
+      attachments,
+      toolIds,
+      isVoiceMode,
+      pendingFolderIdOverride,
+      onAssistantPlaceholderCreated,
+      voice,
+      onTurnStarted,
+      attachmentStates,
+      backendPrepared,
+      filesHermesConnection,
+      null,
+      filesModelId,
+      // Read, and asked about, above: not read again.
+      contextAttachments,
+      preparedTurn,
+      captureChatSendOwner(ref),
+      shown,
+      agreed,
+    );
   }
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
   // Files read ahead of the send are not read again; its context was not
@@ -290,7 +325,8 @@ Future<void> _sendMessageInternal(
     );
   }
   if (resolvedDirectRoute != null &&
-      !_directRouteIsStillSelected(ref, resolvedDirectRoute)) {
+      choices == null &&
+      !_directRouteIsStillSelected(ref, resolvedDirectRoute, agreed)) {
     throw StateError(
       'The selected direct connection changed while preparing the message.',
     );
@@ -1041,21 +1077,27 @@ Future<void> _sendMessageInternal(
   _TurnUserSettings? turnUserSettings;
   Map<String, dynamic>? userSettingsData;
   // Picked once: the settings are read for it.
-  final selectedTerminalId = ref.read(selectedTerminalIdProvider) as String?;
+  final selectedTerminalId = choices != null
+      ? choices.terminalId
+      : ref.read(selectedTerminalIdProvider) as String?;
   final serverFiles = <Map<String, dynamic>>[];
 
   if (!reviewerMode && api != null) {
     // Fetch user settings and server file info in parallel
-    final settingsFuture = _TurnUserSettings.read(
-      ref,
-      first: () => api.getUserSettings(),
-      toolIds: toolIds ?? const <String>[],
-      terminalId: terminalIdForModelRequest(
-        selectedModel,
-        selectedTerminalId: selectedTerminalId,
-      ),
-      refusesLater: true,
+    final turnTerminalId = terminalIdForModelRequest(
+      selectedModel,
+      selectedTerminalId: selectedTerminalId,
     );
+    final read = agreed?._takenSettings;
+    final settingsFuture = read != null
+        ? Future.value(read)
+        : _TurnUserSettings.read(
+            ref,
+            first: () => api.getUserSettings(),
+            toolIds: toolIds ?? const <String>[],
+            terminalId: turnTerminalId,
+            refusesLater: true,
+          );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
         final fileInfo = await api.getFileInfo(fileId);
@@ -1363,13 +1405,16 @@ Future<void> _sendMessageInternal(
 
   // Check feature toggles for API (gated by server availability)
   final webSearchEnabled =
+      choices?.webSearch ??
       ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+          ref.read(webSearchAvailableProvider);
   final imageGenerationEnabled =
+      choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+          ref.read(imageGenerationAvailableProvider);
 
-  final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
+  final selectedFilterIds =
+      choices?.filterIds ?? selectedFilterIdsForModel(ref, selectedModel);
   final List<String>? filterIdsForApi = selectedFilterIds.isNotEmpty
       ? selectedFilterIds
       : null;
@@ -1406,10 +1451,9 @@ Future<void> _sendMessageInternal(
 
     // The chat's own settings, read through the owner captured above (a chat
     // that does not exist yet carries the draft it was created with).
-    final pickerReasoningEffort = reasoningEffortForModel(
-      ref.read,
-      selectedModel,
-    );
+    final pickerReasoningEffort = choices != null
+        ? choices.reasoningEffort
+        : reasoningEffortForModel(ref.read, selectedModel);
     final turnSettings = submittedOwner == null
         ? _OpenWebUiTurnSettings(
             chatParams:
@@ -1764,82 +1808,6 @@ Future<void> _sendMessageInternal(
     // caller's to keep. In the open chat they stand with the error.
     if (e is ChatSendNotSent && !sendHandle.ownsActiveChat(ref)) rethrow;
   }
-}
-
-/// A new temporary chat's id: `local:<socket session>:<uuid>`.
-///
-/// Open WebUI 0.13 reads the socket session that started a temporary chat from
-/// its id, after the prefix and up to a colon, and refuses the chat's first
-/// request from any other session, or any id whose rest is not a lowercase
-/// hyphenated uuid. Older servers only check the prefix. Without a session
-/// the id is `local:<uuid>`, which only an older server answers (over HTTP).
-String newTemporaryChatId(String? socketSessionId) {
-  final id = const Uuid().v4();
-  if (socketSessionId == null || socketSessionId.isEmpty) return 'local:$id';
-  return 'local:$socketSessionId:$id';
-}
-
-/// The session part of a temporary chat id `local:<session>:<uuid>`, or null
-/// for an id that names none.
-String? temporaryChatSessionOf(String chatId) {
-  if (!chatId.startsWith('local:')) return null;
-  final rest = chatId.substring('local:'.length);
-  final colon = rest.indexOf(':');
-  return colon <= 0 ? null : rest.substring(0, colon);
-}
-
-/// The id the temporary chat [chatId] is sent under from the socket session
-/// [sessionId].
-///
-/// Open WebUI 0.13 takes a temporary chat it does not hold yet only from the
-/// session its id names. A chat it holds follows the account's newest
-/// session, so a later turn from another session is fine. When the id names
-/// another session, the server is asked through its resume endpoint, which
-/// also moves a chat it holds to [sessionId]. A chat it does not hold
-/// ([unknownToServer] when this send named it), whose first request failed
-/// or that the server forgot, is renamed in place for [sessionId]: the server
-/// keeps nothing else of a temporary chat, as every request carries the whole
-/// conversation. Servers before 0.13 do not check the session, and keep the
-/// id.
-Future<String> _temporaryChatIdForSession(
-  dynamic ref, {
-  required ApiService api,
-  required String chatId,
-  required String sessionId,
-  required bool unknownToServer,
-}) async {
-  // Only a temporary chat: temporary mode can be on while a saved chat is
-  // open, and a saved chat's id is the server's.
-  if (!isTemporaryChat(chatId)) return chatId;
-  if (temporaryChatSessionOf(chatId) == sessionId) return chatId;
-  // A chat kept on the device, such as one made offline that has not reached
-  // the server yet, has an id its stored rows depend on.
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active == null ||
-      active.id != chatId ||
-      chatStorageKindOf(active) != null) {
-    return chatId;
-  }
-  if (!unknownToServer) {
-    try {
-      await api.resumeTemporaryChat(chatId, sessionId: sessionId);
-      return chatId;
-    } on TemporaryChatUnavailable {
-      // Not held for this session: renamed below.
-    } catch (error) {
-      DebugLogger.log(
-        'temporary-chat-session-check-failed',
-        scope: 'chat/providers',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      return chatId;
-    }
-  }
-  final renewedId = newTemporaryChatId(sessionId);
-  ref
-      .read(activeConversationProvider.notifier)
-      .remapIdInPlace(fromId: chatId, toId: renewedId);
-  return renewedId;
 }
 
 /// Asks the session endpoint after a completion the server refused with 401

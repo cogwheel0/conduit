@@ -5,12 +5,17 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSendPlaceholderHandle, ChatSendVoiceContext, durableSend;
+    show
+        ChatSendPlaceholderHandle,
+        ChatSendVoiceContext,
+        EarlierMessagesYes,
+        durableSend;
 
 /// One turn a call sends: the user's words in a Standard call, and in a
 /// realtime call a request the voice hands to the chat's model, or what was
 /// said with the voice's own reply to it. The same durable send a typed
-/// message uses ([durableSend]), with [ref] the call's own.
+/// message uses ([durableSend]), with [ref] the call's own. [agreed] is the yes
+/// the call took its chat along with, for its first turn.
 typedef ChatVoiceSend = Future<void> Function(
   dynamic ref,
   String text, {
@@ -20,6 +25,7 @@ typedef ChatVoiceSend = Future<void> Function(
   ChatSendVoiceContext? voice,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+  EarlierMessagesYes? agreed,
 });
 
 /// The send a call's turns go through. [durableSend] everywhere mobile runs;
@@ -38,6 +44,7 @@ Future<void> _durableVoiceSend(
   ChatSendVoiceContext? voice,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+  EarlierMessagesYes? agreed,
 }) => durableSend(
   ref,
   text,
@@ -47,4 +54,5 @@ Future<void> _durableVoiceSend(
   isVoiceMode: isVoiceMode,
   voice: voice,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+  agreed: agreed,
 );

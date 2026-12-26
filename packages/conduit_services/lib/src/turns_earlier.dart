@@ -1,70 +1,66 @@
 part of 'turns_service.dart';
 
+/// [TemporaryChatCannotGoOnException], as the windows are told.
+const _cannotGoOn = RpcError(
+  code: ConduitErrorCodes.unsupported,
+  args: <String, String>{'reason': 'temporaryChatCannotGoOn'},
+  debugMessage: 'the account may not have temporary chats',
+);
+
 /// A temporary chat a Direct or Apple model was asked in last, asked a model
 /// of the account's next.
 extension EarlierMessagesTurns on TurnsService {
-  /// Before a turn on [model] in [session] writes anything: refuses one that
-  /// would take what was said before to the account's server, unless
-  /// [agreement] is the person's yes to just that. After a yes the chat goes on
-  /// as the account's ([takeEarlierMessagesToAccount]); the new chat's id, or
-  /// null where there was nothing to ask. A chat deleted while this waits is not
-  /// taken along, nor one whose call ended ([isWanted]).
-  Future<String?> _agreedToEarlier(
+  /// What a turn on [model] in [session] would take to the account's server
+  /// unasked; null where there is nothing. Refuses it unless [agreement] is the
+  /// person's yes to just that. It changes nothing.
+  EarlierMessages? _agreedTo(
     _ChatSession session,
     Model model,
-    String? agreement, {
-    bool Function()? isWanted,
-  }) async {
+    String? agreement,
+  ) {
     final scope = _actOn(session);
-    var earlier = earlierMessagesNotSent(scope, model: model);
-    if (earlier == null) return null;
-    if (agreement == null) throw _notAgreed(earlier);
-    // Settings on their way into the chat go along, as for Save Chat.
+    final earlier = earlierMessagesNotSent(scope, model: model);
+    if (earlier != null && !mayStartTemporaryChat(scope.read, model)) {
+      throw _cannotGoOn;
+    }
+    if (earlier != null && earlier.agreement != agreement) {
+      throw _notAgreed(earlier);
+    }
+    return earlier;
+  }
+
+  /// The yes to [earlier] (null where nothing was asked), for what starts next
+  /// in [session] to hold: its own last step takes the chat
+  /// ([takeAgreedEarlierMessages]), unless it was deleted by then or
+  /// [requireWanted] throws. Settings on their way into the chat go along, as
+  /// for Save Chat.
+  Future<EarlierMessagesYes> _yesTo(
+    EarlierMessages earlier,
+    _ChatSession session, {
+    void Function()? requireWanted,
+  }) async {
     await Future.wait([...session.changes]);
-    final from = earlier.chatId;
-    _refuseDeleted(from);
-    earlier = earlierMessagesNotSent(scope, model: model);
-    if (earlier == null || earlier.agreement != agreement) {
-      throw earlier == null ? _chatChanged : _notAgreed(earlier);
+    void require() {
+      _refuseDeleted(earlier.chatId);
+      requireWanted?.call();
     }
-    final String to;
-    try {
-      to = await takeEarlierMessagesToAccount(
-        scope,
-        earlier,
-        model: model,
-        requireWanted: () {
-          _refuseDeleted(from);
-          if (isWanted?.call() == false) throw _callEnded;
-        },
-      );
-    } on EarlierMessagesNotSent catch (error) {
-      throw _notAgreed(error.earlier);
-    } on ChatBackendNotReadyException catch (error) {
-      throw backendRefusal(error.reason, model: model.id);
-    } on TemporaryChatNeedsConnectionException {
-      throw const RpcError(
-        code: ConduitErrorCodes.offline,
-        debugMessage: 'a temporary chat needs a live connection to its server',
-      );
-    } on ChatSendNotSent {
-      throw _chatChanged;
+
+    require();
+    return EarlierMessagesYes(earlier, requireWanted: require);
+  }
+
+  /// The temporary chat [from] goes on as [to]: everything the services keep
+  /// under its id goes along, here and nowhere else.
+  void _goesOnAs(_ChatSession? session, Conversation from, Conversation to) {
+    if (!TemporaryChats.isUnstored(from)) return;
+    temporary.goesOnAs(from.id, to.id);
+    if (session != null && isTemporaryChat(to.id)) {
+      temporary.replace(to.id, session.scope.messages, chat: to);
     }
-    // Deleted since it was taken along, before this could say where to.
-    if (temporary.isDeleted(from)) {
-      temporary.delete(to);
-      throw TurnsService._gone(from);
-    }
-    // What still comes for the old chat finds it gone.
-    temporary.goesOnAs(from, to);
-    if (!session.root) {
-      temporary.replace(
-        to,
-        session.scope.messages,
-        chat: session.scope.conversation,
-      );
-    }
-    return to;
+    _directFiles?.goesOnAs(from.id, to.id);
+    _removedDrafts.updateAll(
+      (_, kept) => kept.chatId == from.id ? kept.inChat(to.id) : kept,
+    );
   }
 
   RpcError _notAgreed(EarlierMessages earlier) => RpcError(
@@ -81,16 +77,5 @@ extension EarlierMessagesTurns on TurnsService {
     },
     debugMessage:
         'the chat\'s earlier messages have not been to the account\'s server',
-  );
-
-  static const _callEnded = RpcError(
-    code: ConduitErrorCodes.cancelled,
-    debugMessage: 'the call ended before it took the chat',
-  );
-
-  static const _chatChanged = RpcError(
-    code: ConduitErrorCodes.conflict,
-    args: <String, String>{'reason': 'changed'},
-    debugMessage: 'the chat or its account changed: nothing was sent',
   );
 }

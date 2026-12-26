@@ -4488,6 +4488,24 @@
   "chatCompareSecondModel": "Вторая модель",
   "chatCompareChooseModel": "Выберите модель",
   "chatCompareStart": "Сравнить",
+  "chatCompareOnlySearches": "В интернете ищет только {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Изображения создаёт только {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Сравнение моделей недоступно в этом чате.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Модель {models} недоступна на этом сервере.} other{Модели {models} недоступны на этом сервере.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4853,6 +4871,7 @@
   "computerZoom": "Увеличить",
   "temporaryChatsTurnedOff": "Ваш сервер отключил временные чаты для вашего аккаунта.",
   "temporaryChatNotAllowed": "Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить сообщение, выключите временный чат.",
+  "temporaryChatCannotGoOn": "Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить с этой моделью, сохраните чат или выберите модель не с этого сервера.",
   "temporaryChatFileNotUploaded": "Ваш сервер отключил временные чаты для вашего аккаунта, поэтому этот файл не загружен. Когда временный чат выключен, удалите файл и добавьте его снова.",
   "libreChatTemporaryChatOff": "LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат.",
   "libreChatTitle": "LibreChat",
