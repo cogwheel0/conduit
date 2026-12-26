@@ -795,9 +795,8 @@ void main() {
       // Its own: only the voice is not set up here.
       check(await block()).equals(RealtimeCallBlock.voiceProviderIncomplete);
       // A server's model of the same id is another service's.
-      check(
-        await block(Model(id: cloud.id, name: 'Look-alike')),
-      ).equals(RealtimeCallBlock.unsupportedBackend);
+      check(await block(Model(id: cloud.id, name: 'Look-alike')))
+          .equals(RealtimeCallBlock.unsupportedBackend);
       open(app, _chat(localId, id: 'other'));
       await pumpEventQueue();
       check(await block()).equals(RealtimeCallBlock.unsupportedBackend);
@@ -878,9 +877,8 @@ void main() {
         signedIn: true,
         overrides: [
           defaultModelProvider.overrideWith(
-            (ref) => reads++ == 0
-                ? Future.value(_accountDefault)
-                : restored.future,
+            (ref) =>
+                reads++ == 0 ? Future.value(_accountDefault) : restored.future,
           ),
         ],
       );
@@ -905,9 +903,14 @@ void main() {
     });
   }
 
-  for (final signedIn in [true, false]) {
+  for (final (signedIn, shown) in [
+    (true, false),
+    (true, true),
+    (false, false),
+  ]) {
     test('a LibreChat chat whose model list could not be read is not told '
-        'that its model is gone${signedIn ? '' : ', but to sign in'}', () async {
+        'that its model is gone${signedIn ? '' : ', but to sign in'}'
+        '${shown ? ', and sends to none the app still shows' : ''}', () async {
       final session = LibreChatSessionHandle(
         session: const LibreChatSession(
           accessToken: 'synthetic-access',
@@ -939,6 +942,11 @@ void main() {
         ),
       );
       await pumpEventQueue();
+      if (shown) {
+        app.container
+            .read(selectedModelProvider.notifier)
+            .show(const Model(id: 'librechat:Sample:kept', name: 'Kept'));
+      }
       await check(
         Future<void>.sync(() => prepareChatTurnBackend(app.container)),
       ).throws<ChatBackendNotReadyException>(

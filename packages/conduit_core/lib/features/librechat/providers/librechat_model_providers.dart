@@ -42,3 +42,10 @@ final libreChatModelCatalogProvider = FutureProvider<List<Model>>((ref) async {
     ),
   );
 });
+
+/// Whether [catalog] is still to be read, or could not be: nobody can say then
+/// what is gone, or that there is nothing to choose. Signed out it is an empty
+/// one, which Riverpod keeps behind the reads of the account signed in since:
+/// that is no answer of the server's.
+bool libreChatCatalogUnread(AsyncValue<List<Model>> catalog) =>
+    (catalog.isLoading || catalog.hasError) && (catalog.value?.isEmpty ?? true);
