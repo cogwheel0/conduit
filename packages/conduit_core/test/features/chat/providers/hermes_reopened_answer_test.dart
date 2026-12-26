@@ -125,8 +125,10 @@ void main() {
 
   late _Api service;
   late ProviderContainer container;
+  late Completer<HermesCapabilities> capabilities;
 
   setUp(() {
+    capabilities = Completer()..complete(const HermesCapabilities());
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
     service = _Api();
@@ -137,9 +139,7 @@ void main() {
         socketServiceProvider.overrideWithValue(null),
         hermesConfigProvider.overrideWith(_Config.new),
         hermesApiServiceProvider.overrideWithValue(service),
-        hermesCapabilitiesProvider.overrideWith(
-          (ref) async => const HermesCapabilities(),
-        ),
+        hermesCapabilitiesProvider.overrideWith((ref) => capabilities.future),
         selectedModelProvider.overrideWith(_Selected.new),
         reviewerModeProvider.overrideWithValue(false),
       ],
@@ -352,13 +352,74 @@ void main() {
         .deepEquals(['user: $_asked (0)', 'assistant: $_said\n\n$_said (1)']);
   });
 
-  test("where Hermes's rows say more than came here, they are shown", () async {
-    await ask([const HermesTokenDelta(_said), _receipt(10)]);
-    openAgain(_rows(10, step: 'Let me look.'));
-    check(shown()).deepEquals([
-      'user: $_asked (0)',
-      'assistant: Let me look. (1)',
-      'assistant: $_said (0)',
-    ]);
+  for (final (names, receipt) in [
+    ('that names the rows', [_receipt(10)]),
+    ('that names none', const <HermesRunEvent>[]),
+  ]) {
+    for (final (what, came, step, stored) in [
+      ('a step before the tool', _said, 'Let me look.', _said),
+      ('the end of a cut off answer', 'Yes, until', '', _said),
+    ]) {
+      test('where the rows of a Hermes $names say more, they are shown: '
+          '$what', () async {
+        await ask([_toolStarts, _toolEnds, HermesTokenDelta(came), ...receipt]);
+        openAgain(_rows(10, step: step, said: stored));
+        check(shown()).deepEquals([
+          'user: $_asked (0)',
+          'assistant: $step (1)',
+          'assistant: $stored (0)',
+        ]);
+      });
+    }
+
+    test('a picture in the rows of a Hermes $names stays', () async {
+      await ask([...live, ...receipt]);
+      final rows = _rows(10);
+      rows.last['content'] = [
+        {'type': 'text', 'text': _said},
+        {
+          'type': 'image_url',
+          'image_url': {'url': 'data:image/png;base64,aGFyYm91cg=='},
+        },
+      ];
+      openAgain(rows);
+      check(shown()).deepEquals(asStored);
+      check(container.read(chatMessagesProvider).last.files)
+          .isNotNull()
+          .length
+          .equals(1);
+    });
+  }
+
+  // The first answer holds the words of the second, which is not stored yet.
+  test('a short answer is not taken for a longer one to the same question '
+      'before it', () async {
+    await ask(live);
+    await ask(const [HermesTokenDelta('Yes')]);
+    openAgain(_rows(10));
+    check(shown()).deepEquals([...asStored, 'assistant: Yes (0)']);
+  });
+
+  test('a question sent as another chat is opened is still known as the '
+      "answer's", () async {
+    await ask([...live, _receipt(10)]);
+    openAgain(_rows(10));
+    // A chat that went on over the Responses API asks for this as it sends.
+    capabilities = Completer();
+    container.invalidate(hermesCapabilitiesProvider);
+    service.turn = StreamController<HermesRunEvent>();
+    final sending = sendMessageWithContainer(container, _asked, null);
+    await pumpEventQueue();
+    check(service.turn.hasListener).isFalse();
+    container
+        .read(activeConversationProvider.notifier)
+        .set(chat('elsewhere', const []));
+    capabilities.complete(const HermesCapabilities());
+    [...live, const HermesRunDone()].forEach(service.turn.add);
+    await sending;
+    await pumpEventQueue();
+
+    openAgain([..._rows(10), ..._rows(14)]);
+    check(shown().where((row) => row.contains(_said))).length.equals(2);
   });
 }

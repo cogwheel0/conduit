@@ -699,6 +699,7 @@ Future<void> _sendMessageInternal(
         assistantSeed: assistantPlaceholder,
         input: message,
         existingMessages: existingMessages,
+        turnMessages: optimisticTurnMessages,
         responseInput: useResponses ? preparedHermesTurn!.input : null,
         localDocumentPromptText: useResponses
             ? preparedHermesTurn!.localDocumentPromptText

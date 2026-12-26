@@ -11,6 +11,7 @@ final class HermesKeptTurn {
     this.rows = const <int>{},
     this.question,
     this.after = 0,
+    this.askedSince = 0,
   });
 
   final ChatMessage answer;
@@ -20,10 +21,11 @@ final class HermesKeptTurn {
   /// before the turn ends, and from a Hermes that names none.
   final Set<int> rows;
 
-  /// What was asked, and the last row the chat knew before it: what tells the
-  /// turn without [rows].
+  /// What was asked, the last row the chat knew before it, and how often the
+  /// same was asked between the two: what tells the turn without [rows].
   final ChatMessage? question;
   final int after;
+  final int askedSince;
 }
 
 /// [messages], a transcript as read or shown, with [turn] in it once: its
@@ -72,26 +74,31 @@ List<int> _rowsOf(List<ChatMessage> messages, HermesKeptTurn turn, int? at) {
   if (at != null) return _answerAround(messages, at, turn, at);
   final question = turn.question;
   if (question == null) return const [];
-  for (var asked = messages.length - 1; asked >= 0; asked--) {
-    final message = messages[asked];
+  final answers = <List<int>>[];
+  for (final (asked, message) in messages.indexed) {
     if (message.role != 'user') continue;
+    // One still running is the session's last.
+    if (!turn.finished) answers.clear();
     final row = hermesChatMessageRowId(message);
     // A row the chat knew before is an earlier turn's, whatever it asks.
     final earlier = row == null ? !turn.finished : row <= turn.after;
     if (!earlier && hermesSameQuestion(message, question)) {
-      final answer = _answerAround(messages, asked + 1, turn, null);
-      // The same question may have been asked before: only the same answer
-      // says that a finished one is this turn.
-      if (!turn.finished ||
-          _bare([for (final i in answer) messages[i].content].join()) ==
-              _bare(turn.answer.content)) {
-        return answer;
-      }
+      answers.add(_answerAround(messages, asked + 1, turn, null));
     }
-    // One still running is the session's last.
-    if (!turn.finished) break;
   }
-  return const [];
+  if (!turn.finished) return answers.firstOrNull ?? const [];
+  // The same question may have been asked before: only the same answer says
+  // that a finished one is this turn, or a longer one in the turn's own place.
+  final said = _bare(turn.answer.content);
+  String stored(List<int> answer) =>
+      _bare([for (final i in answer) messages[i].content].join());
+  for (final answer in answers.reversed) {
+    if (stored(answer) == said) return answer;
+  }
+  final own = answers.elementAtOrNull(turn.askedSince);
+  return own != null && said.isNotEmpty && stored(own).contains(said)
+      ? own
+      : const [];
 }
 
 /// The rows of the answer that [index] is in, up to the questions around it.
@@ -119,8 +126,8 @@ List<int> _answerAround(
   ];
 }
 
-/// Whether [answer] says everything [rows] do: their words, their tools, and
-/// that the turn failed.
+/// Whether [answer] says everything [rows] do: their words, their tools, their
+/// pictures, and that the turn failed.
 bool _saysAll(ChatMessage answer, List<ChatMessage> rows) {
   final words = _bare(answer.content);
   final tools = _tools([answer]);
@@ -129,6 +136,8 @@ bool _saysAll(ChatMessage answer, List<ChatMessage> rows) {
             words.contains(_bare(row.content)) &&
             (row.error == null || answer.error != null),
       ) &&
+      rows.fold(0, (count, row) => count + (row.files?.length ?? 0)) <=
+          (answer.files?.length ?? 0) &&
       _tools(rows).entries
           .every((tool) => (tools[tool.key] ?? 0) >= tool.value);
 }

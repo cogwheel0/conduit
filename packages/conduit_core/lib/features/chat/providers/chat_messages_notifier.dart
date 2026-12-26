@@ -1023,6 +1023,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
                 ? null
                 : projection.question,
             after: projection.lastRowBefore,
+            askedSince: projection.askedSinceRow,
           ),
           at: at < 0 ? null : at,
         );
