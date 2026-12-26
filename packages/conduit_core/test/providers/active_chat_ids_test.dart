@@ -53,4 +53,18 @@ void main() {
 
     check(container.read(activeChatIdsProvider)).contains('c1');
   });
+
+  // A send's end asks the server for the chat's tasks before it clears the
+  // chat, and the container can be disposed while that answer is out.
+  test('a clear that arrives after its container is disposed does nothing', () {
+    final container = ProviderContainer();
+    final chats = container.read(activeChatIdsProvider.notifier)
+      ..setActive('chat-attic');
+    final token = chats.activationToken('chat-attic');
+    container.dispose();
+
+    check(
+      () => chats.setInactiveIfUnchanged('chat-attic', token),
+    ).returnsNormally();
+  });
 }
