@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Deuxième modèle",
   "chatCompareChooseModel": "Choisir un modèle",
   "chatCompareStart": "Comparer",
+  "chatCompareOnlySearches": "Seul {model} recherche sur le Web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Seul {model} crée des images.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "La comparaison de modèles n'est pas disponible dans ce chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} n'est pas disponible sur ce serveur.} other{{models} ne sont pas disponibles sur ce serveur.}}",
   "@chatCompareErrorModelUnavailable": {
