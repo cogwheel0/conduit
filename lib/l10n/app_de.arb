@@ -4676,6 +4676,7 @@
   "serverHttpsOfferMessage": "Dieser Server antwortet unter {address}. Nur dort lassen sich Nachrichten senden und Bilder anzeigen, und deine Anmeldung wird verschlüsselt übertragen.",
   "serverHttpsOfferAccept": "https verwenden",
   "serverHttpsOfferDecline": "Bei http bleiben",
+  "signInHttpsNeeded": "Dieser Server leitet die App an {address} weiter. Ein Passwort lässt sich nur dort verwenden, wo es verschlüsselt übertragen wird.",
   "chatHandoffPromptTitle": "Zu {model} wechseln?",
   "chatHandoffPromptMessage": "Dein Server schlägt vor, in einem neuen Chat mit {model} weiterzumachen. Eine vorgeschlagene Nachricht wartet im Eingabefeld, bis du sie sendest.",
   "chatHandoffStartNewChat": "Neuen Chat starten",

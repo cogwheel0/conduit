@@ -1157,11 +1157,23 @@ void main() {
 
     test('goes on working when the chat would stop another answer', () {
       working((async) {
-        host.turns.single.stop = DelegatedStop.notAsked;
+        host.turns.single
+          ..stop = DelegatedStop.notAsked
+          ..cancelGate = Completer<void>();
         unawaited(engine.stopWork(engine.state.request ?? 0));
         async.flushMicrotasks();
+        check(engine.state.stopping).isTrue();
+        host.turns.single.cancelGate!.complete();
+        async.flushMicrotasks();
         check(engine.state.working).isTrue();
+        check(engine.state.stopping).isFalse();
         check(told(stopped)).equals(0);
+        check(
+          told(
+            'That request could not be stopped just now, as the chat works on '
+            'another answer too. It goes on.',
+          ),
+        ).equals(1);
       });
     });
 
