@@ -3,6 +3,9 @@
 /// `test/fixtures/transcript/` hold each rule.
 library;
 
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show stripRenderedSemanticDetails;
+
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
 import '../../../models/model.dart';
@@ -637,12 +640,17 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
 }
 
 /// Whether an answer's shown [content] reads as an error, which names its
-/// Regenerate button Retry even when the answer stored no error.
+/// Regenerate button Retry even when the answer stored no error. Only its own
+/// words count: a tool, a code run or a thought in it may have met an error.
 bool assistantContentLooksLikeError(String content) =>
-    content.contains('⚠️') ||
-    content.contains('Error') ||
-    content.contains('timeout') ||
-    content.contains('retry options');
+    _namesAnError(content) &&
+    _namesAnError(stripRenderedSemanticDetails(content));
+
+bool _namesAnError(String text) =>
+    text.contains('⚠️') ||
+    text.contains('Error') ||
+    text.contains('timeout') ||
+    text.contains('retry options');
 
 /// The answers [message]'s version pager steps through, as indexes into its
 /// `versions` with -1 for the message itself, oldest first, while
