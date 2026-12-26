@@ -193,6 +193,12 @@ abstract interface class SyncApiClient {
   /// client is bound to, and one that can't be asked throws.
   Future<bool> keepsAnswersLeftOut({bool again = false});
 
+  /// Whether the server keeps the fields a message in an [updateChat] leaves
+  /// out ([ServerVersionCompat.mergesMessageFields]). Asked now, as the session
+  /// this client is bound to: an older one loses them. False when it can't be
+  /// asked.
+  Future<bool> mergesMessageFields();
+
   /// GET `/api/tasks/chat/{id}`: the tasks the session's account runs in
   /// chat [chatId]. Another device of the account answering there has one.
   Future<List<String>> getChatTaskIds(String chatId);
@@ -465,6 +471,10 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   @override
   Future<bool> keepsAnswersLeftOut({bool again = false}) =>
       api.keepsAnswersLeftOut(authSnapshot: _session, again: again);
+
+  @override
+  Future<bool> mergesMessageFields() =>
+      api.mergesMessageFields(authSnapshot: _session);
 
   @override
   Future<List<String>> getChatTaskIds(String chatId) =>
