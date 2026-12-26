@@ -608,11 +608,15 @@ enum EmbedAddress {
       saves.sent(message)
       Task { [weak self, documents] in
         let reply = await documents?.send(message)
-        guard let self, self.artifact?.pageId == message.pageId else { return }
+        guard let self else { return }
+        // Counted for a page that Retry has replaced, too.
+        if let reply { self.saves.answered(message, reply) }
+        let shown = { [weak self] in self?.artifact?.pageId == message.pageId }
+        guard shown() else { return }
         let answer = reply ?? self.saves.failed(message, words: self.strings.artifactSaveUnknown)
-        if reply != nil { self.saves.answered(message, answer) }
         if answer.closed { return self.leave() }
         await answer.handOver { [weak self] in _ = try? await self?.webView?.evaluateJavaScript($0) }
+        guard shown() else { return }
         if let title = answer.ask { self.askToSave(title, page: message.pageId) }
         if let link = answer.link { self.askToOpen(link) }
       }
@@ -621,16 +625,15 @@ enum EmbedAddress {
     /// The app takes the sheet away, for another account or chat: a change that
     /// may be lost is said then. After Done or a swipe nothing is.
     func leave() {
-      if navigationController?.isBeingDismissed == true {
-        // Being dragged away: back up, it would stay over the other chat.
-        transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] in
-          if $0.isCancelled { self?.leave() }
-        }
-        return
-      }
       let words = artifact == nil || saves.isEmpty ? nil : strings.artifactSaveUnknown
       closeArtifact()
-      presentingViewController?.dismiss(animated: false) { [say] in words.map { say?($0) } }
+      let tell = { [say] in if let words { say?(words) } }
+      let go = { [weak self] in self?.presentingViewController?.dismiss(animated: false, completion: tell) ?? () }
+      guard navigationController?.isBeingDismissed == true else { return go() }
+      // Being dragged away: only the going waits for the end of that. Back up,
+      // it would stay over the other chat.
+      guard let transition = transitionCoordinator else { return tell() }
+      transition.animate(alongsideTransition: nil) { $0.isCancelled ? go() : tell() }
     }
 
     private func askToSave(_ title: String, page: String) {

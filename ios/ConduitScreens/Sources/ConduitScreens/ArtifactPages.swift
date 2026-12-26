@@ -40,8 +40,8 @@ struct ArtifactRefusal: Equatable, Sendable {
 }
 
 /// An artifact's page, from the core (`embeds.artifact`): asked for at each tap
-/// and shown only for the chat it was asked for. The core gives it to the account
-/// that asked alone, and says when that is gone (`ArtifactPageAnswer.closed`).
+/// and shown only for the chat and account it was asked for. The core says when
+/// the account of an open one is gone (`ArtifactPageAnswer.closed`).
 extension EmbedDocuments {
   enum ArtifactOutcome: Equatable, Sendable {
     case page(ArtifactDocument)
@@ -51,7 +51,7 @@ extension EmbedDocuments {
 
   func artifact(_ artifact: MadeArtifactDto, dark: Bool, locale: String) async -> ArtifactOutcome {
     guard let client else { return .refused(ArtifactRefusal(reason: .failed)) }
-    let asked = moment.conversation
+    let asked = moment
     do {
       // In a task of its own: cancelled, the call would drop a page that comes
       // later, and nobody could give that back.
@@ -60,13 +60,13 @@ extension EmbedDocuments {
           Methods.EmbedsArtifact.self,
           ArtifactDocumentQuery(artifact: artifact, theme: dark ? "dark" : "light", locale: locale, saves: true))
       }.value
-      guard asked == moment.conversation, !Task.isCancelled else {
+      guard asked == moment, !Task.isCancelled else {
         await giveBack(page).value
         return .ignored
       }
       return .page(page)
     } catch {
-      guard asked == moment.conversation else { return .ignored }
+      guard asked.conversation == moment.conversation else { return .ignored }
       return .refused(ArtifactRefusal(error))
     }
   }

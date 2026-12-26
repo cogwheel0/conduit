@@ -170,19 +170,28 @@ final class TranscriptEmbedsTests: XCTestCase {
     XCTAssertEqual(ArtifactRefusal(RpcError(code: .invalidParams)), ArtifactRefusal(reason: .failed))
   }
 
-  /// `accounts.changed` comes for a lost connection too: the core gives a page
-  /// only to the account that asked.
-  func testAnArtifactOpensThroughAChangeOfTheConnection() async {
-    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
-    let embeds = documents()
-    host.hold(Methods.EmbedsArtifact.self)
-    let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
-    let held = await host.untilHeld(Methods.EmbedsArtifact.self)
-    XCTAssertTrue(held)
-    host.send(.accountsChanged(AccountsChanged()), named: "accounts.changed")
-    host.release(Methods.EmbedsArtifact.self)
-    let outcome = await asked.value
-    XCTAssertEqual(outcome, .page(opened("p1")))
+  /// `accounts.changed` comes for a lost connection too, with the same word for
+  /// who is in charge: the page opens. Where the host can't say who is, it may
+  /// be another account's: it is given back.
+  func testAnArtifactOpensThroughAChangeOfTheConnectionButNotInDoubt() async {
+    for (word, opens) in [("avery", true), ("", false)] {
+      let host = FakeHost()
+      host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+      host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+      let embeds = EmbedDocuments(client: host) { ("c1", 1) }
+      host.send(.accountsChanged(AccountsChanged(inCharge: "avery")), named: "accounts.changed")
+      host.hold(Methods.EmbedsArtifact.self)
+      let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
+      let held = await host.untilHeld(Methods.EmbedsArtifact.self)
+      XCTAssertTrue(held)
+      host.send(.accountsChanged(AccountsChanged(inCharge: word)), named: "accounts.changed")
+      host.release(Methods.EmbedsArtifact.self)
+      let outcome = await asked.value
+      XCTAssertEqual(outcome, opens ? .page(opened("p1")) : .ignored)
+      XCTAssertEqual(
+        host.params(Methods.EmbedsArtifactMessage.self),
+        opens ? [] : [ArtifactPageMessage(pageId: "p1", closed: true)])
+    }
   }
 
   /// Opened for another chat, the page is closed at the core as well.
