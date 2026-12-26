@@ -17,6 +17,8 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/providers/answering_chats.dart'
+    show answeringHereChatsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -26,6 +28,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -156,20 +159,40 @@ void main() {
     }
 
     bool agent(String id) => id.startsWith('hermes:agent:');
+    Future<void> until<T>(
+      ProviderListenable<T> provider,
+      bool Function(T now) holds,
+    ) async {
+      final held = Completer<void>();
+      final watch = container.listen(provider, (_, now) {
+        if (!held.isCompleted && holds(now)) held.complete();
+      }, fireImmediately: true);
+      await held.future;
+      watch.close();
+    }
+
     Future<void> say(String text) async {
       await durableSend(container, text, null);
       while (container.read(chatMessagesProvider).last.isStreaming) {
         await pumpEventQueue();
       }
-      await pumpEventQueue();
+      // Until its save is over, the chat keeps its own copy of the answer.
+      await until(answeringHereChatsProvider, (chats) => chats.isEmpty);
     }
 
     Future<void> open(String chat) async {
       container.invalidate(loadConversationProvider(chat));
       container
           .read(activeConversationProvider.notifier)
-          .set(await container.read(loadConversationProvider(chat).future));
-      await pumpEventQueue();
+          .set(
+            await readSettled(container, loadConversationProvider(chat).future),
+          );
+      // That copy is shown once more if the store's was not taken before the
+      // chat was left; the store's follows.
+      await until(
+        chatMessagesProvider,
+        (messages) => messages.last.metadata?['hermesSessionId'] == null,
+      );
     }
 
     final finished = Completer<void>();
@@ -207,8 +230,6 @@ void main() {
       await pumpEventQueue();
       await choose((id) => id == 'harbor-model');
       await open(chat);
-      // Read back, it no longer says so itself.
-      check(answer().metadata!['hermesSessionId']).isNull();
       check(await folder()).equals(_folder);
     }
   });
