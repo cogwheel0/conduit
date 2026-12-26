@@ -1076,6 +1076,82 @@ void main() {
           .isEmpty();
     });
 
+    for (final another in [false, true]) {
+      test('what the socket says right after a new '
+          '${another ? 'account' : 'session'} stays when the last one\'s marks '
+          'go', () async {
+        final session = NotifierProvider<_Held<int>, int?>(_Held.new);
+        final accounts = ['test', another ? 'other' : 'test'];
+        final sockets = [
+          for (final id in accounts) _MockSocketService(accountId: id),
+        ];
+        for (final socket in sockets) {
+          addTearDown(socket.disposeController);
+        }
+        // The server's answer, which would bring the marks back, never comes.
+        final apis = [
+          for (final id in accounts)
+            _FakeApiService(accountId: id)..hold = Completer<void>(),
+        ];
+        // The client stays with the session of the same account.
+        int place(int? session) => another ? session ?? 0 : 0;
+        final container = ProviderContainer(
+          overrides: [
+            openWebUiAuthSessionEpochProvider.overrideWith((ref) {
+              ref.watch(session);
+              return Object();
+            }),
+            apiServiceProvider.overrideWith(
+              (ref) => apis[place(ref.watch(session))],
+            ),
+            socketServiceProvider.overrideWith(
+              (ref) => sockets[place(ref.watch(session))],
+            ),
+            conversationsProvider.overrideWith(
+              () => _FakeConversations([_conv('c1')]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(activeChatsSyncProvider, (_, _) {});
+        await pumpEventQueue();
+        void says(int session, String chatId) =>
+            sockets[place(session)].registrations.single.handler(
+              _activeEnvelope(
+                chatId: chatId,
+                active: true,
+                pendingApproval: true,
+              ),
+              null,
+            );
+        says(0, 'before');
+        final answered = <String>[];
+        final waiting = container.read(pendingApprovalChatIdsProvider.notifier);
+        final heard = waiting.answered.listen(answered.add);
+        addTearDown(heard.cancel);
+
+        // Read at once, the new session is there before the refresh that the
+        // marks of the last one wait for.
+        container.read(session.notifier).set(1);
+        container
+          ..read(openWebUiAuthSessionEpochProvider)
+          ..read(apiServiceProvider)
+          ..read(socketServiceProvider);
+        says(1, 'since');
+        check(container.read(activeChatIdsProvider))
+            .deepEquals({'before', 'since'});
+        await pumpEventQueue();
+        check(container.read(activeChatIdsProvider)).deepEquals({'since'});
+        check(container.read(pendingApprovalChatIdsProvider))
+            .deepEquals({'since'});
+        // Another account's are forgotten, with their alerts; the same one's
+        // may still wait.
+        check(waiting.unanswered)
+            .deepEquals(another ? {'since'} : {'since', 'before'});
+        check(answered).deepEquals(another ? ['before'] : const <String>[]);
+      });
+    }
+
     for (final due in ['nothing', 'the socket', 'the list']) {
       test('a new session reaches the socket and the list in one refresh, '
           '$due being due for a new value already', () async {

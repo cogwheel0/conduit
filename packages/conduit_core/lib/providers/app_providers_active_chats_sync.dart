@@ -74,8 +74,17 @@ class ActiveChatIds extends _$ActiveChatIds {
     state = {...state}..remove(chatId);
   }
 
-  /// A mark to take before asking the server, for [setAll]'s `since`.
+  /// A mark to take before asking the server, for [setAll]'s `since`, or for
+  /// [clear].
   int mark() => _seq;
+
+  /// Drops the chats active at [mark]; one an event started after it stays.
+  void clear(int mark) {
+    _changedAt.removeWhere((_, at) => at <= mark);
+    _activationToken.removeWhere((id, _) => !_changedAt.containsKey(id));
+    final kept = state.where(_changedAt.containsKey).toSet();
+    state = kept.isEmpty ? const <String>{} : kept;
+  }
 
   /// The current activation token for [chatId], or null if not active. Capture
   /// this before an async task-registry check, then pass it to
@@ -155,7 +164,7 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
   bool get loaded => _loaded;
   bool _loaded = false;
 
-  /// How many times the set was cleared ([setAll] without `since`).
+  /// How many times the set was cleared ([clear], [setAll] without `since`).
   int get clears => _clears;
   int _clears = 0;
 
@@ -170,8 +179,20 @@ class PendingApprovalChatIds extends _$PendingApprovalChatIds {
     state = pending ? {...state, chatId} : ({...state}..remove(chatId));
   }
 
-  /// A mark to take before asking the server, for [setAll]'s `since`.
+  /// A mark to take before asking the server, for [setAll]'s `since`, or for
+  /// [clear].
   int mark() => _seq;
+
+  /// Drops the chats waiting at [mark], as [setAll] without `since` drops all:
+  /// one an event told of after it waits on.
+  void clear(int mark) {
+    _changedAt.removeWhere((_, at) => at <= mark);
+    final kept = state.where(_changedAt.containsKey).toSet();
+    _loaded = false;
+    _clears++;
+    _dropped.addAll(state.difference(kept));
+    state = kept.isEmpty ? const <String>{} : kept;
+  }
 
   /// Replaces the whole set from a server response. With [since], a chat
   /// whose state an event changed after that [mark] keeps the event's state:
@@ -357,9 +378,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
 
   /// Empties both sets, which were another session's, once the refresh a
   /// listener here is told in is over. What follows them can have its new value
-  /// in that refresh already, and would get another.
+  /// in that refresh already, and would get another. What the new session's
+  /// socket says until then stays.
   void _clearSoon({bool anotherAccount = false}) {
-    _clearWanted = true;
+    _clearWanted = (
+      active: ref.read(activeChatIdsProvider.notifier).mark(),
+      pending: ref.read(pendingApprovalChatIdsProvider.notifier).mark(),
+    );
     _forgetWanted |= anotherAccount;
     unawaited(
       afterRefresh(ref.container, () {
@@ -368,16 +393,19 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     );
   }
 
-  bool _clearWanted = false;
+  /// The marks of the last request to empty them, null when none waits.
+  ({int active, int pending})? _clearWanted;
   bool _forgetWanted = false;
 
   void _clear() {
-    if (!_clearWanted) return;
+    final wanted = _clearWanted;
+    if (wanted == null) return;
     final forget = _forgetWanted;
-    _clearWanted = _forgetWanted = false;
-    ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
+    _clearWanted = null;
+    _forgetWanted = false;
+    ref.read(activeChatIdsProvider.notifier).clear(wanted.active);
     final approvals = ref.read(pendingApprovalChatIdsProvider.notifier)
-      ..setAll(const {});
+      ..clear(wanted.pending);
     if (forget) approvals.forgetDropped();
   }
 
