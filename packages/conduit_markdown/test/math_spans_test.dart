@@ -102,6 +102,23 @@ void main() {
       }
     });
 
+    test('a backslash span holds at least one character', () {
+      expect(mathIn(r'\[\]x\] \(\)y\)'), [r'\]x', r'\)y']);
+      expect(mathIn(r'a \[\] b \(\) c \['), isEmpty);
+    });
+
+    test('a long text of openings that nothing closes is left as it is', () {
+      for (final opening in [r'\(', r'\[']) {
+        final open = opening * 12000;
+        expect(MathTokenizer().tokenize(open), open);
+        // What closes before them is still math.
+        final tokenizer = MathTokenizer();
+        final tokenized = tokenizer.tokenize('\\(x\\) $open');
+        expect(tokenizer.spans.values.single.tex, 'x');
+        expect(tokenizer.restore(tokenized), '\\(x\\) $open');
+      }
+    });
+
     test('content without a dollar or backslash is returned as is', () {
       final tokenizer = MathTokenizer();
       const text = 'Nothing to see (here) [1].';

@@ -1,0 +1,326 @@
+{
+  "about": "Mentions in a channel's message, `<@KIND:id|label>`. `shown` is the text with each mention as `@label`; `alerts` is whether a channel set to mentions only alerts the user `u2`, which a mention without a label does too.",
+  "cases": [
+    {
+      "name": "no mention",
+      "text": "Lunch at noon?",
+      "shown": "Lunch at noon?",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "a person and a model",
+      "text": "Ask <@U:u2|Juniper> and <@M:fake|Kestrel>",
+      "shown": "Ask @Juniper and @Kestrel",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper"
+        },
+        {
+          "kind": "M",
+          "id": "fake",
+          "label": "Kestrel"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "a model alone is nobody's alert",
+      "text": "<@M:u2|Kestrel>",
+      "shown": "@Kestrel",
+      "mentions": [
+        {
+          "kind": "M",
+          "id": "u2",
+          "label": "Kestrel"
+        }
+      ],
+      "alerts": false
+    },
+    {
+      "name": "two in a row",
+      "text": "<@U:u1|Robin><@U:u2|Juniper>",
+      "shown": "@Robin@Juniper",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u1",
+          "label": "Robin"
+        },
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "any capital letter is a kind",
+      "text": "<@Z:z|Zed>",
+      "shown": "@Zed",
+      "mentions": [
+        {
+          "kind": "Z",
+          "id": "z",
+          "label": "Zed"
+        }
+      ],
+      "alerts": false
+    },
+    {
+      "name": "a small letter is no kind",
+      "text": "<@u:u2|Juniper>",
+      "shown": "<@u:u2|Juniper>",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "two letters are no kind",
+      "text": "<@UU:u2|Juniper>",
+      "shown": "<@UU:u2|Juniper>",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "a channel's link is left",
+      "text": "<#C:c1|garden-club>",
+      "shown": "<#C:c1|garden-club>",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "no name",
+      "text": "Hello <@U:u2>",
+      "shown": "Hello <@U:u2>",
+      "mentions": [],
+      "alerts": true
+    },
+    {
+      "name": "an empty name",
+      "text": "<@U:u2|>",
+      "shown": "<@U:u2|>",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "an empty id",
+      "text": "<@U:|Juniper>",
+      "shown": "<@U:|Juniper>",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "neither",
+      "text": "<@U:>",
+      "shown": "<@U:>",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "an id with colons, slashes and spaces",
+      "text": "<@M:kite/kestrel 8b:latest|Kestrel>",
+      "shown": "@Kestrel",
+      "mentions": [
+        {
+          "kind": "M",
+          "id": "kite/kestrel 8b:latest",
+          "label": "Kestrel"
+        }
+      ],
+      "alerts": false
+    },
+    {
+      "name": "a line break in the id",
+      "text": "<@U:u\n2|Juniper>",
+      "shown": "@Juniper",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u\n2",
+          "label": "Juniper"
+        }
+      ],
+      "alerts": false
+    },
+    {
+      "name": "a line break in the name",
+      "text": "<@U:u2|Juni\nper>",
+      "shown": "@Juni\nper",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juni\nper"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "a bar in the name",
+      "text": "<@U:u2|Juniper | Garden>",
+      "shown": "@Juniper | Garden",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper | Garden"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "the name is one bar",
+      "text": "<@U:u2||>",
+      "shown": "@|",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "|"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "the name is a blank",
+      "text": "<@U:u2| >",
+      "shown": "@ ",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": " "
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "an opening in the name",
+      "text": "<@U:u1|a <@U:u2|Juniper>",
+      "shown": "@a <@U:u2|Juniper",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u1",
+          "label": "a <@U:u2|Juniper"
+        }
+      ],
+      "alerts": false
+    },
+    {
+      "name": "an opening in the id",
+      "text": "<@M:a<@U:u2|Juniper>",
+      "shown": "@Juniper",
+      "mentions": [
+        {
+          "kind": "M",
+          "id": "a<@U:u2",
+          "label": "Juniper"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "one without a name before one with",
+      "text": "<@U:u1> <@U:u2|Juniper>",
+      "shown": "<@U:u1> @Juniper",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "a broken one before a whole one",
+      "text": "<@U:|x <@U:u2|Juniper>",
+      "shown": "<@U:|x @Juniper",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "the first > ends it",
+      "text": "<@U:u2|a>b>",
+      "shown": "@ab>",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "a"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "never closed",
+      "text": "Ask <@U:u2|Juniper",
+      "shown": "Ask <@U:u2|Juniper",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "no bar and never closed",
+      "text": "Ask <@U:u2",
+      "shown": "Ask <@U:u2",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "cut at every part",
+      "text": "< <@ <@U <@U:",
+      "shown": "< <@ <@U <@U:",
+      "mentions": [],
+      "alerts": false
+    },
+    {
+      "name": "a > before it",
+      "text": "2 > 1 | <@U:u2|Juniper>",
+      "shown": "2 > 1 | @Juniper",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "a picture character in the name",
+      "text": "<@U:u2|Juniper 🌱>!",
+      "shown": "@Juniper 🌱!",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper 🌱"
+        }
+      ],
+      "alerts": true
+    },
+    {
+      "name": "other markup around it",
+      "text": "a < b, **<@U:u2|Juniper>** </b>",
+      "shown": "a < b, **@Juniper** </b>",
+      "mentions": [
+        {
+          "kind": "U",
+          "id": "u2",
+          "label": "Juniper"
+        }
+      ],
+      "alerts": true
+    }
+  ]
+}
