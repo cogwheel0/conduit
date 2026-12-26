@@ -377,6 +377,31 @@ void main() {
       expect(decided, <bool>[true]);
     });
 
+    test('marks its chat while it waits, also behind a saved one that is '
+        'nobody\'s', () {
+      final marked = <Set<String>>[];
+      prompts.onWaiting = marked.add;
+      void offer() => prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.offerStored(chatId, saved);
+      expect(marked.last, isEmpty);
+      offer();
+      expect(marked.last, {chatId});
+      // The server stops waiting on the live one, or its session closes.
+      prompts.withdraw(chatId, live.identity);
+      expect(marked.last, isEmpty);
+      offer();
+      expect(marked.last, {chatId});
+      prompts.release(scope, keepStored: true);
+      expect(marked.last, isEmpty);
+      expect(prompts.current(chatId)?.id, saved.prompt.identity);
+    });
+
     test('a saved prompt that arrives keeps the live one waiting behind it',
         () {
       prompts.offerLive(
