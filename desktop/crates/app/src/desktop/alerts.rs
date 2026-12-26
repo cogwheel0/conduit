@@ -10,8 +10,7 @@
 //! settle (`ui.settled`).
 
 use conduit_protocol::{
-    ChatView, NoticeLevel, NotificationRouteParams, NotifySurface, UiRequest, WaitingNotice,
-    events, methods,
+    NoticeLevel, NotificationRouteParams, NotifySurface, UiRequest, WaitingNotice, events, methods,
 };
 use gpui_kit::{App, Entity, Global};
 
@@ -51,7 +50,7 @@ impl Global for WaitingQuestions {}
 
 /// `request` was asked: one that alerts does so after the grace, unless it
 /// is answered first.
-pub(super) fn asked(request: &UiRequest, cx: &mut App) {
+pub(crate) fn asked(request: &UiRequest, cx: &mut App) {
     if cx
         .default_global::<WaitingQuestions>()
         .0
@@ -89,7 +88,17 @@ fn grace(request_id: String, cx: &mut App) {
 }
 
 fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut App) {
+    // Its chat may have got the server's id since it was asked.
+    let asked_in = cx
+        .default_global::<WaitingQuestions>()
+        .0
+        .chat_of(request_id);
+    let now = asked_in.zip(cx.try_global::<AppState>());
+    let now = now.map(|(chat, state)| state.stores.router.read(cx).resolve(&chat));
     let questions = &mut cx.default_global::<WaitingQuestions>().0;
+    if let Some(chat) = now {
+        questions.in_chat(request_id, chat);
+    }
     let Some(chat_id) = questions.due(request_id, generation) else {
         return;
     };
@@ -97,14 +106,11 @@ fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut A
     route(request_id, chat_id, asked, generation, raised_for, cx);
 }
 
-/// `view` shows `chat` on screen now, or none: the questions that chat held
-/// back alert once no view shows it.
-pub(crate) fn chat_shown(view: ChatView, chat: Option<String>, cx: &mut App) {
-    if cx
-        .default_global::<WaitingQuestions>()
-        .0
-        .viewing(view, chat)
-    {
+/// What the user sees may have changed: a view shows another chat or none, or
+/// a window came to the front or left it, for another app's too. The questions
+/// held back in a chat that is not seen any more alert.
+pub(crate) fn seen_changed(cx: &mut App) {
+    if cx.default_global::<WaitingQuestions>().0.holds() {
         // A view calls this from its own update.
         cx.defer(left);
     }
@@ -122,26 +128,23 @@ pub(crate) fn hold_for_test(request: &UiRequest, cx: &mut App) {
     assert!(questions.held_back(&request.request_id, generation, raised_for));
 }
 
-/// Asks the core again about the questions held back in chats no view shows
-/// any more.
+/// Asks the core again about the questions held back in chats that are not
+/// seen any more ([`on_screen`], as for the first time).
 fn left(cx: &mut App) {
     let Some(state) = cx.try_global::<AppState>() else {
         return;
     };
     let router = state.stores.router.clone();
+    let on_screen = on_screen(cx);
     let mut questions = std::mem::take(&mut cx.default_global::<WaitingQuestions>().0);
-    let routes = questions.left(|id| router.read(cx).resolve(id));
+    let routes = questions.left(
+        |id| router.read(cx).resolve(id),
+        |chat| on_screen.shows(chat),
+    );
     let generation = questions.generation();
     cx.default_global::<WaitingQuestions>().0 = questions;
-    if routes.is_empty() {
-        return;
-    }
-    let on_screen = on_screen(cx);
     for (request_id, chat_id, raised_for) in routes {
-        let asked = NotificationRouteParams {
-            viewing: false,
-            ..notify::waiting_route(&chat_id, &on_screen)
-        };
+        let asked = notify::waiting_route(&chat_id, &on_screen);
         route(&request_id, chat_id, asked, generation, raised_for, cx);
     }
 }
@@ -184,12 +187,18 @@ fn route(
                     answer.surface,
                     NotifySurface::Banner | NotifySurface::System
                 );
-            // Answered while the core was asked: nothing to show.
+            // Seen while the core was asked: nothing to show, while it is.
+            let seen = in_charge && on_screen(cx).shows(&chat_id);
+            // Answered meanwhile: nothing to show either.
             let questions = &mut cx.default_global::<WaitingQuestions>().0;
+            if shows && seen {
+                questions.held_back(&request_id, generation, raised_for);
+                return;
+            }
             let open = if asked.viewing && in_charge && !shows {
                 let open = questions.held_back(&request_id, generation, raised_for.clone());
-                // Left while the core was asked: no view tells it again.
-                if !on_screen(cx).shows(&chat_id) {
+                // Left meanwhile: nothing tells it again.
+                if !seen {
                     left(cx);
                 }
                 open

@@ -20,8 +20,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use conduit_protocol::{
-    ChatView, NotificationRouteParams, NotificationSettingsDto, NotifyKind, UiRequest,
-    UiRequestKind, WaitingNotice,
+    NotificationRouteParams, NotificationSettingsDto, NotifyKind, UiRequest, UiRequestKind,
+    WaitingNotice,
 };
 
 use super::deep_link::valid_id;
@@ -40,6 +40,9 @@ pub enum NotificationKind {
 pub struct OnScreen {
     /// The app is in front (active).
     pub app_active: bool,
+    /// A window that draws banners is on screen: the main or the setup one,
+    /// not Quick Ask.
+    pub banner_seen: bool,
     /// The main window is the key window (visible, focused, app active).
     pub main_key: bool,
     /// The stored chat the main window shows.
@@ -53,6 +56,13 @@ pub struct OnScreen {
 }
 
 impl OnScreen {
+    /// Whether the app is in front, for an alert the user is `viewing` the
+    /// subject of or not: active, and with a window a banner can be seen in.
+    /// With the main window closed to the menu bar it can stay active.
+    pub fn in_front(&self, viewing: bool) -> bool {
+        self.app_active && (viewing || self.banner_seen)
+    }
+
     /// Whether `chat_id` is in front of the user.
     pub fn shows(&self, chat_id: &str) -> bool {
         (self.main_key && self.main_chat.as_deref() == Some(chat_id))
@@ -312,10 +322,11 @@ pub fn waiting_notification(
 /// (`notifications.route`): whether the app is in front, and whether the
 /// chat is on screen, which holds the alert back.
 pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRouteParams {
+    let viewing = on_screen.shows(chat_id);
     NotificationRouteParams {
         kind: NotifyKind::Waiting,
-        foreground: on_screen.app_active,
-        viewing: on_screen.shows(chat_id),
+        foreground: on_screen.in_front(viewing),
+        viewing,
         alert: true,
         mention: false,
         direct: false,
@@ -346,8 +357,6 @@ pub struct Waiting {
     /// request: the account they were asked for. They alert once the chat is
     /// left.
     held: HashMap<String, Option<String>>,
-    /// The chat each view shows on screen.
-    viewed: HashMap<ChatView, String>,
     /// Which daemon session the questions are of ([`Waiting::reset`]): a
     /// grace that started in an earlier one raises nothing.
     generation: u64,
@@ -384,6 +393,17 @@ impl Waiting {
     /// The daemon session a grace starting now belongs to.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// The chat open question `request_id` waits in.
+    pub fn chat_of(&self, request_id: &str) -> Option<String> {
+        self.open.get(request_id).cloned()
+    }
+
+    /// Open question `request_id`, not alerted yet, waits in `chat`: its
+    /// chat's id moved (`route.remap`).
+    pub fn in_chat(&mut self, request_id: &str, chat: String) {
+        self.open.insert(request_id.to_string(), chat);
     }
 
     /// The grace that started in `generation` ran out for `request_id`: its
@@ -471,26 +491,25 @@ impl Waiting {
             .collect()
     }
 
-    /// `view` shows `chat` on screen now, or none: whether a question held
-    /// back may alert for it ([`Self::left`]).
-    pub fn viewing(&mut self, view: ChatView, chat: Option<String>) -> bool {
-        match chat {
-            Some(chat) => self.viewed.insert(view, chat),
-            None => self.viewed.remove(&view),
-        };
+    /// Whether a question is held back, which [`Self::left`] may let go.
+    pub fn holds(&self) -> bool {
         !self.held.is_empty()
     }
 
-    /// The questions held back whose chat no view shows any more, to ask the
+    /// The questions held back whose chat is not `seen` any more, to ask the
     /// core about again: each a request, its chat and the account it was
     /// asked for. One for each chat, which the chat's others join. `now`
     /// gives a chat's id after `route.remap`.
-    pub fn left(&mut self, now: impl Fn(&str) -> String) -> Vec<(String, String, Option<String>)> {
+    pub fn left(
+        &mut self,
+        now: impl Fn(&str) -> String,
+        seen: impl Fn(&str) -> bool,
+    ) -> Vec<(String, String, Option<String>)> {
         let mut left: Vec<(String, String)> = self
             .held
             .keys()
             .filter_map(|r| Some((now(self.open.get(r)?), r.clone())))
-            .filter(|(chat, _)| !self.viewed.values().any(|v| v == chat))
+            .filter(|(chat, _)| !seen(chat))
             .collect();
         left.sort();
         let mut routes: Vec<(String, String, Option<String>)> = Vec::new();
@@ -593,6 +612,7 @@ mod tests {
     fn screen(main_key: bool, main: Option<&str>, qa_key: bool, qa: Option<&str>) -> OnScreen {
         OnScreen {
             app_active: main_key || qa_key,
+            banner_seen: main_key,
             main_key,
             main_chat: main.map(String::from),
             quick_ask_key: qa_key,
@@ -819,55 +839,47 @@ mod tests {
         assert!(waiting.held_back(request_id, waiting.generation(), Some("a".into())));
     }
 
-    /// What is asked about again now, with no chat's id moved.
-    fn left(waiting: &mut Waiting) -> Vec<(String, String)> {
-        let routes = waiting.left(str::to_string);
+    /// What is asked about again now, with no chat's id moved and `seen` in
+    /// front.
+    fn left(waiting: &mut Waiting, seen: &str) -> Vec<(String, String)> {
+        let routes = waiting.left(str::to_string, |chat| chat == seen);
         assert!(routes.iter().all(|r| r.2.as_deref() == Some("a")));
         routes.into_iter().map(|(r, chat, _)| (r, chat)).collect()
     }
 
     #[test]
-    fn a_question_held_back_alerts_once_when_no_view_shows_its_chat() {
+    fn a_question_held_back_alerts_once_its_chat_is_not_seen() {
         let mut waiting = Waiting::default();
-        waiting.viewing(ChatView::Main, Some("c1".into()));
-        waiting.viewing(ChatView::QuickAsk, Some("c1".into()));
         waiting.opened(&asked("r1", UiRequestKind::HermesClarify, Some("c1")));
         waiting.told(&told("k1", "c1", true));
         held(&mut waiting, "r1");
         held(&mut waiting, "k1");
-        assert!(waiting.viewing(ChatView::Main, Some("c2".into())));
-        assert_eq!(left(&mut waiting), []);
-        assert!(waiting.viewing(ChatView::QuickAsk, None));
+        assert!(waiting.holds());
+        assert_eq!(left(&mut waiting, "c1"), []);
         // Both of the chat's questions share one alert.
-        assert_eq!(left(&mut waiting), [("k1".into(), "c1".into())]);
-        assert_eq!(left(&mut waiting), []);
+        assert_eq!(left(&mut waiting, "c2"), [("k1".into(), "c1".into())]);
+        assert_eq!(left(&mut waiting, "c2"), []);
         assert!(waiting.routed("k1", waiting.generation(), true));
         assert_eq!(waiting.settled("k1"), None);
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         // Seen and left again: it alerted already.
-        assert!(!waiting.viewing(ChatView::Main, Some("c1".into())));
-        assert!(!waiting.viewing(ChatView::Main, None));
+        assert!(!waiting.holds());
     }
 
     #[test]
     fn a_question_held_back_that_settled_or_moved_does_not_alert_for_the_old_chat() {
         let mut waiting = Waiting::default();
-        waiting.viewing(ChatView::Main, Some("c1".into()));
         waiting.opened(&asked("r1", UiRequestKind::HermesClarify, Some("c1")));
         held(&mut waiting, "r1");
         waiting.settled("r1");
-        waiting.viewing(ChatView::Main, None);
-        assert_eq!(left(&mut waiting), []);
+        assert_eq!(left(&mut waiting, "c2"), []);
 
         // Its chat's id moves while it is on screen: not left.
-        waiting.viewing(ChatView::Main, Some("local:1".into()));
         waiting.opened(&asked("r2", UiRequestKind::HermesClarify, Some("local:1")));
         held(&mut waiting, "r2");
         let now = |id: &str| if id == "local:1" { "c9" } else { id }.to_string();
-        waiting.viewing(ChatView::Main, Some("c9".into()));
-        assert_eq!(waiting.left(now), []);
-        waiting.viewing(ChatView::Main, None);
-        let routes = waiting.left(now);
+        assert_eq!(waiting.left(now, |chat| chat == "c9"), []);
+        let routes = waiting.left(now, |_| false);
         assert_eq!(routes, [("r2".into(), "c9".into(), Some("a".into()))]);
         assert!(waiting.routed("r2", waiting.generation(), true));
         assert!(wanted(&waiting, &waiting_identifier("c9")));
@@ -876,7 +888,7 @@ mod tests {
         waiting.opened(&asked("r3", UiRequestKind::HermesClarify, Some("c3")));
         held(&mut waiting, "r3");
         waiting.reset();
-        assert_eq!(left(&mut waiting), []);
+        assert_eq!(left(&mut waiting, "c2"), []);
     }
 
     fn told(key: &str, chat: &str, open: bool) -> WaitingNotice {
@@ -965,6 +977,33 @@ mod tests {
         assert_eq!(on.kind, NotifyKind::Waiting);
         assert!(on.viewing && on.foreground);
         assert!(!waiting_route("c2", &screen).viewing);
+    }
+
+    /// Active, but with no window that draws banners: the core is told that
+    /// the app isn't in front, and tells the system.
+    #[test]
+    fn the_app_is_in_front_only_with_a_window_that_shows_banners() {
+        let asked = |screen: &OnScreen, chat: &str| {
+            let route = waiting_route(chat, screen);
+            (route.foreground, route.viewing)
+        };
+        // The main window behind another one of the app's.
+        let mut screen = OnScreen {
+            app_active: true,
+            banner_seen: true,
+            main_chat: Some("c1".into()),
+            ..OnScreen::default()
+        };
+        assert_eq!(asked(&screen, "c1"), (true, false));
+        // Closed to the menu bar.
+        screen.banner_seen = false;
+        assert_eq!(asked(&screen, "c1"), (false, false));
+        // Quick Ask alone draws none; the chat it shows is seen there.
+        screen.quick_ask_key = true;
+        screen.quick_ask_chat = Some("c2".into());
+        assert_eq!(asked(&screen, "c1"), (false, false));
+        assert_eq!(asked(&screen, "c2"), (true, true));
+        assert!(!screen.in_front(screen.shows_channel("ch1")));
     }
 
     #[test]
