@@ -4083,7 +4083,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pinned": true,
   "archived": false,
   "hidden": false,
-  "running": false
+  "running": false,
+  "connection": "run1:2"
 }''',
 
   'hermesSessions': r'''
@@ -4182,16 +4183,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "s1"
 }''',
 
+  'hermesSessionRef': r'''
+{
+  "id": "s1",
+  "connection": "run1:2"
+}''',
+
   'hermesRename': r'''
 {
   "id": "s1",
-  "title": "Trip"
+  "title": "Trip",
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdate': r'''
 {
   "id": "s1",
-  "archived": true
+  "archived": true,
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdatePin': r'''
@@ -4235,7 +4244,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
       "updatedAtMs": 1767225600000,
-      "archived": false
+      "archived": false,
+      "connection": "run1:2"
     }
   ],
   "offered": true

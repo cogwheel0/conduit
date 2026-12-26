@@ -22944,6 +22944,11 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
   /// app. Null where the gateway keeps no read state: Mark as Read and
   /// Mark as Unread are not offered.
   public var unread: Bool?
+  /// The gateway it was read from: a change to it is asked with this, so
+  /// that a session of the same id on another is never the one changed. An
+  /// opaque value of its own, not `HermesChanged.connection`: it stays the
+  /// same while that gateway is used, and when it is used again.
+  public var connection: String?
 
   public init(
     id: String,
@@ -22957,7 +22962,8 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     hidden: Bool = false,
     source: String? = nil,
     running: Bool = false,
-    unread: Bool? = nil
+    unread: Bool? = nil,
+    connection: String? = nil
   ) {
     self.id = id
     self.chatId = chatId
@@ -22971,6 +22977,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.source = source
     self.running = running
     self.unread = unread
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -22986,6 +22993,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     case source
     case running
     case unread
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
@@ -23002,6 +23010,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     self.source = try container.decodeIfPresent(String.self, forKey: .source)
     self.running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
     self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -23018,6 +23027,7 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.source, forKey: .source)
     try container.encode(self.running, forKey: .running)
     try container.encodeIfPresent(self.unread, forKey: .unread)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -23130,6 +23140,40 @@ public struct HermesRef: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `hermes.deleteSession` and `hermes.forkSession`.
+public struct HermesSessionRef: Codable, Equatable, Sendable {
+  public var id: String
+  /// As [HermesSessionDto.connection], of the row the change was asked
+  /// on: refused once another gateway is in use. A delete, which can't
+  /// be undone, is refused without one.
+  public var connection: String?
+
+  public init(
+    id: String,
+    connection: String? = nil
+  ) {
+    self.id = id
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
 /// Params naming a scheduled job by id, for an action on the connection
 /// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.runs`).
 public struct HermesJobRef: Codable, Equatable, Sendable {
@@ -23239,30 +23283,37 @@ public struct HermesSignInRequest: Codable, Equatable, Sendable {
 public struct HermesRename: Codable, Equatable, Sendable {
   public var id: String
   public var title: String
+  /// As [HermesSessionRef.connection]. Null: not checked.
+  public var connection: String?
 
   public init(
     id: String,
-    title: String
+    title: String,
+    connection: String? = nil
   ) {
     self.id = id
     self.title = title
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case title
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.title = try container.decode(String.self, forKey: .title)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -23276,19 +23327,23 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
   public var hidden: Bool?
   /// Mark as Unread (true) or Mark as Read (false), kept on the gateway.
   public var unread: Bool?
+  /// As [HermesSessionRef.connection]. Null: not checked.
+  public var connection: String?
 
   public init(
     id: String,
     pinned: Bool? = nil,
     archived: Bool? = nil,
     hidden: Bool? = nil,
-    unread: Bool? = nil
+    unread: Bool? = nil,
+    connection: String? = nil
   ) {
     self.id = id
     self.pinned = pinned
     self.archived = archived
     self.hidden = hidden
     self.unread = unread
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -23297,6 +23352,7 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     case archived
     case hidden
     case unread
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
@@ -23306,6 +23362,7 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived)
     self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden)
     self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -23315,6 +23372,7 @@ public struct HermesSessionUpdate: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.archived, forKey: .archived)
     try container.encodeIfPresent(self.hidden, forKey: .hidden)
     try container.encodeIfPresent(self.unread, forKey: .unread)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -23372,6 +23430,8 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
   public var updatedAtMs: Int?
   /// Set aside in the list's Archived row: its menu offers Unarchive.
   public var archived: Bool
+  /// As [HermesSessionDto.connection].
+  public var connection: String?
 
   public init(
     sessionId: String,
@@ -23379,7 +23439,8 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     title: String = "",
     snippet: String? = nil,
     updatedAtMs: Int? = nil,
-    archived: Bool = false
+    archived: Bool = false,
+    connection: String? = nil
   ) {
     self.sessionId = sessionId
     self.chatId = chatId
@@ -23387,6 +23448,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     self.snippet = snippet
     self.updatedAtMs = updatedAtMs
     self.archived = archived
+    self.connection = connection
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -23396,6 +23458,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     case snippet
     case updatedAtMs
     case archived
+    case connection
   }
 
   public init(from decoder: Decoder) throws {
@@ -23406,6 +23469,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
     self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs)
     self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -23416,6 +23480,7 @@ public struct HermesSessionSearchHitDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.snippet, forKey: .snippet)
     try container.encodeIfPresent(self.updatedAtMs, forKey: .updatedAtMs)
     try container.encode(self.archived, forKey: .archived)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
 
@@ -55222,19 +55287,19 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesSessions
   }
 
-  /// `hermes.deleteSession`: HermesRef -> HermesSessions.
+  /// `hermes.deleteSession`: HermesSessionRef -> HermesSessions.
   public enum HermesDeleteSession: ConduitMethod {
     public static let name = "hermes.deleteSession"
-    public typealias Params = ConduitProtocol.HermesRef
+    public typealias Params = ConduitProtocol.HermesSessionRef
     public typealias Result = ConduitProtocol.HermesSessions
   }
 
   /// A copy of a session to go on from; answers with the new one.
   ///
-  /// `hermes.forkSession`: HermesRef -> HermesSessionDto.
+  /// `hermes.forkSession`: HermesSessionRef -> HermesSessionDto.
   public enum HermesForkSession: ConduitMethod {
     public static let name = "hermes.forkSession"
-    public typealias Params = ConduitProtocol.HermesRef
+    public typealias Params = ConduitProtocol.HermesSessionRef
     public typealias Result = ConduitProtocol.HermesSessionDto
   }
 
@@ -56814,8 +56879,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.signOut", params: nil, result: "HermesSettings"),
   MethodSpec(name: "hermes.sessions", params: nil, result: "HermesSessions"),
   MethodSpec(name: "hermes.renameSession", params: "HermesRename", result: "HermesSessions"),
-  MethodSpec(name: "hermes.deleteSession", params: "HermesRef", result: "HermesSessions"),
-  MethodSpec(name: "hermes.forkSession", params: "HermesRef", result: "HermesSessionDto"),
+  MethodSpec(name: "hermes.deleteSession", params: "HermesSessionRef", result: "HermesSessions"),
+  MethodSpec(name: "hermes.forkSession", params: "HermesSessionRef", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.sessions.update", params: "HermesSessionUpdate", result: "HermesSessions"),
   MethodSpec(name: "hermes.markAllRead", params: nil, result: "HermesMarkedAllRead"),
   MethodSpec(name: "hermes.sessions.continue", params: "HermesContinue", result: "HermesSessionDto"),
@@ -58141,6 +58206,7 @@ public enum Conformance {
     "HermesRoomView",
     "HermesRooms",
     "HermesSessionDto",
+    "HermesSessionRef",
     "HermesSessionSearch",
     "HermesSessionSearchHitDto",
     "HermesSessionSearchResults",
@@ -59018,6 +59084,7 @@ public enum Conformance {
     case "HermesRoomView": return try json.roundTrip(HermesRoomView.self)
     case "HermesRooms": return try json.roundTrip(HermesRooms.self)
     case "HermesSessionDto": return try json.roundTrip(HermesSessionDto.self)
+    case "HermesSessionRef": return try json.roundTrip(HermesSessionRef.self)
     case "HermesSessionSearch": return try json.roundTrip(HermesSessionSearch.self)
     case "HermesSessionSearchHitDto": return try json.roundTrip(HermesSessionSearchHitDto.self)
     case "HermesSessionSearchResults": return try json.roundTrip(HermesSessionSearchResults.self)
@@ -59888,7 +59955,7 @@ let wireEntries: [UInt64] = [
   0x9f9313ae485d, // dto HermesQueuedTurnEdit
   0x0048a2d1ba53, // dto HermesQueuedTurnRef
   0xb02d7ab62a17, // dto HermesRef
-  0xff46d6fc084d, // dto HermesRename
+  0xf0e1676169af, // dto HermesRename
   0x3f5212c48627, // dto HermesRoomActionDto
   0xa1dff598dd85, // dto HermesRoomAnswer
   0xb202c18e3fd4, // dto HermesRoomContextDto
@@ -59906,11 +59973,12 @@ let wireEntries: [UInt64] = [
   0x0d1ad8850859, // dto HermesRoomStopped
   0x68fca178fd5b, // dto HermesRoomView
   0x58dddf87a30e, // dto HermesRooms
-  0xa9578d91ff8d, // dto HermesSessionDto
+  0x80b2502516e1, // dto HermesSessionDto
+  0x7a13e1d2801e, // dto HermesSessionRef
   0xed5a35a9173a, // dto HermesSessionSearch
-  0xaa992d1de32c, // dto HermesSessionSearchHitDto
+  0xf74930ac564a, // dto HermesSessionSearchHitDto
   0x54e49436bf73, // dto HermesSessionSearchResults
-  0xb60aeb065ec6, // dto HermesSessionUpdate
+  0xc8c9af6f7b29, // dto HermesSessionUpdate
   0xd79599d8c0aa, // dto HermesSessions
   0x9037816f95c8, // dto HermesSettingChange
   0xf505769c3ea7, // dto HermesSettingDto
@@ -60775,8 +60843,8 @@ let wireEntries: [UInt64] = [
   0x124714359c8b, // method hermes.dashboard.start
   0xa5ff9c0ff864, // method hermes.decisions.answer
   0x05d7cee2b62b, // method hermes.deleteJob
-  0xc7e223f9b35e, // method hermes.deleteSession
-  0xcf7532319c99, // method hermes.forkSession
+  0xa0c9103adc19, // method hermes.deleteSession
+  0x9e95cb4acfd7, // method hermes.forkSession
   0x3f6f033ac1b4, // method hermes.gatewayFallbacks.get
   0x2761c2176763, // method hermes.gatewayFallbacks.set
   0xbdaee73aea99, // method hermes.gatewayModel.get

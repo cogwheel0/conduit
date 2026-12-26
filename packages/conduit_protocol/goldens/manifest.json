@@ -585,6 +585,7 @@
   "hermesRooms": "HermesRooms",
   "hermesRoomsEmpty": "HermesRooms",
   "hermesSessionDto": "HermesSessionDto",
+  "hermesSessionRef": "HermesSessionRef",
   "hermesSessionSearch": "HermesSessionSearch",
   "hermesSessionSearchHitDto": "HermesSessionSearchHitDto",
   "hermesSessionSearchResults": "HermesSessionSearchResults",

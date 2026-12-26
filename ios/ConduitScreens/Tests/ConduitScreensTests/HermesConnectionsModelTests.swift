@@ -503,9 +503,30 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(ids(model), ["sessionsFailed", "header:conversations", "session:a"])
 
     host.answer(Methods.HermesSessionsUpdate.self, HermesSessions(sessions: [session("a")], archivedFailed: true))
-    await model.setPinned("a", true)
+    await model.setPinned(ref("a"), true)
     XCTAssertNil(model.loadError)
     XCTAssertEqual(ids(model), kept)
+  }
+
+  /// Another connection in use by then can have a session of the same id.
+  func testEachActionNamesTheConnectionOfItsRow() async {
+    let model = await opened("a")
+    host.answer(Methods.HermesSessionsUpdate.self, HermesSessions())
+    host.answer(Methods.HermesRenameSession.self, HermesSessions())
+    host.answer(Methods.HermesForkSession.self, session("a2"))
+    host.answer(Methods.HermesDeleteSession.self, HermesSessions())
+    await model.setPinned(ref("a"), true)
+    await model.setArchived(ref("a"), true)
+    await model.hide(ref("a"))
+    await model.rename(ref("a"), to: "Harbour")
+    await model.fork(ref("a"))
+    await model.delete(ref("a"))
+    XCTAssertEqual(
+      host.params(Methods.HermesSessionsUpdate.self).map(\.connection)
+        + host.params(Methods.HermesRenameSession.self).map(\.connection)
+        + host.params(Methods.HermesForkSession.self).map(\.connection)
+        + host.params(Methods.HermesDeleteSession.self).map(\.connection),
+      Array(repeating: "run1:2", count: 6))
   }
 
   /// Schedules ask on their own timer; once they can be read, the

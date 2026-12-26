@@ -260,7 +260,7 @@ pub struct ChatListStore {
     /// The search in progress, part by part as each answers: the
     /// account's chats, and the Hermes connection's sessions.
     search_account: Option<Result<ChatSearchResults, RpcError>>,
-    search_hermes: Option<Result<HermesSessionSearchResults, RpcError>>,
+    pub(crate) search_hermes: Option<Result<HermesSessionSearchResults, RpcError>>,
     /// The Hermes sessions could not be searched (the account's hits still
     /// show).
     pub hermes_search_failed: bool,

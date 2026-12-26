@@ -2078,12 +2078,12 @@
     },
     {
       "name": "hermes.deleteSession",
-      "params": "HermesRef",
+      "params": "HermesSessionRef",
       "result": "HermesSessions"
     },
     {
       "name": "hermes.forkSession",
-      "params": "HermesRef",
+      "params": "HermesSessionRef",
       "result": "HermesSessionDto"
     },
     {
