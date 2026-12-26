@@ -11,7 +11,12 @@ import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 void main() {
-  for (final (id, declares) in [('gpt-5', true), ('plain-model', false)]) {
+  for (final (id, declares, refuses) in [
+    ('gpt-5', true, false),
+    ('plain-model', false, false),
+    // Lists the parameter among those it takes, and refuses it.
+    ('two-minded', true, true),
+  ]) {
     for (final params in <Map<String, dynamic>>[
       {},
       {'reasoning_effort': null},
@@ -20,9 +25,18 @@ void main() {
       for (final pick in [kAutomaticReasoningEffort, 'high']) {
         test('$id in a chat saving $params, picked $pick: the effort shown is '
             'the one the request has', () async {
-          final model = Model(id: id, name: id);
+          final item = <String, dynamic>{
+            'id': id,
+            'name': id,
+            if (refuses) ...{
+              'supported_parameters': ['reasoning_effort'],
+              'capabilities': {'reasoning_effort': false},
+            },
+          };
+          final model = Model.fromJson(item);
           check(model.advertisesReasoningEffort).equals(declares);
-          final sent = await _sent(id, params, pick);
+          check(model.explicitlyRejectsReasoningEffort).equals(refuses);
+          final sent = await _sent(item, params, pick);
           check(reasoningEffortSent(model, chatParams: params, pick: pick))
               .equals(sent ?? kAutomaticReasoningEffort);
         });
@@ -32,7 +46,7 @@ void main() {
 }
 
 Future<String?> _sent(
-  String model,
+  Map<String, dynamic> model,
   Map<String, dynamic> chatParams,
   String pick,
 ) async {
@@ -53,8 +67,8 @@ Future<String?> _sent(
     messages: const [
       {'role': 'user', 'content': 'hi'},
     ],
-    model: model,
-    modelItem: {'id': model, 'name': model},
+    model: model['id'] as String,
+    modelItem: model,
     chatParams: chatParams,
     reasoningEffort: pick,
   );
