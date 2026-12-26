@@ -86,6 +86,9 @@ class LibreChatSignInController extends ChangeNotifier {
   final Future<LibreChatServer> Function(LibreChatServer asked)? _asSaved;
   final HttpClientAdapter? _adapter;
 
+  Future<LibreChatServer> _saved(LibreChatServer asked) async =>
+      await _asSaved?.call(asked) ?? asked;
+
   final TextEditingController address = TextEditingController();
   final TextEditingController email = TextEditingController();
   final TextEditingController password = TextEditingController();
@@ -140,8 +143,7 @@ class LibreChatSignInController extends ChangeNotifier {
     }
     final LibreChatServer candidate;
     try {
-      final asked = LibreChatServer(baseUrl: baseUrl);
-      candidate = await _asSaved?.call(asked) ?? asked;
+      candidate = await _saved(LibreChatServer(baseUrl: baseUrl));
     } catch (error, stackTrace) {
       // Nothing was sent: only the saved accounts were asked for.
       DebugLogger.error(
@@ -156,15 +158,11 @@ class LibreChatSignInController extends ChangeNotifier {
     final result = await probeLibreChatServer(
       candidate,
       adapter: _adapter,
-      toHttps: true,
+      toHttps: _saved,
     );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
-        // One saved at https already is reached as it is there; another as the
-        // one saved at the http address was.
-        this.server = server.baseUrl == candidate.baseUrl
-            ? server
-            : await _asSaved?.call(server) ?? server;
+        this.server = server;
         this.info = info;
         step = LibreChatSignInStep.methods;
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):

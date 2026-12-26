@@ -338,6 +338,27 @@ void main() {
       });
     }
 
+    test('is signed in to with a code by the setting it has by then', () async {
+      bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: '246810',
+      );
+      final flow = await bench.service.signIn(
+        LibreChatSignIn(url: http, email: _casey, password: 'pw-casey'),
+      );
+      await bench.container
+          .read(libreChatRegistryProvider.notifier)
+          .setRouting(http, ServerTailscaleRouting.never);
+      final done = await bench.service.verify(
+        LibreChatVerify(flowId: flow.flowId!, code: '246810'),
+      );
+
+      final server = (await bench.registry()).byId(done.accountId!)!.server;
+      expect(server.tailscaleRouting, ServerTailscaleRouting.never);
+      expect(server.customHeaders, const {'X-Gate': 'open'});
+    });
+
     test('goes by what is saved at https once it is saved there', () async {
       await bench.saveLibreChatAccount(routing: ServerTailscaleRouting.never);
       await bench.service.probe(LibreChatProbe(url: http));
@@ -352,6 +373,42 @@ void main() {
       expect(server.tailscaleRouting, ServerTailscaleRouting.never);
       expect(server.customHeaders, isEmpty);
     });
+  });
+
+  test('a server saved only at https is checked there as it is saved, when '
+      'typed with http', () async {
+    final fake = bench.fake;
+    fake.on(
+      'GET',
+      '/api/config',
+      (request, _) => request.header('X-Gate') == 'open'
+          ? FakeLibreChatResponse.json(fake.startupConfig)
+          : FakeLibreChatResponse.text('', statusCode: 403),
+    );
+    await bench.container
+        .read(libreChatRegistryProvider.notifier)
+        .save(
+          LibreChatAccount(
+            id: 'librechat:at-https',
+            server: LibreChatServer(
+              baseUrl: fake.baseUrl,
+              customHeaders: const {'X-Gate': 'open'},
+              tailscaleRouting: ServerTailscaleRouting.always,
+            ),
+            userId: 'at-https',
+          ),
+        );
+    final http = fake.baseUrl.replaceFirst('https:', 'http:');
+
+    final found = await bench.service.probe(LibreChatProbe(url: http));
+    expect(found.server?.baseUrl, fake.baseUrl);
+    final blake = await bench.service.signIn(
+      LibreChatSignIn(url: http, email: _blake, password: 'pw-blake'),
+    );
+
+    final server = (await bench.registry()).byId(blake.accountId!)!.server;
+    expect(server.tailscaleRouting, ServerTailscaleRouting.always);
+    expect(server.customHeaders, const {'X-Gate': 'open'});
   });
 
   for (final twoStep in [false, true]) {

@@ -141,7 +141,7 @@ final class LibreChatService {
     final result = await probeLibreChatServer(
       await _serverToAsk(baseUrl, request.tailscaleRouting),
       adapter: _container.read(libreChatHttpAdapterProvider),
-      toHttps: true,
+      toHttps: _asSaved,
     );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
@@ -182,22 +182,25 @@ final class LibreChatService {
     }
   }
 
-  /// The server at [baseUrl] for a sign-in that picked [routing], as it is
-  /// saved now when it is, or as the one is whose http address led to it.
-  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) async {
+  /// The server at [baseUrl] for a sign-in that picked [routing].
+  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) =>
+      _asSaved(
+        LibreChatServer(
+          baseUrl: baseUrl,
+          tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
+        ),
+      );
+
+  /// [asked] as it is saved now when it is, or as the one is whose http
+  /// address led to it, else [asked] itself.
+  Future<LibreChatServer> _asSaved(LibreChatServer asked) async {
     final registry = await _registry();
     final before = _sentOn.entries
-        .where((sent) => sent.value == baseUrl)
+        .where((sent) => sent.value == asked.baseUrl)
         .map((sent) => registry.savedServerAt(sent.key))
         .nonNulls
         .firstOrNull;
-    return registry.asSaved(
-      before?.atHttps() ??
-          LibreChatServer(
-            baseUrl: baseUrl,
-            tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
-          ),
-    );
+    return registry.asSaved(before?.atHttps() ?? asked);
   }
 
   Future<LibreChatRegistry> _registry() =>
@@ -303,7 +306,7 @@ final class LibreChatService {
   /// never supersede each other: the server takes its token once.
   Future<LibreChatSignInResult> verify(LibreChatVerify request) async {
     final begunAt = _flows[request.flowId]?.target;
-    final server = begunAt == null ? null : (await _registry()).asSaved(begunAt.server);
+    final server = begunAt == null ? null : await _asSaved(begunAt.server);
     final flow = _flows[request.flowId];
     if (server == null ||
         flow == null ||

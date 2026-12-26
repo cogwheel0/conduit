@@ -305,6 +305,43 @@ void main() {
     }
   });
 
+  test('a server saved only at https is checked there as it is saved, when '
+      'typed with http', () async {
+    fake.addUser();
+    fake.on(
+      'GET',
+      '/api/config',
+      (request, _) => request.header('X-Gate') == 'open'
+          ? FakeLibreChatResponse.json(fake.startupConfig)
+          : FakeLibreChatResponse.text('', statusCode: 403),
+    );
+    final registry = LibreChatRegistry(
+      accounts: [
+        LibreChatAccount(
+          id: 'librechat:at-https',
+          server: LibreChatServer(
+            baseUrl: fake.baseUrl,
+            customHeaders: const {'X-Gate': 'open'},
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          userId: 'at-https',
+        ),
+      ],
+    );
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async =>
+          fail('nothing to save'),
+      asSaved: (asked) async => registry.asSaved(asked),
+      adapter: _SendsOnToHttps(fake),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(fake.baseUrl.replaceFirst('https:', 'http:'));
+
+    expect(controller.step, LibreChatSignInStep.methods);
+    check(controller.server).identicalTo(registry.accounts.single.server);
+  });
+
   test('saved accounts that cannot be read are said to be why, and nothing is '
       'sent', () async {
     var readable = false;

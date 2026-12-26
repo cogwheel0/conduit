@@ -463,7 +463,7 @@ void main() {
         final result = await probeLibreChatServer(
           typed,
           adapter: network,
-          toHttps: true,
+          toHttps: (atHttps) async => atHttps,
         );
         final found = (result as LibreChatProbeFound).server;
         check(found.baseUrl).equals('https://chat.example/team');
@@ -494,7 +494,7 @@ void main() {
           final result = await probeLibreChatServer(
             typed,
             adapter: network,
-            toHttps: true,
+            toHttps: (atHttps) async => atHttps,
           );
           expect(result, wanted);
           check(network.asked).length.equals(2);
@@ -513,7 +513,7 @@ void main() {
           final result = await probeLibreChatServer(
             LibreChatServer(baseUrl: base),
             adapter: network,
-            toHttps: toHttps,
+            toHttps: toHttps ? (atHttps) async => atHttps : null,
           );
           expect(result, isNot(isA<LibreChatProbeFound>()), reason: location);
           check(because: location, network.asked).length.equals(1);

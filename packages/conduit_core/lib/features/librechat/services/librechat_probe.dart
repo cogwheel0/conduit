@@ -46,13 +46,15 @@ final class LibreChatProbeUnreachable extends LibreChatProbeResult {
 /// whose server sends the check on to https on the same host, both ports the
 /// default, is checked there instead, and the server found is the one at
 /// https. Nothing works at such an http address: no sign-in or renewal
-/// follows the redirect, and a password would go out before it.
+/// follows the redirect, and a password would go out before it. [toHttps]
+/// is given [server] at https and says how to reach it there: as it is saved
+/// at that address (`LibreChatRegistry.asSaved`), or as given.
 Future<LibreChatProbeResult> probeLibreChatServer(
   LibreChatServer server, {
   HttpClientAdapter? adapter,
   CancelToken? cancelToken,
   TailscaleRouter Function()? routerFor,
-  bool toHttps = false,
+  Future<LibreChatServer> Function(LibreChatServer atHttps)? toHttps,
 }) async {
   final client = LibreChatHttpClient(
     server: server,
@@ -78,9 +80,9 @@ Future<LibreChatProbeResult> probeLibreChatServer(
           (data['name'] is String || data['features'] is Map),
     );
   } on DioException catch (error) {
-    if (toHttps && _wasSentOnToHttps(error.requestOptions)) {
+    if (toHttps != null && _wasSentOnToHttps(error.requestOptions)) {
       return await probeLibreChatServer(
-        server.atHttps(),
+        await toHttps(server.atHttps()),
         adapter: adapter,
         cancelToken: cancelToken,
         routerFor: routerFor,
