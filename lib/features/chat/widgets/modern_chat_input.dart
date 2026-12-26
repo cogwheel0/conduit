@@ -4197,7 +4197,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     final isGenerating = busy.answering;
     final canStop = busy.stop;
-    final desktopTurnRunning = busy.hermes == ComposerBusyHermes.steer;
     final visionCapableModelIds = ref.watch(visionCapableModelsProvider);
     // Watched: what the account may add, and what a Hermes server takes, can
     // change while the panel is open.
@@ -4481,12 +4480,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       sendingDraft: _sendingDraft,
       voiceCall: voiceCallOffered,
     );
+    final keptForFiles =
+        hasFiles && busy.hermes != ComposerBusyHermes.none && !_sendingDraft;
     final bool showCompactComposer =
         conduitSystemControlScaleOf(context) <=
             _maxCompactComposerControlScale &&
         quickPills.isEmpty &&
         !_isMultiline &&
         !busyActions.queue &&
+        !keptForFiles &&
         !(busy.hermes != ComposerBusyHermes.none && _hasText);
     final bool showInlineMicAction =
         !_isRecording && !_hasText && voiceAvailable && !isGenerating;
@@ -4526,7 +4528,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                       sendOnEnter: sendOnEnter,
                       voiceAvailable: voiceAvailable,
                       isGenerating: isGenerating,
-                      desktopTurnRunning: desktopTurnRunning,
                       allUploadsComplete: allUploadsComplete,
                       placeholderBase: placeholderBase,
                       placeholderFocused: placeholderFocused,
@@ -4548,6 +4549,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ),
           ),
         ),
+        if (keptForFiles) _buildKeptForFiles(l10n),
         Padding(
           key: const ValueKey('composer-expanded-buttons'),
           padding: const EdgeInsets.fromLTRB(
@@ -4672,7 +4674,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                     sendOnEnter: sendOnEnter,
                     voiceAvailable: voiceAvailable,
                     isGenerating: isGenerating,
-                    desktopTurnRunning: desktopTurnRunning,
                     allUploadsComplete: allUploadsComplete,
                     placeholderBase: placeholderBase,
                     placeholderFocused: placeholderFocused,
@@ -5030,7 +5031,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required bool sendOnEnter,
     required bool voiceAvailable,
     required bool isGenerating,
-    required bool desktopTurnRunning,
     required bool allUploadsComplete,
     required Color placeholderBase,
     required Color placeholderFocused,
@@ -5087,13 +5087,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   _confirmPromptSelection();
                   return null;
                 }
-                if (desktopTurnRunning) {
-                  unawaited(
-                    _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
-                  );
-                } else {
-                  _sendMessage();
-                }
+                _sendMessage();
                 return null;
               },
             ),
