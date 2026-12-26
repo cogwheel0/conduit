@@ -42,6 +42,7 @@ use gpui_kit::{
 use super::code_runs::run_part;
 use super::lazy_chunk::LazyChunk;
 use super::left_out::says_left_out;
+use super::made_artifact_chip::made_artifact_chips;
 use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
@@ -1594,18 +1595,16 @@ impl AssistantRow {
                     .into_any_element()
             }
             MessageBlockKind::Files => {
-                let files = block.files.clone().unwrap_or_default();
-                if files.is_empty() {
-                    return None;
-                }
+                let files = block.files.clone().filter(|files| !files.is_empty())?;
                 self.files(i, &files, &l10n, &t, window, cx)
                     .into_any_element()
             }
+            MessageBlockKind::MadeArtifacts => {
+                let made = block.made_artifacts.as_deref()?;
+                made_artifact_chips(&format!("{key}-{i}"), made, &self.host, &l10n, &t)
+            }
             // Drawn by the row itself.
-            MessageBlockKind::Sources
-            | MessageBlockKind::FollowUps
-            | MessageBlockKind::MadeArtifacts
-            | MessageBlockKind::Unknown => {
+            MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
                 return None;
             }
         })
