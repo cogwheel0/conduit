@@ -301,8 +301,9 @@ public struct TranscriptWords {
   /// A queued answer's title and line, in Flutter's banner's words: never
   /// the request's own error text, but why it failed when `errorType` names
   /// it, a waiting one's last try too. A waiting one whose server is set to
-  /// Always says that (the core's `queuedCard`, held to `queued_card.json`). No line once the message it follows is gone,
-  /// as the line names Retry.
+  /// Always, or takes messages at its `https` address only, says that (the
+  /// core's `queuedCard`, held to `queued_card.json`). No line once the message
+  /// it follows is gone, as the line names Retry.
   public func queued(_ queued: QueuedCompletionDto) -> (title: String, line: String?) {
     let failed = queued.failed || queued.parentGone
     let title =
@@ -310,12 +311,17 @@ public struct TranscriptWords {
       ? strings.chatQueuedFailedTitle : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
     let refused = failed ? nil : AlwaysRefusal(reason: queued.alwaysRefused)
     let line =
-      refused?.words(strings)
-      ?? (queued.offline && !failed
-        ? strings.chatQueuedOfflineMessage
-        : queued.errorType == "settingsUnread"
-          ? strings.settingsUnread
-          : failed ? strings.chatQueuedFailedMessage : strings.chatQueuedPendingMessage)
+      if let refused {
+        refused.words(strings)
+      } else if queued.offline && !failed {
+        strings.chatQueuedOfflineMessage
+      } else if queued.errorType == "httpsOnly" && !failed {
+        strings.serverTakesHttpsOnly
+      } else if queued.errorType == "settingsUnread" {
+        strings.settingsUnread
+      } else {
+        failed ? strings.chatQueuedFailedMessage : strings.chatQueuedPendingMessage
+      }
     return (title, queued.parentGone ? nil : line)
   }
 
