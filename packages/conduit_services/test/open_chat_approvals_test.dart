@@ -58,6 +58,7 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
+import 'support/held_back.dart';
 import 'support/fake_hermes_server.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/fake_openai.dart';
@@ -79,7 +80,12 @@ void main() {
   late List<EventEnvelope> heard;
   late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
 
+  late HoldsBack requests;
+
   setUp(() async {
+    final before = HttpOverrides.current;
+    HttpOverrides.global = requests = HoldsBack();
+    addTearDown(() => HttpOverrides.global = before);
     heard = <EventEnvelope>[];
     waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
     temporary = Directory.systemTemp.createTempSync('open-chat-approvals');
@@ -614,6 +620,56 @@ void main() {
             .contains(reply);
       });
     }
+
+    test('an answer Tailscale holds back is asked for again, saying why, '
+        'and the next one reaches Hermes', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      check(request.detail).not((it) => it.containsKey('heldBack'));
+
+      requests.holding = true;
+      addTearDown(() => requests.holding = false);
+      ui.respond(UiResponse(requestId: request.requestId, choice: 'once'));
+      final again = await asked(besides: request.requestId);
+      check(again.detail['heldBack']).isA<Map>().deepEquals(heldBackArgs);
+      check(hermesServer.approvals).isEmpty();
+
+      requests.holding = false;
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'once'));
+      await send;
+      check(hermesServer.approvals.map((a) => a['choice']))
+          .deepEquals(<String>['once']);
+    });
+
+    test("the next approval of a run does not say why the last one's answer "
+        'was held back', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      Future<UiRequest> about(String summary) async => UiRequest.fromJson(
+        (await hears(
+          (e) =>
+              e.event == ConduitEvents.uiRequest &&
+              (e.payload['messageArgs'] as Map?)?['summary'] == summary,
+        )).payload,
+      );
+      requests.holding = true;
+      addTearDown(() => requests.holding = false);
+      ui.respond(UiResponse(requestId: request.requestId, choice: 'once'));
+      final again = await asked(besides: request.requestId);
+      check(again.detail).containsKey('heldBack');
+
+      hermesServer.askNext('Clean the cache folder');
+      final next = await about('Clean the cache folder');
+      check(next.detail).not((it) => it.containsKey('heldBack'));
+      await settled(again.requestId);
+
+      await pumpEventQueue();
+      check(ui.pending.map((r) => r.requestId)).deepEquals([next.requestId]);
+
+      requests.holding = false;
+      ui.respond(UiResponse(requestId: next.requestId, choice: 'once'));
+      await send;
+      check(hermesServer.approvals.map((a) => a['choice']))
+          .deepEquals(<String>['once']);
+    });
 
     test('the server no longer taking an approval\'s answer takes its '
         'request away, unanswered', () async {
