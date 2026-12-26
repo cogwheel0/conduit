@@ -97,6 +97,7 @@ pub async fn use_https(
         match result.outcome {
             ServerAddressChangeOutcome::Done => return Moved::Done,
             ServerAddressChangeOutcome::NeedsConfirmation => {
+                request.confirmation_id = result.confirmation_id.clone();
                 match result.confirmation {
                     Some(ServerAddressConfirmation::ReplyInProgress) => request.stop_replies = true,
                     _ => request.send_session_confirmed = true,

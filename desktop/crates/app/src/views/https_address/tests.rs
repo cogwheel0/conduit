@@ -145,11 +145,17 @@ fn a_password_is_only_asked_for_where_it_can_be_used(cx: &mut TestAppContext) {
 
     // A reply arrives: asked about, and the answer sent along.
     daemon.on::<methods::ServersUseHttps>(|asked| {
-        Ok(if asked["stopReplies"] == true {
-            json!({"outcome": "done"})
-        } else {
-            json!({"outcome": "needsConfirmation", "confirmation": "replyInProgress"})
-        })
+        Ok(
+            if asked["stopReplies"] == true && asked["confirmationId"] == "asked-1" {
+                json!({"outcome": "done"})
+            } else {
+                json!({
+                    "outcome": "needsConfirmation",
+                    "confirmation": "replyInProgress",
+                    "confirmationId": "asked-1",
+                })
+            },
+        )
     });
     daemon.returns::<methods::AccountsList>(at(HTTPS));
     vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(false))));

@@ -561,6 +561,7 @@ impl ServerForm {
                         account_id: None,
                         server: Some(draft.clone()),
                         address: Some(address.clone()),
+                        confirmation_id: None,
                         send_session_confirmed: false,
                         stop_replies: false,
                     };

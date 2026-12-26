@@ -126,6 +126,7 @@ impl SignInView {
             account_id: Some(account),
             server: None,
             address: Some(address),
+            confirmation_id: None,
             send_session_confirmed: false,
             stop_replies: false,
         };
