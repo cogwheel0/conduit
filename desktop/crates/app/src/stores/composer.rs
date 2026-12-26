@@ -9592,8 +9592,10 @@ mod tests {
             Ok(json!({"commands": [{"name": "new", "action": "newChat"}]}))
         });
         daemon.on::<methods::ModelsList>(|_| {
-            Ok(json!({"models": [{"id": "hermes:agent", "name": "Hermes"}],
-                      "selectedId": "hermes:agent"}))
+            Ok(
+                json!({"models": [{"id": "hermes:agent:default", "name": "Hermes"}],
+                      "selectedId": "hermes:agent:default"}),
+            )
         });
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| {
