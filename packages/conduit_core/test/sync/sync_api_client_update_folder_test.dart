@@ -232,8 +232,17 @@ void main() {
       ('parked while a proxy answers for the chat', 200, null, true),
     ]) {
       test('a 401 is $label', () async {
+        final server = _heldChatServer(
+          sessionStatus: sessionStatus,
+          owner: owner,
+        );
+        var chatReads = 0;
         final client = _buildClient(
-          _heldChatServer(sessionStatus: sessionStatus, owner: owner),
+          _RoutedAdapter(
+            (method, path) => path == '/api/v1/chats/c1' && chatReads++ == 0
+                ? (200, {'id': 'c1', 'chat': <String, dynamic>{}})
+                : server.answer(method, path),
+          ),
         );
 
         final deleting = client.deleteChatMessages('c1', ['a1']);
@@ -400,10 +409,12 @@ void main() {
         deleteStatus: 200,
       );
       var healthy = false;
+      var chatReads = 0;
       final server = _RoutedAdapter(
+        // It is read once before the delete, and then to tell whose it is.
         (method, path) => healthy
             ? owned.answer(method, path)
-            : path == '/api/v1/chats/c1'
+            : path == '/api/v1/chats/c1' && chatReads++ > 0
             ? throw _timeout(path)
             : refusing.answer(method, path),
       );
@@ -447,8 +458,9 @@ void main() {
       clock.now += _pastAnyBackoff;
       await drainer.drain();
 
+      // Before the delete, and to tell whose it is.
       check(server.requests.where((r) => r == 'GET /api/v1/chats/c1')).length
-          .equals(1);
+          .equals(2);
       check((await db.outboxDao.opBySeq(seq))?.status)
           .equals(OutboxStatus.failed);
     });
@@ -519,7 +531,7 @@ void main() {
       final server = _RoutedAdapter(
         (method, path) => switch (path) {
           '/api/v1/chats/c1' when c1Reads == 1 => throw _timeout(path),
-          '/api/v1/chats/c2' when c2Reads == 1 => throw _timeout(path),
+          '/api/v1/chats/c2' when c2Reads == 2 => throw _timeout(path),
           '/api/v1/chats/c2/messages/b1' when c2Deletes == 1 => (
             401,
             {'detail': 'access prohibited'},
@@ -616,7 +628,7 @@ void main() {
       await drained;
 
       check(whileHeld).isEmpty();
-      check(chatReads).equals(3);
+      check(chatReads).equals(4);
       check(server.requests.where((r) => r == _deleteA1)).length.equals(1);
       check((await db.outboxDao.opBySeq(seq))?.status).isNull();
     });

@@ -9,6 +9,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/sync/kept_replies.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -222,8 +223,9 @@ abstract interface class SyncApiClient {
 
   /// DELETE `/api/v1/chats/{id}/messages/{messageId}` for each of
   /// [messageIds] in turn (or, on a server older than that route, the same
-  /// edit of its history), all as the session the call starts in: once
-  /// another replaces it, the deletes left are refused unsent. Completes when
+  /// edit of its history), once nothing else would go with them
+  /// ([deleteKeepingReplies]). All as the session the call starts in: once
+  /// another replaces it, what is left is refused unsent. Completes when
   /// the messages are gone, a 404 included: the message or its chat is
   /// already gone. Throws [SyncTerminalException] for 401/403 once the
   /// session no longer owns the chat, and the error itself for anything
@@ -504,33 +506,49 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     List<String> messageIds,
   ) async {
     final authSnapshot = _session ?? api.captureAuthSnapshot();
-    for (final messageId in messageIds) {
-      try {
-        await api.sureOf404(
-          () => api.deleteConversationMessage(
-            chatId,
-            messageId,
-            authSnapshot: authSnapshot,
-          ),
-        );
-      } on DioException catch (e) {
-        final code = e.response?.statusCode;
-        if (code == 404 && isOpenWebUiError(e.response)) continue;
-        if (code == 401 || code == 403) {
-          // Open WebUI 0.13.4 also answers 401 for a delete whose write
-          // failed (routers/chats.py:1683-1687), so it is final only for a
-          // session that does not own the chat. When nothing tells, it is
-          // asked again aside, where it holds up nothing else of the chat.
-          final ownership = await _chatOwnership(chatId, authSnapshot);
-          if (ownership == ChatOwnership.owns) rethrow;
-          throw SyncTerminalException(
-            statusCode: code,
-            message: 'deleteChatMessages forbidden',
-            mayRecover: ownership == ChatOwnership.unknown,
+    Future<void> delete(List<String> ids) async {
+      for (final id in ids) {
+        try {
+          await api.sureOf404(
+            () => api.deleteConversationMessage(
+              chatId,
+              id,
+              authSnapshot: authSnapshot,
+            ),
           );
+        } on DioException catch (e) {
+          if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {
+            continue;
+          }
+          rethrow;
         }
-        rethrow;
       }
+    }
+
+    try {
+      return await deleteKeepingReplies(
+        messageIds,
+        read: () => api.getChatRaw(chatId, authSnapshot: authSnapshot),
+        write: (chat) =>
+            api.updateChatRaw(chatId, chat, authSnapshot: authSnapshot),
+        delete: delete,
+        keepsLeftOut: () => api.keepsAnswersLeftOut(authSnapshot: authSnapshot),
+        mergesFields: () => api.mergesMessageFields(authSnapshot: authSnapshot),
+      );
+    } on DioException catch (e) {
+      final refusal = e.response?.statusCode;
+      if (refusal != 401 && refusal != 403) rethrow;
+      // Open WebUI 0.13.4 also answers 401 for a delete whose write
+      // failed (routers/chats.py:1683-1687), so it is final only for a
+      // session that does not own the chat. When nothing tells, it is
+      // asked again aside, where it holds up nothing else of the chat.
+      final ownership = await _chatOwnership(chatId, authSnapshot);
+      if (ownership == ChatOwnership.owns) rethrow;
+      throw SyncTerminalException(
+        statusCode: refusal,
+        message: 'deleteChatMessages forbidden',
+        mayRecover: ownership == ChatOwnership.unknown,
+      );
     }
   }
 
