@@ -35,6 +35,7 @@ pub mod hermes_room_sheets;
 pub mod hermes_rooms;
 pub mod hermes_sessions;
 pub mod hermes_work_sheet;
+pub mod https_address;
 pub mod image_viewer;
 #[cfg(all(test, target_os = "macos"))]
 mod left_sign_in_tests;
