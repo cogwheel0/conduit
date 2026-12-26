@@ -4,10 +4,29 @@
 //! another one, until the recording is transcribed or discarded. A notice
 //! the window raised itself stays the window's.
 
-use conduit_protocol::{RecordingDto, RecordingFailure, RecordingFailureRef, methods};
+use conduit_protocol::{
+    RecordingDto, RecordingFailure, RecordingFailureRef, RecordingTarget, methods,
+};
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use super::{DictationStore, Notice};
+use crate::stores::rpc::Rpc;
+
+/// The failure the daemon keeps of recording `id` of `draft` now. Asked as this
+/// Mac's recognizer begins: this window may not have listed one that another
+/// window, or its own last try, left since.
+pub(super) async fn noted_now(rpc: &Rpc, draft: &RecordingTarget, id: &str) -> Option<i64> {
+    match rpc.call::<methods::RecordingsList>(draft).await {
+        Ok(list) => {
+            let mut saved = list.recordings.into_iter();
+            saved.find(|r| r.id == id)?.failure_noted
+        }
+        Err(e) => {
+            log::warn!("recordings.list: {e}");
+            None
+        }
+    }
+}
 
 impl DictationStore {
     /// Recording `id` was transcribed by this Mac's recognizer, of which the
@@ -212,6 +231,26 @@ mod tests {
         );
     }
 
+    /// A window that listed the draft before another one's transcription
+    /// failed names that failure as it transcribes on this Mac.
+    #[gpui_kit::test]
+    fn a_failure_this_window_has_not_listed_is_named_too(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::RecordingsList>(list(vec![recording("a")]));
+        let store = opened(&daemon, cx);
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 3), failed("b", 4)]));
+        let draft = store.read_with(cx, |s, _| s.target.recordings());
+        let rpc = daemon.rpc();
+        let named = std::rc::Rc::new(std::cell::Cell::new(None));
+        let seen = named.clone();
+        cx.update(|cx| {
+            cx.spawn(async move |_| seen.set(noted_now(&rpc, &draft, "a").await))
+                .detach();
+        });
+        cx.run_until_parked();
+        assert_eq!(named.get(), Some(3));
+    }
+
     /// A recording transcribed on this Mac that then fails on the server
     /// is said to have failed, and still is after another is discarded.
     #[gpui_kit::test]
@@ -225,8 +264,6 @@ mod tests {
         cx.run_until_parked();
         let said = Some(Notice::TranscriptionFailed(Some("a".into())));
         assert_eq!(notice(&store, cx), said);
-        // Listed again, for a retry here to name what the daemon noted.
-        assert_eq!(daemon.calls::<methods::RecordingsList>().len(), 2);
         daemon.returns::<methods::RecordingsDiscard>(list(vec![failed("a", 1)]));
         store.update(cx, |s, cx| s.discard("c", cx));
         cx.run_until_parked();

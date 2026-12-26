@@ -362,6 +362,9 @@ class ConnectivityService {
     // probe as a failure. Do not let that stale completion mutate state or
     // install a new backoff timer that retains the disposed service/ref.
     if (_statusController.isClosed) return;
+    // The network went meanwhile. A server that answered after all has set
+    // [_hasNetworkInterface] again; with none to ask, nothing says it is back.
+    if (isReachable && !_hasNetworkInterface) return;
 
     Duration? overrideDelay;
 

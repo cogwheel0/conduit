@@ -73,7 +73,6 @@ runs:
           .dart_tool/build
           lib/**/*.g.dart
           !lib/platform/conduit_platform_apis.g.dart
-          lib/**/*.freezed.dart
           packages/conduit_core/.dart_tool/build
           packages/conduit_core/lib/**/*.g.dart
           packages/conduit_core/lib/**/*.freezed.dart
@@ -104,7 +103,6 @@ runs:
           .dart_tool/build
           lib/**/*.g.dart
           !lib/platform/conduit_platform_apis.g.dart
-          lib/**/*.freezed.dart
           packages/conduit_core/.dart_tool/build
           packages/conduit_core/lib/**/*.g.dart
           packages/conduit_core/lib/**/*.freezed.dart

@@ -259,6 +259,7 @@ extension OpenChatSend on TurnsService {
     void Function()? onRefused,
     String? folderId,
     ChatSendOwner? askedBy,
+    EarlierMessagesYes? agreed,
   }) async {
     // What the core takes from the context tray, as it takes it.
     var taken = const <ChatContextAttachment>[];
@@ -284,6 +285,7 @@ extension OpenChatSend on TurnsService {
         onAssistantPlaceholderCreated: onPlaceholder,
         pendingFolderIdOverride: folderId,
         askedBy: askedBy,
+        agreed: agreed,
         // The core may wait (a Hermes switch to confirm, a Direct route to
         // load) between the check above and taking the context: what it
         // takes must be what was shown, or nothing is written.
