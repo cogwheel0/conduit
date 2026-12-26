@@ -531,11 +531,13 @@ Future<bool> _stopAnswers(
   // The writes of the stopped answers' ends.
   final stored = <Future<bool>>[];
   Future<bool> allSettled() async {
-    final [accepted, kept] = await Future.wait([
-      Future.wait(settled),
-      Future.wait(stored),
-    ]);
-    return [...accepted, if (named == null) ...kept].every((ok) => ok);
+    final kept = Future.wait(stored);
+    // They go on by themselves; one that fails stays owed.
+    if (named != null) kept.ignore();
+    return [
+      ...await Future.wait(settled),
+      if (named == null) ...await kept,
+    ].every((ok) => ok);
   }
 
   var stoppedClientOwnedRun = false;
@@ -562,14 +564,6 @@ Future<bool> _stopAnswers(
   final userId = ref.read(currentUserProvider2)?.id;
   // Nor is one that only waits to be sent: Cancel takes that one back.
   final waiting = _waitingAnswers(outbox);
-  bool runsOnLast() {
-    final tail = ref.read(chatMessagesProvider).lastOrNull;
-    return tail != null &&
-        tail.role == 'assistant' &&
-        tail.isStreaming &&
-        (!tail.isWrittenBy(userId) || waiting.contains(tail.id));
-  }
-
   Future<bool> cancelOnServer(
     Future<bool> Function(String chatId) run, {
     bool chatScoped = false,
@@ -584,7 +578,7 @@ Future<bool> _stopAnswers(
   // The answers this Stop ends, one kept among another's versions included,
   // their tasks, and one ask again for every step of it at a time.
   final target = named ?? _stopTarget(messages, outbox, userId);
-  Future<void>? ownRunEnds;
+  Future<bool>? ownRunStopped;
   final stopping = [
     for (final answer in answersOfTurn(messages, target?.id))
       if (!waiting.contains(answer.id)) answer,
@@ -597,6 +591,16 @@ Future<bool> _stopAnswers(
     ],
   };
   final askAgainWith = _stopAskAgain(ref, stopping, userId);
+  bool runsOnLast() {
+    final tail = ref.read(chatMessagesProvider).lastOrNull;
+    return tail != null &&
+        tail.role == 'assistant' &&
+        tail.isStreaming &&
+        (!tail.isWrittenBy(userId) ||
+            waiting.contains(tail.id) ||
+            // Newer than the one named, which alone is stopped.
+            named != null && !stoppedIds.contains(tail.id));
+  }
 
   try {
     // The tail of a multi-model turn may have finished while a sibling is
@@ -637,7 +641,7 @@ Future<bool> _stopAnswers(
             stop = registry.cancel(cancellationKey);
           }
         }
-        ownRunEnds = stop;
+        ownRunStopped = stop?.then((_) => true);
         _observeDetachedCancellation(stop, scope: 'direct-connections/cancel');
         // A registered dispatcher owns final rendering from its accumulator,
         // including reasoning `done=true`. A preflight reservation has no
@@ -672,7 +676,7 @@ Future<bool> _stopAnswers(
                   assistantMessageId: last.id,
                 ),
               );
-        ownRunEnds = stop;
+        ownRunStopped = stop?.then((_) => true);
         _observeDetachedCancellation(stop, scope: 'hermes/cancel');
         if (stop == null) {
           // A restored placeholder may outlive its registry generation (for
@@ -696,7 +700,7 @@ Future<bool> _stopAnswers(
         // The server keeps generating whether or not anyone listens; only
         // its abort stops the reply, and its final frame settles it here.
         final stop = _stopLibreChatTurn(ref, last);
-        ownRunEnds = stop;
+        ownRunStopped = stop ?? Future.value(false);
         _observeDetachedCancellation(stop, scope: 'librechat/cancel');
         if (stop == null) {
           final Conversation? active = ref.read(activeConversationProvider);
@@ -776,9 +780,11 @@ Future<bool> _stopAnswers(
   // broad server-side stop (or delete a queued completion) for an unrelated
   // OpenWebUI generation that happens to share the transcript.
   if (stoppedClientOwnedRun) {
-    return named == null || ownRunEnds == null
-        ? Future<bool>.value(true)
-        : ownRunEnds.then((_) => true, onError: (Object _) => false);
+    if (named == null || ownRunStopped == null) {
+      ownRunStopped?.ignore();
+      return Future<bool>.value(true);
+    }
+    return ownRunStopped.catchError((Object _) => false);
   }
 
   // Best-effort: stop any background tasks associated with this chat

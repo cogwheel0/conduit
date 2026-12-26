@@ -295,8 +295,6 @@ final class PrimaryAccountSwitcher {
         await _preferBackend(backend);
       }
       if (!await _isInCharge(account)) return false;
-      await PrimarySwitchIntent.clear();
-      return true;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'primary-switch-undo-failed',
@@ -306,6 +304,18 @@ final class PrimaryAccountSwitcher {
       );
       return false;
     }
+    try {
+      await PrimarySwitchIntent.clear();
+    } catch (error, stackTrace) {
+      // It is in charge all the same.
+      DebugLogger.error(
+        'primary-switch-intent-clear-failed',
+        scope: 'accounts/primary',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    return true;
   }
 
   /// Read where it is kept: a switch that failed leaves what is in memory

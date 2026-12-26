@@ -39,6 +39,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/streaming_response_controller.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
@@ -275,7 +276,9 @@ void main() {
           conversation: chat,
           assistantMessage: chat.messages.last,
         );
-        container.read(chatMessagesProvider.notifier).setMessages(chat.messages);
+        container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(chat.messages);
       }
       return container.read(realtimeCallRouteResolverProvider)(
         hermesSyntheticModel(),
@@ -318,9 +321,8 @@ void main() {
     test('a chat of the one in use, a new chat, and one with no session yet '
         'have it', () async {
       check((await routeIn(_mixedChatOn(_orchard))).hermes).isNotNull();
-      check(
-        (await routeIn(_mixedChatOn(_harbour), newChat: true)).hermes,
-      ).isNotNull();
+      check((await routeIn(_mixedChatOn(_harbour), newChat: true)).hermes)
+          .isNotNull();
       check((await routeIn(null)).hermes).isNotNull();
       check((await routeIn(_chat('plain-chat'))).hermes).isNotNull();
     });
@@ -485,6 +487,7 @@ void main() {
   Future<(ProviderContainer, DelegatedTurn)> following(
     List<ChatMessage> messages, [
     Map<String, AnswerState> states = const {},
+    Future<bool?> Function(String answerId)? stop,
   ]) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -492,6 +495,7 @@ void main() {
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
         openChatAnswersProvider.overrideWith((_) => states),
+        if (stop != null) stopOneAnswerProvider.overrideWithValue(stop),
         currentUserProvider2.overrideWithValue(
           const User(
             id: 'me',
@@ -650,6 +654,63 @@ void main() {
       await pumpEventQueue();
       check(running(container)).deepEquals({if (!owed) 'ours'});
     }
+  });
+
+  test('a stop that is owed is made when the other answer ends as it is asked '
+      'for', () async {
+    // As the first ask is out, or as the one after it is.
+    for (final during in [1, 2]) {
+      final asked = <String>[];
+      late final ProviderContainer container;
+      final (made, turn) = await following(
+        [answer('ours'), answer('other')],
+        const {},
+        (id) async {
+          asked.add(id);
+          if (asked.length == during) {
+            container
+                .read(chatMessagesProvider.notifier)
+                .updateMessageById(
+                  'other',
+                  (it) => it.copyWith(isStreaming: false),
+                );
+          }
+          return asked.length > during ? true : null;
+        },
+      );
+      container = made;
+      check(await turn.cancel(owed: true)).equals(DelegatedStop.notAsked);
+      await pumpEventQueue();
+      check(because: '$during', asked).length.equals(during + 1);
+    }
+  });
+
+  test('stopping an answer of this app leaves the server\'s newer one its '
+      'stream', () async {
+    final (container, turn) = await following([
+      says('question'),
+      answer('ours', metadata: const {'transport': kDirectTransport}),
+      says('next question'),
+      answer('other'),
+    ]);
+    var detached = false;
+    final words = StreamController<String>(onCancel: () => detached = true);
+    addTearDown(words.close);
+    container
+        .read(chatMessagesProvider.notifier)
+        .setMessageStream(
+          'other',
+          StreamingResponseController(
+            stream: words.stream,
+            onChunk: (_) {},
+            onComplete: () {},
+            onError: (_, _) {},
+          ),
+        );
+    check(await turn.cancel()).equals(DelegatedStop.stopped);
+    await pumpEventQueue();
+    check(running(container)).deepEquals({'other'});
+    check(detached).isFalse();
   });
 
   test('a call writes nothing to a chat it did not start in', () async {

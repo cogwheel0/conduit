@@ -9,7 +9,6 @@ import '../features/visualizations/visualization_dispatch.dart';
 import '../utils/structured_json.dart';
 import '../utils/undisguised_name.dart';
 import '../utils/unicode_prefix.dart';
-import '../utils/utf16_sanitizer.dart';
 
 /// Typed representation of Open WebUI structured `output` items.
 ///
@@ -383,19 +382,9 @@ List<MadeArtifact> madeArtifacts(List<dynamic>? output) {
     artifacts.remove(id);
     if (method == 'delete') continue;
     final title = result['title'];
-    artifacts[id] = MadeArtifact(id: id, title: _artifactTitle(title));
+    artifacts[id] = MadeArtifact(id: id, title: artifactTitle(title));
   }
   return artifacts.values.toList();
-}
-
-String _artifactTitle(Object? title) {
-  if (title is! String) return '';
-  final line = undisguisedName(
-    sanitizeUtf16(title).replaceAll(RegExp(r'\s+'), ' ').trim(),
-  );
-  return line.length <= 200
-      ? line
-      : '${sanitizeUtf16(line.substring(0, 200)).trimRight()}…';
 }
 
 /// Each `display_file` call in [output] that showed a file which exists, with

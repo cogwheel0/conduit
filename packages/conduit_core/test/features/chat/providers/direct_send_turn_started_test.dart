@@ -980,6 +980,48 @@ void main() {
     }
   });
 
+  for (final (length, fits) in [(32000, true), (32700, false)]) {
+    test('a document of $length characters ${fits ? 'goes' : 'does not go'} '
+        'with a question for a picture', () async {
+      final directory = Directory.systemTemp.createTempSync('direct-plan-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File('${directory.path}/plan.txt')
+        ..writeAsStringSync('x' * length);
+      const fileId = '${kDirectLocalDocumentAttachmentPrefix}plan';
+      final adapter = _ImageModelAdapter(0);
+      final container = _directContainer(
+        adapter,
+        drawsOnOpenRouter: true,
+        tray: [
+          FileUploadState(
+            file: file,
+            fileName: 'plan.txt',
+            fileSize: length,
+            progress: 1,
+            status: FileUploadStatus.completed,
+            fileId: fileId,
+          ),
+        ],
+        trustKey: () async => List<int>.filled(32, 7),
+      );
+      final send = durableSend(container, 'Make it snow', [fileId]);
+      if (!fits) {
+        await check(send).throws<DirectFileRefusedException>(
+          isRefusedFor(FileRefusalReason.tooMuchText),
+        );
+        check(adapter.runs).equals(0);
+        return;
+      }
+      await adapter.asked.future;
+      final sent = openRouterLatestWords(adapter.requests.single.messages)!;
+      check(sent.length).isLessOrEqual(kMaxOpenRouterImagePromptCharacters);
+      check(sent).endsWith('>>>');
+      adapter.events.add(const DirectStreamDone());
+      await adapter.finish();
+      await send;
+    });
+  }
+
   test('a picture goes while it is not known what the image model '
       'takes', () async {
     final adapter = _ImageModelAdapter(0);
