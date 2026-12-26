@@ -13,6 +13,9 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
@@ -255,6 +258,86 @@ void main() {
       final kept = await device.storage.getLocalBackendConfig();
       check(kept?.enableCalendar).equals(true);
     });
+  });
+
+  /// A read held at the voices that [whileHeld] is told of the answer to,
+  /// then let go.
+  Future<void> heldRead(
+    Future<void> Function(
+      ProviderContainer container,
+      Future<BackendConfig?> asked,
+      void Function() release,
+    )
+    whileHeld,
+  ) async {
+    final voices = Completer<void>();
+    server.websocketOnly = true;
+    final (:process, began: _) = await startedAfter(
+      const Duration(minutes: 1),
+      online: true,
+      beforeStart: () => server.holdVoices = voices,
+    );
+    final container = process.container;
+    final asked = container
+        .read(backendConfigProvider.notifier)
+        .answerFor(container.read(apiServiceProvider)!);
+    await whileHeld(container, asked, voices.complete);
+  }
+
+  const checkedLater = BackendConfig(
+    version: '0.14.2',
+    enableCalendar: false,
+    enableWebsocket: false,
+  );
+
+  test('who asked is told the newer answer, once one is shown', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        await container
+            .read(backendConfigProvider.notifier)
+            .cacheForServer(checkedLater, account.id);
+        release();
+        check((await asked)?.enableCalendar).equals(false);
+      }),
+    );
+  });
+
+  test('who asked is told nothing once the account is signed out', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        await container.read(authStateManagerProvider.notifier).logout();
+        release();
+        check(await asked).isNull();
+      }),
+    );
+  });
+
+  test('an answer older than the one shown does not set the transport', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        await container
+            .read(backendConfigProvider.notifier)
+            .cacheForServer(checkedLater, account.id);
+        release();
+        await asked;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(container.read(appSettingsProvider).socketTransportMode)
+            .equals('polling');
+      }),
+    );
+  });
+
+  test('who asked does not wait for the answer to be saved', () {
+    onFakeTime(
+      () => heldRead((container, asked, release) async {
+        final saved = device.holdTransportSave = Completer<void>();
+        release();
+        final answer = await asked.timeout(const Duration(seconds: 1));
+        check(answer?.enableCalendar).equals(true);
+        check(saved.isCompleted).isFalse();
+        saved.complete();
+      }),
+    );
   });
 
   test('an answer nobody took does not stand before a read begun after it', () {

@@ -434,14 +434,7 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     _readWith = ref.read(apiAuthTokenMirrorProvider);
     unawaited(
       _refreshBackendConfig(join: join)
-          .catchError((Object error, StackTrace stackTrace) {
-            DebugLogger.error(
-              'refresh-failed',
-              scope: 'settings/backend-config',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          })
+          .catchError(_logFailure)
           .whenComplete(() {
             if (!identical(_reading, read)) return;
             _reading = null;
@@ -450,6 +443,14 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
           }),
     );
   }
+
+  static void _logFailure(Object error, StackTrace stackTrace) =>
+      DebugLogger.error(
+        'refresh-failed',
+        scope: 'settings/backend-config',
+        error: error,
+        stackTrace: stackTrace,
+      );
 
   /// The read under way that this notifier started by itself, if any, and the
   /// token of the session as the last one started.
@@ -509,11 +510,22 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
   }
 
   /// What the server says to the session [api] sends as, for a caller that
-  /// finds nothing held for it: the account may still be settling.
+  /// finds nothing held for it: the account may still be settling. It doesn't
+  /// wait for the answer to be saved, and is never older than what is shown.
+  /// Null once another session is in use.
   Future<BackendConfig?> answerFor(ApiService api) async {
     final read = _read(api, join: true);
-    await _take(read);
-    return read.answer;
+    unawaited(_take(read).catchError(_logFailure));
+    final config = await read.answer;
+    if (!ref.mounted || !read.isFor(ref.read(apiServiceProvider), _session)) {
+      return null;
+    }
+    final shown = _shown;
+    return shown != null &&
+            shown.order > read.order &&
+            shown.isFor(api, _session)
+        ? shown.answer
+        : config;
   }
 
   /// Whether [config] is an answer to a session, and not one as to nobody.
@@ -583,7 +595,6 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     if (config == null || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
       return;
     }
-    _followTransportMode(ref, config, ownership);
     // Tag the config with the server it was fetched from so the compatibility
     // warning can ignore a globally-cached config that belongs to a different
     // server (e.g. after a server switch, or a stale config restored on a
@@ -597,8 +608,9 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
 
   Future<void> _publishing = Future.value();
 
-  /// Saves and shows [config], the answer to [read]: the one place that does,
-  /// one answer after another, and none older than the one shown.
+  /// Saves and shows [config], the answer to [read], and takes on its
+  /// transport: the one place that does, one answer after another, each once,
+  /// and none older than the one shown.
   Future<void> _publish(
     _ConfigRead read,
     BackendConfig config,
@@ -608,7 +620,9 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
         read.order >= (_shown?.order ?? 0) &&
         openWebUiCacheOwnershipIsCurrent(ref, ownership);
     final published = _publishing.then((_) async {
-      if (!current()) return;
+      // Whoever shares a read brings its answer here.
+      if (identical(_shown, read) || !current()) return;
+      _followTransportMode(ref, config, current);
       await _storage.saveLocalBackendConfig(config);
       if (!current()) return;
       // Persist resolved transport options based on backend config
@@ -634,15 +648,16 @@ final class _ConfigRead {
   final int order;
   final Future<BackendConfig?> answer;
 
-  bool isFor(ApiService other, String? otherSession) =>
+  bool isFor(ApiService? other, String? otherSession) =>
       identical(api, other) && session == otherSession;
 }
 
-/// Takes on the transport the server requires, if it requires one.
+/// Takes on the transport the server requires, if it requires one, unless
+/// [config] is no longer [current] when it comes to it.
 void _followTransportMode(
   Ref ref,
   BackendConfig config,
-  OpenWebUiCacheOwnershipSnapshot ownership,
+  bool Function() current,
 ) {
   final forcedMode = config.enforcedTransportMode;
   if (forcedMode != null) {
@@ -650,7 +665,7 @@ void _followTransportMode(
     if (settings.socketTransportMode != forcedMode) {
       unawaited(
         Future<void>.microtask(() async {
-          if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+          if (!current()) return;
           await ref
               .read(appSettingsProvider.notifier)
               .setSocketTransportMode(forcedMode);

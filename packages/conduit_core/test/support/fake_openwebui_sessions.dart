@@ -42,6 +42,9 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
   /// Whether an account has a calendar, as the administrator set it.
   var calendar = true;
 
+  /// The one transport `/api/config` allows, if it names one.
+  bool? websocketOnly;
+
   /// While set, a read of the voices waits for it.
   Completer<void>? holdVoices;
 
@@ -236,6 +239,7 @@ final class FakeOpenWebUiSessions implements HttpClientAdapter {
           'version': version,
           'features': {
             'auth_sessions': bearerSessions,
+            'enable_websocket': ?websocketOnly,
             // A token that ran out is not refused here: it is answered as
             // nobody.
             if (_authorized(bearer) != null && namesAccountSettings)

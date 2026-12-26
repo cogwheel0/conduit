@@ -57,20 +57,29 @@ void main() {
         addTearDown(owui.close);
 
         final before = await start();
-        final accounts = AccountsService(before.container, events: EventBus());
-        await accounts.add(
-          AddAccount(
-            server: ServerDraft(name: 'Lab', url: owui.url),
-            force: true,
-          ),
-        );
-        final auth = AuthService(before.container);
-        await auth.loginWithPassword(
-          const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-        );
-        auth.dispose();
-        accounts.dispose();
-        await before.dispose();
+        try {
+          final accounts = AccountsService(
+            before.container,
+            events: EventBus(),
+          );
+          addTearDown(accounts.dispose);
+          await accounts.add(
+            AddAccount(
+              server: ServerDraft(name: 'Lab', url: owui.url),
+              force: true,
+            ),
+          );
+          final auth = AuthService(before.container);
+          addTearDown(auth.dispose);
+          await auth.loginWithPassword(
+            const PasswordLogin(
+              username: 'ada@example.com',
+              password: 'pw-ada',
+            ),
+          );
+        } finally {
+          await before.dispose();
+        }
 
         owui.requests.clear();
         final answer = Completer<void>();
