@@ -4108,11 +4108,16 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           SocketService.markInteractionTaken(ev);
           final map = _asStringMap(payload);
           if (map == null) {
-            ack(null);
+            ack(false);
           } else if (onInteractivePrompt != null) {
             onInteractivePrompt(type.toString(), map, ack);
           } else {
-            unawaited(askOpenWebUiInput(uiRequests, map).then(ack));
+            unawaited(
+              askOpenWebUiInput(
+                uiRequests,
+                map,
+              ).then((answer) => ack(answer ?? false)),
+            );
           }
         }
       } else if (type == 'chat:message:error' && payload != null) {

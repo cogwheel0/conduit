@@ -29,6 +29,29 @@ fn gnomes_header_draws_its_title_whole_or_not_at_all() {
     assert!(!gnome_title_fits(width, three, search, title));
 }
 
+/// A room that waits and works says what its row draws: that it waits.
+#[test]
+fn a_waiting_rooms_name_leaves_out_its_work() {
+    use super::{FaceLine, RowState, face_row_label};
+    let mut line = FaceLine {
+        id: "r1".into(),
+        title: "Tide watch".into(),
+        trailing: None,
+        description: Some("Needs your answer".into()),
+        unread: false,
+        waiting: true,
+        working: true,
+        reduce_motion: false,
+        unread_spoken: None,
+        working_spoken: Some("Working".into()),
+    };
+    let name = |line: &FaceLine| face_row_label(line, RowState::default());
+    assert_eq!(name(&line), "Tide watch, Needs your answer");
+    line.waiting = false;
+    line.description = None;
+    assert_eq!(name(&line), "Tide watch, Working");
+}
+
 /// A chat row's name says what the row shows: the title, its time or date,
 /// and "Pinned" when pinned, before an Unread mark (VoiceOver with hints
 /// off reads the name only).
@@ -48,5 +71,12 @@ fn a_chat_rows_name_says_its_date_and_pin() {
     assert_eq!(
         chat_row_label(&row, RowState::default()),
         "Tide tables, 4:40 PM, Unread"
+    );
+    row.streaming = true;
+    row.waiting = true;
+    row.waiting_spoken = Some("Needs your answer".into());
+    assert_eq!(
+        chat_row_label(&row, RowState::default()),
+        "Tide tables, 4:40 PM, Needs your answer"
     );
 }
