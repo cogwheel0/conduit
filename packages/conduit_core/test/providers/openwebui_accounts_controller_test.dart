@@ -433,7 +433,7 @@ void main() {
         entry('b', lastUsedAt: DateTime(2026, 9)),
       ];
       final container_ = container();
-      container_.read(accountAdditionOriginProvider.notifier).begin('b');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
 
       check(await container_.read(pendingSignInAbandonableProvider.future))
           .isTrue();
@@ -475,7 +475,7 @@ void main() {
         entry('b', lastUsedAt: DateTime(2026, 9)),
       ];
       final container_ = container();
-      container_.read(accountAdditionOriginProvider.notifier).begin('a');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('a'));
 
       check(await container_.read(pendingSignInAbandonableProvider.future))
           .isFalse();
@@ -499,7 +499,7 @@ void main() {
         return activeId;
       });
       final container_ = container();
-      container_.read(accountAdditionOriginProvider.notifier).begin('b');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
       await container_.read(authStateManagerProvider.future);
 
       check(
@@ -521,7 +521,7 @@ void main() {
         ..duringAbandon = auth.signIn
         ..abandonRefused = true;
       final container_ = container();
-      container_.read(accountAdditionOriginProvider.notifier).begin('b');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
       await container_.read(authStateManagerProvider.future);
 
       check(
@@ -557,7 +557,7 @@ void main() {
         ],
       );
       addTearDown(container_.dispose);
-      container_.read(accountAdditionOriginProvider.notifier).begin('b');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
       await container_.read(openWebUiAccountsProvider.future);
       final before = listed;
 
@@ -583,7 +583,7 @@ void main() {
         return activeId;
       });
       final container_ = container();
-      container_.read(accountAdditionOriginProvider.notifier).begin('b');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
       await container_.read(authStateManagerProvider.future);
 
       check(
@@ -597,7 +597,7 @@ void main() {
     test('keeps an account that has signed in before', () async {
       accounts = [entry('a', hasSession: false), entry('b')];
       final container_ = container();
-      container_.read(accountAdditionOriginProvider.notifier).begin('b');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
 
       check(await container_.read(pendingSignInAbandonableProvider.future))
           .isFalse();
@@ -615,7 +615,7 @@ void main() {
         entry('b', hasSession: false),
       ];
       final container_ = container();
-      container_.read(accountAdditionOriginProvider.notifier).begin('b');
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
 
       check(await container_.read(pendingSignInAbandonableProvider.future))
           .isFalse();
@@ -633,15 +633,15 @@ void main() {
         () async {
       final container_ = container();
       final addition = container_.read(accountAdditionOriginProvider.notifier);
-      addition.begin('a');
+      addition.begin(const PrimaryAccountRef.openWebUi('a'));
       final endFirst = addition.endLater();
       // Added again from the same account before the first page went.
-      addition.begin('a');
+      addition.begin(const PrimaryAccountRef.openWebUi('a'));
       final stillAdding = addition.stillInProgress();
 
       endFirst();
 
-      check(container_.read(accountAdditionOriginProvider)).equals('a');
+      check(container_.read(accountAdditionOriginProvider)).equals(const PrimaryAccountRef.openWebUi('a'));
       check(stillAdding()).isTrue();
       addition.endLater()();
       check(container_.read(accountAdditionOriginProvider)).isNull();
@@ -895,19 +895,19 @@ void main() {
     container.read(openWebUiDuplicateAccountReconcilerProvider);
     await container.read(authStateManagerProvider.future);
     final addition = container.read(accountAdditionOriginProvider.notifier);
-    addition.begin('a');
+    addition.begin(const PrimaryAccountRef.openWebUi('a'));
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'added');
     auth.signIn('token', userA);
     await pumpEventQueue();
     check(auth.merges).deepEquals([('a', 'added')]);
 
     // Back in A, the user adds another account before the merge finishes.
-    addition.begin('a');
+    addition.begin(const PrimaryAccountRef.openWebUi('a'));
     final stillAdding = addition.stillInProgress();
     held.complete();
     await pumpEventQueue();
 
-    check(container.read(accountAdditionOriginProvider)).equals('a');
+    check(container.read(accountAdditionOriginProvider)).equals(const PrimaryAccountRef.openWebUi('a'));
     check(stillAdding()).isTrue();
   });
 
@@ -1206,7 +1206,7 @@ void main() {
     test('leaving an addition while a sign-in lands elsewhere leaves that '
         'alone', () async {
       start(duringAbandon: () => storage.active = 'elsewhere');
-      container.read(accountAdditionOriginProvider.notifier).begin('a');
+      container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('a'));
       storage.active = 'c';
 
       check(
@@ -1223,7 +1223,7 @@ void main() {
     test('leaving an addition waits for a change in progress', () async {
       final serverAsked = Completer<void>();
       start(duringSignOut: () => serverAsked.future);
-      container.read(accountAdditionOriginProvider.notifier).begin('a');
+      container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('a'));
       storage.active = 'c';
       final controller = container.read(openWebUiAccountsControllerProvider);
 
@@ -1245,13 +1245,11 @@ void main() {
     final (:storage, :container, :controller) = await signedInToBLast();
     // A is active again, with B used after it.
     storage.active = 'a';
-    container.read(accountAdditionOriginProvider.notifier).begin('a');
+    container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('a'));
     storage.active = 'c';
 
     check(await controller.abandonPendingSignIn()).isTrue();
     check(storage.active).equals('a');
-    // Still going on from the account in use, the sign-in pages would stay.
-    check(container.read(accountAdditionOriginProvider)).isNull();
   });
 
   // Cancel pressed again while the first is still leaving, and another
@@ -1268,7 +1266,7 @@ void main() {
     final auth =
         container.read(authStateManagerProvider.notifier) as _LastAccountAuth;
     final origin = container.read(accountAdditionOriginProvider.notifier);
-    origin.begin('b');
+    origin.begin(const PrimaryAccountRef.openWebUi('b'));
     storage.active = 'c';
 
     final first = controller.abandonPendingSignIn();
@@ -1276,7 +1274,7 @@ void main() {
     await handedBack.future;
     // Back on B, the user adds another account, and its sign-in starts.
     origin.endLater()();
-    origin.begin('b');
+    origin.begin(const PrimaryAccountRef.openWebUi('b'));
     storage.active = 'c';
     release.complete();
 
@@ -1284,7 +1282,7 @@ void main() {
     check(await second).isFalse();
     check(auth.abandoned).deepEquals(['c']);
     check(storage.active).equals('c');
-    check(container.read(accountAdditionOriginProvider)).equals('b');
+    check(container.read(accountAdditionOriginProvider)).equals(const PrimaryAccountRef.openWebUi('b'));
   });
 
   // Changing the address in use cuts off only what arrives through it.
@@ -1315,7 +1313,7 @@ void main() {
   test('cancelling an addition goes back to the account signed in to last', () async {
     final (:storage, :container, :controller) = await signedInToBLast();
     // Another addition starts from B, and is cancelled before signing in.
-    container.read(accountAdditionOriginProvider.notifier).begin('b');
+    container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
     storage.active = 'c';
 
     check(await controller.abandonPendingSignIn()).isTrue();

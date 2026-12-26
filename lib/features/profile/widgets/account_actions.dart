@@ -541,7 +541,7 @@ void openAddAccount(
 }) {
   ref
       .read(accountAdditionOriginProvider.notifier)
-      .begin(ref.read(primaryAccountProvider).id);
+      .begin(ref.read(primaryAccountProvider));
   context.goNamed(RouteNames.addServer, extra: handoff ?? serverId);
 }
 

@@ -5,6 +5,8 @@ import 'package:conduit/features/auth/views/authentication_page.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeServerProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +43,7 @@ void main() {
       status: AuthStatus.authenticated,
       token: 'synthetic-session',
     ),
+    bool noServerInUse = false,
   }) async {
     final leaving = _Leaving();
     final harness = AdaptiveAuthHarness(
@@ -48,10 +51,14 @@ void main() {
       abandonablePendingSignIn: true,
       accountsController: leaving,
       authState: state,
+      noServerInUse: noServerInUse,
     );
     addTearDown(harness.dispose);
     await tester.pumpWidget(harness.build(initialLocation: Routes.chat));
     await tester.pumpAndSettle();
+    // Known before the page opens, as in the app.
+    await ProviderScope.containerOf(tester.element(chat))
+        .read(activeServerProvider.future);
     unawaited(harness.router.pushNamed<void>(RouteNames.authentication));
     await tester.pumpAndSettle();
     leaving.container = ProviderScope.containerOf(
@@ -117,6 +124,23 @@ void main() {
       await harness.unmount(tester);
     });
   }
+
+  testWidgets('so does one that comes into use while an account is added from '
+      'LibreChat', (tester) async {
+    final (harness, _) = await open(
+      tester,
+      state: const AuthState(status: AuthStatus.unauthenticated),
+      noServerInUse: true,
+    );
+    expect(find.textContaining('harbour.example'), findsWidgets);
+
+    harness.switchTo(tester, _before);
+    await pass(tester);
+
+    expect(find.textContaining('library.example'), findsWidgets);
+    expect(find.textContaining('harbour.example'), findsNothing);
+    await harness.unmount(tester);
+  });
 
   testWidgets('Cancel goes on also when the account back in use got a '
       'sign-in page of its own', (tester) async {

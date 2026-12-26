@@ -4,7 +4,7 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show settledActiveAccountIdProvider;
+    show activeServerProvider, settledActiveAccountIdProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -44,11 +44,17 @@ class _AuthenticationRouteState extends ConsumerState<AuthenticationRoute> {
   /// Whether the route was opened to add a server.
   late final bool _adds;
 
+  /// Whether no account was in use as the route opened, as while LibreChat has
+  /// the chats, and not only that it wasn't read yet.
+  late final bool _noneInUse;
+
   @override
   void initState() {
     super.initState();
     _adds = widget.serverConfig != null;
     _inUse = ref.read(settledActiveAccountIdProvider);
+    final server = ref.read(activeServerProvider);
+    _noneInUse = !server.isLoading && server.hasValue && server.value == null;
     _account = widget.serverConfig?.id ?? _inUse;
   }
 
@@ -65,7 +71,10 @@ class _AuthenticationRouteState extends ConsumerState<AuthenticationRoute> {
     if (now == null) return;
     // Read for the first time, it is no other account; and a server added
     // becomes the account in use with its first sign-in.
-    final another = _inUse != null && now != _inUse && now != _account;
+    final another =
+        (_inUse != null || _adds && _noneInUse) &&
+        now != _inUse &&
+        now != _account;
     // Leaving an addition takes the account before it into use, on the way to
     // the chat. The page signs in to the added server alone, whoever is in use.
     if (another && _adds && _taken == 0 && !_mustSignIn) return;

@@ -268,7 +268,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('add on home'), findsOne);
-    check(container.read(accountAdditionOriginProvider)).equals('dev-library');
+    check(container.read(accountAdditionOriginProvider)).equals(
+      const PrimaryAccountRef.libreChat('dev-library'),
+    );
   });
 
   testWidgets('the LibreChat tab adds a LibreChat account', (tester) async {
@@ -362,7 +364,7 @@ void main() {
     expect(find.text('add on home'), findsOne);
     // The addition began from the account in use, for the router to leave
     // its sign-in alone.
-    check(container.read(accountAdditionOriginProvider)).equals('alex-home');
+    check(container.read(accountAdditionOriginProvider)).equals(const PrimaryAccountRef.openWebUi('alex-home'));
   });
 
   // HTTP fails in tests: the check reaches no server.
@@ -543,7 +545,7 @@ void main() {
 
       expect(find.byType(AccountSheet), findsNothing);
       expect(find.text('add on home'), findsOne);
-      check(container.read(accountAdditionOriginProvider)).equals('alex-home');
+      check(container.read(accountAdditionOriginProvider)).equals(const PrimaryAccountRef.openWebUi('alex-home'));
     });
 
     // The kind of server stands under a name that says the whole address.

@@ -39,6 +39,9 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+export 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef;
+
 enum OpenWebUiAccountChangeResult {
   /// The change happened and the account now active is signed in.
   done,
@@ -157,34 +160,34 @@ final hostActiveAccountChangedProvider = Provider<void Function(String?)>(
   (ref) => (_) {},
 );
 
-/// The account that was active when adding another one began, while that
-/// flow is open; null otherwise.
+/// The account that had the chats when adding an Open WebUI one began, while
+/// that flow is open; null otherwise, and for a first account.
 ///
 /// Adding an account runs through sign-in screens the router normally keeps
 /// a signed-in user away from. While the account named here is still the
 /// active one, the router leaves the flow alone; once the new account is
 /// active, ordinary routing takes over and lands it in chat.
-///
-/// An addition begun while a LibreChat account has the chats names that one.
 final accountAdditionOriginProvider =
-    NotifierProvider<AccountAdditionOrigin, String?>(AccountAdditionOrigin.new);
+    NotifierProvider<AccountAdditionOrigin, PrimaryAccountRef?>(
+      AccountAdditionOrigin.new,
+    );
 
-class AccountAdditionOrigin extends Notifier<String?> {
+class AccountAdditionOrigin extends Notifier<PrimaryAccountRef?> {
   /// How many additions have begun, so one that began later is told apart
   /// from the one before it.
   int _begun = 0;
 
   @override
-  String? build() => null;
+  PrimaryAccountRef? build() => null;
 
-  void begin(String? activeAccountId) {
+  void begin(PrimaryAccountRef from) {
     _begun++;
-    state = activeAccountId;
+    state = from.id == null ? null : from;
   }
 
-  /// Ends the flow begun from [activeAccountId], unless another has begun.
-  void end(String? activeAccountId) {
-    if (state == activeAccountId) state = null;
+  /// Ends the flow begun from [from], unless another has begun.
+  void end(PrimaryAccountRef? from) {
+    if (state == from) state = null;
   }
 
   /// Ends, once called, the addition in progress now, unless another has
@@ -206,27 +209,47 @@ class AccountAdditionOrigin extends Notifier<String?> {
   }
 }
 
+/// The added account that Cancel put away and could not remove yet: pressed
+/// again, it goes on from there. For one addition only.
+final cancelledAdditionProvider = NotifierProvider<CancelledAddition, String?>(
+  CancelledAddition.new,
+);
+
+class CancelledAddition extends Notifier<String?> {
+  @override
+  String? build() {
+    ref.watch(accountAdditionOriginProvider);
+    return null;
+  }
+
+  void set(String? accountId) => state = accountId;
+}
+
 /// Whether the active account is a sign-in started for an added account that
 /// can be left: an addition is in progress, the account is not the one it
-/// began from, it never signed in, and another account is still signed in to
-/// go back to, or the LibreChat account it began from still has the chats. Sign-in screens offer Cancel instead of Back then. Never
-/// signed in is not enough on its own: an account carried over from before
-/// accounts existed may not know its user, and be the one adding began from.
+/// began from, it never signed in, and there is one to go back to: the LibreChat
+/// account that has the chats, or another one still signed in. Sign-in screens
+/// offer Cancel instead of Back then. Never signed in is not enough on its own:
+/// an account carried over from before accounts existed may not know its user,
+/// and be the one adding began from.
 final pendingSignInAbandonableProvider = FutureProvider<bool>((ref) async {
   final origin = ref.watch(accountAdditionOriginProvider);
   if (origin == null) return false;
   final entries = await ref.watch(openWebUiAccountsProvider.future);
   final active = entries.where((entry) => entry.isActive).firstOrNull;
-  if (active == null ||
-      active.id == origin ||
+  final inCharge = ref.watch(primaryAccountProvider);
+  final libreChat = inCharge.kind == PrimaryAccountKind.libreChat;
+  if (active == null) {
+    return libreChat &&
+        inCharge.id != null &&
+        ref.watch(cancelledAdditionProvider) != null;
+  }
+  if (origin == PrimaryAccountRef.openWebUi(active.id) ||
       active.account.userId != null ||
       active.hasSession) {
     return false;
   }
-  if (ref.watch(primaryAccountProvider) ==
-      PrimaryAccountRef(PrimaryAccountKind.libreChat, origin)) {
-    return true;
-  }
+  if (libreChat) return inCharge.id != null;
   return entries.any((entry) => !entry.isActive && entry.hasSession);
 });
 
@@ -437,20 +460,15 @@ class OpenWebUiAccountsController {
   ///
   /// Only an account that never signed in -- no proven user, no session --
   /// is dropped, and only when another account can take over: the most
-  /// recently used one that is still signed in. Returns whether it did; the
-  /// addition is over then.
+  /// recently used one that is still signed in. Returns whether it did.
   Future<bool> abandonPendingSignIn() {
     // Which addition is left is decided now, not when its turn comes: one
     // begun meanwhile -- after Cancel was pressed twice, say -- is not it,
     // even from the same account.
-    final addition = _ref.read(accountAdditionOriginProvider.notifier);
-    final stillInProgress = addition.stillInProgress();
-    final endAddition = addition.endLater();
-    return _afterLastChange(() async {
-      final left = await _abandonPendingSignIn(stillInProgress);
-      if (left) endAddition();
-      return left;
-    });
+    final stillInProgress = _ref
+        .read(accountAdditionOriginProvider.notifier)
+        .stillInProgress();
+    return _afterLastChange(() => _abandonPendingSignIn(stillInProgress));
   }
 
   Future<bool> _abandonPendingSignIn(bool Function() stillInProgress) async {
@@ -464,7 +482,9 @@ class OpenWebUiAccountsController {
     // The cached list can trail a sign-in that just finished; auth cannot.
     if (_signedIn()) return false;
     final activeId = await _activeAccountId();
-    if (activeId == null || activeId == origin) return false;
+    if (activeId == null || origin == PrimaryAccountRef.openWebUi(activeId)) {
+      return false;
+    }
     final entries = await _ref.read(openWebUiAccountsProvider.future);
     final active = entries.where((entry) => entry.id == activeId).firstOrNull;
     if (active == null || active.account.userId != null || active.hasSession) {
@@ -472,9 +492,14 @@ class OpenWebUiAccountsController {
     }
     // Back to the account the addition began from while it is signed in,
     // even when another was used since; else to the one used last.
-    final next = entries.any((entry) => entry.id == origin && entry.hasSession)
-        ? origin
-        : await _nextAccountAfter(activeId);
+    final before = entries
+        .where(
+          (entry) =>
+              origin == PrimaryAccountRef.openWebUi(entry.id) &&
+              entry.hasSession,
+        )
+        .firstOrNull;
+    final next = before?.id ?? await _nextAccountAfter(activeId);
     if (next == null ||
         !entries.any((entry) => entry.id == next && entry.hasSession)) {
       return false;
@@ -691,7 +716,8 @@ final openWebUiDuplicateAccountReconcilerProvider = Provider<void>((ref) {
       // addition can begin from it meanwhile.
       final addition = ref.read(accountAdditionOriginProvider.notifier);
       final fromExisting =
-          ref.read(accountAdditionOriginProvider) == existing.id;
+          ref.read(accountAdditionOriginProvider) ==
+          PrimaryAccountRef.openWebUi(existing.id);
       final endAddition = addition.endLater();
       final merged = await ref
           .read(authStateManagerProvider.notifier)
