@@ -9479,6 +9479,26 @@
   "@chatCompareStart": {
     "description": "Button of the Compare models sheet that sends the message to both chosen models."
   },
+  "chatCompareOnlySearches": "Only {model} searches the web.",
+  "@chatCompareOnlySearches": {
+    "description": "Line in the Compare Models sheet once both models are chosen and web search is on, when only one of them can use it. {model} is that model's name.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Only {model} makes pictures.",
+  "@chatCompareOnlyDraws": {
+    "description": "Line in the Compare Models sheet once both models are chosen and image generation is on, when only one of them can use it. {model} is that model's name.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Comparing models isn't available in this chat.",
   "@chatCompareErrorUnavailable": {
     "description": "Shown when a model comparison cannot be started in this chat (for example a temporary chat or a Direct or Hermes chat)."
@@ -10433,6 +10453,16 @@
   "@serverHttpsOfferDecline": {
     "description": "Button that leaves an Open WebUI server's http:// address as it is and carries on with it. Keep http in lower case."
   },
+  "signInHttpsNeeded": "This server sends the app on to {address}. A password can only be used there, where it is encrypted on the way.",
+  "@signInHttpsNeeded": {
+    "description": "On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password. A button Use https is below. {address} is the full https address.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
   "chatHandoffPromptTitle": "Switch to {model}?",
   "@chatHandoffPromptTitle": {
     "description": "Title of the dialog asking whether to follow the Open WebUI server's suggestion to continue in a new chat with another model.",
@@ -10873,6 +10903,14 @@
   "temporaryChatNotAllowed": "Your server has turned off temporary chats for your account. Turn off Temporary Chat to send.",
   "@temporaryChatNotAllowed": {
     "description": "Shown when a new temporary chat is not sent, because the Open WebUI server's administrator has switched off temporary chats for this account. The switch is named as in temporaryChat."
+  },
+  "temporaryChatCannotGoOn": "Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server.",
+  "@temporaryChatCannotGoOn": {
+    "description": "Shown when a message is not sent in a temporary chat that a Direct connection or an Apple model answered so far: the model picked now is from the Open WebUI account, whose administrator has switched off temporary chats. Saving the chat, or a model from elsewhere, is the way on. To save is as in saveChat."
+  },
+  "temporaryChatFileNotUploaded": "Your server has turned off temporary chats for your account, so this file wasn't uploaded. With Temporary Chat off, remove it and add it again.",
+  "@temporaryChatFileNotUploaded": {
+    "description": "On a file in the message box that was not uploaded, as its message is a new temporary chat the account may not have. Stays on the file after Temporary Chat is turned off, so it must be true then too; the file has no Retry."
   },
   "libreChatTemporaryChatOff": "LibreChat saves every chat. Turn off Temporary Chat to send.",
   "@libreChatTemporaryChatOff": {

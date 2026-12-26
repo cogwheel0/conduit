@@ -307,11 +307,11 @@
   "customHeaders": "Benutzerdefinierte Header",
   "customHeadersDescription": "Füge benutzerdefinierte HTTP-Header für Authentifizierung, API-Schlüssel oder spezielle Serveranforderungen hinzu.",
   "savedHeadersNotSent": "Wird nicht an diesen Server gesendet und beim Speichern entfernt: {names}. Füge es erneut hinzu, wenn er es braucht.",
-  "allowSelfSignedCertificates": "Selbstsignierten Zertifikaten vertrauen",
+  "allowSelfSignedCertificates": "Nicht verifiziertes Zertifikat zulassen",
   "@allowSelfSignedCertificates": {
     "description": "Schalterbeschriftung zum Zulassen selbstsignierter TLS-Zertifikate für den konfigurierten Server."
   },
-  "allowSelfSignedCertificatesDescription": "Akzeptiere das TLS-Zertifikat dieses Servers auch dann, wenn es selbstsigniert ist. Aktiviere diese Option nur für Server, denen du vertraust.",
+  "allowSelfSignedCertificatesDescription": "Akzeptiert ein Zertifikat, das dieses Gerät nicht verifizieren kann. Das schwächt die Sicherheit der Verbindung; aktiviere es nur für einen Server und ein Netzwerk unter deiner Kontrolle.",
   "@allowSelfSignedCertificatesDescription": {
     "description": "Hilfetext, der die Risiken beim Aktivieren des Schalters für selbstsignierte Zertifikate erklärt."
   },
@@ -3430,7 +3430,7 @@
   "directConnectionError": "Fehler der Direktverbindung",
   "directAttachmentUnsupported": "Dieses direkte Modell unterstützt diesen Anhang nicht.",
   "backendChooserOpenWebUITitle": "Open WebUI",
-  "hermesMemoryKeyDescription": "Der Memory-Schlüssel ordnet dir das Langzeitgedächtnis des Agenten zu (X-Hermes-Session-Key). Wenn du dieses Feld leer lässt, wird beim ersten Chat automatisch ein stabiler Schlüssel erzeugt.",
+  "hermesMemoryKeyDescription": "Hält das Langzeitgedächtnis für dieses Gerät getrennt. Wenn du das Feld leer lässt, erstellt Conduit einen Schlüssel.",
   "moreModels": "Weitere Modelle",
   "reasoningEffort": "Denkaufwand",
   "reasoningEffortLow": "Niedrig",
@@ -3498,7 +3498,7 @@
   "directApiKeyPlaceholder": "API-Schlüssel eingeben",
   "hermesOnboardingFailed": "Die Hermes-Einrichtung konnte nicht abgeschlossen werden. Prüfe den sicheren Speicher und versuche es erneut.",
   "hermesConnectionDetailsTitle": "Verbindungsdetails",
-  "hermesMemoryKeyShortDescription": "Ordnet das Langzeitgedächtnis des Agenten dir zu. Leer lassen, damit Conduit einen Schlüssel erstellt.",
+  "hermesMemoryKeyShortDescription": "Ordnet das Langzeitgedächtnis dir zu.",
   "hermesConnectAction": "Hermes verbinden",
   "hermesToolCount": "{count, plural, =1{1 Werkzeug} other{{count} Werkzeuge}}",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -3521,8 +3521,8 @@
   "hermesSwitchToNativeSignIn": "Zu „Mit Hermes anmelden“ wechseln",
   "hermesNativeSignInOffer": "Dieser Server bietet auch „Mit Hermes anmelden“ an, das sich direkt verbindet statt über die Dashboard-Seite. Du meldest dich noch einmal an; die Chats und Einstellungen dieser Verbindung bleiben erhalten.",
   "hermesDashboardSignIn": "Dashboard-Anmeldung öffnen",
-  "hermesGatewayAccessHeaders": "Gateway-Zugriffsheader",
-  "hermesGatewayAccessHeadersHelp": "Optionale Header für ein geschütztes Hermes-Dashboard.",
+  "hermesGatewayAccessHeaders": "Header und Zertifikate",
+  "hermesGatewayAccessHeadersHelp": "Eigene Anfrage-Header und TLS-Vertrauen für einen geschützten Hermes-Server.",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "Skills neu laden",
   "hermesNoInstalledSkills": "Keine installierten Skills",
@@ -3753,7 +3753,7 @@
   "@hermesJobLastRan": {"description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.", "placeholders": {"time": {"type": "String"}}},
   "hermesJobNextRunUnknown": "Nächste Ausführung nicht gemeldet",
   "@hermesJobNextRunUnknown": {"description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."},
-  "hermesMemoryKeyFieldLabel": "Speicherschlüssel",
+  "hermesMemoryKeyFieldLabel": "Gedächtnisschlüssel",
   "hermesSessionDeleteFailed": "Die Unterhaltung konnte nicht gelöscht werden.",
   "hermesSessionDeleteMessage": "Diese Hermes-Unterhaltung löschen? Dies kann nicht rückgängig gemacht werden.",
   "hermesSessionDeleteTitle": "Unterhaltung löschen",
@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Zweites Modell",
   "chatCompareChooseModel": "Modell auswählen",
   "chatCompareStart": "Vergleichen",
+  "chatCompareOnlySearches": "Nur {model} sucht im Web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Nur {model} erstellt Bilder.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Der Modellvergleich ist in diesem Chat nicht verfügbar.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} ist auf diesem Server nicht verfügbar.} other{{models} sind auf diesem Server nicht verfügbar.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4676,6 +4694,7 @@
   "serverHttpsOfferMessage": "Dieser Server antwortet unter {address}. Nur dort lassen sich Nachrichten senden und Bilder anzeigen, und deine Anmeldung wird verschlüsselt übertragen.",
   "serverHttpsOfferAccept": "https verwenden",
   "serverHttpsOfferDecline": "Bei http bleiben",
+  "signInHttpsNeeded": "Dieser Server leitet die App an {address} weiter. Ein Passwort lässt sich nur dort verwenden, wo es verschlüsselt übertragen wird.",
   "chatHandoffPromptTitle": "Zu {model} wechseln?",
   "chatHandoffPromptMessage": "Dein Server schlägt vor, in einem neuen Chat mit {model} weiterzumachen. Eine vorgeschlagene Nachricht wartet im Eingabefeld, bis du sie sendest.",
   "chatHandoffStartNewChat": "Neuen Chat starten",
@@ -4815,6 +4834,8 @@
   "computerZoom": "Vergrößern",
   "temporaryChatsTurnedOff": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet.",
   "temporaryChatNotAllowed": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Schalte den temporären Chat aus, um zu senden.",
+  "temporaryChatCannotGoOn": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Speichere den Chat, um mit diesem Modell zu senden, oder wähle ein Modell, das nicht von diesem Server ist.",
+  "temporaryChatFileNotUploaded": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet, deshalb wurde diese Datei nicht hochgeladen. Entferne sie bei ausgeschaltetem temporären Chat und füge sie erneut hinzu.",
   "libreChatTemporaryChatOff": "LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
@@ -5945,7 +5966,7 @@
   "tailscaleTailnetLabel": "Tailnet",
   "tailscaleIpLabel": "Tailscale-IP",
   "tailscaleAddressCopied": "Adresse kopiert",
-  "tailscalePrivacyNote": "Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder Ihrem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher Ihres Geräts.",
+  "tailscalePrivacyNote": "Wenn aktiviert, verbindet sich Conduit mit der Tailscale-Steuerungsebene und DERP-Relays (oder deinem eigenen Headscale-Server). Tailscale-Telemetrieprotokollierung ist deaktiviert und Knotenschlüssel bleiben im sicheren Speicher deines Geräts.",
   "settingsRowNotAvailable": "In dieser Version nicht verfügbar",
   "chatShareUnavailableOnDevice": "Dieser Chat ist nur auf diesem Gerät gespeichert und hat daher keinen Link zum Teilen.",
   "chatShareUnavailableTemporary": "Ein temporärer Chat wird nicht gespeichert und hat daher keinen Link zum Teilen.",

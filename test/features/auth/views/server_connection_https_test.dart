@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit/features/auth/views/authentication_page.dart';
 import 'package:conduit/features/auth/views/server_connection_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -24,6 +27,15 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+  }
+
+  /// [settle], with the answers it waits for.
+  Future<void> answered(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await settle(tester);
+      await tester.runAsync(() async {});
+    }
+    await settle(tester);
   }
 
   void saved(AdaptiveAuthHarness harness, OpenWebUiRegistry servers) =>
@@ -78,9 +90,7 @@ void main() {
           ),
         );
       }
-      await settle(tester);
-      await tester.runAsync(() async {});
-      await settle(tester);
+      await answered(tester);
 
       if (takesHttps == null) {
         expect(find.text(l10n.serverHttpsOfferTitle), findsNothing);
@@ -94,23 +104,182 @@ void main() {
         expect(network.inTheClear, isEmpty);
         expect(network.cookies, isEmpty);
       } else {
-        // The check takes the redirect for a sign-in proxy.
-        expect(find.text('Proxy page'), findsOneWidget);
+        // Open WebUI answers behind the redirect: it is no sign-in proxy.
+        expect(find.text('Proxy page'), findsNothing);
+        expect(harness.router.state.matchedLocation, Routes.authentication);
+        expect(
+          find.text(l10n.signInHttpsNeeded('https://chat.example')),
+          findsOneWidget,
+        );
         expect(network.inTheClear, isNotEmpty);
       }
       await harness.unmount(tester);
     });
   }
 
-  // An account joins the saved server that has its very address.
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('on ${platform.name} the sign-in page has no fields for a '
+        'password that http would only send on, and goes on at '
+        'https', (tester) async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = _RedirectsToHttps();
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+      const server = ServerConfig(
+        id: 'server-1',
+        name: 'Harbour',
+        url: 'http://chat.example',
+      );
+      final harness = AdaptiveAuthHarness(server: server, platform: platform);
+      addTearDown(harness.dispose);
+      saved(harness, OpenWebUiRegistry.empty);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.authentication),
+      );
+      await settle(tester);
+
+      final password = find.byKey(const ValueKey('credentials_form'));
+      final notice = find.text(l10n.signInHttpsNeeded('https://chat.example'));
+      expect(notice, findsOneWidget);
+      expect(password, findsNothing);
+
+      // A pasted token has a way of its own.
+      await tester.tap(find.text(l10n.jwt));
+      await settle(tester);
+      expect(notice, findsNothing);
+      await tester.tap(find.text(l10n.credentials));
+      await settle(tester);
+
+      await tester.tap(find.text(l10n.serverHttpsOfferAccept));
+      await settle(tester);
+      expect(notice, findsNothing);
+      expect(password, findsOneWidget);
+      expect(find.textContaining('http://chat.example'), findsNothing);
+
+      // Rebuilt by its route, which still has the address it was opened with.
+      harness.router.refresh();
+      await settle(tester);
+      expect(notice, findsNothing);
+      expect(password, findsOneWidget);
+      await harness.unmount(tester);
+    });
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('on ${platform.name} a password refused for the redirect is '
+        'explained once, and a failure of Use https is said', (tester) async {
+      final network = _RedirectsToHttps()..redirects = false;
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = network;
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+      final harness = AdaptiveAuthHarness(
+        server: const ServerConfig(
+          id: 'server-1',
+          name: 'Harbour',
+          url: 'http://chat.example',
+        ),
+        platform: platform,
+        backendConfig: const BackendConfig(),
+        authActions: _RefusesForTheRedirect(),
+      );
+      addTearDown(harness.dispose);
+      saved(harness, OpenWebUiRegistry.empty);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.authentication),
+      );
+      await settle(tester);
+      final fields = find.descendant(
+        of: find.byKey(const ValueKey('credentials_form')),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(fields.at(0), 'ada@example.test');
+      await tester.enterText(fields.at(1), 'synthetic-word');
+      await settle(tester);
+
+      // It begins to redirect only now.
+      network.redirects = true;
+      final signIn = platform == TargetPlatform.iOS
+          ? find.byKey(const ValueKey('authentication-submit'))
+          : find.byKey(const ValueKey('authentication-sign-in-button'));
+      await tester.ensureVisible(signIn);
+      await tester.tap(signIn);
+      await settle(tester);
+      expect(
+        find.text(l10n.signInHttpsNeeded('https://chat.example')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.serverRedirectingHttps), findsNothing);
+
+      when(harness.storage.getOpenWebUiRegistryStrict)
+          .thenThrow(StateError('locked'));
+      await tester.tap(find.text(l10n.serverHttpsOfferAccept));
+      await settle(tester);
+      expect(find.text(l10n.errorMessage), findsOneWidget);
+      await harness.unmount(tester);
+    });
+  }
+
+  // The page asks without the server's certificate; its client has it.
+  testWidgets('a password refused for a redirect only the client was shown '
+      'leads to https too', (tester) async {
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _RedirectsToHttps()..redirects = false;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final harness = AdaptiveAuthHarness(
+      server: const ServerConfig(
+        id: 'server-1',
+        name: 'Harbour',
+        url: 'http://chat.example',
+        customHeaders: {'X-Team': 'blue'},
+      ),
+      backendConfig: const BackendConfig(enableLdap: true),
+      authActions: _RefusesForTheRedirect(),
+      httpsOfPassword: 'https://chat.example',
+    );
+    addTearDown(harness.dispose);
+    saved(harness, OpenWebUiRegistry.empty);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.authentication),
+    );
+    await settle(tester);
+    final notice = find.text(l10n.signInHttpsNeeded('https://chat.example'));
+    expect(notice, findsNothing);
+    final fields = find.descendant(
+      of: find.byKey(const ValueKey('credentials_form')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(fields.at(0), 'ada@example.test');
+    await tester.enterText(fields.at(1), 'synthetic-word');
+    await settle(tester);
+    final signIn = find.byKey(const ValueKey('authentication-sign-in-button'));
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
+    await settle(tester);
+
+    expect(notice, findsOneWidget);
+    expect(find.text(l10n.serverHttpsOfferAccept), findsOneWidget);
+
+    // Another way to sign in is asked about on its own.
+    await tester.ensureVisible(find.text(l10n.ldap));
+    await tester.tap(find.text(l10n.ldap));
+    await settle(tester);
+    expect(notice, findsNothing);
+    expect(find.byType(EditableText), findsNWidgets(2));
+    await tester.tap(find.text(l10n.credentials).first);
+    await settle(tester);
+    expect(notice, findsOneWidget);
+    await harness.unmount(tester);
+  });
+
+  // Kept at http, an account joins the saved server that has its very address.
   for (final (way, typed) in [
     ('the page', null),
     ('the account sheet', null),
     ('the page', 'http://other.example'),
   ]) {
     testWidgets('an account added on a saved server from $way '
-        '${typed == null ? 'joins it at its http address, with no question' : 'is '
-                  'asked about another address typed there'}', (tester) async {
+        '${typed == null ? 'joins it at its http address when that is '
+                  'kept' : 'is asked about another address typed '
+                  'there'}', (tester) async {
       debugIsWebViewSupportedOverride = true;
       addTearDown(() => debugIsWebViewSupportedOverride = null);
       final previousOverrides = HttpOverrides.current;
@@ -150,19 +319,18 @@ void main() {
         await tester.ensureVisible(find.byType(ConduitButton).last);
         await tester.tap(find.byType(ConduitButton).last);
       }
-      await settle(tester);
-      await tester.runAsync(() async {});
-      await settle(tester);
+      await answered(tester);
 
       final asked = find.text(l10n.serverHttpsOfferTitle);
-      if (typed != null) {
-        expect(asked, findsOneWidget);
-      } else {
-        expect(asked, findsNothing);
+      expect(asked, findsOneWidget);
+      if (typed == null) {
+        await tester.tap(find.text(l10n.serverHttpsOfferDecline));
+        await answered(tester);
         final added = tester
-            .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
-            .config!
-            .serverConfig;
+            .widget<AuthenticationPage>(find.byType(AuthenticationPage))
+            .serverConfig!;
+        expect(added.url, server.url);
+        expect(added.id, isNot(server.id));
         expect(
           registry.mergeServerConfigs([server, added]).servers,
           hasLength(1),
@@ -192,13 +360,6 @@ void main() {
     saved(harness, OpenWebUiRegistry.empty);
     await tester.pumpWidget(harness.build(initialLocation: Routes.chat));
     await tester.pumpAndSettle();
-    Future<void> answered() async {
-      for (var i = 0; i < 3; i++) {
-        await settle(tester);
-        await tester.runAsync(() async {});
-      }
-    }
-
     ServerConnectionHandoff? handed;
     unawaited(
       tester
@@ -225,15 +386,15 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.byType(ConduitButton).last);
-    await answered();
+    await answered(tester);
     await tester.tap(find.text(l10n.serverHttpsOfferDecline));
-    await answered();
+    await answered(tester);
 
     harness.router.goNamed(RouteNames.addServer, extra: handed!);
-    await answered();
+    await answered(tester);
 
     expect(find.text(l10n.serverHttpsOfferTitle), findsNothing);
-    expect(find.text('Proxy page'), findsOneWidget);
+    expect(find.byType(AuthenticationPage), findsOneWidget);
     await harness.unmount(tester);
   });
 }
@@ -246,9 +407,12 @@ final class _RedirectsToHttps extends InMemoryHttp {
   /// The cookies sent to https.
   final cookies = <String>[];
 
+  var redirects = true;
+
   @override
-  String? redirectOf(Uri url) =>
-      url.isScheme('http') ? '${url.replace(scheme: 'https')}' : null;
+  String? redirectOf(Uri url) => redirects && url.isScheme('http')
+      ? '${url.replace(scheme: 'https')}'
+      : null;
 
   @override
   Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async {
@@ -266,4 +430,13 @@ final class _RedirectsToHttps extends InMemoryHttp {
       body: '{"status":true,"version":"0.14.2","features":{}}',
     );
   }
+}
+
+final class _RefusesForTheRedirect extends Fake implements AuthActions {
+  @override
+  Future<bool> login(
+    String username,
+    String password, {
+    bool rememberCredentials = false,
+  }) async => throw Exception('Server redirect detected.');
 }

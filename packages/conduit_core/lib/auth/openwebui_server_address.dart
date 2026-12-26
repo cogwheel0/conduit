@@ -1057,12 +1057,14 @@ final class ServerAddressUnusable extends ServerAddressCheck {
 /// Checks [draft], an address of the saved server [serverId] -- the one of
 /// [endpointId] being edited, or a new one -- for being an Open WebUI server
 /// that answers. An edit that still reaches the address as stored passes its
-/// proxy with the cookie the server's accounts keep there.
+/// proxy with the cookie the server's accounts keep there, or with that of
+/// [accountId] alone when the address is for this one.
 Future<ServerAddressCheck> checkServerAddressDraft(
   ProviderContainer container, {
   required String serverId,
   required String? endpointId,
   required ServerAddressDraft draft,
+  String? accountId,
 }) async {
   ServerAddressUnusable unusable(ServerAddressProblem problem) =>
       ServerAddressUnusable(ServerAddressProblemFailure(problem));
@@ -1096,11 +1098,13 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       registry: registry,
       serverId: serverId,
       endpointId: endpointId,
-      accountIds: addressCheckAccountIds(
-        registry,
-        serverId: serverId,
-        activeAccountId: activeId,
-      ),
+      accountIds: accountId != null
+          ? [accountId]
+          : addressCheckAccountIds(
+              registry,
+              serverId: serverId,
+              activeAccountId: activeId,
+            ),
     );
     sensitive = [...sensitive, ...checkConfig.customHeaders.values];
     final check = api = buildAddressCheckApi(
@@ -1193,6 +1197,12 @@ final class ServerAddressNotSaved extends ServerAddressSave {
 /// ([sessionAccount]) is kept for that account alone, once its own session
 /// proved the address: else the address is not saved
 /// ([ServerAddressProblem.needsSignIn]).
+///
+/// [servesRedirect] says that the address being edited, an http one, redirects
+/// to [verified] on its host. Sessions it refuses have ended, and then keep
+/// nothing back: there is none left to protect, and no password can be sent
+/// before the address is saved. One it gave no answer about does: whose server
+/// it is was not found out ([ServerAddressProblem.serverUnavailable]).
 Future<ServerAddressSave> saveVerifiedServerAddress(
   ProviderContainer container, {
   required String serverId,
@@ -1207,6 +1217,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
   required Future<bool> Function() confirmChangingInUse,
   required bool Function() stillWanted,
   bool Function()? replyArrives,
+  bool servesRedirect = false,
 }) async {
   final storage = container.read(optimizedStorageServiceProvider);
   final registry = await storage.getOpenWebUiRegistryStrict();
@@ -1245,6 +1256,8 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     endpointId: endpointId,
     accountIds: accountIds,
   );
+  var answeredWhose = false;
+  var leftUnanswered = false;
   final (:found, :activeAccountId) = await checkSavedServerAddress(
     container,
     registry: registry,
@@ -1273,7 +1286,13 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
         final user = await probe.getCurrentUser(
           suppressAuthFailureNotification: true,
         );
+        answeredWhose = true;
         return user.id;
+      } catch (error) {
+        if (error is! DioException || error.response?.statusCode != 401) {
+          leftUnanswered = true;
+        }
+        rethrow;
       } finally {
         probe.dispose();
       }
@@ -1281,6 +1300,14 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
   );
   final (result: check, :provedBy) = found;
   switch (check) {
+    case OpenWebUiAddressCheck.differentServer ||
+            OpenWebUiAddressCheck.needsSignIn
+        when servesRedirect && !answeredWhose:
+      if (leftUnanswered) {
+        return const ServerAddressNotSaved(
+          ServerAddressProblem.serverUnavailable,
+        );
+      }
     case OpenWebUiAddressCheck.differentServer:
       return const ServerAddressNotSaved(ServerAddressProblem.differentServer);
     case OpenWebUiAddressCheck.needsSignIn:

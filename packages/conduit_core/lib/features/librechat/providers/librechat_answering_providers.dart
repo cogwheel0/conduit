@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -87,7 +88,8 @@ final libreChatAnsweringPollTimerProvider =
 /// Keeps [libreChatServerAnsweringProvider] current while LibreChat owns the
 /// Chats tab, the app is in front and online. Anything else empties it: a
 /// listing that cannot be refreshed would keep a row spinning after its
-/// reply ended. So does a failed ask.
+/// reply ended. So does a failed ask; one that got no answer while a chat was
+/// listed goes out once more after the wait.
 ///
 /// Held by the phone app's startup only. The Mac's windows do not draw a
 /// chat's answering, and its daemon reports the turns it runs itself, so
@@ -244,24 +246,32 @@ final class _LibreChatAnsweringPoll {
     _clearedByFailure.clear();
     _listed._replace(listed);
     _cancelWait();
-    if (listed.isNotEmpty) {
-      _wait = _ref.read(libreChatAnsweringPollTimerProvider)(
-        kLibreChatAnsweringPollWhileListed,
-        () {
-          _wait = null;
-          unawaited(_ask());
-        },
-      );
-    }
+    if (listed.isNotEmpty) _askAfterWait();
     // A reply that ended elsewhere: the list fetches what it wrote. That
     // pull asks once more, finding none left, so it pulls nothing again.
     if (left.isNotEmpty) _pullEndedReplies();
   }
 
+  void _askAfterWait() {
+    _wait = _ref.read(libreChatAnsweringPollTimerProvider)(
+      kLibreChatAnsweringPollWhileListed,
+      () {
+        _wait = null;
+        unawaited(_ask());
+      },
+    );
+  }
+
   void _failed(LibreChatStreamClient client, Object? error) {
-    _clearedByFailure.addAll(_ref.read(libreChatServerAnsweringProvider));
+    final listed = _ref.read(libreChatServerAnsweringProvider);
+    _clearedByFailure.addAll(listed);
     _listed._replace(const <String>{});
     _cancelWait();
+    if (listed.isNotEmpty &&
+        error is LibreChatApiException &&
+        error.reason != null) {
+      _askAfterWait();
+    }
     if (identical(_failureLoggedFor, client)) return;
     _failureLoggedFor = client;
     DebugLogger.warning(

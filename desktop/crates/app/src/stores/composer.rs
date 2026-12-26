@@ -51,6 +51,7 @@ use gpui_kit::{
 
 mod aside;
 mod owed;
+mod pins;
 mod settings;
 pub use aside::RequestTicket;
 pub(crate) mod tool_sign_in;
@@ -1063,6 +1064,7 @@ pub struct ComposerStore {
     /// way ([`Self::await_content`]): Send waits for it. Never saved.
     awaiting: Option<RequestTicket>,
     _models: Option<Task<()>>,
+    pins: pins::Pins,
     /// The newest `models.select`: its own request, which nothing but a
     /// newer pick replaces (a list, a pin, the chat's id moving).
     _select: Option<Task<()>>,
@@ -1217,6 +1219,7 @@ impl ComposerStore {
             draft_round: 0,
             awaiting: None,
             _models: None,
+            pins: pins::Pins::default(),
             _select: None,
             list_seq: 0,
             session: 0,
@@ -1464,6 +1467,7 @@ impl ComposerStore {
         self.picker_list = None;
         self.list_failed = None;
         self._models = None;
+        self.pins.clear();
         self.selecting = None;
         self._select = None;
         self.options = ComposerOptions::default();
@@ -1771,7 +1775,13 @@ impl ComposerStore {
         let new_chat = chat_id.is_none();
         let asked = self.asking(&model_id, false);
         let number = self.options_set.begin(asked.clone());
-        let rev = self.params_rev;
+        let owner = self.params_owner.clone();
+        let mark = ParamsOwner {
+            draft: self.draft.clone(),
+            folder: self.new_chat_folder.clone(),
+            round: self.draft_round,
+            rev: self.params_rev,
+        };
         let call = self.rpc.call::<methods::ModelsSetReasoningEffort>(
             &conduit_protocol::SetReasoningEffort {
                 model_id,
@@ -1791,13 +1801,14 @@ impl ComposerStore {
                     let newest = s.options_set.end(number);
                     // Another draft, account or model since: not its answer.
                     if !s.still_asking(&asked) {
+                        s.effort_for_aside(&asked, (owner, mark), result, cx);
                         return;
                     }
                     match result {
                         Ok(options) => {
                             // Settings saved since it was asked stay.
                             if new_chat
-                                && s.params_rev == rev
+                                && s.params_owner == owner
                                 && let Some(draft) = options.draft.clone()
                             {
                                 s.set_params(draft);
@@ -1852,81 +1863,6 @@ impl ComposerStore {
         ));
     }
 
-    /// Pins or unpins a model in the account's settings.
-    pub fn set_pinned(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
-        // Shown at once; the daemon's answer replaces it.
-        self.show_pin(id, pinned);
-        cx.notify();
-        let call = self
-            .rpc
-            .call::<methods::ModelsSetPinned>(&conduit_protocol::SetModelPinned {
-                id: id.to_string(),
-                pinned,
-                chat_id: self.chat_id(),
-            });
-        let was = !pinned;
-        let call = futures::FutureExt::shared(call);
-        // The sidebar lists the pinned models, and a pin publishes no
-        // `models.changed`: it reads them again once the pin is answered,
-        // whatever list this composer asks for meanwhile (which drops the
-        // task below).
-        let pinned = call.clone();
-        cx.spawn(async move |_, cx: &mut AsyncApp| {
-            let _ = pinned.await;
-            cx.update(|cx| {
-                if let Some(list) = cx
-                    .try_global::<crate::AppState>()
-                    .map(|a| a.stores.chat_list.clone())
-                {
-                    list.update(cx, |c, cx| c.refresh_pinned_models(cx));
-                }
-            });
-        })
-        .detach();
-        let query = self.list_query();
-        let session = self.session;
-        let seq = self.next_list_seq();
-        let id = id.to_string();
-        self._models = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| match result {
-                    // The pin answers with the chat's list: shown while that
-                    // chat is (when newer than the list shown), read again
-                    // otherwise. A temporary chat's is read again too: the
-                    // pin's answer is New Chat's.
-                    Ok(list) if s.list_query() == query && !query.temporary => {
-                        if s.newer_answer(&query, (session, list.revision, seq)) {
-                            s.set_models(list, query, seq, cx);
-                            // It can show a pick whose own answer it
-                            // overtook, which then never asks for options.
-                            if !s.options_answered() {
-                                s.refresh_options(cx);
-                            }
-                        }
-                    }
-                    Ok(_) => s.refresh_models(cx),
-                    Err(e) => {
-                        log::warn!("models.setPinned: {e}");
-                        s.show_pin(&id, was);
-                        s.refresh_models(cx);
-                    }
-                });
-            }),
-        );
-    }
-
-    /// Shows the pin of model `id` in the list, and on the row the open picker
-    /// keeps where the list has it no more.
-    fn show_pin(&mut self, id: &str, pinned: bool) {
-        let kept = self.picker_list.as_mut().map(|k| &mut k.list);
-        for list in self.models.as_mut().into_iter().chain(kept) {
-            if let Some(m) = list.models.iter_mut().find(|m| m.id == id) {
-                m.pinned = pinned;
-            }
-        }
-    }
-
     fn set_models(
         &mut self,
         mut list: ModelList,
@@ -1948,6 +1884,7 @@ impl ComposerStore {
         {
             self.mention = None;
         }
+        self.lay_pins_over(&mut list);
         self.models = Some(list);
         self.models_for = Some(query);
         self.keep_picker_list();
@@ -5730,7 +5667,8 @@ pub fn has_more_models(list: &ModelList) -> bool {
 /// which are featured): with a `query`, every match, pinned first; without,
 /// the featured models (the pinned ones, or the first few, the default and
 /// the selected), and with `more` the rest, each titled group under its
-/// heading. A daemon that sent no layout gets every model. The selected
+/// heading. With none featured the server offers none: a model in the list
+/// all the same is one it hides, there for the chat that has it. The selected
 /// terminal's coding agents come last, under `agents_heading`, as mobile's
 /// sheet lists them (one pinned or selected leads with the featured ones).
 pub fn picker_rows(
@@ -5746,16 +5684,12 @@ pub fn picker_rows(
             rows.extend(agents.into_iter().map(PickerRow::Model));
         }
     };
-    if !query.trim().is_empty() || list.featured_ids.is_empty() {
+    if !query.trim().is_empty() {
         let matched = |models: &[ModelSummary]| -> Vec<ModelSummary> {
-            let mut found: Vec<ModelSummary> = if query.trim().is_empty() {
-                models.to_vec()
-            } else {
-                match_models(query.trim(), models, usize::MAX)
-                    .into_iter()
-                    .cloned()
-                    .collect()
-            };
+            let mut found: Vec<ModelSummary> = match_models(query.trim(), models, usize::MAX)
+                .into_iter()
+                .cloned()
+                .collect();
             found.sort_by_key(|m| !m.pinned);
             found
         };
@@ -5772,7 +5706,8 @@ pub fn picker_rows(
         .filter_map(|id| by_id(id))
         .map(PickerRow::Model)
         .collect();
-    if more {
+    // Without featured models no More Models button leads to the agents.
+    if more || rows.is_empty() {
         for section in &list.more_sections {
             let models: Vec<_> = section.ids.iter().filter_map(|id| by_id(id)).collect();
             if models.is_empty() {
@@ -6131,41 +6066,6 @@ mod tests {
         });
     }
 
-    /// A row the open picker keeps though its model is gone: a pin the server
-    /// refuses goes from it again.
-    #[gpui_kit::test]
-    fn a_refused_pin_goes_from_a_kept_row(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ModelsList>(ModelList {
-            models: vec![model("a", "Alder")],
-            selected_id: Some("a".into()),
-            ..Default::default()
-        });
-        daemon.once::<methods::ModelsList>(Ok(ModelList {
-            models: vec![model("a", "Alder"), model("b", "Birch")],
-            selected_id: Some("a".into()),
-            ..Default::default()
-        }));
-        daemon.on::<methods::ModelsSetPinned>(|_| {
-            Err(conduit_daemon::protocol::error(
-                "transport.disconnected",
-                "dropped",
-            ))
-        });
-        let store = store(&daemon, Arc::default(), cx);
-        store.update(cx, |s, cx| s.refresh_models(cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.picker_opened(cx));
-        cx.run_until_parked();
-        let pinned = |s: &ComposerStore| find_model(s.picker_list().unwrap(), "b").unwrap().pinned;
-        store.update(cx, |s, cx| {
-            s.set_pinned("b", true, cx);
-            assert!(pinned(s));
-        });
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| assert!(!pinned(s)));
-    }
-
     /// A model the chat was saved with and the server hid since comes in
     /// `models` but in no section: the composer resolves it to show and
     /// send, and the picker lists it only for a search.
@@ -6305,12 +6205,44 @@ mod tests {
         list.models[2].pinned = true;
         assert_eq!(ids(&picker_rows(&list, "c", false, "Coding Agents")), ["c"]);
         assert_eq!(ids(&picker_rows(&list, " ", false, "Coding Agents")), ["a"]);
-        list.featured_ids.clear();
+    }
+
+    /// The server hides every model: the one the open chat was saved with is
+    /// in the list and no row, and a terminal's coding agents still are.
+    #[test]
+    fn with_every_model_hidden_the_picker_offers_none() {
+        let mut list = ModelList {
+            models: vec![summary("hidden", false)],
+            selected_id: Some("hidden".into()),
+            ..Default::default()
+        };
         assert!(!has_more_models(&list));
         assert_eq!(
-            ids(&picker_rows(&list, "", false, "Coding Agents")),
-            ["a", "c", "b", "agent"]
+            ids(&picker_rows(&list, "", false, "Agents")),
+            Vec::<String>::new()
         );
+        list.agents = vec![coding_agent("gpt-5.1")];
+        assert_eq!(
+            ids(&picker_rows(&list, "", false, "Agents")),
+            ["# Agents", "gpt-5.1"]
+        );
+    }
+
+    /// The layout could not be made: the daemon features every model that may
+    /// be picked, and not the open chat's hidden one.
+    #[test]
+    fn with_no_layout_the_picker_offers_what_is_not_hidden() {
+        let list = ModelList {
+            models: vec![
+                summary("a", false),
+                summary("b", false),
+                summary("hidden", false),
+            ],
+            featured_ids: vec!["a".into(), "b".into()],
+            selected_id: Some("hidden".into()),
+            ..Default::default()
+        };
+        assert_eq!(ids(&picker_rows(&list, "", false, "Agents")), ["a", "b"]);
     }
 
     use std::sync::Mutex;
@@ -6419,7 +6351,7 @@ mod tests {
         );
     }
 
-    fn model(id: &str, name: &str) -> ModelSummary {
+    pub(super) fn model(id: &str, name: &str) -> ModelSummary {
         ModelSummary {
             from_device: false,
             id: id.into(),
@@ -11123,7 +11055,7 @@ mod tests {
     }
 
     /// `base`, with the core's verdict for the model asked about.
-    fn verdicts_with(
+    pub(super) fn verdicts_with(
         base: ComposerOptions,
     ) -> impl Fn(&serde_json::Value) -> Result<serde_json::Value, RpcError> + Send + Sync + 'static
     {

@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/https_address_offer.dart';
+import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
@@ -16,6 +17,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:hive_ce/hive.dart';
@@ -80,10 +82,18 @@ void main() {
   Future<(ProviderContainer, OpenWebUiServer)> signedIn(
     ServerConfig config, {
     String? savedToo,
+    Map<String, String> headersToo = const {},
+    OpenWebUiRouteStatus? route,
   }) async {
     await storage.saveServerConfigs([
       config,
-      if (savedToo != null) ServerConfig(id: 'b', name: 'Other', url: savedToo),
+      if (savedToo != null)
+        ServerConfig(
+          id: 'b',
+          name: 'Other',
+          url: savedToo,
+          customHeaders: headersToo,
+        ),
     ]);
     await storage.setActiveServerId('a');
     await storage.bindAccountUser('a', 'user-a');
@@ -94,6 +104,8 @@ void main() {
         optimizedStorageServiceProvider.overrideWithValue(storage),
         workerManagerProvider.overrideWithValue(workers),
         authTokenProvider3.overrideWithValue('live-a'),
+        if (route != null)
+          openWebUiRouteResolverProvider.overrideWith(() => _InUse(route)),
       ],
     );
     addTearDown(container.dispose);
@@ -137,17 +149,13 @@ void main() {
           check(network.asked).isEmpty();
         }
 
-        // Connected to, for another account: one saved joins its server at
-        // the address it has. One not saved is offered, though its https
-        // address is: the account joins that server.
-        final joins = server.endpoints.single.url == address;
-        if (savedToo == null) {
-          final typed = await HttpOverrides.runWithHttpOverrides(
-            () => httpsAddressToOffer(container, config),
-            network,
-          );
-          check(typed).equals(joins ? null : example['offer'] as String?);
-        }
+        // Connected to, for another account: whatever is saved.
+        final typed = await HttpOverrides.runWithHttpOverrides(
+          () => httpsAddressToOffer(container, config),
+          network,
+        );
+        check(typed)
+            .equals((example['connect'] ?? example['offer']) as String?);
 
         // Whatever is found, nothing of the user's went out for it.
         for (final (:url, :gate, :cookie, :session) in network.asked) {
@@ -165,6 +173,521 @@ void main() {
       },
     );
   }
+
+  test('a password goes to https wherever http leads there, but not to the '
+      "page of a proxy the server's headers pass", () async {
+    const page = 'https://chat.example/gate';
+    const same = 'https://chat.example/api/v1/auths/signin';
+    for (final (headers, location, secure, address) in [
+      (false, page, 'openWebUi', 'https://chat.example'),
+      (false, page, 'signInPage', 'https://chat.example'),
+      (true, page, 'openWebUi', 'https://chat.example'),
+      (true, page, 'signInPage', null),
+      // Only the headers would tell what is there, and they stay here.
+      (true, same, 'signInPage', 'https://chat.example'),
+    ]) {
+      final (container, _) = await signedIn(
+        const ServerConfig(id: 'a', name: 'Chat', url: 'http://chat.example'),
+      );
+      final found = await HttpOverrides.runWithHttpOverrides(
+        () => container.read(
+          httpsSignInAddressProvider((
+            url: 'http://chat.example',
+            routing: ServerTailscaleRouting.auto,
+            selfSigned: false,
+            headers: headers,
+            ldap: false,
+          )).future,
+        ),
+        await _Network.start({'location': location, 'secure': secure}),
+      );
+      check(because: '$headers $location $secure', found).equals(address);
+    }
+  });
+
+  // The Addresses page, too: http there is judged by what answers at https.
+  for (final (name, secure, location, answers) in [
+    ('Open WebUI', 'openWebUi', 'https://chat.example/health', true),
+    ("a proxy's page", 'signInPage', 'https://chat.example/health', false),
+    ('a proxy that redirects', 'elsewhere', 'https://chat.example/health', false),
+    ('a page of its own', 'openWebUi', 'https://chat.example/gate', false),
+    ('another host', 'openWebUi', 'https://gate.example/health', false),
+  ]) {
+    test('http kept for an address that leads to https: $name', () async {
+      final (container, server) = await signedIn(
+        const ServerConfig(id: 'a', name: 'Chat', url: 'http://chat.example'),
+      );
+      final found = await HttpOverrides.runWithHttpOverrides(
+        () => checkServerAddressDraft(
+          container,
+          serverId: server.id,
+          endpointId: server.endpoints.single.id,
+          draft: ServerAddressDraft.of(server.endpoints.single),
+        ),
+        await _Network.start({'location': location, 'secure': secure}),
+      );
+      answers
+          ? check(found)
+                .isA<ServerAddressAnswered>()
+                .has((it) => it.config.url, 'url')
+                .equals('http://chat.example')
+          : check(found).isA<ServerAddressBehindProxy>();
+    });
+  }
+
+  /// Moves http://chat.example to https, which says that the kept session is
+  /// [user]'s, or refuses it.
+  Future<(ServerAddressFailure?, List<String>, int)> moved(
+    ProviderContainer container, {
+    String? user,
+    String secure = 'openWebUi',
+    bool needsCookie = false,
+    bool agrees = true,
+    bool joining = false,
+    ServerConfig? chosen,
+    String? identity,
+    Future<bool> Function()? stopReply,
+    bool Function()? replyArrives,
+    bool Function()? stillWanted,
+  }) async {
+    var asked = 0;
+    final failure = await HttpOverrides.runWithHttpOverrides(
+      () => moveSavedAddressToHttps(
+        container,
+        server:
+            chosen ??
+            const ServerConfig(
+              id: 'a',
+              name: 'Chat',
+              url: 'http://chat.example/',
+            ),
+        to: 'https://chat.example',
+        joining: joining,
+        confirmSendingSession: (address) async {
+          asked++;
+          return agrees;
+        },
+        confirmChangingInUse: stopReply ?? () async => true,
+        replyArrives: replyArrives ?? () => false,
+        stillWanted: stillWanted ?? () => true,
+      ),
+      await _Network.start({
+        'location': 'https://chat.example/health',
+        'secure': secure,
+        'needsCookie': needsCookie,
+        'user': user,
+        'identity': identity,
+      }),
+    );
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    return (
+      failure,
+      [
+        for (final server in registry.servers)
+          for (final endpoint in server.endpoints) endpoint.url,
+      ],
+      asked,
+    );
+  }
+
+  const http = ServerConfig(id: 'a', name: 'Chat', url: 'http://chat.example');
+  const https = 'https://chat.example';
+
+  test('a saved http address moves to https once its account is known '
+      'there', () async {
+    final (container, _) = await signedIn(http);
+    final (failure, urls, asked) = await moved(container, user: 'user-a');
+    check(failure).isNull();
+    check(urls).deepEquals([https]);
+    check(asked).equals(1);
+  });
+
+  test('it moves too when the account has no session that counts any '
+      'more', () async {
+    // Refused at https; the password can't be sent before the move.
+    final (container, _) = await signedIn(http);
+    final (failure, urls, _) = await moved(container);
+    check(failure).isNull();
+    check(urls).deepEquals([https]);
+  });
+
+  test('a server that gave no answer about its account is not taken for one '
+      'whose sessions have ended', () async {
+    final (container, _) = await signedIn(http);
+    for (final identity in ['fails', 'closes', 'unreadable']) {
+      final (failure, urls, asked) = await moved(container, identity: identity);
+      check(because: identity, failure).equals(
+        const ServerAddressProblemFailure(
+          ServerAddressProblem.serverUnavailable,
+        ),
+      );
+      check(because: identity, urls).deepEquals([http.url]);
+      check(asked).equals(1);
+    }
+    // Tried again, it answers.
+    final (failure, urls, _) = await moved(container, user: 'user-a');
+    check(failure).isNull();
+    check(urls).deepEquals([https]);
+  });
+
+  for (final (what, chosen, joining, urls) in [
+    (
+      'the account the page is for',
+      const ServerConfig(
+        id: 'b',
+        name: 'Other',
+        url: 'http://chat.example',
+        customHeaders: {'X-Team': 'blue'},
+      ),
+      false,
+      ['http://chat.example', https],
+    ),
+    (
+      'the headers of one being added',
+      const ServerConfig(
+        id: 'new',
+        name: 'New',
+        url: 'http://chat.example/',
+        customHeaders: {'X-Team': 'blue', 'Cookie': 'proxy=1'},
+      ),
+      true,
+      ['http://chat.example', https],
+    ),
+    (
+      'no saved one, reached with other headers',
+      const ServerConfig(
+        id: 'new',
+        name: 'New',
+        url: 'http://chat.example',
+        customHeaders: {'X-Team': 'green'},
+      ),
+      true,
+      ['http://chat.example', 'http://chat.example'],
+    ),
+  ]) {
+    test('of two servers at one address, the one that moves is named by '
+        '$what', () async {
+      final (container, _) = await signedIn(
+        http,
+        savedToo: http.url,
+        headersToo: const {'X-Team': 'blue'},
+      );
+      final (failure, saved, _) = await moved(
+        container,
+        chosen: chosen,
+        joining: joining,
+      );
+      check(failure).isNull();
+      check(saved).deepEquals(urls);
+    });
+  }
+
+  for (final both in [true, false]) {
+    final way = both ? 'put first' : 'saved';
+    /// A server in use at http, with https beside it when [both].
+    Future<(ProviderContainer, List<String> Function())> inUse() async {
+      await storage.saveServerConfigs([http]);
+      final saved = await storage.getOpenWebUiRegistryStrict();
+      final server = saved.servers.single;
+      final (container, _) = await signedIn(
+        http,
+        route: OpenWebUiRouteStatus(
+          serverId: server.id,
+          endpointId: server.endpoints.single.id,
+        ),
+      );
+      if (both) {
+        await storage.editServerEndpoints(
+          server.id,
+          (endpoints) => [
+            ...endpoints,
+            OpenWebUiEndpoint(id: 'away', url: https),
+          ],
+        );
+      }
+      return (container, () => [http.url, if (both) https]);
+    }
+
+    test('a reply that arrives through http is asked about before https is '
+        '$way, also when it began just before the write', () async {
+      final (container, before) = await inUse();
+      Future<List<String>> urls() async => [
+        for (final endpoint
+            in (await storage.getOpenWebUiRegistryStrict())
+                .servers.single.endpoints)
+          endpoint.url,
+      ];
+
+      await check(
+        moved(
+          container,
+          user: 'user-a',
+          stopReply: () async => false,
+          replyArrives: () => true,
+        ),
+      ).throws<HttpsMoveDeclined>();
+      check(await urls()).deepEquals(before());
+
+      // None yet at the first question; one has begun by the write.
+      var asked = 0;
+      var replying = false;
+      final (failure, after, sessions) = await moved(
+        container,
+        user: 'user-a',
+        stopReply: () async {
+          replying = ++asked == 1;
+          return true;
+        },
+        replyArrives: () => replying,
+      );
+      check(failure).isNull();
+      check(asked).equals(2);
+      check(after.first).equals(https);
+      check(sessions).equals(both ? 0 : 1);
+    });
+
+    for (final (what, change) in <(String, OpenWebUiEndpoint? Function())>[
+      if (both) ('removed', () => null),
+      if (both)
+        (
+          'given other headers',
+          () => OpenWebUiEndpoint(
+            id: 'away',
+            url: https,
+            customHeaders: const {'X-Team': 'blue'},
+          ),
+        ),
+    ]) {
+      test('an https address $what while it is asked about is not told as '
+          'used', () async {
+        final (container, _) = await inUse();
+        final server =
+            (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
+        final (failure, _, _) = await moved(
+          container,
+          user: 'user-a',
+          stopReply: () async {
+            await storage.editServerEndpoints(
+              server,
+              (endpoints) => [endpoints.first, ?change()],
+            );
+            return true;
+          },
+        );
+        check(failure).equals(
+          const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+        );
+        check((await storage.getServerConfigsStrict()).single.url)
+            .equals(http.url);
+      });
+    }
+
+    test('left before the write, https is not '
+        '$way', () async {
+      final (container, before) = await inUse();
+      // At once, and once the first look at the page has passed.
+      for (final looks in [0, 1]) {
+        var looked = 0;
+        await check(
+          moved(
+            container,
+            user: 'user-a',
+            stillWanted: () => looked++ < looks,
+          ),
+        ).throws<HttpsMoveDeclined>();
+      }
+      check([
+        for (final endpoint
+            in (await storage.getOpenWebUiRegistryStrict())
+                .servers.single.endpoints)
+          endpoint.url,
+      ]).deepEquals(before());
+    });
+  }
+
+  test("another account's https, and one that isn't Open WebUI, are not "
+      'taken', () async {
+    final (container, _) = await signedIn(http);
+    for (final (user, secure, problem) in [
+      ('user-b', 'openWebUi', ServerAddressProblem.differentServer),
+      ('user-a', 'anotherApp', ServerAddressProblem.notOpenWebUi),
+    ]) {
+      final (failure, urls, _) = await moved(
+        container,
+        user: user,
+        secure: secure,
+      );
+      check(failure).equals(ServerAddressProblemFailure(problem));
+      check(urls).deepEquals([http.url]);
+    }
+  });
+
+  test('a no keeps it, and says nothing went wrong', () async {
+    final (container, _) = await signedIn(http);
+    await check(moved(container, user: 'user-a', agrees: false))
+        .throws<HttpsMoveDeclined>();
+    check(
+      (await storage.getOpenWebUiRegistryStrict())
+          .servers.single.endpoints.single.url,
+    ).equals(http.url);
+  });
+
+  test('where another server has https, only an account being added goes '
+      'on there', () async {
+    final (container, _) = await signedIn(http, savedToo: '$https/');
+    for (final joining in [true, false]) {
+      final (failure, urls, asked) = await moved(container, joining: joining);
+      check(failure).equals(
+        joining
+            ? null
+            : const ServerAddressProblemFailure(
+                ServerAddressProblem.differentServer,
+              ),
+      );
+      check(urls).unorderedEquals([http.url, '$https/']);
+      check(asked).equals(0);
+    }
+  });
+
+  group('a server used at http that has https too', () {
+    var looks = 0;
+    setUp(() => looks = 0);
+
+    Future<ProviderContainer> withHttps({
+      Map<String, String> headers = const {},
+      bool twice = false,
+    }) async {
+      final (container, server) = await signedIn(http);
+      await storage.editServerEndpoints(
+        server.id,
+        (endpoints) => [
+          ...endpoints,
+          OpenWebUiEndpoint(id: 'away', url: https, customHeaders: headers),
+          if (twice) OpenWebUiEndpoint(id: 'again', url: https),
+        ],
+      );
+      return container;
+    }
+
+    /// Where the account is reached now.
+    Future<String> inUse() async =>
+        (await storage.getServerConfigsStrict()).single.url;
+
+    test('is used at https from then on, though nobody is signed in', () async {
+      final container = await withHttps();
+      check(await inUse()).equals(http.url);
+      final (failure, urls, _) = await moved(container);
+      check(failure).isNull();
+      check(urls).deepEquals([https, http.url]);
+      check(await inUse()).equals(https);
+    });
+
+    test('is used at the first of two https addresses that are the '
+        'same', () async {
+      final container = await withHttps(twice: true);
+      final (failure, urls, _) = await moved(container);
+      check(failure).isNull();
+      check(urls).deepEquals([https, http.url, https]);
+      check(await inUse()).equals(https);
+    });
+
+    test('is not used at https as an edit there comes in just before', () async {
+      final container = await withHttps();
+      final server =
+          (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
+      Future<void>? edit;
+      final (failure, _, _) = await moved(
+        container,
+        // The second look is taken as the order is written.
+        stillWanted: () {
+          if (looks++ == 1) {
+            edit = storage.editServerEndpoints(
+              server,
+              (endpoints) => [
+                for (final endpoint in endpoints)
+                  endpoint.id == 'away'
+                      ? OpenWebUiEndpoint(
+                          id: 'away',
+                          url: https,
+                          customHeaders: const {'X-Team': 'blue'},
+                        )
+                      : endpoint,
+              ],
+            );
+          }
+          return true;
+        },
+      );
+      check(edit).isNotNull();
+      await edit;
+      check(failure).equals(
+        const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+      );
+      check(await inUse()).equals(http.url);
+    });
+
+    test("is not used at https where only another account passes the "
+        'proxy', () async {
+      final container = await withHttps();
+      await storage.saveServerConfigs([
+        ...await storage.getServerConfigsStrict(),
+        const ServerConfig(id: 'b', name: 'Chat', url: 'http://chat.example'),
+      ]);
+      final kept = await storage.saveCapturedSessionHeaders(
+        const ServerConfig(
+          id: 'a',
+          name: 'Chat',
+          url: https,
+          customHeaders: {'Cookie': 'proxy=1'},
+        ),
+        canCommit: () => true,
+      );
+      check(kept).isTrue();
+      for (final (account, problem) in [
+        ('b', ServerAddressProblem.needsSignIn),
+        ('a', null),
+      ]) {
+        final (failure, _, _) = await moved(
+          container,
+          secure: 'openWebUi',
+          needsCookie: true,
+          chosen: ServerConfig(
+            id: account,
+            name: 'Chat',
+            url: 'http://chat.example',
+          ),
+        );
+        check(because: account, failure).equals(
+          problem == null ? null : ServerAddressProblemFailure(problem),
+        );
+      }
+    });
+
+    test('stays at http while https cannot be used, and says why', () async {
+      final container = await withHttps();
+      final (failure, urls, _) = await moved(
+        container,
+        secure: 'badCertificate',
+      );
+      check(failure).isNotNull();
+      check(urls).deepEquals([http.url, https]);
+      check(await inUse()).equals(http.url);
+    });
+
+    test('with other headers keeps that address, and moves the chosen '
+        'one', () async {
+      const other = {'X-Team': 'blue'};
+      final container = await withHttps(headers: other);
+      final (failure, urls, _) = await moved(container, user: 'user-a');
+      check(failure).isNull();
+      check(urls).deepEquals([https, https]);
+      final saved = (await storage.getOpenWebUiRegistryStrict())
+          .servers.single.endpoints;
+      check([for (final endpoint in saved) endpoint.customHeaders])
+          .deepEquals([const {}, other]);
+      check(await inUse()).equals(https);
+    });
+  });
 
   test('an address whose port is no number a port can be is offered '
       'nothing', () async {
@@ -285,6 +808,15 @@ final class _Node extends HttpOverrides {
   }
 }
 
+final class _InUse extends OpenWebUiRouteResolver {
+  _InUse(this.status);
+
+  final OpenWebUiRouteStatus status;
+
+  @override
+  OpenWebUiRouteStatus build() => status;
+}
+
 typedef _Asked = ({Uri url, bool gate, bool cookie, bool session});
 
 /// Connects every request, whatever host it is for, to a stand-in for the
@@ -339,7 +871,42 @@ final class _Network extends HttpOverrides {
       response
         ..statusCode = HttpStatus.movedPermanently
         ..headers.set(HttpHeaders.locationHeader, location);
-    } else if (_case['secure'] == 'signInPage') {
+    } else if (_case['secure'] == 'elsewhere') {
+      response
+        ..statusCode = HttpStatus.found
+        ..headers.set(HttpHeaders.locationHeader, 'https://gate.example/login');
+    } else if (request.uri.path.contains('/auths') &&
+        _case['identity'] != null) {
+      switch (_case['identity']) {
+        case 'fails':
+          response.statusCode = HttpStatus.serviceUnavailable;
+        case 'closes':
+          (await response.detachSocket(writeHeaders: false)).destroy();
+          return;
+        default:
+          response
+            ..headers.contentType = ContentType.html
+            ..write('<html></html>');
+      }
+    } else if (request.uri.path.contains('/auths')) {
+      final user = _case['user'] as String?;
+      response
+        ..statusCode = user == null ? HttpStatus.unauthorized : HttpStatus.ok
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode(
+            user == null
+                ? {'detail': '401 Unauthorized'}
+                : {
+                    'id': user,
+                    'email': 'ada@example.test',
+                    'name': 'Ada',
+                    'role': 'user',
+                  },
+          ),
+        );
+    } else if (_case['secure'] == 'signInPage' ||
+        _case['needsCookie'] == true && headers.value('cookie') == null) {
       response
         ..headers.contentType = ContentType.html
         ..write('<html></html>');

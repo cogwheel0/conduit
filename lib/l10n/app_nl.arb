@@ -305,11 +305,11 @@
   "customHeaders": "Aangepaste headers",
   "customHeadersDescription": "Voeg aangepaste HTTP-headers toe voor authenticatie, API-sleutels of speciale serververeisten.",
   "savedHeadersNotSent": "Wordt niet naar deze server verzonden en verwijderd wanneer je opslaat: {names}. Voeg het opnieuw toe als de server het nodig heeft.",
-  "allowSelfSignedCertificates": "Vertrouw zelfondertekende certificaten",
+  "allowSelfSignedCertificates": "Niet-geverifieerd certificaat toestaan",
   "@allowSelfSignedCertificates": {
     "description": "Schakelaar waarmee zelfondertekende TLS-certificaten voor de geconfigureerde server vertrouwd kunnen worden."
   },
-  "allowSelfSignedCertificatesDescription": "Accepteer het TLS-certificaat van deze server, zelfs als het zelfondertekend is. Schakel dit alleen in voor servers die je vertrouwt.",
+  "allowSelfSignedCertificatesDescription": "Accepteert een certificaat dat dit apparaat niet kan verifiëren. Dit verzwakt de beveiliging van de verbinding; schakel het alleen in voor een server en netwerk die je zelf beheert.",
   "@allowSelfSignedCertificatesDescription": {
     "description": "Hulptekst die de risico's van het inschakelen van de schakelaar voor zelfondertekende certificaten verduidelijkt."
   },
@@ -3429,7 +3429,7 @@
   "directConnectionError": "Fout in directe verbinding",
   "directAttachmentUnsupported": "Dit directe model ondersteunt deze bijlage niet.",
   "backendChooserOpenWebUITitle": "Open WebUI",
-  "hermesMemoryKeyDescription": "De geheugensleutel koppelt het langetermijngeheugen van de agent aan jou (X-Hermes-Session-Key). Als je dit leeg laat, wordt automatisch een vaste sleutel gemaakt wanneer je voor het eerst chat.",
+  "hermesMemoryKeyDescription": "Houdt het langetermijngeheugen apart voor dit apparaat. Als je dit leeg laat, maakt Conduit een sleutel.",
   "moreModels": "Meer modellen",
   "reasoningEffort": "Redeneerniveau",
   "reasoningEffortLow": "Laag",
@@ -3497,7 +3497,7 @@
   "directApiKeyPlaceholder": "API-sleutel invoeren",
   "hermesOnboardingFailed": "De Hermes-configuratie kon niet worden voltooid. Controleer de beveiligde opslag en probeer het opnieuw.",
   "hermesConnectionDetailsTitle": "Verbindingsgegevens",
-  "hermesMemoryKeyShortDescription": "Houdt het langetermijngeheugen van de agent aan jou gekoppeld. Laat leeg zodat Conduit een sleutel maakt.",
+  "hermesMemoryKeyShortDescription": "Houdt het langetermijngeheugen aan jou gekoppeld.",
   "hermesConnectAction": "Hermes verbinden",
   "hermesToolCount": "{count, plural, =1{1 hulpmiddel} other{{count} hulpmiddelen}}",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -3520,8 +3520,8 @@
   "hermesSwitchToNativeSignIn": "Overschakelen naar Aanmelden met Hermes",
   "hermesNativeSignInOffer": "Deze server biedt ook Aanmelden met Hermes, dat rechtstreeks verbindt in plaats van via de dashboardpagina. Je meldt je nog één keer aan; de chats en instellingen van deze verbinding blijven behouden.",
   "hermesDashboardSignIn": "Dashboard-aanmelding openen",
-  "hermesGatewayAccessHeaders": "Gateway-toegangsheaders",
-  "hermesGatewayAccessHeadersHelp": "Optionele headers voor een beveiligd Hermes-dashboard.",
+  "hermesGatewayAccessHeaders": "Headers en certificaten",
+  "hermesGatewayAccessHeadersHelp": "Aangepaste verzoekheaders en TLS-vertrouwen voor een beveiligde Hermes-server.",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "Vaardigheden opnieuw laden",
   "hermesNoInstalledSkills": "Geen geïnstalleerde vaardigheden",
@@ -4450,6 +4450,24 @@
   "chatCompareSecondModel": "Tweede model",
   "chatCompareChooseModel": "Kies een model",
   "chatCompareStart": "Vergelijken",
+  "chatCompareOnlySearches": "Alleen {model} zoekt op het web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Alleen {model} maakt afbeeldingen.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Modellen vergelijken is niet beschikbaar in deze chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} is niet beschikbaar op deze server.} other{{models} zijn niet beschikbaar op deze server.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4675,6 +4693,7 @@
   "serverHttpsOfferMessage": "Deze server antwoordt op {address}. Alleen daar kun je berichten versturen en afbeeldingen bekijken, en gaat je aanmelding versleuteld over het netwerk.",
   "serverHttpsOfferAccept": "https gebruiken",
   "serverHttpsOfferDecline": "http houden",
+  "signInHttpsNeeded": "Deze server stuurt de app door naar {address}. Een wachtwoord kun je alleen daar gebruiken, waar het versleuteld over het netwerk gaat.",
   "chatHandoffPromptTitle": "Overschakelen naar {model}?",
   "chatHandoffPromptMessage": "Je server stelt voor om verder te gaan in een nieuwe chat met {model}. Een voorgesteld bericht blijft in het invoerveld staan tot je het verstuurt.",
   "chatHandoffStartNewChat": "Nieuwe chat starten",
@@ -4814,6 +4833,8 @@
   "computerZoom": "Inzoomen",
   "temporaryChatsTurnedOff": "Je server heeft tijdelijke chats uitgeschakeld voor je account.",
   "temporaryChatNotAllowed": "Je server heeft tijdelijke chats uitgeschakeld voor je account. Zet tijdelijke chat uit om te verzenden.",
+  "temporaryChatCannotGoOn": "Je server heeft tijdelijke chats uitgeschakeld voor je account. Sla de chat op om met dit model te verzenden, of kies een model dat niet van deze server is.",
+  "temporaryChatFileNotUploaded": "Je server heeft tijdelijke chats uitgeschakeld voor je account, dus dit bestand is niet geüpload. Verwijder het met tijdelijke chat uit en voeg het opnieuw toe.",
   "libreChatTemporaryChatOff": "LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bèta",

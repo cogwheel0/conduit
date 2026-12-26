@@ -406,8 +406,8 @@
   "customHeaders": "사용자 정의 헤더",
   "customHeadersDescription": "인증, API 키 또는 특수 서버 요구사항을 위한 사용자 정의 HTTP 헤더를 추가하세요.",
   "savedHeadersNotSent": "이 서버로 전송되지 않으며 저장하면 삭제됩니다: {names}. 필요한 경우 다시 추가하세요.",
-  "allowSelfSignedCertificates": "자체 서명된 인증서 신뢰",
-  "allowSelfSignedCertificatesDescription": "자체 서명된 경우에도 이 서버의 TLS 인증서를 수락합니다. 신뢰하는 서버에만 사용하세요.",
+  "allowSelfSignedCertificates": "확인되지 않은 인증서 허용",
+  "allowSelfSignedCertificatesDescription": "이 기기에서 확인할 수 없는 인증서를 수락합니다. 연결 보안이 약해지므로 직접 관리하는 서버와 네트워크에서만 켜세요.",
   "mutualTlsSectionTitle": "mTLS 클라이언트 인증서",
   "mutualTlsSectionDescription": "서버가 연결 설정 중 상호 TLS를 요구하는 경우 PEM 인증서 체인과 PEM 개인 키를 첨부하세요.",
   "mutualTlsSelectCertificate": "인증서 선택",
@@ -3086,7 +3086,7 @@
   "hermesServerUrlTitle": "서버 URL",
   "hermesApiKeyTitle": "API 키",
   "hermesConfiguredReplacePlaceholder": "설정됨. 교체하려면 새 값을 입력하세요",
-  "hermesApiKeyPlaceholder": "API key 입력",
+  "hermesApiKeyPlaceholder": "API 키 입력",
   "hermesMemoryKeyTitle": "메모리 키(선택 사항)",
   "hermesMemoryKeyPlaceholder": "비워 두면 자동 생성",
   "hermesCapabilitiesTitle": "기능",
@@ -3208,7 +3208,7 @@
   "directConnectionError": "직접 연결 오류",
   "directAttachmentUnsupported": "이 직접 연결 모델에서는 해당 첨부 파일을 사용할 수 없습니다.",
   "backendChooserOpenWebUITitle": "Open WebUI",
-  "hermesMemoryKeyDescription": "메모리 키를 사용하면 에이전트의 장기 메모리가 사용자별로 분리됩니다(X-Hermes-Session-Key). 이 항목을 비워 두면 첫 채팅을 시작할 때 고정 키가 자동으로 생성됩니다.",
+  "hermesMemoryKeyDescription": "이 기기의 장기 메모리를 따로 보관합니다. 비워 두면 Conduit가 키를 만듭니다.",
   "moreModels": "더 많은 모델",
   "reasoningEffort": "추론 수준",
   "reasoningEffortLow": "낮음",
@@ -3276,7 +3276,7 @@
   "directApiKeyPlaceholder": "API 키 입력",
   "hermesOnboardingFailed": "Hermes 설정을 완료할 수 없습니다. 보안 저장소를 확인하고 다시 시도하세요.",
   "hermesConnectionDetailsTitle": "연결 세부 정보",
-  "hermesMemoryKeyShortDescription": "에이전트의 장기 기억을 사용자에게 한정합니다. 비워 두면 Conduit가 키를 만듭니다.",
+  "hermesMemoryKeyShortDescription": "장기 메모리를 사용자에게 연결해 둡니다.",
   "hermesConnectAction": "Hermes 연결",
   "hermesToolCount": "도구 {count}개",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -3299,8 +3299,8 @@
   "hermesSwitchToNativeSignIn": "Hermes로 로그인으로 전환",
   "hermesNativeSignInOffer": "이 서버는 Hermes로 로그인도 지원합니다. 대시보드 페이지를 거치지 않고 직접 연결합니다. 한 번 더 로그인해야 하며, 이 연결의 채팅과 설정은 그대로 유지됩니다.",
   "hermesDashboardSignIn": "대시보드 로그인 열기",
-  "hermesGatewayAccessHeaders": "게이트웨이 액세스 헤더",
-  "hermesGatewayAccessHeadersHelp": "보호된 Hermes 대시보드를 위한 선택적 헤더입니다.",
+  "hermesGatewayAccessHeaders": "헤더 및 인증서",
+  "hermesGatewayAccessHeadersHelp": "보호된 Hermes 서버를 위한 사용자 지정 요청 헤더와 TLS 신뢰 설정입니다.",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "스킬 다시 불러오기",
   "hermesNoInstalledSkills": "설치된 스킬 없음",
@@ -4223,6 +4223,24 @@
   "chatCompareSecondModel": "두 번째 모델",
   "chatCompareChooseModel": "모델 선택",
   "chatCompareStart": "비교",
+  "chatCompareOnlySearches": "{model}만 웹을 검색합니다.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "{model}만 이미지를 만듭니다.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "이 채팅에서는 모델 비교를 사용할 수 없습니다.",
   "chatCompareErrorModelUnavailable": "{count, plural, other{{models}은(는) 이 서버에서 사용할 수 없습니다.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4448,6 +4466,7 @@
   "serverHttpsOfferMessage": "이 서버는 {address} 주소로 응답합니다. 이 주소에서만 메시지를 보내고 이미지를 볼 수 있으며, 로그인 정보는 암호화되어 전송됩니다.",
   "serverHttpsOfferAccept": "https 사용",
   "serverHttpsOfferDecline": "http 유지",
+  "signInHttpsNeeded": "이 서버는 앱을 {address} 주소로 연결합니다. 비밀번호는 암호화되어 전송되는 이 주소에서만 사용할 수 있습니다.",
   "chatHandoffPromptTitle": "{model}(으)로 전환할까요?",
   "chatHandoffPromptMessage": "서버가 {model}와(과) 새 채팅에서 계속할 것을 제안합니다. 제안된 메시지는 보낼 때까지 입력창에 남아 있습니다.",
   "chatHandoffStartNewChat": "새 채팅 시작",
@@ -4587,6 +4606,8 @@
   "computerZoom": "확대",
   "temporaryChatsTurnedOff": "서버에서 이 계정의 임시 채팅을 껐습니다.",
   "temporaryChatNotAllowed": "서버에서 이 계정의 임시 채팅을 껐습니다. 보내려면 임시 채팅을 끄세요.",
+  "temporaryChatCannotGoOn": "서버에서 이 계정의 임시 채팅을 껐습니다. 이 모델로 보내려면 채팅을 저장하거나 이 서버의 모델이 아닌 다른 모델을 선택하세요.",
+  "temporaryChatFileNotUploaded": "서버에서 이 계정의 임시 채팅을 꺼서 이 파일이 업로드되지 않았습니다. 임시 채팅을 끈 상태에서 파일을 제거한 후 다시 추가하세요.",
   "libreChatTemporaryChatOff": "LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "베타",

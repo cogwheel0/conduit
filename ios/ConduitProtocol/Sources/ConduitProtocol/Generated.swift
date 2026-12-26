@@ -1185,7 +1185,8 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
   /// sent (the server keeps no version to merge against).
   case changedElsewhere
   /// Nothing was sent: the group couldn't be read before the change (an
-  /// edit reads it first), so the server never saw it.
+  /// edit reads it first), or a password was held back from an address without
+  /// https, so the server never saw it.
   case notSent
   /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
   /// person to a group, so a members import can't add them.
@@ -13852,7 +13853,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     generateTitle: Bool = false,
     export: Bool = false,
     tags: Bool = false,
-    delete: Bool = true
+    delete: Bool = false
   ) {
     self.share = share
     self.duplicate = duplicate
@@ -13884,7 +13885,7 @@ public struct ChatMenuAbilities: Codable, Equatable, Sendable {
     self.generateTitle = try container.decodeIfPresent(Bool.self, forKey: .generateTitle) ?? false
     self.export = try container.decodeIfPresent(Bool.self, forKey: .export) ?? false
     self.tags = try container.decodeIfPresent(Bool.self, forKey: .tags) ?? false
-    self.delete = try container.decodeIfPresent(Bool.self, forKey: .delete) ?? true
+    self.delete = try container.decodeIfPresent(Bool.self, forKey: .delete) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18050,15 +18051,17 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// `serverDisabled`, ...); null when it can.
   public var codeInterpreterBlock: String?
   /// What the + menu may attach for the selected model, as mobile's
-  /// `_overflowAttachmentAvailability` decides it.
+  /// `_overflowAttachmentAvailability` decides it. What is dropped, pasted or
+  /// shared goes by it as well. Files a message has already still go.
   public var attachments: AttachmentAvailability
   /// `$` lists Open WebUI skills: an Open WebUI account, and a model
   /// that is not Hermes, LibreChat or an on-device Direct one.
   public var skills: Bool
-  /// `#` lists context (notes, knowledge bases and their files): where an
-  /// Open WebUI account is signed in and the send takes context (the
-  /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
-  /// nor a Direct (or Apple) model on this computer.
+  /// A message may carry context (notes, knowledge bases, their files and
+  /// web pages): where an Open WebUI account is signed in and the send
+  /// takes context (the core's `chatSendTakesContext`): not for a Hermes or
+  /// LibreChat model, nor a Direct (or Apple) model on this computer. What
+  /// may still be added is [attachments]' to say.
   public var context: Bool
   /// `#` includes notes: the account's notes feature is on.
   public var notes: Bool
@@ -18096,8 +18099,9 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// `alwaysConvertImageFormats`).
   public var imageConversions: [String]
   /// "Compare Models" may send one message to two models: an Open WebUI
-  /// account and model, a stored chat, and the Advanced setting on, as
-  /// the core's `comparisonCommandAvailableProvider` decides.
+  /// account that may, and its model, a stored chat, and the Advanced setting
+  /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
+  /// models chosen before: the first one answers, and the composer says so.
   public var compareModels: Bool
   /// The quick pills Settings › Chats chose that this model can turn on,
   /// in their order (the core's `composerQuickPills`, as mobile's composer
@@ -18110,6 +18114,9 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// model while its connection is there, or else a signed-in Open WebUI
   /// account's. The composer's call button and Start Voice Call follow it.
   public var voiceCall: Bool
+  /// False where the Open WebUI account may not dictate to its models: no
+  /// microphone then, though this device could listen itself.
+  public var dictation: Bool
   /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
   /// selected model is one, or the chat was started with one or has a
   /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -18150,6 +18157,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
+    dictation: Bool = true,
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
     folderTerminal: FolderTerminal? = nil
@@ -18178,6 +18186,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = compareModels
     self.quickPills = quickPills
     self.voiceCall = voiceCall
+    self.dictation = dictation
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
     self.folderTerminal = folderTerminal
@@ -18208,6 +18217,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case compareModels
     case quickPills
     case voiceCall
+    case dictation
     case agentChat
     case ownEffortControl
     case folderTerminal
@@ -18239,6 +18249,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
+    self.dictation = try container.decodeIfPresent(Bool.self, forKey: .dictation) ?? true
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
@@ -18270,6 +18281,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
     try container.encode(self.voiceCall, forKey: .voiceCall)
+    try container.encode(self.dictation, forKey: .dictation)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
@@ -18325,6 +18337,93 @@ public struct ComposerOptionsQuery: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encodeIfPresent(self.temporary, forKey: .temporary)
+  }
+}
+
+/// Params for `composer.comparison`.
+public struct ComparisonQuery: Codable, Equatable, Sendable {
+  /// The open chat; null for a new one.
+  public var chatId: String?
+  /// The models chosen, in their order.
+  public var models: [String]
+  /// The chat is the one the app has open, sent with its composer's switches
+  /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+  /// there names no model. Without it the window goes by its own switches. A
+  /// host with an open chat of its own sends that chat so either way: say it
+  /// for that one.
+  public var openChat: Bool
+  /// A new chat's own settings, as it would be sent with
+  /// (`SendTurn.chatParams`). Not read for a stored chat. With [openChat]
+  /// and none here, the ones that chat keeps.
+  public var chatParams: [String: JSONValue]?
+
+  public init(
+    chatId: String? = nil,
+    models: [String] = [],
+    openChat: Bool = false,
+    chatParams: [String: JSONValue]? = nil
+  ) {
+    self.chatId = chatId
+    self.models = models
+    self.openChat = openChat
+    self.chatParams = chatParams
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case models
+    case openChat
+    case chatParams
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.models = try container.decodeIfPresent([String].self, forKey: .models) ?? []
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
+    self.chatParams = try container.decodeIfPresent([String: JSONValue].self, forKey: .chatParams)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encode(self.models, forKey: .models)
+    try container.encode(self.openChat, forKey: .openChat)
+    try container.encodeIfPresent(self.chatParams, forKey: .chatParams)
+  }
+}
+
+/// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
+/// that use a switch of the composer once it is on, while others of the
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
+public struct ComparisonFeaturesDto: Codable, Equatable, Sendable {
+  public var webSearch: [String]
+  public var images: [String]
+
+  public init(
+    webSearch: [String] = [],
+    images: [String] = []
+  ) {
+    self.webSearch = webSearch
+    self.images = images
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case webSearch
+    case images
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.webSearch = try container.decodeIfPresent([String].self, forKey: .webSearch) ?? []
+    self.images = try container.decodeIfPresent([String].self, forKey: .images) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.webSearch, forKey: .webSearch)
+    try container.encode(self.images, forKey: .images)
   }
 }
 
@@ -18593,19 +18692,25 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
   public var webPage: Bool
   /// A Direct MCP server's prompts and resources (`mcp.content`).
   public var mcpContent: Bool
+  /// `#` lists notes and knowledge bases with their files, which go with
+  /// the files' permission. What the message has already still goes
+  /// ([ComposerOptions.context]).
+  public var notesAndKnowledge: Bool
 
   public init(
     files: Bool = true,
     serverFiles: Bool = false,
     images: Bool = true,
     webPage: Bool = false,
-    mcpContent: Bool = false
+    mcpContent: Bool = false,
+    notesAndKnowledge: Bool = false
   ) {
     self.files = files
     self.serverFiles = serverFiles
     self.images = images
     self.webPage = webPage
     self.mcpContent = mcpContent
+    self.notesAndKnowledge = notesAndKnowledge
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -18614,6 +18719,7 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
     case images
     case webPage
     case mcpContent
+    case notesAndKnowledge
   }
 
   public init(from decoder: Decoder) throws {
@@ -18623,6 +18729,7 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
     self.images = try container.decodeIfPresent(Bool.self, forKey: .images) ?? true
     self.webPage = try container.decodeIfPresent(Bool.self, forKey: .webPage) ?? false
     self.mcpContent = try container.decodeIfPresent(Bool.self, forKey: .mcpContent) ?? false
+    self.notesAndKnowledge = try container.decodeIfPresent(Bool.self, forKey: .notesAndKnowledge) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18632,6 +18739,7 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
     try container.encode(self.images, forKey: .images)
     try container.encode(self.webPage, forKey: .webPage)
     try container.encode(self.mcpContent, forKey: .mcpContent)
+    try container.encode(self.notesAndKnowledge, forKey: .notesAndKnowledge)
   }
 }
 
@@ -52793,6 +52901,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.KnowledgeList
   }
 
+  /// Which of the models chosen for Compare Models search the web, and which
+  /// make pictures, where the others don't. For the line that says so before
+  /// the message goes; the message carries one switch for all of them.
+  ///
+  /// `composer.comparison`: ComparisonQuery -> ComparisonFeaturesDto.
+  public enum ComposerComparison: ConduitMethod {
+    public static let name = "composer.comparison"
+    public typealias Params = ConduitProtocol.ComparisonQuery
+    public typealias Result = ConduitProtocol.ComparisonFeaturesDto
+  }
+
   /// The temporary chat switch of the app's own composer, for the chat it
   /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
   /// such chat, such as the desktop's daemon, whose windows send
@@ -56241,6 +56360,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "access.principals", params: "AccessPrincipalQuery", result: "AccessPrincipals"),
   MethodSpec(name: "composer.options", params: "ComposerOptionsQuery", result: "ComposerOptions"),
   MethodSpec(name: "composer.knowledge", params: "KnowledgeQuery", result: "KnowledgeList"),
+  MethodSpec(name: "composer.comparison", params: "ComparisonQuery", result: "ComparisonFeaturesDto"),
   MethodSpec(name: "composer.setTemporary", params: "ComposerTemporary", result: "OkResult"),
   MethodSpec(name: "composer.beginToolSignIn", params: "ToolSignInStart", result: "ToolSignInStarted"),
   MethodSpec(name: "composer.completeToolSignIn", params: "WebSignInCallback", result: "ToolSummary"),
@@ -57590,6 +57710,8 @@ public enum Conformance {
     "ChatsChanged",
     "CodeRunResult",
     "CompactChat",
+    "ComparisonFeaturesDto",
+    "ComparisonQuery",
     "ComparisonSlotDto",
     "ComposerInsertText",
     "ComposerMentionDto",
@@ -58461,6 +58583,8 @@ public enum Conformance {
     case "ChatsChanged": return try json.roundTrip(ChatsChanged.self)
     case "CodeRunResult": return try json.roundTrip(CodeRunResult.self)
     case "CompactChat": return try json.roundTrip(CompactChat.self)
+    case "ComparisonFeaturesDto": return try json.roundTrip(ComparisonFeaturesDto.self)
+    case "ComparisonQuery": return try json.roundTrip(ComparisonQuery.self)
     case "ComparisonSlotDto": return try json.roundTrip(ComparisonSlotDto.self)
     case "ComposerInsertText": return try json.roundTrip(ComposerInsertText.self)
     case "ComposerMentionDto": return try json.roundTrip(ComposerMentionDto.self)
@@ -59200,7 +59324,7 @@ let wireEntries: [UInt64] = [
   0xbac2f952ad73, // dto ArtifactDto
   0x289905de1db2, // dto ArtifactPageAnswer
   0x9800219f642e, // dto ArtifactPageMessage
-  0x9b630414ce12, // dto AttachmentAvailability
+  0xcc44de578d52, // dto AttachmentAvailability
   0x3d495fb98a69, // dto AttachmentRouteDto
   0xb9c1431ca81a, // dto AuthSnapshot
   0xfbfcf623c66b, // dto AuthUser
@@ -59307,7 +59431,7 @@ let wireEntries: [UInt64] = [
   0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
-  0xca103a1dd194, // dto ChatMenuAbilities
+  0xa2d7dab0204b, // dto ChatMenuAbilities
   0x9814f10d4214, // dto ChatMessageDto
   0x13659068ef4a, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
@@ -59344,10 +59468,12 @@ let wireEntries: [UInt64] = [
   0x15cf23d7d872, // dto ChatsChanged
   0x16aeaec385ab, // dto CodeRunResult
   0x57d6d7fdb44b, // dto CompactChat
+  0x054632a586c4, // dto ComparisonFeaturesDto
+  0x992ee6b2de8d, // dto ComparisonQuery
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x6177cf9615a6, // dto ComposerOptions
+  0x83a095545aec, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
@@ -60327,6 +60453,7 @@ let wireEntries: [UInt64] = [
   0x3243a647c73b, // method chats.unshare
   0x253c5366dc31, // method composer.beginToolSignIn
   0xf0e07dc504e5, // method composer.cancelToolSignIn
+  0x171f3f37d3ab, // method composer.comparison
   0xd49a25de689d, // method composer.completeToolSignIn
   0x962b9a4ef6a2, // method composer.knowledge
   0x31e918d298c8, // method composer.options
@@ -60983,6 +61110,7 @@ let wireEntries: [UInt64] = [
   0x458879ca7fc4, // name ConduitMethods.chatsUnshare
   0x731b15ea434a, // name ConduitMethods.composerBeginToolSignIn
   0x2cfcb8ae52e2, // name ConduitMethods.composerCancelToolSignIn
+  0x5e385694db8d, // name ConduitMethods.composerComparison
   0x519ca3865464, // name ConduitMethods.composerCompleteToolSignIn
   0x9de2faafe212, // name ConduitMethods.composerKnowledge
   0xc5b0b36606b5, // name ConduitMethods.composerOptions

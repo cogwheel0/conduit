@@ -515,6 +515,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
+    /// The person's yes to what the call takes to the account's server.
+    EarlierMessagesYes? agreed,
   }) async {
     final stopGenerationAtRequest = _stopRequestGeneration;
     // The chat the call is for, as the user asked for it: the open one, or
@@ -522,16 +524,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final openChat = ref.read(activeConversationProvider);
     final callChatId = startNewConversation ? null : openChat?.id;
     late final VoiceCallAccount account;
+    // Said to have failed: what still waits must not start it after all.
+    var timedOut = false;
     bool cancellationRequested() =>
         _disposed ||
         stopGenerationAtRequest != _stopRequestGeneration ||
+        timedOut ||
         account.look();
 
     // Unless it gets its turn: the provider can go before.
     var result = ChatVoiceModeStartResult.cancelled;
-    final readinessCancellation = admittedModel == null
-        ? Completer<void>()
-        : null;
+    final readinessCancellation = Completer<void>();
     // From the request on: an account that goes while the call starts ends it.
     account = VoiceCallAccount(
       ref,
@@ -570,7 +573,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             eligibility = await resolveVoiceCallEligibility(
               ref,
               newChat: startNewConversation,
-              cancellationSignal: readinessCancellation!.future,
+              cancellationSignal: readinessCancellation.future,
               cancellationRequested: cancellationRequested,
             );
           }
@@ -589,6 +592,16 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           if (shouldStart != null && !shouldStart()) {
             result = ChatVoiceModeStartResult.cancelled;
             return;
+          }
+
+          // Its waits, before the microphone is asked for.
+          if (readyToTakeEarlierMessages(ref, agreed) case final ready?) {
+            _pendingStartReadinessCancellation = readinessCancellation;
+            await Future.any([ready, readinessCancellation.future]);
+            if (cancellationRequested()) {
+              result = ChatVoiceModeStartResult.cancelled;
+              return;
+            }
           }
 
           final model = eligibility.model!;
@@ -723,7 +736,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             if (lostOwnership()) return;
             cancelIfRequested();
             try {
-              await _startRealtime(realtime, startToken, chatId: callChatId);
+              await _startRealtime(realtime, startToken, callChatId, agreed);
             } catch (_) {
               // Hung up while it connected: the stop ended it, which is no
               // failure.
@@ -732,6 +745,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             }
             if (lostOwnership()) return;
             cancelIfRequested();
+            takeAgreedEarlierMessages(ref, agreed);
             if (_isCurrent(startToken) && state.isActive) {
               result = ChatVoiceModeStartResult.started;
             }
@@ -762,12 +776,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             callKitCallId: () => _activeCallId,
             audioSessionManagedExternally: () =>
                 _iosAudioSessionManagedExternally,
-            beforeFirstWords: startNewConversation
-                ? () {
-                    cancelIfRequested();
-                    startNewChat(ref, modelForNewConversation: model);
-                  }
-                : null,
+            // The call listens: nothing refuses it any more.
+            beforeFirstWords: () {
+              cancelIfRequested();
+              if (startNewConversation) {
+                startNewChat(ref, modelForNewConversation: model);
+              } else if (takeAgreedEarlierMessages(ref, agreed)) {
+                _firstTurn = agreed;
+              }
+            },
           );
           _awaitingFirstListen = true;
           await microphone.look();
@@ -807,6 +824,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             unawaited(
               _disposeResources(endCallKit: true, ownershipToken: cleanupToken),
             );
+          } else {
+            timedOut = true;
+            if (!readinessCancellation.isCompleted) {
+              readinessCancellation.complete();
+            }
           }
           _setError(
             'Voice services timed out. Try again.',
@@ -902,9 +924,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   Future<void> _startRealtime(
     RealtimeCallEngine Function(BridgeCallHost host) build,
-    int token, {
-    required String? chatId,
-  }) async {
+    int token,
+    String? chatId,
+    EarlierMessagesYes? agreed,
+  ) async {
     // Another chat opened while the call set up: its voice was made for the
     // one the user left.
     final openChatId = ref.read(activeConversationProvider)?.id;
@@ -915,6 +938,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final host = ChatBridgeCallHost(
       ref,
       account: _account,
+      firstTurn: agreed,
       onNotice: (notice) {
         if (!_isCurrent(token) || _disposed) return;
         state = state.copyWith(
@@ -1007,6 +1031,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       modelMissedWords: realtime.modelMissedWords,
       canStopWork: realtime.working,
       workRequest: () => realtime.request,
+      stoppingWork: realtime.stopping,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,
@@ -1939,6 +1964,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _speech?.drop();
   }
 
+  /// The yes the chat was taken along with, until the call's first turn has it.
+  EarlierMessagesYes? _firstTurn;
+
   Future<void> _sendTranscript(String transcript, int token) async {
     if (!_isCurrent(token)) return;
     _beginTurn();
@@ -1980,11 +2008,14 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (!_isCurrent(token)) return;
       final selectedToolIds = ref.read(selectedToolIdsProvider);
       if (!(_account?.speaks() ?? true)) return;
+      final agreed = _firstTurn;
+      _firstTurn = null;
       await ref.read(chatVoiceSendProvider)(
         ref,
         transcript,
         toolIds: selectedToolIds,
         isVoiceMode: true,
+        agreed: agreed,
       );
       if (!_isCurrent(token) || !_awaitingAssistant) return;
 
@@ -2473,6 +2504,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   void _resetRuntime() {
+    _firstTurn = null;
     _bargeInSettingSub?.close();
     _bargeInSettingSub = null;
     _selectedModelSub?.close();

@@ -22,7 +22,7 @@ public struct ComparisonSetup: Equatable, Sendable {
     let laid = list.featuredIds + list.moreSections.flatMap(\.ids)
     let byId = Dictionary(list.models.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     var seen = Set<String>()
-    let candidates = (laid.isEmpty ? list.models.map(\.id) : laid).compactMap { id -> ModelSummary? in
+    let candidates = laid.compactMap { id -> ModelSummary? in
       guard seen.insert(id).inserted, let model = byId[id], Self.comparable(model) else { return nil }
       return model
     }
@@ -32,16 +32,11 @@ public struct ComparisonSetup: Equatable, Sendable {
   }
 
   /// The server's own models, as Flutter's `comparisonCandidateModels`
-  /// has them: not a coding agent, not Hermes' entry, whose id prefix (the
-  /// core's `kHermesModelIdPrefix`) the core strips from a server's list,
-  /// and not a Direct connection's (Apple's are). The list does not say
-  /// which models the core minted, so a Direct model is one with both
-  /// marks the core mints it with, its `direct:` id (`kDirectModelIdPrefix`)
-  /// and a connection named: a server's model that copies both is left out
-  /// too.
+  /// has them, except its coding agents. Only a model the app itself made
+  /// for a Direct connection (Apple's too) is told with a `connection`, and
+  /// the core lets no server's model have Hermes' id prefix.
   static func comparable(_ model: ModelSummary) -> Bool {
-    let direct = model.connection != nil && model.id.hasPrefix("direct:")
-    return !direct && model.agent == nil && !model.id.hasPrefix("hermes:agent:")
+    model.connection == nil && model.agent == nil && !model.id.hasPrefix("hermes:agent:")
   }
 
   public mutating func pick(_ id: String, slot: Int) {

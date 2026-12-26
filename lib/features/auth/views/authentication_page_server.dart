@@ -3,6 +3,15 @@ part of 'authentication_page.dart';
 /// The server the page signs in to: saved and selected before a sign-in
 /// begins, and checked still selected when it does.
 extension _SignInServer on _AuthenticationPageState {
+  /// Takes what the route was opened with, once that changes: rebuilt with the
+  /// same, the page keeps the address it moved the server to.
+  void _takeRoute(AuthenticationPage before) {
+    if (widget.serverConfig != before.serverConfig) {
+      _serverConfig = widget.serverConfig ?? _serverConfig;
+    }
+    _backendConfig = widget.backendConfig ?? _backendConfig;
+  }
+
   /// Whether Accounts has another account to switch to. While one is being
   /// added, Back leads to where that began.
   bool _otherAccountsSaved() {
@@ -13,6 +22,92 @@ extension _SignInServer on _AuthenticationPageState {
         (ref.watch(libreChatBackendEnabledProvider) &&
             (ref.watch(libreChatRegistryProvider).value?.accounts.isNotEmpty ??
                 false));
+  }
+
+  /// Where a password has to go when the server only sends the app on from its
+  /// http address; null in the other methods.
+  String? get _httpsForPassword {
+    if (_authMode != AuthMode.credentials && _authMode != AuthMode.ldap) {
+      return null;
+    }
+    final server = _resolvedServerConfig;
+    if (server == null) return null;
+    if (_passwordRefused case (:final mode, :final from, :final to)
+        when mode == _authMode && from == server.url) {
+      return to;
+    }
+    return ref
+        .watch(
+          httpsSignInAddressProvider((
+            url: server.url,
+            routing: server.tailscaleRouting,
+            selfSigned: server.allowSelfSignedCertificates,
+            headers: server.customHeaders.isNotEmpty,
+            ldap: _authMode == AuthMode.ldap,
+          )),
+        )
+        .value;
+  }
+
+  /// After a sign-in by [mode] failed: asks anew where a password has to go, and
+  /// keeps what the client itself found as it held this one back, for this
+  /// [mode] alone, as the other's address may answer at http. The client has the
+  /// server's certificate, which the page's own question goes without.
+  void _learnHttpsOfPassword(AuthMode mode) {
+    ref.invalidate(httpsSignInAddressProvider);
+    final api = ref.read(apiServiceProvider);
+    final to = api?.httpsOfPassword;
+    _passwordRefused = to == null
+        ? null
+        : (mode: mode, from: api!.serverConfig.url, to: to);
+  }
+
+  /// [_loginError], but not a password refused for the redirect that the notice
+  /// in place of the fields explains.
+  String? get _shownLoginError =>
+      _loginError == AppLocalizations.of(context)!.serverRedirectingHttps &&
+          _httpsForPassword != null
+      ? null
+      : _loginError;
+
+  Widget _signInAction(bool cupertino) => switch (_httpsForPassword) {
+    final address? => HttpsSignInButton(
+      busy: _isSigningIn,
+      onPressed: () => _useHttps(address),
+    ),
+    null when cupertino => _buildCupertinoSignInButton(),
+    null => _buildSignInButton(),
+  };
+
+  /// Goes on at [address], the https one of the server; why it couldn't, or
+  /// null.
+  Future<String?> _moveToHttps(String address) async {
+    final l10n = AppLocalizations.of(context)!;
+    final server = _serverConfig ?? ref.read(activeServerProvider).value;
+    if (server == null) return l10n.errorMessage;
+    try {
+      final failure = await moveToHttps(
+        context,
+        ProviderScope.containerOf(context, listen: false),
+        server: server,
+        to: address,
+        joining: _serverConfig != null && !_serverConfigSaved,
+      );
+      if (failure != null) return serverAddressFailureText(failure, l10n);
+      if (_serverConfig case final added?) {
+        _serverConfig = atHttps(added, address);
+      }
+      return null;
+    } on HttpsMoveDeclined {
+      return null;
+    } catch (error) {
+      DebugLogger.error(
+        'sign-in-https-failed',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return l10n.errorMessage;
+    }
   }
 
   Future<void> _saveServerConfig(ServerConfig config) async {
@@ -174,5 +269,23 @@ extension _SignInServer on _AuthenticationPageState {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     throw StateError('The selected server connection was not ready in time.');
+  }
+
+  String _serverAddressForDisplay(String? rawUrl) {
+    if (rawUrl == null || rawUrl.trim().isEmpty) {
+      return AppLocalizations.of(context)!.serverAddressUnavailable;
+    }
+
+    final value = rawUrl.trim();
+    final uri = Uri.tryParse(value);
+    final scheme = uri?.scheme.toLowerCase();
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (scheme != 'http' && scheme != 'https')) {
+      return AppLocalizations.of(context)!.serverAddressUnavailable;
+    }
+
+    final path = uri.path == '/' ? '' : uri.path;
+    return '${uri.origin}$path';
   }
 }

@@ -6637,6 +6637,29 @@ const Map<String, String> protocolGoldens = <String, String>{
   "description": "Team policies"
 }''',
 
+  'comparisonQuery': r'''
+{
+  "chatId": "chat-1",
+  "models": [
+    "tide",
+    "pebble"
+  ],
+  "openChat": false,
+  "chatParams": {
+    "function_calling": "native"
+  }
+}''',
+
+  'comparisonFeatures': r'''
+{
+  "webSearch": [
+    "tide"
+  ],
+  "images": [
+    "pebble"
+  ]
+}''',
+
   'knowledgeQuery': r'''
 {
   "query": "hand",
@@ -6753,7 +6776,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "serverFiles": true,
     "images": true,
     "webPage": true,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": true,
   "context": true,
@@ -6782,6 +6806,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "voiceCall": true,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
 }''',
@@ -6792,7 +6817,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "serverFiles": false,
   "images": false,
   "webPage": false,
-  "mcpContent": true
+  "mcpContent": true,
+  "notesAndKnowledge": false
 }''',
 
   'composerSearch': r'''
@@ -7548,7 +7574,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "serverFiles": false,
     "images": true,
     "webPage": false,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": false,
   "context": false,
@@ -7577,6 +7604,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
 }''',
@@ -7595,7 +7623,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "serverFiles": false,
     "images": true,
     "webPage": false,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": false,
   "context": false,
@@ -7612,6 +7641,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
 }''',
@@ -7739,7 +7769,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "generateTitle": false,
         "export": false,
         "tags": false,
-        "delete": true
+        "delete": false
       }
     }
   ]
@@ -7940,7 +7970,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "generateTitle": false,
     "export": false,
     "tags": false,
-    "delete": true
+    "delete": false
   }
 }''',
 
@@ -7966,7 +7996,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "generateTitle": true,
     "export": true,
     "tags": false,
-    "delete": true
+    "delete": false
   }
 }''',
 
@@ -7992,7 +8022,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "generateTitle": false,
     "export": false,
     "tags": false,
-    "delete": true
+    "delete": false
   }
 }''',
 
@@ -8005,7 +8035,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "generateTitle": true,
   "export": true,
   "tags": true,
-  "delete": true
+  "delete": false
 }''',
 
   'chatList': r'''
@@ -8032,7 +8062,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "generateTitle": false,
         "export": false,
         "tags": false,
-        "delete": true
+        "delete": false
       }
     }
   ],
@@ -8238,7 +8268,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "generateTitle": false,
       "export": false,
       "tags": false,
-      "delete": true
+      "delete": false
     }
   },
   "messages": [
@@ -8402,7 +8432,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "generateTitle": false,
       "export": false,
       "tags": true,
-      "delete": true
+      "delete": false
     }
   }
 }''',
@@ -8720,7 +8750,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "generateTitle": false,
         "export": false,
         "tags": false,
-        "delete": true
+        "delete": false
       }
     },
     "messages": [],
@@ -10810,7 +10840,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "generateTitle": false,
     "export": false,
     "tags": false,
-    "delete": true
+    "delete": false
   }
 }''',
 
@@ -11062,7 +11092,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "generateTitle": false,
       "export": false,
       "tags": false,
-      "delete": true
+      "delete": false
     }
   },
   "messages": [],
@@ -11127,7 +11157,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "generateTitle": false,
       "export": false,
       "tags": false,
-      "delete": true
+      "delete": false
     }
   },
   "messages": [],
@@ -11265,7 +11295,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "generateTitle": false,
       "export": false,
       "tags": false,
-      "delete": true
+      "delete": false
     }
   },
   "messages": [],
@@ -11396,7 +11426,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "generateTitle": false,
         "export": false,
         "tags": false,
-        "delete": true
+        "delete": false
       }
     },
     "messages": [],
@@ -11522,7 +11552,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "generateTitle": false,
         "export": false,
         "tags": false,
-        "delete": true
+        "delete": false
       }
     },
     "messages": [],
@@ -14197,7 +14227,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "serverFiles": false,
     "images": true,
     "webPage": false,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": false,
   "context": false,
@@ -14210,6 +14241,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "dictation": true,
   "agentChat": true,
   "ownEffortControl": true
 }''',
@@ -14228,7 +14260,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "serverFiles": false,
     "images": true,
     "webPage": false,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": false,
   "context": false,
@@ -14242,6 +14275,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
 }''',
@@ -14265,7 +14299,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "serverFiles": false,
     "images": true,
     "webPage": false,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": false,
   "context": false,
@@ -14278,6 +14313,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
   "folderTerminal": {
@@ -14300,7 +14336,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "serverFiles": false,
     "images": true,
     "webPage": false,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": false,
   "context": false,
@@ -14313,6 +14350,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
   "folderTerminal": {

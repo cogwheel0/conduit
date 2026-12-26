@@ -102,7 +102,7 @@ abstract class ChatMenuAbilities with _$ChatMenuAbilities {
     /// Delete, wherever a chat can be deleted: the menu, a swipe, a key, a
     /// selection, the archive. False for another user's chat, and where the
     /// Open WebUI account may not delete chats (its server refuses it).
-    @Default(true) bool delete,
+    @Default(false) bool delete,
   }) = _ChatMenuAbilities;
 
   factory ChatMenuAbilities.fromJson(Map<String, dynamic> json) =>

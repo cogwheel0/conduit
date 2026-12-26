@@ -40,6 +40,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     this._ref, {
     required void Function(ChatVoiceModeNotice) onNotice,
     this._account,
+    this._firstTurn,
   }) : _onNotice = onNotice,
        _chat = _ref.read(activeConversationProvider);
 
@@ -49,6 +50,9 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   /// Whose the call is. Once an account of it is gone nothing it still holds is
   /// stored: a chat not begun yet would begin in the next account.
   final VoiceCallAccount? _account;
+
+  /// The yes the call took its chat along with, once.
+  EarlierMessagesYes? _firstTurn;
   bool get _accountGone => _account?.isGone ?? false;
   Conversation? _chat;
   final _sentMessageIds = <String>{};
@@ -143,6 +147,12 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     }
   }
 
+  EarlierMessagesYes? _takeFirstTurn() {
+    final yes = _firstTurn;
+    _firstTurn = null;
+    return yes;
+  }
+
   Future<void> _saveExchange(RealtimeVoiceExchange exchange) async {
     _requireMaySpeak();
     await _ref.read(chatVoiceSendProvider)(
@@ -158,6 +168,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
         ),
       ),
       onAssistantPlaceholderCreated: _sent,
+      agreed: _takeFirstTurn(),
     );
   }
 
@@ -193,6 +204,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
         placeholder = handle;
         if (!placed.isCompleted) placed.complete(handle.assistantMessageId);
       },
+      agreed: _takeFirstTurn(),
     );
     unawaited(
       sending.then(
@@ -471,25 +483,41 @@ final class _ChatTurn implements DelegatedTurn {
   /// has let go of the turn.
   void _stopOnceAlone() {
     var asking = false;
+    var changed = false;
     late final ProviderSubscription<List<ChatMessage>> watch;
-    // A provider's own listening pauses while nobody watches it, as the call's
-    // may once it is over.
-    watch = _ref.container.listen(chatMessagesProvider, (_, messages) {
+    void look(List<ChatMessage> messages) {
       final answer = messages
           .where((message) => message.id == assistantMessageId)
           .firstOrNull;
-      if (answer == null || asking) return;
+      if (answer == null) return;
+      if (asking) {
+        changed = true;
+        return;
+      }
       if (!answer.isStreaming) return watch.close();
       asking = true;
+      changed = false;
       // Not while the chat tells of the change. Another answer can start
       // before that: then the next change is looked at again.
       scheduleMicrotask(() async {
         if (!_ref.mounted) return watch.close();
         final asked = await _askStop();
         asking = false;
-        if (asked != null) watch.close();
+        if (asked != null) return watch.close();
+        if (!changed) return;
+        if (!_ref.mounted) return watch.close();
+        look(_ref.read(chatMessagesProvider));
       });
-    });
+    }
+
+    // A provider's own listening pauses while nobody watches it, as the call's
+    // may once it is over.
+    watch = _ref.container.listen(
+      chatMessagesProvider,
+      (_, messages) => look(messages),
+    );
+    // The other answer can have ended as the first ask was out.
+    look(_ref.read(chatMessagesProvider));
   }
 
   Future<bool?> _askStop() => _ref

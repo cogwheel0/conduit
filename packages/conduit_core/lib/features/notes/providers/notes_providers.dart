@@ -371,6 +371,9 @@ Future<void> _refreshUnknownNoteAccess(
 /// the note has rested ([SyncEngine.sendRestingNotes]), but for an app that is
 /// not on screen.
 ///
+/// [onCopy] is told the note's conflict copy as of this write: one a sync makes
+/// right after it can hold the very text written here.
+///
 /// [owner] is the session the caller opened the note under; without one the
 /// session active at the call is used. Either way it is held for the whole
 /// mutation, so a replacement account never supplies the permission read or
@@ -384,6 +387,7 @@ Future<Note?> durableUpdateNote(
   Map<String, dynamic> Function(Map<String, dynamic> existing)? dataFrom,
   String? pageId,
   NoteSeen? seen,
+  void Function(({String? id, int? fill, int newest}) copy)? onCopy,
   NoteMutationOwner? owner,
 }) async {
   final session = owner ?? NoteMutationOwner.capture(ref);
@@ -462,11 +466,18 @@ Future<Note?> durableUpdateNote(
     if (!session.isCurrent(ref)) return;
     rests = seen != null && onScreen();
     written = existingRow;
+    Future<void> tellCopy() async =>
+        onCopy?.call(await db.notesDao.conflictCopyOf(resolvedId));
     final renamed =
         title != null && title != existingRow?.title && title != seen?.title;
-    if (!renamed && mergedData == null) return;
+    if (!renamed && mergedData == null) return tellCopy();
     if (kept case (:final text, :final beside)?) {
-      await db.notesDao.keepInConflictCopy(existingRow!, text, beside: beside);
+      await db.notesDao.keepInConflictCopy(
+        existingRow!,
+        text,
+        beside: beside,
+        accountId: session.accountId,
+      );
     }
     await db.notesDao.updateNoteWithOutbox(
       resolvedId,
@@ -484,6 +495,7 @@ Future<Note?> durableUpdateNote(
       await db.outboxDao.endNoteRests(nowEpochSeconds: now);
     }
     written = await db.notesDao.getNote(resolvedId);
+    await tellCopy();
   });
   await noteLocks.runExclusive(resolvedId, write);
   final row = written;
@@ -689,6 +701,28 @@ class NotesList extends _$NotesList {
     _notesSubscription = null;
   }
 
+  /// A list that failed: with no row changed, its watch says nothing more. One
+  /// that still can't be read stays failed, as a new watch would begin empty.
+  Future<void> _readAnew() async {
+    final db = ref.read(appDatabaseProvider);
+    final userId = ref.read(currentUserProvider2)?.id;
+    if (db == null || userId == null) return;
+    try {
+      await db.notesDao.watchNotes(userId: userId).first;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'read-anew-failed',
+        scope: 'notes',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return;
+    }
+    if (!ref.mounted) return;
+    ref.invalidateSelf();
+    await future;
+  }
+
   /// Refresh the notes list from the server.
   Future<void> refresh() async {
     if (ref.read(appDatabaseProvider) != null) {
@@ -704,6 +738,7 @@ class NotesList extends _$NotesList {
           stackTrace: stackTrace,
         );
       }
+      if (ref.mounted && state.hasError) await _readAnew();
       return;
     }
 

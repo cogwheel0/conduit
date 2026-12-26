@@ -69,11 +69,9 @@ final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
       ref.watch(apiServiceProvider) != null &&
       ref.watch(appDatabaseProvider) != null &&
       ref.watch(isAuthenticatedProvider2) &&
+      ref.watch(openWebUiComparisonSwitchedOnProvider) &&
       !ref.watch(reviewerModeProvider) &&
-      !isHermesModel(model) &&
-      !isLibreChatModel(model) &&
-      !hasReservedDirectIdentity(model) &&
-      ref.watch(directModelRegistryProvider).resolve(model) == null,
+      _comparisonTakes(ref.watch, model),
 );
 
 /// Whether a comparison is not for the chat on show, [active], or the new one
@@ -92,7 +90,7 @@ final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
       ref.watch(_comparisonModelAvailable(model));
 });
 
-/// Advanced gates only the manual command. Saved pairs still compare.
+/// Advanced gates only the manual command: a pair saved before still compares.
 final comparisonCommandAvailableProvider = Provider<bool>((ref) {
   if (!ref.watch(
     appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),
@@ -179,19 +177,12 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     );
   }
   final db = _readAppDatabaseOrNull(ref);
-  final directRegistry = ref.read(directModelRegistryProvider);
   if (db == null ||
       ref.read(reviewerModeProvider) ||
       _comparisonWouldBeTemporary(ref.read, activeAtSendStart) ||
       (activeAtSendStart != null &&
           !conversationUsesOpenWebUiStorage(activeAtSendStart)) ||
-      models.any(
-        (model) =>
-            isHermesModel(model) ||
-            isLibreChatModel(model) ||
-            hasReservedDirectIdentity(model) ||
-            directRegistry.resolve(model) != null,
-      )) {
+      models.any((model) => !_comparisonTakes(ref.read, model))) {
     throw const ComparisonAdmissionException(
       ComparisonAdmissionFailure.unavailable,
     );
@@ -199,19 +190,12 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
   // A slot whose model the server does not list is refused up front, so a
   // stale picker entry can never become a placeholder that nothing answers.
-  final listed =
-      (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value;
-  if (listed != null) {
-    final missing = [
-      for (final model in models)
-        if (!listed.any((candidate) => candidate.id == model.id)) model.id,
-    ];
-    if (missing.isNotEmpty) {
-      throw ComparisonAdmissionException(
-        ComparisonAdmissionFailure.modelUnavailable,
-        modelIds: missing,
-      );
-    }
+  final missing = _comparisonUnlisted(ref.read, models);
+  if (missing.isNotEmpty) {
+    throw ComparisonAdmissionException(
+      ComparisonAdmissionFailure.modelUnavailable,
+      modelIds: missing,
+    );
   }
 
   // The single request carries one terminal id and one interpreter flag for
@@ -296,12 +280,13 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         id,
   ];
   final now = ref.read(syncClockProvider).nowEpochSeconds();
+  // One switch for all of them: on for any that can ([comparisonFeatures]).
   final webSearchEnabled =
-      ref.read(webSearchEnabledProvider) &&
-      ref.read(webSearchAvailableProvider);
+      ref.read(webSearchEnabledProvider) as bool &&
+      models.any((model) => webSearchAvailableFor(ref.read, model));
   final imageGenerationEnabled =
-      ref.read(imageGenerationEnabledProvider) &&
-      ref.read(imageGenerationAvailableProvider);
+      ref.read(imageGenerationEnabledProvider) as bool &&
+      models.any((model) => imageGenerationAvailableFor(ref.read, model));
   final pickerReasoningEffort = reasoningEffortForModel(ref.read, primaryModel);
   final existingMessages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   final parentId = _resolveOpenWebUiParentIdForNewUserMessage(existingMessages);

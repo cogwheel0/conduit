@@ -1300,11 +1300,11 @@
     "description": "Helper text explaining use-cases for custom headers."
   },
   "savedHeadersNotSent": "Na tento server se neodesílá a při uložení se odstraní: {names}. Pokud to server potřebuje, přidejte to znovu.",
-  "allowSelfSignedCertificates": "Důvěřovat certifikátům podepsaným vlastním podpisem",
+  "allowSelfSignedCertificates": "Povolit neověřený certifikát",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
   },
-  "allowSelfSignedCertificatesDescription": "Přijmout certifikát TLS tohoto serveru, i když je podepsaný vlastním podpisem. Zapínejte pouze u serverů, kterým důvěřujete.",
+  "allowSelfSignedCertificatesDescription": "Přijmout certifikát, který toto zařízení nedokáže ověřit. Oslabuje to zabezpečení připojení; zapínejte jen pro server a síť, které máte pod kontrolou.",
   "@allowSelfSignedCertificatesDescription": {
     "description": "Helper text clarifying the risks of enabling the self-signed certificate toggle."
   },
@@ -5635,7 +5635,7 @@
   "directApiKeyPlaceholder": "Zadejte klíč API",
   "hermesOnboardingFailed": "Nastavení Hermes se nepodařilo dokončit. Zkontrolujte zabezpečené úložiště a zkuste to znovu.",
   "hermesConnectionDetailsTitle": "Podrobnosti připojení",
-  "hermesMemoryKeyShortDescription": "Přiřadí dlouhodobou paměť agenta k vám. Nechte prázdné a Conduit klíč vytvoří.",
+  "hermesMemoryKeyShortDescription": "Udržuje dlouhodobou paměť spojenou s vámi.",
   "hermesConnectAction": "Připojit Hermes",
   "hermesToolCount": "{count, plural, one{1 nástroj} few{{count} nástroje} other{{count} nástrojů}}",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -5658,8 +5658,8 @@
   "hermesSwitchToNativeSignIn": "Přepnout na Přihlásit se přes Hermes",
   "hermesNativeSignInOffer": "Tento server nabízí také Přihlásit se přes Hermes, které se připojuje přímo, ne přes stránku nástěnky. Přihlásíte se ještě jednou; chaty a nastavení tohoto připojení zůstanou.",
   "hermesDashboardSignIn": "Otevřít přihlášení k nástěnce",
-  "hermesGatewayAccessHeaders": "Přístupové hlavičky brány",
-  "hermesGatewayAccessHeadersHelp": "Volitelné hlavičky pro chráněnou nástěnku Hermes.",
+  "hermesGatewayAccessHeaders": "Hlavičky a certifikáty",
+  "hermesGatewayAccessHeadersHelp": "Vlastní hlavičky požadavků a důvěra TLS pro chráněný server Hermes.",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "Znovu načíst dovednosti",
   "hermesNoInstalledSkills": "Žádné nainstalované dovednosti",
@@ -6588,6 +6588,24 @@
   "chatCompareSecondModel": "Druhý model",
   "chatCompareChooseModel": "Vyberte model",
   "chatCompareStart": "Porovnat",
+  "chatCompareOnlySearches": "Na webu vyhledává jen {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Obrázky vytváří jen {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Porovnávání modelů není v tomto chatu k dispozici.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} není na tomto serveru k dispozici.} other{Modely {models} nejsou na tomto serveru k dispozici.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -6813,6 +6831,7 @@
   "serverHttpsOfferMessage": "Tento server odpovídá na adrese {address}. Jen tam lze odesílat zprávy a zobrazovat obrázky a vaše přihlášení se přenáší šifrovaně.",
   "serverHttpsOfferAccept": "Použít https",
   "serverHttpsOfferDecline": "Ponechat http",
+  "signInHttpsNeeded": "Tento server přesměruje aplikaci na {address}. Heslo lze použít jen tam, kde se přenáší šifrovaně.",
   "chatHandoffPromptTitle": "Přepnout na {model}?",
   "chatHandoffPromptMessage": "Váš server navrhuje pokračovat v novém chatu s modelem {model}. Navržená zpráva počká v poli pro psaní, dokud ji neodešlete.",
   "chatHandoffStartNewChat": "Začít nový chat",
@@ -6952,6 +6971,8 @@
   "computerZoom": "Přiblížit",
   "temporaryChatsTurnedOff": "Váš server pro váš účet vypnul dočasné chaty.",
   "temporaryChatNotAllowed": "Váš server pro váš účet vypnul dočasné chaty. Pro odeslání vypněte dočasný chat.",
+  "temporaryChatCannotGoOn": "Váš server pro váš účet vypnul dočasné chaty. Chcete-li odeslat s tímto modelem, chat uložte, nebo vyberte model, který není z tohoto serveru.",
+  "temporaryChatFileNotUploaded": "Váš server pro váš účet vypnul dočasné chaty, proto se tento soubor nenahrál. S vypnutým dočasným chatem ho odeberte a přidejte znovu.",
   "libreChatTemporaryChatOff": "LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
