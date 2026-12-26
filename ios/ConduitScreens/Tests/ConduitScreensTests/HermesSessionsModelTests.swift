@@ -12,7 +12,7 @@ private func session(
 ) -> HermesSessionDto {
   HermesSessionDto(
     id: id, chatId: "local:hermes_\(id)", title: "Tide notes \(id)", listTitle: "Tide notes \(id)",
-    pinned: pinned, archived: archived, running: running)
+    pinned: pinned, archived: archived, running: running, connection: "run1:2")
 }
 
 @MainActor
@@ -993,7 +993,8 @@ final class HermesSessionsModelTests: XCTestCase {
   // MARK: Search
 
   private func hit(_ id: String) -> HermesSessionSearchHitDto {
-    HermesSessionSearchHitDto(sessionId: id, chatId: "local:hermes_\(id)", title: "Ferry \(id)")
+    HermesSessionSearchHitDto(
+      sessionId: id, chatId: "local:hermes_\(id)", title: "Ferry \(id)", connection: "run1:2")
   }
 
   func testSearchWaitsForTypingToPauseAndAsksHermesWithTheTitleFallback() async {
@@ -1097,7 +1098,7 @@ final class HermesSessionsModelTests: XCTestCase {
     host.hold(Methods.HermesSessionsUpdate.self)
     host.fail(Methods.HermesSessionsUpdate.self, .daemonUnavailable)
 
-    let archiving = Task { await model.setArchived("a", true) }
+    let archiving = Task { await model.setArchived(ref("a"), true) }
     await settle()
     XCTAssertEqual(ids(model), ["header:conversations", "session:b"])
     host.release(Methods.HermesSessionsUpdate.self)
@@ -1112,29 +1113,29 @@ final class HermesSessionsModelTests: XCTestCase {
     host.answer(
       Methods.HermesSessionsUpdate.self, HermesSessions(sessions: [session("a", pinned: true), session("b")]),
       HermesSessions(sessions: [session("a", pinned: true)]))
-    await model.setPinned("a", true)
+    await model.setPinned(ref("a"), true)
     XCTAssertEqual(ids(model), ["header:pinned", "session:a", "header:conversations", "session:b"])
 
-    await model.hide("b")
+    await model.hide(ref("b"))
     XCTAssertEqual(host.params(Methods.HermesSessionsUpdate.self).last?.hidden, true)
     XCTAssertEqual(model.notice, .hidden)
     XCTAssertEqual(ids(model), ["header:pinned", "session:a"])
 
     host.answer(Methods.HermesRenameSession.self, HermesSessions(sessions: [session("a", pinned: true)]))
-    await model.rename("a", to: "   ")
+    await model.rename(ref("a"), to: "   ")
     XCTAssertEqual(host.count(Methods.HermesRenameSession.self), 0, "a blank name renames nothing")
-    await model.rename("a", to: "  Harbour  ")
+    await model.rename(ref("a"), to: "  Harbour  ")
     XCTAssertEqual(host.params(Methods.HermesRenameSession.self).map(\.title), ["Harbour"])
 
     host.answer(Methods.HermesForkSession.self, session("a2"))
     host.answer(
       Methods.HermesSessions.self, HermesSessions(sessions: [session("a", pinned: true), session("a2")]))
-    await model.fork("a")
+    await model.fork(ref("a"))
     await model.settled()
     XCTAssertEqual(ids(model).last, "session:a2", "the copy is listed")
 
     host.answer(Methods.HermesDeleteSession.self, HermesSessions(sessions: [session("a2")]))
-    await model.delete("a")
+    await model.delete(ref("a"))
     XCTAssertEqual(host.params(Methods.HermesDeleteSession.self).map(\.id), ["a"])
     XCTAssertEqual(ids(model), ["header:conversations", "session:a2"])
   }
@@ -1148,7 +1149,7 @@ final class HermesSessionsModelTests: XCTestCase {
     await settle()
     host.answer(Methods.HermesRenameSession.self, HermesSessions(sessions: [session("a")]))
 
-    await model.rename("a", to: "Ferry times")
+    await model.rename(ref("a"), to: "Ferry times")
 
     XCTAssertEqual(host.count(Methods.HermesSessionsSearch.self), 2)
   }
@@ -1174,9 +1175,9 @@ final class HermesSessionsModelTests: XCTestCase {
       host.answer(Methods.HermesSessionsUpdate.self, answer)
       let acting = Task {
         switch act {
-        case "delete": await model.delete(id)
-        case "hide": await model.hide(id)
-        default: await model.setArchived(id, true)
+        case "delete": await model.delete(ref(id))
+        case "hide": await model.hide(ref(id))
+        default: await model.setArchived(ref(id), true)
         }
       }
       await settle()
@@ -1254,10 +1255,10 @@ final class HermesSessionsModelTests: XCTestCase {
     XCTAssertEqual(model.loadRefusal, .notConnected)
 
     host.refuse(Methods.HermesForkSession.self)
-    await model.fork("a")
+    await model.fork(ref("a"))
     XCTAssertEqual(model.failure, .refused(.notConnected))
     host.refuse(Methods.HermesRenameSession.self, reason: "notInBuild")
-    await model.rename("a", to: "Harbour")
+    await model.rename(ref("a"), to: "Harbour")
     XCTAssertEqual(model.failure, .refused(.notInBuild))
 
     host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))

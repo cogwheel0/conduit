@@ -211,6 +211,10 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // finished. The wait for its headers is then the whole reply, so it gets
     // the reply's time rather than the client's 30 seconds.
     final savedChatId = conversationId?.trim() ?? '';
+    if (savedChatId.isNotEmpty && (userMessage?['id'] ?? '') == '') {
+      // The server answers such a request, but never shortens its chat.
+      DebugLogger.warning('question-not-named', scope: 'api/chat');
+    }
     final heldUntilReplyEnds =
         sessionId == null &&
         savedChatId.isNotEmpty &&

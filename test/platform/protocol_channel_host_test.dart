@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/protocol_channel_host.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
@@ -386,6 +387,7 @@ void main() {
 /// databases in memory, Hive in [directory], connectivity always there.
 Future<CoreRuntime> _startCore(Directory directory) async {
   PreferencesStore.debugReset();
+  OpenWebUiServerVersions.debugReset();
   PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
   addTearDown(() {
     PreferencesStore.debugReset();

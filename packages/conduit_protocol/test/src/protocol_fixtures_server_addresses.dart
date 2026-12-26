@@ -72,4 +72,39 @@ final Map<String, Object> serverAddressFixtures = <String, Object>{
       name: 'Home',
     ),
   ),
+  'serverHttpsOfferRequest': const ServerHttpsOfferRequest(
+    url: 'http://chat.example',
+    allowSelfSignedCertificates: true,
+    tailscaleRouting: 'never',
+    serverId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+    endpointId: 'route-home',
+  ),
+  'signInHttpsRequest': const SignInHttpsRequest(
+    accountId: '0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11',
+    ldap: true,
+  ),
+  'serverHttpsAddress': const ServerHttpsAddress(
+    address: 'https://chat.example',
+  ),
+  'serverHttpsAddressNone': const ServerHttpsAddress(),
+  'serverUseHttpsAsks': const ServerAddressSaveResult(
+    outcome: ServerAddressChangeOutcome.needsConfirmation,
+    confirmation: ServerAddressConfirmation.sendSession,
+    host: 'chat.example',
+    confirmationId: 'd1f6c1de-7a55-4a55-8f0e-2f5f3c1b9e64',
+  ),
+  'serverUseHttpsRequest': const ServerUseHttpsRequest(
+    accountId: '0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11',
+    address: 'https://chat.example',
+    confirmationId: 'd1f6c1de-7a55-4a55-8f0e-2f5f3c1b9e64',
+    sendSessionConfirmed: true,
+    stopReplies: true,
+  ),
+  'serverUseHttpsRequestInUse': const ServerUseHttpsRequest(
+    accountId: '0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11',
+  ),
+  'serverUseHttpsRequestAdding': const ServerUseHttpsRequest(
+    server: ServerDraft(name: 'Lab', url: 'http://chat.example'),
+    address: 'https://chat.example',
+  ),
 };

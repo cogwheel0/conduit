@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduitd/conduitd.dart';
 
@@ -21,6 +22,8 @@ Future<CoreRuntime> startTestRuntime(
   // so without this a runtime would read and write the preferences of one
   // an earlier test, or file in the same isolate, started.
   PreferencesStore.debugReset();
+  // So is what each address said its version is.
+  OpenWebUiServerVersions.debugReset();
   return CoreRuntime.start(
     host: await openDesktopCoreHost(
       config: config ?? testBootstrapConfig(dataDir),

@@ -69,7 +69,7 @@ Model? openWebUiHandoffModel(Iterable<Model> models, String modelId) {
 
 /// Opens a new chat on [model] with [prompt] in the composer, unsent.
 void openChatHandoff(dynamic ref, Model model, String prompt) {
-  startNewChat(ref, modelForNewConversation: model);
+  startNewChat(ref, modelForNewConversation: model, fromOutside: true);
   if (prompt.isNotEmpty) {
     ref.read(prefilledInputTextProvider.notifier).set(prompt);
   }

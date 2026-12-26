@@ -84,19 +84,6 @@ bool browserSignInSuggestsInApp(BrowserSignInFailure failure) =>
       _ => false,
     };
 
-/// Whether [failure] is about the browser sign-in settings, which the user
-/// should open to fix it.
-bool browserSignInSuggestsSettings(BrowserSignInFailure failure) =>
-    switch (failure) {
-      BrowserSignInFailure.invalidClientId ||
-      BrowserSignInFailure.discoveryNotFound ||
-      BrowserSignInFailure.invalidIssuer ||
-      BrowserSignInFailure.endpointMismatch ||
-      BrowserSignInFailure.insecureIdp ||
-      BrowserSignInFailure.clientRejected => true,
-      _ => false,
-    };
-
 /// Whether [failure] means the identity provider was not found from Open
 /// WebUI's sign-in, so its issuer has to be entered.
 bool browserSignInNeedsIssuer(BrowserSignInFailure failure) =>

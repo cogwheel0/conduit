@@ -218,7 +218,9 @@ Future<void> regenerateHistoricalMessageById(
       isLibreChatReplyRunning(ref, openChat)) {
     throw const LibreChatReplyRunningException();
   }
-  if (offerHermesConnectionForChat(ref) case final offered?) {
+  final hermesQuestion = HermesHistoryQuestion();
+  if (offerHermesConnectionForChat(ref, question: hermesQuestion)
+      case final offered?) {
     final owner = captureChatMutationOwner(ref, openChat);
     await offered;
     if (!chatMutationTokenStillActive(ref, owner) ||
@@ -382,6 +384,7 @@ Future<void> regenerateHistoricalMessageById(
         comparisonAnswerId: columnAnswerId,
         onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
         agreed: agreed,
+        hermesQuestion: hermesQuestion,
       );
       // It gave up without an error: nothing took the answer's place.
       if (mutation.ownsCurrentState(ref, mutationRegistry)) {

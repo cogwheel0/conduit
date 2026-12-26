@@ -109,11 +109,14 @@ class AndroidAssistantHandler {
 
   AndroidAssistantHandler(
     this._ref, {
-    @visibleForTesting void Function(Ref ref) resetChat = startNewChat,
+    @visibleForTesting void Function(Ref ref) resetChat = _newChatFromOutside,
   }) : _resetChat = resetChat {
     platform.setMethodCallHandler(_handleMethodCall);
     unawaited(_takePendingAction());
   }
+
+  static void _newChatFromOutside(Ref ref) =>
+      startNewChat(ref, fromOutside: true);
 
   /// Runs what the assistant asked for before this handler listened. A cold
   /// start delivers the request before Dart runs, so Android holds it (#514).
