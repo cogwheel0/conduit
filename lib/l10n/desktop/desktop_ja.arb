@@ -56,6 +56,8 @@
   "desktopNoteGeneratingTitle": "タイトルを生成中…",
   "desktopNoteLoadFailed": "このメモを開けませんでした。",
   "desktopNoteMissingMessage": "ほかのデバイスで削除された可能性があります。",
+  "desktopNoteCopyKept": "このメモは2か所で変更されました。もう一方の内容は競合コピーにあります。",
+  "desktopNoteOpenCopy": "コピーを開く",
   "desktopNoteRecovered": "このメモはほかのデバイスで削除されました。変更内容は新しいメモとして保持されています。",
   "desktopNoteUnsavedTitle": "「{title}」の変更内容を保持しますか？",
   "desktopNoteUnsavedMessage": "このメモにはもう保存できません。自分のメモとして保持できます。",

@@ -7,7 +7,7 @@ mixin _ArtifactsApi on _ApiServiceBase {
   /// error that could name it goes on from here.
   Future<ArtifactView> viewArtifact(String id) => _refusingArtifact(() async {
     final response = await _dio.post(
-      '/api/v1/artifacts/${Uri.encodeComponent(id)}/view',
+      '${_artifactAddress(id)}/view',
       // The page's own address, which the server cannot tell behind a proxy.
       data: {'origin': Uri.parse(serverConfig.url).origin},
     );
@@ -50,6 +50,52 @@ mixin _ArtifactsApi on _ApiServiceBase {
       policies: response.headers['content-security-policy'] ?? const [],
     );
   });
+
+  /// What artifact [id] is called now, and whether this account may write to
+  /// it.
+  Future<({String title, bool mayWrite})> getArtifactAccess(String id) =>
+      _refusingArtifact(() async {
+        final data = (await _dio.get(_artifactAddress(id))).data;
+        if (data is! Map) {
+          throw const ArtifactRefusedException(ArtifactRefusal.failed);
+        }
+        return (
+          title: artifactTitle(data['title']),
+          mayWrite: data['write_access'] == true,
+        );
+      });
+
+  /// What the page of artifact [id] saved, by key.
+  Future<Map<String, dynamic>> getArtifactState(String id) =>
+      _refusingArtifact(() async {
+        final data = (await _dio.get('${_artifactAddress(id)}/state')).data;
+        return data is Map
+            ? {for (final entry in data.entries) '${entry.key}': entry.value}
+            : throw const ArtifactRefusedException(ArtifactRefusal.failed);
+      });
+
+  /// Saves [value] under [key] for everybody who can open artifact [id]; null
+  /// takes the key away. The server tells the open pages, but for [client].
+  Future<void> saveArtifactState(
+    String id,
+    String key,
+    Object? value, {
+    required String client,
+  }) => _refusingArtifact(
+    () => _dio.post(
+      '${_artifactAddress(id)}/state/update',
+      // As text: from a map, every request leaves out what Conduit keeps in
+      // chats for itself, by names a page can use for its own data.
+      data: jsonEncode({
+        'changes': {key: value},
+        'client_id': client,
+      }),
+      options: Options(contentType: Headers.jsonContentType),
+    ),
+  );
+
+  static String _artifactAddress(String id) =>
+      '/api/v1/artifacts/${Uri.encodeComponent(id)}';
 
   Future<T> _refusingArtifact<T>(Future<T> Function() ask) async {
     try {

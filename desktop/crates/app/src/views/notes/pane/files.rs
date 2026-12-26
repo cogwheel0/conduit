@@ -1,6 +1,33 @@
 //! NotePane's attached files: open, download, transcribe, remove, attach; moved out of pane.rs whole.
 
 use super::*;
+use crate::stores::accounts::AccountsStore;
+
+/// Whether `opened`, the account a file was uploaded for, is the one in use. A
+/// change of accounts under way is waited for: it can be about another one.
+pub(super) async fn still_in_use(
+    accounts: &Entity<AccountsStore>,
+    opened: Option<&str>,
+    cx: &mut AsyncApp,
+) -> bool {
+    let (done, over) = futures::channel::oneshot::channel();
+    let mut done = Some(done);
+    let _watch = cx.update(|cx| {
+        cx.observe(accounts, move |a, cx| {
+            if a.read(cx).busy.is_none()
+                && let Some(done) = done.take()
+            {
+                let _ = done.send(());
+            }
+        })
+    });
+    if accounts.read_with(cx, |a, _| a.busy.is_some()) {
+        let _ = over.await;
+    }
+    accounts.read_with(cx, |a, _| {
+        opened.is_none() || a.active().map(|a| a.id.as_str()) == opened
+    })
+}
 
 impl NotePane {
     pub fn file_action_for_tests(
@@ -254,6 +281,9 @@ impl NotePane {
         let page_id = self.page_id.clone();
         let asked = self.page_asked;
         let account = self.opened_under.clone();
+        // Uploaded for one account, a file is attached to no other one's note,
+        // which can have the same id. The pane may be gone by then.
+        let (accounts, opened) = (self.stores.accounts.clone(), account.clone());
         let flushed = self.flush(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             flushed.await;
@@ -273,6 +303,11 @@ impl NotePane {
                         continue;
                     }
                 };
+                if !still_in_use(&accounts, opened.as_deref(), cx).await {
+                    log::warn!("{name} not attached: the account changed");
+                    failed.push(name);
+                    continue;
+                }
                 match rpc
                     .call::<methods::NotesAttach>(&NoteAttach {
                         note_id: note_id.clone(),

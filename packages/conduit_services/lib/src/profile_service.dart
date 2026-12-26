@@ -419,6 +419,8 @@ final class ProfileService {
             newPassword: change.newPassword,
           );
       return const PasswordChangeResult();
+    } on PasswordNeedsHttps {
+      return const PasswordChangeResult(failure: 'refused');
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       if (status == 400 || status == 401 || status == 403) {

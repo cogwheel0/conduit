@@ -8,15 +8,18 @@ import 'made_artifact.dart';
 
 /// Opens [artifact] for the account in use: its current version, whichever
 /// answer it was tapped in. Asked for anew at each tap, and kept only as long
-/// as it is shown. Throws [ArtifactRefusedException] alone.
+/// as it is shown. Throws [ArtifactRefusedException] alone. The page can save
+/// with a [bridge], which leads to an `ArtifactSaving`.
 typedef OpenArtifact = Future<ArtifactPage> Function(
   MadeArtifact artifact, {
   required bool dark,
   required String language,
+  ArtifactBridge? bridge,
 });
 
 final openArtifactProvider = Provider<OpenArtifact>(
-  (ref) => (artifact, {required dark, required language}) async {
+  (ref) => (artifact, {required dark, required language, bridge}) async {
+    final strings = ref.read(coreStringsProvider);
     final api = ref.read(apiServiceProvider);
     final session = ref.read(openWebUiAuthSessionEpochProvider);
     if (api == null) {
@@ -36,10 +39,14 @@ final openArtifactProvider = Provider<OpenArtifact>(
         view: view,
         dark: dark,
         language: language,
-        noChanges: ref.read(coreStringsProvider).artifactNoChanges,
-        missingFiles: ref.read(coreStringsProvider).artifactMissingFiles,
-        left: ref.read(coreStringsProvider).artifactLeft,
-        restless: ref.read(coreStringsProvider).artifactNotOpened,
+        refusal: bridge == null
+            ? strings.artifactNoChanges
+            : strings.artifactNoTools,
+        bridge: bridge,
+        missingFiles: strings.artifactMissingFiles,
+        left: strings.artifactLeft,
+        restless: strings.artifactNotOpened,
+        notSaved: strings.artifactSaveFailed,
       ), debugLabel: 'artifact_page');
     } on ArtifactRefusedException {
       rethrow;
@@ -64,10 +71,12 @@ ArtifactPage _artifactPage(
     ArtifactView view,
     bool dark,
     String language,
-    String noChanges,
+    String refusal,
+    ArtifactBridge? bridge,
     String missingFiles,
     String left,
-  String restless,
+    String restless,
+    String notSaved,
   })
   of,
 ) => artifactPage(
@@ -81,8 +90,10 @@ ArtifactPage _artifactPage(
   state: of.view.state,
   dark: of.dark,
   language: of.language,
-  noChanges: of.noChanges,
+  refusal: of.refusal,
+  bridge: of.bridge,
   missingFiles: of.missingFiles,
   left: of.left,
   restless: of.restless,
+  notSaved: of.notSaved,
 );
