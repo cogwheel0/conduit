@@ -40,7 +40,7 @@ Future<List<String>> savedOpenWebUiAddresses(
 }
 
 /// The server of the client in use, or the last one known while there is none.
-ServerConfig? _serverInCharge(dynamic ref) {
+ServerConfig? openWebUiServerInCharge(dynamic ref) {
   final api = ref.read(apiServiceProvider) as ApiService?;
   final AsyncValue<ServerConfig?> active = ref.read(activeServerProvider);
   return api?.serverConfig ?? active.value;
@@ -62,14 +62,14 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   }
   // While the account's client is made again its server is still known, so
   // only a link to that server waits for the next one ([sendInOpenWebUiSession]).
-  final server = _serverInCharge(ref);
+  final server = openWebUiServerInCharge(ref);
   if (server == null) return null;
   final Object session = ref.read(openWebUiAuthSessionEpochProvider);
   // In a switch the session can be the next account's while the server is
   // still the one before: the link was compared with that one.
   void requireAccount() {
     if (!identical(session, ref.read(openWebUiAuthSessionEpochProvider)) ||
-        _serverInCharge(ref)?.id != server.id) {
+        openWebUiServerInCharge(ref)?.id != server.id) {
       throw const OpenWebUiAccountChangedException();
     }
   }

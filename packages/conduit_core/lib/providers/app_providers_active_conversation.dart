@@ -285,6 +285,40 @@ Future<Conversation> loadConversation(Ref ref, String conversationId) {
   ).whenComplete(keepAliveLink.close);
 }
 
+/// The first answer of [loadConversationProvider]: the chat, or why it could
+/// not be read. Its `.future` waits for every try after a failure, and is
+/// disposed before it says why when nobody listens.
+Future<Conversation> loadConversationOnce(
+  ProviderContainer container,
+  String conversationId,
+) {
+  final answer = Completer<Conversation>();
+  // An earlier load's failure is kept while this one goes on. This one can
+  // fail with the very same object (a const), but is thrown anew.
+  AsyncValue<Conversation>? earlier;
+  bool isEarlier(AsyncValue<Conversation> load) =>
+      load.isLoading &&
+      identical(load.error, earlier?.error) &&
+      identical(load.stackTrace, earlier?.stackTrace);
+  void take(AsyncValue<Conversation> load) {
+    if (answer.isCompleted) return;
+    if (load.hasError && !isEarlier(load)) {
+      answer.completeError(load.error!, load.stackTrace);
+    } else if (load.hasValue && !load.isLoading) {
+      answer.complete(load.requireValue);
+    }
+  }
+
+  final subscription = container.listen(
+    loadConversationProvider(conversationId),
+    (_, next) => take(next),
+  );
+  final now = subscription.read();
+  if (now.isLoading) earlier = now;
+  take(now);
+  return answer.future.whenComplete(subscription.close);
+}
+
 Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawConversationId = identity.rawId;

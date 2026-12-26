@@ -372,10 +372,11 @@ abstract final class ConduitMethods {
   /// copy's id.
   static const String chatsClone = 'chats.clone';
 
-  /// A shared chat's link (`https://server/s/{id}`): for a server the
-  /// account in charge is on, the chat read-only under a `shared:` id
-  /// (`chats.get` reads it); otherwise what keeps it from opening here.
-  /// Nothing is fetched from a server no account is on.
+  /// A link to a chat. For a server the account in charge is on: a shared
+  /// one (`https://server/s/{id}`) read-only under a `shared:` id
+  /// (`chats.get` reads it), one of its own (`https://server/c/{id}`) under
+  /// its id; otherwise what keeps it from opening here. Nothing is fetched
+  /// from a server no account is on.
   static const String chatsOpenShared = 'chats.openShared';
 
   /// Clone Chat on a shared chat opened with `chats.openShared`: a copy in

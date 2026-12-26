@@ -2134,20 +2134,21 @@ final class ChatsService {
     return ChatForked(chatId: copyId);
   }
 
-  /// A shared chat's link: read through the account in charge when its
-  /// server is that account's, and kept to show read-only. A link to
-  /// another account's server, or to one no account is on, is answered
-  /// with that, and nothing is fetched.
+  /// A chat's link: a shared one is read through the account in charge when
+  /// its server is that account's, and kept to show read-only; one of the
+  /// account's own is answered with its id, once it is here or was read. A
+  /// link to another account's server, or to one no account is on, is
+  /// answered with that, and nothing is fetched.
   Future<SharedLinkOpened> openShared(SharedLinkRef request) async {
-    final link = mutations.parseSharedChatLink(request.url);
+    final link = mutations.parseChatLink(request.url);
     if (link == null) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'not a shared chat link',
+        debugMessage: 'not a chat link',
       );
     }
     final account = AccountScope.capture(_container);
-    final match = await mutations.sharedChatLinkAccount(_container, link);
+    final match = await mutations.chatLinkAccount(_container, link);
     account.require('reading the link');
     final server = link.server.host;
     switch (match.kind) {
@@ -2167,12 +2168,18 @@ final class ChatsService {
     }
     final mutations.SharedChatRead read;
     try {
-      read = await mutations.readSharedChatLink(_container, link);
+      switch (link) {
+        case mutations.SharedChatLink():
+          read = await mutations.readSharedChatLink(_container, link);
+        case mutations.OwnChatLink(:final chatId):
+          await readStoredChat(_container, chatId, once: true);
+          read = mutations.SharedChatRead.own(chatId);
+      }
     } on DioException catch (error) {
       if (mutations.sharedChatRefusal(error) != null) {
         throw const RpcError(
           code: ConduitErrorCodes.notFound,
-          debugMessage: 'no shared chat this account may read at that link',
+          debugMessage: 'no chat this account may read at that link',
         );
       }
       final offline =
@@ -2182,7 +2189,7 @@ final class ChatsService {
         code: offline
             ? ConduitErrorCodes.offline
             : ConduitErrorCodes.serverError,
-        debugMessage: 'the shared chat could not be read',
+        debugMessage: 'the linked chat could not be read',
       );
     }
     account.require('opening the shared chat');

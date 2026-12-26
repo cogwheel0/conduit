@@ -1,0 +1,393 @@
+{
+  "about": "Links to a chat (`/c/{id}`) and to a shared one (`/s/{id}`) on an Open WebUI server (the core's parseChatLink). Each case gives what the link names and its server's address, none for any other text, and saved server addresses the link is on (`on`) or not (`notOn`). `paths` are links as a message of the account's own server can hold them, with the address of that `server`: a path alone is on it, and never holds the path the server is under. `on` is the server the link then names. Every address and id is invented.",
+  "cases": [
+    {
+      "name": "a chat, as the web's address bar shows it",
+      "link": "https://owui.example.test/c/5b1e0c2d-0f6a-4c1e-9a55-1c2d3e4f5a6b",
+      "kind": "chat",
+      "id": "5b1e0c2d-0f6a-4c1e-9a55-1c2d3e4f5a6b",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test",
+        "https://owui.example.test/",
+        "HTTPS://OWUI.example.test",
+        "https://owui.example.test:443"
+      ],
+      "notOn": [
+        "https://owui.example.test/webui",
+        "https://owui.example.test:8443",
+        "http://owui.example.test"
+      ]
+    },
+    {
+      "name": "a shared chat",
+      "link": "https://owui.example.test/s/share-1",
+      "kind": "shared",
+      "id": "share-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test",
+        "https://owui.example.test/"
+      ],
+      "notOn": [
+        "https://owui.example.test:8443",
+        "http://owui.example.test"
+      ]
+    },
+    {
+      "name": "a chat on a server under a path",
+      "link": "https://owui.example.test/webui/c/chat-1",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test/webui",
+      "on": [
+        "https://owui.example.test/webui",
+        "https://owui.example.test/webui/"
+      ],
+      "notOn": [
+        "https://owui.example.test",
+        "https://owui.example.test/other",
+        "https://owui.example.test/webui/two",
+        "https://owui.example.test/web"
+      ]
+    },
+    {
+      "name": "a chat on a server under a longer path, written with an empty part",
+      "link": "https://owui.example.test/apps//webui/c/chat-1",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test/apps/webui",
+      "on": [
+        "https://owui.example.test/apps/webui",
+        "https://owui.example.test/apps//webui/"
+      ],
+      "notOn": [
+        "https://owui.example.test/apps",
+        "https://owui.example.test/webui"
+      ]
+    },
+    {
+      "name": "a shared chat without the server's path, as Conduit once wrote it",
+      "link": "https://owui.example.test/s/share-1",
+      "kind": "shared",
+      "id": "share-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test/webui"
+      ],
+      "notOn": []
+    },
+    {
+      "name": "a chat without the server's path is not on it: another app can be there",
+      "link": "https://owui.example.test/c/chat-1",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test"
+      ],
+      "notOn": [
+        "https://owui.example.test/webui"
+      ]
+    },
+    {
+      "name": "another port",
+      "link": "http://10.0.0.4:3000/c/chat_1",
+      "kind": "chat",
+      "id": "chat_1",
+      "server": "http://10.0.0.4:3000",
+      "on": [
+        "http://10.0.0.4:3000"
+      ],
+      "notOn": [
+        "http://10.0.0.4",
+        "http://10.0.0.4:8080",
+        "https://10.0.0.4:3000",
+        "http://10.0.0.40:3000"
+      ]
+    },
+    {
+      "name": "a slash at the end",
+      "link": "https://owui.example.test/c/chat-1/",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test"
+      ],
+      "notOn": []
+    },
+    {
+      "name": "a query, as the web adds to go to a message",
+      "link": "https://owui.example.test/c/chat-1?message=m-9&x=/c/other",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test"
+      ],
+      "notOn": []
+    },
+    {
+      "name": "a fragment",
+      "link": "https://owui.example.test/c/chat-1#/c/other",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test"
+      ],
+      "notOn": []
+    },
+    {
+      "name": "spaces and a line break around it",
+      "link": " https://owui.example.test/c/chat-1\n",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test"
+      ],
+      "notOn": []
+    },
+    {
+      "name": "a host in capitals",
+      "link": "https://OWUI.Example.Test/c/chat-1",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test",
+      "on": [
+        "https://owui.example.test"
+      ],
+      "notOn": []
+    },
+    {
+      "name": "a server that begins like the own one",
+      "link": "https://owui.example.test.evil.example/c/chat-1",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://owui.example.test.evil.example",
+      "on": [
+        "https://owui.example.test.evil.example"
+      ],
+      "notOn": [
+        "https://owui.example.test"
+      ]
+    },
+    {
+      "name": "a server that ends like the own one",
+      "link": "https://not-owui.example.test/c/chat-1",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://not-owui.example.test",
+      "on": [],
+      "notOn": [
+        "https://owui.example.test"
+      ]
+    },
+    {
+      "name": "the own server only in the query",
+      "link": "https://elsewhere.example/c/chat-1?next=https://owui.example.test/c/chat-1",
+      "kind": "chat",
+      "id": "chat-1",
+      "server": "https://elsewhere.example",
+      "on": [],
+      "notOn": [
+        "https://owui.example.test"
+      ]
+    },
+    {
+      "name": "the own server's name as a user of another",
+      "link": "https://owui.example.test@elsewhere.example/c/chat-1",
+      "kind": null
+    },
+    {
+      "name": "a backslash, which a browser reads as a slash",
+      "link": "https://elsewhere.example\\@owui.example.test/c/chat-1",
+      "kind": null
+    },
+    {
+      "name": "a path alone names no server",
+      "link": "/c/chat-1",
+      "kind": null
+    },
+    {
+      "name": "no scheme",
+      "link": "owui.example.test/c/chat-1",
+      "kind": null
+    },
+    {
+      "name": "another scheme",
+      "link": "ftp://owui.example.test/c/chat-1",
+      "kind": null
+    },
+    {
+      "name": "no id",
+      "link": "https://owui.example.test/c/",
+      "kind": null
+    },
+    {
+      "name": "more after the id",
+      "link": "https://owui.example.test/c/chat-1/edit",
+      "kind": null
+    },
+    {
+      "name": "an id with a slash in disguise",
+      "link": "https://owui.example.test/c/a%2Fb",
+      "kind": null
+    },
+    {
+      "name": "an id that goes up",
+      "link": "https://owui.example.test/c/%2e%2e",
+      "kind": null
+    },
+    {
+      "name": "an id of the app's own kind",
+      "link": "https://owui.example.test/c/shared:share-1",
+      "kind": null
+    },
+    {
+      "name": "an id too long",
+      "link": "https://owui.example.test/c/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": null
+    },
+    {
+      "name": "a channel",
+      "link": "https://owui.example.test/channels/c-42",
+      "kind": null
+    },
+    {
+      "name": "the letters inside a longer name",
+      "link": "https://owui.example.test/abc/chat-1",
+      "kind": null
+    },
+    {
+      "name": "words around it",
+      "link": "Look: https://owui.example.test/c/chat-1",
+      "kind": null
+    },
+    {
+      "name": "nothing",
+      "link": "",
+      "kind": null
+    }
+  ],
+  "paths": [
+    {
+      "name": "a chat",
+      "link": "/c/chat-1",
+      "server": "https://owui.example.test",
+      "kind": "chat",
+      "id": "chat-1",
+      "on": "https://owui.example.test"
+    },
+    {
+      "name": "a shared chat",
+      "link": "/s/share-1",
+      "server": "https://owui.example.test/",
+      "kind": "shared",
+      "id": "share-1",
+      "on": "https://owui.example.test"
+    },
+    {
+      "name": "on a server under a path",
+      "link": "/c/chat-1",
+      "server": "https://owui.example.test/webui",
+      "kind": "chat",
+      "id": "chat-1",
+      "on": "https://owui.example.test/webui"
+    },
+    {
+      "name": "a shared chat on a server under a path",
+      "link": "/s/share-1",
+      "server": "https://owui.example.test/apps/webui/",
+      "kind": "shared",
+      "id": "share-1",
+      "on": "https://owui.example.test/apps/webui"
+    },
+    {
+      "name": "on another port",
+      "link": "/c/chat-1",
+      "server": "http://owui.example.test:8080",
+      "kind": "chat",
+      "id": "chat-1",
+      "on": "http://owui.example.test:8080"
+    },
+    {
+      "name": "with a query and a slash at the end",
+      "link": " /c/chat-1/?message=m-9 ",
+      "server": "https://owui.example.test",
+      "kind": "chat",
+      "id": "chat-1",
+      "on": "https://owui.example.test"
+    },
+    {
+      "name": "with an address, which stays its own",
+      "link": "https://elsewhere.example/c/chat-1",
+      "server": "https://owui.example.test",
+      "kind": "chat",
+      "id": "chat-1",
+      "on": "https://elsewhere.example"
+    },
+    {
+      "name": "with the path the server is under",
+      "link": "/webui/c/chat-1",
+      "server": "https://owui.example.test/webui",
+      "kind": null
+    },
+    {
+      "name": "without the slash at the start",
+      "link": "c/chat-1",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "another site without a scheme",
+      "link": "//elsewhere.example/c/chat-1",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "another site behind a backslash",
+      "link": "/\\elsewhere.example/c/chat-1",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "a backslash in it",
+      "link": "/c\\chat-1",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "more after the id",
+      "link": "/c/chat-1/edit",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "an id with a slash in disguise",
+      "link": "/c/a%2Fb",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "no id",
+      "link": "/c/",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "a channel",
+      "link": "/channels/c-42",
+      "server": "https://owui.example.test",
+      "kind": null
+    },
+    {
+      "name": "no server known",
+      "link": "/c/chat-1",
+      "server": "",
+      "kind": null
+    }
+  ]
+}

@@ -18223,8 +18223,8 @@ pub enum SharedLinkOutcome {
     /// The shared chat, read-only, under `SharedLinkOpened.chatId`.
     #[serde(rename = "opened")]
     Opened,
-    /// The link is to a chat of the account's own that it may write in (its
-    /// share continues the chat): `SharedLinkOpened.chatId` opens as any chat.
+    /// The link is to a chat of the account's own, or to a share that goes on
+    /// in one it may write in: `SharedLinkOpened.chatId` opens as any chat.
     #[serde(rename = "ownChat")]
     OwnChat,
     /// The server is one another of the user's accounts is on
@@ -23683,10 +23683,11 @@ pub mod methods {
         type Result = super::ChatForked;
     }
 
-    /// A shared chat's link (`https://server/s/{id}`): for a server the
-    /// account in charge is on, the chat read-only under a `shared:` id
-    /// (`chats.get` reads it); otherwise what keeps it from opening here.
-    /// Nothing is fetched from a server no account is on.
+    /// A link to a chat. For a server the account in charge is on: a shared
+    /// one (`https://server/s/{id}`) read-only under a `shared:` id
+    /// (`chats.get` reads it), one of its own (`https://server/c/{id}`) under
+    /// its id; otherwise what keeps it from opening here. Nothing is fetched
+    /// from a server no account is on.
     ///
     /// `chats.openShared`: SharedLinkRef -> SharedLinkOpened.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

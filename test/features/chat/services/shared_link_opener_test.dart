@@ -10,7 +10,7 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show SharedChatLink;
+    show ChatLink;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,7 +25,7 @@ class _Selection extends ConversationSelection {
   final asked = <String>[];
 
   @override
-  Future<SharedLinkOpening> selectShared(SharedChatLink link) async {
+  Future<SharedLinkOpening> selectLink(ChatLink link) async {
     asked.add('${link.url}');
     return openings.removeAt(0);
   }
@@ -38,7 +38,7 @@ class _Slow extends _Selection {
   final answer = Completer<SharedLinkOpening>();
 
   @override
-  Future<SharedLinkOpening> selectShared(SharedChatLink link) => answer.future;
+  Future<SharedLinkOpening> selectLink(ChatLink link) => answer.future;
 
   @override
   void cancelShared() {

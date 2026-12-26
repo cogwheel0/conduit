@@ -17,8 +17,8 @@ enum SharedLinkOutcome {
   /// The shared chat, read-only, under [SharedLinkOpened.chatId].
   opened,
 
-  /// The link is to a chat of the account's own that it may write in (its
-  /// share continues the chat): [SharedLinkOpened.chatId] opens as any chat.
+  /// The link is to a chat of the account's own, or to a share that goes on
+  /// in one it may write in: [SharedLinkOpened.chatId] opens as any chat.
   ownChat,
 
   /// The server is one another of the user's accounts is on

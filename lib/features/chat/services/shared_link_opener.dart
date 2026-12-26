@@ -39,7 +39,7 @@ Future<bool> openSharedChat(
   final stopWatching = NavigationService.watchLeaving(selection.cancelShared);
   final SharedLinkOpening opening;
   try {
-    opening = await selection.selectShared(link);
+    opening = await selection.selectLink(link);
   } finally {
     stopWatching();
   }
