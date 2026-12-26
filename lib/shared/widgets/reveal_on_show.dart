@@ -20,21 +20,28 @@ class RevealOnShow extends StatefulWidget {
 }
 
 class _RevealOnShowState extends State<RevealOnShow> {
+  String? _revealed;
+
   @override
-  void initState() {
-    super.initState();
-    _revealSoon();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reveal();
   }
 
   @override
   void didUpdateWidget(RevealOnShow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message != widget.message) _revealSoon();
+    _reveal();
   }
 
-  void _revealSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted) revealInScrollable(context);
-  });
+  /// Not in a form kept behind another one: once that one is shown.
+  void _reveal() {
+    if (_revealed == widget.message || !Visibility.of(context)) return;
+    _revealed = widget.message;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) revealInScrollable(context);
+    });
+  }
 
   @override
   Widget build(BuildContext context) => widget.child;
