@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/reveal_on_show.dart';
 import '../../auth/widgets/auth_grouped_form.dart';
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import '../controllers/librechat_sign_in_controller.dart';
@@ -272,12 +273,18 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         ? const <Widget>[]
         : [
             const SizedBox(height: Spacing.md),
-            Text(
-              issue,
-              key: const Key('librechat-form-issue'),
-              textAlign: TextAlign.center,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: context.conduitTheme.error,
+            RevealOnShow(
+              message: issue,
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  issue,
+                  key: const Key('librechat-form-issue'),
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: context.conduitTheme.error,
+                  ),
+                ),
               ),
             ),
           ];

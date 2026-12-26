@@ -38,6 +38,8 @@ pub struct InterfaceStore {
     /// Bumped as another account takes charge: an answer for the one
     /// before is dropped.
     account_round: u64,
+    /// The daemon's word for who is in charge; empty while it is not known.
+    in_charge: String,
     next_save: u64,
     _fetch: Option<Task<()>>,
 }
@@ -52,6 +54,7 @@ impl InterfaceStore {
             error: None,
             fetch_round: 0,
             account_round: 0,
+            in_charge: String::new(),
             next_save: 0,
             _fetch: None,
         }
@@ -228,6 +231,18 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         s.update(cx, |s, cx| s.on_connection(event, cx));
     })
     .detach();
+    // Who is in charge before the first change. From then on the events say:
+    // the list can be older than they are.
+    let s = stores.interface.clone();
+    cx.observe(&stores.accounts, move |accounts, cx| {
+        if let Some(list) = &accounts.read(cx).list
+            && s.read(cx).in_charge.is_empty()
+        {
+            let in_charge = list.in_charge.clone();
+            s.update(cx, |s, _| s.in_charge = in_charge);
+        }
+    })
+    .detach();
 }
 
 impl InterfaceStore {
@@ -236,7 +251,9 @@ impl InterfaceStore {
     /// daemon session, a reconnect, events lost, local data reset, an
     /// account or sign-in change), drops the last account's settings
     /// before they are read again: a failed read never leaves them in
-    /// force. Another window's change only reads them again.
+    /// force. Another window's change only reads them again, and so does a
+    /// change to the accounts that leaves the same one in charge, as a
+    /// server's new name.
     pub fn on_connection(
         &mut self,
         event: &super::connection::ConnectionEvent,
@@ -249,8 +266,16 @@ impl InterfaceStore {
             | ConnectionEvent::LocalDataReset { .. } => self.account_changed(cx),
             ConnectionEvent::Daemon(event) => match event.as_ref() {
                 conduit_protocol::Event::SettingsInterfaceChanged => self.refresh(cx),
-                conduit_protocol::Event::AccountsChanged(_)
-                | conduit_protocol::Event::AuthChanged => self.account_changed(cx),
+                conduit_protocol::Event::AccountsChanged(changed) => {
+                    let same = !changed.in_charge.is_empty() && changed.in_charge == self.in_charge;
+                    self.in_charge.clone_from(&changed.in_charge);
+                    if same {
+                        self.refresh(cx);
+                    } else {
+                        self.account_changed(cx);
+                    }
+                }
+                conduit_protocol::Event::AuthChanged => self.account_changed(cx),
                 _ => {}
             },
             ConnectionEvent::Reachable => {}
@@ -488,5 +513,81 @@ mod tests {
             store.read_with(cx, |s, _| s.settings().widescreen_mode),
             "the read from before the save put the old value back"
         );
+    }
+
+    /// The server's new name comes as an accounts change like any other. The
+    /// account in charge keeps its settings, and a change on its way, even
+    /// when the read after it fails; another one, or one not known, doesn't.
+    #[gpui_kit::test]
+    fn a_new_server_name_keeps_the_settings_and_another_account_does_not(cx: &mut TestAppContext) {
+        use crate::stores::connection::ConnectionEvent;
+        use conduit_protocol::{AccountsChanged, Event};
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            wire(&stores, cx);
+            stores
+        });
+        let store = stores.interface.clone();
+        // LibreChat in charge: there is no active Open WebUI account to go by.
+        let changed = |in_charge: &str, cx: &mut TestAppContext| {
+            let changed = AccountsChanged {
+                in_charge: in_charge.into(),
+                ..Default::default()
+            };
+            let event = ConnectionEvent::Daemon(Box::new(Event::AccountsChanged(changed)));
+            (stores.connection).update(cx, |_, cx| cx.emit(event));
+            cx.run_until_parked();
+        };
+        let read = |cx: &mut TestAppContext| {
+            daemon.returns::<methods::SettingsInterface>(InterfaceSettingsDto {
+                available: true,
+                speech_auto_send: true,
+                ..Default::default()
+            });
+            store.update(cx, |s, cx| s.refresh(cx));
+            cx.run_until_parked();
+            daemon.on::<methods::SettingsInterface>(|_| Err(refused()));
+        };
+        let shown = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                (s.settings().speech_auto_send, s.settings().widescreen_mode)
+            })
+        };
+        stores.accounts.update(cx, |a, cx| {
+            a.list = Some(conduit_protocol::AccountList {
+                in_charge: "first".into(),
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        read(cx);
+        let save = daemon.hold::<methods::SettingsSetInterface>();
+        store.update(cx, |s, cx| {
+            s.set(
+                InterfaceSettingsPatch {
+                    widescreen_mode: Some(true),
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        changed("first", cx);
+        assert_eq!(shown(cx), (true, true));
+        changed("second", cx);
+        assert!(
+            !shown(cx).0,
+            "another account ran on the last one's settings"
+        );
+        save.release();
+        read(cx);
+        changed("second", cx);
+        assert!(shown(cx).0);
+        for _ in 0..2 {
+            changed("", cx);
+            assert!(!shown(cx).0, "nobody known to be in charge kept them");
+            read(cx);
+        }
     }
 }

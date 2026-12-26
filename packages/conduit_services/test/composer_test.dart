@@ -23,6 +23,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
         authTokenProvider3,
         currentUserProvider2,
         isAuthenticatedProvider2;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show pendingOpenWebUiChatSettingsProvider, webSearchEnabledProvider;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
@@ -298,6 +301,92 @@ void main() {
       expect(options.hermesFiles, isFalse);
     },
   );
+
+  test('of the models compared, those that search or draw alone are '
+      'named', () async {
+    core.Model model(String id, {bool searches = true, bool draws = true}) =>
+        core.Model(
+          id: id,
+          name: id,
+          capabilities: {'web_search': searches, 'image_generation': draws},
+        );
+    final hermes = hermesSyntheticModel();
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        modelsProvider.overrideWithBuild(
+          (_, _) => [
+            model('tide'),
+            model('pebble', searches: false),
+            model('reed', searches: false, draws: false),
+            hermes,
+          ],
+        ),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
+        backendConfigProvider.overrideWithBuild(
+          (_, _) => const BackendConfig(version: '0.14.2'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final composer = ComposerService(container);
+    // Its own setting decides, as this account's can't be read.
+    const native = {'function_calling': 'native'};
+    for (final (models, webSearch, images) in [
+      (['tide', 'pebble'], ['tide'], const <String>[]),
+      (['tide', 'reed'], ['tide'], ['tide']),
+      (['pebble', 'reed'], const <String>[], ['pebble']),
+      (['tide', 'tide'], const <String>[], const <String>[]),
+      (['tide', 'gone'], const <String>[], const <String>[]),
+      // Not the account's own: the send refuses the whole selection.
+      ([hermes.id, 'tide', 'reed'], const <String>[], const <String>[]),
+      (['tide', 'reed', hermes.id], const <String>[], const <String>[]),
+    ]) {
+      expect(
+        await composer.comparison(
+          ComparisonQuery(models: models, chatParams: native),
+        ),
+        ComparisonFeaturesDto(webSearch: webSearch, images: images),
+        reason: '$models',
+      );
+    }
+
+    // Selected still, though the server no longer lists it.
+    container.read(selectedModelProvider.notifier).set(model('gone'));
+    expect(
+      await composer.comparison(
+        const ComparisonQuery(models: ['gone', 'reed'], chatParams: native),
+      ),
+      const ComparisonFeaturesDto(),
+    );
+
+    // The app's open chat goes by the app's own switches.
+    const open = ComparisonQuery(models: ['tide', 'reed'], openChat: true);
+    container.read(webSearchEnabledProvider.notifier).set(true);
+    expect(await composer.comparison(open), const ComparisonFeaturesDto());
+    container
+        .read(pendingOpenWebUiChatSettingsProvider.notifier)
+        .replace(native);
+    expect(
+      await composer.comparison(open),
+      const ComparisonFeaturesDto(webSearch: ['tide']),
+    );
+    // What the send would carry comes first, as it does there.
+    expect(
+      await composer.comparison(
+        open.copyWith(chatParams: const {'function_calling': 'legacy'}),
+      ),
+      const ComparisonFeaturesDto(),
+    );
+    // Nor is the app's new chat a window's.
+    expect(
+      await composer.comparison(
+        const ComparisonQuery(models: ['tide', 'reed']),
+      ),
+      const ComparisonFeaturesDto(),
+    );
+  });
 
   test("a window's features and call are its own model's, whatever the app has "
       'selected', () async {

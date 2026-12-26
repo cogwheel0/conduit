@@ -7950,6 +7950,43 @@ pub struct ComposerOptionsQuery {
     pub temporary: Option<bool>,
 }
 
+/// Params for `composer.comparison`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonQuery {
+    /// The open chat; null for a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// The models chosen, in their order.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// The chat is the one the app has open, sent with its composer's switches
+    /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+    /// there names no model. Without it the window goes by its own switches. A
+    /// host with an open chat of its own sends that chat so either way: say it
+    /// for that one.
+    #[serde(default)]
+    pub open_chat: bool,
+    /// A new chat's own settings, as it would be sent with
+    /// (`SendTurn.chatParams`). Not read for a stored chat. With `openChat`
+    /// and none here, the ones that chat keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_params: Option<serde_json::Value>,
+}
+
+/// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
+/// that use a switch of the composer once it is on, while others of the
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonFeaturesDto {
+    #[serde(default)]
+    pub web_search: Vec<String>,
+    #[serde(default)]
+    pub images: Vec<String>,
+}
+
 /// A folder's machine, which every chat in the folder runs on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23924,6 +23961,20 @@ pub mod methods {
         type Result = super::KnowledgeList;
     }
 
+    /// Which of the models chosen for Compare Models search the web, and which
+    /// make pictures, where the others don't. For the line that says so before
+    /// the message goes; the message carries one switch for all of them.
+    ///
+    /// `composer.comparison`: ComparisonQuery -> ComparisonFeaturesDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerComparison;
+
+    impl RpcMethod for ComposerComparison {
+        const NAME: &'static str = "composer.comparison";
+        type Params = super::ComparisonQuery;
+        type Result = super::ComparisonFeaturesDto;
+    }
+
     /// The temporary chat switch of the app's own composer, for the chat it
     /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
     /// such chat, such as the desktop's daemon, whose windows send
@@ -29170,6 +29221,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("KnowledgeList"),
     },
     MethodSpec {
+        name: "composer.comparison",
+        params: Some("ComparisonQuery"),
+        result: Some("ComparisonFeaturesDto"),
+    },
+    MethodSpec {
         name: "composer.setTemporary",
         params: Some("ComposerTemporary"),
         result: Some("OkResult"),
@@ -32210,6 +32266,8 @@ pub mod conformance {
         "ChatsChanged",
         "CodeRunResult",
         "CompactChat",
+        "ComparisonFeaturesDto",
+        "ComparisonQuery",
         "ComparisonSlotDto",
         "ComposerInsertText",
         "ComposerMentionDto",
@@ -33095,6 +33153,8 @@ pub mod conformance {
             "ChatsChanged" => roundtrip::<super::ChatsChanged>(json),
             "CodeRunResult" => roundtrip::<super::CodeRunResult>(json),
             "CompactChat" => roundtrip::<super::CompactChat>(json),
+            "ComparisonFeaturesDto" => roundtrip::<super::ComparisonFeaturesDto>(json),
+            "ComparisonQuery" => roundtrip::<super::ComparisonQuery>(json),
             "ComparisonSlotDto" => roundtrip::<super::ComparisonSlotDto>(json),
             "ComposerInsertText" => roundtrip::<super::ComposerInsertText>(json),
             "ComposerMentionDto" => roundtrip::<super::ComposerMentionDto>(json),
@@ -33986,6 +34046,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x15cf23d7d872, // dto ChatsChanged
     0x16aeaec385ab, // dto CodeRunResult
     0x57d6d7fdb44b, // dto CompactChat
+    0x054632a586c4, // dto ComparisonFeaturesDto
+    0x992ee6b2de8d, // dto ComparisonQuery
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
@@ -34969,6 +35031,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3243a647c73b, // method chats.unshare
     0x253c5366dc31, // method composer.beginToolSignIn
     0xf0e07dc504e5, // method composer.cancelToolSignIn
+    0x171f3f37d3ab, // method composer.comparison
     0xd49a25de689d, // method composer.completeToolSignIn
     0x962b9a4ef6a2, // method composer.knowledge
     0x31e918d298c8, // method composer.options
@@ -35625,6 +35688,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x458879ca7fc4, // name ConduitMethods.chatsUnshare
     0x731b15ea434a, // name ConduitMethods.composerBeginToolSignIn
     0x2cfcb8ae52e2, // name ConduitMethods.composerCancelToolSignIn
+    0x5e385694db8d, // name ConduitMethods.composerComparison
     0x519ca3865464, // name ConduitMethods.composerCompleteToolSignIn
     0x9de2faafe212, // name ConduitMethods.composerKnowledge
     0xc5b0b36606b5, // name ConduitMethods.composerOptions

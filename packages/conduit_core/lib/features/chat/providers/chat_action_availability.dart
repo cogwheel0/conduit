@@ -251,12 +251,13 @@ OpenWebUiChatPermissions chatPermissionsFor(
     : kEveryChatPermission;
 
 // A cached transcript can open before the server answers. Hosts already
-// refresh chat menus when capabilities arrive.
+// refresh chat menus when capabilities arrive. What was loaded last holds
+// while a later read fails: hosts hear of none of that.
 bool _libreChatSharedLinks(dynamic ref) {
   try {
     final loaded =
         ref.read(libreChatCapabilitiesProvider) as AsyncValue<Object?>;
-    final dynamic capabilities = loaded.asData?.value;
+    final dynamic capabilities = loaded.value;
     return capabilities?.sharedLinks == true;
   } catch (_) {
     return false;
