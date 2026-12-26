@@ -565,6 +565,7 @@ Future<bool> dispatchChatTransport({
               ? OpenWebUiStreamChat.left
               : OpenWebUiStreamChat.gone,
           conversationId: activeConversationId,
+          answerId: assistantMessageId,
           type: type,
           data: data,
           acknowledge: acknowledge,

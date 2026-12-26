@@ -3389,6 +3389,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
 
     state = [...state.sublist(0, state.length - 1), updated];
+    unawaited(
+      ref.read(openWebUiRanOutQuestionsProvider.notifier).forget(last.id),
+    );
     _beginStreamingProfile(updated);
     _touchStreamingActivity();
   }

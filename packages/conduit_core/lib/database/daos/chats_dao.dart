@@ -1671,6 +1671,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         );
       }
     });
+    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
   }
 
   MessagesCompanion _messageCompanion(
@@ -2822,6 +2823,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         await attachedDatabase.composerDraftsDao.deleteChatDraft(id);
       }
       await attachedDatabase.syncMetaDao.deleteChatRemapTargetsInvolving(ids);
+      await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
       return ids;
     });
   }
@@ -3368,6 +3370,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
             ))
             .go();
         await _dropFromLegacyMessages(chatId, formerAnswers);
+        await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
       }
       await _keepHeldDeletes(
         chatId,
@@ -3544,6 +3547,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       messages,
     )..where((t) => t.chatId.equals(chatId) & t.id.isIn(goneIds))).go();
     await _dropFromLegacyMessages(chatId, goneIds);
+    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
     // Open WebUI keeps what a save leaves out, and a save may have put the
     // empty answer there. Queued ahead of the save that follows.
     if (goneIds.isNotEmpty && !chatId.startsWith('local:')) {
@@ -3964,6 +3968,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     await attachedDatabase.composerDraftsDao.deleteChatDraft(chatId);
     await attachedDatabase.syncMetaDao.deleteChatRemapTarget(chatId);
     await attachedDatabase.syncMetaDao.deleteChatRemapTargetsForServer(chatId);
+    await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneAnswers();
   }
 
   /// Serializes [ChatRows] round-trip bookkeeping per amendment A3 (exact

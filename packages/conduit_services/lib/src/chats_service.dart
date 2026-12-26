@@ -54,6 +54,7 @@ import 'package:conduit_core/services/connectivity_service.dart'
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show AnswerState;
+import 'package:conduit_core/features/chat/providers/openwebui_ran_out_questions.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
@@ -3354,6 +3355,9 @@ final class ChatsService {
       botTitle: answers.botTitle,
       within: within,
     );
+    final ranOut = await _container
+        .read(openWebUiRanOutQuestionsProvider.notifier)
+        .known();
     return <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(
@@ -3366,6 +3370,7 @@ final class ChatsService {
           queued: queued[messages[i].id],
           states: states,
           written: written,
+          ranOut: ranOut,
           answerParts: places.parts[messages[i].id],
           regenerateFrom: places.from[messages[i].id],
           carriedHere: carriedByMessage[i],

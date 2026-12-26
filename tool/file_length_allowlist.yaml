@@ -147,7 +147,6 @@ files:
   packages/conduit_core/test/sync/outbox_drainer_test.dart: 1585
   packages/conduit_core/test/sync/pull_sync_test.dart: 3165
   packages/conduit_core/test/sync/push_sync_test.dart: 3919
-  packages/conduit_protocol/lib/src/chats.dart: 1754
   packages/conduit_protocol/lib/src/methods.dart: 2120
   packages/conduit_protocol/lib/src/specs.dart: 3916
   packages/conduit_protocol/test/src/protocol_fixtures.dart: 6350

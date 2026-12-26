@@ -114,6 +114,35 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   /// server.
   static String noteCopyKey(String goneId) => 'note_copy:$goneId';
 
+  /// Names an answer whose question ran out on this device. Only here: no
+  /// message, export or request is made of these rows.
+  static const String _ranOutPrefix = 'question_ran_out:';
+
+  Future<void> keepRanOutQuestion(String answerId) =>
+      setValue('$_ranOutPrefix$answerId', '1');
+
+  Future<void> dropRanOutQuestion(String answerId) => (delete(
+    syncMeta,
+  )..where((t) => t.key.equals('$_ranOutPrefix$answerId'))).go();
+
+  /// The answers kept so, without those that are gone.
+  Future<Set<String>> ranOutQuestions() => transaction(() async {
+    await dropRanOutQuestionsOfGoneAnswers();
+    final rows = await (select(
+      syncMeta,
+    )..where((t) => t.key.like('$_ranOutPrefix%'))).get();
+    return {for (final row in rows) row.key.substring(_ranOutPrefix.length)};
+  });
+
+  Future<void> dropRanOutQuestionsOfGoneAnswers() => customUpdate(
+    // The key's index finds these rows: it is asked as messages change.
+    "DELETE FROM sync_meta WHERE key >= '$_ranOutPrefix' "
+    "AND key < 'question_ran_out;' AND "
+    'substr(key, ${_ranOutPrefix.length + 1}) NOT IN (SELECT id FROM messages)',
+    updates: {syncMeta},
+    updateKind: UpdateKind.delete,
+  );
+
   Future<String?> getNoteRemapTarget(String localId) {
     return getValue(noteRemapKey(localId));
   }

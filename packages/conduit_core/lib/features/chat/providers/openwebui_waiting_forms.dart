@@ -321,9 +321,12 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     }
     final type = data['type'] as String;
     final asked = Map<String, dynamic>.from(data['data'] as Map);
+    final answerId = switch (event['message_id']) {
+      final String id when id.isNotEmpty => id,
+      _ => null,
+    };
     // Only a form is kept for a chat the person has left.
-    final kept =
-        type == 'request:elicitation' && deadlineFor(chatId) != null;
+    final kept = type == 'request:elicitation' && deadlineFor(chatId) != null;
     final shown = kept ? null : _showing(chatId, event['message_id']);
     final live = kept
         ? _live()
@@ -335,6 +338,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
             data: asked,
             acknowledge: ack,
             socket: socket,
+            answerId: answerId,
           ) ??
           false;
     }
@@ -346,6 +350,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       acknowledge: ack,
       socket: socket,
       open: !kept,
+      answerId: answerId,
     );
     return true;
   }

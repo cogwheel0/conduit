@@ -79,6 +79,7 @@
     "msg-b1"
   ],
   "held": false,
+  "questionRanOut": false,
   "serverRows": [],
   "hidden": false
 }

@@ -15,6 +15,7 @@ extension _ChatsServiceMessage on ChatsService {
     String? regenerateFrom,
     Map<String, AnswerState> states = const <String, AnswerState>{},
     required Set<String> written,
+    required Set<String> ranOut,
     required List<core.ChatSourceReference> carriedHere,
     required List<List<core.ChatSourceReference>> versionsCarried,
     required ParsedBlocks? parsedMessage,
@@ -134,6 +135,7 @@ extension _ChatsServiceMessage on ChatsService {
       siblingIds: siblingIdsOf(message, parent),
       queued: assistant ? queued : null,
       held: message.isHeldByServer,
+      questionRanOut: ranOut.contains(message.id),
       openWebUiLinks:
           assistant && answerLinksAreOpenWebUi(conversation, message),
     );
