@@ -1,6 +1,19 @@
+import 'dart:convert';
+
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -34,6 +47,62 @@ void main() {
     final list = await serviceWith(<Prompt>[plain, withClipboard]).list();
     expect(list.prompts.map((p) => p.command), <String>['/hello', '/explain']);
     expect(list.prompts.map((p) => p.usesClipboard), <bool>[false, true]);
+  });
+
+  // Each window has a chat and a model of its own. A Hermes chat's own
+  // commands are `hermes.catalog`'s.
+  for (final kind in [
+    PrimaryAccountKind.openWebUi,
+    PrimaryAccountKind.libreChat,
+  ]) {
+    for (final selected in [
+      hermesSyntheticModel(),
+      const Model(id: 'heron', name: 'Heron'),
+      null,
+    ]) {
+      test("are the ${kind.name} account's, while the app has "
+          '${selected?.name ?? 'no model'} selected in another chat', () async {
+        container = ProviderContainer(
+          overrides: [
+            selectedModelProvider.overrideWithValue(selected),
+            primaryAccountKindProvider.overrideWithValue(kind),
+            libreChatApiServiceProvider.overrideWithValue(_LibreChat().api),
+            libreChatCapabilitiesProvider.overrideWith(
+              (ref) async => const LibreChatCapabilities(prompts: true),
+            ),
+          ],
+        );
+        final service = serviceWith(<Prompt>[plain]);
+        final libreChat = kind == PrimaryAccountKind.libreChat;
+        final list = await service.list();
+        expect(list.prompts.map((p) => p.command), [
+          libreChat ? '/tides' : '/hello',
+        ]);
+        final rendered = await service.render(
+          RenderPrompt(command: list.prompts.single.command),
+        );
+        expect(rendered.content, libreChat ? 'When is high tide?' : 'Hi there');
+      });
+    }
+  }
+
+  test("a LibreChat account that may use no prompts lists none, and doesn't "
+      'ask for them', () async {
+    final server = _LibreChat();
+    container = ProviderContainer(
+      overrides: [
+        selectedModelProvider.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        libreChatApiServiceProvider.overrideWithValue(server.api),
+        libreChatCapabilitiesProvider.overrideWith(
+          (ref) async => LibreChatCapabilities.minimal,
+        ),
+      ],
+    );
+    expect((await PromptsService(container).list()).prompts, isEmpty);
+    expect(server.asked, 0);
   });
 
   test('a prompt without variables is final at once', () async {
@@ -81,4 +150,38 @@ void main() {
       ),
     );
   });
+}
+
+/// A LibreChat server with one prompt.
+final class _LibreChat implements HttpClientAdapter {
+  int asked = 0;
+
+  LibreChatApiService get api => LibreChatApiService(
+    LibreChatHttpClient(
+      server: const LibreChatServer(baseUrl: 'https://chat.example.com'),
+      adapter: this,
+    ),
+  );
+
+  @override
+  Future<ResponseBody> fetch(options, stream, cancel) async {
+    expect(options.path, '/api/prompts/all');
+    asked++;
+    return ResponseBody.fromString(
+      jsonEncode([
+        {
+          '_id': 'group-1',
+          'name': 'Tides',
+          'productionPrompt': {'prompt': 'When is high tide?'},
+        },
+      ]),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

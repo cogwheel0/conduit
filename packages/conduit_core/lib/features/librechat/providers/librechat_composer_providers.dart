@@ -406,8 +406,12 @@ final libreChatPromptsProvider = FutureProvider<List<Prompt>>((ref) async {
   if (api == null) return const <Prompt>[];
   final options = await ref.watch(libreChatComposerOptionsProvider.future);
   if (!options.prompts) return const <Prompt>[];
-  final groups = await api.promptGroups();
-  return List.unmodifiable([
-    for (final group in groups) ?libreChatPromptFromGroup(group),
-  ]);
+  return readLibreChatPrompts(api);
 });
+
+/// The prompt groups of [api]'s user, as `/` commands.
+Future<List<Prompt>> readLibreChatPrompts(LibreChatApiService api) async =>
+    List.unmodifiable([
+      for (final group in await api.promptGroups())
+        ?libreChatPromptFromGroup(group),
+    ]);
