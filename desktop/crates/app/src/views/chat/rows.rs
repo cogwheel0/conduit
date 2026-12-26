@@ -4304,6 +4304,7 @@ mod activity_tests {
             total_seconds: None,
             queue_seconds: None,
             load_seconds: None,
+            hermes_recent_calls_per_second: None,
             context_length: None,
             context_tokens: None,
             incomplete: false,
