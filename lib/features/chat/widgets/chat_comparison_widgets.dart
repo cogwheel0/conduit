@@ -1,6 +1,12 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ComparisonAdmissionException, ComparisonAdmissionFailure;
+    show
+        ComparisonAdmissionException,
+        ComparisonAdmissionFailure,
+        comparisonFeaturesFor,
+        imageGenerationEnabledProvider,
+        webSearchEnabledProvider;
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart';
+import 'package:conduit_core/features/chat/services/comparison_features.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
@@ -554,11 +560,30 @@ Future<List<Model>?> showComparisonSetupSheet(
       selected != null && candidates.any((model) => model.id == selected.id)
       ? candidates.firstWhere((model) => model.id == selected.id)
       : null;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final chat = ref.read(activeConversationProvider);
+  final webSearch = ref.read(webSearchEnabledProvider);
+  final images = ref.read(imageGenerationEnabledProvider);
   return ThemedSheets.showCustom<List<Model>>(
     context: context,
     isScrollControlled: true,
-    builder: (_) =>
-        ComparisonSetupSheet(models: candidates, initialFirst: initialFirst),
+    builder: (_) => ComparisonSetupSheet(
+      models: candidates,
+      initialFirst: initialFirst,
+      featuresOf: !webSearch && !images
+          ? null
+          : (models) async {
+              final features = await comparisonFeaturesFor(
+                container,
+                models,
+                chat: chat,
+              );
+              return (
+                webSearch: webSearch ? features.webSearch : const <String>[],
+                images: images ? features.images : const <String>[],
+              );
+            },
+    ),
   );
 }
 
@@ -567,10 +592,15 @@ class ComparisonSetupSheet extends StatefulWidget {
     super.key,
     required this.models,
     this.initialFirst,
+    this.featuresOf,
   });
 
   final List<Model> models;
   final Model? initialFirst;
+
+  /// Which of the models chosen use a switch that is on, where the others
+  /// don't. Null while none is on.
+  final Future<ComparisonFeatures> Function(List<Model> models)? featuresOf;
 
   @override
   State<ComparisonSetupSheet> createState() => _ComparisonSetupSheetState();
@@ -578,6 +608,35 @@ class ComparisonSetupSheet extends StatefulWidget {
 
 class _ComparisonSetupSheetState extends State<ComparisonSetupSheet> {
   late final List<Model?> _slots = <Model?>[widget.initialFirst, null];
+  ComparisonFeatures _features = noComparisonFeatures;
+  int _choice = 0;
+
+  void _choose(int index, Model model) {
+    if (!mounted) return;
+    final choice = ++_choice;
+    setState(() {
+      _slots[index] = model;
+      _features = noComparisonFeatures;
+    });
+    final models = _slots.nonNulls.toList();
+    final featuresOf = widget.featuresOf;
+    if (featuresOf == null || models.length < _slots.length) return;
+    // Nothing is said when it can't be told: the server decides either way.
+    featuresOf(models).then((features) {
+      if (mounted && choice == _choice) setState(() => _features = features);
+    }).ignore();
+  }
+
+  List<String> _featureLines(AppLocalizations l10n) {
+    String names(List<String> ids) =>
+        comparisonModelNames(ids, widget.models).join(', ');
+    return [
+      if (_features.webSearch case final ids when ids.isNotEmpty)
+        l10n.chatCompareOnlySearches(names(ids)),
+      if (_features.images case final ids when ids.isNotEmpty)
+        l10n.chatCompareOnlyDraws(names(ids)),
+    ];
+  }
 
   String _slotTitle(AppLocalizations l10n, int index) =>
       index == 0 ? l10n.chatCompareFirstModel : l10n.chatCompareSecondModel;
@@ -593,9 +652,7 @@ class _ComparisonSetupSheetState extends State<ComparisonSetupSheet> {
         // the slot's, not the chat's model.
         title: _slotTitle(l10n, index),
         selectedModelId: _slots[index]?.id,
-        onPick: (model) {
-          if (mounted) setState(() => _slots[index] = model);
-        },
+        onPick: (model) => _choose(index, model),
       ),
     );
   }
@@ -613,21 +670,42 @@ class _ComparisonSetupSheetState extends State<ComparisonSetupSheet> {
         children: [
           _ComparisonSheetHeader(title: l10n.chatCompareModelsAction),
           const SizedBox(height: Spacing.xs),
-          Text(
-            l10n.chatCompareModelsDescription,
-            style: theme.bodySmall?.copyWith(color: theme.textSecondary),
-          ),
-          const SizedBox(height: Spacing.md),
-          for (var index = 0; index < _slots.length; index++) ...[
-            _ComparisonSlotRow(
-              key: ValueKey<String>('comparison-slot-$index'),
-              title: _slotTitle(l10n, index),
-              model: _slots[index],
-              placeholder: l10n.chatCompareChooseModel,
-              onTap: () => _pick(index),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.chatCompareModelsDescription,
+                    style: theme.bodySmall?.copyWith(
+                      color: theme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                  for (var index = 0; index < _slots.length; index++) ...[
+                    _ComparisonSlotRow(
+                      key: ValueKey<String>('comparison-slot-$index'),
+                      title: _slotTitle(l10n, index),
+                      model: _slots[index],
+                      placeholder: l10n.chatCompareChooseModel,
+                      onTap: () => _pick(index),
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                  ],
+                  for (final line in _featureLines(l10n))
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        line,
+                        style: theme.bodySmall?.copyWith(
+                          color: theme.textSecondary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-            const SizedBox(height: Spacing.sm),
-          ],
+          ),
           const SizedBox(height: Spacing.sm),
           ConduitButton(
             text: l10n.chatCompareStart,

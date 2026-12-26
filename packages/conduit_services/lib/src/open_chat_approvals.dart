@@ -50,6 +50,7 @@ extension OpenChatApprovals on TurnsService {
     final asked = session.appApprovals.values.toList();
     session.appApprovals.clear();
     session.appApprovalsSaveFailed.clear();
+    session.appApprovalsHeldBack.clear();
     for (final until in asked) {
       if (!until.isCompleted) until.complete();
     }
@@ -98,7 +99,7 @@ extension OpenChatApprovals on TurnsService {
         }
         final hermes = pendingHermesApprovalOf(_container, message);
         if (hermes != null && _appShowsHermesApproval(hermes)) {
-          found['$chatId hermes:${hermes.approvalId}'] = (until) =>
+          found['$chatId hermes:${hermes.promptKey}'] = (until) =>
               _askAppHermesApproval(session, ask, until, chatId, hermes);
         }
       }
@@ -124,7 +125,10 @@ extension OpenChatApprovals on TurnsService {
       if (!until.isCompleted) until.complete();
     }
     for (final MapEntry(:key, value: put) in found.entries) {
-      if (asked.containsKey(key)) continue;
+      if (asked.containsKey(key) ||
+          session.appApprovalsAnswering.contains(key)) {
+        continue;
+      }
       // Completed synchronously: a request taken back is settled before
       // the next is put, so a window never holds both.
       final until = asked[key] = Completer<void>.sync();
@@ -262,17 +266,23 @@ extension OpenChatApprovals on TurnsService {
   /// asks it. A new request waits for a person's answer, so an answer
   /// refused every time is tried only as often as someone answers.
   /// [saveFailed]: a window's Always could not be saved, which the new
-  /// request says (`detail.askedAgain`), as the app's card says it.
+  /// request says (`detail.askedAgain`), as the app's card says it. [heldBack]:
+  /// Tailscale held the answer back, which it says too.
   void _askAgain(
     _ChatSession session,
     String key,
     Future<void> until, {
     bool saveFailed = false,
+    Map<String, String>? heldBack,
   }) {
-    if (!identical(session.appApprovals[key]?.future, until)) return;
+    final asked = session.appApprovals[key];
+    if (asked != null && !identical(asked.future, until)) return;
     if (saveFailed) session.appApprovalsSaveFailed.add(key);
-    session.appApprovals.remove(key)!.complete();
+    if (heldBack != null) session.appApprovalsHeldBack[key] = heldBack;
+    session.appApprovals.remove(key)?.complete();
     _hostAppApprovals(session);
+    // Gone meanwhile, nothing took it.
+    session.appApprovalsHeldBack.remove(key);
   }
 
   /// Answers Direct MCP approval [id] with [choice] as the app's card does:
@@ -315,6 +325,7 @@ extension OpenChatApprovals on TurnsService {
     HermesPendingApproval approval,
   ) async {
     final account = AccountScope.capture(_container);
+    final key = '$chatId hermes:${approval.promptKey}';
     final choice = await ask.askAppHermesApproval(
       chatId: chatId,
       summary: approval.summary ?? '',
@@ -324,18 +335,30 @@ extension OpenChatApprovals on TurnsService {
       cost: _hermesApprovalCost(approval),
       approvalKind: approval.kind,
       access: approval.access,
+      heldBack: session.appApprovalsHeldBack.remove(key),
       until: until,
     );
     if (choice == null || !_appHolds(session, account)) return;
-    final answered = await resolveHermesApproval(
-      _container,
-      approval,
-      choice: choice,
-      isCurrent: () => _appHolds(session, account),
+    ({bool? told, Map<String, String>? heldBack}) sent = (
+      told: false,
+      heldBack: null,
     );
-    if (!answered) {
-      DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
-      _askAgain(session, '$chatId hermes:${approval.approvalId}', until);
+    session.appApprovalsAnswering.add(key);
+    try {
+      sent = await sentOrHeldBack(
+        () => resolveHermesApproval(
+          _container,
+          approval,
+          choice: choice,
+          isCurrent: () => _appHolds(session, account),
+        ),
+      );
+    } finally {
+      session.appApprovalsAnswering.remove(key);
+      if (sent.told != true) {
+        DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
+        _askAgain(session, key, until, heldBack: sent.heldBack);
+      }
     }
   }
 

@@ -6588,6 +6588,24 @@
   "chatCompareSecondModel": "Druhý model",
   "chatCompareChooseModel": "Vyberte model",
   "chatCompareStart": "Porovnat",
+  "chatCompareOnlySearches": "Na webu vyhledává jen {model}.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Obrázky vytváří jen {model}.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Porovnávání modelů není v tomto chatu k dispozici.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} není na tomto serveru k dispozici.} other{Modely {models} nejsou na tomto serveru k dispozici.}}",
   "@chatCompareErrorModelUnavailable": {

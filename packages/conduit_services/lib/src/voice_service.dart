@@ -106,7 +106,9 @@ final class VoiceService {
       }
       // The provider answers from a cache and refreshes behind it, and
       // straight after signing in it has neither. Ask the server itself.
-      return await api.getBackendConfig();
+      return await _container
+          .read(backendConfigProvider.notifier)
+          .answerFor(api);
     } on Object {
       // No server, or it will not say: then it offers no voice features.
       return null;
