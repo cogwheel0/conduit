@@ -491,4 +491,41 @@ void main() {
     ]);
     expect(container.read(activeChatDraftQueueProvider), isNull);
   });
+
+  for (final yes in [false, true]) {
+    testWidgets('Send Now on one of two queued messages asks, and a '
+        '${yes ? 'yes sends just that one, the other after its answer' : 'no '
+                  'leaves both as they were'}', (tester) async {
+      await mount(tester);
+      final messages = container.read(chatMessagesProvider.notifier);
+      messages.updateMessageById('a1', (m) => m.copyWith(isStreaming: true));
+      await tester.pump();
+      final queue = container.read(chatDraftQueueProvider.notifier);
+      expect(queue.enqueue('Low tide?'), isNotNull);
+      final chosen = queue.enqueue('Spring tide?')!;
+      await settle(tester);
+
+      await tester.tap(find.byKey(const Key('chat-draft-queue-row')));
+      await settle(tester);
+      await tester.tap(find.byKey(Key('chat-draft-send-now-${chosen.id}')));
+      await settle(tester);
+      await answer(tester, yes ? en.send : en.cancel);
+      if (!yes) {
+        expect(server.asked, isEmpty);
+        expect(
+          container
+              .read(activeChatDraftQueueProvider)
+              ?.drafts
+              .map((draft) => draft.text),
+          ['Low tide?', 'Spring tide?'],
+        );
+        return;
+      }
+      expect(server.asked, [
+        ['High tide?', 'At noon.', 'Spring tide?'],
+        ['High tide?', 'At noon.', 'Spring tide?', 'Low at six.', 'Low tide?'],
+      ]);
+      expect(container.read(activeChatDraftQueueProvider), isNull);
+    });
+  }
 }

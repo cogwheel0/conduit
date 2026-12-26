@@ -638,7 +638,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto QueueDraftRef': 0x719a6ac36156,
   'dto QueueEdit': 0xe887a3347085,
   'dto QueueFileRef': 0x5c4d7891dabc,
-  'dto QueueRetry': 0xf914f1564f20,
+  'dto QueueRetry': 0x36287ce2d0ab,
   'dto QueueSendNowResult': 0x6e8ea836d008,
   'dto QueueState': 0x7b6026350f3f,
   'dto QueuedAttachmentDto': 0x03f13ed876a7,

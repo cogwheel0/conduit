@@ -479,8 +479,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
   }
 
   /// Sends what waits for the user's Send. What refuses it but the question
-  /// asked first is the queue's to say, as it is sent.
-  Future<void> _sendWaiting() async {
+  /// asked first is the queue's to say, as it is sent. With [draftId], the one
+  /// message of a Send Now goes.
+  Future<void> _sendWaiting({String? draftId}) async {
     final queue = _queue;
     final container = ProviderScope.containerOf(context, listen: false);
     EarlierMessagesYes? agreed;
@@ -495,7 +496,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
       );
       if (!mayGo) return;
     } catch (_) {}
-    queue.retryAdmission(agreed: agreed);
+    queue.retryAdmission(agreed: agreed, draftId: draftId);
   }
 
   Future<void> _sendNow(QueuedChatDraft draft) async {
@@ -504,7 +505,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
     if (!mounted) return;
     if (outcome == ChatDraftSendNowOutcome.admissionFailed &&
         earlierMessagesNotSent(ref) != null) {
-      return _sendWaiting();
+      return _sendWaiting(draftId: draft.id);
     }
     switch (outcome) {
       case ChatDraftSendNowOutcome.admitted:

@@ -76,15 +76,38 @@ void _batchEndCases() {
   test(
     'a drain that fails after the commit never puts the drafts back',
     () async {
-      final s = await _Session.start();
+      final ended = Completer<void>();
+      final s = await _Session.start(
+        overrides: [
+          chatDraftQueueSendProvider.overrideWithValue(
+            (
+              ref,
+              text,
+              fileIds, {
+              required attachmentStates,
+              toolIds,
+              contextAttachments,
+              onAssistantPlaceholderCreated,
+              onCommitted,
+              agreed,
+            }) => durableSend(
+              ref,
+              text,
+              fileIds,
+              attachmentStates: attachmentStates,
+              onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+              onCommitted: onCommitted,
+            ).whenComplete(ended.complete),
+          ),
+        ],
+      );
       s.engine.drainError = StateError('drain failed');
       s.queue.enqueue('first');
       s.queue.enqueue('second');
 
       s.finishResponse();
-      await s.until(() => s.engine.drains == 1);
-      await s.until(() => s.active == null);
-      await s.settle();
+      await ended.future;
+      await pumpEventQueue();
 
       check(s.container.read(chatDraftQueueProvider)).isEmpty();
       check((await s.sentUserRows()).single.content).equals('first\n\nsecond');
@@ -98,4 +121,75 @@ void _batchEndCases() {
       check(shown[2].content).equals('first\n\nsecond');
     },
   );
+
+  for (final what in ['queued', 'edited', 'removed']) {
+    test(
+      'a yes to the Send Now of one message, ${what == 'queued' ? 'still' : what} '
+      'by then, sends ${what == 'removed' ? 'nothing' : 'just that one'}',
+      () async {
+        var asks = true;
+        final sent = <(String, EarlierMessagesYes?)>[];
+        final s = await _Session.start(
+          overrides: [
+            chatDraftQueueSendProvider.overrideWithValue((
+              ref,
+              text,
+              fileIds, {
+              required attachmentStates,
+              toolIds,
+              contextAttachments,
+              onAssistantPlaceholderCreated,
+              onCommitted,
+              agreed,
+            }) async {
+              if (agreed == null && asks) {
+                throw ChatSendNotSent('Nobody was asked.');
+              }
+              sent.add((text, agreed));
+              onCommitted?.call();
+            }),
+          ],
+        );
+        final open = s.container.read(activeConversationProvider.notifier);
+        final chat = s.container.read(activeConversationProvider);
+        open.set(
+          _conversation(
+            'local:tides',
+            const [],
+          ).copyWith(metadata: const {'backend': kDirectTransport}),
+        );
+        final yes = EarlierMessagesYes(earlierMessagesNotSent(s.container)!);
+        open.set(chat);
+        Future<void> refused() =>
+            s.reaches(() => s.active?.admissionFailed ?? false);
+
+        s.queue.enqueue('first');
+        final chosen = s.queue.enqueue('second')!;
+        s.queue.enqueue('third');
+        s.finishResponse();
+        await refused();
+        // Asked meanwhile, without a yes each time.
+        if (what == 'edited') s.queue.editDraft(chosen.id, 'second, again');
+        if (what == 'removed') s.queue.removeDraft(chosen.id);
+        await refused();
+
+        s.queue.retryAdmission(agreed: yes, draftId: chosen.id);
+        await pumpEventQueue();
+        await refused();
+        check(sent).deepEquals([
+          if (what == 'queued') ('second', yes),
+          if (what == 'edited') ('second, again', yes),
+        ]);
+        check(s.active!.drafts.map((draft) => draft.text))
+            .deepEquals(['first', 'third']);
+
+        // Gone from the queue, it takes no other's place, asked about or not.
+        asks = false;
+        final before = [...sent];
+        s.queue.retryAdmission(draftId: chosen.id);
+        await pumpEventQueue();
+        check(sent).deepEquals(before);
+      },
+    );
+  }
 }

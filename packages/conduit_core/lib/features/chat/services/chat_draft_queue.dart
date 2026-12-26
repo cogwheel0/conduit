@@ -308,6 +308,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// for.
   final Map<String, EarlierMessagesYes> _agreed = {};
 
+  /// The one draft the next batch is, by its queue: [retryAdmission] of a
+  /// refused Send Now.
+  final Map<String, String> _alone = {};
+
   /// The queues whose batch is being admitted ([_admit]). One admission runs
   /// per queue, claimed before its first wait: a drain asked for meanwhile
   /// (reading the queue can itself ask for one) never sends the same drafts
@@ -643,13 +647,22 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// Lets a queue whose last batch was refused try again, or one held after
   /// a failed answer go (the user's Send). [agreed] is the person's yes to what
   /// the batch takes along, for its own send.
-  void retryAdmission({EarlierMessagesYes? agreed}) {
+  ///
+  /// With [draftId], a refused Send Now ([sendNow]) goes on: that draft alone is
+  /// the batch, and the others wait for its answer. Gone by now, nothing goes.
+  void retryAdmission({EarlierMessagesYes? agreed, String? draftId}) {
     final queue = _active;
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
+    if (draftId != null && queue.draftById(draftId) == null) return;
     if (agreed == null) {
       _agreed.remove(queue.id);
     } else {
       _agreed[queue.id] = agreed;
+    }
+    if (draftId == null) {
+      _alone.remove(queue.id);
+    } else {
+      _alone[queue.id] = draftId;
     }
     _replace(
       queue.id,
@@ -918,6 +931,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     ];
     for (final queue in dropped) {
       _agreed.remove(queue.id);
+      _alone.remove(queue.id);
       _releaseAttachments(queue.id, [
         for (final draft in queue.drafts) ...draft.attachmentIds,
       ]);
@@ -1010,15 +1024,17 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
     if (_holds(queue)) return;
     if (queue.admissionFailed) return;
-    // One file that is still uploading, or failed, holds the whole queue.
+    final alone = queue.draftById(_alone[queue.id] ?? '');
+    final batch = alone == null ? queue.drafts : [alone];
+    // One file that is still uploading, or failed, holds the whole batch.
     final held = ref.read(queuedDraftAttachmentsProvider);
-    if (queue.drafts.any(
+    if (batch.any(
       (draft) =>
           chatDraftReadiness(queue, draft, held) != ChatDraftReadiness.ready,
     )) {
       return;
     }
-    await _admit(queue.id, [for (final draft in queue.drafts) draft.id]);
+    await _admit(queue.id, [for (final draft in batch) draft.id]);
   }
 
   /// Commits the drafts [draftIds] of one queue as a single turn.
@@ -1034,7 +1050,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   ) async {
     if (!_admitting.add(queueId)) return ChatDraftSendNowOutcome.changed;
     try {
-      return await _admitClaimed(queueId, draftIds, _agreed.remove(queueId));
+      final agreed = _agreed.remove(queueId);
+      // A yes for one draft is for no other.
+      final alone = _alone.remove(queueId);
+      final mayUse = alone == null || draftIds.every((id) => id == alone);
+      return await _admitClaimed(queueId, draftIds, mayUse ? agreed : null);
     } finally {
       _admitting.remove(queueId);
       if (ref.mounted) {
