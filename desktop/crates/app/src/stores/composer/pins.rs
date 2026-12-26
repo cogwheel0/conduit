@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use conduit_protocol::{ModelList, methods};
+use conduit_protocol::{ModelList, ModelSummary, methods};
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use super::ComposerStore;
@@ -11,11 +11,20 @@ use super::ComposerStore;
 /// The pins on their way, by model.
 pub(super) type Pins = HashMap<String, Pin>;
 
-/// The newest one's number and what it asks for, and what the server last said.
+/// The newest one's number and what it asks for; what the server last said, and
+/// to which one; and how many are still to be answered.
 pub(super) struct Pin {
-    number: u64,
+    /// None once refused: what the server says is shown from then on.
+    newest: Option<u64>,
     pinned: bool,
     confirmed: bool,
+    taken: u64,
+    out: usize,
+}
+
+/// Every row of `list` the picker can pin.
+fn rows(list: &mut ModelList) -> impl Iterator<Item = &mut ModelSummary> {
+    list.models.iter_mut().chain(&mut list.agents)
 }
 
 impl ComposerStore {
@@ -24,16 +33,16 @@ impl ComposerStore {
         let query = self.list_query();
         let (scope, session) = (self.scope, self.session);
         let seq = self.next_list_seq();
-        let confirmed = match self.pins.get(id) {
-            Some(before) => before.confirmed,
-            None => self.shows_pin(id).unwrap_or(!pinned),
-        };
-        let pin = Pin {
-            number: seq,
+        let confirmed = self.shows_pin(id).unwrap_or(!pinned);
+        let pin = self.pins.entry(id.to_string()).or_insert(Pin {
+            newest: None,
             pinned,
             confirmed,
-        };
-        self.pins.insert(id.to_string(), pin);
+            taken: 0,
+            out: 0,
+        });
+        (pin.newest, pin.pinned) = (Some(seq), pinned);
+        pin.out += 1;
         // Shown at once; the daemon's answer replaces it.
         self.show_pin(id, pinned);
         cx.notify();
@@ -64,13 +73,8 @@ impl ComposerStore {
                 if s.scope != scope || s.session != session {
                     return;
                 }
-                if result.is_ok()
-                    && let Some(pin) = s.pins.get_mut(&id)
-                {
-                    pin.confirmed = pinned;
-                }
-                let newest = s.pins.get(&id).is_some_and(|pin| pin.number == seq);
-                let settled = newest.then(|| s.pins.remove(&id)).flatten();
+                s.pin_answered(&id, seq, pinned, result.is_ok());
+                cx.notify();
                 match result {
                     // The pin answers with the chat's list: shown while that
                     // chat is (when newer than the list shown), read again
@@ -92,11 +96,6 @@ impl ComposerStore {
                     Ok(_) => s.refresh_models(cx),
                     Err(e) => {
                         log::warn!("models.setPinned: {e}");
-                        // Pinned or unpinned again since: that one says.
-                        if let Some(pin) = settled {
-                            s.show_pin(&id, pin.confirmed);
-                            cx.notify();
-                        }
                         s.refresh_models(cx);
                     }
                 }
@@ -105,12 +104,37 @@ impl ComposerStore {
         .detach();
     }
 
+    /// Pin `seq` of model `id` is answered: the newest one is shown, or once
+    /// that is refused what the server took last, whichever answer came first.
+    fn pin_answered(&mut self, id: &str, seq: u64, pinned: bool, taken: bool) {
+        let Some(pin) = self.pins.get_mut(id) else {
+            return;
+        };
+        pin.out -= 1;
+        if taken && seq > pin.taken {
+            (pin.taken, pin.confirmed) = (seq, pinned);
+        } else if !taken && pin.newest == Some(seq) {
+            pin.newest = None;
+        }
+        if pin.newest.is_none() {
+            pin.pinned = pin.confirmed;
+        }
+        let (shown, last) = (pin.pinned, pin.out == 0);
+        if last {
+            self.pins.remove(id);
+        }
+        self.show_pin(id, shown);
+    }
+
     /// A list can be older than the pins on their way, which stay shown.
     pub(super) fn lay_pins_over(&mut self, list: &mut ModelList) {
-        for m in &mut list.models {
+        for m in rows(list) {
             if let Some(pin) = self.pins.get_mut(&m.id) {
                 pin.confirmed = m.pinned;
-                m.pinned = pin.pinned;
+                match pin.newest {
+                    Some(_) => m.pinned = pin.pinned,
+                    None => pin.pinned = m.pinned,
+                }
             }
         }
     }
@@ -119,7 +143,7 @@ impl ComposerStore {
     fn shows_pin(&self, id: &str) -> Option<bool> {
         let kept = self.picker_list.as_ref().map(|k| &k.list);
         let mut lists = self.models.iter().chain(kept);
-        lists.find_map(|list| Some(list.models.iter().find(|m| m.id == id)?.pinned))
+        lists.find_map(|list| Some(super::find_model(list, id)?.pinned))
     }
 
     /// Shows the pin of model `id` in the list, and on the row the open picker
@@ -127,7 +151,7 @@ impl ComposerStore {
     fn show_pin(&mut self, id: &str, pinned: bool) {
         let kept = self.picker_list.as_mut().map(|k| &mut k.list);
         for list in self.models.as_mut().into_iter().chain(kept) {
-            if let Some(m) = list.models.iter_mut().find(|m| m.id == id) {
+            if let Some(m) = rows(list).find(|m| m.id == id) {
                 m.pinned = pinned;
             }
         }
@@ -140,8 +164,8 @@ mod tests {
 
     use gpui_kit::TestAppContext;
 
-    use super::super::find_model;
     use super::super::tests::{model, store};
+    use super::super::{DraftKey, find_model};
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
@@ -275,6 +299,52 @@ mod tests {
             });
             cx.run_until_parked();
             store.read_with(cx, |s, _| assert_eq!(is_pinned(s, "b"), first_taken));
+        }
+    }
+
+    /// The newest pin is refused before the older one is taken: the row ends as
+    /// the server has it, a coding agent's as well as a model's.
+    #[gpui_kit::test]
+    fn an_older_pin_taken_after_the_newest_was_refused_counts(cx: &mut TestAppContext) {
+        let list = |rows: Vec<ModelSummary>, agents: Vec<ModelSummary>| ModelList {
+            models: rows,
+            agents,
+            selected_id: Some("a".into()),
+            ..Default::default()
+        };
+        for agent in [false, true] {
+            let daemon = FakeDaemon::new();
+            let a = || vec![model("a", "Alder")];
+            daemon.returns::<methods::ModelsList>(list(a(), vec![]));
+            daemon.once::<methods::ModelsList>(Ok(if agent {
+                list(a(), vec![model("b", "Birch")])
+            } else {
+                list(vec![model("a", "Alder"), model("b", "Birch")], vec![])
+            }));
+            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+            let store = store(&daemon, Arc::default(), cx);
+            // A saved chat: a temporary one offers no coding agent.
+            let chat = DraftKey {
+                chat_id: Some("c1".into()),
+                folder_id: None,
+            };
+            store.update(cx, |s, cx| s.switch_draft(Some(chat), "", cx));
+            cx.run_until_parked();
+            store.update(cx, |s, cx| s.picker_opened(cx));
+            cx.run_until_parked();
+            daemon.on::<methods::ModelsSetPinned>(|_| Err(refused()));
+            daemon.once::<methods::ModelsSetPinned>(Ok(list(a(), vec![])));
+            let older = daemon.hold_one::<methods::ModelsSetPinned>(0);
+            store.update(cx, |s, cx| {
+                s.set_pinned("b", true, cx);
+                assert!(is_pinned(s, "b"), "not shown at once");
+                s.set_pinned("b", false, cx);
+            });
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| assert!(!is_pinned(s, "b")));
+            older.release();
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| assert!(is_pinned(s, "b"), "{agent}"));
         }
     }
 }
