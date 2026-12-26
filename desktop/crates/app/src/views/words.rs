@@ -11,6 +11,7 @@ use conduit_protocol::{
 
 use crate::l10n::L10n;
 use crate::stores::accounts::AccountNotice;
+use crate::stores::ui_requests::Card;
 
 /// Apple's on-device engine's failure (the daemon's `appleFailure.*` and
 /// `appleUnavailable.*` types) in this language; None for another type,
@@ -85,6 +86,24 @@ pub fn tailscale_always_words(args: &BTreeMap<String, String>, l10n: &L10n) -> O
     let reason = AlwaysReason::of(arg("reason"));
     (arg("routing") == Some("always") || reason == AlwaysReason::ListUnread)
         .then(|| tailscale_always_said(reason, l10n))
+}
+
+/// The same for a card the daemon put again, as Tailscale held its last answer
+/// back (`detail.heldBack`).
+pub fn held_back_words(detail: &serde_json::Value, l10n: &L10n) -> Option<String> {
+    let args = serde_json::from_value(detail.get("heldBack")?.clone()).ok()?;
+    tailscale_always_words(&args, l10n)
+}
+
+/// What the card of a Hermes question says when its answer did not arrive:
+/// why, when it was `refused` for Tailscale.
+pub fn hermes_answer_failed(card: &Card, refused: Option<&RpcError>, l10n: &L10n) -> String {
+    refused
+        .and_then(|error| tailscale_always_refusal(error, l10n))
+        .unwrap_or_else(|| match card {
+            Card::HermesClarify { .. } => l10n.hermes_clarify_send_failed(),
+            _ => l10n.desktop_approval_failed(),
+        })
 }
 
 /// Why a server set to Always use Tailscale, or one that may be, was not
