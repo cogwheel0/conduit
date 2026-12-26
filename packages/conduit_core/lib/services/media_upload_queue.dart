@@ -282,10 +282,6 @@ extension _UploadExecution on MediaUploadCoordinator {
       return;
     }
 
-    // As above, asked once: what was attached before the right went still goes.
-    if (!_ref.read(openWebUiAttachingSwitchedOnProvider)) {
-      throw const UploadsNotAllowedException();
-    }
     // Upload all files (including images) to the server — mirrors OpenWebUI:
     // images go to /api/v1/files/ and the server resolves them when sending to
     // the LLM. The queue is owned by attachmentUploadQueueProvider (one
@@ -314,6 +310,20 @@ extension _UploadExecution on MediaUploadCoordinator {
     // provider rebuilds on a server switch (unlike a FutureProvider.future).
     await uploader.ready;
     _throwIfOperationNotActive(filePath, inflight);
+
+    // As above, asked once: what was attached before the right went still goes,
+    // a share's file that an earlier attempt queued too.
+    final durableKey = nativeShareIdentity == null
+        ? null
+        : nativeShareReceiptKey(nativeShareIdentity);
+    if (durableKey == null ||
+        !uploader.queue.any((item) => item.durableKey == durableKey)) {
+      await accountPermissionsRead(_ref.read);
+      _throwIfOperationNotActive(filePath, inflight);
+      if (!_ref.read(openWebUiAttachingSwitchedOnProvider)) {
+        throw const UploadsNotAllowedException();
+      }
+    }
 
     // For images: convert unsupported formats to JPEG for compatibility.
     String uploadPath = filePath;
@@ -415,9 +425,6 @@ extension _UploadExecution on MediaUploadCoordinator {
       // unlinked. The owner hold itself is memory-only and cannot close this
       // crash window.
       inflight.expectCancelHandler();
-      final durableKey = nativeShareIdentity == null
-          ? null
-          : nativeShareReceiptKey(nativeShareIdentity);
       final enqueueResult = await uploader.enqueueOrJoin(
         filePath: uploadPath,
         fileName: uploadFileName,

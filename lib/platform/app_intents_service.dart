@@ -9,6 +9,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'conduit_platform_apis.g.dart';
 
+import 'package:conduit_core/features/chat/composer/composer_availability.dart'
+    show composerAttachmentKinds;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -904,11 +906,13 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
           url.startsWith('https://youtube.com') ||
           url.startsWith('https://m.youtube.com');
 
-      // Try to fetch the URL content first
+      // Try to fetch the URL content first, once what the account may do is
+      // known: its server would read a page for it all the same.
       String? content;
       String? name;
       String? collectionName;
       final api = ref.read(apiServiceProvider);
+      if (api != null) await accountPermissionsRead(ref.read);
       if (api != null && ref.read(openWebUiWebPagesSwitchedOnProvider)) {
         final result = isYoutube
             ? await api.processYoutube(url: url)
@@ -927,14 +931,14 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
           : 'Please summarize or analyze this page:';
 
       // Reset chat first, then add attachments (startNewChat clears attachments)
-      await _prepareChatWithOptions(
-        prompt: prompt,
-        focusComposer: true,
-        resetChat: true,
-      );
+      await _prepareChatWithOptions(resetChat: true);
 
-      // Add attachments after reset so they aren't cleared
-      final bool contentAttached = content != null && content.isNotEmpty;
+      // Add attachments after reset so they aren't cleared. A page the new
+      // chat's model doesn't take would only keep the message from being sent:
+      // the link goes into the words then, as when there is no page.
+      final bool contentAttached =
+          content != null && content.isNotEmpty && await _newChatTakesPages();
+      _fillComposer(contentAttached ? prompt : '$prompt\n$url');
       if (contentAttached) {
         final notifier = ref.read(contextAttachmentsProvider.notifier);
         if (isYoutube) {
@@ -1014,11 +1018,15 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       );
       return {
         'success': false,
-        'error':
-            error is AttachmentRouteRefusedException &&
-                error.refusal == ChatSendRefusal.temporaryChatNotAllowed
-            ? currentAppLocalizations().temporaryChatNotAllowed
-            : 'Unable to send the image. Please try again.',
+        'error': switch (error) {
+          AttachmentRouteRefusedException(
+            refusal: ChatSendRefusal.temporaryChatNotAllowed,
+          ) =>
+            currentAppLocalizations().temporaryChatNotAllowed,
+          UploadsNotAllowedException() =>
+            currentAppLocalizations().fileRefusalUploadsNotAllowed,
+          _ => 'Unable to send the image. Please try again.',
+        },
       };
     } finally {
       await ownership.cleanupIfUntransferred();
@@ -1068,14 +1076,29 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       startNewChat(ref);
     }
 
+    _fillComposer(prompt, focus: focusComposer);
+  }
+
+  void _fillComposer(String? prompt, {bool focus = true}) {
     if (prompt != null && prompt.isNotEmpty) {
       ref.read(prefilledInputTextProvider.notifier).set(prompt);
     }
 
-    if (focusComposer) {
+    if (focus) {
       final tick = ref.read(inputFocusTriggerProvider);
       ref.read(inputFocusTriggerProvider.notifier).set(tick + 1);
     }
+  }
+
+  /// Whether the message box offers web pages with the model the new chat gets,
+  /// once that is worked out.
+  Future<bool> _newChatTakesPages() async {
+    final model = await modelForUnpickedSend(ref.read);
+    if (!ref.mounted) throw StateError('App not ready');
+    return composerAttachmentKinds(
+      ref.read,
+      model ?? ref.read(selectedModelProvider),
+    ).web;
   }
 
   Future<void> _startVoiceCall() async {

@@ -13,6 +13,7 @@ import '../../../shared/theme/theme_extensions.dart';
 
 // app_theme not required here; using theme extension tokens
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import 'dart:io' show Platform;
 import 'dart:async';
@@ -3026,10 +3027,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return _openWebUiSkillsAvailable;
     }
     if (_currentPromptCommand.startsWith('@')) return _modelMentionsAvailable;
-    final model = ref.read(selectedModelProvider);
-    return !(model != null &&
-        isHermesModel(model) &&
-        _currentPromptCommand.startsWith('#'));
+    return !_currentPromptCommand.startsWith('#') ||
+        composerContextAvailable(ref.read, ref.read(selectedModelProvider));
   }
 
   bool get _canConfirmPromptSelection {
@@ -4067,34 +4066,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         } catch (_) {}
       });
     });
-    ref.listen<bool>(webSearchAvailableProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<bool>(webSearchEnabledProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<bool>(imageGenerationAvailableProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
     ref.watch(openRouterImageListNeededProvider);
-    ref.listen<bool>(imageGenerationEnabledProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<CodeInterpreterOffer?>(codeInterpreterOfferProvider, (
-      previous,
-      next,
-    ) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<List<String>>(selectedToolIdsProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<List<String>>(selectedFilterIdsProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
-    ref.listen<AsyncValue<List<Tool>>>(toolsListProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
-    });
+    for (final offered in <ProviderListenable<Object?>>[
+      webSearchAvailableProvider,
+      webSearchEnabledProvider,
+      imageGenerationAvailableProvider,
+      imageGenerationEnabledProvider,
+      codeInterpreterOfferProvider,
+      selectedToolIdsProvider,
+      selectedFilterIdsProvider,
+      toolsListProvider,
+      hermesCapabilitiesProvider,
+      openWebUiAttachingSwitchedOnProvider,
+      openWebUiWebPagesSwitchedOnProvider,
+    ]) {
+      ref.listen(offered, (_, _) => _scheduleNativeKeyboardAttachmentSync());
+    }
     ref.listen<Model?>(selectedModelProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
       // A LibreChat model takes no `@` mention: a model list already open
@@ -4109,9 +4096,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _clearContextSuggestions();
         _hidePromptOverlay();
       }
-    });
-    ref.listen(hermesCapabilitiesProvider, (previous, next) {
-      _scheduleNativeKeyboardAttachmentSync();
     });
 
     // What the open chat's answer allows (the core's busy rule): any reply
