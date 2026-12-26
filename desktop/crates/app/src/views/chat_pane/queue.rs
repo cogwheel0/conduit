@@ -325,17 +325,13 @@ impl ChatPane {
                 Outcome::Unknown => {
                     edit.edit_id = answer.edit_id;
                     edit.edit_text = Some(saved.to_string());
-                    self.toast(
-                        NoticeLevel::Warning,
-                        l10n.desktop_hermes_queue_edit_unknown(),
-                        cx,
-                    );
+                    self.toast(NoticeLevel::Warning, l10n.hermes_queue_edit_unknown(), cx);
                 }
                 outcome if shown => {
                     let message = match outcome {
-                        Outcome::Started => l10n.desktop_hermes_queue_edit_started(),
-                        Outcome::Unsupported => l10n.desktop_hermes_queue_edit_unsupported(),
-                        _ => l10n.desktop_hermes_queue_edit_gone(),
+                        Outcome::Started => l10n.hermes_queue_edit_started(),
+                        Outcome::Unsupported => l10n.hermes_queue_edit_unsupported(),
+                        _ => l10n.hermes_queue_edit_gone(),
                     };
                     words_back(self, message, window, cx);
                 }
@@ -389,15 +385,9 @@ impl ChatPane {
         let l10n = cx.l10n().clone();
         let (level, message) = match result.map(|answer| answer.outcome) {
             Ok(Outcome::Done) => (NoticeLevel::Info, l10n.queued_draft_removed()),
-            Ok(Outcome::Started) => (
-                NoticeLevel::Warning,
-                l10n.desktop_hermes_queue_remove_started(),
-            ),
-            Ok(Outcome::Gone) => (NoticeLevel::Info, l10n.desktop_hermes_queue_remove_gone()),
-            Ok(Outcome::Unknown) => (
-                NoticeLevel::Warning,
-                l10n.desktop_hermes_queue_remove_unknown(),
-            ),
+            Ok(Outcome::Started) => (NoticeLevel::Warning, l10n.hermes_queue_remove_started()),
+            Ok(Outcome::Gone) => (NoticeLevel::Info, l10n.hermes_queue_remove_gone()),
+            Ok(Outcome::Unknown) => (NoticeLevel::Warning, l10n.hermes_queue_remove_unknown()),
             Ok(Outcome::Unsupported) => (NoticeLevel::Warning, l10n.desktop_action_failed()),
             Err(e) => {
                 log::warn!("hermes.work.removeQueued: {e}");

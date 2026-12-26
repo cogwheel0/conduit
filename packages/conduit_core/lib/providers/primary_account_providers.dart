@@ -23,6 +23,10 @@ export 'package:conduit_core/providers/backend_mode_providers.dart'
 @immutable
 final class PrimaryAccountRef {
   const PrimaryAccountRef(this.kind, this.id);
+  const PrimaryAccountRef.openWebUi(this.id)
+    : kind = PrimaryAccountKind.openWebUi;
+  const PrimaryAccountRef.libreChat(this.id)
+    : kind = PrimaryAccountKind.libreChat;
 
   final PrimaryAccountKind kind;
   final String? id;

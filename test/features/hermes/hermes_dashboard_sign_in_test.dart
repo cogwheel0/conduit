@@ -85,7 +85,7 @@ void main() {
             ),
           ]),
         sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
-        takesRules: Future.value(false),
+        takes: Future.value(WebViewRules.none),
       );
       addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
       final bridge = NativeSheetBridge.instance;
@@ -164,7 +164,7 @@ void main() {
       TailscaleWebViewGate.debugEmbedRule = (
         router: router,
         sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
-        takesRules: Future.value(true),
+        takes: Future.value(WebViewRules.someHosts),
       );
       addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
       final bridge = NativeSheetBridge.instance;
@@ -227,7 +227,7 @@ void main() {
     TailscaleWebViewGate.debugEmbedRule = (
       router: router,
       sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
-      takesRules: Future.value(true),
+      takes: Future.value(WebViewRules.someHosts),
     );
     addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
     final bridge = NativeSheetBridge.instance;
@@ -283,7 +283,7 @@ void main() {
         if (!asked.isCompleted) asked.complete();
         return rule.future;
       }),
-      takesRules: Future.value(true),
+      takes: Future.value(WebViewRules.someHosts),
     );
     addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
     final bridge = NativeSheetBridge.instance;

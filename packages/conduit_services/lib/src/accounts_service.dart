@@ -659,7 +659,7 @@ final class AccountsService {
     bool Function()? stillAdding;
     void Function()? endAddition;
     if (activeId != null) {
-      addition.begin(activeId);
+      addition.begin(PrimaryAccountRef.openWebUi(activeId));
       stillAdding = addition.stillInProgress();
       endAddition = addition.endLater();
     }
@@ -941,7 +941,7 @@ final class AccountsService {
     final origin = _container.read(accountAdditionOriginProvider);
     if (origin == null) return;
     final active = _container.read(settledActiveAccountIdProvider);
-    if (active != null && active != origin) {
+    if (active != null && origin != PrimaryAccountRef.openWebUi(active)) {
       _container.read(accountAdditionOriginProvider.notifier).end(origin);
     }
   }

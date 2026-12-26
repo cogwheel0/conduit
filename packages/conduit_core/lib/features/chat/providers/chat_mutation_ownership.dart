@@ -104,6 +104,9 @@ ChatMutationOwnerToken captureChatMutationOwner(
 /// send uses these and never asks again: what changes later is the next
 /// message's. Only a server that turns out to keep every chat temporary
 /// ([_chatsAreKeptTemporary]) still makes an unstored one so.
+///
+/// [question] takes what the send's question about its Hermes chat says to the
+/// session it starts.
 typedef ChatSendOwner = ({
   Object? api,
   Object? authSessionEpoch,
@@ -113,9 +116,27 @@ typedef ChatSendOwner = ({
   List<ChatContextAttachment> tray,
   bool temporary,
   String? folderId,
+  HermesHistoryQuestion question,
 });
 
-ChatSendOwner captureChatSendOwner(dynamic ref) {
+/// What one send, or one answer asked for again, is told of its Hermes chat
+/// before it goes on in another session: whether the messages so far go along.
+/// It goes with that send alone, so no other can change it.
+final class HermesHistoryQuestion {
+  bool _asked = false;
+  bool? _goesAlong;
+
+  /// The gateway said the same before anything of the chat was changed for
+  /// the send: it is not asked again, and what was said stays true. A session
+  /// made with the messages is refused by a gateway that takes none.
+  bool _settled = false;
+}
+
+/// Asked again within one send, that send keeps its [question].
+ChatSendOwner captureChatSendOwner(
+  dynamic ref, {
+  HermesHistoryQuestion? question,
+}) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
   return (
     api: _readApiServiceOrNull(ref),
@@ -130,6 +151,7 @@ ChatSendOwner captureChatSendOwner(dynamic ref) {
     folderId: chat == null
         ? ref.read(pendingFolderIdProvider) as String?
         : chat.folderId,
+    question: question ?? HermesHistoryQuestion(),
   );
 }
 
@@ -143,6 +165,7 @@ ChatSendOwner _askedAsTemporary(ChatSendOwner asked) => (
   tray: asked.tray,
   temporary: true,
   folderId: asked.folderId,
+  question: asked.question,
 );
 
 /// Whether a new chat sent now is a temporary one: the switch is on, or the
