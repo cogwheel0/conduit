@@ -102,8 +102,12 @@ void main() {
     /// was sent too often): it lists the recordings again at each change.
     Future<NoteRecordingState> shownAfter(Future<void> Function() act) async {
       final shown = Completer<NoteRecordingState>();
+      final listed = Completer<void>();
+      api.answer = listed.future;
       final window = changes.stream.listen((_) async {
         final now = (await notes.recordings('kiln-log')).recordings.single;
+        // Refused only once the window has read the list meanwhile.
+        if (api.sent > 0 && !listed.isCompleted) listed.complete();
         if (shown.isCompleted) return;
         if (api.sent > 5 || now.state == NoteRecordingState.failed) {
           shown.complete(now.state);
@@ -174,6 +178,9 @@ final class _RefusingApi extends ApiService {
   /// How often a file was sent.
   int sent = 0;
 
+  /// The refusal comes once this is there.
+  Future<void>? answer;
+
   @override
   Future<List<FileInfo>?> searchFilesForSession({
     String? query,
@@ -194,6 +201,7 @@ final class _RefusingApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     sent++;
+    await answer;
     final options = RequestOptions(path: '/api/v1/files/');
     throw DioException.badResponse(
       statusCode: 413,

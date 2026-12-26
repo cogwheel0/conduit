@@ -131,6 +131,10 @@ class NoteAttachmentsController {
   bool _isUploading = false;
   bool _disposed = false;
   CancelToken? _activeCancelToken;
+
+  /// The recording [_activeCancelToken] is for, and the client it is sent
+  /// over.
+  ({String id, ApiService api})? _active;
   ProviderSubscription<ConnectivityStatus>? _connectivitySubscription;
   ProviderSubscription<Object>? _authEpochSubscription;
 
@@ -360,7 +364,9 @@ class NoteAttachmentsController {
 
   /// Reads the recordings this note (and the ids it was remapped from) still
   /// has on disk, and retries them when online.
-  /// Those that failed too, unless [retryFailed] is false.
+  /// Those that failed too, unless [retryFailed] is false. Not one that is on
+  /// its way: how that ends is not known yet. One that goes over a client
+  /// replaced since, or was called off, comes to nothing here and is retried.
   Future<void> loadPending({bool retryFailed = true}) =>
       _admit<void>(() => _loadPending(retryFailed: retryFailed), null);
 
@@ -439,9 +445,15 @@ class NoteAttachmentsController {
       _notify();
       if (_container.read(connectivityStatusProvider) ==
           ConnectivityStatus.online) {
+        final active = _active;
+        final onItsWay =
+            _activeCancelToken != null && identical(active?.api, api)
+            ? active?.id
+            : null;
         final waiting = [
           for (final item in _pending)
-            if (retryFailed || item.status != NoteAudioUploadStatus.failed)
+            if (item.id != onItsWay &&
+                (retryFailed || item.status != NoteAudioUploadStatus.failed))
               item.id,
         ];
         if (waiting.isNotEmpty) _track(retry(ids: waiting));
@@ -512,6 +524,7 @@ class NoteAttachmentsController {
     final ApiAuthSnapshot authSnapshot = api.captureAuthSnapshot();
     final CancelToken cancelToken = CancelToken();
     _activeCancelToken = cancelToken;
+    _active = (id: id, api: api);
 
     final Completer<void> attempt = _attempts[id] = Completer<void>();
     _inFlight.add(id);
