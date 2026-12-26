@@ -10073,14 +10073,17 @@ const Map<String, String> protocolGoldens = <String, String>{
     "kind": "html",
     "source": "<p>Tides</p>",
     "argsText": ""
-  }
+  },
+  "reportsHeight": true
 }''',
 
   'embedDocument': r'''
 {
   "html": "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
   "baseUrl": "https://embed.conduit.local/",
-  "pageScript": ""
+  "pageScript": "",
+  "frameScripts": "(() => {})();",
+  "contentRules": "[]"
 }''',
 
   'madeArtifact': r'''

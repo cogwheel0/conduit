@@ -73,6 +73,7 @@ pub fn wait(cx: &App) -> Option<Task<()>> {
             args_text: String::new(),
             app: None,
         },
+        reports_height: false,
     };
     Some(cx.spawn(async move |cx| {
         while rpc

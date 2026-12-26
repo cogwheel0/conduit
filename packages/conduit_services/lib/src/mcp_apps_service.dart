@@ -10,6 +10,7 @@ import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleRouterProvider;
 import 'package:conduit_core/features/tailscale/services/tailscale_page_script.dart';
@@ -296,45 +297,49 @@ final class McpAppsService {
   Future<EmbedDocument> embedDocument(EmbedDocumentQuery request) async {
     final embed = request.embed;
     final source = embed.source ?? '';
+    final remotePage = isRemoteWebEmbedSource(source);
     final page = switch (embed.kind) {
-      EmbedKind.html when source.trim().isNotEmpty &&
-          !isRemoteWebEmbedSource(source) =>
-        webEmbedPage(
-          source,
-          argsText: embed.argsText,
-          serverRule: await _serverRule(),
-          network: embedNetwork,
-          fillAvailableHeight: true,
-        ),
-      EmbedKind.url when isRemoteWebEmbedSource(source) => webEmbedPage(
-        source,
-        network: embedNetwork,
-        fillAvailableHeight: true,
-      ),
+      EmbedKind.html when source.trim().isNotEmpty && !remotePage => source,
+      EmbedKind.url when remotePage => source,
       _ => null,
     };
-    if (page == null) {
+    final html = page == null
+        ? null
+        : webEmbedPage(
+            page,
+            argsText: remotePage ? '' : embed.argsText,
+            serverRule: remotePage ? '' : await _serverRule(),
+            network: embedNetwork,
+            fillAvailableHeight: true,
+            toHost: request.reportsHeight ? pageToHost : null,
+          );
+    if (html == null) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'a ${embed.kind.name} embed with no page to show',
       );
     }
-    final remote = isRemoteWebEmbedSource(source)
-        ? resolveRemoteWebEmbedUri(source)
-        : null;
+    final remote = remotePage ? resolveRemoteWebEmbedUri(source) : null;
     if (!(await embedReady?.call(remote) ?? true)) {
       throw const RpcError(
         code: ConduitErrorCodes.connectionFailed,
         debugMessage: 'the web views have no Tailscale rule for this embed',
       );
     }
+    final blocked = embedNetwork == WebEmbedNetwork.blocked;
     return EmbedDocument(
-      html: page,
+      html: html,
       baseUrl: webEmbedBaseUrl(source),
+      frameScripts: blocked
+          ? webEmbedFrameScripts(source, reportsHeight: request.reportsHeight)
+          : '',
+      contentRules: blocked && !remotePage
+          ? jsonEncode(webViewHostRules())
+          : null,
       pageScript: [
         // A tapped link asks for a window: only the browser knows of the touch.
         webEmbedLinksScript(
-          held: embedNetwork == WebEmbedNetwork.blocked,
+          held: blocked && !remotePage,
           android: false,
         ),
         tailscalePageScript(

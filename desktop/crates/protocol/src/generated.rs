@@ -9301,6 +9301,11 @@ pub struct DirectContextLimit {
 #[serde(rename_all = "camelCase")]
 pub struct EmbedDocumentQuery {
     pub embed: EmbedDto,
+    /// Whether the page tells its content's height, for a window that shows it
+    /// at that height: it posts `{"type":"height","height":N}`, in points, to
+    /// the web view's message handler `conduitHost`, from its main frame.
+    #[serde(default)]
+    pub reports_height: bool,
 }
 
 /// Reply to `embeds.document`: the page an embed is shown as, made by the
@@ -9318,6 +9323,15 @@ pub struct EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     #[serde(default)]
     pub page_script: String,
+    /// Run this too in every frame, before the page's own scripts; empty where
+    /// the host's network setting lets a page load.
+    #[serde(default)]
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that let the page load
+    /// nothing: set them before it loads, and load none where they can't be
+    /// set. Null for a page that may load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_rules: Option<String>,
 }
 
 /// Params for `embeds.htmlFile`: a file's `text`, with the name and type its
@@ -35131,8 +35145,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x41160ffc543a, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
-    0xd7f9d2c2fc75, // dto EmbedDocument
-    0x4654565a69cc, // dto EmbedDocumentQuery
+    0xc70120777e51, // dto EmbedDocument
+    0x9d6b3293cfef, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
     0xe40540ba1423, // dto EventSubscription
