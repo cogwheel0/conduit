@@ -5853,7 +5853,7 @@
   "artifactSaveDeclined": "Le modifiche non vengono salvate, come hai scelto. Per consentirlo, chiudi questa pagina e riaprila.",
   "artifactSaveFailed": "Una modifica non è stata salvata.",
   "artifactSaveTitle": "Consentire a “{title}” di salvare le modifiche?",
-  "artifactSaveMessage": "Ciò che modifichi in questa pagina viene salvato sul tuo server. Lo vedono tutti quelli che possono aprire la pagina. La tua risposta vale finché non chiudi la pagina.",
+  "artifactSaveMessage": "Ciò che modifichi in questa pagina viene salvato sul tuo server. Lo vedono tutti quelli che possono aprire la pagina. Può leggerlo anche un modello, quando qualcuno usa la pagina in una chat. La tua risposta vale finché non chiudi la pagina.",
   "answerErrorUnreachable": "Impossibile raggiungere {name}. Controlla la connessione, poi riprova.",
   "answerErrorTimedOut": "{name} ha impiegato troppo tempo a rispondere. Riprova.",
   "answerErrorCutOff": "La risposta si è interrotta prima di essere completa. Riprova.",

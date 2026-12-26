@@ -5853,7 +5853,7 @@
   "artifactSaveDeclined": "Los cambios no se guardan, como elegiste. Para permitirlo, cierra esta página y vuelve a abrirla.",
   "artifactSaveFailed": "Un cambio no se guardó.",
   "artifactSaveTitle": "¿Permitir que «{title}» guarde cambios?",
-  "artifactSaveMessage": "Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. Tu respuesta vale hasta que cierres la página.",
+  "artifactSaveMessage": "Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. También puede leerlo un modelo cuando alguien usa la página en un chat. Tu respuesta vale hasta que cierres la página.",
   "answerErrorUnreachable": "No se pudo conectar con {name}. Comprueba tu conexión e inténtalo de nuevo.",
   "answerErrorTimedOut": "{name} tardó demasiado en responder. Inténtalo de nuevo.",
   "answerErrorCutOff": "La respuesta se detuvo antes de terminar. Inténtalo de nuevo.",

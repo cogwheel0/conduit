@@ -5852,7 +5852,7 @@
   "artifactSaveDeclined": "Wijzigingen worden niet opgeslagen, zoals je hebt gekozen. Sluit deze pagina en open die opnieuw om het toe te staan.",
   "artifactSaveFailed": "Een wijziging is niet opgeslagen.",
   "artifactSaveTitle": "Mag ‘{title}’ wijzigingen opslaan?",
-  "artifactSaveMessage": "Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Je antwoord geldt tot je de pagina sluit.",
+  "artifactSaveMessage": "Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Ook een model kan het lezen, als iemand de pagina in een chat gebruikt. Je antwoord geldt tot je de pagina sluit.",
   "answerErrorUnreachable": "{name} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
   "answerErrorTimedOut": "{name} deed te lang over het antwoord. Probeer het opnieuw.",
   "answerErrorCutOff": "Het antwoord stopte voordat het af was. Probeer het opnieuw.",
