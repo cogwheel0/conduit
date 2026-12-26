@@ -5822,6 +5822,7 @@
   "fileRefusalAttachedElsewhere": "Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.",
   "queuedFileForAnotherModel": "{name} a été joint pour un autre modèle. Choisissez à nouveau ce modèle ou retirez le fichier.",
   "fileRefusalAttachedForAnotherModel": "{name} a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau.",
+  "fileRefusalUploadsNotAllowed": "Votre compte Open WebUI ne peut pas ajouter de fichiers. Demandez à l'administrateur.",
   "fileRefusalNotSentWithEdit": "{name} ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint.",
   "fileRefusalNotRegenerated": "Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.",
   "attachmentLeftOut": "Le modèle n'a pas reçu {name}, joint plus tôt dans le chat.",
