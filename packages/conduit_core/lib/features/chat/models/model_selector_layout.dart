@@ -80,7 +80,22 @@ ModelSelectorLayout buildModelSelectorLayout({
   if (selectedModel != null && featuredIds.add(selectedModel.id)) {
     featured.add(selectedModel);
   }
+  return _layoutPast(featured, all, sectionOf);
+}
 
+/// What a search of the picker looks through: all of [models], the featured
+/// ones too, each in its place in [ModelSelectorLayout.more] or its section.
+ModelSelectorLayout modelSelectorSearchLayout({
+  required Iterable<Model> models,
+  ModelSelectorSectionKey? Function(Model model)? sectionOf,
+}) => _layoutPast(const [], models, sectionOf);
+
+ModelSelectorLayout _layoutPast(
+  List<Model> featured,
+  Iterable<Model> all,
+  ModelSelectorSectionKey? Function(Model model)? sectionOf,
+) {
+  final featuredIds = <String>{for (final model in featured) model.id};
   final more = <Model>[];
   final grouped = <String, ({int order, List<Model> models})>{};
   for (final model in all) {
