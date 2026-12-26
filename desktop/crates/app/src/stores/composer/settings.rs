@@ -16,6 +16,12 @@ pub(super) struct Asked {
     model_id: String,
 }
 
+impl Asked {
+    pub(super) fn is_for(&self, model_id: Option<&str>) -> bool {
+        model_id == Some(self.model_id.as_str())
+    }
+}
+
 /// What the model menu's options answer for: the model, the chat, and a new
 /// one's own settings, which can set the effort.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,18 +72,18 @@ impl ComposerStore {
     /// Whether the answer to `asked` is still this composer's: same account,
     /// same daemon session, same draft, same model.
     pub(super) fn still_asking(&self, asked: &Asked) -> bool {
-        self.scope == asked.scope
-            && self.session == asked.session
-            && asked.round.is_none_or(|round| round == self.draft_round)
-            && self
-                .selected_model()
-                .is_some_and(|m| m.id == asked.model_id)
+        asked.round.is_none_or(|round| round == self.draft_round) && self.asked_of_shown(asked)
     }
 
-    /// Whether `asked` was asked for `model_id`, by this account and daemon
-    /// session.
-    pub(super) fn asked_of(&self, asked: &Asked, model_id: &str) -> bool {
-        self.scope == asked.scope && self.session == asked.session && asked.model_id == model_id
+    /// Whether `asked` was asked for the model shown, by this account and
+    /// daemon session.
+    pub(super) fn asked_of_shown(&self, asked: &Asked) -> bool {
+        self.asked_here(asked) && asked.is_for(self.selected_model().map(|m| m.id.as_str()))
+    }
+
+    /// Whether `asked` was asked by this account and daemon session.
+    pub(super) fn asked_here(&self, asked: &Asked) -> bool {
+        self.scope == asked.scope && self.session == asked.session
     }
 
     /// What the model menu's options have to answer for now.
@@ -403,18 +409,20 @@ mod tests {
 
     /// Two efforts picked one right after the other, answered in either order
     /// and either refused: the last one that was not is what the new chat
-    /// sends and what the menu shows. A second one picked in a text from
-    /// outside is that one's alone.
+    /// sends and what the menu shows, and only the last one's refusal is told.
+    /// A second one picked in a text from outside is that one's alone; both can
+    /// have been picked before that came.
     #[gpui_kit::test]
     fn an_effort_counts_whatever_becomes_of_the_next(cx: &mut TestAppContext) {
-        let cases = [false, true].into_iter().flat_map(|outside| {
+        let places = [(false, false), (true, false), (false, true)];
+        let cases = places.into_iter().flat_map(|outside| {
             [false, true].into_iter().flat_map(move |newest_first| {
                 [(true, true), (true, false), (false, true), (false, false)]
                     .map(|made| (outside, newest_first, made))
             })
         });
-        for (outside, newest_first, (low, high)) in cases {
-            let case = format!("{outside} {newest_first} {low} {high}");
+        for ((outside, aside), newest_first, (low, high)) in cases {
+            let case = format!("{outside} {aside} {newest_first} {low} {high}");
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::ModelsList>(ModelList {
                 models: vec![model("a", "A")],
@@ -462,14 +470,33 @@ mod tests {
                     assert!(s.begin_outside("", vec![], cx));
                 }
                 s.set_reasoning_effort("high", cx);
+                if aside {
+                    assert!(s.begin_outside("", vec![], cx));
+                }
             });
             cx.run_until_parked();
+            let told = std::rc::Rc::new(std::cell::Cell::new(0));
+            let tells = told.clone();
+            let _told = cx.update(|cx| {
+                cx.subscribe(&store, move |_, event, _| {
+                    if matches!(event, ComposerEvent::ControlNotSaved(_)) {
+                        tells.set(tells.get() + 1);
+                    }
+                })
+            });
+            let read = daemon.calls::<methods::ModelsOptions>().len();
             if newest_first {
                 answers.release_newest();
                 cx.run_until_parked();
             }
             answers.release();
             cx.run_until_parked();
+            let refusals = usize::from(!high) + usize::from(outside && !low);
+            assert_eq!(told.get(), refusals, "{case}");
+            if !outside && !low && high {
+                let again = daemon.calls::<methods::ModelsOptions>().len();
+                assert_eq!(again, read, "{case}: asked for what is shown");
+            }
             let sent_and_shown = |cx: &mut TestAppContext| {
                 store.read_with(cx, |s, _| {
                     let shown = s.answered_model_options();
@@ -494,8 +521,107 @@ mod tests {
                 assert_eq!(sent_and_shown(cx), both(first), "{case}");
             } else {
                 let last = if high { "high" } else { first };
+                if aside {
+                    store.update(cx, |s, cx| s.end_outside(cx));
+                    cx.run_until_parked();
+                }
                 assert_eq!(sent_and_shown(cx), both(last), "{case}");
             }
+        }
+    }
+
+    /// A text from outside waits while a stored chat is shown, and what was set
+    /// for it waits with it: also an effort answered meanwhile or once it is back,
+    /// but not what a message took along.
+    #[gpui_kit::test]
+    fn settings_wait_with_the_text_from_outside(cx: &mut TestAppContext) {
+        for (refused, sent, back_first) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ModelsList>(ModelList {
+                models: vec![model("a", "A")],
+                selected_id: Some("a".into()),
+                ..Default::default()
+            });
+            daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+            daemon.on::<methods::ModelsOptions>(|params| {
+                let effort = params["draft"]["reasoning_effort"].as_str();
+                Ok(serde_json::json!({
+                    "modelId": "a",
+                    "reasoning": {"current": effort.unwrap_or("automatic")},
+                }))
+            });
+            daemon.on::<methods::ModelsSetReasoningEffort>(move |params| {
+                if refused {
+                    return Err(conduit_daemon::protocol::error(
+                        "transport.disconnected",
+                        "dropped",
+                    ));
+                }
+                let mut draft = params["draft"].clone();
+                draft["reasoning_effort"] = "high".into();
+                Ok(serde_json::json!({
+                    "modelId": "a", "reasoning": {"current": "high"}, "draft": draft,
+                }))
+            });
+            let store = store(&daemon, Arc::default(), cx);
+            let show = |chat: Option<&str>, cx: &mut TestAppContext| {
+                let key = DraftKey {
+                    chat_id: chat.map(str::to_string),
+                    folder_id: None,
+                };
+                store.update(cx, |s, cx| s.switch_draft(Some(key), "Half a thought", cx));
+                cx.run_until_parked();
+            };
+            show(None, cx);
+            store.update(cx, |s, cx| {
+                s.refresh_models(cx);
+                s.set_draft_params(serde_json::json!({"temperature": 0.9}), cx);
+                assert!(s.begin_outside("", vec![], cx));
+                s.set_draft_params(serde_json::json!({"temperature": 0.3}), cx);
+            });
+            cx.run_until_parked();
+            let answer = daemon.hold::<methods::ModelsSetReasoningEffort>();
+            let took = store.update(cx, |s, cx| {
+                let took = s.sent_params();
+                s.set_reasoning_effort("high", cx);
+                took
+            });
+            show(Some("c1"), cx);
+            store.update(cx, |s, cx| {
+                assert!(s.draft_params().is_null(), "it went to a stored chat");
+                if sent {
+                    s.forget_sent_params(took, cx);
+                }
+            });
+            if back_first {
+                show(None, cx);
+            }
+            answer.release();
+            cx.run_until_parked();
+            show(None, cx);
+            let mut set = serde_json::Map::new();
+            if !sent {
+                set.insert("temperature".into(), 0.3.into());
+            }
+            if !refused {
+                set.insert("reasoning_effort".into(), "high".into());
+            }
+            store.read_with(cx, |s, _| {
+                assert!(s.from_outside());
+                assert_eq!(s.draft_params(), serde_json::Value::Object(set));
+                let shown = &s.answered_model_options().unwrap().reasoning.current;
+                assert_eq!(shown, if refused { "automatic" } else { "high" });
+            });
+            store.update(cx, |s, cx| s.end_outside(cx));
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.draft_params(), serde_json::json!({"temperature": 0.9}));
+            });
         }
     }
 }

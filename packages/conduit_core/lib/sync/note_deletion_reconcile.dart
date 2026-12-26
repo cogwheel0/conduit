@@ -17,6 +17,7 @@ import 'package:conduit_core/sync/deletion_reconcile.dart'
         kReconcileMinCandidatesForValve,
         reconcileValveSample;
 import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
 /// §7.5 deletion reconcile for NOTES — the flat-document analogue of
 /// [DeletionReconcile]. Absence from the (single, unpaginated) note list is not
@@ -24,6 +25,10 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 /// confirms it is gone (null). Shares the chat reconcile's throttle interval,
 /// safety valve, and session-liveness guard, but under its OWN sync_meta gate
 /// key and over the note list/probe endpoints.
+///
+/// A listed note this device lacks is read and stored. Open WebUI shares a note
+/// without changing its date, so one shared with this account can be older than
+/// the watermark, and no pull reads it.
 ///
 /// Reuses [ReconcileReason]/[ReconcileResult] from the chat reconcile.
 class NoteDeletionReconcile {
@@ -34,17 +39,22 @@ class NoteDeletionReconcile {
     required SyncClock clock,
     String? Function()? readerAccountId,
     Future<bool> Function(Set<String> noteIds)? recordingWaits,
+    SyncEntityAdapter? adapter,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
        _readerAccountId = readerAccountId,
-       _recordingWaits = recordingWaits;
+       _recordingWaits = recordingWaits,
+       _adapter = adapter;
 
   final SyncApiClient _client;
   final AppDatabase _db;
   final NoteLocks _locks;
   final SyncClock _clock;
+
+  /// Reads and stores the notes this device lacks; without one none is.
+  final SyncEntityAdapter? _adapter;
 
   /// The signed-in account this reconcile was built for, or null once that
   /// session has ended (or when it was built for no account). A refusal is
@@ -140,8 +150,10 @@ class NoteDeletionReconcile {
       for (final id in localServerIds)
         if (!serverIds.contains(id)) id,
     ];
+    // One that could not be read is asked for with the next sync.
+    final readAll = await _readMissing(serverIds);
     if (candidates.isEmpty) {
-      await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
+      if (readAll) await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
       return const ReconcileResult(ran: true);
     }
 
@@ -269,13 +281,52 @@ class NoteDeletionReconcile {
 
     // A note left for want of an answer is asked about with the next sync, not
     // a day later.
-    if (!unknown) await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
+    if (!unknown && readAll) {
+      await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
+    }
     return ReconcileResult(
       ran: true,
       candidates: candidates.length,
       purged: purged,
       skipped: skipped,
     );
+  }
+
+  /// Reads the notes of [serverIds] that are not here, and not deleted here
+  /// either; whether each was answered for.
+  Future<bool> _readMissing(Set<String> serverIds) async {
+    final adapter = _adapter;
+    if (adapter == null) return true;
+    final held = await _db.notesDao.heldNoteIds();
+    final missing = serverIds.difference(held).toList();
+    var next = 0;
+    var answered = true;
+    Future<void> worker() async {
+      while (answered && next < missing.length) {
+        final id = missing[next++];
+        try {
+          final raw = await adapter.fetchRaw(id);
+          if (raw != null) await adapter.mergeServer(raw);
+        } catch (error, stackTrace) {
+          if (error is SyncTerminalException && error.statusCode == 403) {
+            continue;
+          }
+          answered = false;
+          DebugLogger.error(
+            'note-reconcile-missing-unread',
+            scope: 'sync/reconcile',
+            error: error,
+            stackTrace: stackTrace,
+            data: {'noteId': id},
+          );
+        }
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < kAdapterPullFetchConcurrency; i++) worker(),
+    ]);
+    return answered;
   }
 
   /// Whether every probe in [reconcileValveSample] of [candidates] answers

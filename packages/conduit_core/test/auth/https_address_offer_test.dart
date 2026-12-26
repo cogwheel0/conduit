@@ -13,6 +13,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -53,24 +54,30 @@ void main() {
   late WorkerManager workers;
   late OptimizedStorageService storage;
   late _Keychain keychain;
+  late HiveBoxes boxes;
+
+  /// The storage as the app opens it at a start.
+  OptimizedStorageService opened() => OptimizedStorageService(
+    secureStorage: keychain,
+    boxes: boxes,
+    workerManager: workers,
+  );
 
   setUp(() async {
     final folder = await Directory.systemTemp.createTemp('https-offer');
     Hive.init(folder.path);
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     workers = WorkerManager(maxConcurrentTasks: 1);
-    storage = OptimizedStorageService(
-      secureStorage: keychain = _Keychain(),
-      boxes: HiveBoxes(
-        preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
-        caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
-        attachmentQueue: await Hive.openBox<dynamic>(
-          HiveBoxNames.attachmentQueue,
-        ),
-        metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
+    keychain = _Keychain();
+    boxes = HiveBoxes(
+      preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
+      caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
+      attachmentQueue: await Hive.openBox<dynamic>(
+        HiveBoxNames.attachmentQueue,
       ),
-      workerManager: workers,
+      metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
     );
+    storage = opened();
     addTearDown(() async {
       workers.dispose();
       await Hive.close();
@@ -709,13 +716,15 @@ void main() {
       // Waits for the storage from within the write, and takes https away: the
       // very next one to get there.
       List<String>? found;
+      String? used;
       Future<void>? removal;
-      await moved(
+      final (failure, _, _) = await moved(
         container,
         stillWanted: () {
           if (looks++ == 1) {
             removal = storage.editServerEndpoints(server, (endpoints) {
               found = [for (final endpoint in endpoints) endpoint.url];
+              used = storage.endpointSelection[server];
               return [
                 for (final endpoint in endpoints)
                   if (endpoint.url != https) endpoint,
@@ -726,8 +735,57 @@ void main() {
         },
       );
       await removal;
+      check(failure).isNull();
       check(found).isNotNull().deepEquals([https, http.url]);
+      check(used).equals('away');
     });
+
+    // The writes of the address in use to the preferences, counted from 1.
+    for (final (which, lost) in <(String, bool Function(int))>[
+      ('no', (_) => false),
+      ('the first', (write) => write == 1),
+      ('any but the first', (write) => write > 1),
+      ('any', (_) => true),
+    ]) {
+      for (final locked in [false, true]) {
+        test('is where it was said to be after a restart too, with $which '
+            'write of the address in use lost'
+            '${locked ? ', and its addresses not saved' : ''}', () async {
+          final container = await withHttps();
+          final server =
+              (await storage.getOpenWebUiRegistryStrict()).servers.single;
+          // Kept as chosen, not only as the first.
+          await storage.selectEndpoint(server.id, 'away');
+          await storage.selectEndpoint(server.id, server.endpoints.first.id);
+          final kept = PreferencesStore.instance;
+          var writes = 0;
+          PreferencesStore.debugOverride(
+            kept,
+            writeInterceptor: (_, key, _) async =>
+                key == PreferenceKeys.openWebUiEndpointHint && lost(++writes)
+                ? false
+                : null,
+          );
+          var said = https;
+          try {
+            final (failure, _, _) = await moved(
+              container,
+              whileChecked: () async => keychain.locked = locked,
+            );
+            check(failure).isNull();
+          } on StateError {
+            said = http.url;
+          }
+          check(locked && said == https).isFalse();
+          check(writes).isGreaterThan(0);
+          keychain.locked = false;
+          PreferencesStore.debugOverride(kept);
+          check(await inUse()).equals(said);
+          storage = opened();
+          check(await inUse()).equals(said);
+        });
+      }
+    }
 
     test('stays as it was when it cannot be saved', () async {
       final container = await withHttps();

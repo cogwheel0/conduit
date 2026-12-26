@@ -395,11 +395,15 @@ void main() {
     const plain = core.Model(
       id: 'pebble',
       name: 'Pebble',
-      capabilities: {'image_generation': false, 'web_search': false},
+      capabilities: {
+        'image_generation': false,
+        'web_search': false,
+        'file_upload': false,
+      },
     );
     const able = core.Model(id: 'tide', name: 'Tide');
     final hermes = hermesSyntheticModel();
-    Future<(bool, bool, bool)> offered(
+    Future<(bool, bool, bool, {bool files, bool images})> offered(
       core.Model selected,
       core.Model? shown,
     ) async {
@@ -436,14 +440,26 @@ void main() {
       final options = await ComposerService(
         container,
       ).options(ComposerOptionsQuery(modelId: shown?.id));
-      return (options.imageGeneration, options.webSearch, options.voiceCall);
+      return (
+        options.imageGeneration,
+        options.webSearch,
+        options.voiceCall,
+        files: options.attachments.files,
+        images: options.attachments.images,
+      );
     }
 
-    expect(await offered(able, plain), (false, false, false));
-    expect(await offered(plain, able), (true, true, false));
+    const none = (false, false, false, files: false, images: true);
+    const all = (true, true, false, files: true, images: true);
+    expect(await offered(able, plain), none);
+    expect(await offered(plain, able), all);
     // A Hermes turn takes neither: its agent has tools of its own.
-    expect(await offered(able, hermes), (false, false, true));
-    expect(await offered(hermes, able), (true, true, false));
+    final (draws, searches, calls, files: _, images: _) = await offered(
+      able,
+      hermes,
+    );
+    expect((draws, searches, calls), (false, false, true));
+    expect(await offered(hermes, able), all);
     // A call in a window without a model starts with the app's.
     expect((await offered(hermes, null)).$3, isTrue);
   });

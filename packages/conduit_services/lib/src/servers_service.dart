@@ -30,6 +30,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
+import 'asked_https_move.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 import 'tailscale_refusal_error.dart';
@@ -77,6 +78,9 @@ final class ServersService {
 
   /// Addresses checked and not yet saved, by check id.
   final Map<String, _CheckedAddress> _checked = <String, _CheckedAddress>{};
+
+  /// The moves to https the user is asked about, by confirmation id.
+  final Map<String, AskedHttpsMove> _asking = <String, AskedHttpsMove>{};
 
   /// How long a checked address waits for its save.
   static const Duration checkLifetime = Duration(minutes: 15);
@@ -904,11 +908,12 @@ final class ServersService {
   /// The https addresses to use in place of [server]'s http one, each asked for
   /// once the ones before were not it: the one saved beside it, and what
   /// [signInHttps] and [httpsOffer] give.
-  Stream<String> _httpsOf(ServerConfig server, {String? accountId}) async* {
+  Stream<String> _httpsOf(HttpsMove move, {String? accountId}) async* {
+    final server = move.server;
+    if (await savedHttpsAddress(_container, move) case final saved?) {
+      yield saved;
+    }
     if (accountId != null) {
-      if (await savedHttpsAddress(_container, server) case final saved?) {
-        yield saved;
-      }
       for (final ldap in [false, true]) {
         if (await _foundBySignIn(server, ldap: ldap) case final found?) {
           yield found;
@@ -963,7 +968,7 @@ final class ServersService {
     );
     final address = request.address;
     String? to;
-    await for (final https in _httpsOf(server, accountId: accountId)) {
+    await for (final https in _httpsOf(move, accountId: accountId)) {
       if (address != null && !sameServerAddress(https, address)) continue;
       to = https;
       break;
@@ -984,6 +989,14 @@ final class ServersService {
               problem: ServerAddressProblemCode.unreachable,
             );
     }
+    _forgetStale();
+    // A yes counts for the move it was asked for, and for that question.
+    final asking = switch (_asking.remove(request.confirmationId)) {
+      final before? when before.isFor(move, to) => before,
+      _ => AskedHttpsMove(move, to),
+    };
+    bool agreed(ServerAddressConfirmation question, bool yes) =>
+        yes && asking.asked.contains(question);
     ServerAddressConfirmation? asked;
     String? host;
     final core.ServerAddressFailure? failure;
@@ -993,30 +1006,38 @@ final class ServersService {
         move,
         to: to,
         confirmSendingSession: (address) async {
-          if (request.sendSessionConfirmed) return true;
-          asked = ServerAddressConfirmation.sendSession;
+          const question = ServerAddressConfirmation.sendSession;
+          if (agreed(question, request.sendSessionConfirmed)) return true;
+          asked = question;
           host = address.authority;
           return false;
         },
         confirmChangingInUse: () async {
           if (!_replyArrives()) return true;
-          if (request.stopReplies) {
+          const question = ServerAddressConfirmation.replyInProgress;
+          if (agreed(question, request.stopReplies)) {
             await _stopReplies();
             return true;
           }
-          asked = ServerAddressConfirmation.replyInProgress;
+          asked = question;
           return false;
         },
         replyArrives: _replyArrives,
         stillWanted: () => true,
       );
     } on HttpsMoveDeclined {
+      final question = asked;
+      if (question == null) {
+        return const ServerAddressSaveResult(
+          outcome: ServerAddressChangeOutcome.notSaved,
+        );
+      }
+      _asking[asking.id] = asking..asked.add(question);
       return ServerAddressSaveResult(
-        outcome: asked == null
-            ? ServerAddressChangeOutcome.notSaved
-            : ServerAddressChangeOutcome.needsConfirmation,
-        confirmation: asked,
+        outcome: ServerAddressChangeOutcome.needsConfirmation,
+        confirmation: question,
         host: host,
+        confirmationId: asking.id,
       );
     } on Object catch (error, stackTrace) {
       DebugLogger.error(
@@ -1111,6 +1132,7 @@ final class ServersService {
     _checked.removeWhere(
       (_, checked) => now.difference(checked.at) > checkLifetime,
     );
+    _asking.removeWhere((_, move) => now.difference(move.at) > checkLifetime);
   }
 
   static ServerAddressCheckResult _unusable(
