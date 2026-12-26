@@ -87,6 +87,7 @@ mixin _ChatsApi on _ApiServiceBase {
         if (msg.sources.isNotEmpty)
           'sources': convertSourcesToOpenWebUIFormat(msg.sources),
         if (msg.usage != null) 'usage': msg.usage,
+        'contextSummary': ?msg.contextSummary,
         // Preserve error field for OpenWebUI compatibility
         if (msg.error != null) 'error': msg.error!.toJson(),
       };
@@ -129,6 +130,7 @@ mixin _ChatsApi on _ApiServiceBase {
         if (msg.sources.isNotEmpty)
           'sources': convertSourcesToOpenWebUIFormat(msg.sources),
         if (msg.usage != null) 'usage': msg.usage,
+        'contextSummary': ?msg.contextSummary,
         // Preserve error field for OpenWebUI compatibility
         if (msg.error != null) 'error': msg.error!.toJson(),
       });

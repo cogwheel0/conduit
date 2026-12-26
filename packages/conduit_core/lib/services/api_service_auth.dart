@@ -1,7 +1,7 @@
 part of 'api_service.dart';
 
-/// A password that was not sent: what is asked before one goes to an http
-/// address refused it, or got no answer.
+/// A password, or what renews a session, that was not sent: what is asked before
+/// one goes to an http address refused it, or got no answer.
 class PasswordNotSent extends DioException {
   PasswordNotSent(DioException why)
     : super(
@@ -36,8 +36,8 @@ const _passwordQuestionTimeout = Duration(seconds: 20);
 const _passwordQuestionHops = 5;
 
 /// The refusal of a password for [path], or null where it can be sent: the one
-/// answer for a sign-in page and for what sends a password. Asked anew each
-/// time, at [path] itself and wherever that leads on its own origin, with
+/// answer for a sign-in page and for what sends a password or renews a session.
+/// Asked anew each time, at [path] itself and wherever that leads on its own origin, with
 /// nothing of the user's; only the head of each answer is read. Without an
 /// answer within [_passwordQuestionTimeout], or at the end of the redirects,
 /// nothing is sent either ([PasswordNotSent]).
@@ -255,7 +255,16 @@ mixin _AuthApi on _ApiServiceBase {
     return Map<String, dynamic>.from(response.data as Map);
   }
 
-  /// Rotates a session's [refreshToken] (`POST /api/v1/auths/sessions/refresh`).
+  static const _renewalPath = '/api/v1/auths/sessions/refresh';
+
+  /// Asked before [refreshAuthSession]: throws where a password would not be
+  /// sent to this address either ([PasswordNotSent]). Apart from it, as nothing
+  /// may be awaited between the last look at whose session it is and the send.
+  Future<void> refuseRenewalBeforeHttps() =>
+      _refusePasswordBeforeHttps(this, _renewalPath);
+
+  /// Rotates a session's [refreshToken] (`POST /api/v1/auths/sessions/refresh`),
+  /// after [refuseRenewalBeforeHttps].
   /// Sent again with the same [requestId] after an answer that never came,
   /// it gets that rotation back instead of reading as a replay, which would
   /// end the session.
@@ -264,7 +273,7 @@ mixin _AuthApi on _ApiServiceBase {
     required String requestId,
   }) async {
     final response = await _dio.post(
-      '/api/v1/auths/sessions/refresh',
+      _renewalPath,
       data: {'refresh_token': refreshToken, 'request_id': requestId},
       options: Options(extra: const {'suppressAuthFailureNotification': true}),
     );
