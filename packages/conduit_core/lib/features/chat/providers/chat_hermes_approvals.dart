@@ -1,5 +1,13 @@
 part of 'chat_providers.dart';
 
+/// What names one prompt of an answer, an approval or a question, for whatever
+/// a host keeps of it. Hermes gives each an [id] of its own, which a replay
+/// after a lost connection keeps. Only on the runs API of Hermes before v0.22.1
+/// do approvals go by their run's: [asked] tells these apart
+/// ([HermesRunRegistry.promptAsked]), and that API replays none.
+String hermesPromptKey(String messageId, String id, {int asked = 0}) =>
+    '$messageId\u0000$id\u0000$asked';
+
 /// A Hermes approval waiting in the chat for the user: the agent wants to run
 /// a command or write a file, and stops until someone answers.
 ///
@@ -49,6 +57,9 @@ final class HermesPendingApproval {
   /// with the answer.
   final int? executionGeneration;
 
+  String get promptKey =>
+      hermesPromptKey(messageId, approvalId, asked: _run?.prompt ?? 0);
+
   /// The desktop gateway's session, when the approval came from one.
   final String? storedSessionId;
 
@@ -69,11 +80,15 @@ final class HermesApprovalRun {
     required this.key,
     required this.generationToken,
     required this.cancelToken,
+    required this.prompt,
   });
 
   final HermesRunKey key;
   final Object generationToken;
   final CancelToken cancelToken;
+
+  /// Which of its approvals ([HermesRunRegistry.promptOf]).
+  final int prompt;
 }
 
 /// The newest open prompt, including an approval whose buttons are busy.
@@ -218,6 +233,7 @@ HermesApprovalRun? _hermesApprovalRunOf(
     key: key,
     generationToken: generationToken,
     cancelToken: cancelToken,
+    prompt: registry.promptOf(generationToken),
   );
 }
 
@@ -337,6 +353,8 @@ Future<bool> resolveHermesApproval(
   );
 
   bool setState(String next, {required String expected}) {
+    // The run asked for another since, which this answer is not for.
+    if (registry.promptOf(generationToken) != run.prompt) return false;
     final projection = updateProjectionState(
       expectedState: expected,
       nextState: next,

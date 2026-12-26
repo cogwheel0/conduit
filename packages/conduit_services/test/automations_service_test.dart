@@ -815,7 +815,7 @@ final class _Api extends ApiService {
 final class _Config extends BackendConfigNotifier {
   /// Kept as built: the config is read from memory, never the network.
   @override
-  Future<void> refresh() async {}
+  Future<void> refresh({bool firstWillDo = false}) async {}
 
   @override
   Future<BackendConfig?> build() async => const BackendConfig(

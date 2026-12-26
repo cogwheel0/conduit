@@ -7,6 +7,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -24,7 +25,15 @@ void main() {
     addTearDown(PreferencesStore.debugReset);
   });
 
-  for (final (name, start) in <(String, void Function(ProviderContainer))>[
+  void nothing(ProviderContainer _) {}
+  for (final (name, start, before)
+      in <
+        (
+          String,
+          void Function(ProviderContainer),
+          void Function(ProviderContainer),
+        )
+      >[
     (
       'an open chat',
       (container) {
@@ -38,10 +47,25 @@ void main() {
         );
         container.listen(chatMessagesProvider, (_, _) {});
       },
+      nothing,
+    ),
+    // Due for a reply begun here before the new session empties the list it
+    // follows too.
+    (
+      'the chats that are answering',
+      (container) => container
+        ..listen(answeringChatIdsProvider, (_, _) {})
+        ..listen(activeChatsSyncProvider, (_, _) {}),
+      (container) {
+        container.read(activeChatIdsProvider.notifier).setActive('chat-1');
+        container.read(answeringHereChatsProvider.notifier).hold('$_holds');
+        _holds++;
+      },
     ),
     (
       'the chats whose forms wait',
       (container) => container.listen(openWebUiWaitingFormsProvider, (_, _) {}),
+      nothing,
     ),
   ]) {
     test('$name: a new session reaches the socket once in a refresh', () async {
@@ -89,6 +113,7 @@ void main() {
 
       // Built again, what follows the session hears of it after the listener.
       for (var i = 1; i < 4; i++) {
+        before(container);
         container.read(_due.notifier).next();
         container.read(_session.notifier).next();
         await pumpEventQueue();
@@ -98,6 +123,8 @@ void main() {
     });
   }
 }
+
+var _holds = 0;
 
 final _session = NotifierProvider<_Count, int>(_Count.new);
 
