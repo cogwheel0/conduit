@@ -119,18 +119,17 @@ final class LibreChatFilesService {
 
   /// Lets go of the LibreChat copies of [ids] that a message did not send
   /// (removed, emptied unsent, or answered too late): deleted on the server
-  /// of the account in use, and forgotten. An id with no record here is
-  /// none of these: sent already, the last daemon's, or another account's,
-  /// whose copy cannot be reached once that account is no longer in use.
+  /// of the account in use, and then forgotten. One that could not be deleted
+  /// throws and keeps its record, for the caller to try again. An id with no
+  /// record here is none of these: sent already, the last daemon's, or
+  /// another account's, whose copy cannot be reached once that account is no
+  /// longer in use.
   Future<void> release(Iterable<String> ids) async {
     final held = _container.read(libreChatUploadedFilesProvider);
     final records = <Map<String, dynamic>>[
       for (final id in ids.toSet()) ?held[id],
     ];
     if (records.isEmpty) return;
-    _container.read(libreChatUploadedFilesProvider.notifier).forget(<String>[
-      for (final r in records) r['file_id'] as String,
-    ]);
     final api = _container.read(libreChatApiServiceProvider);
     if (api == null) return;
     try {
@@ -142,7 +141,11 @@ final class LibreChatFilesService {
         error: error,
         stackTrace: stack,
       );
+      rethrow;
     }
+    _container.read(libreChatUploadedFilesProvider.notifier).forget(<String>[
+      for (final r in records) r['file_id'] as String,
+    ]);
   }
 
   void _sameAccount(String? account) {

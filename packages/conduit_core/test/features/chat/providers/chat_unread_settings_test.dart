@@ -685,6 +685,14 @@ void main() {
             .isA<Map<String, dynamic>>()['memory']
             .equals(true);
         check(jsonEncode(request['messages'])).contains('Answer briefly.');
+        // Open WebUI shortens a long chat only for a request that names the
+        // question by its id.
+        final question = request['user_message'] as Map;
+        final sent = turn.name == 'a message sent in the open chat';
+        check(question['content'])
+            .equals(sent ? 'And?' : _question.content);
+        check(question['id']).isA<String>().isNotEmpty();
+        if (!sent) check(question['id']).equals(_question.id);
       });
 
       test('follows a second read of the settings', () async {

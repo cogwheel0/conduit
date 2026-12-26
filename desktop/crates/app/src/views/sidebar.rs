@@ -89,6 +89,7 @@ use gpui_kit::{
 };
 
 use super::dates;
+use super::hermes_sessions::{self, HermesCommand};
 use super::sidebar_keys::{
     KeyRow, ListKey, ListMove, Pick, Picked, chat_home, chat_row_near, go_landing, index_of,
     initial_cursor, navigate, navigate_all, pick, row_of_selection, selection_row,
@@ -182,6 +183,7 @@ use conduit_components::views::focus::ControlExt as _;
 mod area_hint;
 mod chat_marks;
 mod folder_empty;
+mod hermes_commands;
 mod hermes_footer;
 use area_hint::area_hint_text;
 pub use hermes_footer::hermes_caption;
@@ -426,6 +428,8 @@ struct Rename {
     target: NameTarget,
     /// The name it started with.
     original: String,
+    /// A Hermes session's connection ([`HermesSessionRef`]), as its menu had it.
+    connection: Option<String>,
     /// Return ended it, not a click elsewhere.
     confirmed: bool,
     input: Entity<InputState>,
@@ -2953,7 +2957,7 @@ impl SidebarView {
         {
             // Opened again where it is already open: no navigation change
             // reaches the daemon, so it is marked read on the gateway here.
-            crate::views::hermes_sessions::mark_read(&self.stores, id, cx);
+            hermes_sessions::mark_read(&self.stores, id, cx);
             return;
         }
         self.stores
@@ -3315,8 +3319,7 @@ impl SidebarView {
             return;
         };
         let gateway = self.hermes_gateway(cx);
-        let menu =
-            crate::views::hermes_sessions::native_menu(&session, gateway, open_items, cx.l10n());
+        let menu = hermes_sessions::native_menu(&session, gateway, open_items, cx.l10n());
         let target = area_item_id(&AreaItem::HermesSession(session.id));
         self.context_target = Some(target);
         cx.notify();
@@ -3362,23 +3365,6 @@ impl SidebarView {
                 Box::new(crate::actions::OpenHermesSettings),
             )
             .show(window.mouse_position(), window, cx);
-    }
-
-    /// Carries out `command` on Hermes session `session_id`: Rename here,
-    /// in its row; the rest through the daemon.
-    pub fn run_hermes(
-        &mut self,
-        session_id: &str,
-        command: crate::views::hermes_sessions::HermesCommand,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::views::hermes_sessions::HermesCommand;
-        if command == HermesCommand::Rename {
-            self.start_rename_hermes(session_id, window, cx);
-            return;
-        }
-        crate::views::hermes_sessions::run(&self.stores, session_id, command, window, cx);
     }
 
     /// Starts renaming Hermes session `session_id` in its row, which is
@@ -5266,7 +5252,6 @@ impl SidebarView {
         // A Hermes session (a search hit the keyboard is on): its own
         // commands, never the account's chat commands on an id not its own.
         if let Some(session) = crate::stores::navigation::hermes_session_of(chat_id) {
-            use crate::views::hermes_sessions::HermesCommand;
             let hermes = match command {
                 ChatCommand::Pin => Some(HermesCommand::Pin),
                 ChatCommand::Unpin => Some(HermesCommand::Unpin),
@@ -5280,7 +5265,7 @@ impl SidebarView {
                 _ => None,
             };
             if let Some(hermes) = hermes {
-                let session = session.to_string();
+                let session = hermes_sessions::listed(&self.stores, session, cx);
                 self.run_hermes(&session, hermes, window, cx);
             }
             return;
@@ -5566,6 +5551,7 @@ impl SidebarView {
         self.renaming = Some(Rename {
             target,
             original: name,
+            connection: None,
             confirmed: false,
             input,
             restore,
@@ -5601,7 +5587,7 @@ impl SidebarView {
             return;
         };
         let name = rename.input.read(cx).value().trim().to_string();
-        let target = rename.target.clone();
+        let (target, connection) = (rename.target.clone(), rename.connection.clone());
         // A new folder keeps its suggested name, and Return on the name a
         // chat has chooses it; anything else unchanged has nothing to save.
         let unchanged = name == rename.original
@@ -5621,7 +5607,8 @@ impl SidebarView {
                 list.update(cx, |c, cx| c.rename(&id, &name, cx)).detach();
             }
             NameTarget::HermesSession(id) => {
-                crate::views::hermes_sessions::rename(&self.stores, &id, &name, cx);
+                let session = conduit_protocol::HermesSessionRef { id, connection };
+                hermes_sessions::rename(&self.stores, &session, &name, cx);
             }
             NameTarget::Folder(id) => {
                 let parent = list.read(cx).folder(&id).and_then(|f| f.parent_id.clone());

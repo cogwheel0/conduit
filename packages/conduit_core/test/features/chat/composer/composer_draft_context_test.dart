@@ -293,6 +293,61 @@ void main() {
     );
   });
 
+  test('a new chat\'s draft from before the database was open finds its place '
+      'once it is, and no other draft does', () {
+    AppDatabase? opened;
+    final starting = ProviderContainer(
+      overrides: [
+        activeServerProvider.overrideWith((ref) async => null),
+        currentUserProvider2.overrideWithValue(null),
+        appDatabaseProvider.overrideWith((ref) => opened),
+        openWebUiAccountAvailableProvider.overrideWithValue(true),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+      ],
+    );
+    addTearDown(starting.dispose);
+    final draft = resolveComposerDraftContext(
+      starting.read,
+      active: null,
+      selected: null,
+      pendingFolderId: 'trips',
+      temporaryEnabled: false,
+    );
+    expect(draft.store, isNull);
+    expect(newChatDraftStore(starting.read, draft), isNull);
+
+    opened = server;
+    starting.invalidate(appDatabaseProvider);
+    expect(newChatDraftStore(starting.read, draft), isNotNull);
+
+    ComposerDraftContext other({
+      String account = 'local',
+      String chatId = '',
+      bool temporary = false,
+    }) => (
+      owner: (
+        backend: draft.owner.backend,
+        account: account,
+        principal: draft.owner.principal,
+        session: draft.owner.session,
+      ),
+      scope: draft.scope,
+      chatId: chatId,
+      store: null,
+      temporary: temporary,
+    );
+    expect(newChatDraftStore(starting.read, other()), isNotNull);
+    for (final draft in [
+      other(account: 'another'),
+      other(chatId: 'harbour'),
+      other(temporary: true),
+    ]) {
+      expect(newChatDraftStore(starting.read, draft), isNull);
+    }
+  });
+
   test('beside a LibreChat account, a new chat\'s draft is the account\'s with a '
       'model of this device picked, and with none', () {
     final account = newLibreChatChat();

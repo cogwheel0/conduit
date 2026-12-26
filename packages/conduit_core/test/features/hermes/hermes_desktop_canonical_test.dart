@@ -1311,6 +1311,118 @@ void main() {
     check(rest.requests).contains('DELETE /api/sessions/local-1');
   });
 
+  // A chat made before the gateway kept sessions itself has no owner there.
+  // Hermes refuses its edits over REST (403) and takes them on the socket.
+  group('an edit of a chat with no owner yet', () {
+    final deletes = <Map<String, String>>[];
+    var deleteStatus = 403;
+    setUp(() {
+      deletes.clear();
+      deleteStatus = 403;
+    });
+    _Rest refusing() => _Rest({
+      'GET /api/sessions/old-1/mutation-snapshot': (_) => (
+        200,
+        {'exists': true, 'runtime_revision': 0, 'runtime_generation': 0},
+      ),
+      'PATCH /api/sessions/old-1': (_) => (403, {'detail': 'permission_denied'}),
+      'DELETE /api/sessions/old-1': (request) {
+        deletes.add(request.uri.queryParameters);
+        return (deleteStatus, {'detail': 'permission_denied'});
+      },
+    });
+
+    for (final (name, edit, payload) in [
+      (
+        'pinned',
+        (HermesDesktopApiService service) =>
+            service.setSessionFlags('old-1', pinned: true),
+        {'pinned': true},
+      ),
+      (
+        'archived and unpinned',
+        (HermesDesktopApiService service) =>
+            service.setSessionFlags('old-1', archived: true, pinned: false),
+        {'archived': true, 'pinned': false},
+      ),
+    ]) {
+      test('goes over the socket: $name', () async {
+        final gateway = _Authority();
+        await edit(_service(gateway, rest: refusing()));
+
+        final sent = gateway.calls('session.mutate').single;
+        check(sent.remove('request_id') as String?).isNotNull().isNotEmpty();
+        check(sent).deepEquals({
+          'session_id': 'old-1',
+          'operation': 'sidebar',
+          'payload': payload,
+          'expected_revision': 0,
+          'expected_generation': 0,
+          'profile': 'default',
+        });
+        // The chat is changed, not opened.
+        check(gateway.calls('session.resume')).isEmpty();
+      });
+    }
+
+    test('a delete is repeated over REST, where Hermes removes the '
+        "chat's files", () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) {
+        if (method == 'session.mutate') deleteStatus = 200;
+        return gateway.defaults(method, params);
+      };
+      await _service(gateway, rest: refusing()).deleteSession('old-1');
+
+      final sent = gateway.calls('session.mutate').single;
+      check(sent['operation']).equals('delete');
+      check(sent['payload']).isA<Map>().isEmpty();
+      check([
+        for (final query in deletes) query['request_id'],
+      ]).deepEquals([sent['request_id'], sent['request_id']]);
+    });
+
+    test('a chat deleted on the socket is deleted, whatever the repeat '
+        'answers', () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) {
+        if (method == 'session.mutate') deleteStatus = 500;
+        return gateway.defaults(method, params);
+      };
+      await _service(gateway, rest: refusing()).deleteSession('old-1');
+
+      check(deletes).length.equals(2);
+    });
+
+    test('refused on the socket too, it fails', () async {
+      final gateway = _Authority();
+      gateway.handler = (method, params) => method == 'session.mutate'
+          ? throw const _Refusal(4003, 'permission_denied')
+          : gateway.defaults(method, params);
+      final service = _service(gateway, rest: refusing());
+
+      await check(
+        service.setSessionFlags('old-1', pinned: true),
+      ).throws<HermesDesktopRpcException>();
+      await check(
+        service.deleteSession('old-1'),
+      ).throws<HermesDesktopRpcException>();
+      check(deletes).length.equals(1);
+    });
+
+    test('an older dashboard has no such call: its refusal stands', () async {
+      final gateway = _Authority()..readyPayload = const {};
+
+      await check(
+        _service(
+          gateway,
+          rest: refusing(),
+        ).setSessionFlags('old-1', pinned: true),
+      ).throws<DioException>();
+      check(gateway.calls('session.mutate')).isEmpty();
+    });
+  });
+
   test('a lost edit is retried only until another edit is made', () async {
     final gateway = _Authority();
     var lose = true;

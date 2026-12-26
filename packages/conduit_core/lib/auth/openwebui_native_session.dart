@@ -462,8 +462,10 @@ class OpenWebUiSessionRenewer {
     OpenWebUiNativeSession session,
     Future<bool> Function()? stillOwned,
   ) async {
+    await api.refuseRenewalBeforeHttps();
     final spent = session.refreshToken;
-    // Written before anything is sent: a failed write sends nothing.
+    // Written before anything of the session's is sent: a failed write sends
+    // nothing.
     final pending = await _requests.pendingFor(spent);
     final requestId = pending ?? _newRequestId();
     await _requests.save(spent, requestId);

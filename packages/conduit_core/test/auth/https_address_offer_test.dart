@@ -13,6 +13,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -52,24 +53,31 @@ void main() {
 
   late WorkerManager workers;
   late OptimizedStorageService storage;
+  late _Keychain keychain;
+  late HiveBoxes boxes;
+
+  /// The storage as the app opens it at a start.
+  OptimizedStorageService opened() => OptimizedStorageService(
+    secureStorage: keychain,
+    boxes: boxes,
+    workerManager: workers,
+  );
 
   setUp(() async {
     final folder = await Directory.systemTemp.createTemp('https-offer');
     Hive.init(folder.path);
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     workers = WorkerManager(maxConcurrentTasks: 1);
-    storage = OptimizedStorageService(
-      secureStorage: InMemorySecureKeyValueStore(),
-      boxes: HiveBoxes(
-        preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
-        caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
-        attachmentQueue: await Hive.openBox<dynamic>(
-          HiveBoxNames.attachmentQueue,
-        ),
-        metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
+    keychain = _Keychain();
+    boxes = HiveBoxes(
+      preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
+      caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
+      attachmentQueue: await Hive.openBox<dynamic>(
+        HiveBoxNames.attachmentQueue,
       ),
-      workerManager: workers,
+      metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
     );
+    storage = opened();
     addTearDown(() async {
       workers.dispose();
       await Hive.close();
@@ -249,20 +257,24 @@ void main() {
     Future<bool> Function()? stopReply,
     bool Function()? replyArrives,
     bool Function()? stillWanted,
+    Future<void> Function()? whileChecked,
   }) async {
     var asked = 0;
     final failure = await HttpOverrides.runWithHttpOverrides(
-      () => moveSavedAddressToHttps(
+      () async => moveSavedAddressToHttps(
         container,
-        server:
-            chosen ??
-            const ServerConfig(
-              id: 'a',
-              name: 'Chat',
-              url: 'http://chat.example/',
-            ),
+        await beginHttpsMove(
+          container,
+          server:
+              chosen ??
+              const ServerConfig(
+                id: 'a',
+                name: 'Chat',
+                url: 'http://chat.example/',
+              ),
+          joining: joining,
+        ),
         to: 'https://chat.example',
-        joining: joining,
         confirmSendingSession: (address) async {
           asked++;
           return agrees;
@@ -277,7 +289,7 @@ void main() {
         'needsCookie': needsCookie,
         'user': user,
         'identity': identity,
-      }),
+      })..whileChecked = whileChecked,
     );
     final registry = await storage.getOpenWebUiRegistryStrict();
     return (
@@ -615,35 +627,224 @@ void main() {
       });
     }
 
-    test('is not used at https as an edit there comes in just before', () async {
+    test('with its http address saved twice, stays as it was when the other '
+        'one is chosen meanwhile', () async {
+      final (container, server) = await signedIn(http);
+      await storage.editServerEndpoints(
+        server.id,
+        (endpoints) => [
+          ...endpoints,
+          OpenWebUiEndpoint(id: 'again', url: http.url),
+        ],
+      );
+      final (failure, saved, _) = await moved(
+        container,
+        user: 'user-a',
+        whileChecked: () => storage.selectEndpoint(server.id, 'again'),
+      );
+      check(saved).deepEquals([http.url, http.url]);
+      check(await inUse()).equals(http.url);
+      check(failure).equals(
+        const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+      );
+    });
+
+    for (final both in [false, true]) {
+      test('stays as it was, ${both ? 'with' : 'without'} https saved too, '
+          'when the account it is moved for goes meanwhile', () async {
+        final container = both
+            ? await withHttps()
+            : (await signedIn(http)).$1;
+        // Another account on the server, reached the same.
+        await storage.saveServerConfigs([
+          ...await storage.getServerConfigsStrict(),
+          http.copyWith(id: 'c'),
+        ]);
+        Future<List<String>> urls() async => [
+          for (final endpoint
+              in (await storage.getOpenWebUiRegistryStrict())
+                  .servers.single.endpoints)
+            endpoint.url,
+        ];
+        final before = await urls();
+        const gone = ServerAddressProblemFailure(
+          ServerAddressProblem.serverMissing,
+        );
+        final (failure, after, _) = await moved(
+          container,
+          user: 'user-a',
+          whileChecked: () => storage.removeAccount('a', thenActivate: 'c'),
+        );
+        check(failure).equals(gone);
+        check(after).deepEquals(before);
+        check((await storage.getServerConfigsStrict()).single.url)
+            .equals(http.url);
+
+        // Or before anything was read.
+        final (late, still, _) = await moved(container, user: 'user-a');
+        check(late).equals(gone);
+        check(still).deepEquals(before);
+      });
+    }
+
+    test('stays at another address that is chosen meanwhile', () async {
       final container = await withHttps();
       final server =
           (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
-      Future<void>? edit;
+      await storage.editServerEndpoints(
+        server,
+        (endpoints) => [
+          ...endpoints,
+          OpenWebUiEndpoint(id: 'home', url: 'http://home.example'),
+        ],
+      );
+      final (failure, urls, _) = await moved(
+        container,
+        whileChecked: () => storage.selectEndpoint(server, 'home'),
+      );
+      check(await inUse()).equals('http://home.example');
+      check(urls).deepEquals([http.url, https, 'http://home.example']);
+      check(failure).equals(
+        const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+      );
+    });
+
+    test('has https in use and first in one write', () async {
+      final container = await withHttps();
+      final server =
+          (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
+      // Waits for the storage from within the write, and takes https away: the
+      // very next one to get there.
+      List<String>? found;
+      String? used;
+      Future<void>? removal;
       final (failure, _, _) = await moved(
         container,
-        // The second look is taken as the order is written.
         stillWanted: () {
           if (looks++ == 1) {
-            edit = storage.editServerEndpoints(
-              server,
-              (endpoints) => [
+            removal = storage.editServerEndpoints(server, (endpoints) {
+              found = [for (final endpoint in endpoints) endpoint.url];
+              used = storage.endpointSelection[server];
+              return [
                 for (final endpoint in endpoints)
-                  endpoint.id == 'away'
-                      ? OpenWebUiEndpoint(
-                          id: 'away',
-                          url: https,
-                          customHeaders: const {'X-Team': 'blue'},
-                        )
-                      : endpoint,
-              ],
-            );
+                  if (endpoint.url != https) endpoint,
+              ];
+            });
           }
           return true;
         },
       );
-      check(edit).isNotNull();
-      await edit;
+      await removal;
+      check(failure).isNull();
+      check(found).isNotNull().deepEquals([https, http.url]);
+      check(used).equals('away');
+    });
+
+    // The writes of the address in use to the preferences, counted from 1.
+    for (final (which, lost) in <(String, bool Function(int))>[
+      ('no', (_) => false),
+      ('the first', (write) => write == 1),
+      ('any but the first', (write) => write > 1),
+      ('any', (_) => true),
+    ]) {
+      for (final locked in [false, true]) {
+        test('is where it was said to be after a restart too, with $which '
+            'write of the address in use lost'
+            '${locked ? ', and its addresses not saved' : ''}', () async {
+          final container = await withHttps();
+          final server =
+              (await storage.getOpenWebUiRegistryStrict()).servers.single;
+          // Kept as chosen, not only as the first.
+          await storage.selectEndpoint(server.id, 'away');
+          await storage.selectEndpoint(server.id, server.endpoints.first.id);
+          final kept = PreferencesStore.instance;
+          var writes = 0;
+          PreferencesStore.debugOverride(
+            kept,
+            writeInterceptor: (_, key, _) async =>
+                key == PreferenceKeys.openWebUiEndpointHint && lost(++writes)
+                ? false
+                : null,
+          );
+          var said = https;
+          try {
+            final (failure, _, _) = await moved(
+              container,
+              whileChecked: () async => keychain.locked = locked,
+            );
+            check(failure).isNull();
+          } on StateError {
+            said = http.url;
+          }
+          check(locked && said == https).isFalse();
+          check(writes).isGreaterThan(0);
+          keychain.locked = false;
+          PreferencesStore.debugOverride(kept);
+          check(await inUse()).equals(said);
+          storage = opened();
+          check(await inUse()).equals(said);
+        });
+      }
+    }
+
+    test('stays as it was when it cannot be saved', () async {
+      final container = await withHttps();
+      await check(
+        moved(container, whileChecked: () async => keychain.locked = true),
+      ).throws<Object>();
+      keychain.locked = false;
+      check(await inUse()).equals(http.url);
+      check([
+        for (final endpoint
+            in (await storage.getOpenWebUiRegistryStrict())
+                .servers.single.endpoints)
+          endpoint.url,
+      ]).deepEquals([http.url, https]);
+    });
+
+    test('keeps what another window changed of its address meanwhile', () async {
+      final trusting = http.copyWith(allowSelfSignedCertificates: true);
+      final (container, server) = await signedIn(trusting);
+      final (failure, urls, _) = await moved(
+        container,
+        user: 'user-a',
+        chosen: trusting,
+        whileChecked: () => storage.editServerEndpoints(
+          server.id,
+          (endpoints) => [
+            OpenWebUiEndpoint(id: endpoints.single.id, url: http.url),
+          ],
+        ),
+      );
+      final kept = (await storage.getServerConfigsStrict()).single;
+      check(kept.allowSelfSignedCertificates).isFalse();
+      check(urls).deepEquals([http.url]);
+      check(failure).equals(
+        const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+      );
+    });
+
+    test('is not used at https as an edit there comes in just before', () async {
+      final container = await withHttps();
+      final server =
+          (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
+      final (failure, urls, _) = await moved(
+        container,
+        whileChecked: () => storage.editServerEndpoints(
+          server,
+          (endpoints) => [
+            for (final endpoint in endpoints)
+              endpoint.id == 'away'
+                  ? OpenWebUiEndpoint(
+                      id: 'away',
+                      url: https,
+                      customHeaders: const {'X-Team': 'blue'},
+                    )
+                  : endpoint,
+          ],
+        ),
+      );
+      check(urls).deepEquals([http.url, https]);
       check(failure).equals(
         const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
       );
@@ -845,6 +1046,17 @@ typedef _Asked = ({Uri url, bool gate, bool cookie, bool session});
 
 /// Connects every request, whatever host it is for, to a stand-in for the
 /// network of [_case].
+/// Secure storage that takes nothing while it is [locked].
+final class _Keychain extends InMemorySecureKeyValueStore {
+  bool locked = false;
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (locked) throw StateError('the keychain is locked');
+    return super.write(key: key, value: value);
+  }
+}
+
 final class _Network extends HttpOverrides {
   _Network._(this._server, this._case);
 
@@ -860,6 +1072,9 @@ final class _Network extends HttpOverrides {
   final Map<String, dynamic> _case;
   final _origins = <int, Uri>{};
   final asked = <_Asked>[];
+
+  /// Done before the first answer at https.
+  Future<void> Function()? whileChecked;
 
   /// The connections made with a client certificate to show.
   int certificates = 0;
@@ -881,6 +1096,11 @@ final class _Network extends HttpOverrides {
 
   Future<void> _answer(HttpRequest request) async {
     final origin = _origins[request.connectionInfo!.remotePort]!;
+    if (origin.isScheme('https')) {
+      final first = whileChecked;
+      whileChecked = null;
+      await first?.call();
+    }
     final headers = request.headers;
     final gate = headers.value('X-Gate') != null;
     asked.add((

@@ -645,7 +645,7 @@ class SettingsService {
   }
 
   static Future<void> setVoiceAutoSendFinal(bool value) {
-    return _putPreference(_voiceAutoSendKey, value);
+    return PreferencesStore.putOrKeep(_voiceAutoSendKey, value);
   }
 
   /// Transport mode: 'polling' (HTTP polling + WebSocket upgrade) or 'ws'
@@ -1689,8 +1689,8 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   }
 
   Future<void> setVoiceAutoSendFinal(bool value) async {
-    state = state.copyWith(voiceAutoSendFinal: value);
     await SettingsService.setVoiceAutoSendFinal(value);
+    if (ref.mounted) state = state.copyWith(voiceAutoSendFinal: value);
   }
 
   Future<void> setSocketTransportMode(String mode) async {

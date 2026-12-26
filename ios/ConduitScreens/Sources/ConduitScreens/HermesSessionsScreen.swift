@@ -1202,27 +1202,27 @@
 
     private func perform(_ action: HermesRowAction, _ session: HermesSessionDto) {
       guard let target else { return }
-      let id = session.id
+      let ref = session.ref
       switch action {
-      case .pin: Task { await target.setPinned(id, true) }
-      case .unpin: Task { await target.setPinned(id, false) }
-      case .archive: Task { await target.setArchived(id, true) }
-      case .unarchive: Task { await target.setArchived(id, false) }
-      case .hide: Task { await target.hide(id) }
-      case .fork: Task { await target.fork(id) }
+      case .pin: Task { await target.setPinned(ref, true) }
+      case .unpin: Task { await target.setPinned(ref, false) }
+      case .archive: Task { await target.setArchived(ref, true) }
+      case .unarchive: Task { await target.setArchived(ref, false) }
+      case .hide: Task { await target.hide(ref) }
+      case .fork: Task { await target.fork(ref) }
       case .rename: promptRename(session)
-      case .delete: confirmDelete(id)
+      case .delete: confirmDelete(ref)
       }
     }
 
-    private func confirmDelete(_ id: String) {
+    private func confirmDelete(_ session: HermesSessionRef) {
       let alert = UIAlertController(
         title: strings.hermesSessionDeleteTitle, message: strings.hermesSessionDeleteMessage,
         preferredStyle: .alert)
       alert.addAction(
         UIAlertAction(title: strings.delete, style: .destructive) { [weak target] _ in
           guard let target else { return }
-          Task { await target.delete(id) }
+          Task { await target.delete(session) }
         })
       alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel))
       present(alert)
@@ -1235,7 +1235,7 @@
       let save = UIAlertAction(title: strings.save, style: .default) { [weak alert, weak target] _ in
         guard let target else { return }
         let name = alert?.textFields?.first?.text ?? ""
-        Task { await target.rename(session.id, to: name) }
+        Task { await target.rename(session.ref, to: name) }
       }
       let placeholder = strings.hermesSessionNameHint
       alert.addTextField { field in

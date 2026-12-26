@@ -9,6 +9,7 @@ import 'fake_owui_envelope_routes.dart';
 import 'fake_owui_note_routes.dart';
 
 part 'fake_owui_chats.dart';
+part 'fake_owui_held_answers.dart';
 
 /// Just enough of an Open WebUI server on a loopback port to sign in to:
 /// health, config, password sign-in (with a second step for the users in
