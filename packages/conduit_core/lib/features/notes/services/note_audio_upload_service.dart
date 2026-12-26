@@ -8,7 +8,6 @@ import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -177,8 +176,11 @@ final noteAudioUploadStoreProvider = Provider<NoteAudioUploadStore?>(
 );
 
 /// The account [NoteAudioUploadStore] files the recordings of user [userId]
-/// under.
-String noteAudioAccountId(String userId) => 'user:$userId';
+/// under; null while that isn't known.
+String? noteAudioAccountId(String? userId) {
+  final id = userId?.trim() ?? '';
+  return id.isEmpty ? null : 'user:$id';
+}
 
 typedef NoteAudioUploadCallback = Future<String> Function(
   PendingNoteAudioUpload item,
@@ -394,30 +396,40 @@ class NoteAudioUploadStore {
     return items;
   }
 
-  /// Whether a recording of the account waits for note [noteId]: made in it,
-  /// under any of the ids [db] knows it by, or in a note it is the copy of.
-  Future<bool> anyWaitsFor({
-    required AppDatabase db,
+  /// Whether a recording of the account is filed under one of [noteIds], one
+  /// just being stored too. Goes by the folders alone: a manifest that can't be
+  /// read hides no recording. Throws while that can't be told, as a folder
+  /// can't be read, or a move to another note was cut off and can't be ended.
+  Future<bool> anyFiledUnder(
+    Iterable<String> noteIds, {
     required String serverId,
     required String accountId,
-    required String noteId,
   }) async {
-    for (final id in [
-      noteId,
-      ...await db.syncMetaDao.noteIdsRemappedTo(noteId),
-    ]) {
-      final items = await loadForNote(
-        serverId: serverId,
-        accountId: accountId,
-        noteId: id,
-      );
-      if (items.isNotEmpty) return true;
+    final serverScope = _scope(serverId);
+    final accountScope = _scope(accountId);
+    final account = await _accountDirectory(
+      serverScope: serverScope,
+      accountScope: accountScope,
+    );
+    if (!await account.exists()) return false;
+    await _recoverRebindJournals(
+      account,
+      serverScope: serverScope,
+      accountScope: accountScope,
+    );
+    final folders = {for (final id in noteIds) _scope(id)};
+    var found = false;
+    await for (final entity in account.list(followLinks: false)) {
+      final name = path.basename(entity.path);
+      if (entity is File && name.startsWith(_rebindJournalPrefix)) {
+        throw const FileSystemException('A recording is still to be moved');
+      }
+      if (entity is! Directory || !folders.contains(name)) continue;
+      found |= await entity
+          .list(followLinks: false)
+          .any((item) => item is Directory);
     }
-    final all = await loadForAccount(serverId: serverId, accountId: accountId);
-    for (final item in all) {
-      if (await db.notesDao.noteOfRecording(item.noteId) == noteId) return true;
-    }
-    return false;
+    return found;
   }
 
   /// Reloads one caller-owned item from its durable manifest.

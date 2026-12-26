@@ -797,31 +797,29 @@ class NotesList extends _$NotesList {
     final db = sourceDb;
     if (db == null) return;
     if (!_isCurrentDatabase(ref, db)) return;
+    // A note's pages (Open WebUI 0.12.5+) are left out of its JSON, which
+    // goes to the server in saves; the stored row keeps them, so the note is
+    // edited page by page.
+    final raw = note.toJson();
+    final rawData = raw['data'];
+    final stored = note.data.hasPages && rawData is Map
+        ? <String, dynamic>{
+            ...raw,
+            'data': <String, dynamic>{
+              ...Map<String, dynamic>.from(rawData),
+              'pages': [for (final page in note.data.pages) page.toJson()],
+            },
+          }
+        : raw;
     unawaited(
       _persistServerNoteRow(
         db,
-        noteJsonWithPages(note),
+        stored,
         noteId: note.id,
         readerId: ref.read(currentUserProvider2)?.id,
       ),
     );
   }
-}
-
-/// [note] as it is stored. Its pages (Open WebUI 0.12.5+) are left out of its
-/// JSON, which goes to the server in saves; the stored row keeps them, so the
-/// note is edited page by page.
-Map<String, dynamic> noteJsonWithPages(Note note) {
-  final raw = note.toJson();
-  final data = raw['data'];
-  if (!note.data.hasPages || data is! Map) return raw;
-  return <String, dynamic>{
-    ...raw,
-    'data': <String, dynamic>{
-      ...Map<String, dynamic>.from(data),
-      'pages': [for (final page in note.data.pages) page.toJson()],
-    },
-  };
 }
 
 /// Provider for a single note by ID.

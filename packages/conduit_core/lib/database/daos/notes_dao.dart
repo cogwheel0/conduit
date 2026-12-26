@@ -925,19 +925,6 @@ LIMIT 1
     }
   });
 
-  /// Leaves a copy of [note], as an editor still shows it, for a recording made
-  /// in it that [letGoneNoteGo] didn't know of. Nothing, when the recording has
-  /// a note. Caller holds the note lock.
-  Future<void> keepGoneNoteForRecording(
-    String id,
-    NotesCompanion note, {
-    String? accountId,
-  }) => transaction(() async {
-    if (await getNote(await noteOfRecording(id)) != null) return;
-    await into(notes).insert(note);
-    await letGoneNoteGo(id, accountId: accountId, recordingWaits: true);
-  });
-
   /// The note a recording made in note [id] goes to: that one, by the id it has
   /// now, or the copy that is left of it ([letGoneNoteGo]), or of that copy.
   Future<String> noteOfRecording(String id) async {

@@ -1,25 +1,25 @@
 part of 'sync_engine.dart';
 
 extension _NoteSync on SyncEngine {
-  /// Whether one of [userId]'s recordings waits for a note; null on a host that
-  /// records nothing. It throws while the account isn't known.
-  Future<bool> Function(String noteId)? _recordingWaits(
+  /// Whether one of [userId]'s recordings is filed under any of the ids of a
+  /// note; null on a host that records nothing. It throws while the account
+  /// isn't known.
+  Future<bool> Function(Set<String> noteIds)? _recordingWaits(
     Ref ref,
-    AppDatabase db,
     String? userId,
   ) {
     final store = ref.read(noteAudioUploadStoreProvider);
     if (store == null) return null;
     final serverId = ref.read(apiServiceProvider)?.serverConfig.id;
-    return (noteId) async {
-      if (serverId == null || userId == null || userId.isEmpty) {
+    final accountId = noteAudioAccountId(userId);
+    return (noteIds) async {
+      if (serverId == null || accountId == null) {
         throw StateError('No account to look up recordings for');
       }
-      return store.anyWaitsFor(
-        db: db,
+      return store.anyFiledUnder(
+        noteIds,
         serverId: serverId,
-        accountId: noteAudioAccountId(userId),
-        noteId: noteId,
+        accountId: accountId,
       );
     };
   }

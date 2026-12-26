@@ -33,7 +33,7 @@ class NoteDeletionReconcile {
     required NoteLocks locks,
     required SyncClock clock,
     String? Function()? readerAccountId,
-    Future<bool> Function(String noteId)? recordingWaits,
+    Future<bool> Function(Set<String> noteIds)? recordingWaits,
   }) : _client = client,
        _db = db,
        _locks = locks,
@@ -52,16 +52,18 @@ class NoteDeletionReconcile {
   /// began, and only while it still is.
   final String? Function()? _readerAccountId;
 
-  /// Whether a recording made here still waits for the note. It throws while
-  /// that can't be told ([_waits]).
-  final Future<bool> Function(String noteId)? _recordingWaits;
+  /// Whether a recording made here still waits for the note that is known by
+  /// these ids. It throws while that can't be told ([_waits]).
+  final Future<bool> Function(Set<String> noteIds)? _recordingWaits;
 
   /// Null when it can't be told. Neither answer will do then: a no may lose a
   /// recording, and a yes leaves a copy, which goes to the server as a note
   /// its owner had deleted there.
   Future<bool?> _waits(String noteId) async {
+    final ask = _recordingWaits;
+    if (ask == null) return false;
     try {
-      return await _recordingWaits?.call(noteId) ?? false;
+      return await ask(await _db.syncMetaDao.noteIdsLeadingTo(noteId));
     } catch (error, stackTrace) {
       DebugLogger.error(
         'note-reconcile-recordings-unread',
@@ -227,18 +229,24 @@ class NoteDeletionReconcile {
           skipped++;
           return;
         }
-        // A recording stored after this question sees, under the same lock,
-        // that the note went (`NoteAttachmentsController.stage`).
+        // Asked right before: a recording filed later is one of a note that is
+        // gone.
         final waits = await _waits(id);
         if (waits == null) {
           unknown = true;
           skipped++;
           return;
         }
+        // The session ended meanwhile: a copy would have no owner to name.
+        if (_readerAccountId?.call() != reader) {
+          sessionDead = true;
+          skipped++;
+          return;
+        }
         await _db.notesDao.letGoneNoteGo(
           id,
           recordingWaits: waits,
-          accountId: _readerAccountId?.call(),
+          accountId: reader,
         );
         purged++;
         DebugLogger.log(

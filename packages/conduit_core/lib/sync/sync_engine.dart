@@ -1140,7 +1140,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final readerId = ref.read(currentUserProvider2)?.id;
     final authSession = ref.read(openWebUiAuthSessionEpochProvider);
     return NoteDeletionReconcile(
-      recordingWaits: _recordingWaits(ref, db, readerId),
+      recordingWaits: _recordingWaits(ref, readerId),
       client: client,
       db: db,
       locks: noteLocks,

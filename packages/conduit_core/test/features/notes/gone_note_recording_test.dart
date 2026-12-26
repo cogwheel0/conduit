@@ -1,9 +1,9 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -20,6 +20,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -170,8 +171,11 @@ void main() {
     late ApiService api;
     late ProviderContainer container;
     late _Store store;
+    late FakeSyncApiClient client;
 
     setUp(() async {
+      client = FakeSyncApiClient(FakeOpenWebUiServer())
+        ..nullNoteIds.add('herons');
       root = await Directory.systemTemp.createTemp('gone_note_recording_');
       addTearDown(() => root.delete(recursive: true));
       db = AppDatabase(NativeDatabase.memory());
@@ -193,9 +197,7 @@ void main() {
           currentUserProvider2.overrideWith((ref) => ref.watch(_signedIn)),
           connectivityStatusProvider.overrideWith(_Offline.new),
           noteAudioUploadStoreProvider.overrideWith((ref) => store),
-          syncApiClientProvider.overrideWithValue(
-            FakeSyncApiClient(FakeOpenWebUiServer())..nullNoteIds.add('herons'),
-          ),
+          syncApiClientProvider.overrideWithValue(client),
           isOnlineProvider.overrideWithValue(true),
           legacyConversationCachePurgerProvider.overrideWith(
             (ref) => () async {},
@@ -225,6 +227,12 @@ void main() {
     Future<File> recorded() =>
         File('${root.path}/reeds.m4a').writeAsBytes(List.filled(4096, 7));
 
+    // What is left of a move that was cut off, unreadable.
+    File cutOff() => File(
+      '${root.path}/note_audio_uploads/${_hash('server-1')}/'
+      '${_hash('user:user-1')}/.rebind-one.json',
+    );
+
     Future<void> checkForDeleted() async {
       await container.read(syncEngineProvider.notifier).reconcileNow();
       check(await db.notesDao.getNote('herons')).isNull();
@@ -243,7 +251,7 @@ void main() {
       await store.stage(
         source: await recorded(),
         serverId: 'server-1',
-        accountId: noteAudioAccountId(_user.id),
+        accountId: noteAudioAccountId(_user.id)!,
         noteId: 'another',
         fileName: 'reeds.m4a',
       );
@@ -278,16 +286,22 @@ void main() {
     });
 
     for (final (what, unknown) in [
-      ('the recordings cannot be read', () => store.fails = true),
+      ('the recordings cannot be read', () async => store.fails = true),
+      (
+        'the move of a recording to another note is still to be ended',
+        () => cutOff()
+            .create(recursive: true)
+            .then((it) => it.writeAsString('{')),
+      ),
       (
         'the account is not known',
-        () => container.read(_signedIn.notifier).use(null),
+        () async => container.read(_signedIn.notifier).use(null),
       ),
     ]) {
       test('stays while $what, and goes with the next sync that can '
           'tell', () async {
         final engine = container.read(syncEngineProvider.notifier);
-        unknown();
+        await unknown();
         await engine.reconcileNow();
         final row = (await db.select(db.notes).get()).single;
         check(row.id).equals('herons');
@@ -297,6 +311,7 @@ void main() {
         check(await db.syncMetaDao.getNotesLastFullReconcileAt()).equals(0);
 
         store.fails = false;
+        if (await cutOff().exists()) await cutOff().delete();
         container.read(_signedIn.notifier).use(_user);
         await checkForDeleted();
         check(await db.select(db.notes).get()).isEmpty();
@@ -305,38 +320,85 @@ void main() {
       });
     }
 
-    test(
-      'leaves a copy with a recording stored after the check asked',
-      () async {
-        final open = editor(Note.fromJson(_herons));
-        // Asked with nothing there yet: the recording is stored before the note
-        // goes, and the editor's look at the note has to wait for that.
-        Future<bool>? staged;
+    // The check has asked, and leaves the copy next.
+    for (final (what, change)
+        in <
+          (
+            String,
+            Future<void> Function(NoteAttachmentsController open, Note note),
+          )
+        >[
+          (
+            'deletes it',
+            (open, _) => open.removePending(open.pending.single.id),
+          ),
+          (
+            'takes it along',
+            (open, note) =>
+                open.rebindTo(note, note.copyWith(id: 'local:draft')),
+          ),
+        ]) {
+      test('leaves a copy with its recording though an editor still open on it '
+          '$what at that moment', () async {
+        final note = Note.fromJson(_herons);
+        final open = editor(note);
+        await open.stage(await recorded());
+        // It can't be deleted while it is tried.
+        while (open.isUploading) {
+          await pumpEventQueue();
+        }
+        Future<void>? changed;
         store.asked = () async {
           store.asked = null;
-          final file = await recorded();
-          final stored = Completer<void>();
-          store.stored = stored.complete;
-          staged = open.stage(file);
-          await stored.future;
+          changed = change(open, note);
+          await pumpEventQueue();
         };
         await checkForDeleted();
-        check(await staged!).isTrue();
+        await changed!;
+        check(open.pending).isEmpty();
         await foundInTheCopy();
-      },
-    );
+      });
+    }
 
-    test(
-      'leaves a copy with a recording made in it once it was gone',
-      () async {
-        final open = editor(Note.fromJson(_herons));
-        await open.loadPending();
-        await checkForDeleted();
-        check(await db.select(db.notes).get()).isEmpty();
-        check(await open.stage(await recorded())).isTrue();
-        await foundInTheCopy();
-      },
-    );
+    test('leaves a copy of its copy for a recording whose manifest cannot be '
+        'read for a while', () async {
+      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await checkForDeleted();
+      final first = (await db.select(db.notes).get()).single;
+      final remapper = IdRemapper(db);
+      addTearDown(remapper.dispose);
+      await remapper.remapNote(
+        localId: first.id,
+        serverId: 'copy-1',
+        serverCreatedAt: 3,
+        serverUpdatedAt: 3,
+      );
+      await (db.update(db.notes)..where((t) => t.id.equals('copy-1'))).write(
+        const NotesCompanion(dirtyTitle: Value(false), dirtyData: Value(false)),
+      );
+      await db.outboxDao.purgeFor(['copy-1', first.id], OutboxKind.noteCreate);
+      client.nullNoteIds.add('copy-1');
+      final manifest = await root
+          .list(recursive: true)
+          .where((it) => it is File && it.path.endsWith('/manifest.json'))
+          .cast<File>()
+          .single;
+      final written = await manifest.readAsString();
+      await manifest.writeAsString('{');
+
+      await container.read(syncEngineProvider.notifier).reconcileNow();
+      check(await db.notesDao.getNote('copy-1')).isNull();
+      await manifest.writeAsString(written);
+      await foundInTheCopy();
+    });
+
+    test('leaves a copy for an account whose id has a space at its '
+        'end', () async {
+      container.read(_signedIn.notifier).use(_user.copyWith(id: 'user-1 '));
+      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await checkForDeleted();
+      await foundInTheCopy();
+    });
   });
 }
 
@@ -351,8 +413,10 @@ final _herons = <String, dynamic>{
   'updated_at': 1,
 };
 
-/// The store, with a hold where the check has asked and where a recording is
-/// stored.
+/// The name the store gives the folder of a server, an account or a note.
+String _hash(String id) => sha256.convert(utf8.encode(id)).toString();
+
+/// The store, with a hold where the check has asked.
 class _Store extends NoteAudioUploadStore {
   _Store(Directory root)
     : super(
@@ -362,44 +426,20 @@ class _Store extends NoteAudioUploadStore {
 
   bool fails = false;
   Future<void> Function()? asked;
-  void Function()? stored;
 
   @override
-  Future<bool> anyWaitsFor({
-    required AppDatabase db,
+  Future<bool> anyFiledUnder(
+    Iterable<String> noteIds, {
     required String serverId,
     required String accountId,
-    required String noteId,
   }) async {
     if (fails) throw const FileSystemException('unreadable');
-    final waits = await super.anyWaitsFor(
-      db: db,
+    final waits = await super.anyFiledUnder(
+      noteIds,
       serverId: serverId,
       accountId: accountId,
-      noteId: noteId,
     );
     await asked?.call();
     return waits;
-  }
-
-  @override
-  Future<PendingNoteAudioUpload> stage({
-    required File source,
-    required String serverId,
-    String accountId = '',
-    required String noteId,
-    required String fileName,
-    String? pageId,
-  }) async {
-    final item = await super.stage(
-      source: source,
-      serverId: serverId,
-      accountId: accountId,
-      noteId: noteId,
-      fileName: fileName,
-      pageId: pageId,
-    );
-    stored?.call();
-    return item;
   }
 }
