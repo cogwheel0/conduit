@@ -4644,13 +4644,18 @@ class HermesRunRegistry {
 
   int _prompts = 0;
 
-  /// The run asks for an approval: another one than its last, though on the
-  /// runs API both have the run's id. In memory only.
-  void promptAsked(HermesRunKey key, {required CancelToken cancelToken}) {
-    if (owns(key, cancelToken: cancelToken)) _runs[key]!.prompt = ++_prompts;
+  /// The run asks for approval [id]. Counted where that is the run's own id, as
+  /// all of its approvals have it then ([hermesPromptKey]). In memory only.
+  void promptAsked(
+    HermesRunKey key, {
+    required CancelToken cancelToken,
+    required String id,
+  }) {
+    if (!owns(key, cancelToken: cancelToken)) return;
+    if (_runs[key]!.runId == id) _runs[key]!.prompt = ++_prompts;
   }
 
-  /// Which one the run of [generationToken] asked for last.
+  /// The count of the last one the run of [generationToken] asked for.
   int promptOf(Object generationToken) => (generationToken as _ActiveRun).prompt;
 
   /// Returns an opaque identity for the exact live run generation.

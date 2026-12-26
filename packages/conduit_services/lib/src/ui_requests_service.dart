@@ -26,7 +26,8 @@ import 'event_bus.dart';
 /// what the app's own open chat asks ([askAppHermesApproval],
 /// [askAppMcpApproval], a Hermes question [open]ed held): the app shows it
 /// on its own card too, so it waits
-/// for a person on either, and its request only goes.
+/// for a person on either, and its request only goes. So does a Hermes approval
+/// asked again because the answer to it was held back ([askHermesApproval]).
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
     : _promptTimeout = promptTimeout ?? const Duration(minutes: 5);
@@ -47,7 +48,8 @@ final class UiRequestsService implements UiRequestPort {
   /// the one who asked reads the answer.
   final Set<String> _answeredByWindow = <String>{};
 
-  /// Requests the app's own open chat asked: no default settles them.
+  /// Requests no default settles: those the app's own open chat asked, and
+  /// those asked again as Tailscale held the answer back.
   final Set<String> _held = <String>{};
 
   /// When each request with a timeout takes its default ([extend] moves it).
@@ -353,10 +355,13 @@ final class UiRequestsService implements UiRequestPort {
   /// asks to reach comes with its [approvalKind] (`access`, `network`) and,
   /// for a folder, its [access] (`read`, `read_write`), as the core
   /// validated them, so the card words it as one: its [summary] is the
-  /// folder or site. [heldBack]: it is asked again, as Tailscale held the
-  /// last answer back ([sentOrHeldBack]). Taken back, denied, once [until]
-  /// completes.
-  Future<String> askHermesApproval({
+  /// folder or site. Taken back, denied, once [until] completes.
+  ///
+  /// [heldBack]: it is asked again, as Tailscale held the last answer back
+  /// ([sentOrHeldBack]). Somebody has chosen already, so nothing is decided in
+  /// their place any more: it waits for a window, also after the last one goes,
+  /// and gives null once [until] completes first.
+  Future<String?> askHermesApproval({
     required String summary,
     required List<String> choices,
     Map<String, dynamic>? cost,
@@ -367,7 +372,7 @@ final class UiRequestsService implements UiRequestPort {
     Duration? timeout,
     Future<void>? until,
   }) async {
-    final response = await _ask(
+    final (:response, :answered) = await _askReadingWho(
       UiRequestKind.hermesDecision,
       messageCode: 'hermes.approval',
       args: <String, String>{'summary': summary},
@@ -379,9 +384,12 @@ final class UiRequestsService implements UiRequestPort {
         'access': ?access,
         'heldBack': ?heldBack,
       },
-      timeout: timeout,
+      defaultChoice: heldBack == null ? 'deny' : 'none',
+      timeout: heldBack == null ? timeout : null,
       until: until,
+      held: heldBack != null,
     );
+    if (heldBack != null && !answered) return null;
     return choices.contains(response.choice) ? response.choice : 'deny';
   }
 
@@ -533,7 +541,9 @@ final class UiRequestsService implements UiRequestPort {
     required String messageCode,
     required Map<String, dynamic> detail,
     required String defaultChoice,
+    Duration? timeout,
     Future<void>? until,
+    bool held = false,
   }) async {
     final open = _open(
       kind,
@@ -541,7 +551,9 @@ final class UiRequestsService implements UiRequestPort {
       messageCode: messageCode,
       detail: detail,
       defaultChoice: defaultChoice,
+      timeout: timeout,
       until: until,
+      held: held,
     );
     final response = await open.answer;
     return (

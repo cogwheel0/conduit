@@ -5426,7 +5426,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               heldBack: heldBack,
               until: until,
             );
-      if (over()) return;
+      if (choice == null || over()) return;
       final sent = await sentOrHeldBack(
         () => resolveHermesApproval(
           session.scope.container,
@@ -5437,14 +5437,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (sent.told == true) return;
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
       heldBack = sent.heldBack;
-      // Asked again only for an answer Tailscale held back, and only of a
-      // window: without one the question answers itself, and is held back too.
-      if (heldBack == null ||
-          ask == null ||
-          over() ||
-          !await ask.windowBack(until)) {
-        return;
-      }
+      // Asked again only for an answer Tailscale held back.
+      if (heldBack == null || ask == null || over()) return;
     }
   }
 

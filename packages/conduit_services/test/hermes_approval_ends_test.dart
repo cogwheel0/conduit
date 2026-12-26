@@ -61,6 +61,7 @@ void main() {
       Stream<EventEnvelope> heard,
       String chatId,
       String request,
+      void Function({required bool there}) window,
     })
   >
   waiting() async {
@@ -106,12 +107,21 @@ void main() {
       heard: heard.stream,
       chatId: accepted.chatId,
       request: request,
+      window: ({required there}) {
+        if (there) {
+          events.attach('window', heard.add);
+          subscribeWindow(events, turns, 'window', <String>[accepted.chatId]);
+        } else {
+          events.detach('window');
+          uiRequests.onWindowsChanged();
+        }
+      },
     );
   }
 
   test('a run stopped while it waits on an approval takes the question '
       'back', () async {
-    final (:turns, ui: uiRequests, :heard, :chatId, :request) = await waiting();
+    final (:turns, ui: uiRequests, :heard, :chatId, :request, window: _) = await waiting();
     final settling = heard.firstWhere(
       (e) =>
           e.event == ConduitEvents.uiSettled &&
@@ -127,9 +137,40 @@ void main() {
     expect(hermesServer.approvals, isEmpty);
   });
 
+  test('an answer held back is not made a Deny when the last window goes: its '
+      'card waits for a window', () async {
+    final (turns: _, :ui, :heard, chatId: _, :request, :window) =
+        await waiting();
+    final asking = heard.firstWhere((e) => e.event == ConduitEvents.uiRequest);
+    final before = hermesServer.approvals.length;
+    requests.holding = true;
+    addTearDown(() => requests.holding = false);
+    ui.respond(UiResponse(requestId: request, choice: 'once'));
+    final again = UiRequest.fromJson((await asking).payload);
+
+    // Tailscale is back as the last window goes.
+    requests.holding = false;
+    window(there: false);
+    await pumpEventQueue();
+    // What a window that comes back is shown.
+    expect(ui.pending.map((r) => r.requestId), [again.requestId]);
+    expect(ui.pending.single.detail['heldBack'], heldBackArgs);
+    window(there: true);
+    expect(hermesServer.approvals.length, before);
+
+    final done = heard.firstWhere(
+      (e) => e.event == ConduitEvents.turnCompleted,
+    );
+    ui.respond(UiResponse(requestId: again.requestId, choice: 'once'));
+    await done;
+    expect(hermesServer.approvals.skip(before).map((a) => a['choice']), [
+      'once',
+    ]);
+  });
+
   test("the next approval of a run is asked for in place of the last one, and "
       'does not say why its answer was held back', () async {
-    final (turns: _, :ui, :heard, chatId: _, :request) = await waiting();
+    final (turns: _, :ui, :heard, chatId: _, :request, window: _) = await waiting();
     Future<UiRequest> next() async => UiRequest.fromJson(
       (await heard.firstWhere(
         (e) => e.event == ConduitEvents.uiRequest,
@@ -163,7 +204,7 @@ void main() {
 
   test('an answer Tailscale holds back is asked for again, saying why, and '
       'the next one reaches Hermes', () async {
-    final (turns: _, :ui, :heard, chatId: _, :request) = await waiting();
+    final (turns: _, :ui, :heard, chatId: _, :request, window: _) = await waiting();
     final asking = heard.firstWhere((e) => e.event == ConduitEvents.uiRequest);
     requests.holding = true;
     addTearDown(() => requests.holding = false);

@@ -30,9 +30,7 @@ final class HermesPendingDecision {
   final String runtimeId;
   final HermesDecisionKind kind;
 
-  /// This question and no other, for what a host keeps of it.
-  String get promptKey =>
-      '$messageId\u0000$requestId\u0000${expiresAt.toIso8601String()}';
+  String get promptKey => hermesPromptKey(messageId, requestId);
 
   /// When Hermes stops waiting for the answer.
   final DateTime expiresAt;

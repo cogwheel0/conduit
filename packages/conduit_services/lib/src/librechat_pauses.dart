@@ -68,12 +68,15 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
       if (!await windows.windowBack(until)) return LibreChatPauseOutcome.left;
       continue;
     }
+    // The controller keeps that a send failed until the next one goes out: an
+    // answer it did not take since is the reason now.
+    final failed = pause.failed && problem == null;
     final reply = await windows.askLibreChatPause(
       chatId: chatId(),
       card: card,
       actionId: action.actionId,
-      failed: pause.failed,
-      heldBack: pause.failed ? heldBack : null,
+      failed: failed,
+      heldBack: failed ? heldBack : null,
       refusal: problem,
       typed: typed,
       until: until,

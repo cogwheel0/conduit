@@ -428,7 +428,7 @@ Future<bool> dispatchHermesTurn({
         );
       }
       var eventRunId = responseId;
-      if (event case HermesApprovalRequested(:final raw)) {
+      if (event case HermesApprovalRequested(:final raw, :final approvalId)) {
         final rawRunId = raw.containsKey('run_id') ? raw['run_id'] : responseId;
         eventRunId = _validatedHermesOpaqueIdentifier(
           rawRunId is String ? rawRunId : null,
@@ -442,7 +442,11 @@ Future<bool> dispatchHermesTurn({
             )) {
           eventRunId = null;
         }
-        registry.promptAsked(registryKey(), cancelToken: responseCancelToken);
+        registry.promptAsked(
+          registryKey(),
+          cancelToken: responseCancelToken,
+          id: approvalId,
+        );
       }
       _handleEvent(
         event,
@@ -754,7 +758,11 @@ Future<void> dispatchHermesRun({
 
   void handle(HermesRunEvent event) {
     if (event is HermesApprovalRequested) {
-      registry.promptAsked(registryKey(), cancelToken: runCancelToken);
+      registry.promptAsked(
+        registryKey(),
+        cancelToken: runCancelToken,
+        id: event.approvalId,
+      );
     }
     _handleEvent(
       event,

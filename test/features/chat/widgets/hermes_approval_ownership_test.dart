@@ -457,7 +457,7 @@ void main() {
 
     final message = _approvalMessage(
       runId: 'run-scope',
-      approvalId: 'approval-scope',
+      approvalId: 'run-scope',
       choices: const ['once', 'session', 'deny'],
     );
     final conversation = markNativeHermesConversation(
@@ -489,12 +489,12 @@ void main() {
     );
     // The run's next prompt, which has its id too.
     void asksNext(String summary) {
-      registry.promptAsked(key, cancelToken: token);
+      registry.promptAsked(key, cancelToken: token, id: 'run-scope');
       container.read(chatMessagesProvider.notifier).updateMessageById(
         message.id,
         (_) => _approvalMessage(
           runId: 'run-scope',
-          approvalId: 'approval-scope',
+          approvalId: 'run-scope',
           choices: const ['once', 'session', 'deny'],
           summary: summary,
         ),
@@ -539,6 +539,21 @@ void main() {
     await tester.pump();
     await tester.pump();
     check(why.evaluate()).isEmpty();
+    // And told late, it does not take the place of the current one's.
+    final later = service.late = Completer<void>();
+    await tester.tap(find.text('Allow for Session'));
+    await tester.pump();
+    asksNext('The fourth?');
+    await tester.pump();
+    service.late = null;
+    await tester.tap(find.text('Allow for Session'));
+    await tester.pump();
+    await tester.pump();
+    check(why.evaluate()).length.equals(1);
+    later.complete();
+    await tester.pump();
+    await tester.pump();
+    check(why.evaluate()).length.equals(1);
     check(service.decisions).isEmpty();
 
     service.refusal = null;
@@ -549,7 +564,7 @@ void main() {
 
     check(
       service.decisions,
-    ).deepEquals([('run-scope', 'approval-scope', true)]);
+    ).deepEquals([('run-scope', 'run-scope', true)]);
     check(service.choices).deepEquals(['session']);
     final current = container.read(chatMessagesProvider).single;
     check((current.metadata!['hermesApproval'] as Map)['state'])

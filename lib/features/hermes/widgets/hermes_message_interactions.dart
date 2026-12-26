@@ -54,6 +54,7 @@ class _HermesComposerPromptOverlayState
   /// Why the last answer to the prompt [id] was held back: its own key
   /// (`promptKey`), so that no other prompt says it.
   ({String id, String why})? _held;
+  int _sent = 0;
 
   /// Sends an answer to the prompt [id]; [held] when Tailscale kept it here,
   /// which the card then says.
@@ -64,12 +65,14 @@ class _HermesComposerPromptOverlayState
   }) async {
     final l10n = AppLocalizations.of(context)!;
     if (_held != null) setState(() => _held = null);
+    final sent = ++_sent;
     try {
       return await refusingAlways(answer);
     } catch (error) {
       final why = tailscaleHeldAnswerText(l10n, error);
       if (why == null) rethrow;
-      if (mounted) setState(() => _held = (id: id, why: why));
+      // Told late, it must not take the place of a newer answer's.
+      if (mounted && sent == _sent) setState(() => _held = (id: id, why: why));
       return held;
     }
   }
