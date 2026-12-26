@@ -250,6 +250,8 @@ public final class TranscriptModel {
     /// The questions stored before it went: a new one with its words is
     /// this one, before its id is known.
     var before: Set<String>
+    /// The question sent before it, the page's again if this leaves no row.
+    var previous: String?
   }
   private var sent: Sent?
   /// A first send refused while the chat that opened meanwhile could not
@@ -353,16 +355,17 @@ public final class TranscriptModel {
   /// files, drawn with the question; `followUp` sends a follow-up, `compare` a comparison's models.
   public func send(
     _ text: String, typed: String? = nil, files: [ChatFileDto] = [], shownTray: [String]? = nil,
-    followUp: Bool = false, compare: [String] = []
+    followUp: Bool = false, compare: [String] = [], agreed: String? = nil
   ) async throws -> SendTurnAccepted {
     sends += 1
     let id = "sent/\(sends)"
     let before = Set(stored.filter { $0.role == "user" }.map(\.id))
-    sent = Sent(id: id, text: text, files: files, before: before)
+    sent = Sent(id: id, text: text, files: files, before: before, previous: sentQuestionId)
     rebuild()
     do {
       let turn = SendTurn(
-        chatId: chatId, text: text, compareModels: compare, openChat: true, shownTray: shownTray, followUp: followUp)
+        chatId: chatId, text: text, compareModels: compare, openChat: true, shownTray: shownTray, followUp: followUp,
+        earlierMessages: agreed)
       let accepted = try await client.call(Methods.TurnsSend.self, turn)
       if sent?.id == id {
         sent?.userMessageId = accepted.userMessageId
@@ -410,8 +413,10 @@ public final class TranscriptModel {
   private func refuse(_ reason: NotSent) {
     switch reason {
     // Another chat's, the standard page takes it, stopped before it went,
-    // or a comparison the page says the refusal of: not a row of this chat.
-    case .chatClosed, .composerHolds, .stopped, .comparison: sent = nil
+    // or one the page says or asks about: not a row of this chat.
+    case .chatClosed, .composerHolds, .stopped, .comparison, .earlierMessages:
+      sentQuestionId = sent?.previous
+      sent = nil
     case let reason: sent?.refused = reason
     }
   }

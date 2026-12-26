@@ -565,9 +565,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             return;
           }
 
+          final named = agreed == null ? admittedModel : turnModelNow(ref, agreed);
           final VoiceCallEligibility eligibility;
-          if (admittedModel != null) {
-            eligibility = VoiceCallEligibility.eligible(admittedModel);
+          if (named != null) {
+            eligibility = VoiceCallEligibility.eligible(named);
           } else {
             _pendingStartReadinessCancellation = readinessCancellation;
             eligibility = await resolveVoiceCallEligibility(
@@ -687,7 +688,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             selectedModelProvider,
             (_, next) => _updateVoiceTransport(next),
           );
-          _updateVoiceTransport(ref.read(selectedModelProvider) ?? model);
+          _updateVoiceTransport(
+            agreed == null ? ref.read(selectedModelProvider) ?? model : model,
+          );
 
           final inputReady = await input.initialize();
           if (lostOwnership()) return;

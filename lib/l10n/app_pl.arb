@@ -11084,6 +11084,29 @@
     }
   },
   "toolSignOutFailed": "Nie udało się wylogować. Spróbuj ponownie.",
+  "earlierMessagesTitle": "Wysłać wcześniejsze wiadomości do {server}?",
+  "@earlierMessagesTitle": {
+    "description": "Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "earlierMessagesMessage": "{model} działa na serwerze {server}. Aby kontynuować tutaj, zostanie tam wysłane wszystko, co dotąd powiedziano w tym czacie.",
+  "@earlierMessagesMessage": {
+    "description": "Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "earlierMessagesStaysTemporary": "Czat pozostaje tymczasowy.",
+  "earlierMessagesDocuments": "Tekst Twoich dokumentów pozostaje na tym urządzeniu.",
   "terminalFileTooLongToCopy": "Ten plik jest za długi, aby go skopiować. Zamiast tego go pobierz.",
   "@terminalFileTooLongToCopy": {
     "description": "Under a long text file from a terminal, after its Copy button, when the phone's clipboard refused the whole file as too long. A Download button is below."

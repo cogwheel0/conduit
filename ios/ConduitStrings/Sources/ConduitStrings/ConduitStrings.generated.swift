@@ -645,6 +645,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Dotazování"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenalezeny žádné zdroje", .one: "Nalezen %1$ld zdroj", .few: "Nalezeny %1$ld zdroje", .other: "Nalezeno %1$ld zdrojů"])]),
         "chatStatusProcessing": .text("Zpracování"),
+        "earlierMessagesTitle": .format("Odeslat dřívější zprávy na %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ běží na serveru %2$@. Aby bylo možné pokračovat zde, odešle se tam vše, co v tomto chatu dosud zaznělo."),
+        "earlierMessagesStaysTemporary": .text("Chat zůstane dočasný."),
+        "earlierMessagesDocuments": .text("Text vašich dokumentů zůstane v tomto zařízení."),
+        "temporaryChatCannotGoOn": .text("Váš server pro váš účet vypnul dočasné chaty. Chcete-li odeslat s tímto modelem, chat uložte, nebo vyberte model, který není z tohoto serveru."),
       ])
     case "de":
       return (.oneOther, [
@@ -1280,6 +1285,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Abfrage läuft"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Keine Quellen gefunden", .one: "%1$ld Quelle abgerufen", .other: "%1$ld Quellen abgerufen"])]),
         "chatStatusProcessing": .text("Wird verarbeitet"),
+        "earlierMessagesTitle": .format("Frühere Nachrichten an %1$@ senden?"),
+        "earlierMessagesMessage": .format("%1$@ läuft auf %2$@. Um hier weiterzumachen, wird alles, was in diesem Chat bisher gesagt wurde, dorthin gesendet."),
+        "earlierMessagesStaysTemporary": .text("Der Chat bleibt temporär."),
+        "earlierMessagesDocuments": .text("Der Text deiner Dokumente bleibt auf diesem Gerät."),
+        "temporaryChatCannotGoOn": .text("Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Speichere den Chat, um mit diesem Modell zu senden, oder wähle ein Modell, das nicht von diesem Server ist."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1915,6 +1925,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Consultando"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No se encontraron fuentes", .one: "Se obtuvo %1$ld fuente", .other: "Se obtuvieron %1$ld fuentes"])]),
         "chatStatusProcessing": .text("Procesando"),
+        "earlierMessagesTitle": .format("¿Enviar los mensajes anteriores a %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ se ejecuta en %2$@. Para continuar aquí, se envía allí todo lo dicho hasta ahora en este chat."),
+        "earlierMessagesStaysTemporary": .text("El chat sigue siendo temporal."),
+        "earlierMessagesDocuments": .text("El texto de tus documentos permanece en este dispositivo."),
+        "temporaryChatCannotGoOn": .text("Tu servidor ha desactivado los chats temporales para tu cuenta. Guarda el chat para enviar con este modelo o elige uno que no sea de este servidor."),
       ])
     case "fr":
       return (.french, [
@@ -2550,6 +2565,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Interrogation en cours"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Aucune source trouvée", .one: "%1$ld source récupérée", .other: "%1$ld sources récupérées"])]),
         "chatStatusProcessing": .text("Traitement en cours"),
+        "earlierMessagesTitle": .format("Envoyer les messages précédents à %1$@ ?"),
+        "earlierMessagesMessage": .format("%1$@ fonctionne sur %2$@. Pour continuer ici, tout ce qui a été dit jusqu'à présent dans cette conversation y est envoyé."),
+        "earlierMessagesStaysTemporary": .text("La conversation reste temporaire."),
+        "earlierMessagesDocuments": .text("Le texte de vos documents reste sur cet appareil."),
+        "temporaryChatCannotGoOn": .text("Votre serveur a désactivé les chats temporaires pour votre compte. Enregistrez le chat pour envoyer avec ce modèle, ou choisissez-en un qui ne vient pas de ce serveur."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -3185,6 +3205,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Interrogazione in corso"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nessuna fonte trovata", .one: "%1$ld fonte recuperata", .other: "%1$ld fonti recuperate"])]),
         "chatStatusProcessing": .text("Elaborazione in corso"),
+        "earlierMessagesTitle": .format("Inviare i messaggi precedenti a %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ è in esecuzione su %2$@. Per continuare qui, tutto ciò che è stato detto finora in questa chat viene inviato lì."),
+        "earlierMessagesStaysTemporary": .text("La chat resta temporanea."),
+        "earlierMessagesDocuments": .text("Il testo dei tuoi documenti resta su questo dispositivo."),
+        "temporaryChatCannotGoOn": .text("Il tuo server ha disattivato le chat temporanee per il tuo account. Salva la chat per inviare con questo modello oppure scegline uno che non sia di questo server."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3820,6 +3845,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("問い合わせ中"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "ソースが見つかりませんでした", .other: "%1$ld 件のソースを取得しました"])]),
         "chatStatusProcessing": .text("処理中"),
+        "earlierMessagesTitle": .format("以前のメッセージを %1$@ に送信しますか？"),
+        "earlierMessagesMessage": .format("%1$@ は %2$@ で動作しています。ここで続けるには、このチャットのこれまでの内容がすべてそこに送信されます。"),
+        "earlierMessagesStaysTemporary": .text("チャットは一時的なままです。"),
+        "earlierMessagesDocuments": .text("書類の本文はこのデバイスに残ります。"),
+        "temporaryChatCannotGoOn": .text("サーバーがこのアカウントの一時チャットをオフにしています。このモデルで送信するにはチャットを保存するか、このサーバー以外のモデルを選んでください。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -4455,6 +4485,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("질의 중"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "출처를 찾지 못했습니다", .other: "출처 %1$ld개를 가져왔습니다"])]),
         "chatStatusProcessing": .text("처리 중"),
+        "earlierMessagesTitle": .format("이전 메시지를 %1$@(으)로 전송할까요?"),
+        "earlierMessagesMessage": .format("%1$@은(는) %2$@에서 실행됩니다. 여기서 계속하려면 이 채팅에서 지금까지 나눈 모든 내용이 그곳으로 전송됩니다."),
+        "earlierMessagesStaysTemporary": .text("채팅은 임시로 유지됩니다."),
+        "earlierMessagesDocuments": .text("문서의 텍스트는 이 기기에 남습니다."),
+        "temporaryChatCannotGoOn": .text("서버에서 이 계정의 임시 채팅을 껐습니다. 이 모델로 보내려면 채팅을 저장하거나 이 서버의 모델이 아닌 다른 모델을 선택하세요."),
       ])
     case "nl":
       return (.oneOther, [
@@ -5090,6 +5125,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Bevragen"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Geen bronnen gevonden", .one: "%1$ld bron opgehaald", .other: "%1$ld bronnen opgehaald"])]),
         "chatStatusProcessing": .text("Bezig met verwerken"),
+        "earlierMessagesTitle": .format("Eerdere berichten naar %1$@ verzenden?"),
+        "earlierMessagesMessage": .format("%1$@ draait op %2$@. Om hier verder te gaan, wordt alles wat tot nu toe in deze chat is gezegd daarheen verzonden."),
+        "earlierMessagesStaysTemporary": .text("De chat blijft tijdelijk."),
+        "earlierMessagesDocuments": .text("De tekst van je documenten blijft op dit apparaat."),
+        "temporaryChatCannotGoOn": .text("Je server heeft tijdelijke chats uitgeschakeld voor je account. Sla de chat op om met dit model te verzenden, of kies een model dat niet van deze server is."),
       ])
     case "pl":
       return (.polish, [
@@ -5725,6 +5765,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Wysyłanie zapytań"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nie znaleziono źródeł", .one: "Pobrano %1$ld źródło", .few: "Pobrano %1$ld źródła", .many: "Pobrano %1$ld źródeł", .other: "Pobrano %1$ld źródła"])]),
         "chatStatusProcessing": .text("Przetwarzanie"),
+        "earlierMessagesTitle": .format("Wysłać wcześniejsze wiadomości do %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ działa na serwerze %2$@. Aby kontynuować tutaj, zostanie tam wysłane wszystko, co dotąd powiedziano w tym czacie."),
+        "earlierMessagesStaysTemporary": .text("Czat pozostaje tymczasowy."),
+        "earlierMessagesDocuments": .text("Tekst Twoich dokumentów pozostaje na tym urządzeniu."),
+        "temporaryChatCannotGoOn": .text("Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera."),
       ])
     case "ru":
       return (.russian, [
@@ -6360,6 +6405,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Выполнение запросов"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Источники не найдены", .one: "Найден %1$ld источник", .few: "Найдено %1$ld источника", .many: "Найдено %1$ld источников", .other: "Найдено %1$ld источника"])]),
         "chatStatusProcessing": .text("Обработка"),
+        "earlierMessagesTitle": .format("Отправить предыдущие сообщения на %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ работает на сервере %2$@. Чтобы продолжить здесь, туда будет отправлено всё, что уже сказано в этом чате."),
+        "earlierMessagesStaysTemporary": .text("Чат останется временным."),
+        "earlierMessagesDocuments": .text("Текст ваших документов останется на этом устройстве."),
+        "temporaryChatCannotGoOn": .text("Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить с этой моделью, сохраните чат или выберите модель не с этого сервера."),
       ])
     case "sk":
       return (.czech, [
@@ -6995,6 +7045,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Dopytovanie"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenašli sa žiadne zdroje", .one: "Načítaný %1$ld zdroj", .few: "Načítané %1$ld zdroje", .other: "Načítaných %1$ld zdrojov"])]),
         "chatStatusProcessing": .text("Spracúva sa"),
+        "earlierMessagesTitle": .format("Odoslať skoršie správy na %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ beží na serveri %2$@. Aby sa dalo pokračovať tu, odošle sa tam všetko, čo v tomto chate doteraz odznelo."),
+        "earlierMessagesStaysTemporary": .text("Chat zostane dočasný."),
+        "earlierMessagesDocuments": .text("Text vašich dokumentov zostane v tomto zariadení."),
+        "temporaryChatCannotGoOn": .text("Váš server vypol dočasné chaty pre váš účet. Ak chcete odoslať s týmto modelom, chat uložte, alebo vyberte model, ktorý nie je z tohto servera."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -7630,6 +7685,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("正在查询"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "未找到来源", .other: "已获取 %1$ld 个来源"])]),
         "chatStatusProcessing": .text("正在处理"),
+        "earlierMessagesTitle": .format("要将之前的消息发送到 %1$@ 吗？"),
+        "earlierMessagesMessage": .format("%1$@ 在 %2$@ 上运行。要在此继续，此聊天中到目前为止的所有内容都会发送到该服务器。"),
+        "earlierMessagesStaysTemporary": .text("此聊天仍为临时聊天。"),
+        "earlierMessagesDocuments": .text("文档的文本会保留在此设备上。"),
+        "temporaryChatCannotGoOn": .text("您的服务器已为您的账户关闭临时聊天。如需使用此模型发送，请先保存聊天，或选择不属于此服务器的模型。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -8265,6 +8325,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("正在查詢"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "找不到來源", .other: "已取得 %1$ld 個來源"])]),
         "chatStatusProcessing": .text("正在處理"),
+        "earlierMessagesTitle": .format("要將先前的訊息傳送到 %1$@ 嗎？"),
+        "earlierMessagesMessage": .format("%1$@ 在 %2$@ 上執行。若要在此繼續，此聊天中到目前為止的所有內容都會傳送到該伺服器。"),
+        "earlierMessagesStaysTemporary": .text("此聊天仍為暫時聊天。"),
+        "earlierMessagesDocuments": .text("文件的文字會保留在此裝置上。"),
+        "temporaryChatCannotGoOn": .text("您的伺服器已為您的帳戶關閉暫時聊天。如需使用此模型傳送，請先儲存聊天，或選擇不屬於此伺服器的模型。"),
       ])
     default:
       return (.oneOther, [
@@ -8900,6 +8965,11 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Querying"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No sources found", .one: "Retrieved %1$ld source", .other: "Retrieved %1$ld sources"])]),
         "chatStatusProcessing": .text("Processing"),
+        "earlierMessagesTitle": .format("Send earlier messages to %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ runs on %2$@. To go on here, everything said so far in this chat is sent there."),
+        "earlierMessagesStaysTemporary": .text("The chat stays temporary."),
+        "earlierMessagesDocuments": .text("The text of your documents stays on this device."),
+        "temporaryChatCannotGoOn": .text("Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server."),
       ])
     }
   }
@@ -9464,6 +9534,9 @@ extension ConduitStrings {
     ("chatStatusSearching", \.chatStatusSearching),
     ("chatStatusQuerying", \.chatStatusQuerying),
     ("chatStatusProcessing", \.chatStatusProcessing),
+    ("earlierMessagesStaysTemporary", \.earlierMessagesStaysTemporary),
+    ("earlierMessagesDocuments", \.earlierMessagesDocuments),
+    ("temporaryChatCannotGoOn", \.temporaryChatCannotGoOn),
   ]
 
   /// Archived
@@ -12773,4 +12846,33 @@ extension ConduitStrings {
   ///
   /// A line of an answer's status timeline for an update that says nothing more.
   public var chatStatusProcessing: String { self.table.text("chatStatusProcessing") }
+
+  /// Send earlier messages to {server}?
+  ///
+  /// Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.
+  public func earlierMessagesTitle(server a1: String) -> String {
+    self.table.format("earlierMessagesTitle", [a1 as NSString])
+  }
+
+  /// {model} runs on {server}. To go on here, everything said so far in this chat is sent there.
+  ///
+  /// Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.
+  public func earlierMessagesMessage(model a1: String, server a2: String) -> String {
+    self.table.format("earlierMessagesMessage", [a1 as NSString, a2 as NSString])
+  }
+
+  /// The chat stays temporary.
+  ///
+  /// A sentence after earlierMessagesMessage: the chat is still not saved. Left out for an account whose chats are all temporary.
+  public var earlierMessagesStaysTemporary: String { self.table.text("earlierMessagesStaysTemporary") }
+
+  /// The text of your documents stays on this device.
+  ///
+  /// The last sentence of the question, where the chat has documents: only their names go to the server, not what this device read from them.
+  public var earlierMessagesDocuments: String { self.table.text("earlierMessagesDocuments") }
+
+  /// Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server.
+  ///
+  /// Shown when a message is not sent in a temporary chat that a Direct connection or an Apple model answered so far: the model picked now is from the Open WebUI account, whose administrator has switched off temporary chats. Saving the chat, or a model from elsewhere, is the way on. To save is as in saveChat.
+  public var temporaryChatCannotGoOn: String { self.table.text("temporaryChatCannotGoOn") }
 }

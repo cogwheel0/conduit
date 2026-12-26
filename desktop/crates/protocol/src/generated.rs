@@ -16192,6 +16192,11 @@ pub struct QueueRetry {
     /// Refused without it, they stay as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earlier_messages: Option<String>,
+    /// The one draft of a `queue.sendNow` that ended in `admissionFailed`, to go
+    /// on with just that one: the others wait for its answer. Nothing goes when
+    /// it is not queued any more. Null sends everything that waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_id: Option<String>,
 }
 
 /// Params for `queue.removeFile`: one file of a queued draft, by its
@@ -34470,7 +34475,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x719a6ac36156, // dto QueueDraftRef
     0xe887a3347085, // dto QueueEdit
     0x5c4d7891dabc, // dto QueueFileRef
-    0xf914f1564f20, // dto QueueRetry
+    0x36287ce2d0ab, // dto QueueRetry
     0x6e8ea836d008, // dto QueueSendNowResult
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
