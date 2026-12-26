@@ -2,11 +2,13 @@
 /// refused, so they go nowhere.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show prefilledInputTextProvider;
@@ -15,10 +17,12 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -31,8 +35,43 @@ final class _Selected extends SelectedModel {
   void pick(Model? model) => state = model;
 }
 
+/// Runs [_Coordinator.beforeItem] as an item of a native share comes.
+final class _Coordinator extends MediaUploadCoordinator {
+  _Coordinator(
+    super.ref, {
+    required super.convertImage,
+    required super.encodeImage,
+    required super.imageSize,
+    required super.cacheImage,
+  });
+
+  void Function(int item)? beforeItem;
+
+  @override
+  Future<NativeShareUploadAcceptance> enqueueNativeShareUpload({
+    required String filePath,
+    required String fileName,
+    required NativeShareUploadIdentity identity,
+    int? fileSize,
+    String? mimeType,
+    String? checksum,
+    LocalAttachment? publishAttachment,
+  }) async {
+    beforeItem?.call(identity.itemOrdinal);
+    return super.enqueueNativeShareUpload(
+      filePath: filePath,
+      fileName: fileName,
+      identity: identity,
+      fileSize: fileSize,
+      mimeType: mimeType,
+      checksum: checksum,
+      publishAttachment: publishAttachment,
+    );
+  }
+}
+
 final _coordinator = Provider(
-  (ref) => MediaUploadCoordinator(
+  (ref) => _Coordinator(
     ref,
     convertImage: (_) async => null,
     encodeImage: (_) async => null,
@@ -44,13 +83,14 @@ final _coordinator = Provider(
 void main() {
   late ProviderContainer container;
   late DirectModelRegistry registry;
+  var mayAttach = true;
   late Directory directory;
   late List<String> uploaded;
   void Function()? whileDefaultSettles;
 
   /// A box with the server's model and the switch on, as it stays when it was
   /// turned on with a model of this device.
-  Future<void> open() async {
+  Future<void> open({Future<Map<String, dynamic>>? permissions}) async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     directory = await Directory.systemTemp.createTemp('refused_temporary_');
@@ -81,6 +121,12 @@ void main() {
           return _servers;
         }),
         temporaryChatAllowedProvider.overrideWithValue(false),
+        if (permissions == null)
+          openWebUiAttachingSwitchedOnProvider.overrideWith((_) => mayAttach)
+        else ...[
+          currentUserProvider2.overrideWithValue(null),
+          userPermissionsProvider.overrideWith((_) => permissions),
+        ],
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
     );
@@ -112,6 +158,135 @@ void main() {
   void saysWhy(FileUploadState file) => check(file)
     ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
     ..has((f) => f.error, 'error').equals(kTemporaryChatNotAllowedMessage);
+
+  test('go nowhere from an account that may not add files, and what is there '
+      'already stays', () async {
+    await open();
+    container.read(temporaryChatEnabledProvider.notifier).set(false);
+    await add();
+    check(uploaded).deepEquals(['tides.txt']);
+
+    mayAttach = false;
+    addTearDown(() => mayAttach = true);
+    container.invalidate(openWebUiAttachingSwitchedOnProvider);
+    final late = LocalAttachment(
+      file: File('${directory.path}/ebb.txt')..writeAsStringSync('Low.'),
+      displayName: 'ebb.txt',
+    );
+    container.read(attachedFilesProvider.notifier).addFiles([late]);
+    await check(
+      container
+          .read(_coordinator)
+          .upload(filePath: late.file.path, fileName: 'ebb.txt', fileSize: 4),
+    ).throws<UploadsNotAllowedException>();
+    check(uploaded).deepEquals(['tides.txt']);
+    final [first, second] = tray();
+    check(first.fileId).equals('server-tides.txt');
+    check(second)
+      ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
+      ..has((f) => f.refusal?.reason, 'refusal')
+          .equals(FileRefusalReason.uploadsNotAllowed);
+  });
+
+  test('wait, as the app starts, for what the account may do', () async {
+    final said = Completer<Map<String, dynamic>>();
+    await open(permissions: said.future);
+    container.read(temporaryChatEnabledProvider.notifier).set(false);
+    final adding = check(add()).throws<UploadsNotAllowedException>();
+    await pumpEventQueue();
+    check(uploaded).isEmpty();
+    said.complete({
+      'chat': {'file_upload': false},
+    });
+    await adding;
+    check(uploaded).isEmpty();
+  });
+
+  test('wait no longer than a moment for a server that does not answer', () {
+    fakeAsync((async) {
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          userPermissionsProvider.overrideWith(
+            (_) => Completer<Map<String, dynamic>>().future,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      var over = false;
+      unawaited(
+        accountPermissionsRead(container.read).then((_) => over = true),
+      );
+      async.elapse(kAccountPermissionsWait - const Duration(seconds: 1));
+      check(over).isFalse();
+      async.elapse(const Duration(seconds: 1));
+      check(over).isTrue();
+    });
+  });
+
+  // The right can go before the share, between two of its files, or between
+  // two attempts, of which the first left a file in the queue.
+  for (final (gone, taken) in [
+    ('before it', <String>[]),
+    ('after its first file', ['tides.txt']),
+    ('after an attempt that queued its first file', ['tides.txt']),
+  ]) {
+    test('are left out of a share once, with its words kept and what is queued '
+        'kept too, when the right goes $gone', () async {
+      await open();
+      addTearDown(() => mayAttach = true);
+      void rightGoes() {
+        mayAttach = false;
+        container.invalidate(openWebUiAttachingSwitchedOnProvider);
+      }
+
+      const id = '11111111-2222-4333-8444-555555555555';
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      final staging = Directory('${directory.path}/$shareStagingDirectoryName')
+        ..createSync();
+      final share = IncomingShare(
+        id: id,
+        text: 'Which first?',
+        filePaths: [
+          for (final (index, name) in ['tides.txt', 'reeds.txt'].indexed)
+            (File('${staging.path}/$id-$id-$index-$name')
+                  ..writeAsStringSync('Hi, $name!'))
+                .path,
+        ],
+      );
+      final named = <List<String>>[];
+      final uploads = container.read(_coordinator);
+      Future<SharedPayloadProcessResult> attempt() =>
+          container.read(shareImportProvider).process(
+            share,
+            attachmentsAvailable: () => true,
+            nativeStagingRootResolver: () async => staging,
+            uploads: () => uploads,
+            onUploadsNotAllowed: named.add,
+          );
+      if (gone == 'before it') {
+        rightGoes();
+      } else if (gone == 'after its first file') {
+        uploads.beforeItem = (item) => item == 1 ? rightGoes() : null;
+      } else {
+        uploads.beforeItem = (item) =>
+            item == 1 ? throw StateError('The queue failed.') : null;
+        check(await attempt()).equals(SharedPayloadProcessResult.retry);
+        uploads.beforeItem = null;
+        rightGoes();
+      }
+
+      check(await attempt()).equals(SharedPayloadProcessResult.processed);
+      check(named).deepEquals([
+        [
+          for (final name in ['tides.txt', 'reeds.txt'])
+            if (!taken.contains(name)) name,
+        ],
+      ]);
+      check([for (final file in tray()) file.fileName]).deepEquals(taken);
+      check(container.read(prefilledInputTextProvider)).equals('Which first?');
+    });
+  }
 
   Future<void> isRefused(Future<void> upload) async {
     await check(upload).throws<AttachmentRouteRefusedException>(

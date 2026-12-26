@@ -230,6 +230,39 @@ void main() {
     expect(native, findsNothing);
   });
 
+  testWidgets('a row chosen in an open Material menu is the row it was as the '
+      'menu opened, though the button has other items since', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    final chosen = <String?>[];
+    Future<void> show(List<String> labels) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AdaptivePopupMenuButton.text<String>(
+            label: 'Menu',
+            items: [
+              for (final label in labels)
+                AdaptivePopupMenuItem<String>(label: label, value: label),
+            ],
+            onSelected: (_, entry) => chosen.add(entry.value),
+          ),
+        ),
+      ),
+    );
+
+    await show(['Listen', 'Share', 'Delete']);
+    await tester.tap(find.text('Menu'));
+    await tester.pumpAndSettle();
+    await show(['Share', 'Delete']);
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(chosen, ['Share']);
+
+    // Opened again, the menu has the items of now.
+    await tester.tap(find.text('Menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Listen'), findsNothing);
+  });
+
   testWidgets('disabled Cupertino popup items are non-interactive', (
     tester,
   ) async {
