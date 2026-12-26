@@ -32,8 +32,8 @@ extension _SignInServer on _AuthenticationPageState {
     }
     final server = _resolvedServerConfig;
     if (server == null) return null;
-    if (_passwordRefused case (:final mode, :final from, :final to)
-        when mode == _authMode && from == server.url) {
+    if (_passwordRefused[_authMode] case (:final from, :final to)
+        when from == server.url) {
       return to;
     }
     return ref
@@ -59,9 +59,9 @@ extension _SignInServer on _AuthenticationPageState {
     final api = ref.read(apiServiceProvider);
     final to = api?.httpsOfPassword(ldap: mode == AuthMode.ldap);
     if (to != null) {
-      _passwordRefused = (mode: mode, from: api!.serverConfig.url, to: to);
-    } else if (_passwordRefused?.mode == mode) {
-      _passwordRefused = null;
+      _passwordRefused[mode] = (from: api!.serverConfig.url, to: to);
+    } else {
+      _passwordRefused.remove(mode);
     }
   }
 

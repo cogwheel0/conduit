@@ -273,9 +273,18 @@ void main() {
     await settle(tester);
     expect(notice, findsNothing);
     expect(find.byType(EditableText), findsNWidgets(2));
-    await tester.tap(find.text(l10n.credentials).first);
+    // Refused as well, it leaves what was found out for the password.
+    harness.httpsOfLdap = 'https://chat.example';
+    await tester.ensureVisible(signIn);
+    await tester.tap(signIn);
     await settle(tester);
     expect(notice, findsOneWidget);
+    for (final way in [l10n.credentials, l10n.ldap]) {
+      await tester.ensureVisible(find.text(way).first);
+      await tester.tap(find.text(way).first);
+      await settle(tester);
+      expect(notice, findsOneWidget, reason: way);
+    }
     await harness.unmount(tester);
   });
 

@@ -153,6 +153,9 @@ class AdaptiveAuthHarness {
   /// LDAP.
   final String? httpsOfPassword;
 
+  /// The same for LDAP.
+  String? httpsOfLdap;
+
   /// The username of the sign-in saved on the device, if any.
   final String? savedUsername;
 
@@ -462,6 +465,9 @@ class AdaptiveAuthHarness {
     final api = _MockApiService();
     when(() => api.authToken).thenReturn(null);
     when(() => api.httpsOfPassword(ldap: false)).thenReturn(httpsOfPassword);
+    when(
+      () => api.httpsOfPassword(ldap: true),
+    ).thenAnswer((_) => httpsOfLdap);
     when(() => api.serverConfig).thenReturn(_switchedTo ?? server);
     when(api.verifyAndGetConfig).thenAnswer((_) async {
       await serverAnswerHeld?.future;
