@@ -551,6 +551,20 @@ pub(crate) mod event_tests {
         );
     }
 
+    /// Sync Now has the chats pulled, which the daemon holds back for a plain
+    /// list, and then lists them, also when the pull failed.
+    #[gpui_kit::test]
+    fn sync_now_always_pulls_the_chats(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (stores, _scratch) = over_network(&daemon, cx);
+        for pressed in 1..=2 {
+            cx.update(|cx| stores.sync_now(cx));
+            cx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ChatsRefresh>().len(), pressed);
+            assert_eq!(daemon.calls::<methods::ChatsList>().len(), pressed);
+        }
+    }
+
     #[gpui_kit::test]
     fn an_older_session_read_never_brings_back_the_last_account(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
