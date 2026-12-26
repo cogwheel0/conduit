@@ -3,7 +3,7 @@ part of 'chat_providers.dart';
 /// What of the open temporary chat the account's server has not been sent, as
 /// a model of the account is asked next: what a Direct connection or an Apple
 /// model was told. The person says first whether it may go there
-/// ([takeEarlierMessagesToAccount]).
+/// ([EarlierMessagesYes]).
 @immutable
 final class EarlierMessages {
   const EarlierMessages._({
@@ -11,7 +11,7 @@ final class EarlierMessages {
     required this.agreement,
     required this.server,
     required this.serverHost,
-    required this.model,
+    required this._asked,
     required this.hasDocuments,
   });
 
@@ -28,8 +28,10 @@ final class EarlierMessages {
   final String server;
   final String? serverHost;
 
+  final Model _asked;
+
   /// The name of the model asked next.
-  final String model;
+  String get model => _asked.name;
 
   /// Whether a document read on this device is among them: its text stays here.
   final bool hasDocuments;
@@ -107,7 +109,7 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
         '${server?.id} ${chat.id} ${_fingerprintOf(server?.url, messages)}',
     server: name,
     serverHost: address,
-    model: asked.name,
+    asked: asked,
     hasDocuments: messages.any(
       (message) => messageFileIds(message).any(isDeviceDocumentId),
     ),
@@ -116,8 +118,8 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
 
 /// What the question calls [server], and its address where another server
 /// among [accounts] has the same name. One called by its host has no address
-/// beside it. An address is the host, with its port and path where that other
-/// server is at the same host.
+/// beside it. An address is the host, with its port and path where the host
+/// says no more than the name, or that other server is at the same one.
 (String, String?) _serverCalled(
   ServerConfig? server,
   List<ServerConfig> accounts,
@@ -131,101 +133,238 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
         other.url != server.url && configServerDisplayName(other, null) == name,
   );
   if (namesakes.isEmpty) return (name, null);
-  final address = namesakes.any((other) => hostOf(other) == host)
+  final address =
+      name == host || namesakes.any((other) => hostOf(other) == host)
       ? serverAddressInFull(server.url)
       : host;
   return name == host ? (address, null) : (name, address);
 }
 
+/// The person's yes to [agreed], for one send, batch, regenerate, edit or call.
+/// What it was given for holds it and passes it on: nothing else can use it,
+/// and it is gone with that, however that ends. It moves nothing by itself.
+final class EarlierMessagesYes {
+  EarlierMessagesYes(this.agreed, {this.requireWanted});
+
+  final EarlierMessages agreed;
+
+  /// Asked at the last moment ([takeAgreedEarlierMessages]): throws once what
+  /// the yes is for is wanted no more.
+  final void Function()? requireWanted;
+
+  _HandoverReady? _ready;
+
+  /// What the turn goes with, read once: what is picked later is for the next.
+  _TurnChoices? _choices;
+  bool _taken = false;
+
+  /// The turn's own, where the chat was taken along for it: it has nothing left
+  /// to be refused for. Null for any other turn.
+  _TurnChoices? get _takenChoices => _taken ? _choices : null;
+  _TurnUserSettings? get _takenSettings => _taken ? _ready?.settings : null;
+
+}
+
+/// The composer's choices for a turn, but for its model ([turnModelNow]).
+typedef _TurnChoices = ({
+  List<String> toolIds,
+  String? terminalId,
+  bool webSearch,
+  bool imageGeneration,
+  bool codeInterpreter,
+  List<String> filterIds,
+  String? reasoningEffort,
+});
+
+/// What [readyToTakeEarlierMessages] waited for.
+typedef _HandoverReady = ({
+  Object api,
+  Object? session,
+  String? socket,
+  _TurnUserSettings settings,
+});
+
+/// The model of a turn asked for now: the one the person said [yes] to, whatever
+/// is picked by then, else the one selected.
+Model? turnModelNow(dynamic ref, [EarlierMessagesYes? yes]) {
+  final selected = ref.read(selectedModelProvider) as Model?;
+  final asked = yes?.agreed._asked;
+  // The selection's own is the listed one, should the list be read again.
+  return asked == null || asked.id == selected?.id ? selected : asked;
+}
+
+/// A temporary chat a Direct or Apple model was asked in last, whose next turn
+/// is on a model of an account that may not have temporary chats
+/// ([mayStartTemporaryChat]): it would go on as a new one of the account's.
+/// Thrown before the person is asked, and before anything is written or sent.
+/// Saved, or with a model that is not the account's, the chat goes on.
+final class TemporaryChatCannotGoOnException implements TemporaryChatRefused {
+  const TemporaryChatCannotGoOnException();
+
+  @override
+  String toString() =>
+      'TemporaryChatCannotGoOnException: this account may not have temporary '
+      'chats; save the chat, or pick a model that is not the account\'s';
+}
+
 /// Refuses a turn on the selected model that would take what was said before
-/// to the account's server unasked. Nothing of the turn is written before it.
-void requireEarlierMessagesSent(dynamic ref) {
-  if (earlierMessagesNotSent(ref) case final earlier?) {
+/// to the account's server without a [yes] to just that. Nothing of the turn is
+/// written before it. An account that may not have the chat is not asked about
+/// ([TemporaryChatCannotGoOnException]).
+void requireEarlierMessagesSent(dynamic ref, [EarlierMessagesYes? yes]) {
+  final model = turnModelNow(ref, yes);
+  final earlier = earlierMessagesNotSent(ref, model: model);
+  if (earlier == null) return;
+  if (!mayStartTemporaryChat(ref.read, model)) {
+    throw const TemporaryChatCannotGoOnException();
+  }
+  if (yes == null || yes._taken || yes.agreed.agreement != earlier.agreement) {
     throw EarlierMessagesNotSent(earlier);
   }
 }
 
-/// Goes on with the open temporary chat as one of the account's, after the
-/// person said yes to [agreed]: a new temporary chat of the account's, with
-/// the same messages, takes the old one's place. No chat changes its owner:
-/// what still comes for the old one finds it gone. The queue and the draft
-/// ([draftFollowsChat]) follow by the old and the new id
-/// ([activeConversationInPlaceRemapProvider]). Nothing is sent yet. Returns the
-/// new chat's id.
-///
-/// Throws [EarlierMessagesNotSent] when the chat is no longer what was agreed
-/// to, and as a send does when the account cannot take the turn: the old chat
-/// then stays as it was. So it does when [requireWanted], asked after every
-/// wait, throws.
-Future<String> takeEarlierMessagesToAccount(
+/// The waits of a handover, before the last checks of what starts: null without
+/// a [yes], or where they are done. Throws as a send does when the account
+/// cannot take the turn, its server included: nothing moves for one that can't
+/// be reached. What the turn goes with is read here, once ([toolIds] are its
+/// tools, the picked ones when null), and goes with the [yes].
+Future<void>? readyToTakeEarlierMessages(
   dynamic ref,
-  EarlierMessages agreed, {
-  Model? model,
-  void Function()? requireWanted,
+  EarlierMessagesYes? yes, {
+  List<String>? toolIds,
 }) {
-  final asked = model ?? ref.read(selectedModelProvider) as Model?;
-  final api = _readApiServiceOrNull(ref);
-  final session = _readOpenWebUiAuthSessionEpoch(ref);
-  void requireAgreed() {
-    requireWanted?.call();
-    if (!identical(_readApiServiceOrNull(ref), api) ||
-        !identical(_readOpenWebUiAuthSessionEpoch(ref), session)) {
-      throw ChatSendNotSent('Not sent: the account changed.');
-    }
-    final now = earlierMessagesNotSent(ref, model: asked);
-    if (now == null ||
-        now.chatId != agreed.chatId ||
-        ref.read(isChatStreamingProvider) == true) {
-      throw ChatSendNotSent('Not sent: the chat changed.');
-    }
-    if (now.agreement != agreed.agreement) {
-      throw EarlierMessagesNotSent(now);
-    }
-  }
-
-  return Future<String>.sync(() async {
+  if (yes == null || yes._taken) return null;
+  final asked = turnModelNow(ref, yes);
+  if (earlierMessagesNotSent(ref, model: asked) == null) return null;
+  final choices = yes._choices ??= (
+    toolIds: List.unmodifiable(
+      toolIds ?? ref.read(selectedToolIdsProvider) as List<String>,
+    ),
+    terminalId: ref.read(selectedTerminalIdProvider) as String?,
+    webSearch:
+        ref.read(webSearchEnabledProvider) == true &&
+        webSearchAvailableFor(ref.read, asked),
+    imageGeneration:
+        ref.read(imageGenerationEnabledProvider) == true &&
+        imageGenerationAvailableFor(ref.read, asked),
+    codeInterpreter:
+        ref.read(codeInterpreterEnabledProvider) == true &&
+        asked != null &&
+        _codeInterpreterBlockForModel(ref, asked) == null,
+    filterIds: asked == null ? const [] : selectedFilterIdsForModel(ref, asked),
+    reasoningEffort: asked == null
+        ? null
+        : reasoningEffortForModel(ref.read, asked),
+  );
+  if (yes._ready case final ready? when _isStillReady(ref, ready)) return null;
+  return () async {
+    final api = _readApiServiceOrNull(ref);
+    final session = _readOpenWebUiAuthSessionEpoch(ref);
     // A deletion still out decides what the chat says.
-    await whileChatHeldByCore(ref, chatId: agreed.chatId);
-    return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
-      agreed.chatId,
-      () async {
-        requireAgreed();
-        if (asked == null || !openWebUiSignedIn(ref)) {
-          throw const ChatBackendNotReadyException(
-            ChatBackendNotReady.openWebUiSignedOut,
-          );
-        }
-        await accountStoreForTurn(ref, asked, temporary: true);
-        final socket = _readOpenWebUiSocketForApi(ref, api);
-        final needsSocket = ref.read(temporaryChatNeedsSocketProvider) as bool;
-        final socketSession = needsSocket
-            ? await _ensureConnectedSocketSessionId(socket)
-            : _connectedSocketSessionId(socket);
-        if (needsSocket && socketSession == null) {
-          throw const TemporaryChatNeedsConnectionException();
-        }
-        requireAgreed();
-        // Any chat of an account not ready is cleared.
-        if (!openWebUiAccountStorageIsCertified(ref)) {
-          throw ChatSendNotSent('Not sent: its account is not ready.');
-        }
-        final chat = ref.read(activeConversationProvider) as Conversation;
-        final next = asTheAccounts(
-          chat.copyWith(
-            id: newTemporaryChatId(socketSession),
-            model: asked.id,
-            messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
-            updatedAt: DateTime.now(),
-          ),
-        );
-        ref
-            .read(activeConversationInPlaceRemapProvider.notifier)
-            .mark(fromId: chat.id, toId: next.id);
-        ref.read(activeConversationProvider.notifier).set(next);
-        return next.id;
-      },
+    await whileChatHeldByCore(ref, chatId: yes.agreed.chatId);
+    if (asked == null || api is! ApiService || !openWebUiSignedIn(ref)) {
+      throw const ChatBackendNotReadyException(
+        ChatBackendNotReady.openWebUiSignedOut,
+      );
+    }
+    await accountStoreForTurn(ref, asked, temporary: true);
+    final settings = await _TurnUserSettings.read(
+      ref,
+      first: () => api.getUserSettings(),
+      toolIds: choices.toolIds,
+      terminalId: terminalIdForModelRequest(
+        asked,
+        selectedTerminalId: choices.terminalId,
+      ),
     );
-  });
+    final socket = _readOpenWebUiSocketForApi(ref, api);
+    final needsSocket = ref.read(temporaryChatNeedsSocketProvider) as bool;
+    final socketSession = needsSocket
+        ? await _ensureConnectedSocketSessionId(socket)
+        : _connectedSocketSessionId(socket);
+    if (needsSocket && socketSession == null) {
+      throw const TemporaryChatNeedsConnectionException();
+    }
+    yes._ready = (
+      api: api,
+      session: session,
+      socket: socketSession,
+      settings: settings,
+    );
+  }();
+}
+
+/// Whether the account is still the one [ready] waited for, and so is the
+/// socket session where the new chat would hang on it: one that was not needed
+/// then can be by now.
+bool _isStillReady(dynamic ref, _HandoverReady ready) =>
+    identical(_readApiServiceOrNull(ref), ready.api) &&
+    identical(_readOpenWebUiAuthSessionEpoch(ref), ready.session) &&
+    (ref.read(temporaryChatNeedsSocketProvider) != true ||
+        ready.socket != null &&
+            _connectedSocketSessionId(
+                  _readOpenWebUiSocketForApi(ref, ready.api),
+                ) ==
+                ready.socket);
+
+/// The last step of what starts, once nothing can refuse it any more: goes on
+/// with the open temporary chat as one of the account's. A new temporary chat
+/// of the account's, with the same messages, takes the old one's place. No chat
+/// changes its owner: what still comes for the old one finds it gone. The queue
+/// and the draft ([draftFollowsChat]) follow by the old and the new id
+/// ([activeConversationInPlaceRemapProvider]).
+///
+/// Whether it did: false where there was nothing to ask. There is no wait in
+/// it. It throws, and leaves the chat as it was, when the person did not agree
+/// to just this ([EarlierMessagesNotSent]), or the account or its connection
+/// changed.
+bool takeAgreedEarlierMessages(dynamic ref, EarlierMessagesYes? yes) {
+  final asked = turnModelNow(ref, yes);
+  final now = earlierMessagesNotSent(ref, model: asked);
+  if (now == null) return false;
+  requireEarlierMessagesSent(ref, yes);
+  final ready = yes!._ready;
+  if (ready == null) throw EarlierMessagesNotSent(now);
+  if (!_isStillReady(ref, ready)) {
+    throw ChatSendNotSent('Not sent: the account or its connection changed.');
+  }
+  if (ref.read(isChatStreamingProvider) == true) {
+    throw ChatSendNotSent('Not sent: the chat changed.');
+  }
+  // Any chat of an account not ready is cleared.
+  if (!openWebUiAccountStorageIsCertified(ref)) {
+    throw ChatSendNotSent('Not sent: its account is not ready.');
+  }
+  yes.requireWanted?.call();
+  final chat = ref.read(activeConversationProvider) as Conversation;
+  final next = asTheAccounts(
+    chat.copyWith(
+      id: newTemporaryChatId(ready.socket),
+      model: asked!.id,
+      messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+      updatedAt: DateTime.now(),
+    ),
+  );
+  yes._taken = true;
+  ref
+      .read(activeConversationInPlaceRemapProvider.notifier)
+      .mark(fromId: chat.id, toId: next.id);
+  ref.read(activeConversationProvider.notifier).set(next);
+  return true;
+}
+
+/// The handover ([takeAgreedEarlierMessages]) for a regenerate that cuts the
+/// transcript first: before the cut, and once what [regenerateMessage] refuses
+/// for the answer to [question] is known not to.
+void takeEarlierMessagesToRegenerate(
+  dynamic ref,
+  ChatMessage question,
+  EarlierMessagesYes? agreed,
+) {
+  final model = turnModelNow(ref, agreed);
+  if (earlierMessagesNotSent(ref, model: model) == null) return;
+  _refuseRegeneratingDeviceDocuments(ref, question);
+  takeAgreedEarlierMessages(ref, agreed);
 }
 
 /// Whether what the composer holds for the chat [previousId] goes along to
@@ -243,4 +382,80 @@ bool draftFollowsChat(
       remap.toId == nextId &&
       isTemporaryChat(previousId) &&
       isTemporaryChat(nextId);
+}
+
+/// A new temporary chat's id: `local:<socket session>:<uuid>`.
+///
+/// Open WebUI 0.13 reads the socket session that started a temporary chat from
+/// its id, after the prefix and up to a colon, and refuses the chat's first
+/// request from any other session, or any id whose rest is not a lowercase
+/// hyphenated uuid. Older servers only check the prefix. Without a session
+/// the id is `local:<uuid>`, which only an older server answers (over HTTP).
+String newTemporaryChatId(String? socketSessionId) {
+  final id = const Uuid().v4();
+  if (socketSessionId == null || socketSessionId.isEmpty) return 'local:$id';
+  return 'local:$socketSessionId:$id';
+}
+
+/// The session part of a temporary chat id `local:<session>:<uuid>`, or null
+/// for an id that names none.
+String? temporaryChatSessionOf(String chatId) {
+  if (!chatId.startsWith('local:')) return null;
+  final rest = chatId.substring('local:'.length);
+  final colon = rest.indexOf(':');
+  return colon <= 0 ? null : rest.substring(0, colon);
+}
+
+/// The id the temporary chat [chatId] is sent under from the socket session
+/// [sessionId].
+///
+/// Open WebUI 0.13 takes a temporary chat it does not hold yet only from the
+/// session its id names. A chat it holds follows the account's newest
+/// session, so a later turn from another session is fine. When the id names
+/// another session, the server is asked through its resume endpoint, which
+/// also moves a chat it holds to [sessionId]. A chat it does not hold
+/// ([unknownToServer] when this send named it), whose first request failed
+/// or that the server forgot, is renamed in place for [sessionId]: the server
+/// keeps nothing else of a temporary chat, as every request carries the whole
+/// conversation. Servers before 0.13 do not check the session, and keep the
+/// id.
+Future<String> _temporaryChatIdForSession(
+  dynamic ref, {
+  required ApiService api,
+  required String chatId,
+  required String sessionId,
+  required bool unknownToServer,
+}) async {
+  // Only a temporary chat: temporary mode can be on while a saved chat is
+  // open, and a saved chat's id is the server's.
+  if (!isTemporaryChat(chatId)) return chatId;
+  if (temporaryChatSessionOf(chatId) == sessionId) return chatId;
+  // A chat kept on the device, such as one made offline that has not reached
+  // the server yet, has an id its stored rows depend on.
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (active == null ||
+      active.id != chatId ||
+      chatStorageKindOf(active) != null) {
+    return chatId;
+  }
+  if (!unknownToServer) {
+    try {
+      await api.resumeTemporaryChat(chatId, sessionId: sessionId);
+      return chatId;
+    } on TemporaryChatUnavailable {
+      // Not held for this session: renamed below.
+    } catch (error) {
+      DebugLogger.log(
+        'temporary-chat-session-check-failed',
+        scope: 'chat/providers',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return chatId;
+    }
+  }
+  final renewedId = newTemporaryChatId(sessionId);
+  ref
+      .read(activeConversationProvider.notifier)
+      .remapIdInPlace(fromId: chatId, toId: renewedId);
+  return renewedId;
 }

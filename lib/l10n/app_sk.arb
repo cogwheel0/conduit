@@ -6953,6 +6953,7 @@
   "computerZoom": "Priblížiť",
   "temporaryChatsTurnedOff": "Váš server vypol dočasné chaty pre váš účet.",
   "temporaryChatNotAllowed": "Váš server vypol dočasné chaty pre váš účet. Na odoslanie vypnite dočasný chat.",
+  "temporaryChatCannotGoOn": "Váš server vypol dočasné chaty pre váš účet. Ak chcete odoslať s týmto modelom, chat uložte, alebo vyberte model, ktorý nie je z tohto servera.",
   "temporaryChatFileNotUploaded": "Váš server vypol dočasné chaty pre váš účet, preto sa tento súbor nenahral. S vypnutým dočasným chatom ho odstráňte a pridajte znova.",
   "libreChatTemporaryChatOff": "LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat.",
   "libreChatTitle": "LibreChat",

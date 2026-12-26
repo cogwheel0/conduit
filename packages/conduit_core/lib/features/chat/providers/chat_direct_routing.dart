@@ -622,8 +622,12 @@ Future<_ResolvedDirectRoute?> _resolveDirectRoute(
   return (model: selectedModel, binding: binding, profile: profile);
 }
 
-bool _directRouteIsStillSelected(dynamic ref, _ResolvedDirectRoute route) {
-  final selectedModel = ref.read(selectedModelProvider) as Model?;
+bool _directRouteIsStillSelected(
+  dynamic ref,
+  _ResolvedDirectRoute route, [
+  EarlierMessagesYes? agreed,
+]) {
+  final selectedModel = turnModelNow(ref, agreed);
   if (selectedModel == null || selectedModel.id != route.model.id) return false;
   return identical(
     ref.read(directModelRegistryProvider).resolve(selectedModel),

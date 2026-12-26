@@ -67,6 +67,9 @@ void main() {
           ..role = 'admin'
           ..models = const ['kettle-model'];
     addTearDown(owui.close);
+    // No sync cycle reads or saves a chat beside the test, not even the one
+    // the sign-in below starts.
+    owui.chats.holdChatLists = Completer<void>();
     events = EventBus();
     final accounts = AccountsService(runtime.container, events: events);
     addTearDown(accounts.dispose);
@@ -310,9 +313,7 @@ void main() {
       final chats = owui.chats..textOfStopped = (text: 'The', late: late);
       if (late) meanwhile = () {};
       if (once) {
-        // No sync cycle takes the one read.
         chats
-          ..holdChatLists = Completer<void>()
           ..chatReadsToPass = 1
           ..dropHeldChats = true
           ..holdChatReads = (Completer<void>()..complete());
