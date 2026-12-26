@@ -177,6 +177,7 @@ public struct TranscriptWords {
     case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
     case "attachedForAnotherModel": return strings.fileRefusalAttachedForAnotherModel(name: name)
     case "notSentWithEdit": return strings.fileRefusalNotSentWithEdit(name: name)
+    case "uploadsNotAllowed": return strings.fileRefusalUploadsNotAllowed
     case "notRegenerated": return strings.fileRefusalNotRegenerated
     default: return nil
     }

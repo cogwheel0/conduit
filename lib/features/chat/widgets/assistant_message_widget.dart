@@ -188,6 +188,9 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   /// is then not offered, rather than offered and refused.
   final bool allowsRegenerate;
 
+  /// Whether the reply may be read aloud. One being read can still be stopped.
+  final bool allowsReadAloud;
+
   /// Deletes the response; null where messages cannot be deleted.
   final VoidCallback? onDelete;
   final VoidCallback? onLike;
@@ -229,6 +232,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
     this.onRegenerate,
     this.onRegenerateColumn,
     this.allowsRegenerate = true,
+    this.allowsReadAloud = true,
     this.onDelete,
     this.onLike,
     this.onDislike,
@@ -2900,7 +2904,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         hasText: _displayedContent.trim().isNotEmpty,
         textLooksLikeError: _displayedContentLooksLikeError,
         hasMessageId: messageId.isNotEmpty,
-        readAloudPermitted: true,
+        readAloudPermitted: widget.allowsReadAloud,
         ttsInitialized: ttsState.initialized,
         ttsAvailable: ttsState.available,
         ttsActiveHere: ttsState.activeMessageId == messageId,
