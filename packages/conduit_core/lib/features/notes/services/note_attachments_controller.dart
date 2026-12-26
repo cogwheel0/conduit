@@ -360,9 +360,11 @@ class NoteAttachmentsController {
 
   /// Reads the recordings this note (and the ids it was remapped from) still
   /// has on disk, and retries them when online.
-  Future<void> loadPending() => _admit<void>(_loadPending, null);
+  /// Those that failed too, unless [retryFailed] is false.
+  Future<void> loadPending({bool retryFailed = true}) =>
+      _admit<void>(() => _loadPending(retryFailed: retryFailed), null);
 
-  Future<void> _loadPending() async {
+  Future<void> _loadPending({required bool retryFailed}) async {
     final Note? note = _currentNote();
     final scope = _scope();
     final ApiService? api = _container.read(apiServiceProvider);
@@ -437,7 +439,12 @@ class NoteAttachmentsController {
       _notify();
       if (_container.read(connectivityStatusProvider) ==
           ConnectivityStatus.online) {
-        _track(retry());
+        final waiting = [
+          for (final item in _pending)
+            if (retryFailed || item.status != NoteAudioUploadStatus.failed)
+              item.id,
+        ];
+        if (waiting.isNotEmpty) _track(retry(ids: waiting));
       }
     } catch (error, stackTrace) {
       DebugLogger.error(
