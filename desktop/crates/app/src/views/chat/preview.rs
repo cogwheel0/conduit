@@ -217,7 +217,7 @@ fn into_head(html: &str, snippet: &str) -> String {
 }
 
 /// Where the head of a page begins: after its doctype, `<html>` and `<head>`,
-/// those it has, with nothing but comments or an XML declaration between them. One that comes later
+/// those it has, with nothing but comments between them. One that comes later
 /// is none: it stands in a comment, a value or a script.
 fn head_start(html: &str) -> usize {
     let (mut at, mut from) = (0, 0);
@@ -229,11 +229,6 @@ fn head_start(html: &str) -> usize {
                 return at;
             };
             from = start + "<!--".len() + end + "-->".len();
-            continue;
-        }
-        // An XML declaration, which HTML reads as a comment up to its first `>`.
-        if let Some(end) = rest.starts_with("<?").then(|| rest.find('>')).flatten() {
-            from = start + end + 1;
             continue;
         }
         let tag = ["<!doctype", "<html", "<head"].into_iter().find(|tag| {
@@ -1412,10 +1407,6 @@ mod tests {
             (
                 "<!-- a page --><!doctype html>\n<!-- <head> --><HTML>",
                 "<p>a</p>",
-            ),
-            (
-                "<?xml version=\"1.0\"?>\n<!DOCTYPE html><html><head>",
-                "<title>x</title>",
             ),
             ("<html data-old=\"<head>\">", "<p>a</p>"),
             ("<html><head data-of='a > b'>", "<title>x</title>"),
