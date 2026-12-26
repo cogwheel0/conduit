@@ -99,7 +99,7 @@ import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
-    show ChatTurnHolds, chatTurnHoldsProvider, whileChatHeldByCore;
+    show whileChatHeldByCore;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';

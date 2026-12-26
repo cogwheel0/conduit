@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Secondo modello",
   "chatCompareChooseModel": "Scegli un modello",
   "chatCompareStart": "Confronta",
+  "chatCompareOnlySearches": "Solo {model} cerca sul web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Solo {model} crea immagini.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Il confronto tra modelli non è disponibile in questa chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} non è disponibile su questo server.} other{{models} non sono disponibili su questo server.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4816,6 +4834,7 @@
   "computerZoom": "Ingrandisci",
   "temporaryChatsTurnedOff": "Il tuo server ha disattivato le chat temporanee per il tuo account.",
   "temporaryChatNotAllowed": "Il tuo server ha disattivato le chat temporanee per il tuo account. Disattiva la chat temporanea per inviare.",
+  "temporaryChatCannotGoOn": "Il tuo server ha disattivato le chat temporanee per il tuo account. Salva la chat per inviare con questo modello oppure scegline uno che non sia di questo server.",
   "temporaryChatFileNotUploaded": "Il tuo server ha disattivato le chat temporanee per il tuo account, quindi questo file non è stato caricato. Con la chat temporanea disattivata, rimuovilo e aggiungilo di nuovo.",
   "libreChatTemporaryChatOff": "LibreChat salva ogni chat. Disattiva la chat temporanea per inviare.",
   "libreChatTitle": "LibreChat",
@@ -5820,10 +5839,12 @@
   "artifactWebViewTooOld": "La visualizzazione web di questo dispositivo è troppo vecchia per mostrare la pagina in sicurezza. Aggiornare Android System WebView può aiutare.",
   "artifactNoTools": "Questa pagina non può usare i tuoi strumenti qui. Per farlo, aprila in un browser.",
   "artifactSaveOffline": "Una modifica non è stata salvata perché il tuo server non è raggiungibile.",
-  "artifactSaveUnknown": "Non si sa se una modifica è stata salvata, perché il server non ha risposto. Controllala quando il server sarà raggiungibile.",
+  "artifactSaveUnknown": "Non si sa se una modifica è stata salvata. Controllala quando il server sarà raggiungibile.",
   "artifactSaveNotAllowed": "Le modifiche non vengono salvate. Questo account può aprire questa pagina, ma non modificarla.",
   "artifactSaveDeclined": "Le modifiche non vengono salvate, come hai scelto. Per consentirlo, chiudi questa pagina e riaprila.",
   "artifactSaveFailed": "Una modifica non è stata salvata.",
+  "artifactSaveTitle": "Consentire a “{title}” di salvare le modifiche?",
+  "artifactSaveMessage": "Ciò che modifichi in questa pagina viene salvato sul tuo server. Lo vedono tutti quelli che possono aprire la pagina. La tua risposta vale finché non chiudi la pagina.",
   "answerErrorUnreachable": "Impossibile raggiungere {name}. Controlla la connessione, poi riprova.",
   "answerErrorTimedOut": "{name} ha impiegato troppo tempo a rispondere. Riprova.",
   "answerErrorCutOff": "La risposta si è interrotta prima di essere completa. Riprova.",

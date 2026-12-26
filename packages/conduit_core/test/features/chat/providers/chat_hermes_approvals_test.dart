@@ -99,10 +99,11 @@ ChatMessage _asking({
   String state = 'pending',
   List<String> choices = const <String>['once', 'session', 'always', 'deny'],
   int? executionGeneration,
+  String id = 'approval-1',
 }) => _answer(<String, dynamic>{
   kHermesApprovalMeta: <String, dynamic>{
     'state': state,
-    'approvalId': 'approval-1',
+    'approvalId': id,
     'runId': 'run-1',
     'summary': 'Clean the build folder',
     'choices': choices,
@@ -135,8 +136,9 @@ ProviderContainer _open(
   return container;
 }
 
-/// Starts run `run-1` for the answer, as the run transport does.
-void _startRun(ProviderContainer container) {
+/// Starts run `run-1` for the answer, as the run transport does. What it gives
+/// has the run ask for an approval.
+void Function(String id) _startRun(ProviderContainer container) {
   final key = hermesRunKeyForConversation(
     container,
     conversation: container.read(activeConversationProvider)!,
@@ -144,15 +146,19 @@ void _startRun(ProviderContainer container) {
   );
   final subscription = const Stream<void>.empty().listen(null);
   addTearDown(subscription.cancel);
+  final token = CancelToken();
   container
       .read(hermesRunRegistryProvider)
       .register(
         key,
         runId: 'run-1',
-        cancelToken: CancelToken(),
+        cancelToken: token,
         subscription: subscription,
         stopRemote: (_) async {},
       );
+  return (id) => container
+      .read(hermesRunRegistryProvider)
+      .promptAsked(key, cancelToken: token, id: id);
 }
 
 String? _stateOf(ProviderContainer container) {
@@ -187,6 +193,63 @@ void main() {
       expect(approval.choices, <String>['once', 'always', 'deny']);
       expect(approval.executionGeneration, 7);
       expect(approval.restoredDesktopDecision, isFalse);
+    });
+
+    test("an answer reaches no other approval of its run, though both have the "
+        "run's id", () async {
+      final hermes = _Hermes();
+      final container = _open([_asking(id: 'run-1')], service: hermes);
+      final asks = _startRun(container);
+      HermesPendingApproval waiting() => pendingHermesApprovalOf(
+        container,
+        container.read(chatMessagesProvider).single,
+      )!;
+      final first = waiting();
+      asks('run-1');
+      final second = waiting();
+      expect(second.promptKey, isNot(first.promptKey));
+
+      expect(
+        await resolveHermesApproval(container, first, choice: 'once'),
+        isFalse,
+      );
+      expect(hermes.sent, isEmpty);
+      expect(_stateOf(container), 'pending');
+      expect(
+        await resolveHermesApproval(container, second, choice: 'once'),
+        isTrue,
+      );
+      expect(_stateOf(container), 'approved');
+    });
+
+    test('a prompt with an id of its own stays the same one when it is '
+        'replayed, with its time renewed', () {
+      final container = _open([_asking()], service: _Hermes());
+      final asks = _startRun(container);
+      String approval() => pendingHermesApprovalOf(
+        container,
+        container.read(chatMessagesProvider).single,
+      )!.promptKey;
+      asks('approval-1');
+      final first = approval();
+      asks('approval-1');
+      expect(approval(), first);
+
+      String question(String id, int hours) => pendingHermesDecisionOf(
+        _answer({
+          'hermesSessionId': 'stored-1',
+          kHermesDecisionMeta: <String, dynamic>{
+            'state': 'pending',
+            'kind': 'clarification',
+            'requestId': id,
+            'runtimeId': 'run-1',
+            'expiresAt': DateTime.utc(2030, 1, 1, hours).toIso8601String(),
+          },
+        }),
+        now: DateTime.utc(2029),
+      )!.promptKey;
+      expect(question('q-1', 5), question('q-1', 1));
+      expect(question('q-2', 1), isNot(question('q-1', 1)));
     });
 
     test('ignores an approval whose run is not running here', () {

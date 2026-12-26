@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "Segundo modelo",
   "chatCompareChooseModel": "Elegir un modelo",
   "chatCompareStart": "Comparar",
+  "chatCompareOnlySearches": "Solo {model} busca en la web.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "Solo {model} crea imágenes.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "Comparar modelos no está disponible en este chat.",
   "chatCompareErrorModelUnavailable": "{count, plural, one{{models} no está disponible en este servidor.} other{{models} no están disponibles en este servidor.}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4816,6 +4834,7 @@
   "computerZoom": "Ampliar",
   "temporaryChatsTurnedOff": "Tu servidor ha desactivado los chats temporales para tu cuenta.",
   "temporaryChatNotAllowed": "Tu servidor ha desactivado los chats temporales para tu cuenta. Desactiva el chat temporal para enviar.",
+  "temporaryChatCannotGoOn": "Tu servidor ha desactivado los chats temporales para tu cuenta. Guarda el chat para enviar con este modelo o elige uno que no sea de este servidor.",
   "temporaryChatFileNotUploaded": "Tu servidor ha desactivado los chats temporales para tu cuenta, así que este archivo no se ha subido. Con el chat temporal desactivado, quítalo y vuelve a añadirlo.",
   "libreChatTemporaryChatOff": "LibreChat guarda todos los chats. Desactiva el chat temporal para enviar.",
   "libreChatTitle": "LibreChat",
@@ -5820,10 +5839,12 @@
   "artifactWebViewTooOld": "La vista web de este dispositivo es demasiado antigua para mostrar la página de forma segura. Actualizar Android System WebView puede ayudar.",
   "artifactNoTools": "Esta página no puede usar tus herramientas aquí. Para eso, ábrela en un navegador.",
   "artifactSaveOffline": "Un cambio no se guardó porque no se puede acceder a tu servidor.",
-  "artifactSaveUnknown": "No se sabe si un cambio se guardó, porque tu servidor no respondió. Compruébalo cuando se pueda acceder a tu servidor.",
+  "artifactSaveUnknown": "No se sabe si un cambio se guardó. Compruébalo cuando se pueda acceder a tu servidor.",
   "artifactSaveNotAllowed": "Los cambios no se guardan. Esta cuenta puede abrir esta página, pero no cambiarla.",
   "artifactSaveDeclined": "Los cambios no se guardan, como elegiste. Para permitirlo, cierra esta página y vuelve a abrirla.",
   "artifactSaveFailed": "Un cambio no se guardó.",
+  "artifactSaveTitle": "¿Permitir que «{title}» guarde cambios?",
+  "artifactSaveMessage": "Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. Tu respuesta vale hasta que cierres la página.",
   "answerErrorUnreachable": "No se pudo conectar con {name}. Comprueba tu conexión e inténtalo de nuevo.",
   "answerErrorTimedOut": "{name} tardó demasiado en responder. Inténtalo de nuevo.",
   "answerErrorCutOff": "La respuesta se detuvo antes de terminar. Inténtalo de nuevo.",

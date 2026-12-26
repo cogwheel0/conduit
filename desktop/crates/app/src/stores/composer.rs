@@ -1745,6 +1745,7 @@ impl ComposerStore {
             .call::<methods::ModelsOptions>(&conduit_protocol::ModelOptionsQuery {
                 model_id: Some(model_id.clone()),
                 chat_id: self.chat_id(),
+                draft: None,
             });
         let session = self.session;
         let since = self.settled(&self.options_set);
@@ -5667,7 +5668,8 @@ pub fn has_more_models(list: &ModelList) -> bool {
 /// which are featured): with a `query`, every match, pinned first; without,
 /// the featured models (the pinned ones, or the first few, the default and
 /// the selected), and with `more` the rest, each titled group under its
-/// heading. A daemon that sent no layout gets every model. The selected
+/// heading. With none featured the server offers none: a model in the list
+/// all the same is one it hides, there for the chat that has it. The selected
 /// terminal's coding agents come last, under `agents_heading`, as mobile's
 /// sheet lists them (one pinned or selected leads with the featured ones).
 pub fn picker_rows(
@@ -5683,16 +5685,12 @@ pub fn picker_rows(
             rows.extend(agents.into_iter().map(PickerRow::Model));
         }
     };
-    if !query.trim().is_empty() || list.featured_ids.is_empty() {
+    if !query.trim().is_empty() {
         let matched = |models: &[ModelSummary]| -> Vec<ModelSummary> {
-            let mut found: Vec<ModelSummary> = if query.trim().is_empty() {
-                models.to_vec()
-            } else {
-                match_models(query.trim(), models, usize::MAX)
-                    .into_iter()
-                    .cloned()
-                    .collect()
-            };
+            let mut found: Vec<ModelSummary> = match_models(query.trim(), models, usize::MAX)
+                .into_iter()
+                .cloned()
+                .collect();
             found.sort_by_key(|m| !m.pinned);
             found
         };
@@ -5709,7 +5707,8 @@ pub fn picker_rows(
         .filter_map(|id| by_id(id))
         .map(PickerRow::Model)
         .collect();
-    if more {
+    // Without featured models no More Models button leads to the agents.
+    if more || rows.is_empty() {
         for section in &list.more_sections {
             let models: Vec<_> = section.ids.iter().filter_map(|id| by_id(id)).collect();
             if models.is_empty() {
@@ -6207,12 +6206,44 @@ mod tests {
         list.models[2].pinned = true;
         assert_eq!(ids(&picker_rows(&list, "c", false, "Coding Agents")), ["c"]);
         assert_eq!(ids(&picker_rows(&list, " ", false, "Coding Agents")), ["a"]);
-        list.featured_ids.clear();
+    }
+
+    /// The server hides every model: the one the open chat was saved with is
+    /// in the list and no row, and a terminal's coding agents still are.
+    #[test]
+    fn with_every_model_hidden_the_picker_offers_none() {
+        let mut list = ModelList {
+            models: vec![summary("hidden", false)],
+            selected_id: Some("hidden".into()),
+            ..Default::default()
+        };
         assert!(!has_more_models(&list));
         assert_eq!(
-            ids(&picker_rows(&list, "", false, "Coding Agents")),
-            ["a", "c", "b", "agent"]
+            ids(&picker_rows(&list, "", false, "Agents")),
+            Vec::<String>::new()
         );
+        list.agents = vec![coding_agent("gpt-5.1")];
+        assert_eq!(
+            ids(&picker_rows(&list, "", false, "Agents")),
+            ["# Agents", "gpt-5.1"]
+        );
+    }
+
+    /// The layout could not be made: the daemon features every model that may
+    /// be picked, and not the open chat's hidden one.
+    #[test]
+    fn with_no_layout_the_picker_offers_what_is_not_hidden() {
+        let list = ModelList {
+            models: vec![
+                summary("a", false),
+                summary("b", false),
+                summary("hidden", false),
+            ],
+            featured_ids: vec!["a".into(), "b".into()],
+            selected_id: Some("hidden".into()),
+            ..Default::default()
+        };
+        assert_eq!(ids(&picker_rows(&list, "", false, "Agents")), ["a", "b"]);
     }
 
     use std::sync::Mutex;

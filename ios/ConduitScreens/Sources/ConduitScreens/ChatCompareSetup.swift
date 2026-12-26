@@ -52,6 +52,16 @@ public struct ComparisonSetup: Equatable, Sendable {
   public func name(_ id: String?) -> String? {
     candidates.first { $0.id == id }?.name
   }
+
+  /// What the core says of the models chosen: which alone search the web, and
+  /// which alone make pictures (Flutter's `ComparisonSetupSheet`).
+  public func lines(_ features: ComparisonFeaturesDto, strings: ConduitStrings) -> [String] {
+    func names(_ ids: [String]) -> String { ids.map { name($0) ?? $0 }.joined(separator: ", ") }
+    var lines: [String] = []
+    if !features.webSearch.isEmpty { lines.append(strings.chatCompareOnlySearches(model: names(features.webSearch))) }
+    if !features.images.isEmpty { lines.append(strings.chatCompareOnlyDraws(model: names(features.images))) }
+    return lines
+  }
 }
 
 /// Why the core refused a comparison, in the phone's words
@@ -167,6 +177,15 @@ public final class ChatCompareStart {
     }
   }
 
+  /// Which of `models` use a switch of the app's composer that is on, where
+  /// the others don't; nil when it can't be told, or the page shows another
+  /// chat or account by then.
+  public func features(_ sheet: Opened, of models: [String], chatId: String?) async -> ComparisonFeaturesDto? {
+    let query = ComparisonQuery(chatId: chatId, models: models, openChat: true)
+    let features = try? await client.call(Methods.ComposerComparison.self, query)
+    return owns(sheet) ? features : nil
+  }
+
   /// The sheet's Compare: true once, while the page still shows what it
   /// opened over.
   public func take(_ sheet: Opened, _ setup: ComparisonSetup) -> Bool {
@@ -194,7 +213,12 @@ public final class ChatCompareStart {
         case .ignored: return
         case .failed: say(strings.failedToLoadModels, conversation: conversation)
         case .ready(let setup, let sheet):
-          let setupSheet = ChatCompareSetupSheet(setup: setup, strings: strings) { [weak self] setup in
+          let chatId = model.chatId
+          let features: ([String]) async -> ComparisonFeaturesDto? = {
+            await start.features(sheet, of: $0, chatId: chatId)
+          }
+          let setupSheet = ChatCompareSetupSheet(setup: setup, strings: strings, features: features) {
+            [weak self] setup in
             guard let self, let models = setup.models else { return }
             let words = ComposerRules.trimmed(composer.text)
             guard !words.isEmpty, start.take(sheet, setup) else { return }
@@ -224,8 +248,12 @@ public final class ChatCompareStart {
   /// own models, and Compare once both hold one. It closes with the page's
   /// chat (`chatOpened`).
   final class ChatCompareSetupSheet: UINavigationController {
-    init(setup: ComparisonSetup, strings: ConduitStrings, compare: @escaping (ComparisonSetup) -> Void) {
-      super.init(rootViewController: CompareSlotsList(setup: setup, strings: strings, compare: compare))
+    init(
+      setup: ComparisonSetup, strings: ConduitStrings,
+      features: @escaping ([String]) async -> ComparisonFeaturesDto?, compare: @escaping (ComparisonSetup) -> Void
+    ) {
+      super.init(
+        rootViewController: CompareSlotsList(setup: setup, strings: strings, features: features, compare: compare))
       sheetPresentationController?.detents = [.medium(), .large()]
       sheetPresentationController?.prefersGrabberVisible = true
     }
@@ -237,11 +265,19 @@ public final class ChatCompareStart {
   private final class CompareSlotsList: UITableViewController {
     private var setup: ComparisonSetup
     private let strings: ConduitStrings
+    private let features: ([String]) async -> ComparisonFeaturesDto?
     private let compare: (ComparisonSetup) -> Void
+    /// What only one of the models does, for the models chosen now.
+    private var lines: [String] = []
+    private var asking: Task<Void, Never>?
 
-    init(setup: ComparisonSetup, strings: ConduitStrings, compare: @escaping (ComparisonSetup) -> Void) {
+    init(
+      setup: ComparisonSetup, strings: ConduitStrings,
+      features: @escaping ([String]) async -> ComparisonFeaturesDto?, compare: @escaping (ComparisonSetup) -> Void
+    ) {
       self.setup = setup
       self.strings = strings
+      self.features = features
       self.compare = compare
       super.init(style: .insetGrouped)
     }
@@ -280,6 +316,10 @@ public final class ChatCompareStart {
       strings.chatCompareModelsDescription
     }
 
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+      lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
       let cell = tableView.dequeueReusableCell(withIdentifier: "slot", for: indexPath) as! SlotCell
       let slot = indexPath.row
@@ -298,8 +338,25 @@ public final class ChatCompareStart {
 
     private func picked(_ id: String, slot: Int) {
       setup.pick(id, slot: slot)
-      tableView.reloadRows(at: [IndexPath(row: slot, section: 0)], with: .none)
+      let had = !lines.isEmpty
+      lines = []
+      if had {
+        tableView.reloadSections([0], with: .none)
+      } else {
+        tableView.reloadRows(at: [IndexPath(row: slot, section: 0)], with: .none)
+      }
       navigationItem.rightBarButtonItem?.isEnabled = setup.models != nil
+      asking?.cancel()
+      guard let models = setup.models else { return }
+      asking = Task { [weak self, features] in
+        let answer = await features(models)
+        guard let self, !Task.isCancelled, let answer else { return }
+        self.lines = self.setup.lines(answer, strings: self.strings)
+        guard !self.lines.isEmpty else { return }
+        self.tableView.reloadSections([0], with: .none)
+        guard self.navigationController?.isBeingDismissed != true else { return }
+        UIAccessibility.post(notification: .announcement, argument: self.lines.joined(separator: " "))
+      }
     }
   }
 

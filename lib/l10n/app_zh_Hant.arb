@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "第二個模型",
   "chatCompareChooseModel": "選擇模型",
   "chatCompareStart": "比較",
+  "chatCompareOnlySearches": "只有 {model} 會搜尋網頁。",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "只有 {model} 會產生圖片。",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "此聊天中無法比較模型。",
   "chatCompareErrorModelUnavailable": "{count, plural, other{{models} 在此伺服器上無法使用。}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4816,6 +4834,7 @@
   "computerZoom": "放大",
   "temporaryChatsTurnedOff": "您的伺服器已為您的帳戶關閉暫時聊天。",
   "temporaryChatNotAllowed": "您的伺服器已為您的帳戶關閉暫時聊天。請關閉暫時聊天後再傳送。",
+  "temporaryChatCannotGoOn": "您的伺服器已為您的帳戶關閉暫時聊天。如需使用此模型傳送，請先儲存聊天，或選擇不屬於此伺服器的模型。",
   "temporaryChatFileNotUploaded": "您的伺服器已為您的帳戶關閉暫時聊天，因此此檔案未上傳。請在暫時聊天關閉的狀態下移除該檔案，然後重新加入。",
   "libreChatTemporaryChatOff": "LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。",
   "libreChatTitle": "LibreChat",
@@ -5820,10 +5839,12 @@
   "artifactWebViewTooOld": "此裝置的網頁檢視版本過舊，無法安全顯示該頁面。更新 Android System WebView 可能會有幫助。",
   "artifactNoTools": "此頁面無法在此處使用你的工具。如需使用，請在瀏覽器中開啟。",
   "artifactSaveOffline": "由於無法連線至你的伺服器，有一項變更未儲存。",
-  "artifactSaveUnknown": "伺服器沒有回應，因此不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。",
+  "artifactSaveUnknown": "不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。",
   "artifactSaveNotAllowed": "變更不會儲存。此帳號可以開啟此頁面，但無法變更。",
   "artifactSaveDeclined": "依照你的選擇，變更不會儲存。如需允許，請關閉此頁面後重新開啟。",
   "artifactSaveFailed": "有一項變更未儲存。",
+  "artifactSaveTitle": "允許「{title}」儲存變更嗎？",
+  "artifactSaveMessage": "你在此頁面所做的變更會儲存在你的伺服器上，所有能開啟此頁面的人都會看到。你的選擇在關閉頁面之前有效。",
   "answerErrorUnreachable": "無法連線到 {name}。請檢查網路連線，然後再試一次。",
   "answerErrorTimedOut": "{name} 回應時間過長。請再試一次。",
   "answerErrorCutOff": "回答尚未完成就中斷了。請再試一次。",
