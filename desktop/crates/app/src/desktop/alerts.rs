@@ -43,10 +43,23 @@ pub(crate) fn follow_alerts(connection: &Entity<ConnectionStore>, cx: &mut App) 
     });
 }
 
+/// How long after a change of what is seen the questions held back are asked
+/// about: a window that hides or is minimized loses the key while it is still
+/// in view and the app still active, and only then goes. Going to another
+/// window of the app begins the same way, and nothing more comes of it.
+pub(crate) const LEAVING_SETTLES: std::time::Duration = std::time::Duration::from_secs(1);
+
 #[derive(Default)]
 struct WaitingQuestions(Waiting);
 
 impl Global for WaitingQuestions {}
+
+/// The wait after the last change of what is seen ([`LEAVING_SETTLES`]).
+struct Leaving {
+    _settles: gpui_kit::Task<()>,
+}
+
+impl Global for Leaving {}
 
 /// `request` was asked: one that alerts does so after the grace, unless it
 /// is answered first.
@@ -115,11 +128,14 @@ fn today(id: &str, cx: &App) -> String {
 
 /// What the user sees may have changed: a view shows another chat or none, or
 /// a window came to the front or left it, for another app's too. The questions
-/// held back in a chat that is not seen any more alert.
+/// held back in a chat that is not seen any more alert, once that has settled.
 pub(crate) fn seen_changed(cx: &mut App) {
     if cx.default_global::<WaitingQuestions>().0.holds() {
-        // A view calls this from its own update.
-        cx.defer(left);
+        let _settles = cx.spawn(async move |cx| {
+            cx.background_executor().timer(LEAVING_SETTLES).await;
+            cx.update(left);
+        });
+        cx.set_global(Leaving { _settles });
     }
 }
 
@@ -207,7 +223,7 @@ fn route(
                 let open = questions.held_back(&request_id, generation, raised_for.clone());
                 // Left meanwhile: nothing tells it again.
                 if !seen {
-                    left(cx);
+                    seen_changed(cx);
                 }
                 open
             } else {
