@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "無法捨棄此錄音。請重試。",
   "recordingCaptureInterrupted": "錄音已中斷。儲存的音訊可能不完整。",
   "transcribeOnDeviceNeedsNewerIos": "需要 iOS 26 或以上版本",
+  "transcribeOnDeviceNeedsNewerAndroid": "需要 Android 12 或以上版本",
   "transcribeOnDeviceLanguageNotSupported": "此語言無法使用",
   "transcribeOnDeviceNotAvailable": "此裝置無法使用",
   "transcribeOnDeviceSpeechRecognitionOff": "已在「設定」中為 Conduit 關閉語音辨識",

@@ -155,6 +155,7 @@
   "recordingDiscardFailed": "Не удалось удалить эту запись. Повторите попытку.",
   "recordingCaptureInterrupted": "Запись прервана. Сохранённое аудио может быть неполным.",
   "transcribeOnDeviceNeedsNewerIos": "Требуется iOS 26 или новее",
+  "transcribeOnDeviceNeedsNewerAndroid": "Требуется Android 12 или новее",
   "transcribeOnDeviceLanguageNotSupported": "Недоступно для этого языка",
   "transcribeOnDeviceNotAvailable": "Недоступно на этом устройстве",
   "transcribeOnDeviceSpeechRecognitionOff": "Распознавание речи для Conduit отключено в Настройках",

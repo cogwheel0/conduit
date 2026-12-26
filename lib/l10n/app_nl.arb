@@ -149,6 +149,7 @@
   "recordingDiscardFailed": "Deze opname kon niet worden verwijderd. Probeer het opnieuw.",
   "recordingCaptureInterrupted": "Opname onderbroken. De opgeslagen audio is mogelijk onvolledig.",
   "transcribeOnDeviceNeedsNewerIos": "Vereist iOS 26 of nieuwer",
+  "transcribeOnDeviceNeedsNewerAndroid": "Vereist Android 12 of nieuwer",
   "transcribeOnDeviceLanguageNotSupported": "Niet beschikbaar voor deze taal",
   "transcribeOnDeviceNotAvailable": "Niet beschikbaar op dit apparaat",
   "transcribeOnDeviceSpeechRecognitionOff": "Spraakherkenning staat uit voor Conduit in Instellingen",

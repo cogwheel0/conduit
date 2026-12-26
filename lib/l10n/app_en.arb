@@ -839,6 +839,8 @@
   "@recordingCaptureInterrupted": {"description": "Details explaining that a capture failure may have left only part of a saved recording."},
   "transcribeOnDeviceNeedsNewerIos": "Needs iOS 26 or later",
   "@transcribeOnDeviceNeedsNewerIos": {"description": "Under a dimmed Transcribe on Device for a saved recording: transcribing on the iPhone needs iOS 26 or later."},
+  "transcribeOnDeviceNeedsNewerAndroid": "Needs Android 12 or later",
+  "@transcribeOnDeviceNeedsNewerAndroid": {"description": "Under a dimmed Transcribe on Device for a saved recording: transcribing on an Android phone needs Android 12 or later."},
   "transcribeOnDeviceLanguageNotSupported": "Not available for this language",
   "@transcribeOnDeviceLanguageNotSupported": {"description": "Under a dimmed Transcribe on Device for a saved recording: the device's own recognizer cannot transcribe the chosen language."},
   "transcribeOnDeviceNotAvailable": "Not available on this device",

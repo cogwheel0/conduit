@@ -559,6 +559,7 @@
   "recordingDiscardFailed": "Nahrávku se nepodařilo zahodit. Zkuste to znovu.",
   "recordingCaptureInterrupted": "Nahrávání bylo přerušeno. Uložený zvuk nemusí být úplný.",
   "transcribeOnDeviceNeedsNewerIos": "Vyžaduje iOS 26 nebo novější",
+  "transcribeOnDeviceNeedsNewerAndroid": "Vyžaduje Android 12 nebo novější",
   "transcribeOnDeviceLanguageNotSupported": "Pro tento jazyk není k dispozici",
   "transcribeOnDeviceNotAvailable": "Na tomto zařízení není k dispozici",
   "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznávání řeči je pro Conduit v Nastavení vypnuté",
