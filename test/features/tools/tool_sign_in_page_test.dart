@@ -374,7 +374,7 @@ void main() {
           (url: 'https://chat.example', routing: ServerTailscaleRouting.always),
         ]),
       sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
-      takesRules: Future.value(false),
+      takes: Future.value(WebViewRules.none),
     );
     addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
     await switchOn(tester);
@@ -436,7 +436,7 @@ void main() {
         )
         ..setServerOverrides(const [], heldBack: true),
       sync: WebViewProxySync<TailscaleRouter>((_, _) async => true),
-      takesRules: Future.value(true),
+      takes: Future.value(WebViewRules.someHosts),
     );
     addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
     await switchOn(tester);

@@ -517,6 +517,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
   bool get _rulesHoldTheNetwork =>
       widget.offline && !widget.anySite && webViewTakesHostRules;
 
+  /// Whether the page is the app's answer to its own address
+  /// ([heldPageAnswer]), rather than text given to the web view.
+  bool get _isAnswered =>
+      widget.offline &&
+      widget.address == null &&
+      defaultTargetPlatform == TargetPlatform.android;
+
   bool get _isRemoteUrl => isRemoteWebEmbedSource(widget.source);
 
   Uri? get _resolvedRemoteUri => resolveRemoteWebEmbedUri(widget.source);
@@ -743,6 +750,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
     if (_rulesHoldTheNetwork) return;
 
     try {
+      if (_isAnswered) {
+        await controller.loadUrl(
+          urlRequest: URLRequest(url: WebUri(_address)),
+        );
+        return;
+      }
       final remoteUri = _resolvedRemoteUri;
       if (_isRemoteUrl && remoteUri == null) {
         throw StateError('Invalid embed URL');
@@ -1138,6 +1151,13 @@ class _WebContentFrameState extends State<WebContentFrame> {
         }
         unawaited(_handleWebViewCreated(controller, requestId));
       },
+      shouldInterceptRequest: _isAnswered
+          ? (_, request) async => heldPageAnswer(
+              request,
+              address: _address,
+              document: widget.source,
+            )
+          : null,
       onLoadStart: (_, _) => loading?.call(),
       onLoadStop: (controller, _) async {
         if (requestId != _loadRequestId) {

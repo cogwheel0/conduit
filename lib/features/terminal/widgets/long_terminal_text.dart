@@ -154,8 +154,10 @@ class _LongTerminalTextState extends State<LongTerminalText> {
 }
 
 /// Stands for the line break between two pieces until what is selected of
-/// them is joined. No text file holds one.
-const _break = '\u0000';
+/// them is joined: two first halves of a surrogate pair, which stand beside
+/// each other in no text that is shown ([sanitizeUtf16]). One alone begins
+/// characters there are.
+const _break = '\uD800\uD800';
 
 class _Piece extends StatefulWidget {
   const _Piece({required this.text, required this.piece, required this.style});
@@ -214,7 +216,9 @@ final class _JoinedPieces extends StaticSelectionContainerDelegate {
   SelectedContent? getSelectedContent() {
     var text = super.getSelectedContent()?.plainText;
     if (text == null) return null;
-    if (text.endsWith(_break)) text = text.substring(0, text.length - 1);
+    if (text.endsWith(_break)) {
+      text = text.substring(0, text.length - _break.length);
+    }
     return SelectedContent(plainText: text.replaceAll(_break, '\n'));
   }
 }

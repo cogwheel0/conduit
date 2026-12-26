@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit/features/terminal/widgets/html_file_preview.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -89,7 +90,7 @@ class _Surface extends StatefulWidget {
 }
 
 class _SurfaceState extends State<_Surface> {
-  final page = _Page();
+  late final page = _Page(widget.params);
 
   @override
   void initState() {
@@ -116,12 +117,35 @@ class _SurfaceState extends State<_Surface> {
 }
 
 final class _Page extends PlatformInAppWebViewController {
-  _Page()
+  _Page(this._view)
     : super.implementation(
         const PlatformInAppWebViewControllerCreationParams(id: 'file'),
       );
 
+  final PlatformInAppWebViewWidgetCreationParams _view;
   String? document;
+  Map<String, String>? headers;
+
+  /// Asks the app for the page first, as Android's web view does.
+  @override
+  Future<void> loadUrl({
+    required URLRequest urlRequest,
+    @Deprecated('Use `allowingReadAccessTo` instead')
+    Uri? iosAllowingReadAccessTo,
+    WebUri? allowingReadAccessTo,
+  }) async {
+    final answer = await answerTo(urlRequest.url!, isForMainFrame: true);
+    document = utf8.decode(answer!.data!);
+    headers = answer.headers;
+  }
+
+  Future<WebResourceResponse?> answerTo(
+    WebUri url, {
+    required bool isForMainFrame,
+  }) async => _view.shouldInterceptRequest?.call(
+    InAppWebViewController.fromPlatform(platform: this),
+    WebResourceRequest(url: url, isForMainFrame: isForMainFrame),
+  );
 
   @override
   Future<void> loadData({
@@ -225,6 +249,25 @@ void main() {
       final window = webViews.windows.removeLast();
       expect(window.params.initialSettings!.blockNetworkLoads, isTrue);
       await tester.pump(const Duration(seconds: 5));
+    }
+  });
+
+  testWidgets('on Android the page is answered at its own address, with a '
+      'header that lets it connect to nothing', (tester) async {
+    await show(tester, preview('<h1>Tides</h1>'));
+    final page = webViews.shown.single.page;
+    expect(page.document, htmlFilePage('<h1>Tides</h1>').document);
+    expect(page.headers, containsPair('Connection-Allowlist', '()'));
+    for (final (url, isForMainFrame) in [
+      (kWebEmbedBaseUrl, false),
+      ('${kWebEmbedBaseUrl}tides.png', true),
+      ('https://harbour.example/', true),
+    ]) {
+      expect(
+        await page.answerTo(WebUri(url), isForMainFrame: isForMainFrame),
+        isNull,
+        reason: url,
+      );
     }
   });
 

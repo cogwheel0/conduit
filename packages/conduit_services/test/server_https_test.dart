@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -196,6 +197,107 @@ void main() {
     check(storage.endpointSelection[account.serverId]).equals('again');
   });
 
+  test('a yes is for the address that was asked about: with another one in use '
+      'by then, it is asked again and no session is sent', () async {
+    network.redirects = false;
+    final account = await add(http);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    network.redirects = true;
+    await save(
+      account,
+      OpenWebUiEndpoint(id: 'else', url: 'http://else.example'),
+    );
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    final replies = servers.replies = _Replies();
+    // Where the account's session was sent to ask whose it is.
+    final FakeOwuiAuthServer(:requests, :headersSeen) = network.server;
+    void forget() {
+      requests.clear();
+      headersSeen.clear();
+    }
+
+    Set<String?> sentTo() => {
+      for (final (index, request) in requests.indexed)
+        if (request == 'GET /api/v1/auths/') headersSeen[index]['host'],
+    };
+    forget();
+    Future<ServerAddressSaveResult> ask({
+      String? id,
+      bool send = false,
+      bool stop = false,
+    }) => servers.useHttps(
+      ServerUseHttpsRequest(
+        accountId: account.id,
+        confirmationId: id,
+        sendSessionConfirmed: send,
+        stopReplies: stop,
+      ),
+    );
+    void asks(
+      ServerAddressSaveResult result,
+      ServerAddressConfirmation question,
+      String host,
+    ) {
+      check(result.outcome)
+          .equals(ServerAddressChangeOutcome.needsConfirmation);
+      check(result.confirmation).equals(question);
+      check(result.confirmationId).isNotNull();
+      if (question == ServerAddressConfirmation.sendSession) {
+        check(result.host).equals(host);
+      }
+    }
+
+    const session = ServerAddressConfirmation.sendSession;
+    const reply = ServerAddressConfirmation.replyInProgress;
+    final first = await ask();
+    asks(first, session, 'chat.example');
+    // A yes to nothing.
+    asks(await ask(send: true, stop: true), session, 'chat.example');
+    check(sentTo()).isEmpty();
+    final second = await ask(id: first.confirmationId, send: true);
+    asks(second, reply, 'chat.example');
+    check(sentTo()).deepEquals({'chat.example'});
+
+    await storage.editServerEndpoints(
+      account.serverId,
+      (endpoints) => [...endpoints.reversed],
+    );
+    await storage.selectEndpoint(account.serverId, 'else');
+    await runtime.container
+        .read(openWebUiRouteResolverProvider.notifier)
+        .resolve();
+    forget();
+    final third = await ask(id: second.confirmationId, send: true, stop: true);
+    asks(third, session, 'else.example');
+    check(sentTo()).isEmpty();
+    // What it was not asked under this one, the answering reply, is asked too.
+    final fourth = await ask(id: third.confirmationId, send: true, stop: true);
+    asks(fourth, reply, 'else.example');
+    check(replies.stopped).equals(0);
+    final done = await ask(id: fourth.confirmationId, send: true, stop: true);
+    check(done.outcome).equals(ServerAddressChangeOutcome.done);
+    check(replies.stopped).equals(1);
+    check(sentTo()).deepEquals({'else.example'});
+    check(await addresses(account)).deepEquals(['https://else.example', http]);
+  });
+
+  test('a server being added moves to the https address saved beside its http '
+      'one, though http sends nobody on any more', () async {
+    network.redirects = false;
+    final account = await add(http);
+    await save(account, OpenWebUiEndpoint(id: 'secure', url: https));
+    final moved = await servers.useHttps(
+      const ServerUseHttpsRequest(
+        server: ServerDraft(name: 'Lab', url: http),
+      ),
+    );
+    check(moved.outcome).equals(ServerAddressChangeOutcome.done);
+    check(await addresses(account)).deepEquals([https, http]);
+    check(await urls()).deepEquals([https]);
+  });
+
   test('without one to be found, nothing is saved', () async {
     network.redirects = false;
     final account = await add(http);
@@ -250,10 +352,21 @@ void main() {
   });
 }
 
+/// A reply that arrives through the address in use until it is stopped.
+final class _Replies implements AddressReplies {
+  var stopped = 0;
+
+  @override
+  bool get addressAnswering => stopped == 0;
+
+  @override
+  Future<void> stopAddressAnswers() async => stopped++;
+}
+
 /// Any host, on loopback: http is sent on to https, which is an Open WebUI
 /// server.
 final class _RedirectsToHttps extends HttpOverrides {
-  _RedirectsToHttps(this._owui, this._http);
+  _RedirectsToHttps(this.server, this._http);
 
   static Future<_RedirectsToHttps> start() async {
     final owui = await FakeOwuiAuthServer.start(
@@ -278,10 +391,11 @@ final class _RedirectsToHttps extends HttpOverrides {
         )
         ..close().ignore();
     });
-    return network = _RedirectsToHttps(Uri.parse(owui.url).port, http.port);
+    return network = _RedirectsToHttps(owui, http.port);
   }
 
-  final int _owui;
+  /// What answers at https.
+  final FakeOwuiAuthServer server;
   final int _http;
   var redirects = true;
 
@@ -294,7 +408,9 @@ final class _RedirectsToHttps extends HttpOverrides {
         ..connectionFactory = (url, _, _) async => ConnectionTask.fromSocket(
           Socket.connect(
             InternetAddress.loopbackIPv4,
-            url.isScheme('http') && redirects ? _http : _owui,
+            url.isScheme('http') && redirects
+                ? _http
+                : Uri.parse(server.url).port,
           ),
           () {},
         );

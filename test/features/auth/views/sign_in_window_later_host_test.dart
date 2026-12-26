@@ -173,7 +173,7 @@ void main() {
       TailscaleWebViewGate.debugEmbedRule = (
         router: router,
         sync: WebViewProxySync<TailscaleRouter>((_, _) async => inForce),
-        takesRules: Future.value(true),
+        takes: Future.value(WebViewRules.someHosts),
       );
       addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
       final controller = InAppWebViewController.fromPlatform(
@@ -640,7 +640,7 @@ void _noRuleInForce({bool heldBack = false}) {
         ),
       ], heldBack: heldBack),
     sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
-    takesRules: Future.value(false),
+    takes: Future.value(WebViewRules.none),
   );
   addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
 }
