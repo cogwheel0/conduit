@@ -172,6 +172,8 @@
   "desktopShareChatSheet": "Zdieľať chat…",
   "desktopCompareWithChip": "Aj {model}",
   "desktopStopComparing": "Neporovnávať",
+  "desktopCompareOnlySearches": "{count, plural, one{Na webe vyhľadáva iba {models}.} other{Na webe vyhľadávajú iba {models}.}}",
+  "desktopCompareOnlyDraws": "{count, plural, one{Obrázky vytvára iba {models}.} other{Obrázky vytvárajú iba {models}.}}",
   "desktopHermesChatHidden": "Chat je skrytý. Nájdete ho v časti Skryté chaty v sekcii Hermes.",
   "desktopHermesHiddenChatsFooter": "Chaty skryté v zozname Hermes na tomto Macu. Kliknutím chat otvoríte, alebo ho zobrazte, aby sa v zozname znova objavil.",
   "desktopHermesHiddenChatsFooterPc": "Chaty skryté v zozname Hermes na tomto počítači. Kliknutím chat otvoríte, alebo ho zobrazte, aby sa v zozname znova objavil.",

@@ -34,6 +34,13 @@ public enum AlwaysRefusal: Equatable, CaseIterable, Sendable {
     self.init(naming: reason)
   }
 
+  /// Why the last answer to a card the services put again was held back
+  /// (`detail.heldBack`); nil when it was not.
+  init?(heldBack detail: [String: JSONValue]) {
+    guard case .object(let raw) = detail["heldBack"] else { return nil }
+    self.init(args: raw.compactMapValues { if case .string(let value) = $0 { value } else { nil } })
+  }
+
   private init(naming reason: String?) {
     self =
       switch reason {

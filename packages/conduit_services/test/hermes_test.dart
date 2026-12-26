@@ -188,6 +188,9 @@ void main() {
           }),
         );
         afterRead?.call(read);
+      } else if (path == '/api/sessions') {
+        // Its own, though the server used before had one of the same id.
+        response.write('{"sessions": [{"id": "sess-1"}]}');
       } else {
         response.write('{}');
       }
