@@ -70,6 +70,7 @@
     }
   ],
   "voiceCall": true,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false

@@ -7760,6 +7760,11 @@ pub struct ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     #[serde(default)]
     pub voice_call: bool,
+    /// False where the Open WebUI account may not call its models. A call
+    /// that cannot start for another reason (`voiceCall`) leaves this true:
+    /// a composer that says why keeps its button.
+    #[serde(default = "default_composer_options_voice_call_allowed")]
+    pub voice_call_allowed: bool,
     /// False where the Open WebUI account may not dictate to its models: no
     /// microphone then, though this device could listen itself.
     #[serde(default = "default_composer_options_dictation")]
@@ -7810,12 +7815,17 @@ impl Default for ComposerOptions {
             compare_models: Default::default(),
             quick_pills: Default::default(),
             voice_call: Default::default(),
+            voice_call_allowed: default_composer_options_voice_call_allowed(),
             dictation: default_composer_options_dictation(),
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
             folder_terminal: None,
         }
     }
+}
+
+fn default_composer_options_voice_call_allowed() -> bool {
+    true
 }
 
 fn default_composer_options_dictation() -> bool {
@@ -34651,7 +34661,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x83a095545aec, // dto ComposerOptions
+    0xfa0307b2f64c, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary

@@ -341,6 +341,7 @@ final class ComposerService {
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
       voiceCall: voiceCall,
+      voiceCallAllowed: voiceCallAllowedFor(read, answersFor),
       dictation: dictationAllowedFor(read, answersFor),
       webSearch: webSearch,
       imageGeneration: imageGeneration,
