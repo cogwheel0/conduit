@@ -9062,6 +9062,7 @@
   "computerZoom": "Powiększ",
   "temporaryChatsTurnedOff": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta.",
   "temporaryChatNotAllowed": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Wyłącz czat tymczasowy, aby wysłać.",
+  "temporaryChatFileNotUploaded": "Twój serwer wyłączył czaty tymczasowe dla Twojego konta, więc ten plik nie został przesłany. Przy wyłączonym czacie tymczasowym usuń go i dodaj ponownie.",
   "libreChatTemporaryChatOff": "LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

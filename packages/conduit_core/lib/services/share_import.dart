@@ -510,6 +510,7 @@ final class ShareImport {
     IncomingShare payload, {
     required bool Function() attachmentsAvailable,
     required MediaUploadCoordinator Function() uploads,
+    void Function(List<String> names)? onTemporaryChatNotAllowed,
     NativeShareStagingRootResolver? nativeStagingRootResolver,
     SharedIncomingFileStager? incomingFileStager,
     SharedStagedFileRollback? stagedFileRollback,
@@ -610,8 +611,23 @@ final class ShareImport {
               .resolve(model)
               ?.source,
         );
+        if (ref.read(activeConversationProvider) == null &&
+            refusedAsTemporary(ref.read, model)) {
+          // No upload would take them, now or at another attempt. Only the
+          // copies made here go: what was shared may be in the queue still, from
+          // an attempt before the right went.
+          if (attachmentBatch!.hasRollbackArtifacts &&
+              !await _rollbackSharedAttachmentBatchForRetry(attachmentBatch)) {
+            _rollbackRegistry.retain(payload, attachmentBatch);
+            return SharedPayloadProcessResult.retry;
+          }
+          await attachmentBatch.commit();
+          onTemporaryChatNotAllowed?.call([
+            for (final attachment in attachments) attachment.displayName,
+          ]);
+        }
         // Plugin shares have no exact-ID record to deduplicate after restart.
-        if (nativePayloadId == null ||
+        else if (nativePayloadId == null ||
             ownership == NativeShareOwnership.composer) {
           ref.read(attachedFilesProvider.notifier).addFiles(attachments);
           // Each upload reads the model as it starts, so all start before
