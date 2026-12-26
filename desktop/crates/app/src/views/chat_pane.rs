@@ -2180,12 +2180,13 @@ impl ChatPane {
                 s.compare_hint = compare;
                 s.send(turn.clone(), pending.clone(), cx)
             });
-            let (stores, store) = (self.stores.clone(), chat.store.clone());
+            let asker = earlier::Asker::new(&self.stores, cx);
+            let store = chat.store.clone();
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
             cx.spawn_in(window, async move |this, cx| {
-                let sent = earlier::send_asking(&stores, store, turn, pending, task, cx).await;
+                let sent = earlier::send_asking(&asker, store, turn, pending, task, cx).await;
                 if let Err(e) = sent {
                     // One notice: on the file's chip, else the send's own.
                     let marked = composer

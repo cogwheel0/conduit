@@ -204,6 +204,27 @@ fn waiting_messages_go_only_after_a_yes(cx: &mut TestAppContext) {
     assert!(said(&stores, vcx).is_empty(), "{:?}", said(&stores, vcx));
 }
 
+/// The chat's new id is heard of before the answer to the yes, which can still
+/// name the old one: the pane stays with the chat that took the messages.
+#[gpui_kit::test]
+fn an_answer_with_the_old_id_does_not_undo_the_new_one(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = opened(cx);
+    daemon.on::<methods::QueueRetry>(|p| unless_agreed(p, waiting(CHAT, false)));
+    pane.update_in(vcx, |p, window, cx| p.retry_queue(window, cx));
+    vcx.run_until_parked();
+    let retried = daemon.hold::<methods::QueueRetry>();
+    answer(true, vcx);
+    vcx.update(|_, cx| stores.on_route_remap(CHAT.into(), NEXT.into(), cx));
+    vcx.run_until_parked();
+    retried.release();
+    vcx.run_until_parked();
+    pane.read_with(vcx, |p, cx| {
+        let store = p.chat.as_ref().unwrap().store.read(cx);
+        assert_eq!(store.chat_id(), NEXT);
+        assert_eq!(store.queue.chat_id, NEXT);
+    });
+}
+
 /// Another chat is opened before Stop & Send is answered: the question, and the
 /// yes, are for the chat it was pressed in.
 #[gpui_kit::test]
@@ -236,7 +257,10 @@ fn stop_and_send_stays_with_its_chat(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_voice_call_starts_only_after_a_yes(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = opened(cx);
-    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    vcx.update(|_, cx| {
+        crate::install_state_for_test(stores.clone(), cx);
+        crate::stores::call::wire(&stores, cx);
+    });
     // An answer is read aloud meanwhile, until the call is on.
     daemon.on::<methods::SpeechToggle>(|_| {
         Ok(serde_json::json!({
@@ -255,7 +279,23 @@ fn a_voice_call_starts_only_after_a_yes(cx: &mut TestAppContext) {
         )
     });
     let on = |vcx: &mut VisualTestContext| stores.call.read_with(vcx, |c, _| c.is_active());
+    // What the daemon says of the call beside its answer to the start.
+    let told = |phase: &str, vcx: &mut VisualTestContext| {
+        let state = serde_json::json!({"phase": phase, "call": 1, "chatId": CHAT});
+        let event = conduit_protocol::Event::CallsChanged(serde_json::from_value(state).unwrap());
+        stores.connection.update(vcx, |_, cx| {
+            cx.emit(crate::stores::connection::ConnectionEvent::Daemon(
+                Box::new(event),
+            ))
+        });
+        vcx.run_until_parked();
+    };
+    let refused = daemon.hold::<methods::CallsStart>();
     pane.update(vcx, |p, cx| p.begin_call(cx));
+    told("starting", vcx);
+    assert!(on(vcx));
+    told("idle", vcx);
+    refused.release();
     vcx.run_until_parked();
     answer(false, vcx);
     assert!(!on(vcx));
@@ -266,6 +306,8 @@ fn a_voice_call_starts_only_after_a_yes(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     answer(true, vcx);
     assert!(on(vcx));
+    assert_eq!(stops(&daemon), 0, "not on yet");
+    told("listening", vcx);
     assert_eq!(stops(&daemon), 1);
     assert_eq!(
         agreements::<methods::CallsStart>(&daemon),
@@ -314,4 +356,56 @@ fn an_account_without_temporary_chats_is_told_so_and_not_asked(cx: &mut TestAppC
     vcx.run_until_parked();
     assert!(asks_nothing(vcx));
     assert_eq!(said(&stores, vcx), [words]);
+}
+
+/// Does `press` in the chat, and has another account in use by the time `M`
+/// is refused: the question was the last account's, and is not put to this one.
+fn refused_too_late<M: conduit_daemon::protocol::RpcMethod>(
+    cx: &mut TestAppContext,
+    press: impl FnOnce(&mut ChatPane, &mut gpui_kit::Window, &mut gpui_kit::Context<ChatPane>),
+) -> FakeDaemon {
+    let (daemon, stores, pane, vcx) = opened(cx);
+    daemon.on::<methods::TurnsSend>(|_| Err(refusal("up-to-m4")));
+    daemon.on::<methods::QueueRetry>(|_| Err(refusal("up-to-m4")));
+    daemon.on::<methods::CallsStart>(|_| Err(refusal("up-to-m4")));
+    daemon.on::<methods::QueueSendNow>(|_| {
+        Ok(serde_json::json!({
+            "outcome": "admissionFailed", "queue": waiting(CHAT, true)
+        }))
+    });
+    let held = daemon.hold::<M>();
+    pane.update_in(vcx, press);
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<M>().len(), 1);
+    crate::views::sheet::bench::switch_account(&stores, vcx);
+    held.release();
+    vcx.run_until_parked();
+    assert!(asks_nothing(vcx), "asked under another account");
+    assert_eq!(daemon.calls::<M>().len(), 1);
+    daemon
+}
+
+#[gpui_kit::test]
+fn a_message_refused_under_another_account_asks_nothing(cx: &mut TestAppContext) {
+    refused_too_late::<methods::TurnsSend>(cx, |p, window, cx| {
+        p.send_text("Which tide next?".into(), vec![], window, cx)
+    });
+}
+
+#[gpui_kit::test]
+fn waiting_messages_refused_under_another_account_ask_nothing(cx: &mut TestAppContext) {
+    refused_too_late::<methods::QueueRetry>(cx, |p, window, cx| p.retry_queue(window, cx));
+}
+
+#[gpui_kit::test]
+fn a_stop_and_send_refused_under_another_account_goes_no_further(cx: &mut TestAppContext) {
+    let daemon = refused_too_late::<methods::QueueSendNow>(cx, |p, window, cx| {
+        p.send_queued_now("d1", window, cx)
+    });
+    assert!(daemon.calls::<methods::QueueRetry>().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_call_refused_under_another_account_asks_nothing(cx: &mut TestAppContext) {
+    refused_too_late::<methods::CallsStart>(cx, |p, _, cx| p.begin_call(cx));
 }

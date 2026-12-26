@@ -490,6 +490,7 @@ impl CallStore {
         }
         self.applied += 1;
         let was_active = self.is_active();
+        let was_on = is_on(self.state.phase);
         // A notice mid-call (words that could not be made out, a reply cut
         // short): said once, as the phone's snack bar says it.
         let noticed = state.call == self.state.call && state.notice_count > self.state.notice_count;
@@ -515,7 +516,7 @@ impl CallStore {
             log::info!("call {}: {:?} ({:?})", state.call, state.phase, state.mode);
         }
         self.state = state;
-        if self.is_active() && !was_active {
+        if is_on(self.state.phase) && !was_on {
             Self::takes_speaker(cx);
         }
         // A Standard call's engine, for what it says and hears; a realtime
@@ -1259,6 +1260,11 @@ async fn report(rpc: &Rpc, report: CallReport) {
 /// Whether `phase` is a call that is on.
 pub fn is_active(phase: CallPhase) -> bool {
     !matches!(phase, CallPhase::Idle | CallPhase::Ended | CallPhase::Error)
+}
+
+/// Whether `phase` is of a call past its start, which can still be refused.
+fn is_on(phase: CallPhase) -> bool {
+    is_active(phase) && phase != CallPhase::Starting
 }
 
 /// A dictation notice as a failed listen; None for one that only means

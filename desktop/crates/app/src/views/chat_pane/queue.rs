@@ -7,6 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Entity, Window};
 
 use super::ChatPane;
+use super::earlier::Asker;
 use super::send_refusal::queue_refusal_text;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::EarlierMessages;
@@ -106,6 +107,7 @@ impl ChatPane {
             return;
         };
         let store = chat.store.clone();
+        let asker = Asker::new(&self.stores, cx);
         let task = store.update(cx, |s, cx| s.queue_send_now(draft_id, cx));
         let draft_id = draft_id.to_string();
         cx.spawn_in(window, async move |this, cx| {
@@ -121,7 +123,10 @@ impl ChatPane {
                         let refusal = queue.refusal_args.as_ref();
                         // It waits for a yes: asked as Try Again asks.
                         if refusal.and_then(EarlierMessages::of).is_some() {
-                            return this.retry_queue_of(store, Some(draft_id), window, cx);
+                            if asker.in_use(cx) {
+                                Self::retry_queue_of(asker, store, Some(draft_id), window, cx);
+                            }
+                            return;
                         }
                         queue_refusal_text(queue, &l10n)
                     }

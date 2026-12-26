@@ -60,7 +60,7 @@ impl CallStore {
     }
 
     /// A call is on: a reading stops, as the call owns the speaker. Not
-    /// before, as a start can still be refused, or asked about first.
+    /// while it starts, as that can still be refused, or asked about first.
     pub(super) fn takes_speaker(cx: &mut Context<Self>) {
         if let Some(speech) = cx
             .try_global::<crate::AppState>()

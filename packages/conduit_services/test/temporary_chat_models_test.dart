@@ -840,6 +840,13 @@ void main() {
       ..holdSpeech = true;
     final chatId = await begunWith(_By.direct);
     final moved = remapWaits[chatId] = Completer<String>();
+    // What is read aloud goes on while it is asked, and stops for the call.
+    await speech.preview(const SpeechPreview(text: 'Low tide is at nine.'));
+    await window.reaches(() => window.spoken.isNotEmpty);
+    await check(
+      calls.start(CallStart(chatId: chatId, model: models[_By.openWebUi])),
+    ).throws<RpcError>();
+    check(window.speechStops).equals(0);
     await calls.start(
       CallStart(
         chatId: chatId,
@@ -847,6 +854,8 @@ void main() {
         earlierMessages: await yesFor(chatId),
       ),
     );
+    check(window.speechStops).equals(1);
+    window.spoken.clear();
     await window.reaches(() => window.listens.isNotEmpty);
     check(window.listens).length.equals(1);
     final next = await moved.future;

@@ -70,10 +70,11 @@ impl ChatStore {
         cx: &mut Context<Self>,
     ) -> Task<Option<EarlierMessages>> {
         let went_on = agreed.is_some();
+        let asked = self.chat_id.clone();
         let call = self
             .rpc
             .call::<methods::QueueRetry>(&conduit_protocol::QueueRetry {
-                id: self.chat_id.clone(),
+                id: asked.clone(),
                 earlier_messages: agreed,
                 draft_id,
             });
@@ -82,10 +83,10 @@ impl ChatStore {
             this.update(cx, |s, cx| match result {
                 Ok(queue) => {
                     // They wait in the chat that took this one's place, whose
-                    // `route.remap` can come later.
+                    // `route.remap` can come later. One that came first is
+                    // the newer word: the store has left `asked`.
                     if went_on {
-                        let from = s.chat_id.clone();
-                        s.remap(&from, &queue.chat_id, cx);
+                        s.remap(&asked, &queue.chat_id, cx);
                     }
                     s.set_queue(queue, cx);
                     None
