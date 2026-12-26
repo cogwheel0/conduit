@@ -499,6 +499,11 @@ abstract final class ConduitMethods {
   /// Knowledge bases matching what follows a `#` in the composer.
   static const String composerKnowledge = 'composer.knowledge';
 
+  /// Which of the models chosen for Compare Models search the web, and which
+  /// make pictures, where the others don't. For the line that says so before
+  /// the message goes; the message carries one switch for all of them.
+  static const String composerComparison = 'composer.comparison';
+
   /// The temporary chat switch of the app's own composer, for the chat it
   /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
   /// such chat, such as the desktop's daemon, whose windows send

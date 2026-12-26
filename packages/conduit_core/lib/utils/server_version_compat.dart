@@ -101,6 +101,11 @@ class ServerVersionCompat {
   static bool takesPastedToken(String? version) =>
       knownAtLeast(version, nativeSessionsVersion) != true;
 
+  /// The first Open WebUI that tells a model's own Tool Calling with the model
+  /// (`public_model_params`); an older one leaves it out. Where nothing sets it,
+  /// it is Native there.
+  static const String modelToolCallingToldVersion = '0.14.0';
+
   /// The first Open WebUI whose sign-in from an app opens a session that
   /// ends with its token, and whose session revocation drops every live
   /// connection of the user's.

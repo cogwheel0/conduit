@@ -4816,6 +4816,7 @@
   "computerZoom": "Vergrößern",
   "temporaryChatsTurnedOff": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet.",
   "temporaryChatNotAllowed": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Schalte den temporären Chat aus, um zu senden.",
+  "temporaryChatFileNotUploaded": "Dein Server hat temporäre Chats für dein Konto ausgeschaltet, deshalb wurde diese Datei nicht hochgeladen. Entferne sie bei ausgeschaltetem temporären Chat und füge sie erneut hinzu.",
   "libreChatTemporaryChatOff": "LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden.",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",

@@ -136,8 +136,8 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
           ? source.chatParams
           : created.chatParams,
     );
-    ref.read(activeConversationProvider.notifier).set(saved);
     ref.read(temporaryChatEnabledProvider.notifier).set(false);
+    ref.read(activeConversationProvider.notifier).set(saved);
     _list(ref, saved);
     return TemporaryChatSaveOutcome.saved;
   } catch (error, stackTrace) {
