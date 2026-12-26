@@ -3,10 +3,9 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/services/flutter_ui_requests.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
-import 'package:conduit/shared/theme/app_theme.dart';
-import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -1006,7 +1005,8 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               navigatorKey: NavigationService.navigatorKey,
-              theme: AppTheme.light(TweakcnThemes.t3Chat),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
               home: const Scaffold(),
             ),
           );
