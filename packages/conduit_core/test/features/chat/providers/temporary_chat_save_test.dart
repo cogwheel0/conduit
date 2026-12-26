@@ -95,6 +95,7 @@ void main() {
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
           apiServiceProvider.overrideWithValue(realApi ?? api),
           foldersProvider.overrideWith(() => _Folders(listed)),
+          conversationsProvider.overrideWith(_Listed.new),
           temporaryChatEnforcedProvider.overrideWith(
             (ref) => ref.watch(_ruledOut),
           ),
@@ -298,21 +299,52 @@ void main() {
       check(ref.read(temporaryChatEnabledProvider)).isTrue();
     });
 
-    test('a chat switched during the request is not overwritten', () async {
+    // The server has made the chat by then, as asked.
+    for (final (what, deleted, open) in [
+      ('a chat switched', false, 'local:temp-2'),
+      ('a chat deleted', true, 'local:temp-1'),
+    ]) {
+      test('$what during the request stays so, and the saved one is in the '
+          'list', () async {
+        final gate = Completer<void>();
+        final ref = container(withApi: _CreatingApi(gate: gate.future));
+        await ref.read(conversationsProvider.future);
+
+        Conversation? aside;
+        var isDeleted = false;
+        final saving = saveTemporaryChat(
+          ref,
+          isDeleted: () => isDeleted,
+          onSavedAside: (saved) => aside = saved,
+        );
+        await api.requested.future;
+        isDeleted = deleted;
+        ref.read(activeConversationProvider.notifier).set(temporary(open));
+        gate.complete();
+
+        check(await saving).equals(TemporaryChatSaveOutcome.savedAside);
+        check(aside?.id).equals('server-chat');
+        check(ref.read(conversationsProvider).requireValue.map((c) => c.id))
+            .contains('server-chat');
+        check(ref.read(activeConversationProvider)!.id).equals(open);
+        check(ref.read(temporaryChatEnabledProvider)).isTrue();
+      });
+    }
+
+    test('another account during the request drops the save', () async {
       final gate = Completer<void>();
       final ref = container(withApi: _CreatingApi(gate: gate.future));
 
-      final saving = saveTemporaryChat(ref);
+      final saving = saveTemporaryChat(
+        ref,
+        onSavedAside: (_) => fail('told of the last account'),
+      );
       await api.requested.future;
-      ref
-          .read(activeConversationProvider.notifier)
-          .set(temporary('local:temp-2'));
+      ref.invalidate(openWebUiAuthSessionEpochProvider);
       gate.complete();
-      final outcome = await saving;
 
-      check(outcome).equals(TemporaryChatSaveOutcome.skipped);
-      check(ref.read(activeConversationProvider)!.id).equals('local:temp-2');
-      check(ref.read(temporaryChatEnabledProvider)).isTrue();
+      check(await saving).equals(TemporaryChatSaveOutcome.skipped);
+      check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
     });
 
     test('a rule against it that arrives during the save stops it', () async {
@@ -324,21 +356,22 @@ void main() {
       check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
     });
 
-    test('the page can drop the save while it is in flight', () async {
+    test('a page that goes while the server is asked leaves its chat saved, one '
+        'that went before does not', () async {
       final gate = Completer<void>();
       final ref = container(withApi: _CreatingApi(gate: gate.future));
-      var pageStillOwnsChat = true;
+      check(await saveTemporaryChat(ref, isCurrentOwner: () => false))
+          .equals(TemporaryChatSaveOutcome.skipped);
+      check(api.created).isEmpty();
 
-      final saving = saveTemporaryChat(
-        ref,
-        isCurrentOwner: () => pageStillOwnsChat,
-      );
+      var pageThere = true;
+      final saving = saveTemporaryChat(ref, isCurrentOwner: () => pageThere);
       await api.requested.future;
-      pageStillOwnsChat = false;
+      pageThere = false;
       gate.complete();
 
-      check(await saving).equals(TemporaryChatSaveOutcome.skipped);
-      check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
+      check(await saving).equals(TemporaryChatSaveOutcome.saved);
+      check(ref.read(activeConversationProvider)!.id).equals('server-chat');
     });
 
     test(
@@ -392,6 +425,11 @@ class _SeededActive extends ActiveConversationNotifier {
 
   @override
   Conversation? build() => _conversation;
+}
+
+class _Listed extends Conversations {
+  @override
+  Future<List<Conversation>> build() async => const [];
 }
 
 class _CreatingApi extends ApiService {
