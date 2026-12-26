@@ -47,6 +47,7 @@ class FlutterUiRequests implements UiRequestPort {
     String message = '',
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   }) async {
     final ctx = NavigationService.context;
     if (ctx == null) return false;

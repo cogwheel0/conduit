@@ -160,6 +160,7 @@ final class McpAppsService {
             argumentsJson: const JsonEncoder.withIndent(
               '  ',
             ).convert(arguments),
+            chatId: request.chatId,
             until: running.stopped.future,
           ) ??
           false,
@@ -167,6 +168,7 @@ final class McpAppsService {
         final asked =
             await _uiRequests?.askMcpAppOpenLink(
               url: url.toString(),
+              chatId: request.chatId,
               until: running.stopped.future,
             ) ??
             false;

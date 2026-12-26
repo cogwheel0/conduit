@@ -267,12 +267,13 @@ pub fn waiting_identifier(chat_id: &str) -> String {
 
 /// The chat `request` waits on the user in, when it alerts: an approval or
 /// a question a run stops for (a LibreChat pause's cards too), as the phone
-/// alerts for, named with its chat (`detail.chatId`). A plain confirmation,
-/// an MCP App's own question and a model switch don't, nor does a question
-/// that names no chat.
+/// alerts for, named with its chat (`detail.chatId`). A confirmation does
+/// too. An MCP App's own question and a model switch don't, nor does a
+/// question that names no chat.
 pub fn waiting_chat(request: &UiRequest) -> Option<String> {
     match request.kind {
-        UiRequestKind::ToolApproval
+        UiRequestKind::Confirm
+        | UiRequestKind::ToolApproval
         | UiRequestKind::InputPrompt
         | UiRequestKind::McpApproval
         | UiRequestKind::HermesDecision
@@ -728,6 +729,7 @@ mod tests {
     #[test]
     fn a_question_a_run_waits_on_alerts_in_its_chat() {
         for kind in [
+            UiRequestKind::Confirm,
             UiRequestKind::ToolApproval,
             UiRequestKind::InputPrompt,
             UiRequestKind::McpApproval,
@@ -754,7 +756,6 @@ mod tests {
             None
         );
         for kind in [
-            UiRequestKind::Confirm,
             UiRequestKind::McpAppToolCall,
             UiRequestKind::McpAppOpenLink,
             UiRequestKind::HermesModelSwitch,

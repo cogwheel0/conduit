@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit/features/chat/services/video_attachment_cache.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:checks/checks.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +56,35 @@ Widget _buildHarness({
 }
 
 void main() {
+  test('the messages of one answer reach the page together, also when the page '
+      'takes each script late', () async {
+    final answers = {
+      'first': Completer<List<String>>(),
+      'second': Completer<List<String>>(),
+    };
+    final channel = WebContentChannel((message) => answers[message]!.future);
+    final page = _LatePage();
+    channel.listen(page, 'https://owui.example');
+    final token = RegExp('"([0-9a-f]{32})"').firstMatch(channel.bridge)!.group(1);
+    Future<Object?> says(String message) async =>
+        await (page.handler
+            as dynamic Function(JavaScriptHandlerFunctionData))(
+          JavaScriptHandlerFunctionData(
+            args: [token, message],
+            isMainFrame: true,
+            origin: WebUri('https://owui.example'),
+            requestUrl: WebUri('https://owui.example/'),
+          ),
+        );
+
+    // Two changes wait for one question, which is answered now.
+    final both = Future.wait([says('first'), says('second')]);
+    answers['first']!.complete(['state 1', 'result 1']);
+    answers['second']!.complete(['state 2', 'result 2']);
+    expect(await both, [true, true]);
+    expect(page.heard, ['state 1', 'result 1', 'state 2', 'result 2']);
+  });
+
   test('wraps inline HTML in a sandboxed iframe', () {
     final document = WebContentEmbed.debugWrapHtmlDocument(
       '<div>chart</div><script>renderChart()</script>',
@@ -866,6 +897,30 @@ ApiService _api(String url) => ApiService(
 /// The active account's client, which a test can change under a mounted
 /// embed.
 final _activeApi = NotifierProvider<_ActiveApi, ApiService?>(_ActiveApi.new);
+
+/// A page whose scripts run in order, each some time after it was given.
+final class _LatePage extends Fake implements InAppWebViewController {
+  late Function handler;
+  final heard = <String>[];
+  Future<void> _last = Future.value();
+
+  @override
+  void addJavaScriptHandler({
+    required String handlerName,
+    required Function callback,
+  }) => handler = callback;
+
+  @override
+  Future<dynamic> evaluateJavascript({
+    required String source,
+    ContentWorld? contentWorld,
+  }) => _last = _last.then((_) async {
+    await pumpEventQueue();
+    for (final call in RegExp(r'\((".*")\);').allMatches(source)) {
+      heard.add(jsonDecode(call.group(1)!) as String);
+    }
+  });
+}
 
 final class _ActiveApi extends Notifier<ApiService?> {
   @override
