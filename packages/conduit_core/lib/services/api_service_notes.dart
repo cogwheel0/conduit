@@ -95,7 +95,7 @@ mixin _NotesApi on _ApiServiceBase {
   /// Get a single note by ID
   Future<Map<String, dynamic>> getNoteById(String id) async {
     _traceApi('Fetching note: $id');
-    final response = await _dio.get('/api/v1/notes/$id');
+    final response = await sureOf404(() => _dio.get('/api/v1/notes/$id'));
     return response.data as Map<String, dynamic>;
   }
 
@@ -181,8 +181,8 @@ mixin _NotesApi on _ApiServiceBase {
   // contract (401/403 -> SyncTerminalException, 404 -> null/false). All note
   // timestamps in/out are server NANOSECONDS — copied verbatim (R-09).
   //
-  // A read or save counts as 404 only by Open WebUI's own word: a proxy answers
-  // so for every address while the server behind it is stopped.
+  // A 404 counts only by Open WebUI's own word, or where a proxy only puts a
+  // page of its own in its place ([sureOf404]).
 
   /// GET `/api/v1/notes/{id}` — the FULL (untruncated) note map; null on 404;
   /// malformed 2xx bodies throw; 401/403 -> [SyncTerminalException].
@@ -194,9 +194,11 @@ mixin _NotesApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.get(
-        '/api/v1/notes/$id',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.get(
+          '/api/v1/notes/$id',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _requireResponseMap(response.data, 'getNoteRaw $id');
     } on DioException catch (e) {
@@ -248,10 +250,12 @@ mixin _NotesApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.post(
-        '/api/v1/notes/$id/update',
-        data: patch,
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.post(
+          '/api/v1/notes/$id/update',
+          data: patch,
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _requireResponseMap(response.data, 'updateNoteRaw $id');
     } on DioException catch (e) {
@@ -279,14 +283,16 @@ mixin _NotesApi on _ApiServiceBase {
   /// (already gone, no throw); 401/403 -> [SyncTerminalException].
   Future<bool> deleteNoteRaw(String id, {ApiAuthSnapshot? authSnapshot}) async {
     try {
-      final response = await _dio.delete(
-        '/api/v1/notes/$id/delete',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.delete(
+          '/api/v1/notes/$id/delete',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return response.data == true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return false;
+      if (code == 404 && isOpenWebUiError(e.response)) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,
@@ -310,14 +316,16 @@ mixin _NotesApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
-      final response = await _dio.post(
-        '/api/v1/notes/$id/pin',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+      final response = await sureOf404(
+        () => _dio.post(
+          '/api/v1/notes/$id/pin',
+          options: _withAuthSnapshot(Options(), authSnapshot),
+        ),
       );
       return _requireResponseMap(response.data, 'togglePinNoteRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,

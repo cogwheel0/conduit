@@ -6006,5 +6006,10 @@
   "toolSignInsDescription": "你在此伺服器上自行登入的工具",
   "toolSignInsNone": "你未登入任何工具。",
   "toolSignOutConfirm": "要登出 {tool} 嗎？再次使用時需要重新登入。",
-  "toolSignOutFailed": "無法登出。請再試一次。"
+  "toolSignOutFailed": "無法登出。請再試一次。",
+  "earlierMessagesTitle": "要將先前的訊息傳送到 {server} 嗎？",
+  "earlierMessagesMessage": "{model} 在 {server} 上執行。若要在此繼續，此聊天中到目前為止的所有內容都會傳送到該伺服器。",
+  "earlierMessagesStaysTemporary": "此聊天仍為暫時聊天。",
+  "earlierMessagesDocuments": "文件的文字會保留在此裝置上。",
+  "terminalFileTooLongToCopy": "此文件過長，無法複製。請改為下載。"
 }

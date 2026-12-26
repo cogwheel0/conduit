@@ -239,6 +239,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
         "channelSendError": .text("Zprávu se nepodařilo odeslat"),
         "settingsUnread": .text("Nepodařilo se načíst vaše nastavení na serveru, proto nebyla vyžádána žádná odpověď. Zkuste to znovu."),
+        "serverTakesHttpsOnly": .text("Tento server přijímá zprávy jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení."),
         "tailscaleAlwaysNoRoute": .text("Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
@@ -873,6 +874,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
         "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
         "settingsUnread": .text("Deine Einstellungen auf dem Server konnten nicht gelesen werden, deshalb wurde keine Antwort angefordert. Versuche es erneut."),
+        "serverTakesHttpsOnly": .text("Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen."),
         "tailscaleAlwaysNotConnected": .text("Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden."),
         "tailscaleAlwaysNotInBuild": .text("Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist."),
         "tailscaleAlwaysNoRoute": .text("Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse."),
@@ -1507,6 +1509,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
         "channelSendError": .text("No se pudo enviar el mensaje"),
         "settingsUnread": .text("No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo."),
+        "serverTakesHttpsOnly": .text("Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones."),
         "tailscaleAlwaysNotConnected": .text("Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado."),
         "tailscaleAlwaysNotInBuild": .text("Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación."),
         "tailscaleAlwaysNoRoute": .text("Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección."),
@@ -2141,6 +2144,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
         "channelSendError": .text("Impossible d'envoyer le message"),
         "settingsUnread": .text("Impossible de lire vos réglages sur le serveur, aucune réponse n'a donc été demandée. Réessayez."),
+        "serverTakesHttpsOnly": .text("Ce serveur n'accepte les messages qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses."),
         "tailscaleAlwaysNotConnected": .text("Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté."),
         "tailscaleAlwaysNotInBuild": .text("Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version."),
         "tailscaleAlwaysNoRoute": .text("Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse."),
@@ -2775,6 +2779,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
         "channelSendError": .text("Impossibile inviare il messaggio"),
         "settingsUnread": .text("Impossibile leggere le tue impostazioni sul server, quindi non è stata richiesta alcuna risposta. Riprova."),
+        "serverTakesHttpsOnly": .text("Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi."),
         "tailscaleAlwaysNotConnected": .text("Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso."),
         "tailscaleAlwaysNotInBuild": .text("Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build."),
         "tailscaleAlwaysNoRoute": .text("Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo."),
@@ -3409,6 +3414,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
         "channelSendError": .text("メッセージの送信に失敗しました"),
         "settingsUnread": .text("サーバー上の設定を読み込めなかったため、回答をリクエストしませんでした。もう一度お試しください。"),
+        "serverTakesHttpsOnly": .text("このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。"),
         "tailscaleAlwaysNotConnected": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。"),
         "tailscaleAlwaysNotInBuild": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。"),
         "tailscaleAlwaysNoRoute": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。"),
@@ -4043,6 +4049,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
         "channelSendError": .text("메시지를 보내지 못했습니다"),
         "settingsUnread": .text("서버에서 설정을 읽을 수 없어 답변을 요청하지 않았습니다. 다시 시도하세요."),
+        "serverTakesHttpsOnly": .text("이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요."),
         "tailscaleAlwaysNotConnected": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다."),
         "tailscaleAlwaysNotInBuild": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다."),
         "tailscaleAlwaysNoRoute": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다."),
@@ -4677,6 +4684,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
         "channelSendError": .text("Bericht kon niet worden verzonden"),
         "settingsUnread": .text("Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw."),
+        "serverTakesHttpsOnly": .text("Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen."),
         "tailscaleAlwaysNotConnected": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden."),
         "tailscaleAlwaysNotInBuild": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit."),
         "tailscaleAlwaysNoRoute": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres."),
@@ -5311,6 +5319,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
         "channelSendError": .text("Nie udało się wysłać wiadomości"),
         "settingsUnread": .text("Nie udało się odczytać Twoich ustawień na serwerze, więc nie poproszono o odpowiedź. Spróbuj ponownie."),
+        "serverTakesHttpsOnly": .text("Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony."),
         "tailscaleAlwaysNotInBuild": .text("Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji."),
         "tailscaleAlwaysNoRoute": .text("Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu."),
@@ -5945,6 +5954,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
         "channelSendError": .text("Не удалось отправить сообщение"),
         "settingsUnread": .text("Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку."),
+        "serverTakesHttpsOnly": .text("Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса."),
         "tailscaleAlwaysNotConnected": .text("Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён."),
         "tailscaleAlwaysNotInBuild": .text("Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку."),
         "tailscaleAlwaysNoRoute": .text("Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу."),
@@ -6579,6 +6589,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
         "channelSendError": .text("Správu sa nepodarilo odoslať"),
         "settingsUnread": .text("Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova."),
+        "serverTakesHttpsOnly": .text("Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy."),
         "tailscaleAlwaysNoRoute": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
@@ -7213,6 +7224,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
         "channelSendError": .text("无法发送消息"),
         "settingsUnread": .text("无法读取你在服务器上的设置，因此没有请求回答。请重试。"),
+        "serverTakesHttpsOnly": .text("此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。"),
         "tailscaleAlwaysNotConnected": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。"),
         "tailscaleAlwaysNotInBuild": .text("此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。"),
         "tailscaleAlwaysNoRoute": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。"),
@@ -7847,6 +7859,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
         "channelSendError": .text("無法傳送訊息"),
         "settingsUnread": .text("無法讀取你在伺服器上的設定，因此沒有請求回答。請再試一次。"),
+        "serverTakesHttpsOnly": .text("此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。"),
         "tailscaleAlwaysNotConnected": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。"),
         "tailscaleAlwaysNotInBuild": .text("此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。"),
         "tailscaleAlwaysNoRoute": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。"),
@@ -8481,6 +8494,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
         "channelSendError": .text("Failed to send message"),
         "settingsUnread": .text("Couldn't read your settings on the server, so no answer was requested. Try again."),
+        "serverTakesHttpsOnly": .text("This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses."),
         "tailscaleAlwaysNotConnected": .text("This server is set to always use Tailscale, and Tailscale isn't connected."),
         "tailscaleAlwaysNotInBuild": .text("This server is set to always use Tailscale, which isn't included in this build."),
         "tailscaleAlwaysNoRoute": .text("This server is set to always use Tailscale, but Tailscale has no route to its address."),
@@ -9093,6 +9107,7 @@ extension ConduitStrings {
     ("heldReplyStillRunning", \.heldReplyStillRunning),
     ("channelSendError", \.channelSendError),
     ("settingsUnread", \.settingsUnread),
+    ("serverTakesHttpsOnly", \.serverTakesHttpsOnly),
     ("tailscaleAlwaysNotConnected", \.tailscaleAlwaysNotConnected),
     ("tailscaleAlwaysNotInBuild", \.tailscaleAlwaysNotInBuild),
     ("tailscaleAlwaysNoRoute", \.tailscaleAlwaysNoRoute),
@@ -10630,6 +10645,11 @@ extension ConduitStrings {
   ///
   /// Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent.
   public var settingsUnread: String { self.table.text("settingsUnread") }
+
+  /// This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.
+  ///
+  /// Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case.
+  public var serverTakesHttpsOnly: String { self.table.text("serverTakesHttpsOnly") }
 
   /// This server is set to always use Tailscale, and Tailscale isn't connected.
   ///

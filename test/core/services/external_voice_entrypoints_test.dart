@@ -196,7 +196,10 @@ final class _RecordingVoiceCallLauncher extends VoiceCallLauncher {
   final startNewConversationCalls = <bool>[];
 
   @override
-  Future<void> launch({required bool startNewConversation}) async {
+  Future<void> launch({
+    required bool startNewConversation,
+    Object? agreed,
+  }) async {
     startNewConversationCalls.add(startNewConversation);
     if (error case final error?) throw error;
   }

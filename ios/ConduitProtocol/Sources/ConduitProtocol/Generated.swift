@@ -38493,30 +38493,39 @@ public struct QueueRetry: Codable, Equatable, Sendable {
   /// Direct or Apple model was asked in last, for a model of the account's.
   /// Refused without it, they stay as they are.
   public var earlierMessages: String?
+  /// The one draft of a `queue.sendNow` that ended in `admissionFailed`, to go
+  /// on with just that one: the others wait for its answer. Nothing goes when
+  /// it is not queued any more. Null sends everything that waits.
+  public var draftId: String?
 
   public init(
     id: String,
-    earlierMessages: String? = nil
+    earlierMessages: String? = nil,
+    draftId: String? = nil
   ) {
     self.id = id
     self.earlierMessages = earlierMessages
+    self.draftId = draftId
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case earlierMessages
+    case draftId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
+    self.draftId = try container.decodeIfPresent(String.self, forKey: .draftId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
+    try container.encodeIfPresent(self.draftId, forKey: .draftId)
   }
 }
 
@@ -59861,7 +59870,7 @@ let wireEntries: [UInt64] = [
   0x719a6ac36156, // dto QueueDraftRef
   0xe887a3347085, // dto QueueEdit
   0x5c4d7891dabc, // dto QueueFileRef
-  0xf914f1564f20, // dto QueueRetry
+  0x36287ce2d0ab, // dto QueueRetry
   0x6e8ea836d008, // dto QueueSendNowResult
   0x7b6026350f3f, // dto QueueState
   0x03f13ed876a7, // dto QueuedAttachmentDto
