@@ -161,6 +161,70 @@ void main() {
     },
   );
 
+  // After the made chat has its id, and before the box hears that the message is
+  // stored.
+  for (final (left, leave) in <(String, Future<void> Function())>[
+    ('another chat is opened', () => binding.bind(context('other'))),
+    ('the page is left', () => binding.dispose()),
+  ]) {
+    test('a text sent along is gone from the chat its send made, though $left '
+        'before it is stored', () async {
+      final origin = (
+        owner: context('a').owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      await binding.bind(origin);
+      controller.text = 'Fold a paper lantern.';
+      await tick();
+      final (sent, edits) = (controller.snapshotDraft(), binding.draftEdits);
+      await binding.bind(context('made'), preserveInput: true);
+      await binding.flush();
+      await leave();
+      await tick();
+      expect(shownIn(store.values['made']), sent);
+
+      await binding.markSent(origin, sent, edits: edits);
+      expect(store.values['made'], '');
+      expect(store.values[''] ?? '', '');
+    });
+  }
+
+  for (final where in ['before', 'after']) {
+    test('words typed again while they are sent, $where the chat is made, are '
+        'another draft', () async {
+      final origin = (
+        owner: context('a').owner,
+        scope: 'new:',
+        chatId: '',
+        store: store as ComposerDraftStore?,
+        temporary: false,
+      );
+      await binding.bind(origin);
+      controller.text = 'Fold a paper lantern.';
+      await tick();
+      final (sent, edits) = (controller.snapshotDraft(), binding.draftEdits);
+      Future<void> typeAgain() async {
+        controller.text = 'Fold';
+        await tick();
+        controller.text = 'Fold a paper lantern.';
+        await tick();
+      }
+
+      if (where == 'before') await typeAgain();
+      await binding.bind(context('made'), preserveInput: true);
+      if (where == 'after') await typeAgain();
+      await binding.markSent(origin, sent, edits: edits);
+      await binding.bind(context('other'));
+      expect(controller.text, isEmpty);
+      await binding.bind(context('made'));
+      expect(controller.text, 'Fold a paper lantern.');
+      expect(shownIn(store.values['made']), sent);
+    });
+  }
+
   for (final left in [false, true]) {
     test('a text that goes along into the chat its send makes is gone there '
         'once it is sent${left ? ', though the box is left at once' : ''}',
@@ -211,6 +275,20 @@ void main() {
       expect(store.values['a'], '');
     },
   );
+
+  test('a saved temporary chat keeps its words, and stores them under its new '
+      'id', () async {
+    await binding.bind(context('local:tide', temporary: true));
+    controller.text = 'Half a thought';
+    await pumpEventQueue();
+    await binding.bind(context('stored'), remapped: true);
+    expect(controller.text, 'Half a thought');
+    expect(store.values['stored'], snapshot('Half a thought'));
+    controller.text = 'Half a thought more';
+    await pumpEventQueue();
+    expect(store.values['stored'], snapshot('Half a thought more'));
+    expect(failures, isEmpty);
+  });
 
   test('each bind that lands says so, the same empty text included, and a '
       'bind overtaken by another does not', () async {

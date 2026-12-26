@@ -836,6 +836,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ref.read,
             previousId: previous.chatId,
             nextId: next.chatId,
+            saved: previous.temporary && !next.temporary,
           );
       unawaited(
         _draftBinding!.bind(
@@ -1924,6 +1925,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
     final sentSnapshot = _controller.snapshotDraft();
+    final edits = _draftBinding?.draftEdits;
     final recordings = _savedRecordingIds(originDraft);
     final committed = await send(
       wireText,
@@ -1931,7 +1933,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       (handle) => _draftSendOwner = handle,
     );
     if (committed != null) {
-      await _draftBinding?.markSent(originDraft, sentSnapshot);
+      await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
       unawaited(_discardSentRecordings(originDraft, recordings));
     }
     // Clear only the composer that sent the turn: same account, showing the

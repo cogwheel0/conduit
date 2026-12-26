@@ -908,16 +908,47 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       _keepUnderOwnerOf(next!);
       return;
     }
-    _drop((queue) => queue.temporary && queue.chatId == previous.id);
+    if (!_beingSaved.contains(previous.id)) _dropTemporary(previous.id);
   }
 
-  /// A device's temporary chat that goes on as the account's [chat]
-  /// ([takeAgreedEarlierMessages]) has its queue under that account.
+  void _dropTemporary(String chatId) =>
+      _drop((queue) => queue.temporary && queue.chatId == chatId);
+
+  /// The temporary chats being saved ([whileSaved]).
+  final Set<String> _beingSaved = <String>{};
+
+  /// Runs [save] of the temporary chat [chatId]. Left meanwhile, it keeps its
+  /// queue until it is known whether it was saved ([savedAside]).
+  Future<T> whileSaved<T>(String chatId, Future<T> Function() save) async {
+    _beingSaved.add(chatId);
+    try {
+      return await save();
+    } finally {
+      _beingSaved.remove(chatId);
+      if (ref.mounted && ref.read(activeConversationProvider)?.id != chatId) {
+        _dropTemporary(chatId);
+      }
+    }
+  }
+
+  /// The temporary chat [fromId] was saved as [chat] after it was left: what
+  /// waits in it goes once that chat is opened.
+  void savedAside(String fromId, Conversation chat) {
+    _moveQueue(fromId, chat.id);
+    _keepUnderOwnerOf(chat);
+  }
+
+  /// A temporary chat that goes on as the account's [chat]
+  /// ([takeAgreedEarlierMessages]), or was saved there
+  /// ([saveTemporaryChat]), has its queue as that chat's.
   void _keepUnderOwnerOf(Conversation chat) {
     final kind = _chatOf(chat);
     _receivedBy[chat.id] = (kind, chatDraftQueueAccount(ref.read, kind));
+    final temporary = _temporary(ref.read, chat, kind);
     for (final queue in state) {
-      if (!queue.temporary || queue.chatId != chat.id || queue.kind == kind) {
+      if (!queue.temporary ||
+          queue.chatId != chat.id ||
+          queue.kind == kind && temporary) {
         continue;
       }
       _replace(
@@ -928,6 +959,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
             account: chatDraftQueueAccount(ref.read, kind),
             token: captureChatMutationOwner(ref, chat),
           ),
+          temporary: temporary,
         ),
       );
     }
@@ -980,6 +1012,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         account: chatDraftQueueAccount(ref.read, kind),
         token: captureChatMutationOwner(ref, active),
       ),
+      temporary: _temporary(ref.read, active, kind),
     );
   }
 

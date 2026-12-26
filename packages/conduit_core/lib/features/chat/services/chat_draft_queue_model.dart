@@ -144,6 +144,7 @@ final class ChatDraftQueue {
       ChatMutationOwnerToken token,
     })?
     owner,
+    bool? temporary,
     List<QueuedChatDraft>? drafts,
     ChatDraftQueuePhase? phase,
     List<String>? frozenDraftIds,
@@ -166,7 +167,7 @@ final class ChatDraftQueue {
     drafts: drafts ?? this.drafts,
     kind: owner?.kind ?? kind,
     account: owner == null ? account : owner.account,
-    temporary: temporary,
+    temporary: temporary ?? this.temporary,
     phase: phase ?? this.phase,
     frozenDraftIds: frozenDraftIds ?? this.frozenDraftIds,
     admissionFailed: admissionFailed ?? this.admissionFailed,

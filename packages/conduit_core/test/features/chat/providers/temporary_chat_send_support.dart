@@ -10,6 +10,10 @@ final class _Server implements HttpClientAdapter {
   final asked = Completer<void>();
   final answer = Completer<void>();
   final created = <Object?>[];
+  bool refusesChats = false;
+
+  /// Run as a chat is to be made.
+  Future<void> Function()? onChats;
   final completions = <Map<String, dynamic>>[];
   bool refusesSettings = false;
 
@@ -58,8 +62,12 @@ final class _Server implements HttpClientAdapter {
           'version': '0.14.3',
           'features': <String, dynamic>{},
         };
+      case final path when path.startsWith('/api/v1/folders'):
+        body = const <Object>[];
       case '/api/v1/chats/new':
+        await onChats?.call();
         created.add(options.data);
+        if (refusesChats) status = 500;
         body = <String, dynamic>{
           'id': 'server-chat',
           'title': 'New Chat',
@@ -805,4 +813,229 @@ void _shortenedChatCases(
     check(shown()[1].output!.map((item) => item['type']))
         .deepEquals(['message']);
   });
+}
+
+class _MemoryDatabaseOpener implements DatabaseOpenerPort {
+  @override
+  QueryExecutor open(String serverId) => NativeDatabase.memory();
+
+  @override
+  Future<Directory> databaseDirectory() async => Directory.systemTemp;
+}
+
+/// Save Chat with a message that waits in [chatId], the chat [opened] with what
+/// was [asked].
+void _saveChatCases(
+  Future<ProviderContainer> Function(_Server server) opened,
+  String chatId,
+  List<ChatMessage> asked,
+) {
+  for (final fails in [false, true]) {
+    test('Save Chat ${fails ? 'that fails keeps' : 'takes along'} a message '
+        'that waits and the words in the box, and leaving the chat then '
+        '${fails ? 'drops them' : 'does not lose them'}', () async {
+      final server = _Server()..refusesChats = fails;
+      final container = await opened(server);
+      container.listen(chatDraftQueueProvider, (_, _) {});
+      final input = _Input();
+      final box = ComposerDraftBinding(input, onFailure: (_, _) {});
+      addTearDown(box.dispose);
+      // As a message box follows its chat.
+      container.listen(composerDraftContextProvider, (previous, next) {
+        unawaited(
+          box.bind(
+            next,
+            remapped:
+                previous != null &&
+                draftFollowsChat(
+                  container.read,
+                  previousId: previous.chatId,
+                  nextId: next.chatId,
+                  saved: previous.temporary && !next.temporary,
+                ),
+          ),
+        );
+      }, fireImmediately: true);
+      await pumpEventQueue();
+      input.type('Half a thought');
+      container.read(chatMessagesProvider.notifier).setMessages([
+        asked.first,
+        asked.last.copyWith(isStreaming: true),
+      ]);
+      container.read(chatDraftQueueProvider.notifier).enqueue('Any egrets?');
+      final refused = Completer<void>();
+      final watch = container.listen(activeChatDraftQueueProvider, (_, now) {
+        if (!refused.isCompleted && (now?.admissionFailed ?? false)) {
+          refused.complete();
+        }
+      });
+      addTearDown(watch.close);
+      container.read(chatMessagesProvider.notifier).finishStreaming();
+      await refused.future;
+
+      check(await saveTemporaryChat(container)).equals(
+        fails
+            ? TemporaryChatSaveOutcome.failed
+            : TemporaryChatSaveOutcome.saved,
+      );
+      final queue = container.read(activeChatDraftQueueProvider);
+      check(queue?.drafts.map((draft) => draft.text))
+          .isNotNull()
+          .deepEquals(['Any egrets?']);
+      check(queue!.chatId).equals(fails ? chatId : 'server-chat');
+      check(
+        container
+            .read(isManualModelSelectionProvider.notifier)
+            .pickIn(container.read(activeConversationProvider)),
+      ).equals(_model);
+      check(queue.temporary).equals(fails);
+      await pumpEventQueue();
+      check(input.text).equals('Half a thought');
+
+      final open = container.read(activeConversationProvider.notifier);
+      final chat = container.read(activeConversationProvider)!;
+      open.set(null);
+      await pumpEventQueue();
+      check(input.text).isEmpty();
+      check(container.read(activeChatDraftQueueProvider)).isNull();
+      check(container.read(chatDraftQueueProvider)).length
+          .equals(fails ? 0 : 1);
+      if (fails) return;
+      open.set(chat);
+      await pumpEventQueue();
+      check(input.text).equals('Half a thought');
+      check(container.read(activeChatDraftQueueProvider)?.id).equals(queue.id);
+    });
+  }
+
+  for (final (what, :fails, :deleted) in [
+    (
+      'left while it is saved, the chat has its waiting message and the words '
+          'in the box in the saved one',
+      fails: false,
+      deleted: false,
+    ),
+    (
+      'left while it is saved, the chat takes its waiting message with it when '
+          'that fails',
+      fails: true,
+      deleted: false,
+    ),
+    (
+      'deleted while it is saved, the chat takes its waiting message and the '
+          'words in the box with it',
+      fails: false,
+      deleted: true,
+    ),
+  ]) {
+    test(what, () async {
+      final server = _Server()..refusesChats = fails;
+      final container = await opened(server);
+      container.listen(chatDraftQueueProvider, (_, _) {});
+      final input = _Input();
+      final box = ComposerDraftBinding(
+        input,
+        boxes: container.read(messageBoxesProvider),
+        onFailure: (_, _) {},
+      );
+      addTearDown(box.dispose);
+      await box.bind(container.read(composerDraftContextProvider));
+      input.type('Half a thought');
+      await pumpEventQueue();
+      container.read(chatMessagesProvider.notifier).setMessages([
+        asked.first,
+        asked.last.copyWith(isStreaming: true),
+      ]);
+      container.read(chatDraftQueueProvider.notifier).enqueue('Any egrets?');
+      final refused = Completer<void>();
+      final watch = container.listen(activeChatDraftQueueProvider, (_, now) {
+        if (!refused.isCompleted && (now?.admissionFailed ?? false)) {
+          refused.complete();
+        }
+      });
+      addTearDown(watch.close);
+      container.read(chatMessagesProvider.notifier).finishStreaming();
+      await refused.future;
+
+      final other = withChatStorageProvenance(
+        Conversation(
+          id: 'other-chat',
+          title: 'Boats',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+        ChatStorageKind.openWebUi,
+      );
+      Future<void>? bound;
+      server.onChats = () async {
+        if (deleted) await deleteConversation(container, chatId);
+        container.read(activeConversationProvider.notifier).set(other);
+        bound = box.bind(container.read(composerDraftContextProvider));
+      };
+      check(await saveTemporaryChat(container)).equals(
+        fails
+            ? TemporaryChatSaveOutcome.skipped
+            : TemporaryChatSaveOutcome.savedAside,
+      );
+      await bound;
+      await pumpEventQueue();
+
+      check(input.text).isEmpty();
+      check(container.read(activeConversationProvider)!.id).equals(other.id);
+      final queues = container.read(chatDraftQueueProvider);
+      if (fails || deleted) {
+        check(queues).isEmpty();
+      }
+      if (fails) return;
+      if (!deleted) {
+        check(queues.single.chatId).equals('server-chat');
+        check(queues.single.temporary).isFalse();
+      }
+      check(server.completions).isEmpty();
+
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              other.copyWith(id: 'server-chat', messages: asked),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      check(container.read(activeChatDraftQueueProvider)?.id)
+          .equals(queues.firstOrNull?.id);
+      await box.bind(container.read(composerDraftContextProvider));
+      check(input.text).equals(deleted ? '' : 'Half a thought');
+    });
+  }
+}
+
+/// A message box that holds plain words.
+final class _Input implements ComposerDraftInput {
+  String text = '';
+  final _listeners = <void Function()>[];
+
+  void type(String words) {
+    text = words;
+    for (final listener in [..._listeners]) {
+      listener();
+    }
+  }
+
+  @override
+  String snapshotDraft() => text;
+
+  @override
+  bool restoreDraft(String snapshot) {
+    type(snapshot);
+    return true;
+  }
+
+  @override
+  void replacePlainText(String words) => type(words);
+
+  @override
+  void addListener(void Function() listener) => _listeners.add(listener);
+
+  @override
+  void removeListener(void Function() listener) => _listeners.remove(listener);
 }

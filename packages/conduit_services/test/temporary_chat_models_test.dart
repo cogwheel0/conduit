@@ -895,6 +895,73 @@ void main() {
         .deepEquals(['Herons?', 'Answer to: Herons?', 'And egrets?']);
     await calls.end();
   });
+
+  test('Save Chat takes a message that waits along, and its Send goes out in '
+      'the saved chat', () async {
+    final chatId = await begunWith(_By.direct);
+    final running = await turns.send(
+      SendTurn(
+        model: models[_By.direct],
+        text: 'hold:rails Two',
+        chatId: chatId,
+      ),
+    );
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Rails tonight?'));
+    final scope = turns.scopeOf(chatId)!;
+    final account = (await scope.read(modelsProvider.future))
+        .firstWhere((model) => model.id == models[_By.openWebUi]);
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    scope.read(selectedModelProvider.notifier).set(account);
+    provider.release('rails');
+    await endOf(running.assistantMessageId).future;
+    await queueOf(chatId, (queue) => queue.admissionFailed);
+
+    final saved = (await turns.saveTemporary(chatId)).chatId;
+    check(TemporaryChats.isTemporary(saved)).isFalse();
+    check(turns.queueGet(saved).drafts.map((draft) => draft.text))
+        .deepEquals(['Rails tonight?']);
+    // The windows are told once, and its session stays for what waits.
+    check(remaps.where((remap) => remap.$1 == chatId))
+        .deepEquals([(chatId, saved)]);
+    check(turns.hasScope(saved)).isTrue();
+    // A stored chat's request goes by its outbox, after its turn began.
+    final asked = Completer<void>();
+    owui.onRequest = (request) {
+      if (request == 'POST /api/chat/completions' && !asked.isCompleted) {
+        asked.complete();
+      }
+    };
+    addTearDown(() => owui.onRequest = null);
+    await turns.queueRetry(QueueRetry(id: saved));
+    await queueOf(saved, (queue) => queue.drafts.isEmpty);
+    await asked.future;
+    await endOf(turns.openMessages(saved)!.last.id).future;
+    await turns.settled(saved);
+    // For a stored chat the server reads the messages itself.
+    final request = owui.chats.completions.last;
+    check((request['chat_id'], request['model']))
+        .equals((saved, models[_By.openWebUi]));
+    check(turns.openMessages(saved)!.map(_words)).contains('Rails tonight?');
+  });
+
+  test('files held for a chat that was saved go when it is deleted', () async {
+    final chatId = await begunWith(_By.direct);
+    final before = held().length;
+    await files.hold(
+      name: 'rails.txt',
+      bytes: utf8.encode('Rails at dusk.'),
+      model: await turns.modelForTurn(models[_By.direct]!),
+      chatId: chatId,
+      chat: await turns.readChat(chatId),
+    );
+    final saved = (await turns.saveTemporary(chatId)).chatId;
+    check(remaps.where((remap) => remap.$1 == chatId))
+        .deepEquals([(chatId, saved)]);
+    check(turns.hasScope(saved)).isFalse();
+    check(held()).length.equals(before + 1);
+    await chats.delete(saved);
+    check(held()).length.equals(before);
+  });
 }
 
 /// What [by] answers to [question] here.
