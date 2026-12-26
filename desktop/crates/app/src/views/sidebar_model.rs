@@ -1614,19 +1614,9 @@ pub enum Stamp {
     /// Today, or a little ahead of now (clock skew).
     Time,
     Yesterday,
-    /// Two days ago to less than six whole days before today began, as the
-    /// core dates a Hermes room; from seven the name would repeat today's.
+    /// Two to six days ago; from seven the name would repeat today's.
     Weekday(Weekday),
     Date,
-}
-
-/// Whether `ms` is six whole days or more before `now`'s day began.
-fn six_whole_days<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> bool {
-    now.date_naive()
-        .and_time(chrono::NaiveTime::MIN)
-        .and_local_timezone(now.timezone())
-        .earliest()
-        .is_some_and(|today| today.timestamp_millis() - ms >= 6 * 86_400_000)
 }
 
 /// The stamp a row shows for `ms`, counted in calendar days in `now`'s time
@@ -1636,10 +1626,38 @@ pub fn stamp_for<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> Stamp {
     match (now.date_naive() - day).num_days() {
         ..=0 => Stamp::Time,
         1 => Stamp::Yesterday,
-        2..=5 => Stamp::Weekday(day.weekday()),
-        6 if !six_whole_days(ms, now) => Stamp::Weekday(day.weekday()),
+        2..=6 => Stamp::Weekday(day.weekday()),
         _ => Stamp::Date,
     }
+}
+
+/// The stamp a Hermes room's row shows, by the core's rule for rooms
+/// (`hermesRoomActivity`): before yesterday it counts the time passed until
+/// today began, not calendar days.
+pub fn room_stamp_for<Tz: TimeZone>(ms: i64, now: &DateTime<Tz>) -> Stamp {
+    match stamp_for(ms, now) {
+        Stamp::Weekday(_) | Stamp::Date => {
+            if day_start(now).is_some_and(|today| today - ms < 6 * 86_400_000) {
+                Stamp::Weekday(day_of(ms, now).weekday())
+            } else {
+                Stamp::Date
+            }
+        }
+        stamp => stamp,
+    }
+}
+
+/// When `now`'s day began: at midnight, or where the clocks skip that, at the
+/// day's first moment.
+fn day_start<Tz: TimeZone>(now: &DateTime<Tz>) -> Option<i64> {
+    let midnight = now.date_naive().and_time(chrono::NaiveTime::MIN);
+    (0..=4 * 24)
+        .find_map(|quarters| {
+            (midnight + chrono::Duration::minutes(15 * quarters))
+                .and_local_timezone(now.timezone())
+                .earliest()
+        })
+        .map(|start| start.timestamp_millis())
 }
 
 /// `snippet` with the search index's match markers (U+2068 … U+2069)
