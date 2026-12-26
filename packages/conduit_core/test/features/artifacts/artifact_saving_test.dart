@@ -22,6 +22,12 @@ final class _Server implements ApiService {
   /// What it says instead of an answer once it saved.
   ArtifactRefusal? losesAnswer;
   bool unreachable = false;
+
+  /// Why it does not say what it has.
+  ArtifactRefusal? hides;
+
+  /// It says so only once this completes.
+  Completer<void>? reads;
   Completer<void>? holds;
   final saved = <(String, Object?)>[];
   final clients = <String>{};
@@ -33,9 +39,14 @@ final class _Server implements ApiService {
       : (title: 'Packing', mayWrite: mayWrite);
 
   @override
-  Future<Map<String, dynamic>> getArtifactState(String id) async => unreachable
-      ? throw const ArtifactRefusedException(ArtifactRefusal.offline)
-      : state;
+  Future<Map<String, dynamic>> getArtifactState(String id) async {
+    await reads?.future;
+    if (hides case final reason?) throw ArtifactRefusedException(reason);
+    if (unreachable) {
+      throw const ArtifactRefusedException(ArtifactRefusal.offline);
+    }
+    return state;
+  }
 
   @override
   Future<void> saveArtifactState(
@@ -338,6 +349,130 @@ void main() {
     check(await set('items', 'a' * kArtifactSaveMaxLength)).deepEquals(said);
     check(server.saved.last).equals(('items', 0));
   });
+
+  Future<List<Object?>> ended() async => [
+    for (final message in await saving.receive('{"type":"ended"}'))
+      jsonDecode(message),
+  ];
+
+  test('a page gone before anything was sent says that nothing was', () async {
+    answer = () => Completer<bool>().future;
+    final asking = set('items', 3);
+    final waiting = set('items', 4);
+    await pumpEventQueue();
+    check(await ended()).deepEquals([
+      {'type': 'saving', 'note': strings.artifactSaveFailed},
+    ]);
+    check(await asking).isEmpty();
+    check(await waiting).isEmpty();
+    check(server.saved).isEmpty();
+  });
+
+  test('a page gone while the server is asked about earlier changes says that '
+      'it is not known', () async {
+    await set('items', 3);
+    server.losesAnswer = ArtifactRefusal.offline;
+    for (var n = 0; n < kArtifactSavesWaiting; n++) {
+      final lost = set('$n', n);
+      server.unreachable = true;
+      check(await lost).deepEquals(unknown(sequence));
+      server.unreachable = false;
+    }
+    server
+      ..losesAnswer = null
+      ..reads = Completer();
+    final waiting = set('more', 1);
+    await pumpEventQueue();
+    check(await ended()).deepEquals([
+      {'type': 'saving', 'note': strings.artifactSaveUnknown},
+    ]);
+    server.reads!.complete();
+    check(await waiting).isEmpty();
+  });
+
+  test('once the page is gone from its frame, what was not sent is not, and '
+      'the one that was may be saved', () async {
+    server.holds = Completer();
+    final sent = set('items', 3);
+    final waiting = [
+      for (var n = 1; n < kArtifactSavesWaiting; n++) set('items', 4),
+    ];
+    await pumpEventQueue();
+    check(await ended()).deepEquals([
+      {'type': 'saving', 'note': strings.artifactSaveUnknown},
+    ]);
+    server.holds!.complete();
+    for (final save in [sent, ...waiting]) {
+      check(await save).isEmpty();
+    }
+    check(server.saved).deepEquals([('items', 3)]);
+    check(await set('items', 5)).isEmpty();
+    check(await ended()).isEmpty();
+  });
+
+  test(
+    'while too much is not known to be saved, nothing more is sent',
+    () async {
+      Future<void> lose(String key, Object? value) async {
+        server
+          ..unreachable = false
+          ..losesAnswer = ArtifactRefusal.offline;
+        final lost = set(key, value);
+        server.unreachable = true;
+        check(await lost).deepEquals(unknown(sequence));
+        server.losesAnswer = null;
+      }
+
+      Map<String, dynamic> shown() => {...server.state};
+      await set('items', 3);
+      for (var n = 0; n < kArtifactSavesWaiting; n++) {
+        await lose('$n', n);
+      }
+      final sent = server.saved.length;
+      check(await set('more', 1))
+          .deepEquals(refused(sequence, strings.artifactSaveOffline, shown()));
+      for (final (reason, words) in [
+        (ArtifactRefusal.notAllowed, strings.artifactSaveNotAllowed),
+        (ArtifactRefusal.gone, strings.artifactGone),
+        (ArtifactRefusal.failed, strings.artifactSaveFailed),
+      ]) {
+        server.hides = reason;
+        check(await set('more', 1)).deepEquals(refused(sequence, words, shown()));
+      }
+      server.hides = null;
+      check(server.saved).length.equals(sent);
+      // The server says what it has: the page hears it, and goes on.
+      server
+        ..unreachable = false
+        ..state = {'items': 3, '0': 'x'};
+      check(await set('more', 1)).deepEquals([
+        change({
+          for (var n = 0; n < kArtifactSavesWaiting; n++)
+            '$n': n == 0 ? 'x' : null,
+        }),
+        ...kept(sequence),
+      ]);
+
+      // Few, but long.
+      final long = 'a' * (kArtifactSaveMaxLength ~/ 2);
+      for (final key in ['a', 'b']) {
+        await lose(key, long);
+      }
+      check(await set('more', 2))
+          .deepEquals(refused(sequence, strings.artifactSaveOffline, shown()));
+
+      // Closed while a save is on its way: nothing is told, what the server
+      // said before it neither.
+      server
+        ..unreachable = false
+        ..holds = Completer();
+      final onItsWay = set('more', 2);
+      await pumpEventQueue();
+      saving.close();
+      server.holds!.complete();
+      check(await onItsWay).isEmpty();
+    },
+  );
 
   test('what is no save reaches no server', () async {
     for (final payload in [

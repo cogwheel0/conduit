@@ -3,8 +3,6 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/folder_icons.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
-import 'chats_service.dart' show chatSummaryOf;
-
 /// [folder] as the sidebar shows it, with whose it is when it is another
 /// user's folder shared with this account (issue #710), and whether chats
 /// may be put in it ([Folder.canWrite]).
@@ -22,18 +20,13 @@ FolderSummary folderSummaryOf(Folder folder) => FolderSummary(
 );
 
 /// [chats] as `chats.folder` lists the folder [folderId]: each in it (the
-/// server's shared-chats route does not always name the folder) and, when
-/// it is another user's, read-only.
+/// server's shared-chats route does not always name the folder), as
+/// [summarize] lists it with the account's other chats.
 List<ChatSummary> folderChatSummaries(
   Iterable<Conversation> chats, {
   required String folderId,
-  required String? currentUserId,
-  ChatMenuAbilities Function(Conversation chat)? menu,
+  required ChatSummary Function(Conversation chat) summarize,
 }) => <ChatSummary>[
   for (final chat in chats)
-    chatSummaryOf(
-      chat.folderId == null ? chat.copyWith(folderId: folderId) : chat,
-      currentUserId: currentUserId,
-      menu: menu?.call(chat) ?? const ChatMenuAbilities(),
-    ),
+    summarize(chat.folderId == null ? chat.copyWith(folderId: folderId) : chat),
 ];

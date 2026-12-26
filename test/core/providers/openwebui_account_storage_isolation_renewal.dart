@@ -13,6 +13,22 @@ final class _FailingAccountSummaries extends OpenWebUiAccountSummaries {
   }
 }
 
+final class _ThrowingActiveConversation extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => _openWebUiConversation(
+    'visible-state-failure',
+    'must still be scrubbed from storage',
+  );
+
+  @override
+  void set(Conversation? conversation) {
+    if (conversation == null) {
+      throw StateError('active conversation clear failed');
+    }
+    super.set(conversation);
+  }
+}
+
 final class _ThrowingActiveChatIds extends ActiveChatIds {
   @override
   void setAll(Set<String> chatIds, {int? since}) {
@@ -30,6 +46,7 @@ String _sessionToken(User user, String session, int exp) {
 }
 
 void _renewalTests() {
+  _goneNoteTests();
   group('renewed sessions', () {
     Future<List<String>> chatIds(ProviderContainer container) async => [
       for (final chat in await container.read(conversationsProvider.future))
@@ -51,9 +68,8 @@ void _renewalTests() {
       check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
       // The previous build compares the token's own digest: a renewal that
       // ended before its marker refresh would read as another owner there.
-      check(harness.markerStore.read(_server.id)?.tokenFingerprint).equals(
-        sha256.convert(utf8.encode(renewed)).toString(),
-      );
+      check(harness.markerStore.read(_server.id)?.tokenFingerprint)
+          .equals(sha256.convert(utf8.encode(renewed)).toString());
     });
 
     test('a start whose marker repair fails still opens the account: its '
@@ -61,8 +77,14 @@ void _renewalTests() {
         'deletion, and the next renewal writes the marker', () async {
       final began = _sessionToken(_userA, 'session-a', 1);
       final harness = await _harness(
-        initialAuth: _authenticated(_sessionToken(_userA, 'session-a', 2), _userA),
-        ownerMarker: openWebUiAccountOwnerMarker(token: began, userId: _userA.id),
+        initialAuth: _authenticated(
+          _sessionToken(_userA, 'session-a', 2),
+          _userA,
+        ),
+        ownerMarker: openWebUiAccountOwnerMarker(
+          token: began,
+          userId: _userA.id,
+        ),
         firstMarkerWrite: Future<void>.error(StateError('writes closed'))
           ..ignore(),
       );
@@ -82,9 +104,8 @@ void _renewalTests() {
       check(harness.container.read(openWebUiDatabaseAccessProvider))
           .equals(OpenWebUiDatabaseAccessPhase.open);
       check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
-      check(harness.markerStore.read(_server.id)?.tokenFingerprint).equals(
-        sha256.convert(utf8.encode(later)).toString(),
-      );
+      check(harness.markerStore.read(_server.id)?.tokenFingerprint)
+          .equals(sha256.convert(utf8.encode(later)).toString());
     });
 
     test('a Hermes proof kept by a turn that began before a renewal is the '
@@ -166,12 +187,12 @@ void _renewalTests() {
           .equals(OpenWebUiDatabaseAccessPhase.open);
       // The session's fingerprint stays; the token's own is the renewed
       // one's, which the build before checks against the stored token.
-      check(harness.markerStore.read(_server.id)).equals(
-        openWebUiAccountOwnerMarker(token: renewed, userId: _userA.id),
-      );
       check(
-        harness.markerStore.read(_server.id)?.sessionFingerprint,
-      ).isNotNull().equals(marker!.sessionFingerprint!);
+        harness.markerStore.read(_server.id),
+      ).equals(openWebUiAccountOwnerMarker(token: renewed, userId: _userA.id));
+      check(harness.markerStore.read(_server.id)?.sessionFingerprint)
+          .isNotNull()
+          .equals(marker!.sessionFingerprint!);
       check(await chatIds(harness.container)).deepEquals(['account-a-chat']);
     });
 

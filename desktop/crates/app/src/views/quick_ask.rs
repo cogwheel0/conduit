@@ -57,6 +57,8 @@ pub struct QuickChat {
     _subscriptions: Vec<Subscription>,
 }
 
+mod requests;
+
 /// What the Quick Ask window asks the shell to do.
 #[derive(Clone, Debug)]
 pub enum QuickAskEvent {
@@ -85,6 +87,7 @@ pub struct QuickAskView {
     pub composer_store: Entity<ComposerStore>,
     pub composer: Entity<ChatComposer>,
     pub chat: Option<QuickChat>,
+    requests: requests::Requests,
     /// The panel is on screen ([`Self::set_shown`]).
     shown: bool,
     /// The platform shows the panel's window: not while the app is hidden
@@ -274,12 +277,14 @@ impl QuickAskView {
             }),
         ];
         let scope = scope_of(&stores, cx);
+        let requests = requests::Requests::new(&stores, window, cx);
         let mut this = Self {
             stores,
             settings,
             composer_store,
             composer,
             chat: None,
+            requests,
             shown: false,
             window_visible: true,
             shown_report: crate::stores::chat_list::ShownReport::new(ChatView::QuickAsk),
@@ -359,6 +364,7 @@ impl QuickAskView {
     /// changed (a first message's chat gets its id as it is saved): the core
     /// reads each change of its stored copy while it shows.
     fn report_shown(&mut self, cx: &mut Context<Self>) {
+        self.follow_requests(cx);
         let shown = self.shown_chat_id(cx);
         let rpc = self.stores.connection.read(cx).rpc();
         self.shown_report
@@ -509,6 +515,8 @@ impl QuickAskView {
                 }
             }
             ConnectionEvent::Daemon(event) => {
+                self.composer_store
+                    .update(cx, |c, cx| c.comparison_heard(event, cx));
                 if matches!(
                     event.as_ref(),
                     Event::ModelsChanged | Event::AccountsChanged(_)
@@ -958,10 +966,7 @@ impl Render for QuickAskView {
             chrome.is_some()
         };
         #[cfg(not(target_os = "macos"))]
-        let native_chrome = {
-            let _ = window;
-            false
-        };
+        let native_chrome = { false };
         let ready = self.ready(cx);
         let has_chat = self.chat.is_some();
         let draft = (!self.composer.read(cx).text(cx).trim().is_empty()
@@ -1013,6 +1018,7 @@ impl Render for QuickAskView {
             .key_context("ConduitQuickAsk")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key_down))
+            .map(|d| self.request_keys(d, cx))
             .on_action(cx.listener(|_, _: &crate::actions::StopGenerating, _, cx| {
                 cx.emit(QuickAskEvent::Hide)
             }))
@@ -1071,7 +1077,7 @@ impl Render for QuickAskView {
                     .flex_none()
                     .px(px(12.))
                     .pt(px(6.))
-                    .child(self.composer.clone()),
+                    .child(self.requests_and_composer(window, cx)),
             )
             .child(
                 div()
@@ -1550,6 +1556,7 @@ mod tests {
 
     mod failed_sends;
     mod notices;
+    mod requests;
 
     /// Another account while the panel shows a chat: that chat goes with
     /// the account it belongs to, and nothing of it is read in the new one.
