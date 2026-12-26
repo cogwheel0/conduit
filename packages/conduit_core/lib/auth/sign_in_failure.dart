@@ -254,7 +254,7 @@ String safeLoginFailureMessage(Object error, {bool credentialRequest = false}) {
   // Referer or Sec-Fetch headers, or the server's own cookie): not the
   // password, which a retry would only repeat.
   if (responseDetail == 'Use the browser session endpoints.') {
-    return _genericSignInFailure;
+    return signInFailedMessage;
   }
   if (statusCode == 403 && responseDetail == 'reauthentication_required') {
     return openWebUiSignInTooOldMessage;
@@ -318,10 +318,12 @@ String safeLoginFailureMessage(Object error, {bool credentialRequest = false}) {
       text.contains('connection')) {
     return signInUnreachableMessage;
   }
-  return _genericSignInFailure;
+  return signInFailedMessage;
 }
 
-const String _genericSignInFailure = 'Sign-in failed. Please try again.';
+/// A sign-in that failed for no reason the server gave, such as a token it
+/// issued a moment ago and then refused.
+const String signInFailedMessage = 'Sign-in failed. Please try again.';
 
 /// What is wrong with a session token typed or pasted to sign in.
 enum JwtTokenProblem {

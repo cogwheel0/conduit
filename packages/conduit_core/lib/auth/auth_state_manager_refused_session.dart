@@ -69,36 +69,33 @@ extension RefusedOpenWebUiSession on AuthStateManager {
   }
 
   /// The session of [refused], which Open WebUI itself just refused, renewed,
-  /// or signed in to again with a password that is saved: the token then in
-  /// use. With neither, or refused there as well, the session ends here, and
-  /// [ended] says so. Neither: nobody said that it ended, or the sign-in
-  /// failed for another reason.
+  /// or signed in to again with what is saved, as any refused session is: the
+  /// token then in use. With neither, the session ends here, and [ended] says
+  /// so. Neither: nobody said that it ended, and it stays as it was; or Open
+  /// WebUI refused a token it had issued a moment ago, as it does another
+  /// person's through a sign-in proxy that names its user.
   Future<({String? token, bool ended})> renewOrEndRefusedSession(
     String refused,
   ) async {
-    final storage = _ref.read(optimizedStorageServiceProvider);
-    final saved = await storage.getSavedCredentialsStrict();
-    final renews = await _savedBrowserSignIn(storage);
     final renewed = await renewOpenWebUiSession(refused);
     if (renewed != null) return (token: renewed, ended: false);
-    if (renews != null) {
-      final session = OpenWebUiNativeSession.tryDecode(renews['password']);
-      return (
-        token: null,
-        ended:
-            _ref.mounted &&
-            session != null &&
-            _ref
-                .read(openWebUiSessionRenewerProvider)
-                .refusedByServer(session.refreshToken),
+    // One without a renewal of its own: its saved password, or its end.
+    if (_ref.mounted && _current.token == refused) {
+      await _renewBrowserSessionInBackground(
+        refused,
+        rejected: true,
+        renewalTried: true,
       );
     }
-    if (!_ref.mounted || _current.token != refused) {
-      return (token: null, ended: false);
-    }
-    await onTokenInvalidated();
-    final now = _ref.mounted ? _current.token : null;
-    return (token: now, ended: now == null && saved == null);
+    if (!_ref.mounted) return (token: null, ended: false);
+    final now = _current.token;
+    return (
+      token: now == refused ? null : now,
+      ended:
+          now == null &&
+          _current.status == AuthStatus.credentialError &&
+          _current.error != signInFailedMessage,
+    );
   }
 
   /// Ends the session of [token], refused for good with nothing saved to sign
