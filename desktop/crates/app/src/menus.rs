@@ -46,6 +46,9 @@ use crate::stores::settings::SettingsStore;
 use crate::stores::speech::SpeechStore;
 use crate::views::sidebar::ChatCommand;
 
+mod file;
+use file::file_menu_items;
+
 /// GPUI Kit's own key bindings, captured after `gpui_kit::init` so a
 /// keymap rebuild can restore them.
 pub struct KitBindings(pub Vec<KeyBinding>);
@@ -615,6 +618,8 @@ pub struct MenuState {
     /// Chat › Chat Settings… and Tool Settings… have something to show.
     pub chat_settings: bool,
     pub tool_settings: bool,
+    /// No New Temporary Chat: the account may not start one with any model.
+    pub no_temporary: bool,
     /// Chat › Save Chat: a temporary chat with messages is open.
     pub save_chat: bool,
     /// The open chat is a Hermes session: Chat › Context & Usage….
@@ -671,6 +676,7 @@ impl Default for MenuState {
             zoom: ZoomState::default(),
             chat_settings: false,
             tool_settings: false,
+            no_temporary: false,
             save_chat: false,
             hermes_context: false,
             compact: false,
@@ -820,6 +826,7 @@ pub fn menu_state(cx: &App) -> MenuState {
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).can_open_chat_settings(cx)),
         tool_settings: !offer.tool_targets.is_empty(),
         save_chat,
+        no_temporary: !temporary_offered(cx),
         hermes_context: state
             .main_view
             .as_ref()
@@ -865,6 +872,16 @@ pub fn admin_panel_offered(stores: &crate::stores::Stores, cx: &App) -> bool {
     session.capabilities().admin_panel
         && !session.hermes_only(cx)
         && stores.accounts.read(cx).active().is_some()
+}
+
+/// Whether New Temporary Chat is offered ([`ChatPane::offers_temporary`]).
+///
+/// [`ChatPane::offers_temporary`]: crate::views::chat_pane::ChatPane::offers_temporary
+pub fn temporary_offered(cx: &App) -> bool {
+    let view = cx
+        .try_global::<AppState>()
+        .and_then(|s| s.main_view.as_ref());
+    view.is_none_or(|v| v.read(cx).chat_pane.read(cx).offers_temporary(cx))
 }
 
 /// Installs the menus again when what they show has changed.
@@ -1000,44 +1017,6 @@ fn admin_item(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     } else {
         vec![]
     }
-}
-
-/// File: the new items, then Close Window.
-fn file_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
-    let mut items: Vec<MenuItem> = [
-        MenuItem::action(l10n.new_chat(), NewChat),
-        MenuItem::action(l10n.desktop_new_temporary_chat(), NewTemporaryChat),
-        // Finder's and Notes' New Folder: greyed where folders cannot
-        // be made (no handler answers it then).
-        MenuItem::action(l10n.desktop_new_folder(), NewFolder),
-        // New Channel… likewise, for an account that may make one.
-        MenuItem::action(
-            l10n.desktop_new_channel(),
-            crate::views::channels::NewChannel,
-        ),
-    ]
-    .into_iter()
-    // With Hermes on: New Room…, greyed where no room can be made.
-    .chain(state.areas.contains(&Area::Hermes).then(|| {
-        MenuItem::action(
-            l10n.desktop_hermes_new_room_menu(),
-            crate::views::hermes_rooms::NewRoom,
-        )
-    }))
-    .chain([
-        MenuItem::separator(),
-        MenuItem::action(l10n.desktop_menu_close_window(), CloseWindow),
-    ])
-    .collect();
-    if state.areas.contains(&Area::Notes) {
-        // File › New Note, after New Temporary Chat (⌘N while the Notes
-        // section is shown, as Notes' own).
-        items.insert(
-            2,
-            MenuItem::action(l10n.desktop_new_note(), crate::views::notes::NewNote),
-        );
-    }
-    items
 }
 
 fn edit_menu_items(l10n: &L10n) -> Vec<MenuItem> {

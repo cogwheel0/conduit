@@ -82,6 +82,8 @@ final class _Bench {
       if (envelope.event == ConduitEvents.uiRequest) {
         final request = UiRequest.fromJson(envelope.payload);
         bench.asked.add(request.messageArgs['title'] ?? '');
+        // Asked in the chat's own window.
+        expect(request.detail['chatId'], bench.chatId);
         scheduleMicrotask(
           () => broker.respond(
             UiResponse(

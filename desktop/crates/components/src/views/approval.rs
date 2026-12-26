@@ -192,6 +192,7 @@ pub struct ApprovalCard {
     /// The note is a problem to hear (an answer that did not go): an
     /// alert, named by its text and announced when it shows.
     note_alert: bool,
+    room: Option<gpui_kit::Pixels>,
     /// A body the app draws itself, in place of the kind's (a form, cost
     /// chips under an approval).
     body: Option<AnyElement>,
@@ -218,6 +219,7 @@ impl ApprovalCard {
             tile: None,
             note: None,
             note_alert: false,
+            room: None,
             body: None,
         }
     }
@@ -259,6 +261,12 @@ impl ApprovalCard {
     pub fn alert(mut self, note: impl Into<SharedString>) -> Self {
         self.note = Some(note.into());
         self.note_alert = true;
+        self
+    }
+    /// The most height it takes, where it hangs in a small window: what it
+    /// asks scrolls within, its buttons stay in view.
+    pub fn room(mut self, room: Option<gpui_kit::Pixels>) -> Self {
+        self.room = room;
         self
     }
     /// The app's own body, drawn in place of the kind's: a Hermes form, a
@@ -737,36 +745,11 @@ impl RenderOnce for ApprovalCard {
             (Some(_), Some(at)) => format!("{}: {}, {}", self.title, self.detail, place(at)),
             _ => format!("{}: {}", self.title, self.detail),
         };
-        div()
-            .id(ElementId::Name(format!("approval-{id}").into()))
-            .role(Role::AlertDialog)
-            .aria_label(format!("{}: {}", self.title, self.detail))
-            // Said when it appears over the composer, as the phone's prompt
-            // surface is: the focus stays where the user was typing. A
-            // request's questions are each said with their place.
-            .child(
-                crate::announce::live_text(
-                    "live",
-                    Some(spoken.into()),
-                    crate::announce::Priority::High,
-                )
-                .attempt(self.step.map_or(0, |i| i as u64)),
-            )
-            .debug_selector(|| "approval-card".into())
-            .w_full()
-            .max_w(px(APPROVAL_WIDTH))
+        let said = div()
             .flex()
             .flex_col()
+            .flex_none()
             .gap(px(10.))
-            .p(px(14.))
-            .rounded(px(t.radii().card))
-            .bg(t.surfaces.panel)
-            .shadow(vec![crate::theme::drop_shadow(
-                1.,
-                3.,
-                crate::theme::shadow_tone(t.dark),
-            )])
-            .map(|d| crate::views::primitives::hairline(d, r.border_strong))
             .child(
                 div()
                     .flex()
@@ -835,12 +818,55 @@ impl RenderOnce for ApprovalCard {
                         .text_color(if alert { r.danger } else { r.text_subtle })
                         .child(note),
                 )
+            });
+        div()
+            .id(ElementId::Name(format!("approval-{id}").into()))
+            .role(Role::AlertDialog)
+            .aria_label(format!("{}: {}", self.title, self.detail))
+            // Said when it appears over the composer, as the phone's prompt
+            // surface is: the focus stays where the user was typing. A
+            // request's questions are each said with their place.
+            .child(
+                crate::announce::live_text(
+                    "live",
+                    Some(spoken.into()),
+                    crate::announce::Priority::High,
+                )
+                .attempt(self.step.map_or(0, |i| i as u64)),
+            )
+            .debug_selector(|| "approval-card".into())
+            .w_full()
+            .max_w(px(APPROVAL_WIDTH))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .p(px(14.))
+            .rounded(px(t.radii().card))
+            .bg(t.surfaces.panel)
+            .shadow(vec![crate::theme::drop_shadow(
+                1.,
+                3.,
+                crate::theme::shadow_tone(t.dark),
+            )])
+            .map(|d| crate::views::primitives::hairline(d, r.border_strong))
+            .map(|d| match self.room {
+                // Short of room, what it asks scrolls and its buttons stay.
+                Some(room) => d.max_h(room).child(
+                    div()
+                        .id("approval-scroll")
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(said),
+                ),
+                None => d.child(said),
             })
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .justify_end()
+                    .flex_none()
+                    .debug_selector(|| "approval-buttons".into())
                     .gap(px(8.))
                     .children(buttons),
             )
