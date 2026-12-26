@@ -228,7 +228,7 @@ final class _Config extends BackendConfigNotifier {
   @override
   Future<BackendConfig?> build() async => null;
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool firstWillDo = false}) async {
     if (gate == null) return;
     if (!asked.isCompleted) asked.complete();
     await gate!.future;
