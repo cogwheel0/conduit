@@ -1966,16 +1966,16 @@ impl SidebarView {
 
     /// What the switcher's dot on `history` says while that history is
     /// not shown: what its rows would mark, for every kind of row (with
-    /// muted ones as their rows leave them): something working first
+    /// muted ones as their rows leave them): something that waits for you
+    /// first ("Needs your answer": a chat or a room), then something working
     /// ("Answering": a chat answering, a session running, a room's bot at
     /// work), else something unread ("Unread": a chat, also one in an open
-    /// folder; a channel with news; a session; a room with news or a
-    /// question). `None` while it shows, or has nothing marked.
+    /// folder; a channel with news; a session; a room with news). `None` while it shows, or has nothing marked.
     pub fn history_dot(&self, history: History, cx: &App) -> Option<String> {
         if self.shown_history(cx) == Some(history) {
             return None;
         }
-        let (working, unread) = match history {
+        let (waiting, working, unread) = match history {
             History::Chats => {
                 let chats = self.stores.chat_list.read(cx);
                 let channels = self.areas(cx).contains(&Area::Channels)
@@ -1988,8 +1988,9 @@ impl SidebarView {
                         .flatten()
                         .any(|c| crate::views::sidebar_model::channel_unread(c) > 0);
                 (
+                    chats.row_chats().any(|c| self.chat_waits(c, cx)),
                     chats.row_chats().any(|c| c.answering),
-                    channels || chats.row_chats().any(|c| self.chat_marked(c, cx)),
+                    channels || chats.row_chats().any(|c| self.shows_unread(c, cx)),
                 )
             }
             History::Hermes => {
@@ -2002,7 +2003,7 @@ impl SidebarView {
                         .iter()
                         .chain(h.archived.iter().filter(move |_| archived_shown))
                 });
-                let rooms: Vec<(bool, bool)> = self
+                let rooms: Vec<_> = self
                     .stores
                     .hermes_rooms
                     .read(cx)
@@ -2010,17 +2011,19 @@ impl SidebarView {
                     .iter()
                     .filter(|r| r.available)
                     .flat_map(|r| r.rooms.iter())
-                    .map(crate::views::sidebar_model::room_marks)
                     .collect();
                 (
-                    sessions.clone().any(|s| s.running) || rooms.iter().any(|(_, w)| *w),
+                    rooms.iter().any(|r| r.needs_you),
+                    sessions.clone().any(|s| s.running) || rooms.iter().any(|r| r.working),
                     sessions.clone().any(|s| self.hermes_shows_unread(s, cx))
-                        || rooms.iter().any(|(u, _)| *u),
+                        || rooms.iter().any(|r| r.unread),
                 )
             }
         };
         let l = cx.l10n();
-        if working {
+        if waiting {
+            Some(l.hermes_room_needs_you())
+        } else if working {
             Some(l.desktop_chat_running())
         } else if unread {
             Some(l.desktop_unread())
@@ -3200,7 +3203,7 @@ impl SidebarView {
             description: Some(description.join(", ").into()),
             unread: room.unread && !room.needs_you,
             waiting: room.needs_you,
-            working: crate::views::sidebar_model::room_marks(room).1,
+            working: room.working,
             reduce_motion: cx.reduce_motion(),
             unread_spoken: Some(l.desktop_unread().into()),
             working_spoken: Some(l.hermes_room_working().into()),
@@ -9631,7 +9634,8 @@ mod selection_tests {
     }
 
     /// The history not shown carries a dot while one of its rows would
-    /// mark something: working first ("Answering"), else unread. Every kind
+    /// mark something: waiting for you first ("Needs your answer"), then
+    /// working ("Answering"), else unread. Every kind
     /// of row counts, muted ones as their rows leave them; the one shown
     /// never carries it.
     #[gpui_kit::test]
@@ -9666,7 +9670,7 @@ mod selection_tests {
             (bool, bool, bool),
             Option<&'static str>,
         );
-        let hermes_table: [HermesRow; 6] = [
+        let hermes_table: [HermesRow; 7] = [
             (
                 "nothing marked",
                 (false, false),
@@ -9695,7 +9699,13 @@ mod selection_tests {
                 "a room needs you",
                 (false, false),
                 (false, true, false),
-                Some("Unread"),
+                Some("Needs your answer"),
+            ),
+            (
+                "a room needs you while a session runs",
+                (true, true),
+                (true, true, true),
+                Some("Needs your answer"),
             ),
             (
                 "a room's bot working",
@@ -9835,6 +9845,20 @@ mod selection_tests {
             Some("Answering"),
             "answering first"
         );
+        stores.chat_list.update(vcx, |c, cx| {
+            let mut list = c.list.clone().unwrap();
+            list.chats[0].awaiting_approval = true;
+            c.list = Some(list);
+            cx.notify();
+        });
+        assert_eq!(
+            dot(History::Chats, vcx).as_deref(),
+            Some("Needs your answer"),
+            "a chat that waits before all"
+        );
+        stores.chat_list.update(vcx, |c, _| {
+            c.list.as_mut().unwrap().chats[0].awaiting_approval = false;
+        });
         set_chat(false, false, vcx);
         let channel = |unread: i64, muted: bool| -> conduit_protocol::ChannelSummary {
             serde_json::from_value(serde_json::json!({

@@ -11,12 +11,6 @@ impl SidebarView {
         chat.awaiting_approval || self.stores.ui_requests.read(cx).waits_in_chat(&chat.id)
     }
 
-    /// Whether chat `chat`'s row marks it: unread (its dot), or an answer
-    /// waiting on a card in it.
-    pub(super) fn chat_marked(&self, chat: &ChatSummary, cx: &App) -> bool {
-        self.shows_unread(chat, cx) || self.chat_waits(chat, cx)
-    }
-
     /// Whether chat `chat`'s row shows the Unread dot: not on the chat on
     /// screen, which is being read, whichever row the keyboard stands on,
     /// unless it was marked unread here, until it is read again.
