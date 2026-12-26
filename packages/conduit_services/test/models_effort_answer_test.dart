@@ -85,6 +85,35 @@ void main() {
     check(answer.reasoning.current).equals('high');
   });
 
+  test("a new chat's options show the effort its draft sends, and the model's "
+      'own where the draft says nothing', () async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        modelsProvider.overrideWith(_Models.new),
+        apiServiceProvider.overrideWithValue(_home()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await setReasoningEffortForModel(
+      container.read,
+      (await container.read(modelsProvider.future)).single,
+      'low',
+    );
+    final models = ModelsService(container);
+    for (final (draft, shown) in const [
+      (<String, dynamic>{'reasoning_effort': 'high'}, 'high'),
+      (<String, dynamic>{'reasoning_effort': null}, 'automatic'),
+      (<String, dynamic>{'temperature': 0.4}, 'low'),
+      (null, 'low'),
+    ]) {
+      final options = await models.options(
+        ModelOptionsQuery(modelId: 'gpt-5', draft: draft),
+      );
+      check(because: '$draft', options.reasoning.current).equals(shown);
+    }
+  });
+
   test('a pick answers with the effort its own chat sends, though one made in '
       "another chat is the model's by then", () async {
     final db = AppDatabase(NativeDatabase.memory());
