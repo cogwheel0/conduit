@@ -21,6 +21,7 @@
     "context": true,
     "attachmentRoute": { "destination": "openWebUi" },
     "voiceCall": true,
+    "compareModels": true,
     "dictation": true
   }
 }

@@ -63,45 +63,6 @@ final class ComparisonAdmissionException implements Exception {
       'ComparisonAdmissionException(${reason.name}, models: $modelIds)';
 }
 
-/// A folder draft can use a different model from the open chat.
-final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
-  (ref, model) =>
-      ref.watch(apiServiceProvider) != null &&
-      ref.watch(appDatabaseProvider) != null &&
-      ref.watch(isAuthenticatedProvider2) &&
-      ref.watch(openWebUiComparisonSwitchedOnProvider) &&
-      !ref.watch(reviewerModeProvider) &&
-      _comparisonTakes(ref.watch, model),
-);
-
-/// Whether a comparison is not for the chat on show, [active], or the new one
-/// when null: its answers are kept side by side in a stored chat.
-bool _comparisonWouldBeTemporary(
-  T Function<T>(ProviderListenable<T>) read,
-  Conversation? active,
-) => active == null ? _newChatIsTemporary(read) : isTemporaryChat(active.id);
-
-final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
-  final model = ref.watch(selectedModelProvider);
-  final active = ref.watch(activeConversationProvider);
-  return model != null &&
-      !_comparisonWouldBeTemporary(ref.watch, active) &&
-      (active == null || conversationUsesOpenWebUiStorage(active)) &&
-      ref.watch(_comparisonModelAvailable(model));
-});
-
-/// Advanced gates only the manual command: a pair saved before still compares.
-final comparisonCommandAvailableProvider = Provider<bool>((ref) {
-  if (!ref.watch(
-    appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),
-  )) {
-    return false;
-  }
-  // Open WebUI answers a coding agent only in a chat it has to itself.
-  if (ref.watch(activeChatUsesTerminalAgentProvider)) return false;
-  return ref.watch(comparisonRuntimeAvailableProvider);
-});
-
 /// What a comparison turn needs from the composer, captured once.
 ComparisonModelProfile _comparisonProfileFor(dynamic ref, Model model) {
   final policy = reasoningEffortPolicyForModel(ref.read, model);
