@@ -73,9 +73,11 @@ pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
+mod earlier;
 mod queue_read;
 mod queued_state;
 pub use answer_group::{AnswerGroup, hover_moves};
+pub use earlier::EarlierMessages;
 pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -3492,8 +3494,9 @@ impl ChatStore {
                     s.pending = None;
                     s.answered(false, cx);
                     // A refusal that names a file is the composer's to say,
-                    // on that file's chip; the sender says it otherwise.
-                    if !e.args.contains_key("fileId") {
+                    // on that file's chip, and one to be asked about is the
+                    // window's to ask; the sender says it otherwise.
+                    if !e.args.contains_key("fileId") && EarlierMessages::of(&e.args).is_none() {
                         s.failed(ChatAction::Send, e, cx);
                     }
                     s.rebuild(cx);
