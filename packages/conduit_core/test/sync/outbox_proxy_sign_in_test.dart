@@ -757,7 +757,7 @@ void main() {
         check(await waiting()).isEmpty();
         check(server.pages).isNotEmpty();
         check(server.configs).isGreaterThan(0);
-        check(server.folder).isNull();
+        check(await here.foldersDao.getFolder('f1')).isNull();
       },
     );
   }

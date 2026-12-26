@@ -785,52 +785,55 @@ void main() {
       },
     );
 
-    test(
-      'uses an individual cached note when online refresh gets a server error',
-      () async {
-        await db
-            .into(db.notes)
-            .insertOnConflictUpdate(
-              serverToNoteRow({
-                'id': 'cached-note',
-                'user_id': 'user-1',
-                'title': 'Cached note',
-                'data': {
-                  'content': {'md': 'cached body', 'html': ''},
-                },
-                'meta': {},
-                'is_pinned': false,
-                'created_at': 1713786305000000000,
-                'updated_at': 1713786305000000000,
-              }),
-            );
-        final api = _FakeNotesApiService(
-          fetchError: _noteDioException(
-            type: DioExceptionType.badResponse,
-            statusCode: 503,
-          ),
-        );
+    // A 404 without a reason of the server's is a proxy's.
+    for (final status in [503, 404]) {
+      test(
+        'uses an individual cached note when online refresh gets a $status',
+        () async {
+          await db
+              .into(db.notes)
+              .insertOnConflictUpdate(
+                serverToNoteRow({
+                  'id': 'cached-note',
+                  'user_id': 'user-1',
+                  'title': 'Cached note',
+                  'data': {
+                    'content': {'md': 'cached body', 'html': ''},
+                  },
+                  'meta': {},
+                  'is_pinned': false,
+                  'created_at': 1713786305000000000,
+                  'updated_at': 1713786305000000000,
+                }),
+              );
+          final api = _FakeNotesApiService(
+            fetchError: _noteDioException(
+              type: DioExceptionType.badResponse,
+              statusCode: status,
+            ),
+          );
 
-        final container = ProviderContainer(
-          overrides: [
-            appDatabaseProvider.overrideWith((ref) => db),
-            apiServiceProvider.overrideWithValue(api),
-            isAuthenticatedProvider2.overrideWithValue(true),
-            currentUserProvider2.overrideWithValue(_testUser),
-            isOnlineProvider.overrideWithValue(true),
-          ],
-        );
-        addTearDown(container.dispose);
+          final container = ProviderContainer(
+            overrides: [
+              appDatabaseProvider.overrideWith((ref) => db),
+              apiServiceProvider.overrideWithValue(api),
+              isAuthenticatedProvider2.overrideWithValue(true),
+              currentUserProvider2.overrideWithValue(_testUser),
+              isOnlineProvider.overrideWithValue(true),
+            ],
+          );
+          addTearDown(container.dispose);
 
-        final note = await container.read(
-          noteByIdProvider('cached-note').future,
-        );
-        final resolvedNote = note ?? (throw StateError('note missing'));
+          final note = await container.read(
+            noteByIdProvider('cached-note').future,
+          );
+          final resolvedNote = note ?? (throw StateError('note missing'));
 
-        check(resolvedNote.markdownContent).equals('cached body');
-        check(api.fetchedIds).deepEquals(['cached-note']);
-      },
-    );
+          check(resolvedNote.markdownContent).equals('cached body');
+          check(api.fetchedIds).deepEquals(['cached-note']);
+        },
+      );
+    }
 
     test('rethrows authoritative note detail failures while online', () async {
       await db

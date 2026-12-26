@@ -194,6 +194,24 @@ class ApiAuthInterceptor extends Interceptor {
   ApiAuthSnapshot captureSnapshot() =>
       ApiAuthSnapshot._(_authToken, _authRevision);
 
+  /// Runs [send] with every request it makes bound to [snapshot], those it
+  /// does not bind itself, too: one that another session overtakes before it
+  /// goes out is refused, as with [authSnapshotExtraKey]. What it leaves
+  /// running, such as a timer, is bound no longer once it is done.
+  static Future<T> boundTo<T>(
+    ApiAuthSnapshot snapshot,
+    Future<T> Function() send,
+  ) async {
+    ApiAuthSnapshot? bound = snapshot;
+    try {
+      return await runZoned(send, zoneValues: {_boundSession: () => bound});
+    } finally {
+      bound = null;
+    }
+  }
+
+  static final Object _boundSession = Object();
+
   /// Whether [snapshot] is still the session requests go as: false once
   /// another has replaced it, when a request bound to it is refused.
   bool snapshotIsCurrent(ApiAuthSnapshot snapshot) =>
@@ -280,7 +298,9 @@ class ApiAuthInterceptor extends Interceptor {
     final path = _endpointPath(options.path);
     final authMode = _authModeFor(path);
     _removeServerCredentials(options);
-    final snapshot = options.extra[authSnapshotExtraKey];
+    final snapshot =
+        options.extra[authSnapshotExtraKey] ??
+        (Zone.current[_boundSession] as ApiAuthSnapshot? Function()?)?.call();
     if (snapshot is ApiAuthSnapshot && !snapshotIsCurrent(snapshot)) {
       handler.reject(
         DioException(

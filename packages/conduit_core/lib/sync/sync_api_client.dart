@@ -519,12 +519,14 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
         if (code == 401 || code == 403) {
           // Open WebUI 0.13.4 also answers 401 for a delete whose write
           // failed (routers/chats.py:1683-1687), so it is final only for a
-          // session that does not own the chat.
+          // session that does not own the chat. When nothing tells, it is
+          // asked again aside, where it holds up nothing else of the chat.
           final ownership = await _chatOwnership(chatId, authSnapshot);
-          if (ownership != ChatOwnership.notOwner) rethrow;
+          if (ownership == ChatOwnership.owns) rethrow;
           throw SyncTerminalException(
             statusCode: code,
             message: 'deleteChatMessages forbidden',
+            mayRecover: ownership == ChatOwnership.unknown,
           );
         }
         rethrow;

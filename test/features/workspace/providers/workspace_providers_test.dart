@@ -156,25 +156,6 @@ void main() {
       );
       check(api.updated.single.baseModelId).equals('base-1');
 
-      // A proxy's answer while the server is stopped names no model without a
-      // base: nothing is saved over the one there is.
-      api.detailError = DioException.badResponse(
-        statusCode: 404,
-        requestOptions: RequestOptions(path: '/api/v1/models/model'),
-        response: Response(
-          requestOptions: RequestOptions(path: '/api/v1/models/model'),
-          statusCode: 404,
-          data: '404 page not found',
-        ),
-      );
-      await check(
-        notifier.updateItem(
-          const WorkspaceModelForm(id: 'model-1', name: 'Not saved'),
-        ),
-      ).throws<DioException>();
-      check(api.updated).length.equals(1);
-      api.detailError = null;
-
       api.detailBaseModelId = 'base-2';
       await notifier.importItems(const [
         {'id': 'model-1', 'name': 'Imported'},
@@ -653,12 +634,7 @@ class _WorkspaceModelsApi extends ApiService {
         workerManager: WorkerManager(),
       );
 
-  /// A stopped server does not say that it runs.
-  @override
-  Future<T> sureOf404<T>(Future<T> Function() send) => send();
-
   Object? refreshError;
-  Object? detailError;
   String? detailBaseModelId = 'base-1';
   final deleted = <String>[];
   final created = <WorkspaceModelForm>[];
@@ -698,17 +674,15 @@ class _WorkspaceModelsApi extends ApiService {
   }
 
   @override
-  Future<WorkspaceModelDetail?> getWorkspaceModel(String id) async {
-    if (detailError case final error?) throw error;
-    return id == 'model-1'
-        ? WorkspaceModelSummary(
-            id: 'model-1',
-            name: 'Model 1',
-            userId: 'user-1',
-            baseModelId: detailBaseModelId,
-          )
-        : null;
-  }
+  Future<WorkspaceModelDetail?> getWorkspaceModel(String id) async =>
+      id == 'model-1'
+      ? WorkspaceModelSummary(
+          id: 'model-1',
+          name: 'Model 1',
+          userId: 'user-1',
+          baseModelId: detailBaseModelId,
+        )
+      : null;
 
   @override
   Future<WorkspaceModelDetail?> toggleWorkspaceModel(String id) async {

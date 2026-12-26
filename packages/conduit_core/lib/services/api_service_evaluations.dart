@@ -38,10 +38,12 @@ mixin _EvaluationsApi on _ApiServiceBase {
   /// there (the account's own).
   Future<bool> feedbackExists(String id) async {
     try {
-      await _dio.get(_feedbackPath(id));
+      await sureOf404(() => _dio.get(_feedbackPath(id)));
       return true;
     } on DioException catch (e) {
-      if (e.response?.statusCode == 404) return false;
+      if (e.response?.statusCode == 404 && isOpenWebUiError(e.response)) {
+        return false;
+      }
       rethrow;
     }
   }

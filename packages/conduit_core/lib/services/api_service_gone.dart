@@ -23,8 +23,9 @@ final class _GoneCheck {
   /// Runs [send]. A 404 of a proxy's comes out as Open WebUI's own when the
   /// server runs, a second try is answered so too, and the server still runs.
   /// The second, since the server may have come back after the first. Neither
-  /// has done anything. It is sent only as the session that asked first: the
-  /// account may have changed as the server was asked.
+  /// has done anything. It goes out only as the session that asked first,
+  /// whatever [send] says of that: the account may have changed as the server
+  /// was asked, or change until Dio sends it.
   Future<T> sure<T>(Future<T> Function() send) async {
     final session = _api.captureAuthSnapshot();
     try {
@@ -37,7 +38,7 @@ final class _GoneCheck {
       }
     }
     try {
-      return await send();
+      return await ApiAuthInterceptor.boundTo(session, send);
     } on DioException catch (error) {
       if (!_inDoubt(error) || !await _serverRuns()) rethrow;
       throw error.copyWith(

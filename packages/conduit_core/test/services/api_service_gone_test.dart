@@ -20,6 +20,9 @@ final class _Server implements HttpClientAdapter {
   /// The folder of each chat that was to be made.
   final folders = <String?>[];
 
+  /// Completes as the next request arrives.
+  var next = Completer<void>();
+
   /// What the second try of a request gets.
   int second = 404;
 
@@ -31,6 +34,8 @@ final class _Server implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     asked.add(path.split('/').lastWhere((part) => part != 'delete'));
+    next.complete();
+    next = Completer<void>();
     if (path == '/api/config') {
       final question = Completer<bool>();
       questions.add(question);
@@ -90,8 +95,8 @@ void main() {
   /// Lets everything go on until the server got [count] requests, and as far
   /// as it goes without another.
   Future<void> asked(int count) async {
-    for (var turn = 0; turn < 200 && server.asked.length < count; turn++) {
-      await pumpEventQueue();
+    while (server.asked.length < count) {
+      await server.next.future;
     }
     await pumpEventQueue();
     check(server.asked).length.equals(count);
@@ -155,11 +160,41 @@ void main() {
     await asked(2);
   });
 
+  test('what a second try leaves running is not held to its account', () async {
+    final later = Completer<void>();
+    var tries = 0;
+    Future<void>? left;
+    final sent = check(
+      api.sureOf404(() {
+        if (++tries == 2) {
+          left = later.future.then((_) => api.deleteNoteRaw('later'));
+        }
+        return api.dio.get<dynamic>('/one');
+      }),
+    ).throws<DioException>();
+    await asked(2);
+    server.questions[0].complete(true);
+    await asked(4);
+    server.questions[1].complete(true);
+    await sent;
+
+    api.updateAuthToken('another-invented-token');
+    server.second = 200;
+    later.complete();
+    await asked(6);
+    server.questions[2].complete(true);
+    await left;
+  });
+
   /// What each of these gives when what it names is gone.
   final gone = <String, (Future<Object?> Function(), void Function(Object?))>{
     'a rating changed': (
       () => api.updateFeedback('one', const {}),
       (it) => check(it).isNull(),
+    ),
+    'whether a rating is there': (
+      () => api.feedbackExists('one'),
+      (it) => check(it).equals(false),
     ),
     'a rating taken back': (
       () => api.deleteFeedback('one'),
@@ -182,6 +217,29 @@ void main() {
     ),
   };
   for (final MapEntry(key: what, value: (send, isGone)) in gone.entries) {
+    test('$what: the second try goes out as no other account that signs in '
+        'just then', () async {
+      var tries = 0;
+      // Dio lets time pass between a request's start and its sign-in.
+      api.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (options.path != '/api/config' && ++tries == 2) {
+              api.updateAuthToken('another-invented-token');
+            }
+            handler.next(options);
+          },
+        ),
+      );
+      final sent = check(send()).throws<DioException>(saysNothing);
+      await asked(2);
+      server.questions.single.complete(true);
+      await asked(2);
+      await sent;
+      check(tries).equals(2);
+    });
+
     test('$what: a stopped server has not said that it is gone', () async {
       final sent = check(send()).throws<DioException>(saysNothing);
       await asked(2);

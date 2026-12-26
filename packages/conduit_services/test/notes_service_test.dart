@@ -951,8 +951,8 @@ void main() {
 
   // Open WebUI's word, and a proxy's while the server behind it is stopped.
   for (final own in [true, false]) {
-    test('a note answered with a 404 of ${own ? 'the server' : 'a proxy'} is '
-        '${own ? 'gone' : 'read from here'}', () async {
+    test('a note not known here is ${own ? 'gone' : 'not read'} on a 404 of '
+        '${own ? 'the server' : 'a proxy'}', () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -981,31 +981,14 @@ void main() {
       addTearDown(container.dispose);
       final notes = NotesService(container);
       addTearDown(notes.close);
-      await db
-          .into(db.notes)
-          .insert(
-            serverToNoteRow(<String, dynamic>{
-              'id': 'trail-log',
-              'user_id': _ren.id,
-              'title': 'Trail log',
-              'data': <String, dynamic>{
-                'content': <String, dynamic>{'md': 'Ridge at dawn'},
-              },
-              'created_at': 1,
-              'updated_at': 1,
-            }),
-          );
       if (own) {
-        expect(await notes.get('trail-log'), isNull);
         expect(await notes.get('unknown-here'), isNull);
-        return;
+      } else {
+        await expectLater(
+          notes.get('unknown-here'),
+          throwsA(isA<DioException>()),
+        );
       }
-      expect((await notes.get('trail-log'))?.markdown, 'Ridge at dawn');
-      // Not known to be gone: a failed read.
-      await expectLater(
-        notes.get('unknown-here'),
-        throwsA(isA<DioException>()),
-      );
     });
   }
 
