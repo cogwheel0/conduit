@@ -4689,7 +4689,7 @@ impl Render for ChatComposer {
                             "redirect-tip",
                             conduit_components::views::kit::Button::new(
                                 "redirect",
-                                l10n.desktop_hermes_redirect(),
+                                l10n.hermes_turn_redirect(),
                             )
                             .on_click(Rc::new({
                                 let weak = cx.entity().downgrade();
@@ -4697,7 +4697,7 @@ impl Render for ChatComposer {
                                     let _ = weak.update(cx, |c, cx| c.redirect(window, cx));
                                 }
                             })),
-                            l10n.desktop_hermes_redirect_tooltip(),
+                            l10n.hermes_turn_redirect_detail(),
                             None,
                         ));
                     }
