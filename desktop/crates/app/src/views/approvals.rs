@@ -44,7 +44,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::ui_requests::{
     Answer, Card, InputKind, LibreChatDecision, LibreChatQuestion, LibreChatTool, PauseProblem,
-    UiRequestsEvent, allow, card, deny, edited_arguments_valid,
+    Place, UiRequestsEvent, UiRequestsStore, allow, card, deny, edited_arguments_valid,
 };
 use crate::views::chat::blocks::{is_tool_id, tool_display_name};
 use crate::views::forms;
@@ -53,6 +53,10 @@ use crate::views::words::{held_back_words, hermes_answer_failed};
 
 pub struct ApprovalsView {
     stores: Stores,
+    /// Quick Ask's, with its chat's questions; else the main window's.
+    pub quick_ask: bool,
+    /// The most height its card may take ([`ApprovalCard::room`]).
+    pub room: Option<gpui_kit::Pixels>,
     /// The request the input below belongs to.
     for_request: Option<String>,
     input: Entity<InputState>,
@@ -134,8 +138,8 @@ impl ApprovalsView {
                 },
             ),
             // Sent too late: Hermes had its answer from elsewhere, or gave up.
-            cx.subscribe(&stores.ui_requests, move |_, _, e, cx| {
-                if let UiRequestsEvent::HermesSettledElsewhere = e {
+            cx.subscribe(&stores.ui_requests, move |this, _, e, cx| {
+                if !this.quick_ask && matches!(e, UiRequestsEvent::HermesSettledElsewhere) {
                     let text = cx.l10n().hermes_clarify_already_settled();
                     toasts.update(cx, |t, cx| {
                         t.show(conduit_protocol::NoticeLevel::Info, text, cx)
@@ -145,6 +149,8 @@ impl ApprovalsView {
         ];
         Self {
             stores,
+            quick_ask: false,
+            room: None,
             for_request: None,
             input,
             secret,
@@ -168,10 +174,15 @@ impl ApprovalsView {
         self.top(cx).is_some()
     }
 
-    /// The chat the main window shows: a request that is one chat's alone
-    /// shows (and is answered) with it only.
-    fn shown_chat(&self, cx: &App) -> Option<String> {
-        self.stores.navigation.read(cx).selection().chat_id()
+    /// `ask`, with where this view is: the chat the main window shows, or
+    /// Quick Ask.
+    fn at<T>(&self, cx: &App, ask: impl FnOnce(&UiRequestsStore, Place) -> T) -> T {
+        let store = self.stores.ui_requests.read(cx);
+        if self.quick_ask {
+            return ask(store, Place::QuickAsk);
+        }
+        let chat = self.stores.navigation.read(cx).selection().chat_id();
+        ask(store, Place::Main(chat.as_deref()))
     }
 
     /// The request the card on screen was last drawn for (its fields
@@ -385,25 +396,15 @@ impl ApprovalsView {
     }
 
     fn top(&self, cx: &App) -> Option<UiRequest> {
-        let chat = self.shown_chat(cx);
-        self.stores
-            .ui_requests
-            .read(cx)
-            .top_for(chat.as_deref())
-            .cloned()
+        self.at(cx, |store, place| store.top_at(place).cloned())
     }
 
     /// `request_id` while it is still waiting, and shown with the chat open.
     fn waiting(&self, request_id: &str, cx: &App) -> Option<UiRequest> {
-        let chat = self.shown_chat(cx);
-        self.stores
-            .ui_requests
-            .read(cx)
-            .queue
-            .iter()
-            .find(|r| r.request_id == request_id)
-            .filter(|r| crate::stores::ui_requests::shown_with(r, chat.as_deref()))
-            .cloned()
+        self.at(cx, |store, place| {
+            let request = store.queue.iter().find(|r| r.request_id == request_id);
+            request.filter(|r| store.shows_at(r, place)).cloned()
+        })
     }
 
     fn typed(&self, top: &UiRequest, cx: &App) -> Option<String> {
@@ -866,7 +867,7 @@ impl ApprovalsView {
         cx: &mut Context<Self>,
     ) -> ApprovalCard {
         let (card, actions) = self.card_parts(top, l10n, window, cx);
-        card.actions(actions)
+        card.actions(actions).room(self.room)
     }
 
     /// The card for `top` and its buttons, each bound to `top`.
@@ -1664,18 +1665,16 @@ impl Render for ApprovalsView {
         self.last = Some(top.clone());
         self.sync(&top, window, cx);
         let l10n = cx.l10n().clone();
-        let chat = self.shown_chat(cx);
-        let (count, answering, error, hermes_failed) = {
-            let u = self.stores.ui_requests.read(cx);
+        let (count, answering, error, hermes_failed) = self.at(cx, |u, place| {
             (
-                u.shown_count(chat.as_deref()),
+                u.count_at(place),
                 u.answering.contains(&top.request_id),
                 u.error
                     .clone()
                     .filter(|_| u.error_for.as_deref() == Some(top.request_id.as_str())),
                 u.hermes_failed.get(&top.request_id).cloned(),
             )
-        };
+        });
         let card_kind = card(&top);
         let mut card = self.card_for(&top, &l10n, window, cx);
         if let Some(why) = held_back_words(&top.detail, &l10n) {

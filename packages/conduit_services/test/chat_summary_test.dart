@@ -106,7 +106,7 @@ void main() {
           ),
         ],
         folderId: 'folder-1',
-        currentUserId: 'user-a',
+        summarize: (chat) => chatSummaryOf(chat, currentUserId: 'user-a'),
       );
       expect(chats.map((c) => (c.id, c.folderId, c.readOnly)), [
         ('chat-1', 'folder-1', true),

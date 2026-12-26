@@ -901,29 +901,29 @@ LIMIT 1
   }
 
   /// The note is gone from the server. A text written here that never got there
-  /// stays as a conflict copy, as where it meets another text; the rest goes
+  /// stays as a conflict copy, as where it meets another text, and so does the
+  /// note a recording still waits for ([recordingWaits]); the rest goes
   /// ([purgeReconciledNote]). One deleted here goes whole. Recordings that wait
   /// for the note are the copy's from then on ([noteOfRecording]). The copy is
   /// [accountId]'s, the account signed in. Caller holds the note lock.
-  Future<void> letGoneNoteGo(String id, {String? accountId}) =>
-      transaction(() async {
-        final row = await getNote(id);
-        if (row == null || row.deleted || !row.dirtyData) {
-          return purgeReconciledNote(id);
-        }
-        await _keepCombinedEditBesidePages(
-          row,
-          decodeJsonMap(row.data),
-          accountId,
-        );
-        final copy = await spawnConflictCopy(row, accountId: accountId);
-        final meta = attachedDatabase.syncMetaDao;
-        final ids = [id, ...await meta.noteIdsRemappedTo(id)];
-        await purgeReconciledNote(id);
-        for (final gone in ids) {
-          await meta.setValue(SyncMetaDao.noteCopyKey(gone), copy);
-        }
-      });
+  Future<void> letGoneNoteGo(
+    String id, {
+    String? accountId,
+    bool recordingWaits = false,
+  }) => transaction(() async {
+    final row = await getNote(id);
+    if (row == null || row.deleted || !(row.dirtyData || recordingWaits)) {
+      return purgeReconciledNote(id);
+    }
+    await _keepCombinedEditBesidePages(row, decodeJsonMap(row.data), accountId);
+    final copy = await spawnConflictCopy(row, accountId: accountId);
+    final meta = attachedDatabase.syncMetaDao;
+    final ids = [id, ...await meta.noteIdsRemappedTo(id)];
+    await purgeReconciledNote(id);
+    for (final gone in ids) {
+      await meta.setValue(SyncMetaDao.noteCopyKey(gone), copy);
+    }
+  });
 
   /// The note a recording made in note [id] goes to: that one, by the id it has
   /// now, or the copy that is left of it ([letGoneNoteGo]), or of that copy.

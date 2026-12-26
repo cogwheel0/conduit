@@ -2776,8 +2776,7 @@ final class ChatsService {
       chats: folderChatSummaries(
         chats,
         folderId: folderId,
-        currentUserId: _container.read(currentUserProvider2)?.id,
-        menu: (chat) => chatMenuAbilitiesOf(_container, chat),
+        summarize: _summarize,
       ),
     );
   }
