@@ -525,21 +525,27 @@ pub fn open_block_preview(
 ) {
     #[cfg(target_os = "macos")]
     {
-        let state = cx.try_global::<crate::AppState>();
-        let main = state.and_then(|s| s.main_window.zip(s.main_view.clone()));
         // A window too narrow for the pane beside the chat: a Preview
         // window, as before, so Preview always shows something.
-        if let Some((handle, view)) = main
-            && handle == window.window_handle()
-            && view.read(cx).side_pane_fits(window, cx)
-        {
-            let pane = view.read(cx).side_pane.clone();
+        if let Some(pane) = side_pane_here(window, cx) {
             pane.update(cx, |p, cx| p.show_block(message, lang, code, cx));
             return;
         }
     }
     let _ = message;
     open_code_preview(lang, code, window, cx)
+}
+
+/// The side pane, when `window` is the main one and has room for it.
+#[cfg(target_os = "macos")]
+pub fn side_pane_here(
+    window: &Window,
+    cx: &App,
+) -> Option<gpui_kit::Entity<crate::views::side_pane::SidePane>> {
+    let state = cx.try_global::<crate::AppState>()?;
+    let view = state.main_view.as_ref()?.read(cx);
+    (state.main_window? == window.window_handle() && view.side_pane_fits(window, cx))
+        .then(|| view.side_pane.clone())
 }
 
 /// The main window's open chat's title, if it has one.

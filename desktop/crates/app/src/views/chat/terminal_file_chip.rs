@@ -6,7 +6,7 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_protocol::{ChatFileDto, ChatFileTerminalDto};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, ElementId, Role, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, Role, SharedString, Stateful, Window, div, px};
 
 use super::rows::{RowHost, RowSink};
 use crate::l10n::L10n;
@@ -63,12 +63,25 @@ fn chip(
     l10n: &L10n,
     t: &ConduitTheme,
 ) -> AnyElement {
+    answer_chip(id, IconName::FileText, &file.name, l10n, t)
+        .on_click(move |_, window, cx| open(&host, &at, window, cx))
+        .into_any_element()
+}
+
+/// Something of an answer that a click opens: its name, whatever it is.
+pub(super) fn answer_chip(
+    id: ElementId,
+    sign: IconName,
+    name: &str,
+    l10n: &L10n,
+    t: &ConduitTheme,
+) -> Stateful<Div> {
     let r = t.roles;
     let hover = r.hover;
     div()
         .id(id)
         .role(Role::Button)
-        .aria_label(SharedString::from(l10n.desktop_open_file(&file.name)))
+        .aria_label(SharedString::from(l10n.desktop_open_file(name)))
         .h(px(36.))
         .max_w(px(260.))
         .pl(px(6.))
@@ -82,17 +95,15 @@ fn chip(
         .bg(conduit_components::views::kit::raised_fill(t))
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .child(icon(IconName::FileText, 16., r.text_subtle))
+        .child(icon(sign, 16., r.text_subtle))
         .child(
             div()
                 .min_w_0()
                 .truncate()
                 .text_size(px(t.metrics.small))
                 .text_color(r.text)
-                .child(SharedString::from(file.name.clone())),
+                .child(SharedString::from(name.to_string())),
         )
-        .on_click(move |_, window, cx| open(&host, &at, window, cx))
-        .into_any_element()
 }
 
 #[cfg(test)]

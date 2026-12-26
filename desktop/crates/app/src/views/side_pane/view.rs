@@ -23,8 +23,12 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::settings::SettingsStore;
 use crate::views::chat::diagrams::fenced_codes;
 use crate::views::chat::inline_web::{InlineWebView, inline_web_fill};
+use crate::views::chat::made_artifact_chip::name_of;
 use crate::views::chat::preview::{self, PreviewKind, PreviewTheme};
 use crate::views::chat::rows::drawn_texts;
+
+mod made;
+use made::MadePage;
 
 /// What the pane shows, ready to draw and act on.
 struct Shown {
@@ -62,6 +66,8 @@ pub struct SidePane {
     chat: Option<Entity<ChatStore>>,
     _chat_events: Vec<Subscription>,
     selection: Selection,
+    /// A page the model made, in place of the selection.
+    made: Option<(Entity<MadePage>, Subscription)>,
     /// The chat's artifacts, read at its store's revisions.
     entries: Option<(EntriesKey, Rc<Vec<ShownArtifact>>)>,
     /// The page's document, by what it was made from.
@@ -104,6 +110,7 @@ impl SidePane {
                 cx.notify();
             }),
             cx.observe(&stores.palette, |_, _, cx| cx.notify()),
+            cx.observe(&stores.accounts, |this, _, cx| this.drop_ended(cx)),
         ];
         Self {
             stores,
@@ -113,6 +120,7 @@ impl SidePane {
             chat: None,
             _chat_events: vec![],
             selection: Selection::default(),
+            made: None,
             entries: None,
             document: None,
             block_checked: None,
@@ -135,6 +143,7 @@ impl SidePane {
         if self.chat.as_ref().map(Entity::entity_id) == chat.as_ref().map(Entity::entity_id) {
             return;
         }
+        self.drop_ended(cx);
         self.release();
         self.save_failed = None;
         self._chat_events = chat
@@ -162,6 +171,7 @@ impl SidePane {
     /// edge ends.
     pub fn release(&mut self) {
         self.drop_page();
+        self.made = None;
         self.resizing = false;
     }
 
@@ -182,7 +192,9 @@ impl SidePane {
         if self.chat.as_ref().map(Entity::entity_id) != Some(store.entity_id()) {
             return;
         }
-        if !(self.on_screen)(cx) || !detects_artifacts(store, &self.settings, cx) {
+        // Not over a page the user opened.
+        let taken = self.made.is_some();
+        if taken || !(self.on_screen)(cx) || !detects_artifacts(store, &self.settings, cx) {
             return;
         }
         let entries = self.entries(cx);
@@ -215,6 +227,7 @@ impl SidePane {
                 code: code.to_string(),
             },
         );
+        self.made = None;
         self.save_failed = None;
         self.layout
             .update(cx, |l, cx| l.set_side_pane_open(true, cx));
@@ -279,7 +292,12 @@ impl SidePane {
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        self.selection.step(by);
+        if self.made.take().is_some() {
+            let len = self.entries(cx).len();
+            self.selection.reset(len);
+        } else {
+            self.selection.step(by);
+        }
         self.save_failed = None;
         cx.notify();
     }
@@ -463,7 +481,9 @@ impl SidePane {
                 }
             });
         }
-        let shown = self.shown(&entries, cx).map(Rc::new);
+        let made = self.made.as_ref().map(|(page, _)| page.clone());
+        let shown = self.shown(&entries, cx).filter(|_| made.is_none());
+        let shown = shown.map(Rc::new);
         let this = cx.entity().downgrade();
         let act = |f: PaneAction| {
             let this = this.clone();
@@ -477,7 +497,7 @@ impl SidePane {
 
         // The arrows and where they stand, as the answer rows' versions.
         let len = entries.len();
-        let position = self.selection.index();
+        let position = self.selection.index().filter(|_| made.is_none());
         let arrows = (len > 0).then(|| {
             let at = position.map_or(0, |i| i + 1);
             div()
@@ -596,7 +616,10 @@ impl SidePane {
             .gap(px(6.))
             .px(px(10.))
             .when_some(arrows, |d, a| d.child(a))
-            .child(div().flex_1())
+            .child(match &made {
+                Some(page) => page.update(cx, |p, cx| p.toolbar(cx)),
+                None => div().flex_1().into_any_element(),
+            })
             .when_some(commands, |d, c| d.child(c))
             .child(
                 IconButton::new("side-pane-close", IconName::X, l10n.desktop_close_pane())
@@ -625,6 +648,7 @@ impl SidePane {
                     .into_any_element(),
             },
             Some(_) => div().size_full().into_any_element(),
+            None if let Some(page) = &made => page.update(cx, |p, cx| p.body(covered, window, cx)),
             None => {
                 self.drop_page();
                 div()
@@ -711,7 +735,9 @@ impl SidePane {
             .aria_label(SharedString::from(
                 shown
                     .as_ref()
-                    .map_or_else(|| l10n.desktop_preview(), |s| s.title.clone()),
+                    .map(|s| s.title.clone())
+                    .or(made.map(|p| name_of(&p.read(cx).artifact, &l10n)))
+                    .unwrap_or_else(|| l10n.desktop_preview()),
             ))
             .relative()
             .w(px(width))

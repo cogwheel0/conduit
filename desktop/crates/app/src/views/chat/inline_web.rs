@@ -162,6 +162,44 @@ impl InlineWebView {
         None
     }
 
+    /// A page at `address`, held to `rules` (content rules as JSON), or with
+    /// none given to nothing. `builder` must have no page, and brings the
+    /// scripts its frames need.
+    #[cfg(target_os = "macos")]
+    pub fn at(
+        address: &str,
+        rules: Option<&str>,
+        html: &str,
+        builder: wry::WebViewBuilder,
+        window: &Window,
+        ready: impl FnOnce(&wry::WebView) -> bool,
+    ) -> Option<Rc<Self>> {
+        use super::held_page;
+        use wry::WebViewExtMacOS as _;
+        let inner = mac::Inner::new(builder, window)?;
+        let mac::Content::Web(web) = &inner.content else {
+            return None;
+        };
+        if !ready(web) {
+            return None;
+        }
+        let rules: Option<serde_json::Value> = match rules {
+            Some(rules) => Some(serde_json::from_str(rules).ok()?),
+            None => None,
+        };
+        let page = rules.map(|rules| held_page::hold_at(Some(address.to_string()), web, &rules));
+        match &page {
+            Some(page) => page.load(html),
+            None => held_page::load_at(&web.webview(), html, Some(address)),
+        }
+        Some(Rc::new(Self {
+            inner,
+            page,
+            seen: Cell::new(0),
+            shown: Cell::new(false),
+        }))
+    }
+
     /// Loads `html`; a [`Self::held`] one once its rules are set.
     pub fn load(&self, html: &str) {
         #[cfg(target_os = "macos")]
