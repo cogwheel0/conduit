@@ -4223,6 +4223,24 @@
   "chatCompareSecondModel": "두 번째 모델",
   "chatCompareChooseModel": "모델 선택",
   "chatCompareStart": "비교",
+  "chatCompareOnlySearches": "{model}만 웹을 검색합니다.",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "{model}만 이미지를 만듭니다.",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "이 채팅에서는 모델 비교를 사용할 수 없습니다.",
   "chatCompareErrorModelUnavailable": "{count, plural, other{{models}은(는) 이 서버에서 사용할 수 없습니다.}}",
   "@chatCompareErrorModelUnavailable": {
