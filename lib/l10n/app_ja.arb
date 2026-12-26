@@ -6507,6 +6507,7 @@
   "serverHttpsOfferMessage": "このサーバーは {address} で応答します。メッセージの送信と画像の表示はこのアドレスでのみ行え、サインイン情報は暗号化されて送信されます。",
   "serverHttpsOfferAccept": "https を使用",
   "serverHttpsOfferDecline": "http のままにする",
+  "signInHttpsNeeded": "このサーバーはアプリを {address} に転送します。パスワードは、暗号化されて送信されるこのアドレスでのみ使用できます。",
   "chatHandoffPromptTitle": "{model} に切り替えますか？",
   "chatHandoffPromptMessage": "サーバーが {model} との新しいチャットで続けることを提案しています。提案されたメッセージは、送信するまで入力欄に残ります。",
   "chatHandoffStartNewChat": "新しいチャットを開始",
