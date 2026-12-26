@@ -3067,6 +3067,7 @@ class OptimizedStorageService {
     String serverId,
     String endpointId, {
     String? expectedCurrentId,
+    OpenWebUiEndpoint? unchanged,
     bool Function()? canCommit,
   }) {
     // Its read can run the migration too.
@@ -3077,6 +3078,7 @@ class OptimizedStorageService {
       final selection = _endpointSelection();
       final current = server.selectedEndpoint(selection[serverId]).id;
       if (current == endpointId ||
+          unchanged?.sameConnection(server.endpoint(endpointId)!) == false ||
           (expectedCurrentId != null && current != expectedCurrentId) ||
           (canCommit != null && !canCommit())) {
         return false;

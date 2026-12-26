@@ -481,6 +481,26 @@ class _WebContentFrameState extends State<WebContentFrame> {
     }
   }
 
+  /// Whether the app is dark: an inline page is read on its ground.
+  bool? _dark;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (dark == _dark) return;
+    _dark = dark;
+    unawaited(_tellDark());
+  }
+
+  /// Said again once the page is there: one still loading doesn't hear it.
+  Future<void> _tellDark() async {
+    if (widget.offline || _isRemoteUrl) return;
+    await _controller?.evaluateJavascript(
+      source: 'window.$kWebEmbedDarkFunction?.($_dark);',
+    );
+  }
+
   @override
   void didUpdateWidget(covariant WebContentFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -673,6 +693,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
               widget.source,
               argsText: widget.argsText,
               fillAvailableHeight: widget.fillAvailableHeight,
+              dark: _dark,
             );
       final baseUrl = WebUri(_address);
       await controller.loadData(
@@ -1036,6 +1057,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
           return;
         }
         _scheduleHeightUpdates(controller, requestId);
+        await _tellDark();
       },
       onReceivedError: (controller, request, error) {
         if (!_shouldSurfaceLoadFailure(
@@ -1127,9 +1149,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
     String source, {
     String argsText = '',
     bool fillAvailableHeight = false,
+    bool? dark,
   }) => wrapSandboxedHtmlDocument(
     source,
     argsText: argsText,
+    onAppGround: true,
+    dark: dark,
     network: WebEmbedNetwork.allowed,
     fillAvailableHeight: fillAvailableHeight,
   );

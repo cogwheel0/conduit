@@ -180,12 +180,14 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
   }
   final (saved, endpoint) = from;
   final atHttps = server.copyWith(url: to);
-  if (_reachedAs([saved], atHttps) case (_, final there)?) {
+  // Saved twice, either will do.
+  if (_allReachedAs([saved], atHttps).firstOrNull case (_, final there)?) {
     final check = await checkServerAddressDraft(
       container,
       serverId: saved.id,
       endpointId: there.id,
       draft: ServerAddressDraft.of(there),
+      accountId: server.id,
     );
     switch (check) {
       case ServerAddressUnusable(:final failure):
@@ -214,7 +216,7 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
         ? null
         : const ServerAddressProblemFailure(ServerAddressProblem.serverMissing);
   }
-  if (_reachedAs(registry.servers, atHttps) != null) {
+  if (_allReachedAs(registry.servers, atHttps).isNotEmpty) {
     return joining
         ? null
         : const ServerAddressProblemFailure(
@@ -309,6 +311,7 @@ Future<void> _useFirst(
       .selectEndpoint(
         serverId,
         endpoint.id,
+        unchanged: endpoint,
         canCommit: () {
           requireFree();
           return true;
@@ -373,10 +376,15 @@ Future<String?> _redirectTarget(String typed, AddressCheckRoute route) async {
   return null;
 }
 
-/// The one of [servers], and its address, that [config] reaches: at the same
-/// place, with the same headers, trust, client certificate and routing. Null
-/// when it is none, or not clear which.
+/// The one of [_allReachedAs]; null when it is none, or not clear which.
 (OpenWebUiServer, OpenWebUiEndpoint)? _reachedAs(
+  Iterable<OpenWebUiServer> servers,
+  ServerConfig config,
+) => _allReachedAs(servers, config).singleOrNull;
+
+/// Those of [servers], and their addresses, that [config] reaches: at the same
+/// place, with the same headers, trust, client certificate and routing.
+List<(OpenWebUiServer, OpenWebUiEndpoint)> _allReachedAs(
   Iterable<OpenWebUiServer> servers,
   ServerConfig config,
 ) => [
@@ -385,7 +393,7 @@ Future<String?> _redirectTarget(String typed, AddressCheckRoute route) async {
       if (_samePlace(endpoint.url, config.url) &&
           endpoint.carries(config.copyWith(url: endpoint.url)))
         (server, endpoint),
-].singleOrNull;
+];
 
 /// Whether both are one address of a server, however written; a query or
 /// fragment is no part of it.

@@ -3,5 +3,6 @@
   "serverFiles": false,
   "images": false,
   "webPage": false,
-  "mcpContent": true
+  "mcpContent": true,
+  "notesAndKnowledge": false
 }
