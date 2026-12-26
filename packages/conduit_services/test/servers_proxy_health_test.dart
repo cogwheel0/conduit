@@ -130,7 +130,8 @@ final class _Api extends ApiService {
   void Function()? refuse;
 
   @override
-  Future<BackendConfig?> verifyAndGetConfig() async => null;
+  Future<BackendConfig?> verifyAndGetConfig({bool withAudio = true}) async =>
+      null;
 
   @override
   Future<HealthCheckResult> checkHealthWithProxyDetection({

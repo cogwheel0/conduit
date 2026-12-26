@@ -935,7 +935,7 @@ final class ServersService {
     // sends the user to re-check an address that is fine.
     final BackendConfig? config;
     try {
-      config = await api.verifyAndGetConfig();
+      config = await api.verifyAndGetConfig(withAudio: false);
     } on Object catch (error) {
       return _unreachable(activeId, error);
     }

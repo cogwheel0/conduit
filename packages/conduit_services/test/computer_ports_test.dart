@@ -1002,7 +1002,7 @@ final class _Config extends BackendConfigNotifier {
   Future<BackendConfig?> build() async => first;
 
   @override
-  Future<void> refresh() async => state = AsyncData(_config);
+  Future<void> refresh({bool firstWillDo = false}) async => state = AsyncData(_config);
 }
 
 /// Open WebUI with one machine ("bench"), and a direct terminal of the
