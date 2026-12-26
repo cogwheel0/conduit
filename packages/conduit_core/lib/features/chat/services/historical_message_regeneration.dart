@@ -198,6 +198,9 @@ Future<void> regenerateHistoricalMessageById(
   String? columnAnswerId,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+
+  /// The person's yes to what this takes to the account's server.
+  EarlierMessagesYes? agreed,
 }) async {
   if (ref.read(isChatAnswerOwedProvider)) {
     DebugLogger.log(
@@ -229,6 +232,7 @@ Future<void> regenerateHistoricalMessageById(
     assistantMessageId,
   );
   if (asked != null &&
+      agreed == null &&
       comparisonColumnModelId(
             question: asked.userMessage,
             answer: asked.assistantMessage,
@@ -253,12 +257,14 @@ Future<void> regenerateHistoricalMessageById(
   if (shown != null) {
     final backendReady = requireChatBackendReady(
       ref,
-      regenerationModelFor(
-        ref,
-        question: shown.userMessage,
-        answer: shown.assistantMessage,
-        answerId: columnAnswerId,
-      ),
+      agreed != null
+          ? turnModelNow(ref, agreed)
+          : regenerationModelFor(
+              ref,
+              question: shown.userMessage,
+              answer: shown.assistantMessage,
+              answerId: columnAnswerId,
+            ),
       conversation: openChat,
       openChatDecides: true,
     );
@@ -267,10 +273,20 @@ Future<void> regenerateHistoricalMessageById(
       // Another chat or model since: this regenerate was not for it; an
       // answer started meanwhile blocks it as one running before did.
       if (!chatSendOwnerIsCurrent(ref, ownerBeforeCheck) ||
-          !identical(ref.read(selectedModelProvider), pickedBeforeCheck) ||
+          agreed == null &&
+              !identical(ref.read(selectedModelProvider), pickedBeforeCheck) ||
           ref.read(isChatAnswerOwedProvider) == true) {
         return;
       }
+    }
+  }
+
+  if (readyToTakeEarlierMessages(ref, agreed) case final ready?) {
+    final owner = captureChatSendOwner(ref);
+    await ready;
+    if (!chatSendOwnerIsCurrent(ref, owner) ||
+        ref.read(isChatAnswerOwedProvider) == true) {
+      return;
     }
   }
 
@@ -290,7 +306,7 @@ Future<void> regenerateHistoricalMessageById(
   final targetUser = target.userMessage;
   // Nothing in the composer: only a comparison's answer, which runs on its
   // own column's model, has a model to regenerate with.
-  if (ref.read(selectedModelProvider) == null &&
+  if (turnModelNow(ref, agreed) == null &&
       comparisonColumnModelId(
             question: targetUser,
             answer: targetAssistant,
@@ -300,7 +316,7 @@ Future<void> regenerateHistoricalMessageById(
     return;
   }
   // Before the transcript is cut.
-  requireEarlierMessagesSent(ref);
+  takeEarlierMessagesToRegenerate(ref, targetUser, agreed);
   final truncatedMessages = truncateMessagesAfterId(
     originalMessages,
     assistantMessageId,
@@ -365,6 +381,7 @@ Future<void> regenerateHistoricalMessageById(
             mutation.ownsCurrentState(ref, mutationRegistry),
         comparisonAnswerId: columnAnswerId,
         onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+        agreed: agreed,
       );
       // It gave up without an error: nothing took the answer's place.
       if (mutation.ownsCurrentState(ref, mutationRegistry)) {

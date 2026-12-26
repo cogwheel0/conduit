@@ -69,6 +69,7 @@ void main() {
             contextAttachments,
             onAssistantPlaceholderCreated,
             onCommitted,
+            agreed,
           }) async {
             if (refuseQueue case final refusal?) throw refusal;
             await durableSend(
