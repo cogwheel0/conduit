@@ -136,17 +136,19 @@ Future<void> _refusePasswordBeforeHttps(
 }
 
 mixin _AuthApi on _ApiServiceBase {
-  /// The https address the last sign-in through here had to go to, when it was
-  /// refused for that: found with all this client has, its certificate too.
-  String? get httpsOfPassword => _httpsOfPassword;
-  String? _httpsOfPassword;
+  /// The https address the last sign-in through here had to go to, with [ldap]
+  /// or without, when it was refused for that: found with all this client has,
+  /// its certificate too.
+  String? httpsOfPassword({required bool ldap}) =>
+      _httpsOfPassword[ldap ? _ldapPath : _signInPath];
+  final _httpsOfPassword = <String, String>{};
 
   Future<void> _refuseSignInBeforeHttps(String path) async {
-    _httpsOfPassword = null;
+    _httpsOfPassword.remove(path);
     try {
       await _refusePasswordBeforeHttps(this, path);
     } on PasswordNeedsHttps catch (refusal) {
-      _httpsOfPassword = refusal.address;
+      _httpsOfPassword[path] = refusal.address;
       rethrow;
     }
   }

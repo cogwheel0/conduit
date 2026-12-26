@@ -32,8 +32,8 @@ extension _SignInServer on _AuthenticationPageState {
     }
     final server = _resolvedServerConfig;
     if (server == null) return null;
-    if (_passwordRefused case (:final mode, :final from, :final to)
-        when mode == _authMode && from == server.url) {
+    if (_passwordRefused[_authMode] case (:final from, :final to)
+        when from == server.url) {
       return to;
     }
     return ref
@@ -55,11 +55,14 @@ extension _SignInServer on _AuthenticationPageState {
   /// server's certificate, which the page's own question goes without.
   void _learnHttpsOfPassword(AuthMode mode) {
     ref.invalidate(httpsSignInAddressProvider);
+    if (mode != AuthMode.credentials && mode != AuthMode.ldap) return;
     final api = ref.read(apiServiceProvider);
-    final to = api?.httpsOfPassword;
-    _passwordRefused = to == null
-        ? null
-        : (mode: mode, from: api!.serverConfig.url, to: to);
+    final to = api?.httpsOfPassword(ldap: mode == AuthMode.ldap);
+    if (to != null) {
+      _passwordRefused[mode] = (from: api!.serverConfig.url, to: to);
+    } else {
+      _passwordRefused.remove(mode);
+    }
   }
 
   /// [_loginError], but not a password refused for the redirect that the notice
