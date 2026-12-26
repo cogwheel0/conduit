@@ -1,13 +1,12 @@
 import 'dart:convert';
 
 import 'package:conduit_core/utils/persisted_message_content.dart';
+import 'package:conduit_markdown/conduit_markdown.dart' show MentionScanner;
 import 'package:crypto/crypto.dart';
 
 import '../models/app_notification.dart';
 import '../models/notification_scope.dart';
 import 'notification_preview_text.dart';
-
-final RegExp _userMention = RegExp(r'<@U:([^|>]+)(?:\|[^>]+)?>');
 
 /// Whether a message in a channel should alert [userId]. A channel set to
 /// mentions only ([isMuted]) alerts only for a message whose [content]
@@ -19,7 +18,9 @@ bool shouldNotifyChannelMessage({
   required String userId,
 }) =>
     !isMuted ||
-    _userMention.allMatches(content).any((match) => match.group(1) == userId);
+    MentionScanner(content)
+        .where((mention) => mention.kind == 'U')
+        .any((mention) => mention.id == userId);
 
 /// Pure translator from raw Open WebUI socket envelopes to [AppNotification]s.
 ///

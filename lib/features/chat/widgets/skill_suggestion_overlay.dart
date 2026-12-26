@@ -133,13 +133,7 @@ class SkillSuggestionOverlay extends StatelessWidget {
             ),
           ),
         ),
-        error: (_, _) => _SkillOverlayPlaceholder(
-          leading: Icon(
-            Icons.error_outline,
-            size: IconSize.medium,
-            color: context.conduitTheme.error,
-          ),
-        ),
+        error: (_, _) => const SuggestionSearchFailed(),
       ),
     );
   }
@@ -173,6 +167,44 @@ class _SkillOverlayPlaceholder extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// In a list over the message box, in place of its rows: the search behind it
+/// failed, so nobody knows whether something matches. Typing on asks again.
+class SuggestionSearchFailed extends StatelessWidget {
+  const SuggestionSearchFailed({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Spacing.sm,
+          vertical: Spacing.md,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: IconSize.medium,
+              color: theme.error,
+            ),
+            const SizedBox(width: Spacing.sm),
+            Flexible(
+              child: Text(
+                AppLocalizations.of(context)!.errorMessage,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: theme.textSecondary),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

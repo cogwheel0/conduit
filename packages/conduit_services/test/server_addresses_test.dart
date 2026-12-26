@@ -14,6 +14,7 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:checks/checks.dart' as checks;
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_owui_auth_server.dart';
@@ -272,7 +273,7 @@ void main() {
   test('an addition left while it is saved is not reported as waiting for a '
       'sign-in', () async {
     final before = await accounts.list();
-    final watch = runtime.container.listen<String?>(
+    final watch = runtime.container.listen<PrimaryAccountRef?>(
       accountAdditionOriginProvider,
       (_, origin) {
         if (origin == null) return;

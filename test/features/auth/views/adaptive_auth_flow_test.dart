@@ -876,7 +876,7 @@ void main() {
       ),
     ).thenAnswer((_) async {
       // Saved; Cancel lands while the rest is prepared.
-      container.read(accountAdditionOriginProvider.notifier).end('ada-account');
+      container.read(accountAdditionOriginProvider.notifier).endLater()();
       return true;
     });
 
@@ -1194,7 +1194,7 @@ void main() {
       check(actions.events).deepEquals(['login:oidc:conduit-app']);
       expect(find.text('Waiting for the browser…'), findsWidgets);
 
-      container.read(accountAdditionOriginProvider.notifier).end('ada-account');
+      container.read(accountAdditionOriginProvider.notifier).endLater()();
       browser.complete();
       await settle(tester);
 

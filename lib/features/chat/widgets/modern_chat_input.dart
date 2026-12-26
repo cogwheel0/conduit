@@ -146,6 +146,7 @@ import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 
 part 'composer_busy_controls.dart';
+part 'composer_native_icon_button.dart';
 
 /// Native platform views are recomposited for every animated cursor-opacity
 /// frame. Keep the normal animated caret everywhere else, but use a discrete
@@ -602,74 +603,6 @@ typedef _ComposerLineMeasurement = ({
 
 typedef _CompactComposerControls = ({bool showLeading, bool showMic});
 
-/// Keeps a native composer button's platform-view widget stable while only
-/// unrelated composer state changes. The callback deliberately dereferences
-/// the latest widget so a new closure does not force UIKit reconfiguration.
-class _StableNativeComposerIconButton extends StatefulWidget {
-  const _StableNativeComposerIconButton({
-    super.key,
-    required this.onPressed,
-    required this.enabled,
-    required this.symbol,
-    required this.style,
-    required this.color,
-    required this.size,
-    required this.dimension,
-  });
-
-  final VoidCallback? onPressed;
-  final bool enabled;
-  final SFSymbol symbol;
-  final AdaptiveButtonStyle style;
-  final Color color;
-  final AdaptiveButtonSize size;
-  final double dimension;
-
-  @override
-  State<_StableNativeComposerIconButton> createState() =>
-      _StableNativeComposerIconButtonState();
-}
-
-class _StableNativeComposerIconButtonState
-    extends State<_StableNativeComposerIconButton> {
-  late Widget _nativeControl = _buildNativeControl();
-
-  @override
-  void didUpdateWidget(covariant _StableNativeComposerIconButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled != widget.enabled ||
-        oldWidget.symbol.name != widget.symbol.name ||
-        oldWidget.symbol.size != widget.symbol.size ||
-        oldWidget.symbol.color != widget.symbol.color ||
-        oldWidget.style != widget.style ||
-        oldWidget.color != widget.color ||
-        oldWidget.size != widget.size ||
-        oldWidget.dimension != widget.dimension) {
-      _nativeControl = _buildNativeControl();
-    }
-  }
-
-  void _handlePressed() => widget.onPressed?.call();
-
-  Widget _buildNativeControl() {
-    return AdaptiveButton.sfSymbol(
-      onPressed: _handlePressed,
-      enabled: widget.enabled,
-      sfSymbol: widget.symbol,
-      style: widget.style,
-      color: widget.color,
-      size: widget.size,
-      minSize: Size.square(widget.dimension),
-      padding: EdgeInsets.zero,
-      borderRadius: BorderRadius.circular(widget.dimension),
-      useSmoothRectangleBorder: false,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => _nativeControl;
-}
-
 class _ModernChatInputState extends ConsumerState<ModernChatInput>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const Duration _contextSuggestionDelay = Duration(milliseconds: 250);
@@ -791,6 +724,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   TextRange? _currentPromptRange;
   int _promptSelectionIndex = 0;
   bool _isContextSuggestionLoading = false;
+  bool _contextSearchFailed = false;
   List<_ComposerContextSuggestion> _contextSuggestions =
       const <_ComposerContextSuggestion>[];
   int _contextSuggestionRequestId = 0;
@@ -2494,6 +2428,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final int requestId = ++_contextSuggestionRequestId;
 
     setState(() {
+      _contextSearchFailed = false;
       _isContextSuggestionLoading = true;
       _contextSuggestions = const <_ComposerContextSuggestion>[];
       _promptSelectionIndex = 0;
@@ -2527,20 +2462,29 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
     // The searches and the rows they become are conduit_core's
     // (composer_commands.dart); this adds the icons.
-    final search = await searchComposerContext(
-      api,
-      query: query,
-      includeNotes: ref.read(notesFeatureEnabledProvider),
-      // As soon as the notes search is refused, not after the slower ones.
-      onNotesForbidden: () {
-        if (mounted &&
-            !_isDeactivated &&
-            identical(ref.read(apiServiceProvider), api) &&
-            sameOpenWebUiSession(ref.read(authTokenProvider3), token)) {
-          ref.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
-        }
-      },
-    );
+    ComposerContextSearch? search;
+    try {
+      search = await searchComposerContext(
+        api,
+        query: query,
+        includeNotes: ref.read(notesFeatureEnabledProvider),
+        // As soon as the notes search is refused, not after the slower ones.
+        onNotesForbidden: () {
+          if (mounted &&
+              !_isDeactivated &&
+              identical(ref.read(apiServiceProvider), api) &&
+              sameOpenWebUiSession(ref.read(authTokenProvider3), token)) {
+            ref.read(notesFeatureEnabledProvider.notifier).setEnabled(false);
+          }
+        },
+      );
+    } catch (error) {
+      DebugLogger.warning(
+        'context suggestion search failed',
+        scope: 'chat/context',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
 
     if (!mounted || _isDeactivated) return;
     if (requestId != _contextSuggestionRequestId) return;
@@ -2549,9 +2493,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     final List<_ComposerContextSuggestion> suggestions = [
       for (final suggestion in buildComposerContextSuggestions(
-        notes: search.notes,
-        bases: search.bases,
-        files: search.files,
+        notes: search?.notes ?? const [],
+        bases: search?.bases ?? const [],
+        files: search?.files ?? const [],
         untitledLabel: l10n.untitled,
         knowledgeBaseLabel: l10n.knowledgeBase,
         fileLabel: l10n.file,
@@ -2577,6 +2521,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     setState(() {
       _isContextSuggestionLoading = false;
+      _contextSearchFailed = search == null;
       _contextSuggestions = suggestions;
       if (suggestions.isEmpty) {
         _promptSelectionIndex = 0;
@@ -3576,11 +3521,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       context,
       overlayColor: overlayColor,
       borderColor: borderColor,
-      child: AdaptiveListTile(
-        title: Text(l10n.browseKnowledgeBase),
-        subtitle: Text(l10n.knowledgePickerHint),
-        leading: const Icon(Icons.folder_outlined),
-        onTap: () => _openKnowledgePicker(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_contextSearchFailed) const SuggestionSearchFailed(),
+          AdaptiveListTile(
+            title: Text(l10n.browseKnowledgeBase),
+            subtitle: Text(l10n.knowledgePickerHint),
+            leading: const Icon(Icons.folder_outlined),
+            onTap: () => _openKnowledgePicker(),
+          ),
+        ],
       ),
     );
   }
@@ -4494,6 +4445,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       );
     }
 
+    final voiceCallOffered =
+        widget.onVoiceCall != null && ref.watch(voiceCallAllowedProvider);
+
     // Keep focused single-line input compact. Move to the two-tier shell only
     // when the text becomes multiline or selected quick pills need a row.
     // At accessibility text sizes, keeping the growing controls and editable
@@ -4511,6 +4465,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       files: hasFiles,
       uploading: !allUploadsComplete,
       sendingDraft: _sendingDraft,
+      voiceCall: voiceCallOffered,
     );
     final bool showCompactComposer =
         conduitSystemControlScaleOf(context) <=
@@ -4636,6 +4591,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 allUploadsComplete,
                 hasUploadsInProgress,
                 canStop: canStop,
+                voiceCallOffered: voiceCallOffered,
+                startsVoiceCall: busyActions.voiceCall,
                 dense: true,
               ),
             ],
@@ -4735,6 +4692,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   allUploadsComplete,
                   hasUploadsInProgress,
                   canStop: canStop,
+                  voiceCallOffered: voiceCallOffered,
+                  startsVoiceCall: busyActions.voiceCall,
                   dense: true,
                 ),
               ],
@@ -5555,6 +5514,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     bool allUploadsComplete,
     bool hasUploadsInProgress, {
     required bool canStop,
+    required bool voiceCallOffered,
+    required bool startsVoiceCall,
     bool dense = false,
   }) {
     final double buttonSize = conduitScaledControlExtent(
@@ -5666,11 +5627,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // VOICE CALL variant when no text is present and the account may call.
     // Otherwise fall back to a muted send button.
-    if (widget.onVoiceCall != null && ref.watch(voiceCallAllowedProvider)) {
-      // Not while a reply runs: in a shared chat that is another person's,
-      // which leaves no Stop in its place.
-      final bool enabledVoiceCall =
-          widget.enabled && !_isRecording && !isGenerating;
+    if (voiceCallOffered) {
+      // The core says when it starts one. Not while a reply runs: in a shared
+      // chat that is another person's, which leaves no Stop in its place.
+      final enabledVoiceCall = widget.enabled && startsVoiceCall;
       return AdaptiveTooltip(
         message: AppLocalizations.of(context)!.voiceCallTitle,
         excludeFromSemantics: true,

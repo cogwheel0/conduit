@@ -38,6 +38,14 @@ final class AddressAtStart {
         (!inUse ||
             server.selectedEndpoint(selection[serverId]).id == endpoint.id);
   }
+
+  /// Whether [other] is of the same address, account and settings.
+  bool sameAs(AddressAtStart other) =>
+      other.serverId == serverId &&
+      other.endpoint.id == endpoint.id &&
+      other.endpoint.sameConnection(endpoint) &&
+      other.inUse == inUse &&
+      other.accountId == accountId;
 }
 
 /// What [SavedAddressMove.moveServerAddress] came to.
@@ -63,10 +71,10 @@ typedef AddressSession = ({
 
 extension SavedAddressMove on OptimizedStorageService {
   /// Writes a server's addresses as [edit] leaves them, in their order, and
-  /// with [use] the one in use from then on: all in one write, and only while
-  /// the server is as the operation began with it ([start]) and [use] is
-  /// reached as given. Else, and when the write fails or [atWrite] or [edit]
-  /// throws, nothing has changed.
+  /// with [use], which [edit] puts first, the one in use from then on: all in
+  /// one write, and only while the server is as the operation began with it
+  /// ([start]) and [use] is reached as given. Else, and when the write fails or
+  /// [atWrite] or [edit] throws, nothing has changed.
   Future<AddressMoveOutcome> moveServerAddress(
     AddressAtStart start, {
     required List<OpenWebUiEndpoint> Function(List<OpenWebUiEndpoint> endpoints)
@@ -98,6 +106,15 @@ extension SavedAddressMove on OptimizedStorageService {
       // stays so with it.
       if (use != null) selection[serverId] = use.id;
       try {
+        // The choice is kept beside the addresses, not with them. Without one
+        // the first is used, so a start after only one of the two was written
+        // is on the address the addresses put first.
+        if (use != null) {
+          await PreferencesStore.putChecked(
+            PreferenceKeys.openWebUiEndpointHint,
+            jsonEncode({...selection}..remove(serverId)),
+          );
+        }
         await _editServerEndpointsUnlocked(
           serverId,
           edit,
@@ -120,14 +137,18 @@ extension SavedAddressMove on OptimizedStorageService {
         } else {
           selection[serverId] = before;
         }
+        if (use != null) await _writeEndpointHint();
         rethrow;
       }
-      if (use != null && before != use.id) {
-        // As for a choice alone: addresses already in this order wrote nothing.
-        _serverOwnershipRevision++;
-        _stagedServerConfigCandidate = null;
-        _cacheManager.invalidate(OptimizedStorageService._activeServerIdKey);
-        _cacheRegistry(await _registryForWriteUnlocked());
+      if (use != null) {
+        if (before != use.id) {
+          // As for a choice alone: addresses already in this order wrote
+          // nothing.
+          _serverOwnershipRevision++;
+          _stagedServerConfigCandidate = null;
+          _cacheManager.invalidate(OptimizedStorageService._activeServerIdKey);
+          _cacheRegistry(await _registryForWriteUnlocked());
+        }
         await _writeEndpointHint();
       }
       return AddressMoveOutcome.moved;
