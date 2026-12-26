@@ -368,6 +368,76 @@ void main() {
     check(sent.skip(4)).deepEquals(['Bearer ${token(3)}']);
   });
 
+  test('a second try whose token ran out is renewed through another client, '
+      'and goes out again as the same session', () async {
+    String token(int exp) =>
+        sessionToken(user: 'user-1', session: 'session-a', exp: exp);
+    const server = ServerConfig(
+      id: 'server',
+      name: 'Server',
+      url: 'https://server.example',
+    );
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: server,
+      workerManager: workerManager,
+      authToken: token(1),
+    );
+    // As the app renews: over a client that is signed in as nobody.
+    final renewing = ApiService(
+      serverConfig: server,
+      workerManager: workerManager,
+    );
+    addTearDown(() {
+      api.dispose();
+      renewing.dispose();
+      workerManager.dispose();
+    });
+    const refresh = '/api/v1/auths/sessions/refresh';
+    final sent = <String>[];
+    final adapter = _AnsweringAdapter((options) {
+      final bearer = options.headers[HttpHeaders.authorizationHeader];
+      final path = options.uri.path;
+      sent.add(path == '/one' ? '$path $bearer' : path);
+      return switch (path) {
+        '/api/config' => (
+          200,
+          '{"status":true,"version":"0.14.3",'
+              '"features":{"enable_calendar":true}}',
+        ),
+        refresh => (200, '{}'),
+        _ when bearer == 'Bearer ${token(2)}' => (200, 'true'),
+        // Its token runs out before the second try.
+        _ when sent.contains('/api/config') => (
+          401,
+          '{"detail":"Your session has expired or the token is invalid. '
+              'Please sign in again."}',
+        ),
+        _ => (404, '"404 page not found"'),
+      };
+    });
+    api.dio.httpClientAdapter = adapter;
+    renewing.dio.httpClientAdapter = adapter;
+    api.setAuthCallbacks(
+      renewSession: (stale) async {
+        await renewing.dio.post<dynamic>(refresh, data: const {});
+        api.updateAuthToken(token(2));
+        return token(2);
+      },
+    );
+
+    final answer = await api.sureOf404(() => api.dio.get<dynamic>('/one'));
+
+    check(answer.data).equals(true);
+    check(sent).deepEquals([
+      '/one Bearer ${token(1)}',
+      '/api/config',
+      '/one Bearer ${token(1)}',
+      refresh,
+      '/one Bearer ${token(2)}',
+    ]);
+  });
+
   test('server settings answered as to nobody are asked for again as the '
       'account, once its session is renewed', () async {
     String token(int exp) =>
@@ -842,6 +912,32 @@ final class _RecordingAdapter implements HttpClientAdapter {
     return ResponseBody.fromString(
       '{}',
       200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Answers each request with a status and JSON.
+class _AnsweringAdapter implements HttpClientAdapter {
+  _AnsweringAdapter(this.answer);
+
+  final (int, String) Function(RequestOptions options) answer;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final (status, body) = answer(options);
+    return ResponseBody.fromString(
+      body,
+      status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },

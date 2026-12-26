@@ -58,6 +58,12 @@ pub fn frame_start() -> AnyElement {
         // The first thing painted, so everything is laid out by now, and
         // what floats over the window is noted.
         |_, _, window, cx| {
+            #[cfg(target_os = "macos")]
+            window.on_mouse_event(|_: &gpui_kit::ScrollEvent, phase, _, _| {
+                if phase == gpui_kit::DispatchPhase::Capture {
+                    super::page_scroll::chat_saw();
+                }
+            });
             let over = conduit_components::views::overlays::overlays(window, cx);
             let key = window_key(window);
             FRAMES.with(|f| {
@@ -395,10 +401,12 @@ fn placed(view: Rc<InlineWebView>) -> AnyElement {
                     let clip = free(window);
                     placed.place(bounds, clip);
                     // The native view takes the clicks over its part; GPUI
-                    // content under it must not.
+                    // content under it must not. What a page leaves of a
+                    // scroll is the chat's ([`super::page_scroll`]).
                     let visible = bounds.intersect(&clip);
-                    (visible.size.width > px(0.) && visible.size.height > px(0.))
-                        .then(|| window.insert_hitbox(visible, HitboxBehavior::BlockMouse))
+                    (visible.size.width > px(0.) && visible.size.height > px(0.)).then(|| {
+                        window.insert_hitbox(visible, HitboxBehavior::BlockMouseExceptScroll)
+                    })
                 },
                 |_, _, _, _| {},
             )

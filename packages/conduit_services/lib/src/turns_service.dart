@@ -161,6 +161,7 @@ part 'queue_service.dart';
 part 'turns_columns.dart';
 part 'turns_earlier.dart';
 part 'turns_held.dart';
+part 'turns_merge.dart';
 part 'turns_model.dart';
 part 'turns_pending.dart';
 part 'turns_turn.dart';
@@ -1156,7 +1157,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     if (previous?.id == next?.id) return;
     if (!isActiveConversationInPlaceRemap(_container, previous?.id, next?.id)) {
-      if (TemporaryChats.isUnstored(previous)) temporary.left(previous!.id);
+      if (TemporaryChats.isUnstored(previous)) {
+        final deleted = _container.read(deletedTemporaryChatsProvider);
+        deleted.contains(previous!.id)
+            ? temporary.delete(previous.id)
+            : temporary.left(previous.id);
+      }
       _events.emit(
         ConduitEventSpecs.chatsOpenChanged,
         OpenChat(chatId: next?.id),
@@ -2703,141 +2709,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
-  /// Merge Responses: [MergeTurn.sourceIds] (by default, the answers a
-  /// merge may read) merged into one response and saved on
-  /// [MergeTurn.targetId], through the core's merge, in the chat's scope.
-  /// The text goes out as `messages.merge`, at most one frame per tick, and
-  /// once more as it ends. [MergeTurn.stop] stops the running merge.
-  Future<MergeStarted> merge(MergeTurn request) async {
-    final account = AccountScope.capture(_container);
-    if (_moved(request.chatId) case final moved?) {
-      request = request.copyWith(chatId: await moved);
-    }
-    if (request.stop) {
-      final session = _sessionOf(request.chatId);
-      final running = session?.merge;
-      if (session != null && running != null && !session.scope.isDisposed) {
-        await session.scope.container
-            .read(comparisonMergeProvider.notifier)
-            .cancel();
-      }
-      return MergeStarted(targetId: running?.targetId ?? request.targetId);
-    }
-    // An answer named twice would be weighed twice.
-    if (request.sourceIds.toSet().length != request.sourceIds.length) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{'reason': 'notMergeable'},
-        debugMessage: 'an answer is named more than once',
-      );
-    }
-    _refuseTemporary(request.chatId);
-    final session = await _sessionFor(request.chatId, account: account);
-    var started = false;
-    // Reserved before the first await, so a second merge, or a send, edit
-    // or regenerate ([_requireIdle]), is refused while this one is admitted.
-    _Merge? run;
-    _Claim? claim;
-    try {
-      if (isRunning(session.chatId ?? request.chatId) ||
-          session.merge != null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.conflict,
-          args: <String, String>{'reason': 'busy'},
-          debugMessage: 'that chat is answering or merging already',
-        );
-      }
-      run = _Merge(
-        chatId: request.chatId,
-        messageId: request.messageId,
-        targetId: request.targetId,
-      );
-      session.merge = run;
-      claim = await _requireIdle(session, admitting: run);
-      final displayed = session.scope.messages
-          .where((m) => m.id == request.messageId && m.role == 'assistant')
-          .lastOrNull;
-      if (displayed == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.notFound,
-          debugMessage: 'no such answer in that conversation',
-        );
-      }
-      final group = ChatComparisonGroup.fromMessage(displayed);
-      final answers = <String, ChatComparisonAnswer>{
-        for (final slot in group.slots)
-          for (final answer in slot.answers) answer.messageId: answer,
-      };
-      final target = answers[request.targetId];
-      final sources = request.sourceIds.isEmpty
-          ? group.mergeableAnswers(shownId: request.targetId)
-          : <ChatComparisonAnswer>[
-              for (final id in request.sourceIds) ?answers[id],
-            ];
-      final parentId = group.parentId;
-      if (!group.isComparison ||
-          target == null ||
-          parentId == null ||
-          sources.length < 2 ||
-          // Every answer named must be one of this question's.
-          (request.sourceIds.isNotEmpty &&
-              sources.length != request.sourceIds.length) ||
-          !target.isMergeable ||
-          sources.any((answer) => !answer.isMergeable)) {
-        throw const RpcError(
-          code: ConduitErrorCodes.invalidParams,
-          args: <String, String>{'reason': 'notMergeable'},
-          debugMessage: 'those answers cannot be merged',
-        );
-      }
-      final scope = _actOn(session);
-      final model = target.model ?? displayed.model ?? '';
-      account.require('the merge started');
-      // The account it runs under: its notice, when it ends, is that
-      // account's only.
-      final switches = _container.read(accountSwitchCountProvider);
-      // The hold [_sessionFor] took is the merge's now; [_endMerge] lets it
-      // go.
-      final admitted = run;
-      started = true;
-      run.ticker = Timer.periodic(
-        _deltaInterval,
-        (_) => _emitMerge(session, admitted),
-      );
-      final merging = scope
-          .read(comparisonMergeProvider.notifier)
-          .merge(
-            targetMessageId: target.messageId,
-            displayedMessageId: displayed.id,
-            parentMessageId: parentId,
-            model: model,
-            responses: <String>[
-              for (final answer in sources) answer.sourceText,
-            ],
-          );
-      unawaited(
-        merging.then<void>(
-          (_) => _endMerge(session, admitted, switches: switches),
-          onError: (Object error) => _endMerge(
-            session,
-            admitted,
-            switches: switches,
-            error: error is ComparisonMergeException
-                ? error.reason.name
-                : ComparisonMergeFailure.failed.name,
-          ),
-        ),
-      );
-      return MergeStarted(targetId: target.messageId);
-    } finally {
-      claim?.end();
-      if (!started) {
-        if (run != null && identical(session.merge, run)) session.merge = null;
-        _release(session);
-      }
-    }
-  }
-
   /// The merged text [run] writes, as the scope's transcript has it now.
   String _mergeText(_ChatSession session, _Merge run) {
     if (session.scope.isDisposed) return run.text;
@@ -2934,7 +2805,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     var closing = false;
     _Claim? claim;
     // The app's temporary chat is gone once the app opens another, which it
-    // may do during any of the save's waits, the server's too.
+    // may do during any of the save's waits.
     void refuseIfLeft() {
       if (appChat && chatId != _appChatId()) {
         throw const RpcError(
@@ -2972,10 +2843,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);
       // Asked again as the request goes out.
+      Conversation? aside;
       final outcome = await saveTemporaryChat(
         scope,
-        isCurrentOwner: () => !temporary.isDeleted(chatId),
+        isDeleted: () => temporary.isDeleted(chatId),
+        onSavedAside: (saved) => aside = saved,
       );
+      // The app opened another chat once the server had been asked: this one
+      // is saved all the same, and a window that still shows it goes on in it.
+      _refuseDeleted(chatId);
+      if (aside case final saved?) return _savedAs(chatId, saved.id);
       if (outcome == TemporaryChatSaveOutcome.skipped) {
         _refuseDeleted(chatId);
         refuseIfLeft();
@@ -2994,15 +2871,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the chat could not be saved (${outcome.name})',
         );
       }
-      temporary.goesOnAs(chatId, saved.id);
-      _directFiles?.goesOnAs(chatId, saved.id);
-      _events.emit(
-        ConduitEventSpecs.routeRemap,
-        RouteRemap(fromId: chatId, toId: saved.id),
-      );
-      _announce(saved.id);
       closing = true;
-      return ChatForked(chatId: saved.id);
+      return _savedAs(chatId, saved.id);
     } finally {
       session.saving = false;
       claim?.end();
@@ -3013,6 +2883,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _close(session);
       }
     }
+  }
+
+  /// The temporary chat [chatId] is the stored [savedId] from now on, for what
+  /// is kept under its id and for the windows.
+  ChatForked _savedAs(String chatId, String savedId) {
+    temporary.goesOnAs(chatId, savedId);
+    _directFiles?.goesOnAs(chatId, savedId);
+    _events.emit(
+      ConduitEventSpecs.routeRemap,
+      RouteRemap(fromId: chatId, toId: savedId),
+    );
+    _announce(savedId);
+    return ChatForked(chatId: savedId);
   }
 
   /// An answer's rating as the server holds it: what the rating sheet

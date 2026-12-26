@@ -16,7 +16,6 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show openWebUiSessionKeyProvider;
 import 'package:conduit_core/models/openwebui_registry.dart'
     show OpenWebUiRegistry, isCapturedSessionHeader;
-import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -643,22 +642,12 @@ final class AccountsService {
 
     final config =
         joined ??
-        ServerConfig(
+        ServersService.configOf(
+          draft,
           id: _uuid.v4(),
           name: name,
           url: url,
-          customHeaders: draft.customHeaders ?? const <String, String>{},
-          isActive: true,
-          allowSelfSignedCertificates: draft.allowSelfSignedCertificates,
-          tailscaleRouting: ServerTailscaleRouting.fromStorage(
-            draft.tailscaleRouting,
-          ),
-          mtlsCertificateChainPem: draft.mtlsCertificateChainPem,
-          mtlsCertificateLabel: draft.mtlsCertificateLabel,
-          mtlsPrivateKeyPem: draft.mtlsPrivateKeyPem,
-          mtlsPrivateKeyLabel: draft.mtlsPrivateKeyLabel,
-          mtlsPrivateKeyPassword: draft.mtlsPrivateKeyPassword,
-        );
+        ).copyWith(isActive: true);
     // With an account in use this is an addition, which the core tracks so a
     // sign-in screen can go back to that account; the very first account is
     // simply the account.
@@ -666,7 +655,7 @@ final class AccountsService {
     bool Function()? stillAdding;
     void Function()? endAddition;
     if (activeId != null) {
-      addition.begin(activeId);
+      addition.begin(PrimaryAccountRef.openWebUi(activeId));
       stillAdding = addition.stillInProgress();
       endAddition = addition.endLater();
     }
@@ -948,7 +937,7 @@ final class AccountsService {
     final origin = _container.read(accountAdditionOriginProvider);
     if (origin == null) return;
     final active = _container.read(settledActiveAccountIdProvider);
-    if (active != null && active != origin) {
+    if (active != null && origin != PrimaryAccountRef.openWebUi(active)) {
       _container.read(accountAdditionOriginProvider.notifier).end(origin);
     }
   }

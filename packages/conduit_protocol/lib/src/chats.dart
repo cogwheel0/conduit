@@ -422,9 +422,9 @@ abstract class ChatFileDto with _$ChatFileDto {
 
 /// How an answer was produced, in the figures people read.
 ///
-/// Computed by the core's `UsageSummary` from whichever of the four shapes
-/// the provider used, so a field is null when that provider did not say --
-/// never zero.
+/// Computed by the core's `UsageSummary` from whatever shape the provider used:
+/// a field is null when it did not say, never zero. Hermes's own speed is its
+/// average over its last model calls, not this answer's: a line of its own.
 @freezed
 abstract class ChatUsageDto with _$ChatUsageDto {
   const factory ChatUsageDto({
@@ -437,6 +437,7 @@ abstract class ChatUsageDto with _$ChatUsageDto {
     double? totalSeconds,
     double? queueSeconds,
     double? loadSeconds,
+    double? hermesRecentCallsPerSecond,
 
     /// The context window of the model that answered, in tokens, when the
     /// model says (or one is set for a Direct model).

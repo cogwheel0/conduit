@@ -4,6 +4,22 @@ part of 'hermes_desktop_api_service.dart';
 const int _kMaxHermesRememberedUsage = 64;
 
 extension _HermesDesktopContext on HermesDesktopApiService {
+  /// Keeps the usage the end of a turn, [event], brings, and [tell]s what that
+  /// turn took. One settled before it ran took nothing.
+  void _noteTurnUsage(
+    String storedId,
+    HermesDesktopEvent event, {
+    required void Function(HermesRunEvent) tell,
+  }) {
+    if (event.payload['usage'] case final Map usage) {
+      _rememberTurnUsage(storedId, usage);
+    }
+    if (const ['cancelled', 'steered'].contains(event.payload['outcome'])) {
+      return;
+    }
+    if (_turnUsage[event] case final turn?) tell(turn);
+  }
+
   void _rememberTurnUsage(String storedId, Map<dynamic, dynamic> usage) {
     _lastTurnUsage.remove(storedId);
     if (_lastTurnUsage.length >= _kMaxHermesRememberedUsage) {
@@ -108,10 +124,7 @@ extension _HermesDesktopContext on HermesDesktopApiService {
   /// session info, and an ordinary turn's error, say nothing about it. The
   /// watch is the session's: a reconnect that gives it a new runtime id
   /// moves the watch there.
-  void _watchPendingCompaction(
-    HermesSessionBinding binding,
-    String storedId,
-  ) {
+  void _watchPendingCompaction(HermesSessionBinding binding, String storedId) {
     final session = binding.storedId;
     unawaited(_pendingCompactions.remove(session)?.cancel());
     late final _PendingCompaction watch;

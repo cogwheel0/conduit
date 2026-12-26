@@ -265,3 +265,29 @@ fn a_key_never_answers_the_card_under_the_one_shown(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(daemon.calls::<methods::ChatPromptsDecide>().len(), 1);
 }
+
+/// Left while its answer is being written, a held question alerts a second
+/// later: what the answer adds is no change of what is seen.
+#[gpui_kit::test]
+fn an_answer_that_goes_on_does_not_put_an_alert_off(cx: &mut TestAppContext) {
+    use crate::desktop::alerts;
+    let (daemon, stores, view, vcx, _temp) = bench(cx);
+    daemon.returns::<methods::ChatsSetShown>(conduit_protocol::OkResult { ok: true });
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    view.update_in(vcx, |v, window, cx| {
+        v.open_chat("chat-q".into(), window, cx);
+        v.set_shown(true, cx);
+    });
+    vcx.run_until_parked();
+    let held = asked("r1", UiRequestKind::Confirm, Some("chat-q"));
+    vcx.update(|_, cx| alerts::hold_for_test(&held, cx));
+    let store = view.read_with(vcx, |v, _| v.chat.as_ref().unwrap().store.clone());
+    view.update(vcx, |v, cx| v.set_shown(false, cx));
+    for _ in 0..3 {
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(alerts::LEAVING_SETTLES / 2);
+        store.update(vcx, |_, cx| cx.notify());
+    }
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
+}

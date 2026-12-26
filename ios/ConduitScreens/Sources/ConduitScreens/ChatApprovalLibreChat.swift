@@ -20,6 +20,8 @@ extension ChatApprovalModel {
     public var decisions: [String]
     /// The last answer could not be sent: answer again.
     public var failed: Bool
+    /// Set with `failed` when Tailscale held it back.
+    public var heldBack: AlwaysRefusal?
     /// Why the services did not take the last answer (`invalidArguments`,
     /// `empty`, `notAllowed`).
     public var refusal: String?
@@ -48,6 +50,7 @@ extension ChatApprovalModel {
     /// Its place among the questions the run asked, when there are several.
     public var progress: Progress?
     public var failed: Bool
+    public var heldBack: AlwaysRefusal?
     public var refusal: String?
     public var again: LibreChatAgain?
   }
@@ -82,7 +85,7 @@ extension ChatApprovalModel {
       requestId: request.requestId, chatId: chatId, tool: request.messageArgs["title"] ?? "",
       description: (request.messageArgs["message"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
       arguments: marks.text("arguments"), editable: marks.text("editableArguments"), decisions: decisions,
-      failed: marks.failed, refusal: marks.refusal, again: again)
+      failed: marks.failed, heldBack: marks.heldBack, refusal: marks.refusal, again: again)
   }
 
   /// A LibreChat question for the app's open chat, as the request puts it:
@@ -124,7 +127,8 @@ extension ChatApprovalModel {
           lockedAnswer: nil)
       ]),
       libreChat: LibreChatAsk(
-        title: text, progress: progress, failed: marks.failed, refusal: marks.refusal, again: again))
+        title: text, progress: progress, failed: marks.failed, heldBack: marks.heldBack, refusal: marks.refusal,
+        again: again))
   }
 
   /// The chat a LibreChat request is for: `messageArgs.chatId`, or the
@@ -147,6 +151,7 @@ extension ChatApprovalModel {
     }
 
     var failed: Bool { detail["failed"] == .bool(true) }
+    var heldBack: AlwaysRefusal? { AlwaysRefusal(heldBack: detail) }
     var refusal: String? { text("refusal").isEmpty ? nil : text("refusal") }
     var typed: String? {
       if case .string(let value) = detail["typed"] { return value }

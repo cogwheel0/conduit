@@ -2,15 +2,33 @@ import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/network/server_origin.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/user_avatar_utils.dart';
-
-/// Regex matching OpenWebUI mention tags:
-/// `<@M:model_id|Label>` or `<@U:user_id|Name>`.
-final mentionRegex = RegExp(r'<@[A-Z]:([^|>]+)\|([^>]+)>');
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show Mention, MentionScanner;
 
 /// Strips OpenWebUI mention markup, keeping only the
 /// display label prefixed with @.
 String stripMentions(String content) =>
-    content.replaceAllMapped(mentionRegex, (m) => '@${m.group(2)}');
+    replaceMentions(content, (label) => '@$label');
+
+/// [content] with each mention that has a label replaced by what [shown]
+/// makes of the label.
+String replaceMentions(String content, String Function(String label) shown) {
+  if (!content.contains('<@')) return content;
+  final buffer = StringBuffer();
+  var copied = 0;
+  for (final mention in labelledMentions(content)) {
+    buffer
+      ..write(content.substring(copied, mention.start))
+      ..write(shown(mention.label!));
+    copied = mention.end;
+  }
+  buffer.write(content.substring(copied));
+  return buffer.toString();
+}
+
+/// The mentions of [content] that have a label, in order.
+Iterable<Mention> labelledMentions(String content) =>
+    MentionScanner(content).where((mention) => mention.label != null);
 
 /// Whether [message] was sent by a model (has model_id
 /// in meta).

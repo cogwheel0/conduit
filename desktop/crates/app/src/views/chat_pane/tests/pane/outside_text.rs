@@ -1076,7 +1076,7 @@ fn the_drafts_settings_stay_with_it(cx: &mut TestAppContext) {
             empty_by_hand(&pane, vcx);
         }
         assert_draft_is_back(&pane, vcx);
-        let back = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params.clone());
+        let back = pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_params());
         assert_eq!(back, settings);
     }
 }

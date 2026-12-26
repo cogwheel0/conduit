@@ -157,7 +157,7 @@
       arguments.text = tool.shownArguments
       arguments.isHidden = tool.arguments.isEmpty
       if failed || tool.failed {
-        problem.text = strings.libreChatAnswerFailed
+        problem.text = (failed ? nil : tool.heldBack?.words(strings)) ?? strings.libreChatAnswerFailed
       } else if tool.refusal == "invalidArguments" {
         problem.text = strings.workspaceModelInvalidJson
       } else {

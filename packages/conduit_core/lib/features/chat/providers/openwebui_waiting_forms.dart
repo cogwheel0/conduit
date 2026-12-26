@@ -22,6 +22,11 @@ import 'package:conduit_core/services/socket_service.dart';
 /// overrides this off, as a form sent again reaches no scope.
 final openWebUiFormsRejoinProvider = Provider<bool>((ref) => true);
 
+/// Whether what Open WebUI asks in a chat the person has left waits there for
+/// them to open it: where the app shows its chats on a page of its own. A
+/// host of windows overrides this off, as its chats' scopes hold their own.
+final openWebUiLeftQuestionsProvider = Provider<bool>((ref) => true);
+
 /// How long after a join is answered Open WebUI has to send a waiting form
 /// again: it looks for a joined session each second, so silence means it has
 /// stopped waiting.
@@ -323,7 +328,16 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     final live = kept
         ? _live()
         : shown?.read(openWebUiLivePromptProvider.notifier);
-    if (live == null) return false;
+    if (live == null) {
+      return _live()?.waitInLeftChat(
+            conversationId: chatId,
+            type: type,
+            data: asked,
+            acknowledge: ack,
+            socket: socket,
+          ) ??
+          false;
+    }
     // Held, or waiting behind another chat's prompt: the live prompt decides.
     live.handleSocketRequest(
       conversationId: chatId,

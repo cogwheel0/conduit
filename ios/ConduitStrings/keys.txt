@@ -169,6 +169,7 @@ readOnly
 temporaryChat
 nativeChatPageStepAside
 chatBackendModelUnavailable
+unableToLoadModels
 chatBackendSignInRequired
 chatBackendHermesNotSetUp
 chatBackendHermesTurnedOff
@@ -289,6 +290,7 @@ directModelToolsUnsupported
 heldReplyStillRunning
 channelSendError
 settingsUnread
+serverTakesHttpsOnly
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tailscaleAlwaysNoRoute
@@ -742,6 +744,7 @@ fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalAttachedForAnotherModel
 fileRefusalNotSentWithEdit
+fileRefusalUploadsNotAllowed
 fileRefusalNotRegenerated
 
 # The core's own lines of an answer's status timeline
@@ -751,3 +754,12 @@ chatStatusSearching
 chatStatusQuerying
 chatStatusSources
 chatStatusProcessing
+
+# The question before what a temporary chat told a Direct or Apple model goes to
+# the account's server (ios/ConduitScreens/ChatEarlierMessages.swift, standing
+# for lib/features/chat/widgets/earlier_messages_question.dart).
+earlierMessagesTitle
+earlierMessagesMessage
+earlierMessagesStaysTemporary
+earlierMessagesDocuments
+temporaryChatCannotGoOn

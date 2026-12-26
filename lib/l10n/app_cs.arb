@@ -1205,6 +1205,10 @@
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
   },
+  "usageHermesRecentSpeed": "Rychlost podle Hermesu (poslední volání modelu)",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
+  },
   "usageIncomplete": "Některé kroky nehlásily využití, takže tyto údaje mohou být nižší.",
   "@usageIncomplete": {
     "description": "Note under a reply's usage figures when the server marks its usage incomplete: some steps reported none"
@@ -7959,6 +7963,7 @@
   "fileRefusalAttachedElsewhere": "Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.",
   "queuedFileForAnotherModel": "Soubor {name} byl přiložen pro jiný model. Vyberte znovu ten model, nebo soubor odeberte.",
   "fileRefusalAttachedForAnotherModel": "Soubor {name} byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu.",
+  "fileRefusalUploadsNotAllowed": "Váš účet Open WebUI nesmí přidávat soubory. Zeptejte se správce.",
   "fileRefusalNotSentWithEdit": "Soubor {name} nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem.",
   "fileRefusalNotRegenerated": "Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.",
   "attachmentLeftOut": "Model nedostal soubor {name}, který byl v chatu dříve.",
@@ -8142,5 +8147,10 @@
   "toolSignInsDescription": "Nástroje na tomto serveru, ke kterým jste se sami přihlásili",
   "toolSignInsNone": "Nejste přihlášeni k žádnému nástroji.",
   "toolSignOutConfirm": "Odhlásit se od nástroje {tool}? Chcete-li ho znovu používat, budete se muset přihlásit.",
-  "toolSignOutFailed": "Odhlášení se nezdařilo. Zkuste to znovu."
+  "toolSignOutFailed": "Odhlášení se nezdařilo. Zkuste to znovu.",
+  "earlierMessagesTitle": "Odeslat dřívější zprávy na {server}?",
+  "earlierMessagesMessage": "{model} běží na serveru {server}. Aby bylo možné pokračovat zde, odešle se tam vše, co v tomto chatu dosud zaznělo.",
+  "earlierMessagesStaysTemporary": "Chat zůstane dočasný.",
+  "earlierMessagesDocuments": "Text vašich dokumentů zůstane v tomto zařízení.",
+  "terminalFileTooLongToCopy": "Tento soubor je na zkopírování příliš dlouhý. Místo toho ho stáhněte."
 }

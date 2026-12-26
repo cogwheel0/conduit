@@ -171,9 +171,13 @@ mixin _ChatsApi on _ApiServiceBase {
     );
     Response<dynamic> response;
     try {
-      response = await post();
+      response = await (folderId == null ? post() : sureOf404(post));
     } on DioException catch (e) {
-      if (folderId == null || e.response?.statusCode != 404) rethrow;
+      if (folderId == null ||
+          e.response?.statusCode != 404 ||
+          !isOpenWebUiError(e.response)) {
+        rethrow;
+      }
       // Sent again only as the session that asked: another account may
       // have taken this client over while the first create was out.
       if (!authSnapshotIsCurrent(session)) rethrow;

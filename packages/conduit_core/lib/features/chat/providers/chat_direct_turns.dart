@@ -1,35 +1,5 @@
 part of 'chat_providers.dart';
 
-/// [chat] with the mark that the connection of [binding] is asked last in it,
-/// so that its account's server has not had all of it.
-Conversation _askedLast(Conversation chat, DirectModelBinding binding) =>
-    chat.copyWith(
-      metadata: <String, dynamic>{
-        ...chat.metadata,
-        'backend': kDirectTransport,
-        'directProfileId': binding.profileId,
-      },
-    );
-
-/// The open [chat] as the one an answer is given again in on [route]: with its
-/// mark where the chat is stored nowhere and lacks it. The chat's model goes
-/// with it, as one that changes owner shows its own in the picker.
-Conversation _askedNext(Conversation chat, _ResolvedDirectRoute route) =>
-    isUnstoredChat(chat) && chat.metadata['backend'] != kDirectTransport
-    ? _askedLast(chat, route.binding).copyWith(model: route.model.id)
-    : chat;
-
-/// Opens [chat] with its mark ([_askedNext]), which is part of what owns it:
-/// once the run is named under that owner, and with the answer begun in it, as
-/// the transcript is read again from the chat.
-void _showAskedNext(dynamic ref, Conversation chat) => ref
-    .read(activeConversationProvider.notifier)
-    .set(
-      chat.copyWith(
-        messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
-      ),
-    );
-
 Future<_DirectConversationOwner?> _persistDirectTurnStart(
   dynamic ref, {
   required _ResolvedDirectRoute route,

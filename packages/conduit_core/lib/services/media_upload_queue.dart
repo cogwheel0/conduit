@@ -121,6 +121,61 @@ replaceOwnedStagingFileWithConvertedUpload({
 }
 
 extension _UploadExecution on MediaUploadCoordinator {
+  /// A chat whose send refuses its message: its files go nowhere. A new chat
+  /// is refused by LibreChat, or as a temporary one its account may not have,
+  /// whether or not its model is chosen. Hermes's own refusal is said where its
+  /// files are prepared. Asked once, as the file is attached: what was attached
+  /// before a right went is on its way or there already.
+  void _throwIfSendRefused(Conversation? chat, Model? model) {
+    if (chat == null && refusedAsTemporary(_ref.read, model)) {
+      throw const AttachmentRouteRefusedException(
+        ChatSendRefusal.temporaryChatNotAllowed,
+      );
+    }
+    if (chat == null && (model == null || !isLibreChatModel(model))) return;
+    final route = attachmentRouteForChat(_ref, chat: chat, model: model);
+    final refusal = route.sendRefusal;
+    if (refusal != null &&
+        (route.destination == AttachmentDestination.refused ||
+            isDirectLocalConversation(chat))) {
+      throw AttachmentRouteRefusedException(refusal);
+    }
+  }
+
+  /// The model of [chat] once one is chosen: with none, nobody knows where the
+  /// file goes. Throws when [chat] is left, or the file taken off, before.
+  Future<Model> _modelOnceChosen(
+    Conversation? chat,
+    String filePath,
+    UploadAttempt inflight,
+  ) async {
+    final owner = captureChatMutationOwner(_ref, chat);
+    while (true) {
+      final done = Completer<void>();
+      void finish() {
+        if (!done.isCompleted) done.complete();
+      }
+
+      // Through the container: Riverpod pauses the listeners of a provider
+      // nothing listens to.
+      final choice = _ref.container.listen(selectedModelProvider, (_, model) {
+        if (model != null) finish();
+      }, fireImmediately: true);
+      inflight.abortRequest = finish;
+      if (inflight.isCancelled) finish();
+      try {
+        await done.future;
+      } finally {
+        choice.close();
+        inflight.abortRequest = null;
+      }
+      _throwIfOperationNotActive(filePath, inflight);
+      final model = await chatTurnModel(_ref, chat, askedAs: owner);
+      _throwIfOperationNotActive(filePath, inflight);
+      if (model != null) return model;
+    }
+  }
+
   DirectModelSource? _directSourceOf(Model? model) => model == null
       ? null
       : _ref.read(directModelRegistryProvider).resolve(model)?.source;
@@ -143,8 +198,22 @@ extension _UploadExecution on MediaUploadCoordinator {
     // The model decides where the file goes: that of the chat it was added in.
     final chat = _ref.read(activeConversationProvider);
     final asked = nativeShareIdentity?.model ?? chatTurnModel(_ref, chat);
-    final selectedModel = asked is Future<Model?> ? await asked : asked;
+    final known = asked is Future<Model?> ? await asked : asked;
     _throwIfOperationNotActive(filePath, inflight);
+    // One tried again has its place, and a share is not taken without a model.
+    final waits =
+        known == null &&
+        nativeShareIdentity == null &&
+        inflight.attachedFor == null;
+    if (waits) {
+      _throwIfSendRefused(chat, null);
+      onLocalOwnershipAcquired?.call(inflight);
+      _captureCurrentAttachment(filePath, inflight);
+      inflight.markAccepted();
+    }
+    final selectedModel = waits
+        ? await _modelOnceChosen(chat, filePath, inflight)
+        : known;
     final place = attachedForNow(_ref.read, selectedModel);
     if ((inflight.attachedFor ??= place) != place) {
       throw OtherModelFileException(fileName);
@@ -157,30 +226,7 @@ extension _UploadExecution on MediaUploadCoordinator {
             NativeShareOwnership.durableQueue) {
       throw const NativeShareDurableOwnershipUnavailable();
     }
-    // A chat whose send refuses its message: its files go nowhere. A new chat
-    // is refused by LibreChat, or as a temporary one its account may not have,
-    // whether or not its model is chosen. Hermes's own refusal is said below.
-    // Asked once, as the file is attached: what was attached before a right
-    // went is on its way or there already.
-    if (chat == null && refusedAsTemporary(_ref.read, selectedModel)) {
-      throw const AttachmentRouteRefusedException(
-        ChatSendRefusal.temporaryChatNotAllowed,
-      );
-    }
-    if (chat != null ||
-        selectedModel != null && isLibreChatModel(selectedModel)) {
-      final route = attachmentRouteForChat(
-        _ref,
-        chat: chat,
-        model: selectedModel,
-      );
-      final refusal = route.sendRefusal;
-      if (refusal != null &&
-          (route.destination == AttachmentDestination.refused ||
-              isDirectLocalConversation(chat))) {
-        throw AttachmentRouteRefusedException(refusal);
-      }
-    }
+    _throwIfSendRefused(chat, selectedModel);
     if (selectedModel != null && isHermesModel(selectedModel)) {
       // An Open WebUI (or any other server's) chat is pushed with its
       // messages' files: refused before anything of the file is read.
@@ -266,12 +312,13 @@ extension _UploadExecution on MediaUploadCoordinator {
           filePath: filePath,
           fileName: fileName,
           isImage: isImage,
-          selectedModelSupportsImages: selectedModel.isMultimodal == true,
-          selectedModelSupportsOpenRouterPdf:
-              selectedModel.capabilities?['pdf_input'] == true,
-          maxImages: effectiveDirectMaxImagesPerRequest(
-            adapterKey: directBinding.adapterKey,
-            configured: _ref.read(directMaxImagesPerRequestProvider),
+          limits: directAttachmentLimits(
+            images: selectedModel.isMultimodal == true,
+            pdfInput: selectedModel.capabilities?['pdf_input'] == true,
+            maxImages: effectiveDirectMaxImagesPerRequest(
+              adapterKey: directBinding.adapterKey,
+              configured: _ref.read(directMaxImagesPerRequestProvider),
+            ),
           ),
           inflight: inflight,
         );
@@ -310,6 +357,20 @@ extension _UploadExecution on MediaUploadCoordinator {
     // provider rebuilds on a server switch (unlike a FutureProvider.future).
     await uploader.ready;
     _throwIfOperationNotActive(filePath, inflight);
+
+    // As above, asked once: what was attached before the right went still goes,
+    // a share's file that an earlier attempt queued too.
+    final durableKey = nativeShareIdentity == null
+        ? null
+        : nativeShareReceiptKey(nativeShareIdentity);
+    if (durableKey == null ||
+        !uploader.queue.any((item) => item.durableKey == durableKey)) {
+      await accountPermissionsRead(_ref.read);
+      _throwIfOperationNotActive(filePath, inflight);
+      if (!_ref.read(openWebUiAttachingSwitchedOnProvider)) {
+        throw const UploadsNotAllowedException();
+      }
+    }
 
     // For images: convert unsupported formats to JPEG for compatibility.
     String uploadPath = filePath;
@@ -411,9 +472,6 @@ extension _UploadExecution on MediaUploadCoordinator {
       // unlinked. The owner hold itself is memory-only and cannot close this
       // crash window.
       inflight.expectCancelHandler();
-      final durableKey = nativeShareIdentity == null
-          ? null
-          : nativeShareReceiptKey(nativeShareIdentity);
       final enqueueResult = await uploader.enqueueOrJoin(
         filePath: uploadPath,
         fileName: uploadFileName,

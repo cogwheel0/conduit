@@ -141,9 +141,13 @@ bool composerSkillsAvailable(ComposerAvailabilityRead read, Model? model) {
 }
 
 /// Whether `#` lists context for [model]: Open WebUI notes, knowledge and
-/// files, which a Hermes or LibreChat turn cannot resolve.
-bool composerContextAvailable(Model? model) =>
-    model == null || (!isHermesModel(model) && !isLibreChatModel(model));
+/// files, which a Hermes or LibreChat turn cannot resolve, and an account may
+/// have switched off ([attachingAllowedFor]).
+bool composerContextAvailable(ComposerAvailabilityRead read, Model? model) =>
+    model == null ||
+    (!isHermesModel(model) &&
+        !isLibreChatModel(model) &&
+        attachingAllowedFor(read, model));
 
 /// Whether [model] sends to a Hermes Desktop Gateway, which takes a busy
 /// turn's messages itself: to steer it, or as the next message.

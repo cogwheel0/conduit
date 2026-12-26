@@ -420,7 +420,8 @@
         break
       }
       if case .none = prompt.shown, let arrived = approval?.takeArrival() {
-        UIAccessibility.post(notification: .announcement, argument: announcement(arrived))
+        let words = [announcement(arrived), arrived.heldBack?.words(strings)].compactMap { $0 }
+        UIAccessibility.post(notification: .announcement, argument: words.joined(separator: ", "))
       }
       promptCard.backing.backgroundColor = view.backgroundColor
       var shown = false

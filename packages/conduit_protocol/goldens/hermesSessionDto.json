@@ -8,5 +8,6 @@
   "pinned": true,
   "archived": false,
   "hidden": false,
-  "running": false
+  "running": false,
+  "connection": "run1:2"
 }

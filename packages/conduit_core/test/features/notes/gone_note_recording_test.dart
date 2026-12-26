@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/notes_dao.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
@@ -21,6 +23,8 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:dio/dio.dart'
+    show HttpClientAdapter, RequestOptions, ResponseBody;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -188,6 +192,7 @@ void main() {
         ),
         workerManager: WorkerManager(),
       );
+      api.dio.httpClientAdapter = _Away();
       addTearDown(api.dispose);
       container = ProviderContainer(
         overrides: [
@@ -209,7 +214,10 @@ void main() {
       await db.notesDao.mergeServerNote(serverRaw: _herons);
     });
 
-    NoteAttachmentsController editor(Note note) {
+    NoteAttachmentsController editor(
+      Note note, {
+      void Function(NoteAudioNotice notice)? told,
+    }) {
       final controller = NoteAttachmentsController(
         container: container,
         store: store,
@@ -218,14 +226,26 @@ void main() {
         resolvedTitle: () => note.title,
         onNoteUpdated: (_) {},
         onChanged: () {},
-        onNotice: (_) {},
+        onNotice: told ?? (_) {},
       );
-      addTearDown(controller.dispose);
+      // Waits for what it still writes, under a folder that goes next.
+      addTearDown(controller.close);
       return controller;
     }
 
     Future<File> recorded() =>
         File('${root.path}/reeds.m4a').writeAsBytes(List.filled(4096, 7));
+
+    /// An editor of [note] with a recording that waits. The attempt to upload
+    /// it at once has failed: until then it can't be deleted.
+    Future<NoteAttachmentsController> recordedIn(Note note) async {
+      final open = editor(note);
+      await open.stage(await recorded());
+      while (open.isUploading) {
+        await pumpEventQueue();
+      }
+      return open;
+    }
 
     // What is left of a move that was cut off, unreadable.
     File cutOff() => File(
@@ -238,13 +258,13 @@ void main() {
       check(await db.notesDao.getNote('herons')).isNull();
     }
 
-    Future<void> foundInTheCopy() async {
+    Future<void> foundInTheCopy({int recordings = 1}) async {
       final row = (await db.select(db.notes).get()).single;
       check(row.isConflictCopy).isTrue();
       check(row.data).contains('One');
       final copy = editor(Note.fromJson(noteRowToServer(row)));
       await copy.loadPending();
-      check(copy.pending).length.equals(1);
+      check(copy.pending).length.equals(recordings);
     }
 
     test('goes whole when no recording waits for it', () async {
@@ -262,7 +282,7 @@ void main() {
     });
 
     test('leaves a copy with the recording that waits for it', () async {
-      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await recordedIn(Note.fromJson(_herons));
       await checkForDeleted();
       await foundInTheCopy();
     });
@@ -270,8 +290,7 @@ void main() {
     test('leaves a copy whose recording an editor still open on it can '
         'neither delete nor take along', () async {
       final note = Note.fromJson(_herons);
-      final open = editor(note);
-      await open.stage(await recorded());
+      final open = await recordedIn(note);
       final id = open.pending.single.id;
       final other = editor(note);
       await other.loadPending();
@@ -343,12 +362,7 @@ void main() {
       test('leaves a copy with its recording though an editor still open on it '
           '$what at that moment', () async {
         final note = Note.fromJson(_herons);
-        final open = editor(note);
-        await open.stage(await recorded());
-        // It can't be deleted while it is tried.
-        while (open.isUploading) {
-          await pumpEventQueue();
-        }
+        final open = await recordedIn(note);
         Future<void>? changed;
         store.asked = () async {
           store.asked = null;
@@ -364,7 +378,7 @@ void main() {
 
     test('leaves a copy of its copy for a recording whose manifest cannot be '
         'read for a while', () async {
-      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await recordedIn(Note.fromJson(_herons));
       await checkForDeleted();
       final first = (await db.select(db.notes).get()).single;
       final remapper = IdRemapper(db);
@@ -394,10 +408,102 @@ void main() {
       await foundInTheCopy();
     });
 
+    group('and a recording finished after that', () {
+      final note = Note.fromJson(_herons);
+      late List<NoteAudioNotice> told;
+      setUp(() => told = []);
+
+      Future<NoteAttachmentsController> finishedIn(Note note) async {
+        final open = editor(note, told: told.add);
+        await open.stage(await recorded());
+        while (open.isUploading) {
+          await pumpEventQueue();
+        }
+        return open;
+      }
+
+      /// A delete here, with its answer from the server unless [asked] alone.
+      Future<void> deletedHere({bool confirmed = true}) async {
+        await db.notesDao.tombstoneWithOutbox('herons');
+        if (confirmed) await db.notesDao.purgeReconciledNote('herons');
+      }
+
+      test('stays in a copy of it, which the editor says, as does the '
+          'next', () async {
+        await checkForDeleted();
+        check(await db.select(db.notes).get()).isEmpty();
+        final open = await finishedIn(note);
+        check(told).deepEquals([NoteAudioNotice.recordingSaved]);
+        check(open.pending).isEmpty();
+        await foundInTheCopy();
+        await finishedIn(note);
+        await foundInTheCopy(recordings: 2);
+      });
+
+      test('stays in a copy of it when it ends as the note goes', () async {
+        Future<Object?>? finished;
+        store.asked = () async {
+          store.asked = null;
+          finished = finishedIn(note);
+          await pumpEventQueue();
+        };
+        await checkForDeleted();
+        await finished!;
+        await foundInTheCopy();
+      });
+
+      test('brings back no note that was deleted here', () async {
+        for (final confirmed in [false, true]) {
+          await deletedHere(confirmed: confirmed);
+          final open = await finishedIn(note);
+          check(open.pending).length.equals(1);
+          check(told.removeLast()).equals(NoteAudioNotice.uploadFailed);
+          check(
+            (await db.select(db.notes).get()).where((row) => !row.deleted),
+          ).isEmpty();
+          await db.notesDao.purgeReconciledNote('herons');
+          await db.notesDao.mergeServerNote(serverRaw: _herons);
+        }
+      });
+
+      test('is the note\'s own when a pull has brought that back, and gone with '
+          'it when it is deleted here then', () async {
+        await checkForDeleted();
+        await db.notesDao.mergeServerNote(serverRaw: _herons);
+        await finishedIn(note);
+        var row = (await db.select(db.notes).get()).single;
+        check(row.id).equals('herons');
+        check(row.isConflictCopy).isFalse();
+
+        await deletedHere();
+        await finishedIn(note);
+        check(await db.select(db.notes).get()).isEmpty();
+      });
+
+      test('stays hidden, as before, once twenty more notes went', () async {
+        final kept = NotesDao.goneElsewhereKept;
+        for (var i = 0; i <= kept; i++) {
+          await db.notesDao.mergeServerNote(
+            serverRaw: {..._herons, 'id': 'note-$i'},
+          );
+          await db.notesDao.letGoneNoteGo('note-$i');
+        }
+        final oldest = await finishedIn(note.copyWith(id: 'note-0'));
+        check(oldest.pending).length.equals(1);
+        check(told).deepEquals([NoteAudioNotice.uploadFailed]);
+        check((await db.select(db.notes).get()).map((row) => row.id))
+            .deepEquals(['herons']);
+
+        await finishedIn(note.copyWith(id: 'note-1'));
+        check(told.last).equals(NoteAudioNotice.recordingSaved);
+        check(await db.select(db.notes).get()).length.equals(2);
+      });
+    });
+
     test('leaves a copy for an account whose id has a space at its '
         'end', () async {
       container.read(_signedIn.notifier).use(_user.copyWith(id: 'user-1 '));
-      await editor(Note.fromJson(_herons)).stage(await recorded());
+      await recordedIn(Note.fromJson(_herons));
       await checkForDeleted();
       await foundInTheCopy();
     });
@@ -444,4 +550,17 @@ class _Store extends NoteAudioUploadStore {
     await asked?.call();
     return waits;
   }
+}
+
+/// A server that cannot be reached.
+final class _Away implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => throw const SocketException('No route to host');
+
+  @override
+  void close({bool force = false}) {}
 }

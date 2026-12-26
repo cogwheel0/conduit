@@ -57,6 +57,7 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.attachedForAnotherModel =>
       l10n.fileRefusalAttachedForAnotherModel(name),
     FileRefusalReason.notSentWithEdit => l10n.fileRefusalNotSentWithEdit(name),
+    FileRefusalReason.uploadsNotAllowed => l10n.fileRefusalUploadsNotAllowed,
     FileRefusalReason.notRegenerated => l10n.fileRefusalNotRegenerated,
   };
 }

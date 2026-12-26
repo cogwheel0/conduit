@@ -240,6 +240,7 @@
       problem.text = {
         if refused { return strings.validationMissingRequired }
         if shown?.failed == true, let refusal { return refusal.words(strings) }
+        if shown?.failed != true, let heldBack = question.libreChat?.heldBack { return heldBack.words(strings) }
         if question.libreChat != nil { return strings.libreChatAnswerFailed }
         if case .clarify = question.kind { return strings.hermesClarifySendFailed }
         return strings.errorMessage

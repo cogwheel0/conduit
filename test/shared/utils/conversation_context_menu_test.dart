@@ -283,6 +283,58 @@ void main() {
     return (container: container, action: action);
   }
 
+  testWidgets('Delete and Share go while the account may not', (tester) async {
+    var permissions = kEveryChatPermission;
+    var labels = <String>[];
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiChatPermissionsProvider.overrideWith((_) => permissions),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (context, ref, _) {
+              labels = [
+                for (final action in buildConversationActionsWithFolders(
+                  context: context,
+                  ref: ref,
+                  conversation: _chat,
+                  folders: const [],
+                ))
+                  action.label,
+              ];
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    expect(labels, containsAll(['Delete', 'Share Chat', 'Rename']));
+
+    permissions = (
+      delete: false,
+      deleteMessage: true,
+      edit: true,
+      rate: true,
+      readAloud: true,
+      regenerate: true,
+      share: false,
+    );
+    container.invalidate(openWebUiChatPermissionsProvider);
+    await tester.pump();
+    expect(labels, contains('Rename'));
+    expect(labels, isNot(anyOf(contains('Delete'), contains('Share Chat'))));
+  });
+
   testWidgets('a rename whose client is rebuilt as the server takes it shows '
       'in the open chat and the list', (tester) async {
     final sent = <String?>[];

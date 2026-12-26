@@ -548,16 +548,17 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: moveConversation,
       ),
-    ConduitContextMenuAction(
-      cupertinoIcon: CupertinoIcons.delete,
-      sfSymbol: 'trash',
-      materialIcon: Icons.delete_rounded,
-      label: l10n.delete,
-      item: ChatPageMoreItem.delete,
-      destructive: true,
-      onBeforeClose: () => ConduitHaptics.mediumImpact(),
-      onSelected: deleteConversation,
-    ),
+    if (offered.delete)
+      ConduitContextMenuAction(
+        cupertinoIcon: CupertinoIcons.delete,
+        sfSymbol: 'trash',
+        materialIcon: Icons.delete_rounded,
+        label: l10n.delete,
+        item: ChatPageMoreItem.delete,
+        destructive: true,
+        onBeforeClose: () => ConduitHaptics.mediumImpact(),
+        onSelected: deleteConversation,
+      ),
   ];
 }
 

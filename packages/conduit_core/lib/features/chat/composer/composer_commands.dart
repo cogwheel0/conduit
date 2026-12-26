@@ -290,9 +290,30 @@ typedef ComposerContextSearch = ({
   bool notesForbidden,
 });
 
+/// The searches behind one list that failed, of several made together.
+final class ComposerSearchFailures {
+  (Object, StackTrace)? _first;
+
+  /// A server that refuses the account, or that has no such search, has
+  /// nothing to offer there: that is an answer.
+  void add(Object error, StackTrace stack) {
+    final status = error is DioException ? error.response?.statusCode : null;
+    if (const {401, 403, 404, 405}.contains(status)) return;
+    _first ??= (error, stack);
+  }
+
+  /// Throws the first failure unless the others [found] something to show.
+  void throwUnless({required bool found}) {
+    if (_first case (final error, final stack) when !found) {
+      Error.throwWithStackTrace(error, stack);
+    }
+  }
+}
+
 /// Searches notes (when [includeNotes]), knowledge bases and knowledge files
 /// for [query] (all of them for an empty query) in parallel. A failed
-/// search contributes no rows.
+/// search contributes no rows; with none found by the others it is thrown,
+/// since then nobody knows that nothing matches.
 ///
 /// [onNotesForbidden] runs as soon as the notes search is refused (401 or
 /// 403), without waiting for the slower searches, so notes stop being offered
@@ -308,13 +329,15 @@ Future<ComposerContextSearch> searchComposerContext(
   var bases = const <Map<String, dynamic>>[];
   var files = const <Map<String, dynamic>>[];
   var notesForbidden = false;
+  final failures = ComposerSearchFailures();
 
   Future<List<Map<String, dynamic>>> safe(
     Future<List<Map<String, dynamic>>> Function() load,
   ) async {
     try {
       return await load();
-    } catch (_) {
+    } catch (error, stack) {
+      failures.add(error, stack);
       return const <Map<String, dynamic>>[];
     }
   }
@@ -324,11 +347,14 @@ Future<ComposerContextSearch> searchComposerContext(
       () async {
         try {
           notes = await api.searchNotes(query: normalized);
-        } on DioException catch (error) {
+        } on DioException catch (error, stack) {
           final status = error.response?.statusCode;
           notesForbidden = status == 401 || status == 403;
           if (notesForbidden) onNotesForbidden?.call();
-        } catch (_) {}
+          failures.add(error, stack);
+        } catch (error, stack) {
+          failures.add(error, stack);
+        }
       }(),
     () async {
       bases = await safe(() => api.searchKnowledgeBases(query: normalized));
@@ -337,6 +363,7 @@ Future<ComposerContextSearch> searchComposerContext(
       files = await safe(() => api.searchKnowledgeFiles(query: normalized));
     }(),
   ]);
+  failures.throwUnless(found: [notes, bases, files].any((r) => r.isNotEmpty));
   return (
     notes: notes,
     bases: bases,

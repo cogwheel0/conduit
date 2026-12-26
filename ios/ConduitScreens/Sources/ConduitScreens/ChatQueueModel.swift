@@ -43,6 +43,10 @@ public final class ChatQueueModel {
     case failed
     /// The server is set to Always use Tailscale, which isn't on.
     case refused(AlwaysRefusal)
+    /// To be asked before the messages go.
+    case ask(EarlierMessages)
+    /// The account may not have the chat they wait in.
+    case cannotGoOn
     case ignored
 
     public var refusal: AlwaysRefusal? {
@@ -50,7 +54,7 @@ public final class ChatQueueModel {
     }
 
     /// The call did not reach the services: it is said, and Undo stays.
-    public var isFailure: Bool { self == .failed || refusal != nil }
+    public var isFailure: Bool { self == .failed || self == .cannotGoOn || refusal != nil }
   }
 
   public enum SendNowOutcome: Equatable, Sendable {
@@ -288,10 +292,13 @@ public final class ChatQueueModel {
   }
 
   /// Send for messages held after a failed answer, and Try Again after a
-  /// refused batch: both let the queue go again (`queue.retry`).
-  public func retry() async -> Outcome {
+  /// refused batch: both let the queue go again (`queue.retry`), `agreed`
+  /// after a yes to what it asked. With `draftId`, a refused `sendNow` of that
+  /// message goes on, with it alone.
+  public func retry(agreed: String? = nil, draftId: String? = nil) async -> Outcome {
     await change("retry") { chatId in
-      try await self.client.call(Methods.QueueRetry.self, QueueRetry(id: chatId))
+      try await self.client.call(
+        Methods.QueueRetry.self, QueueRetry(id: chatId, earlierMessages: agreed, draftId: draftId))
     }
   }
 
@@ -329,6 +336,8 @@ public final class ChatQueueModel {
   /// went with its session, or the account signed out (nothing to say).
   private static func outcome(_ error: Error) -> Outcome {
     if let refusal = AlwaysRefusal(error) { return .refused(refusal) }
+    if let earlier = (error as? RpcError).flatMap({ EarlierMessages(args: $0.args) }) { return .ask(earlier) }
+    if (error as? RpcError)?.args["reason"] == "temporaryChatCannotGoOn" { return .cannotGoOn }
     return switch (error as? RpcError)?.code {
     case .conflict: .conflict
     case .notFound, .sessionExpired: .ignored

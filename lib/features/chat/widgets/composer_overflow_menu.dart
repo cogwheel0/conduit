@@ -292,6 +292,8 @@ class _ComposerAttachmentKeyboardState
             camera: widget.onCameraCapture != null,
             web: !restrictedMode && widget.onWebAttachment != null,
             mcpContent: directMode && widget.onMcpContent != null,
+            filesAllowed: attachingAllowedFor(ref.watch, selectedModel),
+            webAllowed: webPagesAllowedFor(ref.watch, selectedModel),
           ),
         ).where((item) {
           if (widget.localAttachmentsOnly || libreChatMode) {
@@ -574,53 +576,58 @@ class _ComposerAttachmentKeyboardState
           );
 
     final listItems = <Widget>[
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // The same grid as the native iOS panel: equal columns that all
-            // fit, balanced rows (3 + 2 rather than 4 + 1), and at least
-            // three columns.
-            final rows = composerAttachmentGridRows(
-              count: attachments.length,
-              availableWidth: constraints.maxWidth,
-            );
-            final columns = composerAttachmentGridColumns(
-              count: attachments.length,
-              availableWidth: constraints.maxWidth,
-            );
-            var index = 0;
-            final rowWidgets = <Widget>[];
-            for (final count in rows) {
-              final tiles = attachments.sublist(index, index + count);
-              index += count;
-              rowWidgets.add(
-                Row(
-                  // A name that wraps makes only its own tile taller.
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var column = 0; column < columns; column++) ...[
-                      if (column > 0)
-                        const SizedBox(width: _attachmentTileSpacing),
-                      Expanded(
-                        child: column < tiles.length
-                            ? tiles[column]
-                            : const SizedBox.shrink(),
-                      ),
+      if (attachments.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // The same grid as the native iOS panel: equal columns that all
+              // fit, balanced rows (3 + 2 rather than 4 + 1), and at least
+              // three columns.
+              final rows = composerAttachmentGridRows(
+                count: attachments.length,
+                availableWidth: constraints.maxWidth,
+              );
+              final columns = composerAttachmentGridColumns(
+                count: attachments.length,
+                availableWidth: constraints.maxWidth,
+              );
+              var index = 0;
+              final rowWidgets = <Widget>[];
+              for (final count in rows) {
+                final tiles = attachments.sublist(index, index + count);
+                index += count;
+                rowWidgets.add(
+                  Row(
+                    // A name that wraps makes only its own tile taller.
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var column = 0; column < columns; column++) ...[
+                        if (column > 0)
+                          const SizedBox(width: _attachmentTileSpacing),
+                        Expanded(
+                          child: column < tiles.length
+                              ? tiles[column]
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
+                );
+              }
+              return Column(
+                key: const ValueKey('composer-attachment-action-grid'),
+                children: withVerticalSpacing(
+                  rowWidgets,
+                  _attachmentTileSpacing,
                 ),
               );
-            }
-            return Column(
-              key: const ValueKey('composer-attachment-action-grid'),
-              children: withVerticalSpacing(rowWidgets, _attachmentTileSpacing),
-            );
-          },
+            },
+          ),
         ),
-      ),
       if (featureTiles.isNotEmpty) ...[
-        const SizedBox(height: Spacing.sm + Spacing.xs),
+        if (attachments.isNotEmpty)
+          const SizedBox(height: Spacing.sm + Spacing.xs),
         ...featureTiles,
       ],
       if (!restrictedMode && widget.onCompareModels != null)
@@ -706,7 +713,8 @@ class _ComposerAttachmentKeyboardState
             padding: const EdgeInsets.only(top: Spacing.md),
             itemCount: listItems.length,
             itemBuilder: (_, i) => Padding(
-              padding: i == 0
+              // The tiles have their own.
+              padding: i == 0 && attachments.isNotEmpty
                   ? EdgeInsets.zero
                   : const EdgeInsets.symmetric(horizontal: Spacing.md),
               child: listItems[i],

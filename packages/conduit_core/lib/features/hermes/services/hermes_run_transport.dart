@@ -31,6 +31,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
+import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 
 export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
     show kMaxHermesOpaqueIdentifierCharacters;
@@ -2242,6 +2243,9 @@ void _handleEvent(
 
     case HermesPromptStored():
       break;
+
+    case HermesTurnUsage():
+      updateMessage((m) => m.copyWith(usage: hermesTurnUsageJson(event)));
 
     case HermesLifecycle():
       // Lifecycle transitions are advisory; terminal ones also emit RunDone.

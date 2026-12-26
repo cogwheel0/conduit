@@ -384,6 +384,8 @@ void main() {
           ...openWebUiStorageOpenOverrides(database: db),
           isOnlineProvider.overrideWithValue(true),
           uiRequestPortProvider.overrideWithValue(dialogs),
+          // As a host of windows: a chat no window shows keeps nothing.
+          openWebUiLeftQuestionsProvider.overrideWithValue(false),
         ],
       );
       c.read(openWebUiWaitingFormsProvider);
@@ -894,7 +896,7 @@ void main() {
         // chat open.
         final overA = <Object?>[];
         notifier.takeFromStream(
-          owned: false,
+          chat: OpenWebUiStreamChat.gone,
           conversationId: 'chat-a',
           type: 'request:elicitation',
           data: _form('i-a'),
@@ -903,7 +905,7 @@ void main() {
         );
         final overC = <Object?>[];
         notifier.takeFromStream(
-          owned: false,
+          chat: OpenWebUiStreamChat.gone,
           conversationId: 'chat-c',
           type: 'request:elicitation',
           data: _form('i-c'),
@@ -1020,7 +1022,7 @@ void main() {
         // The person opens A, and its answer brings A's form again.
         final overA = <Object?>[];
         notifier.takeFromStream(
-          owned: true,
+          chat: OpenWebUiStreamChat.open,
           conversationId: 'chat-a',
           type: 'request:elicitation',
           data: _form('i-a'),
@@ -1073,7 +1075,7 @@ void main() {
         );
         final overA = <Object?>[];
         notifier.takeFromStream(
-          owned: false,
+          chat: OpenWebUiStreamChat.gone,
           conversationId: 'chat-a',
           type: 'request:elicitation',
           data: _form('i-a'),
@@ -1156,7 +1158,7 @@ void main() {
       c
           .read(openWebUiLivePromptProvider.notifier)
           .takeFromStream(
-            owned: true,
+            chat: OpenWebUiStreamChat.open,
             conversationId: 'chat-a',
             type: 'request:elicitation',
             data: _form('i-a'),
@@ -1193,7 +1195,7 @@ void main() {
       time.elapseBlocking(const Duration(minutes: 2, milliseconds: 1));
       final overResent = <Object?>[];
       notifier.takeFromStream(
-        owned: true,
+        chat: OpenWebUiStreamChat.open,
         conversationId: 'chat-a',
         type: 'request:elicitation',
         data: _form('i-a'),

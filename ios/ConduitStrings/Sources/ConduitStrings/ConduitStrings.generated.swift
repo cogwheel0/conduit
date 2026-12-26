@@ -130,6 +130,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
         "chatBackendModelUnavailable": .text("Tento model už není k dispozici. Vyberte jiný model a zkuste to znovu."),
+        "unableToLoadModels": .text("Modely nelze načíst."),
         "chatBackendSignInRequired": .format("Přihlaste se k %1$@ a zkuste to znovu."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent není nastaven. Připojte ho v části Nastavení → Hermes Agent a zkuste to znovu."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent je vypnutý. Zapněte ho v části Nastavení → Hermes Agent a zkuste to znovu."),
@@ -239,6 +240,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
         "channelSendError": .text("Zprávu se nepodařilo odeslat"),
         "settingsUnread": .text("Nepodařilo se načíst vaše nastavení na serveru, proto nebyla vyžádána žádná odpověď. Zkuste to znovu."),
+        "serverTakesHttpsOnly": .text("Tento server přijímá zprávy jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení."),
         "tailscaleAlwaysNoRoute": .text("Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
@@ -637,12 +639,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalAttachedForAnotherModel": .format("Soubor %1$@ byl přiložen pro jiný model. Odeberte ho a přiložte ho znovu."),
         "fileRefusalNotSentWithEdit": .format("Soubor %1$@ nelze poslat s úpravou tomuto modelu. Pošlete novou zprávu s přiloženým souborem."),
+        "fileRefusalUploadsNotAllowed": .text("Váš účet Open WebUI nesmí přidávat soubory. Zeptejte se správce."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
         "chatStatusSearchingKnowledge": .format("Hledání ve znalostech: „%1$@“"),
         "chatStatusSearching": .text("Vyhledávání"),
         "chatStatusQuerying": .text("Dotazování"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenalezeny žádné zdroje", .one: "Nalezen %1$ld zdroj", .few: "Nalezeny %1$ld zdroje", .other: "Nalezeno %1$ld zdrojů"])]),
         "chatStatusProcessing": .text("Zpracování"),
+        "earlierMessagesTitle": .format("Odeslat dřívější zprávy na %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ běží na serveru %2$@. Aby bylo možné pokračovat zde, odešle se tam vše, co v tomto chatu dosud zaznělo."),
+        "earlierMessagesStaysTemporary": .text("Chat zůstane dočasný."),
+        "earlierMessagesDocuments": .text("Text vašich dokumentů zůstane v tomto zařízení."),
+        "temporaryChatCannotGoOn": .text("Váš server pro váš účet vypnul dočasné chaty. Chcete-li odeslat s tímto modelem, chat uložte, nebo vyberte model, který není z tohoto serveru."),
       ])
     case "de":
       return (.oneOther, [
@@ -763,6 +771,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Temporärer Chat"),
         "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
         "chatBackendModelUnavailable": .text("Dieses Modell ist nicht mehr verfügbar. Wähle ein anderes Modell und versuche es dann erneut."),
+        "unableToLoadModels": .text("Modelle konnten nicht geladen werden."),
         "chatBackendSignInRequired": .format("Melde dich bei %1$@ an und versuche es dann erneut."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent ist nicht eingerichtet. Verbinde ihn unter Einstellungen → Hermes Agent und versuche es dann erneut."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent ist ausgeschaltet. Schalte ihn unter Einstellungen → Hermes Agent ein und versuche es dann erneut."),
@@ -872,6 +881,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
         "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
         "settingsUnread": .text("Deine Einstellungen auf dem Server konnten nicht gelesen werden, deshalb wurde keine Antwort angefordert. Versuche es erneut."),
+        "serverTakesHttpsOnly": .text("Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen."),
         "tailscaleAlwaysNotConnected": .text("Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden."),
         "tailscaleAlwaysNotInBuild": .text("Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist."),
         "tailscaleAlwaysNoRoute": .text("Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse."),
@@ -1270,12 +1280,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an."),
         "fileRefusalNotSentWithEdit": .format("%1$@ kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei."),
+        "fileRefusalUploadsNotAllowed": .text("Dein Open WebUI-Konto darf keine Dateien hinzufügen. Frag den Administrator."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
         "chatStatusSearchingKnowledge": .format("Wissen wird nach „%1$@“ durchsucht"),
         "chatStatusSearching": .text("Suche läuft"),
         "chatStatusQuerying": .text("Abfrage läuft"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Keine Quellen gefunden", .one: "%1$ld Quelle abgerufen", .other: "%1$ld Quellen abgerufen"])]),
         "chatStatusProcessing": .text("Wird verarbeitet"),
+        "earlierMessagesTitle": .format("Frühere Nachrichten an %1$@ senden?"),
+        "earlierMessagesMessage": .format("%1$@ läuft auf %2$@. Um hier weiterzumachen, wird alles, was in diesem Chat bisher gesagt wurde, dorthin gesendet."),
+        "earlierMessagesStaysTemporary": .text("Der Chat bleibt temporär."),
+        "earlierMessagesDocuments": .text("Der Text deiner Dokumente bleibt auf diesem Gerät."),
+        "temporaryChatCannotGoOn": .text("Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Speichere den Chat, um mit diesem Modell zu senden, oder wähle ein Modell, das nicht von diesem Server ist."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1396,6 +1412,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Chat temporal"),
         "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
         "chatBackendModelUnavailable": .text("Este modelo ya no está disponible. Elige otro modelo y vuelve a intentarlo."),
+        "unableToLoadModels": .text("No se pudieron cargar los modelos."),
         "chatBackendSignInRequired": .format("Inicia sesión en %1$@ y vuelve a intentarlo."),
         "chatBackendHermesNotSetUp": .text("El Agente Hermes no está configurado. Conéctalo en Ajustes → Agente Hermes y vuelve a intentarlo."),
         "chatBackendHermesTurnedOff": .text("El Agente Hermes está desactivado. Actívalo en Ajustes → Agente Hermes y vuelve a intentarlo."),
@@ -1505,6 +1522,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
         "channelSendError": .text("No se pudo enviar el mensaje"),
         "settingsUnread": .text("No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo."),
+        "serverTakesHttpsOnly": .text("Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones."),
         "tailscaleAlwaysNotConnected": .text("Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado."),
         "tailscaleAlwaysNotInBuild": .text("Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación."),
         "tailscaleAlwaysNoRoute": .text("Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección."),
@@ -1903,12 +1921,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ se adjuntó para otro modelo. Quítalo y vuelve a adjuntarlo."),
         "fileRefusalNotSentWithEdit": .format("%1$@ no se puede enviar a este modelo con una edición. Envía un mensaje nuevo con el archivo adjunto."),
+        "fileRefusalUploadsNotAllowed": .text("Tu cuenta de Open WebUI no puede añadir archivos. Pregunta al administrador."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
         "chatStatusSearchingKnowledge": .format("Buscando «%1$@» en Conocimiento"),
         "chatStatusSearching": .text("Buscando"),
         "chatStatusQuerying": .text("Consultando"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No se encontraron fuentes", .one: "Se obtuvo %1$ld fuente", .other: "Se obtuvieron %1$ld fuentes"])]),
         "chatStatusProcessing": .text("Procesando"),
+        "earlierMessagesTitle": .format("¿Enviar los mensajes anteriores a %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ se ejecuta en %2$@. Para continuar aquí, se envía allí todo lo dicho hasta ahora en este chat."),
+        "earlierMessagesStaysTemporary": .text("El chat sigue siendo temporal."),
+        "earlierMessagesDocuments": .text("El texto de tus documentos permanece en este dispositivo."),
+        "temporaryChatCannotGoOn": .text("Tu servidor ha desactivado los chats temporales para tu cuenta. Guarda el chat para enviar con este modelo o elige uno que no sea de este servidor."),
       ])
     case "fr":
       return (.french, [
@@ -2029,6 +2053,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Chat temporaire"),
         "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
         "chatBackendModelUnavailable": .text("Ce modèle n'est plus disponible. Choisissez un autre modèle, puis réessayez."),
+        "unableToLoadModels": .text("Impossible de charger les modèles."),
         "chatBackendSignInRequired": .format("Connectez-vous à %1$@, puis réessayez."),
         "chatBackendHermesNotSetUp": .text("L'Agent Hermes n'est pas configuré. Connectez-le dans Réglages → Agent Hermes, puis réessayez."),
         "chatBackendHermesTurnedOff": .text("L'Agent Hermes est désactivé. Activez-le dans Réglages → Agent Hermes, puis réessayez."),
@@ -2138,6 +2163,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
         "channelSendError": .text("Impossible d'envoyer le message"),
         "settingsUnread": .text("Impossible de lire vos réglages sur le serveur, aucune réponse n'a donc été demandée. Réessayez."),
+        "serverTakesHttpsOnly": .text("Ce serveur n'accepte les messages qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses."),
         "tailscaleAlwaysNotConnected": .text("Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté."),
         "tailscaleAlwaysNotInBuild": .text("Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version."),
         "tailscaleAlwaysNoRoute": .text("Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse."),
@@ -2536,12 +2562,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ a été joint pour un autre modèle. Retirez-le, puis joignez-le à nouveau."),
         "fileRefusalNotSentWithEdit": .format("%1$@ ne peut pas être envoyé à ce modèle avec une modification. Envoyez un nouveau message avec le fichier joint."),
+        "fileRefusalUploadsNotAllowed": .text("Votre compte Open WebUI ne peut pas ajouter de fichiers. Demandez à l'administrateur."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
         "chatStatusSearchingKnowledge": .format("Recherche de « %1$@ » dans les connaissances"),
         "chatStatusSearching": .text("Recherche en cours"),
         "chatStatusQuerying": .text("Interrogation en cours"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Aucune source trouvée", .one: "%1$ld source récupérée", .other: "%1$ld sources récupérées"])]),
         "chatStatusProcessing": .text("Traitement en cours"),
+        "earlierMessagesTitle": .format("Envoyer les messages précédents à %1$@ ?"),
+        "earlierMessagesMessage": .format("%1$@ fonctionne sur %2$@. Pour continuer ici, tout ce qui a été dit jusqu'à présent dans cette conversation y est envoyé."),
+        "earlierMessagesStaysTemporary": .text("La conversation reste temporaire."),
+        "earlierMessagesDocuments": .text("Le texte de vos documents reste sur cet appareil."),
+        "temporaryChatCannotGoOn": .text("Votre serveur a désactivé les chats temporaires pour votre compte. Enregistrez le chat pour envoyer avec ce modèle, ou choisissez-en un qui ne vient pas de ce serveur."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2662,6 +2694,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Chat temporanea"),
         "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
         "chatBackendModelUnavailable": .text("Questo modello non è più disponibile. Scegli un altro modello, poi riprova."),
+        "unableToLoadModels": .text("Impossibile caricare i modelli."),
         "chatBackendSignInRequired": .format("Accedi a %1$@, poi riprova."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent non è configurato. Collegalo in Impostazioni → Hermes Agent, poi riprova."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent è disattivato. Attivalo in Impostazioni → Hermes Agent, poi riprova."),
@@ -2771,6 +2804,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
         "channelSendError": .text("Impossibile inviare il messaggio"),
         "settingsUnread": .text("Impossibile leggere le tue impostazioni sul server, quindi non è stata richiesta alcuna risposta. Riprova."),
+        "serverTakesHttpsOnly": .text("Questo server accetta messaggi solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi."),
         "tailscaleAlwaysNotConnected": .text("Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso."),
         "tailscaleAlwaysNotInBuild": .text("Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build."),
         "tailscaleAlwaysNoRoute": .text("Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo."),
@@ -3169,12 +3203,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ è stato allegato per un altro modello. Rimuovilo, poi allegalo di nuovo."),
         "fileRefusalNotSentWithEdit": .format("%1$@ non può essere inviato a questo modello con una modifica. Invia un nuovo messaggio con il file allegato."),
+        "fileRefusalUploadsNotAllowed": .text("Il tuo account Open WebUI non può aggiungere file. Chiedi all'amministratore."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
         "chatStatusSearchingKnowledge": .format("Ricerca di “%1$@” nella conoscenza"),
         "chatStatusSearching": .text("Ricerca in corso"),
         "chatStatusQuerying": .text("Interrogazione in corso"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nessuna fonte trovata", .one: "%1$ld fonte recuperata", .other: "%1$ld fonti recuperate"])]),
         "chatStatusProcessing": .text("Elaborazione in corso"),
+        "earlierMessagesTitle": .format("Inviare i messaggi precedenti a %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ è in esecuzione su %2$@. Per continuare qui, tutto ciò che è stato detto finora in questa chat viene inviato lì."),
+        "earlierMessagesStaysTemporary": .text("La chat resta temporanea."),
+        "earlierMessagesDocuments": .text("Il testo dei tuoi documenti resta su questo dispositivo."),
+        "temporaryChatCannotGoOn": .text("Il tuo server ha disattivato le chat temporanee per il tuo account. Salva la chat per inviare con questo modello oppure scegline uno che non sia di questo server."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3295,6 +3335,7 @@ extension ConduitStrings {
         "temporaryChat": .text("一時チャット"),
         "nativeChatPageStepAside": .text("通常のチャットページで開く"),
         "chatBackendModelUnavailable": .text("このモデルは利用できなくなりました。別のモデルを選んでから、もう一度お試しください。"),
+        "unableToLoadModels": .text("モデルを読み込めません。"),
         "chatBackendSignInRequired": .format("%1$@ にサインインしてから、もう一度お試しください。"),
         "chatBackendHermesNotSetUp": .text("Hermes Agent が設定されていません。設定 → Hermes Agent で接続してから、もう一度お試しください。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent はオフになっています。設定 → Hermes Agent でオンにしてから、もう一度お試しください。"),
@@ -3404,6 +3445,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
         "channelSendError": .text("メッセージの送信に失敗しました"),
         "settingsUnread": .text("サーバー上の設定を読み込めなかったため、回答をリクエストしませんでした。もう一度お試しください。"),
+        "serverTakesHttpsOnly": .text("このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。"),
         "tailscaleAlwaysNotConnected": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。"),
         "tailscaleAlwaysNotInBuild": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。"),
         "tailscaleAlwaysNoRoute": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。"),
@@ -3802,12 +3844,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。"),
         "fileRefusalNotSentWithEdit": .format("編集したメッセージでは %1$@ をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。"),
+        "fileRefusalUploadsNotAllowed": .text("この Open WebUI アカウントではファイルを追加できません。管理者にお問い合わせください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
         "chatStatusSearchingKnowledge": .format("ナレッジで「%1$@」を検索中"),
         "chatStatusSearching": .text("検索中"),
         "chatStatusQuerying": .text("問い合わせ中"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "ソースが見つかりませんでした", .other: "%1$ld 件のソースを取得しました"])]),
         "chatStatusProcessing": .text("処理中"),
+        "earlierMessagesTitle": .format("以前のメッセージを %1$@ に送信しますか？"),
+        "earlierMessagesMessage": .format("%1$@ は %2$@ で動作しています。ここで続けるには、このチャットのこれまでの内容がすべてそこに送信されます。"),
+        "earlierMessagesStaysTemporary": .text("チャットは一時的なままです。"),
+        "earlierMessagesDocuments": .text("書類の本文はこのデバイスに残ります。"),
+        "temporaryChatCannotGoOn": .text("サーバーがこのアカウントの一時チャットをオフにしています。このモデルで送信するにはチャットを保存するか、このサーバー以外のモデルを選んでください。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -3928,6 +3976,7 @@ extension ConduitStrings {
         "temporaryChat": .text("임시 채팅"),
         "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
         "chatBackendModelUnavailable": .text("이 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택한 후 다시 시도하세요."),
+        "unableToLoadModels": .text("모델을 불러올 수 없습니다."),
         "chatBackendSignInRequired": .format("%1$@에 로그인한 후 다시 시도하세요."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent가 설정되지 않았습니다. 설정 → Hermes Agent에서 연결한 후 다시 시도하세요."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent가 꺼져 있습니다. 설정 → Hermes Agent에서 켠 후 다시 시도하세요."),
@@ -4037,6 +4086,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
         "channelSendError": .text("메시지를 보내지 못했습니다"),
         "settingsUnread": .text("서버에서 설정을 읽을 수 없어 답변을 요청하지 않았습니다. 다시 시도하세요."),
+        "serverTakesHttpsOnly": .text("이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요."),
         "tailscaleAlwaysNotConnected": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다."),
         "tailscaleAlwaysNotInBuild": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다."),
         "tailscaleAlwaysNoRoute": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다."),
@@ -4435,12 +4485,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 파일은 다른 모델용으로 첨부되었습니다. 제거한 후 다시 첨부하세요."),
         "fileRefusalNotSentWithEdit": .format("수정한 메시지로는 %1$@ 파일을 이 모델에 보낼 수 없습니다. 파일을 첨부해 새 메시지를 보내세요."),
+        "fileRefusalUploadsNotAllowed": .text("이 Open WebUI 계정으로는 파일을 추가할 수 없습니다. 관리자에게 문의하세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
         "chatStatusSearchingKnowledge": .format("지식에서 “%1$@” 검색 중"),
         "chatStatusSearching": .text("검색 중"),
         "chatStatusQuerying": .text("질의 중"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "출처를 찾지 못했습니다", .other: "출처 %1$ld개를 가져왔습니다"])]),
         "chatStatusProcessing": .text("처리 중"),
+        "earlierMessagesTitle": .format("이전 메시지를 %1$@(으)로 전송할까요?"),
+        "earlierMessagesMessage": .format("%1$@은(는) %2$@에서 실행됩니다. 여기서 계속하려면 이 채팅에서 지금까지 나눈 모든 내용이 그곳으로 전송됩니다."),
+        "earlierMessagesStaysTemporary": .text("채팅은 임시로 유지됩니다."),
+        "earlierMessagesDocuments": .text("문서의 텍스트는 이 기기에 남습니다."),
+        "temporaryChatCannotGoOn": .text("서버에서 이 계정의 임시 채팅을 껐습니다. 이 모델로 보내려면 채팅을 저장하거나 이 서버의 모델이 아닌 다른 모델을 선택하세요."),
       ])
     case "nl":
       return (.oneOther, [
@@ -4561,6 +4617,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Tijdelijke chat"),
         "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
         "chatBackendModelUnavailable": .text("Dit model is niet meer beschikbaar. Kies een ander model en probeer het opnieuw."),
+        "unableToLoadModels": .text("Kan modellen niet laden."),
         "chatBackendSignInRequired": .format("Log in bij %1$@ en probeer het opnieuw."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent is niet ingesteld. Verbind hem in Instellingen → Hermes Agent en probeer het opnieuw."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent staat uit. Zet hem aan in Instellingen → Hermes Agent en probeer het opnieuw."),
@@ -4670,6 +4727,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
         "channelSendError": .text("Bericht kon niet worden verzonden"),
         "settingsUnread": .text("Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw."),
+        "serverTakesHttpsOnly": .text("Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen."),
         "tailscaleAlwaysNotConnected": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden."),
         "tailscaleAlwaysNotInBuild": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit."),
         "tailscaleAlwaysNoRoute": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres."),
@@ -5068,12 +5126,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe."),
         "fileRefusalNotSentWithEdit": .format("%1$@ kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage."),
+        "fileRefusalUploadsNotAllowed": .text("Je Open WebUI-account mag geen bestanden toevoegen. Vraag het de beheerder."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
         "chatStatusSearchingKnowledge": .format("Kennis doorzoeken op ‘%1$@’"),
         "chatStatusSearching": .text("Zoeken"),
         "chatStatusQuerying": .text("Bevragen"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Geen bronnen gevonden", .one: "%1$ld bron opgehaald", .other: "%1$ld bronnen opgehaald"])]),
         "chatStatusProcessing": .text("Bezig met verwerken"),
+        "earlierMessagesTitle": .format("Eerdere berichten naar %1$@ verzenden?"),
+        "earlierMessagesMessage": .format("%1$@ draait op %2$@. Om hier verder te gaan, wordt alles wat tot nu toe in deze chat is gezegd daarheen verzonden."),
+        "earlierMessagesStaysTemporary": .text("De chat blijft tijdelijk."),
+        "earlierMessagesDocuments": .text("De tekst van je documenten blijft op dit apparaat."),
+        "temporaryChatCannotGoOn": .text("Je server heeft tijdelijke chats uitgeschakeld voor je account. Sla de chat op om met dit model te verzenden, of kies een model dat niet van deze server is."),
       ])
     case "pl":
       return (.polish, [
@@ -5194,6 +5258,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Czat tymczasowy"),
         "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
         "chatBackendModelUnavailable": .text("Ten model nie jest już dostępny. Wybierz inny model, a potem spróbuj ponownie."),
+        "unableToLoadModels": .text("Nie można wczytać modeli."),
         "chatBackendSignInRequired": .format("Zaloguj się do %1$@, a potem spróbuj ponownie."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent nie jest skonfigurowany. Połącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent jest wyłączony. Włącz go w Ustawienia → Hermes Agent, a potem spróbuj ponownie."),
@@ -5303,6 +5368,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
         "channelSendError": .text("Nie udało się wysłać wiadomości"),
         "settingsUnread": .text("Nie udało się odczytać Twoich ustawień na serwerze, więc nie poproszono o odpowiedź. Spróbuj ponownie."),
+        "serverTakesHttpsOnly": .text("Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony."),
         "tailscaleAlwaysNotInBuild": .text("Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji."),
         "tailscaleAlwaysNoRoute": .text("Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu."),
@@ -5701,12 +5767,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalAttachedForAnotherModel": .format("Plik %1$@ załączono dla innego modelu. Usuń go, a następnie załącz ponownie."),
         "fileRefusalNotSentWithEdit": .format("Pliku %1$@ nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem."),
+        "fileRefusalUploadsNotAllowed": .text("Twoje konto Open WebUI nie może dodawać plików. Zapytaj administratora."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
         "chatStatusSearchingKnowledge": .format("Przeszukiwanie wiedzy: „%1$@”"),
         "chatStatusSearching": .text("Wyszukiwanie"),
         "chatStatusQuerying": .text("Wysyłanie zapytań"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nie znaleziono źródeł", .one: "Pobrano %1$ld źródło", .few: "Pobrano %1$ld źródła", .many: "Pobrano %1$ld źródeł", .other: "Pobrano %1$ld źródła"])]),
         "chatStatusProcessing": .text("Przetwarzanie"),
+        "earlierMessagesTitle": .format("Wysłać wcześniejsze wiadomości do %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ działa na serwerze %2$@. Aby kontynuować tutaj, zostanie tam wysłane wszystko, co dotąd powiedziano w tym czacie."),
+        "earlierMessagesStaysTemporary": .text("Czat pozostaje tymczasowy."),
+        "earlierMessagesDocuments": .text("Tekst Twoich dokumentów pozostaje na tym urządzeniu."),
+        "temporaryChatCannotGoOn": .text("Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera."),
       ])
     case "ru":
       return (.russian, [
@@ -5827,6 +5899,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Временный чат"),
         "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
         "chatBackendModelUnavailable": .text("Эта модель больше недоступна. Выберите другую модель и повторите попытку."),
+        "unableToLoadModels": .text("Не удалось загрузить модели."),
         "chatBackendSignInRequired": .format("Войдите в %1$@ и повторите попытку."),
         "chatBackendHermesNotSetUp": .text("Агент Hermes не настроен. Подключите его в разделе Настройки → Агент Hermes и повторите попытку."),
         "chatBackendHermesTurnedOff": .text("Агент Hermes выключен. Включите его в разделе Настройки → Агент Hermes и повторите попытку."),
@@ -5936,6 +6009,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
         "channelSendError": .text("Не удалось отправить сообщение"),
         "settingsUnread": .text("Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку."),
+        "serverTakesHttpsOnly": .text("Этот сервер принимает сообщения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса."),
         "tailscaleAlwaysNotConnected": .text("Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён."),
         "tailscaleAlwaysNotInBuild": .text("Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку."),
         "tailscaleAlwaysNoRoute": .text("Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу."),
@@ -6334,12 +6408,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalAttachedForAnotherModel": .format("Файл %1$@ был приложен для другой модели. Удалите его и приложите ещё раз."),
         "fileRefusalNotSentWithEdit": .format("Файл %1$@ нельзя отправить этой модели с изменённым сообщением. Отправьте новое сообщение, приложив файл."),
+        "fileRefusalUploadsNotAllowed": .text("Вашей учётной записи Open WebUI нельзя добавлять файлы. Обратитесь к администратору."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
         "chatStatusSearchingKnowledge": .format("Поиск в базе знаний: «%1$@»"),
         "chatStatusSearching": .text("Поиск"),
         "chatStatusQuerying": .text("Выполнение запросов"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Источники не найдены", .one: "Найден %1$ld источник", .few: "Найдено %1$ld источника", .many: "Найдено %1$ld источников", .other: "Найдено %1$ld источника"])]),
         "chatStatusProcessing": .text("Обработка"),
+        "earlierMessagesTitle": .format("Отправить предыдущие сообщения на %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ работает на сервере %2$@. Чтобы продолжить здесь, туда будет отправлено всё, что уже сказано в этом чате."),
+        "earlierMessagesStaysTemporary": .text("Чат останется временным."),
+        "earlierMessagesDocuments": .text("Текст ваших документов останется на этом устройстве."),
+        "temporaryChatCannotGoOn": .text("Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить с этой моделью, сохраните чат или выберите модель не с этого сервера."),
       ])
     case "sk":
       return (.czech, [
@@ -6460,6 +6540,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
         "chatBackendModelUnavailable": .text("Tento model už nie je k dispozícii. Vyberte iný model a skúste to znova."),
+        "unableToLoadModels": .text("Modely sa nedajú načítať."),
         "chatBackendSignInRequired": .format("Prihláste sa do %1$@ a skúste to znova."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent nie je nastavený. Pripojte ho v časti Nastavenia → Hermes Agent a skúste to znova."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent je vypnutý. Zapnite ho v časti Nastavenia → Hermes Agent a skúste to znova."),
@@ -6569,6 +6650,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
         "channelSendError": .text("Správu sa nepodarilo odoslať"),
         "settingsUnread": .text("Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova."),
+        "serverTakesHttpsOnly": .text("Tento server prijíma správy len na svojej adrese https. Zmeňte jeho adresu v Nastavenia › Účty › Adresy."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy."),
         "tailscaleAlwaysNoRoute": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
@@ -6967,12 +7049,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalAttachedForAnotherModel": .format("Súbor %1$@ bol priložený pre iný model. Odstráňte ho a priložte ho znova."),
         "fileRefusalNotSentWithEdit": .format("Súbor %1$@ nemožno poslať s úpravou tomuto modelu. Pošlite novú správu s priloženým súborom."),
+        "fileRefusalUploadsNotAllowed": .text("Váš účet Open WebUI nesmie pridávať súbory. Opýtajte sa správcu."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
         "chatStatusSearchingKnowledge": .format("Vyhľadávanie v znalostiach: „%1$@“"),
         "chatStatusSearching": .text("Vyhľadávanie"),
         "chatStatusQuerying": .text("Dopytovanie"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenašli sa žiadne zdroje", .one: "Načítaný %1$ld zdroj", .few: "Načítané %1$ld zdroje", .other: "Načítaných %1$ld zdrojov"])]),
         "chatStatusProcessing": .text("Spracúva sa"),
+        "earlierMessagesTitle": .format("Odoslať skoršie správy na %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ beží na serveri %2$@. Aby sa dalo pokračovať tu, odošle sa tam všetko, čo v tomto chate doteraz odznelo."),
+        "earlierMessagesStaysTemporary": .text("Chat zostane dočasný."),
+        "earlierMessagesDocuments": .text("Text vašich dokumentov zostane v tomto zariadení."),
+        "temporaryChatCannotGoOn": .text("Váš server vypol dočasné chaty pre váš účet. Ak chcete odoslať s týmto modelom, chat uložte, alebo vyberte model, ktorý nie je z tohto servera."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -7093,6 +7181,7 @@ extension ConduitStrings {
         "temporaryChat": .text("临时聊天"),
         "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
         "chatBackendModelUnavailable": .text("此模型已不可用。请选择其他模型，然后重试。"),
+        "unableToLoadModels": .text("无法加载模型。"),
         "chatBackendSignInRequired": .format("请登录 %1$@，然后重试。"),
         "chatBackendHermesNotSetUp": .text("Hermes Agent 尚未设置。请在“设置 → Hermes Agent”中连接，然后重试。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent 已关闭。请在“设置 → Hermes Agent”中开启，然后重试。"),
@@ -7202,6 +7291,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
         "channelSendError": .text("无法发送消息"),
         "settingsUnread": .text("无法读取你在服务器上的设置，因此没有请求回答。请重试。"),
+        "serverTakesHttpsOnly": .text("此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。"),
         "tailscaleAlwaysNotConnected": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。"),
         "tailscaleAlwaysNotInBuild": .text("此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。"),
         "tailscaleAlwaysNoRoute": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。"),
@@ -7600,12 +7690,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是为其他模型附加的。请将其移除，然后重新附加。"),
         "fileRefusalNotSentWithEdit": .format("编辑消息时无法将 %1$@ 发送给此模型。请附加该文件并发送新消息。"),
+        "fileRefusalUploadsNotAllowed": .text("你的 Open WebUI 账户不能添加文件。请联系管理员。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
         "chatStatusSearchingKnowledge": .format("正在知识库中搜索“%1$@”"),
         "chatStatusSearching": .text("正在搜索"),
         "chatStatusQuerying": .text("正在查询"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "未找到来源", .other: "已获取 %1$ld 个来源"])]),
         "chatStatusProcessing": .text("正在处理"),
+        "earlierMessagesTitle": .format("要将之前的消息发送到 %1$@ 吗？"),
+        "earlierMessagesMessage": .format("%1$@ 在 %2$@ 上运行。要在此继续，此聊天中到目前为止的所有内容都会发送到该服务器。"),
+        "earlierMessagesStaysTemporary": .text("此聊天仍为临时聊天。"),
+        "earlierMessagesDocuments": .text("文档的文本会保留在此设备上。"),
+        "temporaryChatCannotGoOn": .text("您的服务器已为您的账户关闭临时聊天。如需使用此模型发送，请先保存聊天，或选择不属于此服务器的模型。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -7726,6 +7822,7 @@ extension ConduitStrings {
         "temporaryChat": .text("暫時聊天"),
         "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
         "chatBackendModelUnavailable": .text("此模型已無法使用。請選擇其他模型，然後再試一次。"),
+        "unableToLoadModels": .text("無法載入模型。"),
         "chatBackendSignInRequired": .format("請登入 %1$@，然後再試一次。"),
         "chatBackendHermesNotSetUp": .text("Hermes Agent 尚未設定。請在「設定 → Hermes Agent」中連線，然後再試一次。"),
         "chatBackendHermesTurnedOff": .text("Hermes Agent 已關閉。請在「設定 → Hermes Agent」中開啟，然後再試一次。"),
@@ -7835,6 +7932,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
         "channelSendError": .text("無法傳送訊息"),
         "settingsUnread": .text("無法讀取你在伺服器上的設定，因此沒有請求回答。請再試一次。"),
+        "serverTakesHttpsOnly": .text("此伺服器只在其 https 位址接收訊息。請在「設定 › 帳戶 › 位址」中變更其位址。"),
         "tailscaleAlwaysNotConnected": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。"),
         "tailscaleAlwaysNotInBuild": .text("此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。"),
         "tailscaleAlwaysNoRoute": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。"),
@@ -8233,12 +8331,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ 是為其他模型附加的。請將其移除，然後重新附加。"),
         "fileRefusalNotSentWithEdit": .format("編輯訊息時無法將 %1$@ 傳送給此模型。請附加該檔案並傳送新訊息。"),
+        "fileRefusalUploadsNotAllowed": .text("你的 Open WebUI 帳號不能新增檔案。請聯絡管理員。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
         "chatStatusSearchingKnowledge": .format("正在知識庫中搜尋「%1$@」"),
         "chatStatusSearching": .text("正在搜尋"),
         "chatStatusQuerying": .text("正在查詢"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "找不到來源", .other: "已取得 %1$ld 個來源"])]),
         "chatStatusProcessing": .text("正在處理"),
+        "earlierMessagesTitle": .format("要將先前的訊息傳送到 %1$@ 嗎？"),
+        "earlierMessagesMessage": .format("%1$@ 在 %2$@ 上執行。若要在此繼續，此聊天中到目前為止的所有內容都會傳送到該伺服器。"),
+        "earlierMessagesStaysTemporary": .text("此聊天仍為暫時聊天。"),
+        "earlierMessagesDocuments": .text("文件的文字會保留在此裝置上。"),
+        "temporaryChatCannotGoOn": .text("您的伺服器已為您的帳戶關閉暫時聊天。如需使用此模型傳送，請先儲存聊天，或選擇不屬於此伺服器的模型。"),
       ])
     default:
       return (.oneOther, [
@@ -8359,6 +8463,7 @@ extension ConduitStrings {
         "temporaryChat": .text("Temporary Chat"),
         "nativeChatPageStepAside": .text("Open in the standard chat page"),
         "chatBackendModelUnavailable": .text("This model is no longer available. Pick another model, then try again."),
+        "unableToLoadModels": .text("Unable to load models."),
         "chatBackendSignInRequired": .format("Sign in to %1$@, then try again."),
         "chatBackendHermesNotSetUp": .text("Hermes Agent isn't set up. Connect it in Settings → Hermes Agent, then try again."),
         "chatBackendHermesTurnedOff": .text("Hermes Agent is turned off. Turn it on in Settings → Hermes Agent, then try again."),
@@ -8468,6 +8573,7 @@ extension ConduitStrings {
         "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
         "channelSendError": .text("Failed to send message"),
         "settingsUnread": .text("Couldn't read your settings on the server, so no answer was requested. Try again."),
+        "serverTakesHttpsOnly": .text("This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses."),
         "tailscaleAlwaysNotConnected": .text("This server is set to always use Tailscale, and Tailscale isn't connected."),
         "tailscaleAlwaysNotInBuild": .text("This server is set to always use Tailscale, which isn't included in this build."),
         "tailscaleAlwaysNoRoute": .text("This server is set to always use Tailscale, but Tailscale has no route to its address."),
@@ -8866,12 +8972,18 @@ extension ConduitStrings {
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalAttachedForAnotherModel": .format("%1$@ was attached for another model. Remove it, then attach it again."),
         "fileRefusalNotSentWithEdit": .format("%1$@ can't go with an edit to this model. Send a new message with the file attached."),
+        "fileRefusalUploadsNotAllowed": .text("Your Open WebUI account may not add files. Ask its administrator."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
         "chatStatusSearchingKnowledge": .format("Searching Knowledge for “%1$@”"),
         "chatStatusSearching": .text("Searching"),
         "chatStatusQuerying": .text("Querying"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No sources found", .one: "Retrieved %1$ld source", .other: "Retrieved %1$ld sources"])]),
         "chatStatusProcessing": .text("Processing"),
+        "earlierMessagesTitle": .format("Send earlier messages to %1$@?"),
+        "earlierMessagesMessage": .format("%1$@ runs on %2$@. To go on here, everything said so far in this chat is sent there."),
+        "earlierMessagesStaysTemporary": .text("The chat stays temporary."),
+        "earlierMessagesDocuments": .text("The text of your documents stays on this device."),
+        "temporaryChatCannotGoOn": .text("Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server."),
       ])
     }
   }
@@ -8992,6 +9104,7 @@ extension ConduitStrings {
     ("temporaryChat", \.temporaryChat),
     ("nativeChatPageStepAside", \.nativeChatPageStepAside),
     ("chatBackendModelUnavailable", \.chatBackendModelUnavailable),
+    ("unableToLoadModels", \.unableToLoadModels),
     ("chatBackendHermesNotSetUp", \.chatBackendHermesNotSetUp),
     ("chatBackendHermesTurnedOff", \.chatBackendHermesTurnedOff),
     ("chatStaysOnDeviceNeedsDirectModel", \.chatStaysOnDeviceNeedsDirectModel),
@@ -9079,6 +9192,7 @@ extension ConduitStrings {
     ("heldReplyStillRunning", \.heldReplyStillRunning),
     ("channelSendError", \.channelSendError),
     ("settingsUnread", \.settingsUnread),
+    ("serverTakesHttpsOnly", \.serverTakesHttpsOnly),
     ("tailscaleAlwaysNotConnected", \.tailscaleAlwaysNotConnected),
     ("tailscaleAlwaysNotInBuild", \.tailscaleAlwaysNotInBuild),
     ("tailscaleAlwaysNoRoute", \.tailscaleAlwaysNoRoute),
@@ -9430,10 +9544,14 @@ extension ConduitStrings {
     ("fileRefusalTooMuchText", \.fileRefusalTooMuchText),
     ("fileRefusalTooMuchChatPdfText", \.fileRefusalTooMuchChatPdfText),
     ("fileRefusalAttachedElsewhere", \.fileRefusalAttachedElsewhere),
+    ("fileRefusalUploadsNotAllowed", \.fileRefusalUploadsNotAllowed),
     ("fileRefusalNotRegenerated", \.fileRefusalNotRegenerated),
     ("chatStatusSearching", \.chatStatusSearching),
     ("chatStatusQuerying", \.chatStatusQuerying),
     ("chatStatusProcessing", \.chatStatusProcessing),
+    ("earlierMessagesStaysTemporary", \.earlierMessagesStaysTemporary),
+    ("earlierMessagesDocuments", \.earlierMessagesDocuments),
+    ("temporaryChatCannotGoOn", \.temporaryChatCannotGoOn),
   ]
 
   /// Archived
@@ -10027,6 +10145,11 @@ extension ConduitStrings {
   /// Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays.
   public var chatBackendModelUnavailable: String { self.table.text("chatBackendModelUnavailable") }
 
+  /// Unable to load models.
+  ///
+  /// Error shown when server models cannot be loaded.
+  public var unableToLoadModels: String { self.table.text("unableToLoadModels") }
+
   /// Sign in to {backend}, then try again.
   ///
   /// Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.
@@ -10615,6 +10738,11 @@ extension ConduitStrings {
   ///
   /// Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent.
   public var settingsUnread: String { self.table.text("settingsUnread") }
+
+  /// This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.
+  ///
+  /// Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case.
+  public var serverTakesHttpsOnly: String { self.table.text("serverTakesHttpsOnly") }
 
   /// This server is set to always use Tailscale, and Tailscale isn't connected.
   ///
@@ -12700,6 +12828,11 @@ extension ConduitStrings {
     self.table.format("fileRefusalNotSentWithEdit", [a1 as NSString])
   }
 
+  /// Your Open WebUI account may not add files. Ask its administrator.
+  ///
+  /// Shown on a file that was attached, pasted or shared, or as a notice. The administrator of the Open WebUI server has switched file uploads off for this account.
+  public var fileRefusalUploadsNotAllowed: String { self.table.text("fileRefusalUploadsNotAllowed") }
+
   /// Files can't be sent again with Regenerate. Send your message again with the files attached.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
@@ -12733,4 +12866,33 @@ extension ConduitStrings {
   ///
   /// A line of an answer's status timeline for an update that says nothing more.
   public var chatStatusProcessing: String { self.table.text("chatStatusProcessing") }
+
+  /// Send earlier messages to {server}?
+  ///
+  /// Title of the question before a message, a regenerated answer or a voice call takes everything said in a temporary chat to the account's server for the first time. A Direct connection or an Apple model answered until then. The buttons say Send and Cancel.
+  public func earlierMessagesTitle(server a1: String) -> String {
+    self.table.format("earlierMessagesTitle", [a1 as NSString])
+  }
+
+  /// {model} runs on {server}. To go on here, everything said so far in this chat is sent there.
+  ///
+  /// Under earlierMessagesTitle. The model just asked runs on the account's server, which needs the whole chat to answer. The server's name can have its host in brackets after it.
+  public func earlierMessagesMessage(model a1: String, server a2: String) -> String {
+    self.table.format("earlierMessagesMessage", [a1 as NSString, a2 as NSString])
+  }
+
+  /// The chat stays temporary.
+  ///
+  /// A sentence after earlierMessagesMessage: the chat is still not saved. Left out for an account whose chats are all temporary.
+  public var earlierMessagesStaysTemporary: String { self.table.text("earlierMessagesStaysTemporary") }
+
+  /// The text of your documents stays on this device.
+  ///
+  /// The last sentence of the question, where the chat has documents: only their names go to the server, not what this device read from them.
+  public var earlierMessagesDocuments: String { self.table.text("earlierMessagesDocuments") }
+
+  /// Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server.
+  ///
+  /// Shown when a message is not sent in a temporary chat that a Direct connection or an Apple model answered so far: the model picked now is from the Open WebUI account, whose administrator has switched off temporary chats. Saving the chat, or a model from elsewhere, is the way on. To save is as in saveChat.
+  public var temporaryChatCannotGoOn: String { self.table.text("temporaryChatCannotGoOn") }
 }

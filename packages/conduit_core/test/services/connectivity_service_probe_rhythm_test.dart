@@ -118,6 +118,87 @@ void main() {
     });
   });
 
+  // A proxy that sends http on to https, as many are set up.
+  const home = 'http://server.example/health';
+  const secure = 'https://server.example/health';
+  for (final (what, answers, asked, status) in [
+    (
+      'sends its health check on to https is online',
+      {home: _sentOnTo(secure), secure: _healthy()},
+      [home, secure],
+      ConnectivityStatus.online,
+    ),
+    (
+      'sends it on to https, where nothing answers for it, is offline',
+      {home: _sentOnTo(secure)},
+      [home, secure],
+      ConnectivityStatus.offline,
+    ),
+    (
+      'sends it on to another host is offline, and that host is not asked',
+      {home: _sentOnTo('https://elsewhere.example/health')},
+      [home],
+      ConnectivityStatus.offline,
+    ),
+    (
+      'sends it on to a sign-in page is offline',
+      {
+        home: _sentOnTo('https://server.example/login'),
+        'https://server.example/login': (200, null, 'text/html'),
+      },
+      [home, 'https://server.example/login'],
+      ConnectivityStatus.offline,
+    ),
+  ]) {
+    test('a server that $what', () {
+      fakeAsync((async) {
+        const config = ServerConfig(
+          id: 'server',
+          name: 'Server',
+          url: 'http://server.example',
+          customHeaders: {'X-Gate': 'open'},
+        );
+        final server = _Redirecting(answers);
+        final dio = createConnectivityHealthClient(config)
+          ..httpClientAdapter = server;
+        final network = _Network();
+        addTearDown(network.dispose);
+        final container = ProviderContainer(
+          overrides: [
+            activeServerProvider.overrideWith((_) async => config),
+            apiServiceProvider.overrideWithValue(null),
+            appDatabaseProvider.overrideWithValue(null),
+            connectivityServiceProvider.overrideWith((ref) {
+              final service = ConnectivityService(
+                dio,
+                ref,
+                network,
+                true,
+                FakeAppLifecycle(),
+              );
+              ref.onDispose(service.dispose);
+              return service;
+            }),
+          ],
+        );
+        unawaited(container.read(activeServerProvider.future));
+        async.flushMicrotasks();
+        final shown = container.listen(connectivityStatusProvider, (_, _) {});
+        for (final time in const [
+          Duration(seconds: 10),
+          Duration(minutes: 5),
+        ]) {
+          async.elapse(time);
+          check(because: '$time', shown.read()).equals(status);
+        }
+        check(server.asked.take(asked.length)).deepEquals(asked);
+        check(server.asked.toSet()).deepEquals(asked.toSet());
+        container.dispose();
+        async.flushTimers();
+      });
+    });
+  }
+
   // The drainer puts an op off as offline once the server is known to be
   // unreachable; one it tried before that failed to reach it. A note's ops
   // queue apart from a folder's, though their ids may match.
@@ -454,6 +535,42 @@ final class _Server implements HttpClientAdapter {
     probes += 1;
     asked.add('${options.uri}');
     return ResponseBody.fromString('', 503);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+typedef _Answer = (int status, String? location, String type);
+
+_Answer _sentOnTo(String location) => (301, location, 'text/html');
+_Answer _healthy() => (200, null, Headers.jsonContentType);
+
+/// Answers each address as told, and any other with 503.
+final class _Redirecting implements HttpClientAdapter {
+  _Redirecting(this.answers);
+
+  final Map<String, _Answer> answers;
+  final asked = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    asked.add('${options.uri}');
+    check(options.headers['X-Gate']).equals('open');
+    final (status, location, type) =
+        answers['${options.uri}'] ?? (503, null, 'text/html');
+    return ResponseBody.fromString(
+      '{}',
+      status,
+      headers: {
+        Headers.contentTypeHeader: [type],
+        'location': [?location],
+      },
+    );
   }
 
   @override

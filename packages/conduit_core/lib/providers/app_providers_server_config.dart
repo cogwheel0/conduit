@@ -409,6 +409,7 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       (_, _) => _readForRenewedSession(),
     );
     final cached = await _storage.getLocalBackendConfig();
+    final held = api == null || !ref.mounted ? null : await _heldFor(api);
     if (ref.mounted) {
       // The saved answer tells a send the server's memory default before
       // the refresh below answers, or when it fails.
@@ -419,6 +420,13 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
         // And every client of the server its version, before one asks.
         OpenWebUiServerVersions.kept(api.serverConfig.url, cached.version);
       }
+      if (held != null) {
+        // A start builds this several times while one session settles, and
+        // keeps nothing before the account is known. So the answer shown stays,
+        // and is saved for whose it is; the server isn't asked again.
+        _handOn();
+        return held;
+      }
       // The cached config answers now; the refresh behind it may fail (a
       // server switch whose stored configs cannot be read, a storage write)
       // with nobody waiting on it, so it is logged rather than left to
@@ -426,6 +434,22 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       _refreshInBackground();
     }
     return cached;
+  }
+
+  /// Takes the answer shown once more, in its place among the reads, and then
+  /// a newer read under way: whoever began that may have lost the account.
+  void _handOn() {
+    final shown = _shown!;
+    final again = _ConfigRead(
+      shown.api,
+      shown.session,
+      shown.order,
+      shown.answer,
+    );
+    if (_newest?.order == shown.order) _newest = again;
+    for (final read in {again, ?_newest}) {
+      unawaited(_take(read).catchError(_logFailure));
+    }
   }
 
   void _refreshInBackground({bool join = true}) {
@@ -482,12 +506,29 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
   String? get _session =>
       openWebUiSessionKey(ref.read(apiAuthTokenMirrorProvider));
 
+  /// Whether the answer shown was asked for by [api]'s session.
+  bool _answered(ApiService api) => _shown?.isFor(api, _session) ?? false;
+
+  /// The answer shown, if it is one to [api]'s session and not as to nobody.
+  Future<BackendConfig?> _heldFor(ApiService api) async {
+    while (_answered(api)) {
+      final shown = _shown;
+      final said = await shown?.answer;
+      if (!ref.mounted) return null;
+      if (!identical(_shown, shown)) continue;
+      return _answered(api) && _answersSession(said)
+          ? said?.copyWith(serverId: api.serverConfig.id)
+          : null;
+    }
+    return null;
+  }
+
   /// A new read for [api]'s session. With [join] its first answer will do: that
   /// of the newest read, as long as nobody has shown it.
   _ConfigRead _read(ApiService api, {required bool join}) {
     if (_newest case final newest?
         when join &&
-            !identical(newest, _shown) &&
+            newest.order != _shown?.order &&
             newest.isFor(api, _session)) {
       return newest;
     }
@@ -543,10 +584,12 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
 
   /// Stores a configuration that was just verified while connecting to
   /// [serverId]. This avoids a stale global cache hiding server-specific
-  /// capability state during the first authenticated frame.
+  /// capability state during the first authenticated frame. The check was made
+  /// before the sign-in began: an answer shown to this session since is newer.
   Future<void> cacheForServer(BackendConfig config, String serverId) async {
     final api = ref.read(apiServiceProvider);
     if (api == null || api.serverConfig.id != serverId) return;
+    if (_answered(api)) return;
     final ownership = captureOpenWebUiCacheOwnership(
       ref,
       api: api,
@@ -570,10 +613,12 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     // result below.
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
+    final firstWillDo = join && !_answered(api);
     final server = await ref.read(activeServerProvider.future);
     if (!ref.mounted || api.serverConfig.id != server?.id) return;
-    final answered = _shown?.isFor(api, _session) ?? false;
-    await _take(_read(api, join: join && !answered));
+    if (firstWillDo && await _heldFor(api) != null) return;
+    if (!ref.mounted) return;
+    await _take(_read(api, join: firstWillDo));
   }
 
   /// Shows the answer to [read], unless the account it was asked for moved on

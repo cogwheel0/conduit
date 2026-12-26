@@ -1205,6 +1205,10 @@
   "@usageLoadDuration": {
     "description": "Label for model loading duration metric"
   },
+  "usageHermesRecentSpeed": "Hermes計測の速度（直近のモデル呼び出し）",
+  "@usageHermesRecentSpeed": {
+    "description": "Label in a Hermes answer's usage figures for the speed Hermes itself reports: its average over its last model calls, not this answer's own speed. The value is usageTokensPerSecond"
+  },
   "usageIncomplete": "一部のステップで使用量が報告されなかったため、これらの数値は実際より少ない可能性があります。",
   "@usageIncomplete": {
     "description": "Note under a reply's usage figures when the server marks its usage incomplete: some steps reported none"
@@ -7653,6 +7657,7 @@
   "fileRefusalAttachedElsewhere": "Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。",
   "queuedFileForAnotherModel": "{name} は別のモデル用に添付されたファイルです。そのモデルをもう一度選択するか、ファイルを削除してください。",
   "fileRefusalAttachedForAnotherModel": "{name} は別のモデル用に添付されたファイルです。削除してから、もう一度添付してください。",
+  "fileRefusalUploadsNotAllowed": "この Open WebUI アカウントではファイルを追加できません。管理者にお問い合わせください。",
   "fileRefusalNotSentWithEdit": "編集したメッセージでは {name} をこのモデルに送信できません。ファイルを添付して新しいメッセージを送信してください。",
   "fileRefusalNotRegenerated": "「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。",
   "attachmentLeftOut": "このチャットの前のほうにある {name} はモデルに送られませんでした。",
@@ -7836,5 +7841,10 @@
   "toolSignInsDescription": "このサーバーで自分でサインインしたツール",
   "toolSignInsNone": "サインインしているツールはありません。",
   "toolSignOutConfirm": "{tool} からサインアウトしますか？もう一度使うにはサインインが必要です。",
-  "toolSignOutFailed": "サインアウトできませんでした。もう一度お試しください。"
+  "toolSignOutFailed": "サインアウトできませんでした。もう一度お試しください。",
+  "earlierMessagesTitle": "以前のメッセージを {server} に送信しますか？",
+  "earlierMessagesMessage": "{model} は {server} で動作しています。ここで続けるには、このチャットのこれまでの内容がすべてそこに送信されます。",
+  "earlierMessagesStaysTemporary": "チャットは一時的なままです。",
+  "earlierMessagesDocuments": "書類の本文はこのデバイスに残ります。",
+  "terminalFileTooLongToCopy": "このファイルは長すぎてコピーできません。代わりにダウンロードしてください。"
 }

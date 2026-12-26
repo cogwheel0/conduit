@@ -71,6 +71,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _announceQueuesOnConnect();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
+      _turnUsage.observe(event, socket: _rpc.socketGeneration);
       _eventBuffer.add(event);
       // Buffered: no turn shows this session's events, so a restored chat
       // re-reads its cards once the saved decisions changed. Only a change
@@ -85,8 +86,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         }
       }
 
-      // Partial infos (a forwarded owner's relay, a service-tier change)
-      // carry no `running` and say nothing about the turn.
+      // Partial infos carry no `running` and say nothing about the turn.
       if (event.type == 'session.info' && event.payload['running'] is bool) {
         // Update BOTH keys. `session.create` can omit `running`, which parks
         // the stored id at unsupportedGateway; a runtime-only update never
@@ -1485,61 +1485,6 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       if (_hermesDesktopHttpStatus(error) == 404) return null;
       rethrow;
     }
-  }
-
-  /// A session edit over REST ([method] `DELETE` or `PATCH` with [body]).
-  /// Hermes 0.22.3+ fences session edits: the edit must name the revision
-  /// and generation its `mutation-snapshot` reports, under a request id a
-  /// retry can repeat, or it is refused with 409 `client_upgrade_required`.
-  /// An older dashboard has no snapshot route (404) and takes the plain
-  /// edit. A session that no longer exists has nothing to edit.
-  Future<void> _fencedSessionWrite(
-    String storedId,
-    String method, {
-    Map<String, Object?>? body,
-    CancelToken? cancelToken,
-  }) async {
-    final path = '/api/sessions/${Uri.encodeComponent(storedId)}';
-    final scope = _sessionScope(storedId);
-    Map<String, dynamic>? snapshot;
-    try {
-      snapshot = _object(
-        await _requestJson(
-          'GET',
-          '$path/mutation-snapshot',
-          query: scope,
-          cancelToken: cancelToken,
-        ),
-      );
-    } catch (error) {
-      if (_hermesDesktopHttpStatus(error) != 404) rethrow;
-    }
-    if (snapshot != null && snapshot['exists'] == false) return;
-    final revision = snapshot?['runtime_revision'];
-    final generation = snapshot?['runtime_generation'];
-    final fences = <String, Object?>{
-      if (snapshot != null) ...{
-        'request_id': const Uuid().v4(),
-        if (revision is int) 'expected_revision': revision,
-        if (generation is int) 'expected_generation': generation,
-      },
-    };
-    if (body == null) {
-      await _requestJson(
-        method,
-        path,
-        query: {...scope, ...fences},
-        cancelToken: cancelToken,
-      );
-      return;
-    }
-    await _requestJson(
-      method,
-      path,
-      query: scope,
-      body: {...body, ...scope, ...fences},
-      cancelToken: cancelToken,
-    );
   }
 
   bool _runtimeSessionIdsReferToSameBinding(String left, String right) =>

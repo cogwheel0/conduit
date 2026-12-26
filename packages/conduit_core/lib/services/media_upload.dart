@@ -25,15 +25,24 @@ import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachedFor, AttachmentDestination;
+    show
+        AttachedFor,
+        AttachmentDestination,
+        DirectAttachmentLimits,
+        DirectAttachmentRefusal,
+        DirectFileKind,
+        DirectTrayFile,
+        directAttachmentLimits,
+        directFileVerdict;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show attachmentRouteForChat, chatTurnModel;
+    show attachmentRouteForChat, captureChatMutationOwner, chatTurnModel;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -44,6 +53,7 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'media_upload_queue.dart';
+part 'media_upload_native_share.dart';
 part 'media_upload_preparation.dart';
 
 typedef DirectImageDataUrlEncoder = Future<String?> Function(File file);
@@ -60,7 +70,6 @@ typedef OwnedStagingConversionReplacer =
     });
 
 const int kUploadImagePrecacheMaxBytes = 4 * 1024 * 1024;
-const int _kDirectMaxAggregatePdfBytes = 2 * kDirectMaxLocalDocumentBytes;
 
 String _localDocumentOpaqueId(File file, FileStat stat) => sha256
     .convert(
@@ -71,58 +80,6 @@ String _localDocumentOpaqueId(File file, FileStat stat) => sha256
     )
     .toString();
 
-/// Stable native-import identity used to derive a per-server Drift receipt.
-final class NativeShareUploadIdentity {
-  const NativeShareUploadIdentity({
-    required this.payloadId,
-    required this.itemOrdinal,
-    this.model,
-  });
-
-  final String payloadId;
-  final int itemOrdinal;
-
-  /// The model the share was taken for, no part of the receipt. Null reads the
-  /// open chat's as the upload starts.
-  final Model? model;
-}
-
-String nativeShareReceiptKey(NativeShareUploadIdentity identity) {
-  if (identity.itemOrdinal < 0) {
-    throw ArgumentError.value(
-      identity.itemOrdinal,
-      'itemOrdinal',
-      'must not be negative',
-    );
-  }
-  final payloadDigest = sha256
-      .convert(utf8.encode(identity.payloadId))
-      .toString();
-  // v2 deliberately omits any content checksum. Image conversion rewrites
-  // owned staging files in place, so a payload re-delivered after a process
-  // death re-encodes to different bytes; a content-derived key would then miss
-  // the persisted row and duplicate the upload while leaking its receipt. The
-  // native payload id + item ordinal are durable and unique per import item,
-  // so they alone identify the row across restarts — even when the same item
-  // is re-delivered with genuinely different bytes, the row IS that item.
-  return 'native-share-v2:$payloadDigest:${identity.itemOrdinal}';
-}
-
-/// Crash-safe acceptance returned to the native share coordinator.
-final class NativeShareUploadAcceptance {
-  const NativeShareUploadAcceptance({
-    required this.receiptKey,
-    required this.providedPathOwned,
-  });
-
-  final String receiptKey;
-
-  /// Whether the controller/queue now owns the caller's newly staged path.
-  /// False means this attempt joined an earlier row and skipped publishing a
-  /// duplicate composer attachment; the caller may roll this extra copy back.
-  final bool providedPathOwned;
-}
-
 /// What the user is told of a file in a chat kept on the device by a Direct
 /// connection, while the model chosen is not one of a Direct connection.
 const String kDirectChatOtherModelMessage =
@@ -132,6 +89,19 @@ const String kDirectChatOtherModelMessage =
 /// have.
 const String kTemporaryChatNotAllowedMessage =
     'This account may not have temporary chats; turn it off to send.';
+
+/// A file for the Open WebUI server, whose account may not add any
+/// (`chat.file_upload`): it goes nowhere.
+final class UploadsNotAllowedException implements FileRefusalException {
+  const UploadsNotAllowedException();
+
+  @override
+  FileRefusal get refusal =>
+      const FileRefusal(FileRefusalReason.uploadsNotAllowed);
+
+  @override
+  String toString() => '$refusal';
+}
 
 /// A file of a message its chat's send will refuse, for [refusal]: it is
 /// uploaded nowhere.
@@ -153,33 +123,6 @@ final class AttachmentRouteRefusedException implements Exception {
     ChatSendRefusal.directChatOtherModel ||
     ChatSendRefusal.noModel => kDirectChatOtherModelMessage,
   };
-}
-
-enum NativeShareOwnership { composer, durableQueue, unavailable }
-
-/// Only Open WebUI has durable queue receipts, also for a model of its own
-/// Direct connections ([directSource]). Direct and Hermes keep their bytes in
-/// the composer. LibreChat uploads to its own server without a
-/// recoverable receipt, so a native import must remain pending.
-NativeShareOwnership nativeShareOwnership(
-  Model? model, {
-  DirectModelSource? directSource,
-}) {
-  if (model != null && directSource != DirectModelSource.openWebUi) {
-    if (isHermesModel(model) || hasReservedDirectIdentity(model)) {
-      return NativeShareOwnership.composer;
-    }
-    if (isLibreChatModel(model)) return NativeShareOwnership.unavailable;
-  }
-  return NativeShareOwnership.durableQueue;
-}
-
-final class NativeShareDurableOwnershipUnavailable implements Exception {
-  const NativeShareDurableOwnershipUnavailable();
-
-  @override
-  String toString() =>
-      'Native shared files require a server-backed model before import.';
 }
 
 typedef UploadImagePrecacheReader = Future<Uint8List?> Function(

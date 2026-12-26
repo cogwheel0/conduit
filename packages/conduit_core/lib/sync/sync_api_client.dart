@@ -7,6 +7,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -505,23 +506,27 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     final authSnapshot = _session ?? api.captureAuthSnapshot();
     for (final messageId in messageIds) {
       try {
-        await api.deleteConversationMessage(
-          chatId,
-          messageId,
-          authSnapshot: authSnapshot,
+        await api.sureOf404(
+          () => api.deleteConversationMessage(
+            chatId,
+            messageId,
+            authSnapshot: authSnapshot,
+          ),
         );
       } on DioException catch (e) {
         final code = e.response?.statusCode;
-        if (code == 404) continue;
+        if (code == 404 && isOpenWebUiError(e.response)) continue;
         if (code == 401 || code == 403) {
           // Open WebUI 0.13.4 also answers 401 for a delete whose write
           // failed (routers/chats.py:1683-1687), so it is final only for a
-          // session that does not own the chat.
+          // session that does not own the chat. When nothing tells, it is
+          // asked again aside, where it holds up nothing else of the chat.
           final ownership = await _chatOwnership(chatId, authSnapshot);
-          if (ownership != ChatOwnership.notOwner) rethrow;
+          if (ownership == ChatOwnership.owns) rethrow;
           throw SyncTerminalException(
             statusCode: code,
             message: 'deleteChatMessages forbidden',
+            mayRecover: ownership == ChatOwnership.unknown,
           );
         }
         rethrow;
@@ -553,7 +558,8 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       // Open WebUI answers 401 for a chat the session may not read
       // (routers/chats.py:1477).
       return switch (e.response?.statusCode) {
-        401 || 403 || 404 => ChatOwnership.notOwner,
+        401 || 403 => ChatOwnership.notOwner,
+        404 when isOpenWebUiError(e.response) => ChatOwnership.notOwner,
         _ => ChatOwnership.unknown,
       };
     } catch (_) {
@@ -612,12 +618,14 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     Map<String, dynamic>? meta,
   }) async {
     try {
-      final resp = await api.updateFolderForSession(
-        id,
-        authSnapshot: _session,
-        name: name,
-        data: data,
-        meta: meta,
+      final resp = await api.sureOf404(
+        () => api.updateFolderForSession(
+          id,
+          authSnapshot: _session,
+          name: name,
+          data: data,
+          meta: meta,
+        ),
       );
       // A genuine 404 throws a DioException (Dio rejects status >= 400), so it
       // is handled in the catch below. Reaching here means a 2xx success. When
@@ -635,7 +643,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       return resp;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return null;
+      if (code == 404 && isOpenWebUiError(e.response)) return null;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,
@@ -649,11 +657,13 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   @override
   Future<bool> updateFolderParent(String id, String? parentId) async {
     try {
-      await api.updateFolderParent(id, parentId, authSnapshot: _session);
+      await api.sureOf404(
+        () => api.updateFolderParent(id, parentId, authSnapshot: _session),
+      );
       return true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return false;
+      if (code == 404 && isOpenWebUiError(e.response)) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,
@@ -667,11 +677,13 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   @override
   Future<bool> updateFolderExpanded(String id, bool isExpanded) async {
     try {
-      await api.updateFolderExpanded(id, isExpanded, authSnapshot: _session);
+      await api.sureOf404(
+        () => api.updateFolderExpanded(id, isExpanded, authSnapshot: _session),
+      );
       return true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
-      if (code == 404) return false;
+      if (code == 404 && isOpenWebUiError(e.response)) return false;
       if (code == 401 || code == 403) {
         throw SyncTerminalException(
           statusCode: code,

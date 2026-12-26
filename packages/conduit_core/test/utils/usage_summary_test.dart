@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:test/test.dart';
 
@@ -164,6 +166,23 @@ void main() {
       context(<String, dynamic>{'prompt_tokens': 900, 'output_tokens': 120}),
       isNull,
     );
+  });
+
+  test("a Hermes turn: its counts, and Hermes's own speed apart from them", () {
+    final summary = UsageSummary.fromUsage(
+      hermesTurnUsageJson(
+        const HermesTurnUsage(
+          inputTokens: 600,
+          outputTokens: 70,
+          recentCallsTokensPerSecond: 41.5,
+        ),
+      ),
+    );
+    expect(summary.promptTokens, 600);
+    expect(summary.generationTokens, 70);
+    expect(summary.hermesRecentCallsPerSecond, 41.5);
+    expect(summary.generationPerSecond, isNull, reason: 'not this answer');
+    expect(summary.contextTokens, isNull, reason: 'over many calls');
   });
 
   test('usage holding only the incomplete mark reports nothing', () {
