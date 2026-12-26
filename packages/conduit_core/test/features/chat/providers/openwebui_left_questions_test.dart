@@ -21,9 +21,10 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// A host whose text question is answered at once.
+/// A host whose text question is answered at once, or [stays].
 final class _Dialogs extends NullUiRequestPort {
   final asked = <String?>[];
+  bool stays = false;
 
   @override
   Future<String?> promptForText({
@@ -39,6 +40,7 @@ final class _Dialogs extends NullUiRequestPort {
     Future<void>? until,
   }) async {
     asked.add(chatId);
+    if (stays) await until;
     return 'North';
   }
 }
@@ -287,6 +289,71 @@ void main() {
     }),
   );
 
+  test(
+    'a text question waits though its chat holds the one place, and both are '
+    'there once it is opened',
+    () => run((time) {
+      opens('chat-1');
+      time.flushMicrotasks();
+      container
+          .read(openWebUiLivePromptProvider.notifier)
+          .takeFromStream(
+            chat: OpenWebUiStreamChat.open,
+            conversationId: 'chat-1',
+            type: 'confirmation',
+            data: {...questions['confirmation']!, 'interaction_id': 'i-0'},
+            acknowledge: answers.add,
+            socket: container.read(_connection),
+          );
+      opens('chat-2');
+      time.flushMicrotasks();
+      asks('input');
+      time.flushMicrotasks();
+      check(dialogs.asked).isEmpty();
+      check(answers).isEmpty();
+      check(marked()).deepEquals({'chat-1'});
+
+      opens('chat-1');
+      time.flushMicrotasks();
+      check(dialogs.asked).deepEquals(['chat-1']);
+      check(answers).deepEquals(['North']);
+      check(card()?.conversationId).equals('chat-1');
+    }),
+  );
+
+  test(
+    'a text question asked late has only the rest of its time',
+    () => run((time) {
+      dialogs.stays = true;
+      asks('input');
+      time.elapse(const Duration(seconds: 119));
+      opens('chat-1');
+      time.flushMicrotasks();
+      check(dialogs.asked).deepEquals(['chat-1']);
+      check(answers).isEmpty();
+      time.elapse(const Duration(seconds: 1));
+      check(answers).deepEquals([false]);
+    }),
+  );
+
+  test(
+    'a form kept past its time, its record not let go yet, gets no new time '
+    'when it is sent again',
+    () => run((time) {
+      final forms = container.read(openWebUiWaitingFormsProvider.notifier)
+        ..remember('chat-1', clock.now().add(const Duration(minutes: 1)));
+      time.elapseBlocking(const Duration(minutes: 1, milliseconds: 1));
+      check(forms.expired('chat-1')).isTrue();
+      asks('request:elicitation');
+      check(answers).deepEquals([
+        {'action': 'cancel'},
+      ]);
+      time.flushMicrotasks();
+      check(container.read(openWebUiWaitingFormsProvider)).isEmpty();
+      check(card()).isNull();
+    }),
+  );
+
   group('the chat that is open has the one place', () {
     /// Asked in the chat that is open, by its answer's stream.
     void asksHere(String chatId, String type) => container
@@ -335,6 +402,31 @@ void main() {
         check(answers).deepEquals([
           {'action': 'cancel'},
         ]);
+      }),
+    );
+
+    test(
+      'also for its text question, once it has another id, which goes as the '
+      'chat is left',
+      () => run((time) {
+        dialogs.stays = true;
+        opens('local:5');
+        time.flushMicrotasks();
+        asksHere('local:5', 'input');
+        time.flushMicrotasks();
+        container
+            .read(activeConversationInPlaceRemapProvider.notifier)
+            .mark(fromId: 'local:5', toId: 'c42');
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              container.read(activeConversationProvider)!.copyWith(id: 'c42'),
+            );
+        time.flushMicrotasks();
+        check(answers).isEmpty();
+        opens('chat-2');
+        time.flushMicrotasks();
+        check(answers).deepEquals([false]);
       }),
     );
 
