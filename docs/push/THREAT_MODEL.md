@@ -35,7 +35,9 @@ watch early (`unwatch`). The Mac app sends the
 same watch for the turns it starts, to the same server with the same key, though
 it subscribes to nothing itself: the plugin notifies the phones subscribed to
 that profile. Each turn of a voice call ends the chat's watch instead, so a
-spoken reply doesn't also notify; with a plugin older than 1.2.0, which can't
+spoken reply doesn't also notify, while a reply already running as a watch ends
+still does (from plugin 1.2.3, which keeps in memory, until each turn ends, which
+sessions were watched as it began); with a plugin older than 1.2.0, which can't
 end one, it still notifies while an earlier turn's watch lasts (at most six
 hours). A chat that notifies without a watch (a desktop-mode chat on a
 dashboard without a session authority) notifies during a call too. The watch is

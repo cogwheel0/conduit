@@ -9,10 +9,14 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/notes_dao.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/deletion_reconcile.dart' show ReconcileReason;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/note_adapter.dart';
+import 'package:conduit_core/sync/note_deletion_reconcile.dart';
 import 'package:conduit_core/sync/note_sent_texts.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -24,6 +28,7 @@ import 'package:test/test.dart';
 
 const _t1 = 1718000000 * 1000000000;
 const _me = FakeOpenWebUiServer.userId;
+const _recording = {'type': 'file', 'id': 'rec-1', 'name': 'Reeds.m4a'};
 
 /// A client whose answers to saves can get lost, and that can run something
 /// between the look at the note and the save.
@@ -91,6 +96,15 @@ void main() {
   );
 
   Future<void> send() => push().pushNoteUpdate('n1', const {});
+
+  Future<void> findGone() async {
+    await NoteDeletionReconcile(
+      client: client,
+      db: db,
+      locks: locks,
+      clock: const SystemSyncClock(),
+    ).run(ReconcileReason.manualRefresh);
+  }
 
   Future<void> seed(
     String md, {
@@ -306,16 +320,88 @@ void main() {
         check(await here()).deepEquals(['Herons: Two here (to send)']);
       });
 
-      test('a note deleted there keeps the edit here', () async {
-        await seed('One');
-        await editHere(md: 'Two here');
-        client.nullNoteIds.add('n1');
+      // The check for deleted notes alone lets a note go, also where sending
+      // the edit met a 404 before.
+      for (final sent in [false, true]) {
+        final when = sent ? 'after a send met a 404' : 'before it was sent';
+        Future<void> find() async {
+          if (sent) {
+            final before = await here();
+            await send();
+            check(await here()).deepEquals(before);
+          }
+          await findGone();
+        }
 
-        await send();
+        test('text written in a note deleted there stays as a copy, found '
+            '$when', () async {
+          await seed('One');
+          await editHere(md: 'Two here');
+          server.deleteNote('n1');
 
-        check(client.updateNoteCalls).equals(0);
-        check(await here()).deepEquals(['Herons: Two here (to send)']);
-      });
+          await find();
+
+          check(client.updateNoteCalls).equals(0);
+          check(
+            await here(),
+          ).deepEquals(['Herons$kNoteConflictCopySuffix: Two here (to send)']);
+          check(await db.outboxDao.activeForChat('n1')).isEmpty();
+          await find();
+          final copy = (await db.select(db.notes).get()).single;
+          check(copy.isConflictCopy).isTrue();
+          await push().pushNoteCreate(copy.id);
+          check([
+            for (final note in (await client.getNoteListRaw()).$1)
+              note['title'],
+          ]).deepEquals(['Herons$kNoteConflictCopySuffix']);
+        });
+
+        test('a file attached to it stays with the copy, found $when', () async {
+          await seed('One');
+          final row = (await db.notesDao.getNote('n1'))!;
+          final data = decodeNoteData(row.data);
+          await db.notesDao.updateNoteWithOutbox(
+            'n1',
+            data: Value(
+              jsonEncode(
+                paged
+                    ? noteDataWithFileLink(data, _recording, pageId: 'main')
+                    : {
+                        ...data,
+                        'files': [_recording],
+                      },
+              ),
+            ),
+            localUpdatedAtNs: _t1 + 1,
+            enqueue: true,
+          );
+          server.deleteNote('n1');
+
+          await find();
+
+          final copy = (await db.select(db.notes).get()).single;
+          check(copy.isConflictCopy).isTrue();
+          check(copy.data).contains('rec-1');
+          check(copy.data).contains('One');
+        });
+
+        test('nothing stays of one without unsent text, or deleted here, found '
+            '$when', () async {
+          await seed('One');
+          await editHere(title: 'Egrets');
+          server.deleteNote('n1');
+          await find();
+          check(await here()).isEmpty();
+
+          await seed('One');
+          await editHere(md: 'Two here');
+          await db.notesDao.tombstoneWithOutbox('n1');
+          server.deleteNote('n1');
+          await find();
+          await push().pushNoteDelete('n1');
+          check(await here()).isEmpty();
+        });
+      }
     });
   }
 

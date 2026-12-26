@@ -11,7 +11,9 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// A chat as the windows list and open it: another user's chat, reached
@@ -110,7 +112,15 @@ void main() {
         ('chat-1', 'folder-1', true),
         ('chat-2', 'folder-1', false),
       ]);
+      // Nobody said what may be done with them.
+      expect(chats.map((c) => c.menu).toSet(), {const ChatMenuAbilities()});
     });
+  });
+
+  test('a chat whose rule cannot be read offers nothing, Delete included', () {
+    final gone = ProviderContainer()..dispose();
+    final menu = chatMenuAbilitiesOf(gone, chat());
+    expect(menu.toJson().values, everyElement(isFalse));
   });
 
   group('answerModelNameOf', () {
