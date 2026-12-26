@@ -17,9 +17,9 @@ import 'support/fake_hermes_gateway.dart';
 const _session = 'stored-1';
 const _chat = 'local:hermes_$_session';
 
-/// Two saved Desktop Gateways, the first in use.
-final class _Two extends HermesConfigController {
-  _Two(this.connections);
+/// Three saved Desktop Gateways, the first in use.
+final class _Saved extends HermesConfigController {
+  _Saved(this.connections);
 
   @override
   final List<HermesConnectionProfile> connections;
@@ -44,6 +44,8 @@ final class _Two extends HermesConfigController {
 void main() {
   late FakeHermesGateway harbour;
   late FakeHermesGateway orchard;
+  late FakeHermesGateway pier;
+  late _Saved saved;
   late ProviderContainer container;
   late HermesCardsService cards;
   late HermesService hermes;
@@ -55,7 +57,9 @@ void main() {
     addTearDown(harbour.close);
     orchard = await FakeHermesGateway.start();
     addTearDown(orchard.close);
-    for (final gateway in [harbour, orchard]) {
+    pier = await FakeHermesGateway.start();
+    addTearDown(pier.close);
+    for (final gateway in [harbour, orchard, pier]) {
       gateway.answers['complete.slash'] = (_) => {
         'items': [
           {'text': '/review', 'display': '/review', 'meta': ''},
@@ -68,7 +72,7 @@ void main() {
         ],
       };
     }
-    final two = _Two([
+    saved = _Saved([
       HermesConnectionProfile(
         id: 'harbour',
         name: 'Harbour',
@@ -81,10 +85,16 @@ void main() {
         baseUrl: orchard.baseUrl,
         documentTrustPrincipalId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       ),
+      HermesConnectionProfile(
+        id: 'pier',
+        name: 'Pier',
+        baseUrl: pier.baseUrl,
+        documentTrustPrincipalId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      ),
     ]);
     container = ProviderContainer(
       overrides: [
-        hermesConfigProvider.overrideWith(() => two),
+        hermesConfigProvider.overrideWith(() => saved),
         hermesApiServiceProvider.overrideWith((ref) {
           final service = HermesDesktopApiService(
             config: ref.watch(hermesConfigProvider),
@@ -108,9 +118,15 @@ void main() {
     hermes
       ..setRunning(_session, true)
       ..setRunning(_session, false);
-    two.use(two.connections.last);
+    saved.use(saved.connections[1]);
     container.read(hermesApiServiceProvider);
   });
+
+  /// The user switches once more, from Orchard to Pier.
+  void switchAgain() {
+    saved.use(saved.connections[2]);
+    container.read(hermesApiServiceProvider);
+  }
 
   test('its `/` commands and `@` paths are completed nowhere', () async {
     for (final complete in [cards.completeSlash, cards.completePath]) {
@@ -133,21 +149,42 @@ void main() {
       const HermesQueuedTurnEdit(chatId: _chat, turnId: 't', text: 'At seven'),
     ),
   };
-  for (final MapEntry(key: name, value: action) in typed.entries) {
-    test('$name is refused there', () async {
-      await expectLater(
-        action(),
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.sessionExpired,
+  for (final (again, MapEntry(key: name, value: action)) in [
+    for (final again in [false, true])
+      for (final action in typed.entries) (again, action),
+  ]) {
+    test(
+      '$name is refused there${again ? ', also after one more switch' : ''}',
+      () async {
+        if (again) switchAgain();
+        await expectLater(
+          action(),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.sessionExpired,
+            ),
           ),
-        ),
-      );
-      expect(orchard.calls, isEmpty);
-    });
+        );
+        expect([...orchard.calls, ...pier.calls], isEmpty);
+      },
+    );
   }
+
+  test('of two connections with a chat of the same id, a window shows the one '
+      'used last', () async {
+    String? owner() =>
+        hermes.connection.transcripts.elsewhere(_session)?.connection;
+    String? identityOf(int index) =>
+        HermesConfigController.connectionIdentityFor(saved.connections[index]);
+    expect(owner(), identityOf(0));
+    hermes
+      ..setRunning(_session, true)
+      ..setRunning(_session, false);
+    switchAgain();
+    expect(owner(), identityOf(1));
+  });
 
   test('a chat of the connection in use, and a new one, are completed as '
       'before', () async {

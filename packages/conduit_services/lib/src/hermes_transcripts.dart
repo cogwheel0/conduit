@@ -41,9 +41,9 @@ final class HermesTranscript {
 /// The transcripts kept, each filed under the connection it is of: two
 /// gateways can number their sessions alike.
 ///
-/// A window goes on showing a chat after the connection changed, which only
-/// the connection before could read again. So its transcripts stay, and those
-/// of any before are dropped.
+/// A window goes on showing a chat after the connection changed, however often,
+/// and only its own could read it again. So those of the others stay, which is
+/// also how it is known whose a chat is.
 final class HermesTranscripts {
   HermesTranscripts(this._connection) : _inUse = _connection.identity ?? '';
 
@@ -72,12 +72,14 @@ final class HermesTranscripts {
   void remove(String sessionId) => _kept.remove((_of(null), sessionId));
 
   /// Another connection that has [sessionId], where the one in use is not
-  /// known to; null when there is none.
+  /// known to: of several, the one used last. Null when there is none.
   ({String connection, HermesTranscript transcript})? elsewhere(
     String sessionId,
   ) {
     if (find(sessionId) != null) return null;
-    for (final MapEntry(key: (owner, id), :value) in _kept.entries) {
+    // What is of the connection in use is filed last ([connectionChanged]).
+    for (final MapEntry(key: (owner, id), :value)
+        in _kept.entries.toList().reversed) {
       if (id == sessionId && !_connection.isInUse(owner)) {
         return (connection: owner, transcript: value);
       }
@@ -88,8 +90,9 @@ final class HermesTranscripts {
   /// The connection changed, or its client or the account's server did.
   void connectionChanged() {
     final now = _of(null);
+    // Back from another one: its server is asked for them.
     if (!_connection.isInUse(_inUse)) {
-      _kept.removeWhere((key, _) => key.$1 != _inUse);
+      _kept.removeWhere((key, _) => _connection.isInUse(key.$1));
     }
     _inUse = now;
     // Its own are read again, and filed as it is named now: a renewed

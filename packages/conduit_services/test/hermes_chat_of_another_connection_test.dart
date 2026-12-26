@@ -260,6 +260,31 @@ void main() {
     }
   }
 
+  for (final scopeGone in [false, true]) {
+    test('after one more switch a message still offers to go back, '
+        '${scopeGone ? 'long after its last answer' : 'right away'}', () async {
+      final bench = await _Bench.start(scopeGone: scopeGone);
+      final pier = await FakeHermesServer.start();
+      addTearDown(pier.close);
+      final saved = await bench.admin.saveConnection(
+        HermesConnectionEdit(
+          name: 'Pier',
+          baseUrl: pier.baseUrl,
+          apiKey: pier.key,
+        ),
+      );
+      await bench.admin.activate(saved.savedId!);
+      expect(
+        await bench.run(actions['a typed message']!),
+        isA<SendTurnAccepted>(),
+      );
+      await bench.answered;
+      expect(bench.asked, ['Switch to Harbour?']);
+      bench.expectOnHarbour();
+      expect(pier.runRequests, isEmpty);
+    });
+  }
+
   for (final accept in [true, false]) {
     test('the first words of a call ask too, '
         '${accept ? 'switching' : 'staying'}', () async {
