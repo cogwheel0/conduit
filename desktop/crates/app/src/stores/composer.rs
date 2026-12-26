@@ -1756,6 +1756,7 @@ impl ComposerStore {
             .call::<methods::ModelsOptions>(&conduit_protocol::ModelOptionsQuery {
                 model_id: Some(model_id.clone()),
                 chat_id: self.chat_id(),
+                draft: None,
             });
         let session = self.session;
         let since = self.settled(&self.options_set);
