@@ -20,8 +20,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use conduit_protocol::{
-    NotificationRouteParams, NotificationSettingsDto, NotifyKind, UiRequest, UiRequestKind,
-    WaitingNotice,
+    ChatView, NotificationRouteParams, NotificationSettingsDto, NotifyKind, UiRequest,
+    UiRequestKind, WaitingNotice,
 };
 
 use super::deep_link::valid_id;
@@ -323,9 +323,10 @@ pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRoutePa
 }
 
 /// The questions waiting on the user, from `ui.request` to `ui.settled`.
-/// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open; a
-/// chat's alert stands for the questions it was shown for, and goes when
-/// the last of them settles.
+/// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open, or
+/// once its chat is left when that was on screen then; a chat's alert stands
+/// for the questions it was shown for, and goes when the last of them
+/// settles.
 #[derive(Default)]
 pub struct Waiting {
     /// Open questions that alert, by request: their chat.
@@ -341,6 +342,12 @@ pub struct Waiting {
     /// The questions that came due while the other way's question for their
     /// chat was routed, by that route: its answer is theirs too.
     joined: HashMap<String, Vec<String>>,
+    /// The open questions whose alert the chat on screen held back, by
+    /// request: the account they were asked for. They alert once the chat is
+    /// left.
+    held: HashMap<String, Option<String>>,
+    /// The chat each view shows on screen.
+    viewed: HashMap<ChatView, String>,
     /// Which daemon session the questions are of ([`Waiting::reset`]): a
     /// grace that started in an earlier one raises nothing.
     generation: u64,
@@ -425,14 +432,7 @@ impl Waiting {
     /// question is still open, to present the answer. One answered meanwhile
     /// shows nothing, nor does an answer from an earlier daemon session.
     pub fn routed(&mut self, request_id: &str, generation: u64, shows: bool) -> bool {
-        if generation != self.generation || !self.routing.remove(request_id) {
-            return false;
-        }
-        let joined = self.joined.remove(request_id).unwrap_or_default();
-        let still: Vec<String> = std::iter::once(request_id.to_string())
-            .chain(joined)
-            .filter(|r| self.open.contains_key(r))
-            .collect();
+        let still = self.answered(request_id, generation);
         let Some(chat) = still.first().and_then(|r| self.open.get(r)).cloned() else {
             return false;
         };
@@ -440,6 +440,75 @@ impl Waiting {
             self.shown.entry(chat).or_default().extend(still);
         }
         true
+    }
+
+    /// As [`Self::routed`], when the core showed nothing while the chat was
+    /// on screen: the question, asked for the account `raised_for`, waits
+    /// for the chat to be left ([`Self::left`]).
+    pub fn held_back(
+        &mut self,
+        request_id: &str,
+        generation: u64,
+        raised_for: Option<String>,
+    ) -> bool {
+        let still = self.answered(request_id, generation);
+        let open = !still.is_empty();
+        self.held
+            .extend(still.into_iter().map(|r| (r, raised_for.clone())));
+        open
+    }
+
+    /// The route for `request_id`, asked in `generation`, is answered: the
+    /// questions it was for that are still open.
+    fn answered(&mut self, request_id: &str, generation: u64) -> Vec<String> {
+        if generation != self.generation || !self.routing.remove(request_id) {
+            return Vec::new();
+        }
+        let joined = self.joined.remove(request_id).unwrap_or_default();
+        std::iter::once(request_id.to_string())
+            .chain(joined)
+            .filter(|r| self.open.contains_key(r))
+            .collect()
+    }
+
+    /// `view` shows `chat` on screen now, or none: whether a question held
+    /// back may alert for it ([`Self::left`]).
+    pub fn viewing(&mut self, view: ChatView, chat: Option<String>) -> bool {
+        match chat {
+            Some(chat) => self.viewed.insert(view, chat),
+            None => self.viewed.remove(&view),
+        };
+        !self.held.is_empty()
+    }
+
+    /// The questions held back whose chat no view shows any more, to ask the
+    /// core about again: each a request, its chat and the account it was
+    /// asked for. One for each chat, which the chat's others join. `now`
+    /// gives a chat's id after `route.remap`.
+    pub fn left(&mut self, now: impl Fn(&str) -> String) -> Vec<(String, String, Option<String>)> {
+        let mut left: Vec<(String, String)> = self
+            .held
+            .keys()
+            .filter_map(|r| Some((now(self.open.get(r)?), r.clone())))
+            .filter(|(chat, _)| !self.viewed.values().any(|v| v == chat))
+            .collect();
+        left.sort();
+        let mut routes: Vec<(String, String, Option<String>)> = Vec::new();
+        for (chat, request) in left {
+            let raised_for = self.held.remove(&request).flatten();
+            self.open.insert(request.clone(), chat.clone());
+            match routes.last() {
+                Some((route, routed, _)) if *routed == chat => {
+                    self.joined.entry(route.clone()).or_default().push(request);
+                }
+                _ => {
+                    if self.due(&request, self.generation).is_some() {
+                        routes.push((request, chat, raised_for));
+                    }
+                }
+            }
+        }
+        routes
     }
 
     /// The core could not be asked about `request_id`'s alert in
@@ -481,6 +550,7 @@ impl Waiting {
         self.routing.clear();
         self.told.clear();
         self.joined.clear();
+        self.held.clear();
         self.generation += 1;
         let mut shown: Vec<String> = self
             .shown
@@ -500,6 +570,7 @@ impl Waiting {
             self.routing.remove(request_id);
         }
         self.told.remove(request_id);
+        self.held.remove(request_id);
         let questions = self.shown.get_mut(&chat)?;
         if !questions.remove(request_id) || !questions.is_empty() {
             return None;
@@ -740,6 +811,72 @@ mod tests {
         assert!(waiting.routed("r2", waiting.generation(), false));
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r2"), None);
+    }
+
+    /// `request_id`'s grace ran out with its chat on screen.
+    fn held(waiting: &mut Waiting, request_id: &str) {
+        assert!(waiting.due(request_id, waiting.generation()).is_some());
+        assert!(waiting.held_back(request_id, waiting.generation(), Some("a".into())));
+    }
+
+    /// What is asked about again now, with no chat's id moved.
+    fn left(waiting: &mut Waiting) -> Vec<(String, String)> {
+        let routes = waiting.left(str::to_string);
+        assert!(routes.iter().all(|r| r.2.as_deref() == Some("a")));
+        routes.into_iter().map(|(r, chat, _)| (r, chat)).collect()
+    }
+
+    #[test]
+    fn a_question_held_back_alerts_once_when_no_view_shows_its_chat() {
+        let mut waiting = Waiting::default();
+        waiting.viewing(ChatView::Main, Some("c1".into()));
+        waiting.viewing(ChatView::QuickAsk, Some("c1".into()));
+        waiting.opened(&asked("r1", UiRequestKind::HermesClarify, Some("c1")));
+        waiting.told(&told("k1", "c1", true));
+        held(&mut waiting, "r1");
+        held(&mut waiting, "k1");
+        assert!(waiting.viewing(ChatView::Main, Some("c2".into())));
+        assert_eq!(left(&mut waiting), []);
+        assert!(waiting.viewing(ChatView::QuickAsk, None));
+        // Both of the chat's questions share one alert.
+        assert_eq!(left(&mut waiting), [("k1".into(), "c1".into())]);
+        assert_eq!(left(&mut waiting), []);
+        assert!(waiting.routed("k1", waiting.generation(), true));
+        assert_eq!(waiting.settled("k1"), None);
+        assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
+        // Seen and left again: it alerted already.
+        assert!(!waiting.viewing(ChatView::Main, Some("c1".into())));
+        assert!(!waiting.viewing(ChatView::Main, None));
+    }
+
+    #[test]
+    fn a_question_held_back_that_settled_or_moved_does_not_alert_for_the_old_chat() {
+        let mut waiting = Waiting::default();
+        waiting.viewing(ChatView::Main, Some("c1".into()));
+        waiting.opened(&asked("r1", UiRequestKind::HermesClarify, Some("c1")));
+        held(&mut waiting, "r1");
+        waiting.settled("r1");
+        waiting.viewing(ChatView::Main, None);
+        assert_eq!(left(&mut waiting), []);
+
+        // Its chat's id moves while it is on screen: not left.
+        waiting.viewing(ChatView::Main, Some("local:1".into()));
+        waiting.opened(&asked("r2", UiRequestKind::HermesClarify, Some("local:1")));
+        held(&mut waiting, "r2");
+        let now = |id: &str| if id == "local:1" { "c9" } else { id }.to_string();
+        waiting.viewing(ChatView::Main, Some("c9".into()));
+        assert_eq!(waiting.left(now), []);
+        waiting.viewing(ChatView::Main, None);
+        let routes = waiting.left(now);
+        assert_eq!(routes, [("r2".into(), "c9".into(), Some("a".into()))]);
+        assert!(waiting.routed("r2", waiting.generation(), true));
+        assert!(wanted(&waiting, &waiting_identifier("c9")));
+
+        // Another daemon session: its questions are asked anew.
+        waiting.opened(&asked("r3", UiRequestKind::HermesClarify, Some("c3")));
+        held(&mut waiting, "r3");
+        waiting.reset();
+        assert_eq!(left(&mut waiting), []);
     }
 
     fn told(key: &str, chat: &str, open: bool) -> WaitingNotice {

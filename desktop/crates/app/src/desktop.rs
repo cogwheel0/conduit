@@ -51,8 +51,8 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px, size};
 
-mod alerts;
-pub(crate) use alerts::follow_alerts;
+pub(crate) mod alerts;
+pub(crate) use alerts::{chat_shown, follow_alerts};
 
 use crate::AppState;
 use crate::l10n::ActiveL10n as _;

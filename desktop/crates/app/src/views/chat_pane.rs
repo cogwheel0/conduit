@@ -1613,6 +1613,7 @@ impl ChatPane {
     /// account it showed the chat for has it on screen.
     fn report_shown(&mut self, cx: &mut Context<Self>) {
         let shown = self.shown_chat_id(cx);
+        crate::desktop::chat_shown(ChatView::Main, shown.clone(), cx);
         let rpc = self.stores.connection.read(cx).rpc();
         self.shown_report
             .report(shown, &rpc, cx, |pane| &mut pane.shown_report);
@@ -7826,6 +7827,7 @@ mod tests {
 
         mod compare_refusals;
         mod files;
+        mod held_question;
         mod settings;
         mod temporary_only;
 
