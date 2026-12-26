@@ -276,6 +276,10 @@ abstract class CallReport with _$CallReport {
     @Default(false) bool done,
     double? level,
     CallListenFailure? failure,
+
+    /// With [CallReportKind.words], the language this computer's own
+    /// recognizer listened in (`de-DE`). Null for words of a server.
+    String? language,
   }) = _CallReport;
 
   factory CallReport.fromJson(Map<String, dynamic> json) =>

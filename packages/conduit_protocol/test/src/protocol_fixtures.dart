@@ -1319,7 +1319,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     path: '/srv/logo.png',
     text: 'hello',
     base64: 'iVBORw0K',
+    html: TerminalHtmlFile(missesParts: true),
   ),
+  'terminalHtmlFile': const TerminalHtmlFile(tooLong: true, missesParts: true),
   'terminalFileAction': const TerminalFileAction(
     handle: 'h1',
     op: TerminalFileOp.move,
@@ -5239,6 +5241,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     listen: 2,
     text: 'When does the tide turn',
     done: true,
+    language: 'en-GB',
   ),
   'callReportAnswer': const CallReport(id: 4, value: true),
   'callReportFailed': const CallReport(

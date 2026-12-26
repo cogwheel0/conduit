@@ -53,6 +53,32 @@ Conversation inheritNativeHermesConversationProvenance(
   return target;
 }
 
+/// What an answer read back from Open WebUI's store says of the Hermes session
+/// it ran in. Its server can have written that, so it is only a candidate:
+/// [HermesMixedSessionBindingTrustStore] decides whether it counts.
+const String kHermesSessionCandidateMetadataKey =
+    'conduit.hermesSessionCandidate';
+
+const _hermesSessionFields = [
+  'hermesSessionId',
+  'hermesResponseId',
+  'hermesRunId',
+  'hermesTransportMode',
+];
+
+/// The session [metadata], an answer's as stored, names, for
+/// [kHermesSessionCandidateMetadataKey].
+Map<String, String>? hermesSessionCandidate(Map<String, dynamic> metadata) {
+  final named = metadata['hermesSessionId'] is String
+      ? metadata
+      : metadata[kHermesSessionCandidateMetadataKey];
+  if (named is! Map || named['hermesSessionId'] is! String) return null;
+  return {
+    for (final field in _hermesSessionFields)
+      if (named[field] case final String value) field: value,
+  };
+}
+
 /// Bounded, content-free proof for reusing a Hermes session embedded in an
 /// OpenWebUI-owned conversation.
 ///

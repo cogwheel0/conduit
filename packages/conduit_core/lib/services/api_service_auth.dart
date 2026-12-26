@@ -1,6 +1,156 @@
 part of 'api_service.dart';
 
+/// A password that was not sent: what is asked before one goes to an http
+/// address refused it, or got no answer.
+class PasswordNotSent extends DioException {
+  PasswordNotSent(DioException why)
+    : super(
+        requestOptions: why.requestOptions,
+        response: why.response,
+        type: why.type,
+        error: why.error,
+        stackTrace: why.stackTrace,
+        message: why.message,
+      );
+
+  PasswordNotSent._redirected(Response<dynamic> response)
+    : super(
+        requestOptions: response.requestOptions,
+        response: response,
+        type: DioExceptionType.badResponse,
+      );
+}
+
+/// The http address a password was for sends the app on to [address], its https
+/// one. Such a redirect is never followed with a password, so it would only have
+/// gone out in the clear.
+final class PasswordNeedsHttps extends PasswordNotSent {
+  PasswordNeedsHttps(this.address, super.response) : super._redirected();
+
+  final String address;
+}
+
+const _passwordQuestionTimeout = Duration(seconds: 20);
+
+/// Redirects on the address's own origin that are looked behind.
+const _passwordQuestionHops = 5;
+
+/// The refusal of a password for [path], or null where it can be sent: the one
+/// answer for a sign-in page and for what sends a password. Asked anew each
+/// time, at [path] itself and wherever that leads on its own origin, with
+/// nothing of the user's; only the head of each answer is read. Without an
+/// answer within [_passwordQuestionTimeout], or at the end of the redirects,
+/// nothing is sent either ([PasswordNotSent]).
+///
+/// Without the headers a server has of its own ([hasHeaders]) a proxy may lead
+/// to its page, which they would pass. Such a redirect elsewhere counts only
+/// once Open WebUI answered at https without them.
+Future<PasswordNeedsHttps?> _passwordNeedsHttps(
+  _ApiServiceBase api,
+  String path, {
+  required bool hasHeaders,
+}) async {
+  final url = api.serverConfig.url;
+  final server = Uri.parse(url);
+  if (!server.isScheme('http') || server.port != 80) return null;
+  final asking = Dio(
+    BaseOptions(
+      baseUrl: url,
+      followRedirects: false,
+      validateStatus: (_) => true,
+      headers: ConduitUserAgent.mergeHeaders(),
+    ),
+  )..httpClientAdapter = api._dio.httpClientAdapter;
+  final overdue = CancelToken();
+  final deadline = Timer(_passwordQuestionTimeout, overdue.cancel);
+  try {
+    var response = await asking.get<dynamic>(
+      path,
+      options: Options(responseType: ResponseType.stream),
+      cancelToken: overdue,
+    );
+    final asked = response.requestOptions.uri;
+    for (var hop = 0; ; hop++) {
+      unawaited(_cancelPublicHealthResponse(response));
+      if (leadsToHttpsOfItsHost(response)) break;
+      final next = nextSameOriginRedirectRequest(
+        options: response.requestOptions,
+        response: response,
+      );
+      if (next == null) {
+        if (hop < _passwordQuestionHops ||
+            !publicHealthRedirectStatusCodes.contains(response.statusCode)) {
+          return null;
+        }
+        throw PasswordNotSent._redirected(response);
+      }
+      response = await asking.fetch<dynamic>(next);
+    }
+    final address = Uri(
+      scheme: 'https',
+      host: server.host,
+      path: server.path.replaceFirst(RegExp(r'/+$'), ''),
+    ).toString();
+    final to = Uri.parse(response.headers.value('location')!);
+    final samePlace =
+        response.statusCode != HttpStatus.seeOther &&
+        to.path == asked.path &&
+        to.query == asked.query;
+    if (hasHeaders && !samePlace) {
+      final config = await asking.get<dynamic>(
+        '$address/api/config',
+        cancelToken: overdue,
+      );
+      if (!_isOpenWebUiConfig(config)) return null;
+    }
+    return PasswordNeedsHttps(address, response);
+  } on PasswordNotSent {
+    rethrow;
+  } on DioException catch (error) {
+    if (overdue.isCancelled) {
+      throw PasswordNotSent(
+        DioException.connectionTimeout(
+          timeout: _passwordQuestionTimeout,
+          requestOptions: error.requestOptions,
+        ),
+      );
+    }
+    // What is at https can't be asked: a page of the proxy's, as far as known.
+    if (error.requestOptions.uri.isScheme('https')) return null;
+    throw PasswordNotSent(error);
+  } finally {
+    deadline.cancel();
+  }
+}
+
+Future<void> _refusePasswordBeforeHttps(
+  _ApiServiceBase api,
+  String path,
+) async {
+  final refusal = await _passwordNeedsHttps(
+    api,
+    path,
+    hasHeaders: api.serverConfig.customHeaders.isNotEmpty,
+  );
+  if (refusal != null) throw refusal;
+}
+
 mixin _AuthApi on _ApiServiceBase {
+  /// The https address the last sign-in through here had to go to, when it was
+  /// refused for that: found with all this client has, its certificate too.
+  String? get httpsOfPassword => _httpsOfPassword;
+  String? _httpsOfPassword;
+
+  Future<void> _refuseSignInBeforeHttps(String path) async {
+    _httpsOfPassword = null;
+    try {
+      await _refusePasswordBeforeHttps(this, path);
+    } on PasswordNeedsHttps catch (refusal) {
+      _httpsOfPassword = refusal.address;
+      rethrow;
+    }
+  }
+
   void updateAuthToken(String? token) {
     _authInterceptor.updateAuthToken(token);
   }
@@ -33,11 +183,35 @@ mixin _AuthApi on _ApiServiceBase {
     }
   }
 
+  static const _redirectDetected =
+      'Server redirect detected. Please check your server URL configuration.';
+
+  static bool _isRedirect(Response<dynamic>? response) =>
+      leadsToHttpsOfItsHost(response) ||
+      (response?.statusCode == 307 || response?.statusCode == 308) &&
+          response?.headers.value('location') != null;
+
+  static const _signInPath = '/api/v1/auths/signin';
+  static const _ldapPath = '/api/v1/auths/ldap';
+
+  /// The https address a sign-in with a password has to go to, where one at
+  /// this server's http address is refused; else null. [hasHeaders] says that
+  /// the server has headers this client was not given.
+  Future<String?> httpsForSignIn({
+    required bool ldap,
+    required bool hasHeaders,
+  }) async => (await _passwordNeedsHttps(
+    this,
+    ldap ? _ldapPath : _signInPath,
+    hasHeaders: hasHeaders,
+  ))?.address;
+
   // Authentication
   Future<Map<String, dynamic>> login(String username, String password) async {
     try {
+      await _refuseSignInBeforeHttps(_signInPath);
       final response = await _dio.post(
-        '/api/v1/auths/signin',
+        _signInPath,
         data: {'email': username, 'password': password},
       );
 
@@ -45,14 +219,7 @@ mixin _AuthApi on _ApiServiceBase {
     } catch (e) {
       if (e is DioException) {
         // Handle specific redirect cases
-        if (e.response?.statusCode == 307 || e.response?.statusCode == 308) {
-          final location = e.response?.headers.value('location');
-          if (location != null) {
-            throw Exception(
-              'Server redirect detected. Please check your server URL configuration.',
-            );
-          }
-        }
+        if (_isRedirect(e.response)) throw Exception(_redirectDetected);
       }
       rethrow;
     }
@@ -200,8 +367,9 @@ mixin _AuthApi on _ApiServiceBase {
     String password,
   ) async {
     try {
+      await _refuseSignInBeforeHttps(_ldapPath);
       final response = await _dio.post(
-        '/api/v1/auths/ldap',
+        _ldapPath,
         data: {'user': username, 'password': password},
       );
 
@@ -218,14 +386,7 @@ mixin _AuthApi on _ApiServiceBase {
           throw Exception('LDAP authentication failed');
         }
         // Handle specific redirect cases
-        if (e.response?.statusCode == 307 || e.response?.statusCode == 308) {
-          final location = e.response?.headers.value('location');
-          if (location != null) {
-            throw Exception(
-              'Server redirect detected. Please check your server URL configuration.',
-            );
-          }
-        }
+        if (_isRedirect(e.response)) throw Exception(_redirectDetected);
       }
       rethrow;
     }
@@ -874,8 +1035,10 @@ mixin _AuthApi on _ApiServiceBase {
     required String password,
     required String newPassword,
   }) async {
+    const path = '/api/v1/auths/update/password';
+    await _refusePasswordBeforeHttps(this, path);
     await _dio.post(
-      '/api/v1/auths/update/password',
+      path,
       data: {'password': password, 'new_password': newPassword},
     );
   }

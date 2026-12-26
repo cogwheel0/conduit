@@ -13,6 +13,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -41,6 +42,8 @@ import 'package:test/test.dart';
 import 'package:conduit_core/conduit_core.dart';
 
 import '../../../support/openwebui_session_tokens.dart';
+
+part 'support/hermes_session_read_back_tests.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
@@ -594,6 +597,8 @@ void main() {
     },
   );
 
+  _readBackTests();
+
   // A reopened mixed chat finds its session by the stored binding, never by
   // the reply's server-held metadata alone.
   test('a reopened mixed chat names only its locally bound session', () async {
@@ -627,12 +632,22 @@ void main() {
       container.read(hermesTrustedMixedSessionProvider),
     ).equals('trusted-session');
 
-    // A reply the server wrote, naming another session.
     container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
-      trusted,
-      reply('forged-assistant', 'forged-session'),
+      _readBack(trusted),
     ]);
-    check(container.read(hermesTrustedMixedSessionProvider)).isNull();
+    check(
+      container.read(hermesTrustedMixedSessionProvider),
+    ).equals('trusted-session');
+
+    // A reply the server wrote, naming another session.
+    final forged = reply('forged-assistant', 'forged-session');
+    for (final forgery in [forged, _readBack(forged)]) {
+      container.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
+        trusted,
+        forgery,
+      ]);
+      check(container.read(hermesTrustedMixedSessionProvider)).isNull();
+    }
   });
 
   test('deleting a mixed chat forgets its bound session before the server '
