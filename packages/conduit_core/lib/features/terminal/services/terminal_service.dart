@@ -18,6 +18,7 @@ import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
+import 'terminal_list_reads.dart';
 import 'terminal_port_preview.dart';
 
 /// The session [server]'s requests name in `X-Session-Id` for
@@ -389,6 +390,7 @@ class TerminalService {
   TerminalService(this.api);
 
   final ApiService api;
+  late final _listReads = TerminalListReads(api, _readAvailableServers);
 
   /// Uses the selected terminal's existing credentials and chat context for
   /// Computer endpoints, including personal connections and server proxies.
@@ -533,16 +535,18 @@ class TerminalService {
     return parsed;
   }
 
-  Future<List<TerminalServerInfo>> getAvailableServers() async {
+  /// Every terminal the account may use, as of this call or later.
+  Future<List<TerminalServerInfo>> getAvailableServers() => _listReads.ask();
+
+  Future<List<TerminalServerInfo>> _readAvailableServers() async {
+    final systemServers = getSystemTerminalServers().catchError(
+      (Object _) => const <TerminalServerInfo>[],
+    );
     final settings = await api.getUserSettings();
-    final directServers = parseDirectTerminalServers(settings);
-    List<TerminalServerInfo> systemServers;
-    try {
-      systemServers = await getSystemTerminalServers();
-    } catch (_) {
-      systemServers = const <TerminalServerInfo>[];
-    }
-    return <TerminalServerInfo>[...directServers, ...systemServers];
+    return <TerminalServerInfo>[
+      ...parseDirectTerminalServers(settings),
+      ...await systemServers,
+    ];
   }
 
   Future<Map<String, dynamic>> updateDirectTerminalSelection(
