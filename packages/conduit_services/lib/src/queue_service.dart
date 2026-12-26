@@ -170,11 +170,16 @@ extension TurnsQueue on TurnsService {
   /// Queues [request]'s words with what [session]'s tray holds, which the
   /// core takes for the draft.
   QueueState _enqueue(_ChatSession session, QueueAdd request, {Model? model}) {
-    final queue = session.scope.container.read(chatDraftQueueProvider.notifier);
+    final scope = session.scope.container;
+    final queue = scope.read(chatDraftQueueProvider.notifier);
     final QueuedChatDraft? draft;
     try {
       draft = queue.enqueue(
-        composerWireText(request.text, request.mentions),
+        composerWireText(
+          request.text,
+          request.mentions,
+          model: model ?? scope.read(selectedModelProvider),
+        ),
         model: model,
       );
     } on ChatContextNotTakenException {

@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io' show Directory, File;
 
 import 'package:conduit/core/services/media_upload_controller.dart';
+import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/expanded_text_editor.dart';
+import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -647,6 +649,30 @@ void main() {
     expect(rig.drafts.map((d) => d.text), ['second, edited']);
     expect(rig.sent, isEmpty);
   });
+
+  for (final (backend, model, queued) in [
+    ('Open WebUI as markup', null, 'Ask <@M:tide|Tide> next'),
+    ('a Direct model as it reads', _directModel(), 'Ask @Tide next'),
+  ]) {
+    testQueue('a name picked is queued for $backend', (tester) async {
+      final rig = await _pump(tester);
+      await rig.type('Ask @Tide next');
+      final field = tester.widget<TextField>(find.byType(TextField).first);
+      (field.controller! as MentionTextEditingController).addMention(
+        4,
+        9,
+        id: 'tide',
+        label: 'Tide',
+      );
+      if (model != null) {
+        rig.container.read(selectedModelProvider.notifier).set(model);
+        await tester.pump();
+      }
+      await tester.tap(find.text(queueLabel));
+      await tester.pump();
+      expect(rig.drafts.map((d) => d.text), [queued]);
+    });
+  }
 
   testQueue('while one answer of a comparison still runs the composer keeps '
       'Stop and Queue, and the queue goes out when the last answer ends', (

@@ -9,6 +9,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart'
     show kLibreChatPromptMetaKey;
@@ -33,6 +34,16 @@ final Model _libreChatModel = libreChatCatalog(
   models: const <String, List<String>>{
     'Sample': <String>['sample-model'],
   },
+).single;
+
+final Model _directModel = DirectModelRegistry().replaceProfileModels(
+  DirectConnectionProfile(
+    id: 'direct-profile',
+    name: 'Local',
+    adapterKey: kOllamaAdapterKey,
+    baseUrl: 'http://127.0.0.1:11434',
+  ),
+  [DirectRemoteModel(id: 'llama')],
 ).single;
 
 final class _Selected extends SelectedModel {
@@ -212,25 +223,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
-  testWidgets('a model mentioned before switching to LibreChat goes out as '
-      'the text shown', (tester) async {
-    _sent.clear();
-    final container = await _pumpComposer(tester, _otherModel);
+  for (final (backend, model) in [
+    ('LibreChat', _libreChatModel),
+    ('a Direct model', _directModel),
+  ]) {
+    testWidgets('a model mentioned before switching to $backend goes out as '
+        'the text shown', (tester) async {
+      _sent.clear();
+      final container = await _pumpComposer(tester, _otherModel);
 
-    await tester.enterText(find.byType(TextField), 'Ask @oth');
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(
-      find.descendant(of: _overlay, matching: find.text(_otherModel.name)),
-    );
-    await tester.pump(const Duration(milliseconds: 300));
-    // Then LibreChat's model is picked, which takes no mention.
-    container.read(selectedModelProvider.notifier).set(_libreChatModel);
-    await tester.pump();
+      await tester.enterText(find.byType(TextField), 'Ask @oth');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(
+        find.descendant(of: _overlay, matching: find.text(_otherModel.name)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      // Then one is picked whose backend takes no mention.
+      container.read(selectedModelProvider.notifier).set(model);
+      await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
-    await tester.pump();
-    expect(_sent, ['Ask @${_otherModel.name}']);
-  });
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await tester.pump();
+      expect(_sent, ['Ask @${_otherModel.name}']);
+    });
+  }
 
   // A message can be files alone, as on every backend's own client.
   testWidgets('finished files are sent without words', (tester) async {

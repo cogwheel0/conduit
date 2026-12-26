@@ -1258,16 +1258,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
 
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
-  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or, for a LibreChat model, which takes
-  /// none, the text as shown -- a mention made before switching to it would
-  /// reach LibreChat as markup.
-  String _outgoingText() {
-    final model = ref.read(selectedModelProvider);
-    return (model != null && isLibreChatModel(model)
-            ? _controller.text
-            : _controller.toWireFormat())
-        .trim();
-  }
+  /// (@GPT-4 → <@M:gpt-4|GPT-4>), or the text as shown for a model whose
+  /// backend does not read it ([mentionsGoAsMarkup]).
+  String _outgoingText() =>
+      (mentionsGoAsMarkup(ref.read(selectedModelProvider))
+              ? _controller.toWireFormat()
+              : _controller.text)
+          .trim();
 
   void _sendMessage() {
     if (_startingVoice || _isTranscribing || _isRecoveringRecording) return;

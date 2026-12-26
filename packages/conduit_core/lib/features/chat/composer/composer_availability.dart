@@ -132,11 +132,18 @@ bool? hermesConnectionTakesFiles(
 /// and a model that is not Hermes, LibreChat or minted on the device.
 bool composerSkillsAvailable(ComposerAvailabilityRead read, Model? model) {
   if (!read(openWebUiAccountAvailableProvider)) return false;
-  return model == null ||
-      (!isHermesModel(model) &&
-          !isLibreChatModel(model) &&
-          !isLocallyMintedDirectModel(model));
+  return mentionsGoAsMarkup(model);
 }
+
+/// Whether a model or a skill picked in the message box goes to [model] as
+/// Open WebUI's markup (`ComposerMention.wireToken`), which only its server
+/// reads. A Hermes, LibreChat or Direct turn is sent the text as shown, also
+/// for a name picked before the model was changed.
+bool mentionsGoAsMarkup(Model? model) =>
+    model == null ||
+    (!isHermesModel(model) &&
+        !isLibreChatModel(model) &&
+        !isLocallyMintedDirectModel(model));
 
 /// Whether `#` lists context for [model]: Open WebUI notes, knowledge and
 /// files, which a Hermes or LibreChat turn cannot resolve, and an account may

@@ -1,0 +1,71 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:conduit_core/database/local_conversation_loader.dart'
+    show readStoredConversation;
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/scripted_openai.dart';
+
+/// Open WebUI's markup for a picked model or skill means nothing to a Direct
+/// provider: it is sent the names as they were typed.
+void main() {
+  test('a model and a skill named to a Direct model are sent and stored as '
+      'their names', () async {
+    final temporary = Directory.systemTemp.createTempSync('plain-names');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    final runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    final provider = await ScriptedOpenAi.start();
+    addTearDown(provider.close);
+    final direct = DirectService(runtime.container);
+    await direct.setPreferred(preferred: true);
+    await direct.setHistory(localOnly: true);
+    final saved = await direct.save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const <String>['scripted-model'],
+      ),
+    );
+    final turns = TurnsService(runtime.container, EventBus());
+    addTearDown(turns.dispose);
+    final stored = runtime.container
+        .read(directRunRegistryProvider)
+        .completions;
+
+    const text = r'Is @Tide right, and $Tidy?';
+    final ended = stored.first;
+    final sent = await turns.send(
+      SendTurn(
+        model: DirectModelId.encode(
+          saved.connections.single.id,
+          'scripted-model',
+        ),
+        text: text,
+        mentions: const [
+          ComposerMentionDto(start: 3, end: 8, id: 'tide', label: 'Tide'),
+          ComposerMentionDto(
+            start: 20,
+            end: 25,
+            id: 'sk1',
+            label: 'Tidy',
+            kind: MentionKind.skill,
+          ),
+        ],
+      ),
+    );
+    await ended;
+
+    expect(provider.requests.first.last['content'], text);
+    final chat = await readStoredConversation(runtime.container, sent.chatId);
+    expect(chat!.messages.firstWhere((m) => m.role == 'user').content, text);
+  });
+}

@@ -196,6 +196,53 @@ void main() {
     expect((await composer.options()).voiceCall, isFalse);
   });
 
+  test('a name picked reaches a running Hermes turn as it reads', () async {
+    final gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
+        (200, {'messages': <Object?>[]});
+    gateway.answers['config.get'] = (_) => {'value': 'medium'};
+    final started = Completer<void>();
+    gateway.answers['prompt.submit'] = (params) {
+      final session = params['session_id'] as String;
+      scheduleMicrotask(() {
+        gateway.event(session, 'message.start', {});
+        started.complete();
+      });
+      return {'status': 'streaming'};
+    };
+    gateway.answers['session.steer'] = (_) => {'status': 'queued'};
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        enabled: true,
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        legacyToken: 'token',
+      ),
+    );
+    final models = ModelsService(runtime.container);
+    final agent = (await models.list()).models.firstWhere(
+      (model) => model.id.startsWith('hermes:'),
+    );
+    await models.select(agent.id);
+    const chat = 'local:hermes_stored-1';
+    await turns.holdScope(chat);
+    addTearDown(() => turns.releaseScope(chat));
+    await turns.send(SendTurn(chatId: chat, text: 'Go', model: agent.id));
+    await started.future;
+
+    await turns.steer(
+      const SteerTurn(
+        chatId: chat,
+        text: 'Ask @Tide first',
+        mentions: [
+          ComposerMentionDto(start: 4, end: 9, id: 'tide', label: 'Tide'),
+        ],
+      ),
+    );
+    expect(gateway.paramsOf('session.steer').single['text'], 'Ask @Tide first');
+  });
+
   // A call's turn is a typed turn with speech around it: the session's agent
   // answers both with its own tools.
   test('a call asks a Desktop Gateway what the same words typed ask', () async {
