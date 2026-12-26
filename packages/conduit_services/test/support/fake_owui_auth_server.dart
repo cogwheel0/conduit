@@ -92,6 +92,15 @@ final class FakeOwuiAuthServer {
 
   /// The email of every user whose session was ended through sign-out.
   final List<String> signedOut = <String>[];
+  final _signOuts = StreamController<void>.broadcast(sync: true);
+
+  /// Once [email] is in [signedOut] past the first [after]: a sign-out asks
+  /// the server when it is done here, and waits for no answer.
+  Future<void> signsOut(String email, {int after = 0}) async {
+    while (!signedOut.skip(after).contains(email)) {
+      await _signOuts.stream.first;
+    }
+  }
 
   /// Passwords changed through `update/password`, by email.
   final Map<String, String> _changedPasswords = <String, String>{};
@@ -570,6 +579,7 @@ final class FakeOwuiAuthServer {
     }
     if (path.startsWith('/api/v1/auths/signout')) {
       signedOut.add(email);
+      _signOuts.add(null);
       _tokens.remove(token);
       return json(<String, dynamic>{'status': true});
     }
