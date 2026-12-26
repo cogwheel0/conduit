@@ -207,6 +207,12 @@ LIMIT 1
   Future<String> resolveNoteRemapTarget(String id) =>
       _resolveLocalRemapTarget(id);
 
+  /// Every note held here, one whose delete still waits included.
+  Future<Set<String>> heldNoteIds() async {
+    final query = selectOnly(notes)..addColumns([notes.id]);
+    return {for (final row in await query.get()) row.read(notes.id)!};
+  }
+
   /// Every non-tombstoned note carrying a SERVER id (`id NOT LIKE 'local:%'`) —
   /// the §7.5 deletion reconcile diff source.
   Future<List<String>> allServerNoteIds() async {

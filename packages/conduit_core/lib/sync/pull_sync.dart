@@ -269,6 +269,10 @@ class PullFetchMemo {
   /// The same for notes ([runPullFor]).
   final Map<String, int> missingNotes = {};
 
+  /// The listed chats whose body the server did not have when it was read
+  /// (`readMissingChatBodies`).
+  final Set<String> withoutBody = {};
+
   ({int server, int local})? _unsettledArchivedCounts;
 
   /// Whether a complete reading of the archived list left the server's

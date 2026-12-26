@@ -27,6 +27,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/missing_chat_bodies.dart';
 import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
 import 'package:conduit_core/sync/hive_cache_migrator.dart';
@@ -48,6 +49,7 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 export 'package:conduit_core/sync/sync_status.dart';
 
 part 'sync_engine.g.dart';
+part 'sync_engine_missing_chats.dart';
 part 'sync_engine_notes.dart';
 
 /// Debounce window for [SyncEngine.requestPull] (RFC §7.6).
@@ -130,6 +132,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// Prevents overlapping fire-and-forget FTS backfills while the durable
   /// `fts_built` flag is still unset.
   bool _ftsBuildInFlight = false;
+  Future<void>? _missingChatsRead;
 
   /// Completer for the cycle callers are currently joining (debouncing or
   /// queued behind a running cycle).
@@ -1140,6 +1143,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final readerId = ref.read(currentUserProvider2)?.id;
     final authSession = ref.read(openWebUiAuthSessionEpochProvider);
     return NoteDeletionReconcile(
+      adapter: _buildNoteAdapterForPull(boundSessionEpoch),
       recordingWaits: _recordingWaits(ref, readerId),
       client: client,
       db: db,
@@ -1194,6 +1198,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         stackTrace: stackTrace,
       );
     }
+    _readMissingChats(ref);
     try {
       await _buildNoteReconcile()?.run(ReconcileReason.manualRefresh);
     } catch (error, stackTrace) {
@@ -1465,6 +1470,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       );
     }
     if (!_cycleStillBound(cycleEpoch, 'after-chat-reconcile')) return null;
+    _readMissingChats(ref);
     try {
       await _buildNoteReconcile()?.run(ReconcileReason.background);
     } catch (error, stackTrace) {
