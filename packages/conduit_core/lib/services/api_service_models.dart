@@ -209,7 +209,7 @@ mixin _ModelsApi on _ApiServiceBase {
     }
 
     try {
-      final response = await _dio.get('/api/config');
+      final response = await _sharedGet('/api/config');
       final config = _coerceResponseMap(response.data);
       var defaultModels = _coerceConfigStringList(config?['default_models']);
       // Open WebUI 0.13.5 sends a group's defaults without checking the

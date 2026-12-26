@@ -193,6 +193,7 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   Set<String> now() => {
     ...ref.read(pendingApprovalChatIdsProvider),
     ...ref.read(openWebUiWaitingFormsProvider).keys,
+    ...ref.read(openWebUiQuestionChatIdsProvider),
     ?ref.read(openWebUiLivePromptProvider)?.conversationId,
   };
 
@@ -271,6 +272,7 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
       });
   ref.onDispose(answered.cancel);
   ref.listen(openWebUiWaitingFormsProvider, (_, _) => follow());
+  ref.listen(openWebUiQuestionChatIdsProvider, (_, _) => follow());
   ref.listen(openWebUiLivePromptProvider, (_, _) => follow());
   ref.listen(settledActiveAccountIdProvider, (_, _) => follow());
   follow();
