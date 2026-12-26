@@ -1034,6 +1034,7 @@ final class _GatedStorage extends OptimizedStorageService {
     String serverId,
     String endpointId, {
     String? expectedCurrentId,
+    OpenWebUiEndpoint? unchanged,
     bool Function()? canCommit,
   }) async {
     selectCalls++;
@@ -1042,6 +1043,7 @@ final class _GatedStorage extends OptimizedStorageService {
       serverId,
       endpointId,
       expectedCurrentId: expectedCurrentId,
+      unchanged: unchanged,
       canCommit: canCommit,
     );
   }
