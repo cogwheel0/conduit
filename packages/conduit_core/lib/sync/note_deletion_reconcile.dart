@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart' show asNs;
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -26,9 +27,10 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 /// safety valve, and session-liveness guard, but under its OWN sync_meta gate
 /// key and over the note list/probe endpoints.
 ///
-/// A listed note this device lacks is read and stored. Open WebUI shares a note
-/// without changing its date, so one shared with this account can be older than
-/// the watermark, and no pull reads it.
+/// A listed note this device lacks, or holds an older copy of, is read and
+/// stored, and one it kept from this account is shown again. Open WebUI shares a
+/// note without changing its date, so one shared with this account can be older
+/// than the watermark, and no pull reads it.
 ///
 /// Reuses [ReconcileReason]/[ReconcileResult] from the chat reconcile.
 class NoteDeletionReconcile {
@@ -107,15 +109,15 @@ class NoteDeletionReconcile {
     //    never false-delete; feature-disabled is a completed no-op and advances
     //    the gate so background cycles do not keep probing servers with notes
     //    disabled.
-    final Set<String> serverIds;
+    final Map<String, int?> listed;
     final bool featureEnabled;
     try {
       final (items, enabled) = await _client.getNoteListRaw();
       featureEnabled = enabled;
-      serverIds = {
+      listed = {
         for (final item in items)
-          if (item['id'] is String && (item['id'] as String).isNotEmpty)
-            item['id'] as String,
+          if (item['id'] case final String id when id.isNotEmpty)
+            id: asNs(item['updated_at']),
       };
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -148,10 +150,11 @@ class NoteDeletionReconcile {
     final localServerIds = await _db.notesDao.allServerNoteIds();
     final candidates = [
       for (final id in localServerIds)
-        if (!serverIds.contains(id)) id,
+        if (!listed.containsKey(id)) id,
     ];
+    await _showListed(listed, reader);
     // One that could not be read is asked for with the next sync.
-    final readAll = await _readMissing(serverIds);
+    final readAll = await _readMissing(listed);
     if (candidates.isEmpty) {
       if (readAll) await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
       return const ReconcileResult(ran: true);
@@ -292,13 +295,32 @@ class NoteDeletionReconcile {
     );
   }
 
-  /// Reads the notes of [serverIds] that are not here, and not deleted here
-  /// either; whether each was answered for.
-  Future<bool> _readMissing(Set<String> serverIds) async {
+  /// The list is the server's answer to which notes [reader] may read, as a
+  /// pull takes it: those of it held here and kept from them are shown.
+  Future<void> _showListed(Map<String, int?> listed, String? reader) async {
+    if (reader == null || reader.isEmpty) return;
+    for (final id in await _db.notesDao.noteIdsHiddenFrom(reader)) {
+      if (!listed.containsKey(id)) continue;
+      await _locks.runExclusive(id, () async {
+        if (_readerAccountId?.call() != reader) return;
+        await _db.notesDao.storeNoteAccessProjection(id, readerId: reader);
+      });
+    }
+  }
+
+  /// Reads the notes of [listed] that are not here, and not deleted here
+  /// either, or that are newer than the copy held here; whether each was
+  /// answered for.
+  Future<bool> _readMissing(Map<String, int?> listed) async {
     final adapter = _adapter;
     if (adapter == null) return true;
-    final held = await _db.notesDao.heldNoteIds();
-    final missing = serverIds.difference(held).toList();
+    final held = await _db.notesDao.heldNoteDates();
+    bool older(int? here, int? there) =>
+        here != null && there != null && here < there;
+    final missing = [
+      for (final MapEntry(key: id, value: date) in listed.entries)
+        if (!held.containsKey(id) || older(held[id], date)) id,
+    ];
     var next = 0;
     var answered = true;
     Future<void> worker() async {

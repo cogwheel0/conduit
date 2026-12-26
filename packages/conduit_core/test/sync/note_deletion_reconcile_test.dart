@@ -20,6 +20,7 @@ import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -256,6 +257,107 @@ void main() {
     // The day's pass is done now.
     check((await run()).ran).isFalse();
   });
+
+  // Sharing leaves a note's date alone, so the pull stops before both.
+  for (final (before, changed) in [
+    ('it was refused in between', false),
+    ('it was refused in between, and changed since,', true),
+    ('reading was recorded', false),
+  ]) {
+    test('a note shared with the account that was stored before $before is '
+        'shown again once the server lists it', () async {
+      const reader = 'reader';
+      final client = _NoteListGapClient(server, {});
+      final adapter = NoteAdapter(
+        pull: NotePullSync(
+          client: client,
+          db: db,
+          locks: locks,
+          readerAccountId: () => reader,
+        ),
+        push: NotePushSync(
+          client: client,
+          db: db,
+          noteLocks: locks,
+          remapper: IdRemapper(db),
+        ),
+      );
+      Future<List<String>> shown() async => [
+        for (final note in await db.notesDao.watchNotes(userId: reader).first)
+          note.id,
+      ];
+      Future<void> run() => NoteDeletionReconcile(
+        client: client,
+        db: db,
+        locks: locks,
+        clock: clock,
+        readerAccountId: () => reader,
+        adapter: adapter,
+      ).run(ReconcileReason.manualRefresh);
+
+      server.seedNote(
+        id: 'old',
+        title: 'Tide tables',
+        data: {
+          'content': {'md': 'High water at six.'},
+        },
+        createdAt: 1,
+        updatedAt: 1,
+        extra: const {'user_id': 'friend'},
+      );
+      // Newer ones, for two pages of the list.
+      for (var i = 0; i < 130; i++) {
+        server.seedNote(
+          id: 'mine-$i',
+          title: 'Mine $i',
+          data: const <String, dynamic>{},
+          createdAt: 1000 + i,
+          updatedAt: 1718000000000000000 + i * 1000000000000,
+          extra: const {'user_id': reader},
+        );
+      }
+      if (before == 'reading was recorded') {
+        client.hiddenIds.add('old');
+        await runPullFor(adapter, db: db);
+        await db.notesDao.mergeServerNote(
+          serverRaw: {
+            ...serverNote('old', 1),
+            'title': 'Tide tables',
+            'user_id': 'friend',
+          },
+        );
+      } else {
+        await runPullFor(adapter, db: db);
+        check(await shown()).contains('old');
+        // No longer shared: the pass hears a 403 for it.
+        client.hiddenIds.add('old');
+        client.forbiddenNoteReadIds.add('old');
+        await run();
+      }
+      client.hiddenIds.clear();
+      client.forbiddenNoteReadIds.clear();
+      await runPullFor(adapter, db: db);
+      check(await shown()).not((it) => it.contains('old'));
+      if (changed) {
+        server.seedNote(
+          id: 'old',
+          title: 'Tide tables of March',
+          data: const <String, dynamic>{},
+          createdAt: 1,
+          updatedAt: 2,
+          extra: const {'user_id': 'friend'},
+        );
+      }
+      client.noteFetchStarts.clear();
+
+      await run();
+      check(await shown()).contains('old');
+      check((await db.notesDao.getNote('old'))!.title)
+          .equals(changed ? 'Tide tables of March' : 'Tide tables');
+      // Read only where the list has a newer one.
+      check(client.noteFetchStarts).deepEquals([if (changed) 'old']);
+    });
+  }
 
   test('a confirmed-gone note is purged after probe', () async {
     final client = FakeSyncApiClient(server);
