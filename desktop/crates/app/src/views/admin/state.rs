@@ -87,15 +87,14 @@ pub enum Notice {
     InvalidEmail,
     /// Refused: the password breaks the server's rule.
     Password,
-    /// An add whose outcome isn't known: there is no person to read back,
-    /// and the list (asked for again) is the evidence.
+    NotSent,
+    /// An add whose outcome isn't known: the list, asked for again, tells.
     AddUnknown,
     /// A password was set.
     PasswordSet,
     /// The person was signed out on every device.
     SignedOut,
-    /// The change was made, but the person couldn't be read again: they
-    /// show as last read.
+    /// The change was made, but the person shows as last read.
     MadeUnread,
 }
 
@@ -105,6 +104,7 @@ impl Notice {
             Some(AdminRefusal::EmailTaken) => Self::EmailTaken,
             Some(AdminRefusal::InvalidEmail) => Self::InvalidEmail,
             Some(AdminRefusal::Password) => Self::Password,
+            Some(AdminRefusal::NotSent) => Self::NotSent,
             _ => Self::Refused,
         }
     }
@@ -2152,8 +2152,8 @@ mod tests {
             ),
             (
                 AdminChangeOutcome::Refused,
-                Some(AdminRefusal::Password),
-                Notice::Password,
+                Some(AdminRefusal::NotSent),
+                Notice::NotSent,
             ),
             // No person to read back: the list is the evidence.
             (AdminChangeOutcome::Unknown, None, Notice::AddUnknown),

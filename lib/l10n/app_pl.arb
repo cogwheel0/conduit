@@ -8730,6 +8730,15 @@
   },
   "serverHttpsOfferAccept": "Użyj https",
   "serverHttpsOfferDecline": "Zostaw http",
+  "signInHttpsNeeded": "Ten serwer przekierowuje aplikację na adres {address}. Hasła można użyć tylko tam, gdzie jest przesyłane w postaci zaszyfrowanej.",
+  "@signInHttpsNeeded": {
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://chat.example.com"
+      }
+    }
+  },
   "voiceProviderTitle": "Dostawca głosu",
   "voiceProviderDescription": "Czaty Direct i Apple używają tego połączenia, gdy zamiana mowy na tekst lub tekstu na mowę jest ustawiona na Serwer.",
   "voiceProviderConnection": "Połączenie",
