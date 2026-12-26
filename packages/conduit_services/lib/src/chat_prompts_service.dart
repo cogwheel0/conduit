@@ -51,6 +51,9 @@ final class ChatPromptsService {
   StoredPromptLookup? storedPrompt;
   StoredPromptResolver? resolveStored;
 
+  /// Told of each change of the chats a prompt waits in.
+  void Function(Set<String> chatIds)? onWaiting;
+
   final Map<String, _Held> _held = <String, _Held>{};
 
   /// Live prompts waiting behind a saved one held for the same chat: the app's
@@ -450,11 +453,14 @@ final class ChatPromptsService {
     _publish(chatId);
   }
 
-  void _publish(String chatId) => _events.emit(
-    ConduitEventSpecs.chatPromptsChanged,
-    ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto),
-    scope: chatId,
-  );
+  void _publish(String chatId) {
+    _events.emit(
+      ConduitEventSpecs.chatPromptsChanged,
+      ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto),
+      scope: chatId,
+    );
+    onWaiting?.call({..._held.keys});
+  }
 
   static ChatPromptDto _dto(
     String chatId,

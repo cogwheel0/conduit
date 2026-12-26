@@ -248,36 +248,8 @@ pub fn row_spinner(id: &str, size: f32, color: Hsla, still: bool) -> AnyElement 
     }
 }
 
-/// What a chat row's lead column holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowMark {
-    /// Selection mode's checkbox (ticked or not).
-    Check(bool),
-    /// An answer being written, or a Hermes session at work.
-    Working,
-    /// Unread: a 7 pt dot, the title semibold.
-    Unread,
-    Pinned,
-    None,
-}
-
-/// The mark chat `chat` shows in `state`.
-pub fn row_mark(chat: &ChatRow, state: RowState) -> RowMark {
-    if let Some(on) = state.checked {
-        RowMark::Check(on)
-    } else if chat.streaming || chat.working {
-        RowMark::Working
-    } else if chat.unread && !state.selected {
-        RowMark::Unread
-    } else if chat.pinned {
-        RowMark::Pinned
-    } else {
-        RowMark::None
-    }
-}
-
-/// A chat row (SPEC "Chat Row"): the tree space, a lead column (the unread
-/// dot, the streaming mark or the pin; a nested row without one keeps
+/// A chat row (SPEC "Chat Row"): the tree space, a lead column (the hand,
+/// the unread dot, the streaming mark or the pin; a nested row without one keeps
 /// none, so its title follows its folder's guide), the title on one line
 /// (semibold while unread) and the date at its end, which hovering
 /// replaces with `actions` ("…"). `title` replaces the title (the inline
@@ -330,6 +302,7 @@ pub fn chat_row(
     });
     let lead: Option<AnyElement> = match mark {
         RowMark::Check(on) => Some(check_box(on, t).into_any_element()),
+        RowMark::Waiting => Some(waiting_hand(t)),
         RowMark::Working => Some(row_spinner(
             &chat.id,
             10.,
@@ -689,6 +662,9 @@ pub struct FaceLine {
     /// Something was said since it was last shown: a dot, as Mail marks
     /// an unread mailbox, and the title in the stronger weight.
     pub unread: bool,
+    /// It waits for the user's answer (`description` says so): a hand, before
+    /// anything else.
+    pub waiting: bool,
     /// Its bots are at work (or its chat is opening): a spinner in place
     /// of the date, still under Reduce Motion.
     pub working: bool,
@@ -700,8 +676,8 @@ pub struct FaceLine {
 }
 
 /// A row with a face (a bot's, a room's stack) where a destination's glyph
-/// sits, the title after it, and at the trailing edge the date, a spinner
-/// while it works or the unread dot; hovering shows `actions` in the
+/// sits, the title after it, and at the trailing edge the date, the hand
+/// while it waits, a spinner while it works or the unread dot; hovering shows `actions` in the
 /// date's place, as a chat row does.
 pub fn face_row(
     line: &FaceLine,
@@ -730,7 +706,9 @@ pub fn face_row(
         );
     }
     let show_actions = state.hovered && !actions.is_empty();
-    let mark: Option<AnyElement> = if line.working {
+    let mark: Option<AnyElement> = if line.waiting {
+        Some(waiting_hand(t))
+    } else if line.working {
         Some(row_spinner(
             &line.id,
             10.,
@@ -1676,8 +1654,11 @@ pub fn sync_caption(sync: &SyncState, cx: &App) -> Div {
         .child(div().min_w_0().truncate().child(text.clone()))
 }
 
+mod marks;
 mod names;
 #[cfg(test)]
 mod tests;
 
+use marks::waiting_hand;
+pub use marks::{RowMark, row_mark};
 pub use names::chat_row_label;

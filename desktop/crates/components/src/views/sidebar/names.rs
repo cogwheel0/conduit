@@ -21,6 +21,15 @@ pub fn chat_row_label(chat: &ChatRow, state: RowState) -> String {
         label.push_str(", ");
         label.push_str(note);
     }
+    if chat.waiting {
+        label.push_str(", ");
+        label.push_str(
+            chat.waiting_spoken
+                .as_ref()
+                .map_or("needs your answer", |s| s.as_ref()),
+        );
+        return label;
+    }
     if chat.unread && !chat.streaming && !state.selected {
         label.push_str(", ");
         label.push_str(chat.unread_spoken.as_ref().map_or("unread", |s| s.as_ref()));

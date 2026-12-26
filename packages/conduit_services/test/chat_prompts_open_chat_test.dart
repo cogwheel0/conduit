@@ -17,6 +17,8 @@ import 'package:conduit_core/features/navigation/providers/conversation_selectio
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/providers/answering_chats.dart'
+    show awaitingApprovalChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -668,15 +670,24 @@ void main() {
       (await hears(prompted(chatId, (p) => p != null))).payload,
     ).prompt!;
 
+    // The chat list says so, whichever chat is open.
+    Set<String> waiting() =>
+        runtime.container.read(awaitingApprovalChatIdsProvider);
+    await pumpEventQueue();
+    check(waiting()).deepEquals({chatId});
+
     await openInApp(chatId);
     await openInApp('chat-cellar', show: false);
 
     check(prompts.current(chatId)?.id).equals(offered.id);
+    check(waiting()).deepEquals({chatId});
     final decided = await prompts.decide(
       ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
     );
     check(decided.accepted).isTrue();
     check(answers).deepEquals(<Object?>[true]);
+    await pumpEventQueue();
+    check(waiting()).isEmpty();
   });
 
   test('a saved prompt is offered before a live one, and the live one once '

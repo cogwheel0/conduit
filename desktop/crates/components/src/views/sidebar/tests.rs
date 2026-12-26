@@ -49,4 +49,11 @@ fn a_chat_rows_name_says_its_date_and_pin() {
         chat_row_label(&row, RowState::default()),
         "Tide tables, 4:40 PM, Unread"
     );
+    row.streaming = true;
+    row.waiting = true;
+    row.waiting_spoken = Some("Needs your answer".into());
+    assert_eq!(
+        chat_row_label(&row, RowState::default()),
+        "Tide tables, 4:40 PM, Needs your answer"
+    );
 }

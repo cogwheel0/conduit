@@ -180,6 +180,7 @@ use crate::views::privacy;
 use conduit_components::views::focus::ControlExt as _;
 
 mod area_hint;
+mod chat_marks;
 mod folder_empty;
 mod hermes_footer;
 use area_hint::area_hint_text;
@@ -1963,12 +1964,6 @@ impl SidebarView {
         }
     }
 
-    /// Whether chat `chat`'s row marks it: unread (its dot), or an answer
-    /// waiting on a card in it.
-    fn chat_marked(&self, chat: &ChatSummary, cx: &App) -> bool {
-        self.shows_unread(chat, cx) || self.stores.ui_requests.read(cx).waits_in_chat(&chat.id)
-    }
-
     /// What the switcher's dot on `history` says while that history is
     /// not shown: what its rows would mark, for every kind of row (with
     /// muted ones as their rows leave them): something working first
@@ -3203,7 +3198,8 @@ impl SidebarView {
             title: room.name.clone().into(),
             trailing: (!time.is_empty()).then(|| time.into()),
             description: Some(description.join(", ").into()),
-            unread: crate::views::sidebar_model::room_marks(room).0,
+            unread: room.unread && !room.needs_you,
+            waiting: room.needs_you,
             working: crate::views::sidebar_model::room_marks(room).1,
             reduce_motion: cx.reduce_motion(),
             unread_spoken: Some(l.desktop_unread().into()),
@@ -3955,20 +3951,6 @@ impl SidebarView {
         }
     }
 
-    /// Whether chat `chat`'s row shows the Unread dot: not on the chat on
-    /// screen, which is being read, whichever row the keyboard stands on,
-    /// unless it was marked unread here, until it is read again.
-    fn shows_unread(&self, chat: &ChatSummary, cx: &App) -> bool {
-        chat.unread
-            && (self.stores.navigation.read(cx).selected_chat() != Some(chat.id.as_str())
-                || self
-                    .stores
-                    .chat_list
-                    .read(cx)
-                    .marked_unread_here
-                    .contains(&chat.id))
-    }
-
     /// Chat `chat`'s row as the list draws it, and its state.
     fn chat_row_model(
         &self,
@@ -3988,27 +3970,23 @@ impl SidebarView {
             dates::Dated::Alone
         };
         let (time, spoken) = dates::stamp_in(chat.updated_at_ms, now, dated, l);
-        // A paused reply waits on a card that shows in this chat only.
-        let waits = self.stores.ui_requests.read(cx).waits_in_chat(&chat.id);
         let row = ChatRow {
             id: key.clone().into(),
             title: display_title(&chat.title, l),
             time: time.into(),
             time_spoken: spoken.into(),
             pinned: chat.pinned,
-            streaming: false,
-            working: false,
-            reduce_motion: false,
-            status: None,
+            streaming: chat.answering,
+            working: chat.answering,
+            reduce_motion: cx.reduce_motion(),
+            status: Some(l.desktop_chat_running().into()),
             // Another user's chat in a shared folder: opened and read,
             // nothing else (the server refuses every change to it).
             note: chat.read_only.then(|| l.read_only().into()),
-            unread: self.chat_marked(chat, cx),
-            unread_spoken: Some(if waits {
-                l.hermes_room_needs_you().into()
-            } else {
-                l.desktop_unread().into()
-            }),
+            unread: self.shows_unread(chat, cx),
+            unread_spoken: Some(l.desktop_unread().into()),
+            waiting: self.chat_waits(chat, cx),
+            waiting_spoken: Some(l.hermes_room_needs_you().into()),
             pinned_spoken: Some(l.pinned().into()),
         };
         let state = RowState {
@@ -6925,6 +6903,7 @@ impl Render for SidebarView {
 
 #[cfg(test)]
 mod selection_tests {
+    mod chat_marks;
     mod footer_ring;
     mod hermes_footer;
     mod more_menu_cases;

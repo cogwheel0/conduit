@@ -96,6 +96,26 @@ final answeringChatIdsProvider = Provider<Set<String>>((ref) {
   };
 });
 
+/// The chats of windows an Open WebUI question waits in: one asked over the
+/// live connection (a confirmation, `ask_user`, a form), which the server
+/// does not report, or one saved in the answer. A host that shows several
+/// chats says so; the phone's own page answers its chat's when it is left.
+final windowPromptChatIdsProvider =
+    NotifierProvider<WindowPromptChatIds, Set<String>>(WindowPromptChatIds.new);
+
+class WindowPromptChatIds extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const <String>{};
+
+  void replace(Set<String> chatIds) {
+    // Told once the refresh is over, the app can be gone.
+    if (!ref.mounted) return;
+    if (chatIds.length != state.length || !state.containsAll(chatIds)) {
+      state = chatIds;
+    }
+  }
+}
+
 /// Every chat a chat list shows waiting for the user to approve a tool call
 /// or answer it: an Open WebUI chat as its server reports it (a call paused
 /// in the stored answer), one an MCP server's form waits in (which the
@@ -106,6 +126,7 @@ final awaitingApprovalChatIdsProvider = Provider<Set<String>>((ref) {
   return <String>{
     ...ref.watch(pendingApprovalChatIdsProvider),
     ...ref.watch(openWebUiWaitingFormsProvider).keys,
+    ...ref.watch(windowPromptChatIdsProvider),
     for (final id in ref.watch(libreChatAwaitingApprovalProvider))
       _libreChatScoped(id),
   };
