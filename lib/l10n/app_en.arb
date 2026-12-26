@@ -9787,6 +9787,26 @@
   "@queuedDraftUndo": {
     "description": "Action on the notice after a queued message was removed. Puts the message back in the queue where it was."
   },
+  "chatExportIncludeThinking": "Include Thinking in Transcript",
+  "@chatExportIncludeThinking": {
+    "description": "Switch in the export sheet: on, the readable transcript also has what the model wrote while it was thinking, before each answer."
+  },
+  "chatExportBackupOpenWebUiOnly": "Only chats on an Open WebUI server can be backed up.",
+  "@chatExportBackupOpenWebUiOnly": {
+    "description": "Under the dimmed Backup row of the export sheet, for a chat that is not on an Open WebUI server: one with a Direct, Apple or LibreChat model."
+  },
+  "chatExportHermesBackupDescription": "Every message of the session, as Hermes Desktop saves it.",
+  "@chatExportHermesBackupDescription": {
+    "description": "Under the Backup row of the export sheet for a Hermes chat: the file holds every message of the session, in the format Hermes's own desktop app writes."
+  },
+  "chatExportHermesNoTranscript": "Not available for Hermes chats.",
+  "@chatExportHermesNoTranscript": {
+    "description": "Under the dimmed Transcript row of the export sheet, for a Hermes chat."
+  },
+  "chatExportHermesNoFile": "This Hermes server can't export chats. A Desktop Gateway can.",
+  "@chatExportHermesNoFile": {
+    "description": "Under the dimmed Backup row of the export sheet, for a Hermes chat whose server is not reached through a Desktop Gateway (Hermes's product name; the same words as hermesDesktopGateway)."
+  },
   "chatExportPreparing": "Preparing export…",
   "@chatExportPreparing": {
     "description": "Progress shown while a chat export is being prepared from the server."

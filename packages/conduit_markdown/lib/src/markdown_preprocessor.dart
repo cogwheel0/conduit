@@ -647,6 +647,13 @@ class ConduitMarkdownPreprocessor {
     );
   }
 
+  /// [input] with each code span and fence blanked out, every other character
+  /// where it was: for finding markup that is not an example in code.
+  static String blankCode(String input) => input.replaceAllMapped(
+    _codeSpanOrFence,
+    (match) => ' ' * match[0]!.length,
+  );
+
   /// Case-insensitive `String.indexOf` for `<details` starting at [start].
   /// Returns -1 when not found.
   static int _nextDetailsMarker(String input, int start) {

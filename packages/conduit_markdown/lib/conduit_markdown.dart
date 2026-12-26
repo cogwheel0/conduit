@@ -6,6 +6,7 @@
 /// resulting blocks into its own widgets or DOM.
 library;
 
+export 'src/answer_parts.dart';
 export 'src/artifacts.dart';
 export 'src/citation_parser.dart';
 export 'src/code_interpreter_runs.dart' show stripTerminalEscapes;

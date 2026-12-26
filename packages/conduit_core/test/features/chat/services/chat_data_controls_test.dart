@@ -469,6 +469,29 @@ void main() {
         }
       },
     );
+
+    test('the transcript keeps the thinking as it is stored, or leaves out '
+        'only that', () async {
+      const thinking =
+          '<details type="reasoning" done="true" duration="3">\n'
+          '<summary>Thought for 3 seconds</summary>\n&gt; Hm.\n</details>';
+      const tool =
+          '<details type="tool_calls" done="true" id="t" name="clock">\n'
+          '<summary>Tool Executed</summary>\n</details>';
+      final blob = _branchedBlob();
+      final messages = (blob['history'] as Map)['messages'] as Map;
+      (messages['a3'] as Map)['content'] = '$thinking\n\n$tool\n\n5 &lt; 6';
+      (messages['u2'] as Map)['content'] = '<think>mine</think>';
+      await seed('c1', blob);
+      api.rawFailure = _noAnswer();
+
+      final whole = await service().exportChatTranscript('c1');
+      check(whole).endsWith('## Assistant\n$thinking\n\n$tool\n\n5 &lt; 6\n\n');
+      check(whole).contains('## User\n<think>mine</think>\n');
+
+      check(await service().exportChatTranscript('c1', thinking: false))
+          .equals(whole.replaceFirst('$thinking\n\n', ''));
+    });
   });
 
   group('importChats', () {

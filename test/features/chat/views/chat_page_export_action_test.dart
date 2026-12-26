@@ -481,15 +481,58 @@ void main() {
     expect(find.text(_en.chatExportAction), findsNothing);
   });
 
-  testWidgets('an on-device chat is not offered Open WebUI export', (
-    tester,
-  ) async {
+  testWidgets('a chat of a model on this device is saved as a transcript, '
+      'without its thinking when that is off, and says why there is no '
+      'backup', (tester) async {
     await mountPage(
       tester,
       active: _chat(storage: ChatStorageKind.directLocal),
     );
+    await tester.runAsync(
+      () => pageContainer
+          .read(directLocalDatabaseProvider)
+          .chatsDao
+          .upsertServerChat(
+            rows: ChatBlobMapper.blobToRows(
+              chatId: 'stored-chat',
+              title: 'A chat',
+              createdAt: 1,
+              updatedAt: 2,
+              blob: {
+                'title': 'A chat',
+                'history': {
+                  'currentId': 'a1',
+                  'messages': {
+                    'u1': _message('u1', children: ['a1']),
+                    'a1': {
+                      ..._message('a1', parent: 'u1', role: 'assistant'),
+                      'content': '<think>Hm.</think>\nAt noon.',
+                    },
+                  },
+                },
+              },
+            ),
+            userId: null,
+          ),
+    );
 
-    expect(find.text(_en.chatExportAction), findsNothing);
+    await openOverflow(tester);
+    await tester.tap(find.text(_en.chatExportAction));
+    await tester.pumpAndSettle();
+    expect(find.text(_en.chatExportBackupOpenWebUiOnly), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chat-export-backup')));
+    await tester.pump();
+    expect(find.text(_en.chatExportPreparing), findsNothing);
+
+    await tester.tap(find.byKey(const Key('chat-export-thinking')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('chat-export-transcript')));
+    await settle(tester);
+
+    expect(
+      files.texts.single.text,
+      '# A chat\n\n## User\n\ntext of u1\n\n## Assistant\n\nAt noon.\n',
+    );
   });
 
   // The real file adapter, with the temporary directory held back: the export

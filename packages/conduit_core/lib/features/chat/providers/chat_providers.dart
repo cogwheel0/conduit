@@ -313,6 +313,9 @@ import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/features/chat/services/code_execution.dart'
     show chatIsOpenWebUis;
 import 'package:conduit_core/features/chat/services/chat_data_controls.dart';
+import 'package:conduit_core/features/chat/services/chat_transcript_file.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart'
+    show chatModelLookup, chatModelPresentation;
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart';
 import 'package:conduit_core/features/chat/services/comparison_features.dart';
 import 'package:conduit_core/features/chat/services/chat_history_reader.dart';
