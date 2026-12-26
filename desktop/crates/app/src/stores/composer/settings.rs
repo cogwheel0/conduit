@@ -400,4 +400,102 @@ mod tests {
             }
         }
     }
+
+    /// Two efforts picked one right after the other, answered in either order
+    /// and either refused: the last one that was not is what the new chat
+    /// sends and what the menu shows. A second one picked in a text from
+    /// outside is that one's alone.
+    #[gpui_kit::test]
+    fn an_effort_counts_whatever_becomes_of_the_next(cx: &mut TestAppContext) {
+        let cases = [false, true].into_iter().flat_map(|outside| {
+            [false, true].into_iter().flat_map(move |newest_first| {
+                [(true, true), (true, false), (false, true), (false, false)]
+                    .map(|made| (outside, newest_first, made))
+            })
+        });
+        for (outside, newest_first, (low, high)) in cases {
+            let case = format!("{outside} {newest_first} {low} {high}");
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ModelsList>(ModelList {
+                models: vec![model("a", "A")],
+                selected_id: Some("a".into()),
+                ..Default::default()
+            });
+            daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+            daemon.on::<methods::ModelsOptions>(|params| {
+                let effort = params["draft"]["reasoning_effort"].as_str();
+                Ok(serde_json::json!({
+                    "modelId": "a",
+                    "reasoning": {"current": effort.unwrap_or("automatic")},
+                }))
+            });
+            daemon.on::<methods::ModelsSetReasoningEffort>(move |params| {
+                let effort = params["effort"].as_str().unwrap();
+                if !(if effort == "low" { low } else { high }) {
+                    return Err(conduit_daemon::protocol::error(
+                        "transport.disconnected",
+                        "dropped",
+                    ));
+                }
+                Ok(serde_json::json!({
+                    "modelId": "a",
+                    "reasoning": {"current": effort},
+                    "draft": {"reasoning_effort": effort},
+                }))
+            });
+            let store = store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| {
+                let new_chat = DraftKey {
+                    chat_id: None,
+                    folder_id: None,
+                };
+                s.switch_draft(Some(new_chat), "", cx);
+                s.refresh_models(cx);
+                s.set_draft_params(serde_json::json!({"reasoning_effort": "medium"}), cx);
+            });
+            cx.run_until_parked();
+            let answers = daemon.hold::<methods::ModelsSetReasoningEffort>();
+            store.update(cx, |s, cx| {
+                s.set_reasoning_effort("low", cx);
+                if outside {
+                    assert!(s.begin_outside("", vec![], cx));
+                }
+                s.set_reasoning_effort("high", cx);
+            });
+            cx.run_until_parked();
+            if newest_first {
+                answers.release_newest();
+                cx.run_until_parked();
+            }
+            answers.release();
+            cx.run_until_parked();
+            let sent_and_shown = |cx: &mut TestAppContext| {
+                store.read_with(cx, |s, _| {
+                    let shown = s.answered_model_options();
+                    (
+                        s.draft_params()["reasoning_effort"]
+                            .as_str()
+                            .map(String::from),
+                        shown.map(|o| o.reasoning.current.clone()),
+                    )
+                })
+            };
+            let both = |effort: &str| (Some(effort.to_string()), Some(effort.to_string()));
+            let first = if low { "low" } else { "medium" };
+            if outside {
+                let theirs = match high {
+                    true => both("high"),
+                    false => (None, Some("automatic".to_string())),
+                };
+                assert_eq!(sent_and_shown(cx), theirs, "{case}");
+                store.update(cx, |s, cx| s.end_outside(cx));
+                cx.run_until_parked();
+                assert_eq!(sent_and_shown(cx), both(first), "{case}");
+            } else {
+                let last = if high { "high" } else { first };
+                assert_eq!(sent_and_shown(cx), both(last), "{case}");
+            }
+        }
+    }
 }

@@ -140,6 +140,8 @@ mod tests {
     }
     use Made::*;
 
+    const REFUSED: [&[Made]; 4] = [&[], &[Low], &[High], &[Low, High]];
+
     fn orders(of: &[Made]) -> Vec<Vec<Made>> {
         if of.is_empty() {
             return vec![vec![]];
@@ -158,14 +160,17 @@ mod tests {
 
     /// Whatever order a save, two picks and a send were made in, and whatever
     /// order the picks and the send are answered in, what is left is what was
-    /// made after the send, a pick before a save being over. A message that
-    /// was refused takes nothing.
+    /// made after the send, a pick before a save being over. A message or a
+    /// pick that was refused changes nothing.
     #[test]
     fn what_is_left_goes_by_when_it_was_made_not_answered() {
         let effort = |made: Made| serde_json::json!(if made == Low { "low" } else { "high" });
         for made in orders(&[Save, Low, High, Send]) {
             for answered in orders(&[Low, High, Send]) {
-                for taken in [true, false] {
+                for (taken, refused) in [true, false]
+                    .into_iter()
+                    .flat_map(|taken| REFUSED.map(|refused| (taken, refused)))
+                {
                     let mut settings = NewChatSettings::new(1);
                     let mut turns = vec![];
                     for step in &made {
@@ -180,6 +185,7 @@ mod tests {
                         match step {
                             Send if taken => settings.taken(turn),
                             Send => {}
+                            pick if refused.contains(pick) => {}
                             // With what it was asked with, sent since or not.
                             pick => settings.picked(
                                 turn,
@@ -195,15 +201,18 @@ mod tests {
                     if left(Save) {
                         want.insert("temperature".into(), 0.3.into());
                     }
-                    let last = if at(High) > at(Low) { High } else { Low };
-                    if left(last) && at(last) > at(Save) {
+                    let picks = made.iter().rev().filter(|s| matches!(s, Low | High));
+                    if let Some(last) = picks.copied().find(|pick| !refused.contains(pick))
+                        && left(last)
+                        && at(last) > at(Save)
+                    {
                         want.insert(EFFORT.into(), effort(last));
                     }
                     let want = match want.is_empty() {
                         true => Value::Null,
                         false => Value::Object(want),
                     };
-                    let case = format!("{made:?} {answered:?} {taken}");
+                    let case = format!("{made:?} {answered:?} {taken} {refused:?}");
                     assert_eq!(settings.params(), want, "{case}");
                 }
             }

@@ -1006,7 +1006,6 @@ pub struct ComposerStore {
     _model_options: Option<Task<()>>,
     /// The settings of them, each with a task that no read replaces.
     options_set: settings::Settings,
-    _set_effort: Option<Task<()>>,
     _set_fast_tier: Option<Task<()>>,
     /// The selected model's own controls (a coding agent's reasoning
     /// effort or service tier: `models.controls`), drawn as rows under the
@@ -1190,7 +1189,6 @@ impl ComposerStore {
             model_options_for: None,
             _model_options: None,
             options_set: Default::default(),
-            _set_effort: None,
             _set_fast_tier: None,
             model_controls: None,
             _model_controls: None,
@@ -1790,40 +1788,40 @@ impl ComposerStore {
                 effort: effort.to_string(),
             },
         );
-        self._set_effort = Some(cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    let newest = s.options_set.end(number);
-                    // Another draft, account or model since: not its answer.
-                    if !s.still_asking(&asked) || new_chat && !s.new_chat.has(pick) {
-                        s.effort_for_aside(&asked, pick, result, cx);
-                        return;
-                    }
-                    match result {
-                        Ok(options) => {
-                            if new_chat && let Some(draft) = &options.draft {
-                                s.new_chat.picked(pick, draft);
-                            }
-                            if newest && new_chat && !s.new_chat.counts(pick) {
-                                // Saved or sent since: it is no longer what
-                                // the draft sends.
-                                s.refresh_model_options(cx);
-                            } else if newest {
-                                s.show_model_options(options);
-                            }
-                            cx.notify();
+        // Not dropped for the next pick: that one can be refused.
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                let newest = s.options_set.end(number);
+                // Another draft, account or model since: not its answer.
+                if !s.still_asking(&asked) || new_chat && !s.new_chat.has(pick) {
+                    s.effort_for_aside(&asked, pick, result, cx);
+                    return;
+                }
+                match result {
+                    Ok(options) => {
+                        if new_chat && let Some(draft) = &options.draft {
+                            s.new_chat.picked(pick, draft);
                         }
-                        Err(e) => {
-                            log::warn!("models.setReasoningEffort: {e}");
-                            // Read meanwhile, but not shown.
+                        if newest && (!new_chat || s.new_chat.counts(pick)) {
+                            s.show_model_options(options);
+                        } else {
+                            // Another pick, a save or a send came after it:
+                            // what counts now is asked for.
                             s.refresh_model_options(cx);
-                            cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
                         }
+                        cx.notify();
                     }
-                });
-            },
-        ));
+                    Err(e) => {
+                        log::warn!("models.setReasoningEffort: {e}");
+                        // Read meanwhile, but not shown.
+                        s.refresh_model_options(cx);
+                        cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     /// Hermes' Fast tier, on or off.
