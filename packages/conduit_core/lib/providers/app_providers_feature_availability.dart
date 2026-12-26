@@ -504,7 +504,38 @@ final openWebUiImageGenerationSwitchedOnProvider = Provider<bool>(
 final dictationAllowedProvider = Provider<bool>(_dictationAllowed);
 
 bool _dictationAllowed(Ref ref) =>
-    _openWebUiChatAllows(ref.watch, ref.watch(selectedModelProvider), 'stt');
+    dictationAllowedFor(ref.watch, ref.watch(selectedModelProvider));
+
+/// [dictationAllowedProvider] for a given [model].
+bool dictationAllowedFor(FeatureAvailabilityReader read, Model? model) =>
+    _openWebUiChatAllows(read, model, 'stt');
+
+/// Whether files may be added to a message to [model]: an Open WebUI account
+/// may have that (`chat.file_upload`) switched off, and with it, as in its web
+/// client, what else the server keeps: notes, knowledge bases and files. Those
+/// a message has already still go.
+bool attachingAllowedFor(FeatureAvailabilityReader read, Model? model) =>
+    _openWebUiChatAllows(read, model, 'file_upload');
+
+/// Whether web pages may be added to a message to [model]: an Open WebUI
+/// account may have that (`chat.web_upload`) switched off.
+bool webPagesAllowedFor(FeatureAvailabilityReader read, Model? model) =>
+    _openWebUiChatAllows(read, model, 'web_upload');
+
+/// Whether the Open WebUI account may ask several models at once
+/// (`chat.multiple_models`).
+final openWebUiComparisonSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'multiple_models'),
+);
+
+/// Whether the Open WebUI account may attach files, and web pages, whatever
+/// model is selected.
+final openWebUiAttachingSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'file_upload'),
+);
+final openWebUiWebPagesSwitchedOnProvider = Provider<bool>(
+  (ref) => _accountMay(ref.watch, 'web_upload'),
+);
 
 /// Whether the selected model may be called: an Open WebUI account may have
 /// calls (`chat.call`) switched off.

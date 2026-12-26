@@ -1984,38 +1984,40 @@ void main() {
     /// [at]: the save's start, its read of the models, or the server's make.
     Future<void> refused(String at) async {
       await pickInApp();
+      // The app uploads this one too: begun here, it is not taken for the save.
+      owui.chats.holdNewChats = Completer<void>()..complete();
       final other = await chatOpenInApp('another chat');
       final otherChat = openInApp()!;
-      runtime.container.read(activeConversationProvider.notifier).clear();
+      await owui.chats.newChatAsked.future;
+      owui.chats.newChatAsked = Completer<void>();
+      final open = runtime.container.read(activeConversationProvider.notifier);
+      open.clear();
       runtime.container.read(temporaryChatEnabledProvider.notifier).set(true);
       final chatId = await chatOpenInApp('A passing thought');
-      final stored = owui.chats.stored.keys.toSet();
       final models = await holdModelListAtServer(runtime, owui);
       final made = owui.chats.holdNewChats = Completer<void>();
       final saving = turns.saveTemporary(chatId);
       if (at != 'start') await owui.modelsAsked.future;
       if (at == 'create') models.complete();
       if (at == 'create') await owui.chats.newChatAsked.future;
-      runtime.container
-          .read(activeConversationProvider.notifier)
-          .set(otherChat);
+      open.set(otherChat);
       if (!models.isCompleted) models.complete();
       made.complete();
 
-      final refusal = await saving.then<Object?>(
-        (forked) => forked,
-        onError: (Object error) => error,
+      await check(saving).throws<RpcError>(
+        (e) => e
+            .has((e) => e.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
       );
-      expect((refusal as RpcError).code, ConduitErrorCodes.sessionExpired);
       expect(openInApp()!.id, other);
-      if (at != 'create') expect(owui.chats.stored.keys.toSet(), stored);
-      expect(heard.where((e) => e.event == ConduitEvents.routeRemap), isEmpty);
+      final kept = owui.chats.stored.values.map((row) => row['title']);
+      if (at != 'create') expect(kept, isNot(contains('A passing thought')));
+      final moved = heard.where((e) => e.event == ConduitEvents.routeRemap);
+      expect(moved.map((e) => e.payload['fromId']), isNot(contains(chatId)));
     }
 
     test('a save of the app\'s temporary chat is refused once the app has '
-        'opened another, which stays as it was', () async {
-      await refused('start');
-    });
+        'opened another, which stays as it was', () => refused('start'));
     test('so is one left while it reads the models', () => refused('models'));
     test('or while the server makes its chat', () => refused('create'));
 

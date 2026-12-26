@@ -127,17 +127,19 @@ abstract class ComposerOptions with _$ComposerOptions {
     String? codeInterpreterBlock,
 
     /// What the + menu may attach for the selected model, as mobile's
-    /// `_overflowAttachmentAvailability` decides it.
+    /// `_overflowAttachmentAvailability` decides it. What is dropped, pasted or
+    /// shared goes by it as well. Files a message has already still go.
     @Default(AttachmentAvailability()) AttachmentAvailability attachments,
 
     /// `$` lists Open WebUI skills: an Open WebUI account, and a model
     /// that is not Hermes, LibreChat or an on-device Direct one.
     @Default(false) bool skills,
 
-    /// `#` lists context (notes, knowledge bases and their files): where an
-    /// Open WebUI account is signed in and the send takes context (the
-    /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
-    /// nor a Direct (or Apple) model on this computer.
+    /// A message may carry context (notes, knowledge bases, their files and
+    /// web pages): where an Open WebUI account is signed in and the send
+    /// takes context (the core's `chatSendTakesContext`): not for a Hermes or
+    /// LibreChat model, nor a Direct (or Apple) model on this computer. What
+    /// may still be added is [attachments]' to say.
     @Default(false) bool context,
 
     /// `#` includes notes: the account's notes feature is on.
@@ -185,8 +187,9 @@ abstract class ComposerOptions with _$ComposerOptions {
     @Default(<String>[]) List<String> imageConversions,
 
     /// "Compare Models" may send one message to two models: an Open WebUI
-    /// account and model, a stored chat, and the Advanced setting on, as
-    /// the core's `comparisonCommandAvailableProvider` decides.
+    /// account that may, and its model, a stored chat, and the Advanced setting
+    /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
+    /// models chosen before: the first one answers, and the composer says so.
     @Default(false) bool compareModels,
 
     /// The quick pills Settings › Chats chose that this model can turn on,
@@ -201,6 +204,10 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// model while its connection is there, or else a signed-in Open WebUI
     /// account's. The composer's call button and Start Voice Call follow it.
     @Default(false) bool voiceCall,
+
+    /// False where the Open WebUI account may not dictate to its models: no
+    /// microphone then, though this device could listen itself.
+    @Default(true) bool dictation,
 
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
@@ -248,6 +255,48 @@ abstract class ComposerOptionsQuery with _$ComposerOptionsQuery {
 
   factory ComposerOptionsQuery.fromJson(Map<String, dynamic> json) =>
       _$ComposerOptionsQueryFromJson(json);
+}
+
+/// Params for `composer.comparison`.
+@freezed
+abstract class ComparisonQuery with _$ComparisonQuery {
+  const factory ComparisonQuery({
+    /// The open chat; null for a new one.
+    String? chatId,
+
+    /// The models chosen, in their order.
+    @Default(<String>[]) List<String> models,
+
+    /// The chat is the one the app has open, sent with its composer's switches
+    /// and, while new, its settings (`SendTurn.openChat`): a switch that is off
+    /// there names no model. Without it the window goes by its own switches. A
+    /// host with an open chat of its own sends that chat so either way: say it
+    /// for that one.
+    @Default(false) bool openChat,
+
+    /// A new chat's own settings, as it would be sent with
+    /// (`SendTurn.chatParams`). Not read for a stored chat. With [openChat]
+    /// and none here, the ones that chat keeps.
+    Map<String, dynamic>? chatParams,
+  }) = _ComparisonQuery;
+
+  factory ComparisonQuery.fromJson(Map<String, dynamic> json) =>
+      _$ComparisonQueryFromJson(json);
+}
+
+/// Reply to `composer.comparison` (the core's `comparisonFeatures`): the models
+/// that use a switch of the composer once it is on, while others of the
+/// comparison don't. Empty: no difference to tell, as all of them do, none can,
+/// or it isn't known.
+@freezed
+abstract class ComparisonFeaturesDto with _$ComparisonFeaturesDto {
+  const factory ComparisonFeaturesDto({
+    @Default(<String>[]) List<String> webSearch,
+    @Default(<String>[]) List<String> images,
+  }) = _ComparisonFeaturesDto;
+
+  factory ComparisonFeaturesDto.fromJson(Map<String, dynamic> json) =>
+      _$ComparisonFeaturesDtoFromJson(json);
 }
 
 /// A folder's machine, which every chat in the folder runs on.
@@ -369,6 +418,11 @@ abstract class AttachmentAvailability with _$AttachmentAvailability {
 
     /// A Direct MCP server's prompts and resources (`mcp.content`).
     @Default(false) bool mcpContent,
+
+    /// `#` lists notes and knowledge bases with their files, which go with
+    /// the files' permission. What the message has already still goes
+    /// ([ComposerOptions.context]).
+    @Default(false) bool notesAndKnowledge,
   }) = _AttachmentAvailability;
 
   factory AttachmentAvailability.fromJson(Map<String, dynamic> json) =>

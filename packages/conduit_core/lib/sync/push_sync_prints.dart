@@ -26,7 +26,8 @@ extension _ServerCopy on PushSync {
   /// After a save of [chatId], [stored] here with [prints] as it began: what
   /// the server is known to have by its answer, [landed]: each message it shows
   /// as it says here, in the same place. What is known of one it was not sent
-  /// ([leftOut]) stays as it was ([messages]): the copy the one here came from.
+  /// ([leftOut]), or not the text of ([textless]), stays as it was ([messages]):
+  /// the copy the one here came from.
   /// A message that went out as another copy ([sent]) may be stored as that by
   /// now, and is read again.
   Future<void> _afterSave(
@@ -36,8 +37,9 @@ extension _ServerCopy on PushSync {
     Map<String, String> prints,
     Map<String, MessageRowData>? landed,
     ChatRows sent,
-    Set<String> leftOut,
-  ) async {
+    Set<String> leftOut, {
+    Set<String> textless = const {},
+  }) async {
     final now = {
       for (final message in stored.messages)
         message.id: (
@@ -64,7 +66,8 @@ extension _ServerCopy on PushSync {
         id: ?switch (landed?[id]) {
           final copy? when copy.parentId == parentId && _has(copy, payload) =>
             print,
-          _ => leftOut.contains(id) ? before[id] : null,
+          _ =>
+            leftOut.contains(id) || textless.contains(id) ? before[id] : null,
         },
     });
   }
@@ -98,6 +101,44 @@ Set<String>? _namesOf(
         for (final row in messages)
           if (row.dirty) row.id,
       };
+
+/// Those of the messages [named] of [rows] whose text is the one the server
+/// last gave ([messages]), and so not this device's to say: another was
+/// changed beside it, such as the merged answers. Any other goes with its text,
+/// also where nothing is known of the server's.
+Set<String> _withServersText(
+  ChatRows rows,
+  List<MessageRow> messages,
+  Set<String> named,
+) {
+  final prints = {for (final row in messages) row.id: row.serverPrint};
+  return {
+    for (final message in rows.messages)
+      if (named.contains(message.id) &&
+          printsText(prints[message.id], message.payload))
+        message.id,
+  };
+}
+
+/// Those of [rows], sent without their text ([textless]), that the server now
+/// has without any by [chat]: they were deleted there meanwhile, and made anew.
+Set<String> _leftWithoutText(
+  Map<String, dynamic> chat,
+  ChatRows rows,
+  Set<String> textless,
+) {
+  if (textless.isEmpty) return const {};
+  final there = PushSync._serverMessages(rows.chat.id, chat['chat']);
+  bool empty(Map<String, dynamic> message) => kMessageTextFields.every(
+    (field) => const [null, ''].contains(message[field]),
+  );
+  return {
+    for (final message in rows.messages)
+      if (textless.contains(message.id) && !empty(message.payload))
+        if (there[message.id] case final copy? when empty(copy.payload))
+          message.id,
+  };
+}
 
 MessageRowData _under(MessageRowData message, String? parentId) =>
     MessageRowData(
@@ -177,11 +218,11 @@ String _printOf(Map<String, dynamic> message) =>
   final unmarked = {
     for (final row in messages)
       if (row.serverPrint case final from?
-          when from != prints[row.id] &&
+          when !samePrint(from, prints[row.id]) &&
               leftOut.contains(row.id) &&
               !finishedHere.contains(row.id))
         if (there[row.id] case final Map copy
-            when from == _printOf(Map<String, dynamic>.from(copy)))
+            when samePrint(from, _printOf(Map<String, dynamic>.from(copy))))
           row.id,
   };
   if (unmarked.isNotEmpty) {

@@ -63,11 +63,136 @@ impl ComposerStore {
                 .is_some_and(|m| m.id == asked.model_id)
     }
 
+    /// Whether `asked` was asked in draft `round` for `model_id`, by this
+    /// account and daemon session.
+    pub(super) fn asked_in(&self, asked: &Asked, round: u64, model_id: &str) -> bool {
+        self.scope == asked.scope
+            && self.session == asked.session
+            && asked.round == Some(round)
+            && asked.model_id == model_id
+    }
+
     /// Where a read beside `settings` stands, as it begins and as it is
     /// answered: it is shown only if both are the same, and not None. Then one
     /// is on its way, whose answer brings what the read would.
     pub(super) fn settled(&self, settings: &Settings) -> Option<u64> {
         let out = settings.out.as_ref();
         (!out.is_some_and(|asked| self.still_asking(asked))).then_some(settings.count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use conduit_protocol::{ComposerOptions, ModelList, ModelOptionsDto, methods};
+    use gpui_kit::TestAppContext;
+
+    use super::super::tests::{model, store, verdicts_with};
+    use super::super::{ComposerEvent, DraftKey};
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// A text from outside takes the box while an effort picked for the draft
+    /// is on its way: the draft has it when it is back, whichever came first,
+    /// and the text from outside never does.
+    #[gpui_kit::test]
+    fn an_effort_reaches_the_draft_it_was_picked_for(cx: &mut TestAppContext) {
+        let options = |effort: &str| ModelOptionsDto {
+            model_id: Some("a".into()),
+            reasoning: conduit_protocol::ReasoningOptions {
+                current: effort.into(),
+                ..Default::default()
+            },
+            draft: Some(serde_json::json!({"reasoning_effort": effort})),
+            ..Default::default()
+        };
+        for (refused, back_first, moved) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, false),
+            // Another model is picked in the draft before the answer.
+            (false, false, true),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ModelsList>(ModelList {
+                models: vec![model("a", "A"), model("b", "B")],
+                selected_id: Some("a".into()),
+                ..Default::default()
+            });
+            daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+            daemon.returns::<methods::ModelsOptions>(options("low"));
+            daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+            let store = store(&daemon, Arc::default(), cx);
+            let new_chat = DraftKey {
+                chat_id: None,
+                folder_id: None,
+            };
+            store.update(cx, |s, cx| {
+                s.switch_draft(Some(new_chat), "", cx);
+                s.refresh_models(cx);
+            });
+            cx.run_until_parked();
+            let failures = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counted = failures.clone();
+            let _told = cx.update(|cx| {
+                cx.subscribe(&store, move |_, event, _| {
+                    if matches!(event, ComposerEvent::ControlNotSaved(_)) {
+                        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                })
+            });
+            if refused {
+                daemon.once::<methods::ModelsSetReasoningEffort>(Err(
+                    conduit_daemon::protocol::error("transport.disconnected", "dropped"),
+                ));
+            } else {
+                daemon.returns::<methods::ModelsSetReasoningEffort>(options("high"));
+            }
+            let answer = daemon.hold_one::<methods::ModelsSetReasoningEffort>(0);
+            store.update(cx, |s, cx| {
+                s.set_draft_params(serde_json::json!({"reasoning_effort": "low"}), cx);
+                s.set_reasoning_effort("high", cx);
+                if moved {
+                    s.models.as_mut().unwrap().selected_id = Some("b".into());
+                }
+                assert!(s.begin_outside("Half a thought", vec![], cx));
+            });
+            cx.run_until_parked();
+            if back_first {
+                store.update(cx, |s, cx| s.end_outside(cx));
+                answer.release();
+            } else {
+                answer.release();
+                cx.run_until_parked();
+                store.update(cx, |s, cx| {
+                    assert!(s.draft_params.is_null(), "it went to the text from outside");
+                    if let Some(shown) = s.answered_model_options() {
+                        assert_eq!(shown.reasoning.current, "low");
+                    }
+                    // Changed since: it is read again with the draft.
+                    if !refused && !moved {
+                        daemon.returns::<methods::ModelsOptions>(ModelOptionsDto {
+                            fast_tier: Some(true),
+                            ..options("high")
+                        });
+                    }
+                    s.end_outside(cx);
+                });
+            }
+            cx.run_until_parked();
+            let expected = if refused || moved { "low" } else { "high" };
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.draft_params["reasoning_effort"], expected);
+                if !moved {
+                    let shown = s.answered_model_options().unwrap();
+                    assert_eq!(shown.reasoning.current, expected, "{back_first}");
+                    let read_again = !refused && !back_first;
+                    assert_eq!(shown.fast_tier, read_again.then_some(true));
+                }
+                assert!(s.turn_options(vec![]).chat_params.is_some());
+            });
+            let told = failures.load(std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(told, usize::from(refused));
+        }
     }
 }

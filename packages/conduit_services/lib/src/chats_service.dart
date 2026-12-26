@@ -480,7 +480,8 @@ final class ChatsService {
 
     follow(openWebUiChatActionAllowedProvider('export'));
     follow(openWebUiChatPermissionsProvider);
-    follow(libreChatCapabilitiesProvider);
+    // As last loaded: a read that fails and is retried says nothing new.
+    follow(libreChatCapabilitiesProvider.select((state) => state.value));
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
@@ -855,6 +856,7 @@ final class ChatsService {
             id: id,
             title: title,
             updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+            menu: const ChatMenuAbilities(delete: true),
           ),
           messages: parsedMessages,
           // Its history's actions, its agent's work, and its context
@@ -899,6 +901,7 @@ final class ChatsService {
           title: title,
           updatedAtMs: now.millisecondsSinceEpoch,
           folderId: folderId,
+          menu: const ChatMenuAbilities(delete: true),
         ),
         messages: parsedMessages,
         temporary: true,

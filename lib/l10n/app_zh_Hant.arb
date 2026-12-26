@@ -305,11 +305,11 @@
   "customHeaders": "自定義標頭",
   "customHeadersDescription": "爲身份驗證、API 金鑰或特殊伺服器要求添加自定義 HTTP 標頭。",
   "savedHeadersNotSent": "不會傳送到此伺服器，並會在儲存時移除：{names}。如果需要，請重新新增。",
-  "allowSelfSignedCertificates": "信任自簽名證書",
+  "allowSelfSignedCertificates": "允許未經驗證的證書",
   "@allowSelfSignedCertificates": {
     "description": "允许信任配置服务器的自签名 TLS 证书的切换标签。"
   },
-  "allowSelfSignedCertificatesDescription": "接受此服務器的 TLS 證書，即使它是自簽名的。僅對您信任的服務器啓用。",
+  "allowSelfSignedCertificatesDescription": "接受此裝置無法驗證的證書。這會降低連線的安全性；請僅對你自己控制的伺服器與網路啟用。",
   "@allowSelfSignedCertificatesDescription": {
     "description": "阐明启用自签名证书切换风险的帮助文本。"
   },
@@ -3498,7 +3498,7 @@
   "directApiKeyPlaceholder": "輸入 API 金鑰",
   "hermesOnboardingFailed": "無法完成 Hermes 設定。請檢查安全儲存後再試一次。",
   "hermesConnectionDetailsTitle": "連接詳情",
-  "hermesMemoryKeyShortDescription": "將代理程式的長期記憶限定於你。留空時 Conduit 會建立金鑰。",
+  "hermesMemoryKeyShortDescription": "讓長期記憶始終與你關聯。",
   "hermesConnectAction": "連接 Hermes",
   "hermesToolCount": "{count} 個工具",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -3521,8 +3521,8 @@
   "hermesSwitchToNativeSignIn": "切換到「使用 Hermes 登入」",
   "hermesNativeSignInOffer": "此伺服器也支援「使用 Hermes 登入」，它會直接連線，而不是透過儀表板頁面。你需要再登入一次；此連線的聊天與設定會保留。",
   "hermesDashboardSignIn": "開啟儀表板登入",
-  "hermesGatewayAccessHeaders": "閘道存取標頭",
-  "hermesGatewayAccessHeadersHelp": "用於受保護的 Hermes 儀表板的選用標頭。",
+  "hermesGatewayAccessHeaders": "標頭與證書",
+  "hermesGatewayAccessHeadersHelp": "用於受保護的 Hermes 伺服器的自訂請求標頭與 TLS 信任設定。",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "重新載入技能",
   "hermesNoInstalledSkills": "沒有已安裝的技能",
@@ -3767,7 +3767,7 @@
   "hermesSessionRenameFailed": "無法重新命名對話。",
   "hermesSessionDeleteFailed": "無法刪除對話。",
   "hermesSessionLoadFailed": "無法載入此對話。請檢查連線後再試一次。",
-  "hermesMemoryKeyFieldLabel": "記憶體索引鍵",
+  "hermesMemoryKeyFieldLabel": "記憶金鑰",
   "directMcpServersTitle": "MCP 伺服器", "directMcpEmptyTitle": "尚無 MCP 伺服器", "directMcpReachabilityHelp": "請新增此裝置可以連線的 Streamable HTTP 端點。", "directMcpEditorTitle": "編輯 MCP 伺服器", "directMcpAddTitle": "新增 MCP 伺服器", "directMcpName": "伺服器名稱", "directMcpEndpoint": "Streamable HTTP 端點", "directMcpBearerToken": "Bearer 令牌（選填）", "directMcpCustomHeaders": "自訂標頭（選填）", "directMcpCustomHeadersHint": "每行一個：名稱: 值", "directMcpTestConnection": "測試連線", "directMcpTesting": "正在測試連線…", "directMcpTestSucceeded": "{count, plural, other{已連線 — 找到 {count} 個工具。}}", "directMcpTestFailed": "無法列出此 MCP 伺服器的工具。", "directMcpSaveFailed": "無法儲存此 MCP 伺服器。", "directMcpLoadFailed": "無法從安全儲存空間載入 MCP 伺服器。", "directMcpMissing": "此 MCP 伺服器已不存在。", "directMcpCredentialTransferTitle": "要在新伺服器上使用憑證嗎？", "directMcpCredentialTransferMessage": "這會將 Bearer 令牌和自訂標頭傳送到新伺服器。請僅在您信任該伺服器時繼續。選擇「取消」會儲存伺服器，但不含憑證。", "directMcpCredentialTransferConfirm": "使用憑證", "directMcpDeleteTitle": "刪除 MCP 伺服器？", "directMcpDeleteMessage": "這會從此裝置移除 {name} 及其憑證。", "directMcpDeleteFailed": "無法刪除此 MCP 伺服器。", "directMcpAuthMode": "驗證", "directMcpAuthNone": "無", "directMcpAuthBearer": "Bearer 令牌", "directMcpAuthOAuth": "OAuth", "directMcpOAuthConnect": "在瀏覽器中連線", "directMcpOAuthReconnect": "在瀏覽器中重新連線", "directMcpOAuthDisconnect": "中斷 OAuth 連線", "directMcpOAuthPending": "正在等待瀏覽器中的授權…", "directMcpOAuthConnected": "OAuth 已連線。", "directMcpOAuthConnectionDetails": "已連線至 {issuerHost} · {scopes}", "directMcpOAuthNoScopes": "未回報任何範圍", "directMcpOAuthConnectFailed": "無法透過 OAuth 連線此 MCP 伺服器。", "directMcpOAuthDisconnectFailed": "無法中斷此 MCP 伺服器的 OAuth 連線。", "directMcpApprovalTitle": "工具核准", "directMcpApprovalAllowOnce": "允許一次", "directMcpApprovalAllowSession": "在此工作階段內允許", "directMcpApprovalAllowAlways": "一律允許", "directMcpApprovalAlwaysTitle": "一律允許此工具？", "directMcpApprovalAlwaysMessage": "{serverName} 將可執行 {toolName}，不會再次詢問。如果工具結構描述變更，此核准會自動撤銷。", "@directMcpApprovalAlwaysMessage": {"placeholders":{"serverName":{"type":"String"},"toolName":{"type":"String"}}}, "directMcpApprovalSaveFailed": "無法記住此核准。您可以重試或選擇其他選項。", "directMcpApprovalDeny": "拒絕", "directMcpApprovalAllowed": "已允許一次", "directMcpApprovalAllowedSession": "已在此工作階段內允許", "directMcpApprovalAllowedAlways": "已一律允許", "directMcpApprovalDenied": "已拒絕", "directMcpApprovalExpired": "核准已過期", "directMcpRememberedApprovalsTitle": "一律允許的工具", "directMcpRememberedApprovalsSubtitle": "只要伺服器和輸入結構描述維持不變，這些工具即可直接執行，不會詢問。", "directMcpRememberedApprovalRevoke": "撤銷", "directMcpRememberedApprovalsRevokeAll": "全部撤銷", "directMcpRememberedApprovalRevokeFailed": "無法撤銷已記住的核准。"
   ,"directMcpContentAction": "MCP 內容"
   ,"directMcpContentTitle": "MCP 內容"
@@ -4816,6 +4816,7 @@
   "computerZoom": "放大",
   "temporaryChatsTurnedOff": "您的伺服器已為您的帳戶關閉暫時聊天。",
   "temporaryChatNotAllowed": "您的伺服器已為您的帳戶關閉暫時聊天。請關閉暫時聊天後再傳送。",
+  "temporaryChatFileNotUploaded": "您的伺服器已為您的帳戶關閉暫時聊天，因此此檔案未上傳。請在暫時聊天關閉的狀態下移除該檔案，然後重新加入。",
   "libreChatTemporaryChatOff": "LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。",
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "測試版",

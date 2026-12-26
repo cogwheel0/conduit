@@ -11,7 +11,7 @@ modules are imported inside ``register``.
 """
 
 PLUGIN_NAME = "conduit"
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 PROTO = 1
 
 
