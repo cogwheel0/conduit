@@ -29,9 +29,11 @@ use super::SidePane;
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetCloser, SheetSpec, present_sheet_closable};
 use crate::shell::sso::tailscale_proxy;
+use crate::stores::Stores;
 use crate::stores::accounts::InSession;
-use crate::stores::connection::{ConnectionEvent, ConnectionStore};
+use crate::stores::connection::ConnectionEvent;
 use crate::stores::rpc::Rpc;
+use crate::stores::toasts::ToastStore;
 use crate::views::chat::blocks::spinner;
 use crate::views::chat::inline_web::{InlineWebView, inline_web_fill};
 use crate::views::chat::made_artifact_chip::{Refusal, blank, give_back, name_of, query};
@@ -70,12 +72,24 @@ impl Kept {
     }
 }
 
+/// What the core tells a page of a `change` it doesn't know the end of
+/// (`ArtifactSaving._notKnown`): the page keeps it, with `words` under it.
+fn not_known(change: &str, words: &str) -> Option<[String; 2]> {
+    let change: serde_json::Value = serde_json::from_str(change).ok()?;
+    let id = change.get("id")?;
+    Some([
+        serde_json::json!({"type": "result", "id": id, "error": words, "kept": true}).to_string(),
+        serde_json::json!({"type": "saving", "note": words}).to_string(),
+    ])
+}
+
 /// How long a save may wait for the user's word on the first.
 const SAVE_WAIT: Duration = Duration::from_secs(60 * 60);
 
 pub struct MadePage {
     pub artifact: MadeArtifactDto,
     rpc: Rpc,
+    toasts: Entity<ToastStore>,
     session: InSession,
     /// The daemon no longer has it.
     ended: bool,
@@ -91,7 +105,12 @@ pub struct MadePage {
     saving_asked: Option<String>,
     /// How many changes the daemon has given no last word on.
     unsettled: usize,
+    /// The change the question about saving is for, as the page sent it.
+    asked_for: Option<String>,
     _account: Subscription,
+    _tailscale: Option<Subscription>,
+    /// Asks for the rule again, for a page that waits to be drawn.
+    _rule: Option<Task<()>>,
     _ended: Option<Task<()>>,
     _links: Option<Task<()>>,
     _messages: Option<Task<()>>,
@@ -109,8 +128,8 @@ impl SidePane {
         let same = |page: &MadePage| page.opening() && page.artifact == artifact;
         if !self.made.as_ref().is_some_and(|(p, _)| same(p.read(cx))) {
             let session = InSession::now(&self.stores.accounts, cx);
-            let connection = self.stores.connection.clone();
-            let page = cx.new(|cx| MadePage::new(artifact, &rpc, session, &connection, cx));
+            let stores = self.stores.clone();
+            let page = cx.new(|cx| MadePage::new(artifact, &rpc, session, &stores, cx));
             let changes = cx.observe(&page, |this, _, cx| this.drop_ended(cx));
             self.made = Some((page, changes));
         }
@@ -124,13 +143,27 @@ impl SidePane {
     /// says so where a change of it may be lost.
     pub(super) fn drop_ended(&mut self, cx: &mut Context<Self>) {
         let gone = self.made.take_if(|(page, _)| !page.read(cx).lasts(cx));
-        if gone.is_some_and(|(page, _)| page.read(cx).unsettled > 0) {
-            let words = cx.l10n().artifact_save_unknown();
-            self.stores
-                .toasts
-                .update(cx, |t, cx| t.show(NoticeLevel::Error, words, cx));
+        if let Some((page, _)) = gone {
+            page.update(cx, |page, cx| page.say_unsettled(cx));
         }
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn has_made(&self) -> bool {
+        self.made.is_some()
+    }
+
+    /// Another click came after the one that asked for the page still on its
+    /// way.
+    pub fn drop_opening(&mut self, cx: &mut Context<Self>) {
+        if self
+            .made
+            .take_if(|(page, _)| page.read(cx).opening())
+            .is_some()
+        {
+            cx.notify();
+        }
     }
 }
 
@@ -139,7 +172,7 @@ impl MadePage {
         artifact: MadeArtifactDto,
         rpc: &Rpc,
         session: InSession,
-        connection: &Entity<ConnectionStore>,
+        stores: &Stores,
         cx: &mut Context<Self>,
     ) -> Self {
         let query = query(&artifact, true, cx);
@@ -160,24 +193,7 @@ impl MadePage {
                 give_back(&daemon, &page.page_id);
                 return;
             }
-            let server = page.web_address.clone();
-            let arrived = this.clone();
-            let asking = cx.update(|cx| {
-                tailscale_proxy::with_current_rule(
-                    server,
-                    None,
-                    cx,
-                    move |rule, cx| {
-                        let _ = arrived.update(cx, |s, cx| s.arrived(page, rule, cx));
-                        Task::ready(Ok(()))
-                    },
-                    Err,
-                )
-            });
-            if let Err(e) = asking.await {
-                log::warn!("artifact: no Tailscale rule, not loaded: {e}");
-                let _ = this.update(cx, |s, cx| s.not_opened(cx));
-            }
+            Self::ask_rule(this, page, cx).await;
         })
         .detach();
         cx.on_release(|s, cx| {
@@ -190,6 +206,7 @@ impl MadePage {
         Self {
             artifact,
             rpc: rpc.clone(),
+            toasts: stores.toasts.clone(),
             session,
             ended: false,
             dark,
@@ -201,19 +218,59 @@ impl MadePage {
             _asked: None,
             saving_asked: None,
             unsettled: 0,
-            _account: cx.subscribe(connection, |this, _, event, cx| {
+            asked_for: None,
+            _account: cx.subscribe(&stores.connection, |this, _, event, cx| {
                 if let ConnectionEvent::Daemon(event) = event
                     && matches!(**event, Event::AccountsChanged(_) | Event::AuthChanged)
                 {
                     this.ask_if_ended(cx);
                 }
             }),
+            _tailscale: Some(cx.observe(&stores.tailscale, |this, _, cx| this.ask_rule_again(cx))),
+            _rule: None,
             _ended: None,
             _links: None,
             _messages: None,
             _held: None,
             _follow: None,
         }
+    }
+
+    /// Asks which way `page` is to load, and gives it to [`Self::arrived`].
+    async fn ask_rule(this: WeakEntity<Self>, page: ArtifactDocument, cx: &mut AsyncApp) {
+        let server = page.web_address.clone();
+        let arrived = this.clone();
+        let asking = cx.update(|cx| {
+            tailscale_proxy::with_current_rule(
+                server,
+                None,
+                cx,
+                move |rule, cx| {
+                    let _ = arrived.update(cx, |s, cx| s.arrived(page, rule, cx));
+                    Task::ready(Ok(()))
+                },
+                Err,
+            )
+        });
+        if let Err(e) = asking.await {
+            log::warn!("artifact: no Tailscale rule, not loaded: {e}");
+            let _ = this.update(cx, |s, cx| s.not_opened(cx));
+        }
+    }
+
+    /// Tailscale changed before the page was drawn, which can wait for a menu
+    /// over it: it loads under no rule from before.
+    fn ask_rule_again(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.state, State::Arrived(_)) {
+            return;
+        }
+        let State::Arrived(arrived) = std::mem::replace(&mut self.state, State::Opening) else {
+            unreachable!()
+        };
+        self._rule = Some(cx.spawn(async move |this, cx| {
+            Self::ask_rule(this, arrived.page, cx).await;
+        }));
+        cx.notify();
     }
 
     pub fn opening(&self) -> bool {
@@ -248,7 +305,22 @@ impl MadePage {
         cx.notify();
     }
 
+    /// Says that changes with no last word may be lost, once.
+    fn say_unsettled(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.unsettled) == 0 {
+            return;
+        }
+        let about = format!("artifact-save-{}", self.artifact.id);
+        let words = cx.l10n().artifact_save_unknown();
+        self.toasts.update(cx, |t, cx| {
+            t.show_about(NoticeLevel::Error, about, words, cx)
+        });
+    }
+
     fn refuse(&mut self, why: Refusal, cx: &mut Context<Self>) {
+        // What still waits to be saved is not sent any more.
+        give_back(&self.rpc, &std::mem::take(&mut self.kept.page_id));
+        self.say_unsettled(cx);
         self._guard = None;
         self.view = None;
         self._links = None;
@@ -488,6 +560,7 @@ impl MadePage {
     /// Tells the daemon `message`, and hands the page what comes back.
     fn send(&mut self, message: ArtifactPageMessage, window: &mut Window, cx: &mut Context<Self>) {
         let (change, word) = (message.payload.is_some(), message.allow.is_some());
+        let sent = message.payload.clone();
         self.unsettled += usize::from(change);
         let rpc = &self.rpc;
         let asked = rpc.call_with_timeout::<methods::EmbedsArtifactMessage>(&message, SAVE_WAIT);
@@ -498,6 +571,9 @@ impl MadePage {
                     Ok(answer) => answer,
                     Err(e) => {
                         log::warn!("artifact: a message of the page got no answer: {}", e.code);
+                        if change || word {
+                            let _ = this.update(cx, |s, cx| s.not_known(sent, cx));
+                        }
                         return;
                     }
                 };
@@ -505,7 +581,10 @@ impl MadePage {
                     // The change that raised the question is settled by the
                     // reply to the user's word.
                     if !answer.closed && (change && answer.ask.is_none() || word) {
-                        s.unsettled -= 1;
+                        s.unsettled = s.unsettled.saturating_sub(1);
+                    }
+                    if answer.ask.is_some() {
+                        s.asked_for = sent;
                     }
                     s.answered(answer, window, cx)
                 });
@@ -514,17 +593,29 @@ impl MadePage {
         .detach();
     }
 
+    /// The call with a change, or with the user's word for one, failed. The
+    /// change stays unsettled, and the page keeps it and says so. Where there is
+    /// no page to say it, a notice does.
+    fn not_known(&mut self, sent: Option<String>, cx: &mut Context<Self>) {
+        let change = sent.or_else(|| self.asked_for.take());
+        let told = change.and_then(|change| not_known(&change, &cx.l10n().artifact_save_unknown()));
+        match (&self.view, told) {
+            (Some(view), Some(told)) => deliver(view.webview(), &told),
+            _ => self.say_unsettled(cx),
+        }
+    }
+
     fn answered(
         &mut self,
         answer: ArtifactPageAnswer,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if answer.closed {
-            return self.end(cx);
-        }
         if matches!(self.state, State::Refused(_)) {
             return;
+        }
+        if answer.closed {
+            return self.end(cx);
         }
         if let Some(view) = &self.view {
             deliver(view.webview(), &answer.deliver);
@@ -649,6 +740,8 @@ impl MadePage {
 
 #[cfg(test)]
 mod tests {
+    use conduit_daemon::protocol::{codes, error};
+    use conduit_protocol::{TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto};
     use gpui_kit::{TestAppContext, VisualTestContext};
     use serde_json::json;
 
@@ -819,11 +912,167 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_page_keeps_a_change_that_is_not_known() {
+        let change = json!({"type": "set", "id": 7, "key": "done", "value": "socks"}).to_string();
+        let told = not_known(&change, "Check \"it\"").expect("a change");
+        let told = told.map(|m| serde_json::from_str::<serde_json::Value>(&m).unwrap());
+        assert_eq!(
+            told,
+            [
+                json!({"type": "result", "id": 7, "error": "Check \"it\"", "kept": true}),
+                json!({"type": "saving", "note": "Check \"it\""}),
+            ]
+        );
+        assert_eq!(not_known(r#"{"type":"ended"}"#, ""), None);
+    }
+
+    /// A call that failed says at once that a change may not be saved, also the
+    /// one with the user's word: by a notice where there is no page to tell, as in
+    /// a test window, and then not again as the account goes. A link that failed
+    /// says nothing.
+    #[gpui_kit::test]
+    fn a_failed_call_is_said_once(cx: &mut TestAppContext) {
+        for (case, fails, said) in [
+            ("the change", "payload", 1),
+            ("the word", "allow", 1),
+            ("a link", "link", 0),
+        ] {
+            let daemon = chats();
+            let _opening = daemon.hold::<methods::EmbedsArtifact>();
+            daemon.on::<methods::EmbedsArtifactMessage>(move |asked| {
+                if !asked[fails].is_null() {
+                    return Err(error(codes::DISCONNECTED, "lost"));
+                }
+                Ok(match asked["payload"].as_str() {
+                    Some(_) => json!({"ask": "Tides"}),
+                    None => json!({}),
+                })
+            });
+            let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+            vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+            open(&view, vcx);
+            let made = page(&view, vcx).expect("not opened");
+            made.update_in(vcx, |p, window, cx| {
+                p.kept.page_id = "p1".into();
+                let mut message = p.blank();
+                if fails == "link" {
+                    message.link = Some("https://harbour.example/".into());
+                } else {
+                    message.payload = Some("{}".into());
+                }
+                p.send(message, window, cx);
+            });
+            drop(made);
+            vcx.run_until_parked();
+            for question in
+                vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0))
+            {
+                let _ = question.send(true);
+            }
+            vcx.run_until_parked();
+            let words = vcx.update(|_, cx| cx.l10n().artifact_save_unknown());
+            let toasts = |vcx: &mut VisualTestContext| {
+                stores.toasts.read_with(vcx, |t, _| {
+                    t.toasts.iter().filter(|t| t.message == words).count()
+                })
+            };
+            assert_eq!(toasts(vcx), said, "{case}");
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+            sign_in_elsewhere(&stores, vcx);
+            assert!(page(&view, vcx).is_none(), "{case}: still open");
+            assert_eq!(toasts(vcx), 0, "{case}: said again");
+        }
+    }
+
+    /// A page refused while it is open is given back at once, not when the pane
+    /// closes: nothing more of it is saved. What waited is said.
+    #[gpui_kit::test]
+    fn a_refused_page_is_given_back_once(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let _opening = daemon.hold::<methods::EmbedsArtifact>();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        open(&view, vcx);
+        let made = page(&view, vcx).expect("not opened");
+        made.update(vcx, |p, cx| {
+            p.kept.page_id = "p1".into();
+            p.unsettled = 1;
+            p.not_opened(cx);
+        });
+        drop(made);
+        vcx.run_until_parked();
+        let words = vcx.update(|_, cx| cx.l10n().artifact_save_unknown());
+        let said = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts.iter().any(|t| t.message == words));
+        assert!(said);
+        assert!(page(&view, vcx).is_some(), "the pane doesn't say why");
+        for after in ["refused", "the pane closed"] {
+            let told = daemon.calls::<methods::EmbedsArtifactMessage>();
+            assert_eq!(told.len(), 1, "{after}");
+            assert_eq!(told[0]["pageId"], "p1");
+            assert_eq!(told[0]["closed"], true);
+            let pane = view.read_with(vcx, |v, _| v.side_pane.clone());
+            pane.update(vcx, |p, cx| p.close(cx));
+            vcx.run_until_parked();
+        }
+        assert!(page(&view, vcx).is_none());
+    }
+
+    /// Tailscale changes while a page that came waits to be drawn: its rule is
+    /// asked for again, and until that is there it is not drawn.
+    #[gpui_kit::test]
+    fn a_page_that_waits_takes_the_rule_of_now(cx: &mut TestAppContext) {
+        let daemon = chats();
+        answers_with_a_page(&daemon);
+        let refusing = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            match_domains: vec!["chat.example.com".into()],
+            ..Default::default()
+        };
+        daemon
+            .once::<methods::TailscaleWebviewProxy>(Ok(TailscaleWebViewProxyDto::default()))
+            .returns::<methods::TailscaleWebviewProxy>(refusing);
+        let (stores, _view, vcx) = bench_on_a_chat(&daemon, cx);
+        // In no window, so nothing draws it.
+        let made = vcx.update(|_, cx| {
+            let rpc = stores.connection.read(cx).rpc();
+            let session = InSession::now(&stores.accounts, cx);
+            cx.new(|cx| MadePage::new(tides(), &rpc, session, &stores, cx))
+        });
+        vcx.run_until_parked();
+        made.read_with(vcx, |p, _| assert!(matches!(p.state, State::Arrived(_))));
+        let slow = daemon.hold::<methods::TailscaleWebviewProxy>();
+        stores.tailscale.update(vcx, |store, cx| {
+            store.apply_event(
+                TailscaleSnapshotDto {
+                    config: TailscaleConfigDto::default(),
+                    status: TailscaleStatusDto::default(),
+                },
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        made.read_with(vcx, |p, _| {
+            assert!(matches!(p.state, State::Opening), "drawn by the old rule")
+        });
+        slow.release();
+        vcx.run_until_parked();
+        let words = vcx.update(|_, cx| cx.l10n().desktop_embed_needs_tailscale());
+        made.read_with(vcx, |p, _| match &p.state {
+            State::Refused(why) => assert_eq!(why.words, words),
+            _ => panic!("not refused"),
+        });
+    }
+
     /// The accounts change for less than another sign-in (the server's
     /// address): the page goes only when the daemon says so.
     #[gpui_kit::test]
     fn a_change_of_the_accounts_ends_the_page_only_by_the_daemons_word(cx: &mut TestAppContext) {
         let daemon = chats();
+        let _opening = daemon.hold::<methods::EmbedsArtifact>();
         let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
         open(&view, vcx);
         let made = page(&view, vcx).expect("not opened");
@@ -899,7 +1148,14 @@ mod tests {
     #[gpui_kit::test]
     fn a_page_that_comes_after_another_click_is_given_back(cx: &mut TestAppContext) {
         let daemon = chats();
-        answers_with_a_page(&daemon);
+        daemon.on::<methods::EmbedsArtifact>(|asked| {
+            Ok(json!({
+                "html": "<p>Tides</p>",
+                "baseUrl": "https://embed.conduit.local/",
+                "webAddress": WEB,
+                "pageId": asked["artifact"]["id"],
+            }))
+        });
         let (_stores, view, vcx) = bench_on_a_chat(&daemon, cx);
         let late = daemon.hold_one::<methods::EmbedsArtifact>(0);
         open(&view, vcx);
@@ -910,9 +1166,9 @@ mod tests {
         late.release();
         vcx.run_until_parked();
         let told = daemon.calls::<methods::EmbedsArtifactMessage>();
-        assert_eq!(told.len(), 1, "not given back");
-        assert_eq!(told[0]["pageId"], "p1");
-        assert_eq!(told[0]["closed"], true);
+        // The later one is given back as well: a test window can't show it.
+        let back = |t: &&serde_json::Value| t["pageId"] == "a1" && t["closed"] == true;
+        assert_eq!(told.iter().filter(back).count(), 1);
         let shown = page(&view, vcx).expect("the later one went");
         assert!(shown.read_with(vcx, |p, _| p.artifact == harbour));
     }

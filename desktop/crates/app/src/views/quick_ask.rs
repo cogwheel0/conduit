@@ -103,7 +103,7 @@ pub struct QuickAskView {
     /// The account (and whether it has a session) this exchange belongs to.
     scope: (Option<String>, bool),
     /// A short notice in the footer ("Copied", a failed send).
-    notice: Option<String>,
+    pub(super) notice: Option<String>,
     /// What the composer's notice in [`Self::notice`] is about, with its
     /// words: it goes with its file's chip, unless replaced since.
     notice_about: Option<(String, String)>,
@@ -340,7 +340,12 @@ impl QuickAskView {
 
     /// "Copied", after a copy in the transcript.
     pub fn notify_copied(&mut self, cx: &mut Context<Self>) {
-        self.notice = Some(cx.l10n().desktop_copied());
+        self.say(cx.l10n().desktop_copied(), cx);
+    }
+
+    /// `words` in the footer.
+    pub fn say(&mut self, words: String, cx: &mut Context<Self>) {
+        self.notice = Some(words);
         cx.notify();
     }
 

@@ -15,12 +15,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ElementId, Global, Window, div, px};
 
 use super::markdown::open_web_link;
-use super::rows::RowHost;
+use super::rows::{RowHost, RowSink};
 use super::terminal_file_chip::answer_chip;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::accounts::InSession;
 use crate::stores::rpc::Rpc;
-use crate::stores::toasts::Retry;
 
 /// A chip for each of `artifacts`; `id` names the block they are in.
 pub(super) fn made_artifact_chips(
@@ -142,7 +141,16 @@ fn open_in_browser(host: &RowHost, artifact: &MadeArtifactDto, cx: &mut App) {
     let clicks = cx.default_global::<Clicks>();
     clicks.0 += 1;
     let click = clicks.0;
-    let rpc = chat.read(cx).rpc();
+    #[cfg(target_os = "macos")]
+    if let Some(view) = cx.global::<crate::AppState>().main_view.clone() {
+        let pane = view.read(cx).side_pane.clone();
+        pane.update(cx, |p, cx| p.drop_opening(cx));
+    }
+    let (rpc, chat) = {
+        let chat = chat.read(cx);
+        (chat.rpc(), chat.chat_id().to_string())
+    };
+    let host = host.clone();
     let asked = rpc.call::<methods::EmbedsArtifact>(&query(artifact, false, cx));
     let about = format!("artifact-{}", artifact.id);
     cx.spawn(async move |cx| {
@@ -151,25 +159,28 @@ fn open_in_browser(host: &RowHost, artifact: &MadeArtifactDto, cx: &mut App) {
             if let Ok(page) = &answer {
                 give_back(&rpc, &page.page_id);
             }
-            if !session.lasts(cx) || cx.global::<Clicks>().0 != click {
+            let last = cx.global::<Clicks>().0 == click;
+            if !last || !session.lasts(cx) || !host.shows(&chat, cx) {
                 return;
             }
             let refusal = match answer {
                 Ok(page) => return open_web_link(&page.web_address, cx),
                 Err(e) => Refusal::of(&e, cx.l10n()),
             };
-            let label = cx.l10n().terminal_open_in_browser_action();
-            stores.toasts.update(cx, |t, cx| match refusal.web_address {
-                Some(address) => t.show_with_action(
-                    NoticeLevel::Error,
-                    refusal.words,
-                    label,
-                    Retry::new(move |cx| open_web_link(&address, cx)),
-                    about,
-                    cx,
-                ),
-                None => t.show_about(NoticeLevel::Error, about, refusal.words, cx),
-            });
+            // Too large for the app is not too large for the browser.
+            if let Some(address) = refusal.web_address {
+                return open_web_link(&address, cx);
+            }
+            let words = refusal.words;
+            match &host.pane {
+                // It draws none of the main window's notices.
+                RowSink::QuickAsk(ask) => {
+                    let _ = ask.update(cx, |a, cx| a.say(words, cx));
+                }
+                _ => stores.toasts.update(cx, |t, cx| {
+                    t.show_about(NoticeLevel::Error, about, words, cx)
+                }),
+            }
         });
     })
     .detach();
@@ -193,6 +204,18 @@ mod tests {
             "https://chat.example.com/artifacts/a1".into(),
         );
         e
+    }
+
+    /// How many notices of the main window's are about an artifact.
+    fn said(stores: &crate::stores::Stores, vcx: &gpui_kit::VisualTestContext) -> usize {
+        stores.toasts.read_with(vcx, |t, _| {
+            let about = |t: &&crate::stores::toasts::Toast| {
+                t.about
+                    .as_deref()
+                    .is_some_and(|a| a.starts_with("artifact-"))
+            };
+            t.toasts.iter().filter(about).count()
+        })
     }
 
     /// In the main window a click asks for the page once, in the window's look
@@ -233,8 +256,7 @@ mod tests {
     }
 
     /// Where there is no side pane, a click opens the page in Open WebUI's
-    /// web client, or says why not, with the browser as the way out of a
-    /// page that is too large.
+    /// web client, also one too large for the app, or says why not.
     #[gpui_kit::test]
     fn without_a_side_pane_a_click_opens_the_browser_or_says_why(cx: &mut TestAppContext) {
         let daemon = chats();
@@ -242,7 +264,7 @@ mod tests {
         let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
         let host = pane.read_with(vcx, |p, _| RowHost {
             store: p.chat.as_ref().expect("no chat").store.downgrade(),
-            pane: RowSink::None,
+            pane: RowSink::Pane(pane.downgrade()),
             server_id: None,
             composer: None,
         });
@@ -250,24 +272,29 @@ mod tests {
         let artifact: MadeArtifactDto =
             serde_json::from_value(json!({"id": "a1", "title": ""})).unwrap();
         assert_eq!(name_of(&artifact, &l10n), l10n.artifact_untitled());
-        for (reason, words, browser) in [
-            ("offline", l10n.artifact_offline(), false),
-            ("signedOut", l10n.artifact_signed_out(), false),
-            ("notAllowed", l10n.artifact_not_allowed(), false),
-            ("gone", l10n.artifact_gone(), false),
-            ("tooLarge", l10n.artifact_too_large(), true),
-            ("failed", l10n.artifact_not_opened(), false),
+        for (reason, words) in [
+            ("offline", l10n.artifact_offline()),
+            ("signedOut", l10n.artifact_signed_out()),
+            ("notAllowed", l10n.artifact_not_allowed()),
+            ("gone", l10n.artifact_gone()),
+            ("failed", l10n.artifact_not_opened()),
         ] {
             daemon.once::<methods::EmbedsArtifact>(Err(refused(reason)));
             vcx.update(|_, cx| open_in_browser(&host, &artifact, cx));
             vcx.run_until_parked();
             let said = stores.toasts.read_with(vcx, |t, _| {
-                let last = t.toasts.last().expect("nothing said");
-                (last.message.clone(), last.retry.is_some())
+                t.toasts.last().expect("nothing said").message.clone()
             });
-            assert_eq!(said, (words, browser), "{reason}");
+            assert_eq!(said, words, "{reason}");
             assert_eq!(vcx.opened_url(), None, "{reason}");
         }
+        let web = "https://chat.example.com/artifacts/a1";
+        let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+        daemon.once::<methods::EmbedsArtifact>(Err(refused("tooLarge")));
+        vcx.update(|_, cx| open_in_browser(&host, &artifact, cx));
+        vcx.run_until_parked();
+        assert_eq!(vcx.opened_url().as_deref(), Some(web));
+        assert_eq!(stores.toasts.read_with(vcx, |t, _| t.toasts.len()), said);
         daemon.on::<methods::EmbedsArtifact>(|_| {
             Ok(json!({
                 "html": "<p>Tides</p>",
@@ -278,7 +305,6 @@ mod tests {
         });
         vcx.update(|_, cx| open_in_browser(&host, &artifact, cx));
         vcx.run_until_parked();
-        let web = "https://chat.example.com/artifacts/a1";
         assert_eq!(vcx.opened_url().as_deref(), Some(web));
 
         // The last click counts, whichever answer comes first, and the daemon
@@ -313,5 +339,121 @@ mod tests {
             given_back,
             ["p1", "a2", "a1"].map(|id| (json!(id), json!(true)))
         );
+    }
+
+    /// A page asked for before its chat was left opens nothing and says nothing,
+    /// and a click for the browser takes the place of a page still on its way
+    /// into the pane.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn a_click_for_the_browser_goes_with_its_chat_and_counts_last(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+        // The pane makes its store anew on the way back from another chat.
+        let host = |vcx: &gpui_kit::VisualTestContext| {
+            pane.read_with(vcx, |p, _| RowHost {
+                store: p.chat.as_ref().expect("no chat").store.downgrade(),
+                pane: RowSink::Pane(pane.downgrade()),
+                server_id: None,
+                composer: None,
+            })
+        };
+        daemon.on::<methods::EmbedsArtifact>(|asked| {
+            let id = asked["artifact"]["id"].as_str().unwrap().to_string();
+            Ok(json!({
+                "html": "<p>Tides</p>",
+                "baseUrl": "https://embed.conduit.local/",
+                "webAddress": format!("https://chat.example.com/artifacts/{id}"),
+                "pageId": id,
+            }))
+        });
+        let of = |id: &str| -> MadeArtifactDto {
+            serde_json::from_value(json!({"id": id, "title": ""})).unwrap()
+        };
+        let first = host(vcx);
+        let slow = daemon.hold_one::<methods::EmbedsArtifact>(0);
+        vcx.update(|window, cx| open(&first, &of("a1"), window, cx));
+        let side_pane = view.read_with(vcx, |v, _| v.side_pane.clone());
+        assert!(side_pane.read_with(vcx, |p, _| p.has_made()));
+        vcx.update(|_, cx| open_in_browser(&first, &of("a2"), cx));
+        vcx.run_until_parked();
+        assert!(!side_pane.read_with(vcx, |p, _| p.has_made()));
+        slow.release();
+        vcx.run_until_parked();
+        let url = "https://chat.example.com/artifacts/a2";
+        assert_eq!(vcx.opened_url().as_deref(), Some(url));
+        let mut given_back: Vec<_> = daemon
+            .calls::<methods::EmbedsArtifactMessage>()
+            .into_iter()
+            .map(|m| m["pageId"].as_str().unwrap().to_string())
+            .collect();
+        given_back.sort();
+        assert_eq!(given_back, ["a1", "a2"], "the pane kept its page");
+
+        let mut asked = 2;
+        for refusal in [None, Some("offline"), Some("tooLarge")] {
+            if let Some(reason) = refusal {
+                daemon.once::<methods::EmbedsArtifact>(Err(refused(reason)));
+            }
+            let here = host(vcx);
+            let slow = daemon.hold_one::<methods::EmbedsArtifact>(0);
+            vcx.update(|_, cx| open_in_browser(&here, &of("a3"), cx));
+            vcx.run_until_parked();
+            stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+            vcx.run_until_parked();
+            slow.release();
+            vcx.run_until_parked();
+            asked += 1;
+            assert_eq!(daemon.calls::<methods::EmbedsArtifact>().len(), asked);
+            assert_eq!(vcx.opened_url().as_deref(), Some(url), "{refusal:?}");
+            assert_eq!(said(&stores, vcx), 0, "{refusal:?}");
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+        }
+    }
+
+    /// Quick Ask draws no notice of the main window's: its footer says why.
+    #[gpui_kit::test]
+    fn quick_ask_says_why_in_its_footer(cx: &mut TestAppContext) {
+        use crate::stores::settings::SettingsStore;
+        use crate::views::quick_ask::QuickAskView;
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+        let store = pane.read_with(vcx, |p, _| {
+            p.chat.as_ref().expect("no chat").store.downgrade()
+        });
+        let temp = crate::temp_dir_for_test();
+        let prefs = temp.path().join("prefs.json");
+        let ask = vcx.update(|window, cx| {
+            let settings = cx.new(|_| SettingsStore::load(prefs, false, vec!["en".into()]));
+            cx.new(|cx| QuickAskView::new(stores.clone(), settings, window, cx))
+        });
+        ask.update_in(vcx, |a, window, cx| {
+            a.set_shown(true, cx);
+            a.open_chat("chat-a".into(), window, cx);
+        });
+        vcx.run_until_parked();
+        let host = RowHost {
+            store,
+            pane: RowSink::QuickAsk(ask.downgrade()),
+            server_id: None,
+            composer: None,
+        };
+        let artifact: MadeArtifactDto =
+            serde_json::from_value(json!({"id": "a1", "title": ""})).unwrap();
+        daemon.once::<methods::EmbedsArtifact>(Err(refused("gone")));
+        vcx.update(|_, cx| open_in_browser(&host, &artifact, cx));
+        vcx.run_until_parked();
+        let words = vcx.update(|_, cx| cx.l10n().artifact_gone());
+        assert_eq!(ask.read_with(vcx, |a, _| a.notice.clone()), Some(words));
+        assert_eq!(said(&stores, vcx), 0);
+        assert_eq!(vcx.opened_url(), None);
+        daemon.once::<methods::EmbedsArtifact>(Err(refused("tooLarge")));
+        vcx.update(|_, cx| open_in_browser(&host, &artifact, cx));
+        vcx.run_until_parked();
+        let web = "https://chat.example.com/artifacts/a1";
+        assert_eq!(vcx.opened_url().as_deref(), Some(web));
     }
 }

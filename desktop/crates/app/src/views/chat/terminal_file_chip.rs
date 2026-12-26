@@ -44,7 +44,7 @@ fn open(host: &RowHost, at: &ChatFileTerminalDto, window: &mut Window, cx: &mut 
 impl RowHost {
     /// Whether the window has the row's chat on screen: `asked`, by the id it
     /// has now if it was saved meanwhile.
-    fn shows(&self, asked: &str, cx: &App) -> bool {
+    pub(super) fn shows(&self, asked: &str, cx: &App) -> bool {
         let shown = match &self.pane {
             RowSink::Pane(pane) => pane.upgrade().and_then(|p| p.read(cx).shown_chat_id(cx)),
             RowSink::QuickAsk(ask) => ask.upgrade().and_then(|a| a.read(cx).shown_chat_id(cx)),
