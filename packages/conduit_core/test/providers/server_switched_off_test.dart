@@ -40,6 +40,13 @@ final _resolvedCall = FutureProvider<VoiceCallEligibility>(
   resolveVoiceCallEligibility,
 );
 
+final _mayAttach = Provider<bool>(
+  (ref) => attachingAllowedFor(ref.watch, ref.watch(selectedModelProvider)),
+);
+final _mayAddWebPages = Provider<bool>(
+  (ref) => webPagesAllowedFor(ref.watch, ref.watch(selectedModelProvider)),
+);
+
 void main() {
   final libreChat = libreChatCatalog(
     startupConfig: const <String, dynamic>{},
@@ -186,10 +193,12 @@ void main() {
     });
   });
 
-  group('dictation and calls', () {
+  group('what goes to a model', () {
     for (final (permission, provider) in [
       ('stt', dictationAllowedProvider),
       ('call', voiceCallAllowedProvider),
+      ('file_upload', _mayAttach),
+      ('web_upload', _mayAddWebPages),
     ]) {
       Map<String, dynamic> says(Object? value) => {
         'chat': {permission: ?value},

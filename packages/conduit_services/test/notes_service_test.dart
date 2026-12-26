@@ -503,6 +503,89 @@ void main() {
       },
     );
 
+    test('a file attached as the account changes answers nobody', () async {
+      await first
+          .into(first.notes)
+          .insert(
+            serverToNoteRow(<String, dynamic>{
+              'id': 'ridge-notes',
+              'title': 'Ridge notes',
+              'data': <String, dynamic>{
+                'content': <String, dynamic>{'md': 'Cairns'},
+              },
+              'created_at': 1,
+              'updated_at': 1,
+            }),
+          );
+      final notes = NotesService(container);
+      final refused = throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      );
+      const file = NoteFile(id: 'f1', name: 'ridge.pdf');
+      for (final change in [
+        () => notes.attach(const NoteAttach(noteId: 'ridge-notes', file: file)),
+        () =>
+            notes.detach(const NoteDetach(noteId: 'ridge-notes', fileId: 'f1')),
+      ]) {
+        await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+        active = first;
+        container.invalidate(appDatabaseProvider);
+        rights = Completer<void>();
+        rightsAsked = Completer<void>();
+        container.invalidate(workspaceCapabilitiesProvider);
+        final changing = change();
+        await rightsAsked!.future;
+        await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
+        active = second;
+        container.invalidate(appDatabaseProvider);
+        final said = expectLater(changing, refused);
+        rights!.complete();
+        await said;
+      }
+    });
+
+    test('no file is attached to or taken off a note that may only be '
+        'read', () async {
+      await first
+          .into(first.notes)
+          .insert(
+            serverToNoteRow(<String, dynamic>{
+              'id': 'ridge-notes',
+              'user_id': 'someone-else',
+              'title': 'Ridge notes',
+              'data': <String, dynamic>{
+                'content': <String, dynamic>{'md': 'Cairns'},
+                'files': <Object>[
+                  <String, dynamic>{'id': 'f0', 'type': 'file'},
+                ],
+              },
+              'write_access': false,
+              'created_at': 1,
+              'updated_at': 1,
+            }),
+          );
+      final notes = NotesService(container);
+      final refused = throwsA(
+        isA<RpcError>().having((e) => e.args, 'args', {'reason': 'readOnly'}),
+      );
+      const file = NoteFile(id: 'f1', name: 'ridge.pdf');
+      await expectLater(
+        notes.attach(const NoteAttach(noteId: 'ridge-notes', file: file)),
+        refused,
+      );
+      await expectLater(
+        notes.detach(const NoteDetach(noteId: 'ridge-notes', fileId: 'f0')),
+        refused,
+      );
+      final row = await first.notesDao.getNote('ridge-notes');
+      expect(row?.dirtyData, isFalse);
+      expect(await first.outboxDao.activeForChat('ridge-notes'), isEmpty);
+    });
+
     test('a note comes with the last fill of the moment it was read', () async {
       final gate = _ReadGate();
       final gated = AppDatabase(NativeDatabase.memory().interceptWith(gate));
@@ -797,6 +880,72 @@ void main() {
     expect(firstDone, isTrue, reason: 'the second close did not wait');
     await first;
   });
+  test('a save is answered with the copy as of its write', () async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final gate = _ReadGate();
+    final db = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+    addTearDown(db.close);
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+    final api = _OfflineApi();
+    addTearDown(api.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiAccountStorageIsolationProvider.overrideWith(
+          () => _Certifying()..ready.complete(),
+        ),
+        appDatabaseProvider.overrideWith((ref) => db),
+        notesListProvider.overrideWith(_NoNotes.new),
+        apiServiceProvider.overrideWith((ref) => api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(_ren),
+        isOnlineProvider.overrideWith((ref) => false),
+        ..._signedIn,
+        workspaceCapabilitiesProvider.overrideWith(
+          (ref) async => throw StateError('offline'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final notes = NotesService(container);
+    addTearDown(notes.close);
+    Map<String, dynamic> says(String md, int at) => {
+      'id': 'trail-log',
+      'user_id': _ren.id,
+      'title': 'Trail log',
+      'data': {
+        'content': {'md': md},
+      },
+      'created_at': 1,
+      'updated_at': at,
+    };
+    await db.into(db.notes).insert(serverToNoteRow(says('Ridge at dawn', 1)));
+    final held = gate.hold(of: 'outbox_ops');
+    final saving = notes.save(
+      const NoteSave(
+        id: 'trail-log',
+        title: 'Trail log',
+        markdown: 'Ridge at noon',
+      ),
+    );
+    await gate.asked;
+    // Another device's text comes right after, and the one saved goes into a
+    // copy.
+    final merged = db.notesDao.mergeServerNote(
+      serverRaw: says('Rain at dusk', 2),
+    );
+    await pumpEventQueue();
+    held.complete();
+    final saved = await saving;
+    await merged;
+    expect(
+      (saved.markdown, saved.conflictCopyId, saved.conflictFills),
+      ('Ridge at noon', null, 0),
+    );
+    expect((await db.notesDao.conflictCopyOf('trail-log')).fill, 1);
+  });
+
   test('offline saves wait for storage and keep markdown, a rename too, and '
       'one of an open note keeps what a sync put under it', () async {
     // Save as Note: an answer's words as the server stores them. As Quill
