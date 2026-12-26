@@ -118,6 +118,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
           ? source.chatParams
           : created.chatParams,
     );
+    ref.read(temporaryChatEnabledProvider.notifier).set(false);
     ref.read(activeConversationProvider.notifier).set(saved);
     ref
         .read(conversationsProvider.notifier)
@@ -129,7 +130,6 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
           trustFolderConversation:
               saved.folderId != null && saved.folderId!.isNotEmpty,
         );
-    ref.read(temporaryChatEnabledProvider.notifier).set(false);
     refreshConversationsCache(ref);
     return TemporaryChatSaveOutcome.saved;
   } catch (error, stackTrace) {

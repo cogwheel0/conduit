@@ -162,9 +162,7 @@ extension _UploadExecution on MediaUploadCoordinator {
     // whether or not its model is chosen. Hermes's own refusal is said below.
     // Asked once, as the file is attached: what was attached before a right
     // went is on its way or there already.
-    if (chat == null &&
-        !mayStartTemporaryChat(_ref.read, selectedModel) &&
-        _ref.read(temporaryChatEnabledProvider)) {
+    if (chat == null && refusedAsTemporary(_ref.read, selectedModel)) {
       throw const AttachmentRouteRefusedException(
         ChatSendRefusal.temporaryChatNotAllowed,
       );
