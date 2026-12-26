@@ -68,6 +68,7 @@ pub mod status;
 mod tailscale_always_tests;
 pub mod tasks;
 pub mod terminal;
+pub mod timeline_days;
 pub mod toasts;
 pub mod two_step;
 pub mod valves;
