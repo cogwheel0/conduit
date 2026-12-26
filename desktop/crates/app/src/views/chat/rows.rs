@@ -182,17 +182,7 @@ pub struct RowFlags {
     pub notes: bool,
 }
 
-impl RowFlags {
-    /// An answer may be run again (Regenerate, Retry, Regenerate With).
-    pub fn can_regenerate(&self) -> bool {
-        self.can_branch && !self.agent_chat
-    }
-
-    /// A sent message may be edited and sent again.
-    pub fn can_edit(&self) -> bool {
-        self.can_branch && !self.agent_chat
-    }
-}
+mod flags;
 
 /// The answer's More menu: rate it (`turns.rate`). Carries the chat's
 /// store, so the app-wide handler ([`register_actions`]) reaches it
@@ -375,7 +365,7 @@ impl AnswerActions {
         let stored = item.stored && !item.streaming;
         let again = super::actions::runs_again(flags, item);
         let mut available = vec![];
-        available.extend(super::column_read::offered(item, pane));
+        available.extend(super::column_read::offered(item, pane, ab.read_aloud));
         if error.is_none() && again {
             available.push(A::Regenerate);
         }
@@ -417,7 +407,7 @@ impl AnswerActions {
         // Open WebUI's Continue Response: the chat's last answer, once it
         // has finished, in a chat that offers it (as the core decides).
         if ab.continue_response
-            && flags.can_regenerate()
+            && flags.takes_changes()
             && stored
             && item.last_answer
             && item.continuable
@@ -444,7 +434,7 @@ impl AnswerActions {
         let current = item.version.is_none_or(|(s, n)| s == n) || !item.siblings.is_empty();
         Self {
             available,
-            rate: error.is_none() && flags.can_branch && current && !flags.hermes,
+            rate: error.is_none() && ab.rate && flags.can_branch && current && !flags.hermes,
             regenerate_with: error.is_none() && again && !flags.hermes,
             copy_markdown: error.is_none() || !whole_markdown(item).is_empty(),
             copy_error: error,
@@ -1713,6 +1703,7 @@ impl AssistantRow {
                 &host,
                 item,
                 of.current && !of.row_writes,
+                self.flags.abilities.read_aloud,
                 self.flags.reading.as_deref() == Some(key.as_str()),
                 cx,
             ))
@@ -4002,6 +3993,10 @@ mod activity_tests {
         let flags = RowFlags {
             can_branch: true,
             can_follow_up: true,
+            abilities: conduit_protocol::ChatAbilities {
+                rate: true,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let error = conduit_protocol::MessageBlockDto {
@@ -4177,6 +4172,8 @@ mod row_view;
 
 #[cfg(test)]
 mod embed_tests;
+#[cfg(test)]
+mod switched_off_tests;
 
 /// The core's shared cases for what may be done to a chat's messages
 /// (`transcript/message_gates.json`, the core's `chatMessagesEditable` and

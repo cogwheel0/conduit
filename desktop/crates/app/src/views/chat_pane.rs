@@ -2863,7 +2863,12 @@ impl ChatPane {
     /// the chat kept loaded behind another area's pane. Without an answer
     /// yet it reads nothing.
     pub fn can_read_aloud(&self, cx: &App) -> bool {
-        crate::shell::speech_engine::speaks() && self.shows_chat(cx)
+        crate::shell::speech_engine::speaks() && self.shows_chat(cx) && self.reads_aloud(cx)
+    }
+
+    /// The account may have the open chat's answers read aloud.
+    fn reads_aloud(&self, cx: &App) -> bool {
+        (self.chat.as_ref()).is_none_or(|c| c.store.read(cx).abilities().read_aloud)
     }
 
     fn shows_chat(&self, cx: &App) -> bool {
@@ -3160,13 +3165,13 @@ impl ChatPane {
         !self.agent_chat(cx)
             && self.chat.as_ref().is_some_and(|chat| {
                 let store = chat.store.read(cx);
-                store.last_answer_to_regenerate().is_some()
+                store.abilities().regenerate && store.last_answer_to_regenerate().is_some()
             })
     }
 
     /// Chat › Regenerate: the newest answer again.
     pub fn regenerate_last(&mut self, cx: &mut Context<Self>) {
-        if self.agent_chat(cx) {
+        if !self.can_regenerate_last(cx) {
             return;
         }
         if let Some(chat) = &self.chat {
@@ -3935,6 +3940,7 @@ impl ChatPane {
         });
         if interface.response_auto_playback
             && crate::shell::speech_engine::speaks()
+            && self.reads_aloud(cx)
             && !being_read
             && !self.playback.waiting.iter().any(same)
         {
@@ -5964,7 +5970,9 @@ mod tests {
             // The core's verdict for the bench's model: its files go to
             // Open WebUI.
             daemon.on::<methods::ComposerOptions>(|_| {
-                Ok(serde_json::json!({"attachmentRoute": {"destination": "openWebUi"}}))
+                Ok(serde_json::json!({
+                    "attachmentRoute": {"destination": "openWebUi"}, "compareModels": true
+                }))
             });
             // Each chat's list answers with a model to name.
             daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
@@ -7809,6 +7817,9 @@ mod tests {
             let (daemon, stores, pane, vcx) = bench(cx);
             let mut temporary = chat_a(serde_json::json!([]));
             let mut hermes = chat_a(serde_json::json!([]));
+            for chat in [&mut temporary, &mut hermes] {
+                chat.chat.as_mut().unwrap().summary.menu.delete = true;
+            }
             if let Some(d) = temporary.chat.as_mut() {
                 d.temporary = true;
             }

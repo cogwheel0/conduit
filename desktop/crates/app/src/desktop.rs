@@ -53,6 +53,7 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px
 
 pub(crate) mod alerts;
 pub(crate) use alerts::{follow_alerts, seen_changed};
+mod dock;
 mod on_screen;
 #[cfg(test)]
 pub(crate) use on_screen::Front;
@@ -167,7 +168,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
     #[cfg(target_os = "macos")]
     install_platform(cx);
     apply_settings(cx);
-    install_dock_menu(cx);
+    dock::install(cx);
 
     let Some(state) = cx.try_global::<AppState>() else {
         return;
@@ -187,7 +188,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
         // New words, or new chords beside New Chat.
         SettingsEvent::LocaleChanged | SettingsEvent::KeymapChanged => {
             relabel_tray(cx);
-            set_dock_menu(cx);
+            dock::set_menu(cx);
             // The widget speaks the app's language.
             schedule_widget(cx);
         }
@@ -2356,64 +2357,6 @@ fn attach_staged_import(staged: StagedImport, cx: &mut App) {
     });
 }
 
-// ── The Dock icon's menu ───────────────────────────────────────────────────
-
-/// The Dock icon's menu and what its items do: the phone's home-screen
-/// quick actions (New Chat, Voice Call) and Quick Ask, each the way the
-/// app's own link of that kind goes ([`open_request`]): a new chat in the
-/// main window; a voice call in a new chat ([`start_voice_call`], never the
-/// toggling Voice Call action); the Quick Ask panel.
-fn install_dock_menu(cx: &mut App) {
-    use crate::actions::{DockNewChat, DockQuickAsk, DockVoiceCall};
-    cx.on_action(|_: &DockNewChat, cx| {
-        log::info!("dock menu: new chat");
-        cx.defer(|cx| {
-            open_request(
-                OpenRequest::NewChat {
-                    text: None,
-                    files: vec![],
-                },
-                cx,
-            )
-        });
-    });
-    cx.on_action(|_: &DockVoiceCall, cx| {
-        log::info!("dock menu: voice call");
-        cx.defer(|cx| open_request(OpenRequest::VoiceCall, cx));
-    });
-    cx.on_action(|_: &DockQuickAsk, cx| {
-        log::info!("dock menu: quick ask");
-        cx.defer(|cx| open_request(OpenRequest::QuickAsk { text: None }, cx));
-    });
-    set_dock_menu(cx);
-}
-
-/// The Dock menu's items, in the app's language (again when it changes).
-pub fn set_dock_menu(cx: &mut App) {
-    use crate::actions::{DockNewChat, DockQuickAsk, DockVoiceCall};
-    let l10n = cx.l10n().clone();
-    cx.set_dock_menu(dock_menu_items(
-        &l10n,
-        DockNewChat,
-        DockVoiceCall,
-        DockQuickAsk,
-    ));
-}
-
-/// The Dock menu's titles and actions, in order.
-pub fn dock_menu_items(
-    l10n: &crate::l10n::L10n,
-    new_chat: impl gpui_kit::Action,
-    voice_call: impl gpui_kit::Action,
-    quick_ask: impl gpui_kit::Action,
-) -> Vec<gpui_kit::MenuItem> {
-    vec![
-        gpui_kit::MenuItem::action(l10n.new_chat(), new_chat),
-        gpui_kit::MenuItem::action(l10n.voice_call_title(), voice_call),
-        gpui_kit::MenuItem::action(l10n.desktop_tray_quick_ask(), quick_ask),
-    ]
-}
-
 // ── The menu-bar item, the hotkey and notification clicks ──────────────────
 
 #[cfg(target_os = "macos")]
@@ -3162,27 +3105,5 @@ mod tests {
             std::fs::read(&staged.path).unwrap(),
             vec![0x89, b'P', b'N', b'G']
         );
-    }
-
-    #[test]
-    fn the_dock_menu_has_the_phones_quick_actions_and_quick_ask_in_every_language() {
-        use crate::actions::{DockNewChat, DockQuickAsk, DockVoiceCall};
-        let titles = |locale: &str| -> Vec<String> {
-            let l = crate::l10n::L10n::new(locale);
-            dock_menu_items(&l, DockNewChat, DockVoiceCall, DockQuickAsk)
-                .into_iter()
-                .map(|item| match item {
-                    gpui_kit::MenuItem::Action { name, .. } => name.to_string(),
-                    _ => String::new(),
-                })
-                .collect()
-        };
-        assert_eq!(titles("en"), vec!["New Chat", "Voice Call", "Quick Ask"]);
-        for locale in crate::l10n::LOCALES {
-            let words = titles(locale);
-            assert_eq!(words.len(), 3, "{locale}");
-            assert!(words.iter().all(|w| !w.is_empty()), "{locale}: {words:?}");
-        }
-        assert_ne!(titles("de"), titles("en"));
     }
 }

@@ -47,7 +47,10 @@ void main() {
   });
   tearDown(() => api.dispose());
 
-  ProviderContainer container() {
+  ProviderContainer container({
+    bool attaching = true,
+    Future<Map<String, dynamic>>? permissions,
+  }) {
     final container = ProviderContainer(
       // A failed read stays failed (no retry timer left running).
       retry: (_, _) => null,
@@ -56,6 +59,11 @@ void main() {
         authStateManagerProvider.overrideWith(_SignedIn.new),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
         activeServerProvider.overrideWith((ref) async => _server),
+        if (permissions == null)
+          openWebUiAttachingSwitchedOnProvider.overrideWithValue(attaching),
+        userPermissionsProvider.overrideWith(
+          (_) => permissions ?? Future.value(const {}),
+        ),
         workspaceModelDetailProvider.overrideWith((ref, id) async {
           if (detailFails case final error?) throw error;
           return null;
@@ -123,6 +131,69 @@ void main() {
     await send(api.serverConfig.id);
     await send(null);
     expect(api.uploaded, hasLength(2));
+  });
+
+  test('where the account may add no files to a message, a note still takes '
+      'one', () async {
+    final c = container(attaching: false);
+    await c.read(authStateManagerProvider.future);
+    final files = FilesService(c);
+    Future<UploadedFile> send({required bool forMessage}) => files.upload(
+      name: 'trail-map.pdf',
+      bytes: Uint8List.fromList([1, 2, 3]),
+      session: files.session(),
+      forMessage: forMessage,
+    );
+    await expectLater(
+      send(forMessage: true),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.args['reason'],
+          'why',
+          'uploadsNotAllowed',
+        ),
+      ),
+    );
+    expect(api.uploaded, isEmpty);
+    await send(forMessage: false);
+    expect(api.uploaded, hasLength(1));
+  });
+
+  test('a file for a message waits until the server has said what the account '
+      'may do, and goes to no account that came meanwhile', () async {
+    for (final another in [false, true]) {
+      final said = Completer<Map<String, dynamic>>();
+      final c = container(permissions: said.future);
+      await c.read(authStateManagerProvider.future);
+      final files = FilesService(c);
+      final refused = expectLater(
+        files.upload(
+          name: 'trail-map.pdf',
+          bytes: Uint8List.fromList([1, 2, 3]),
+          session: files.session(),
+          forMessage: true,
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            another
+                ? ConduitErrorCodes.sessionExpired
+                : ConduitErrorCodes.unsupported,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      if (another) {
+        epoch = Object();
+        c.invalidate(openWebUiAuthSessionEpochProvider);
+      }
+      said.complete({
+        'chat': {'file_upload': another},
+      });
+      await refused;
+      expect(api.uploaded, isEmpty);
+    }
   });
 
   test('a picture is scaled down to the account\'s Image Compression size, '

@@ -18,6 +18,7 @@ fn context_store(
         let takes =
             verdict_for(params.get("modelId").and_then(|m| m.as_str())) == Some("openWebUi");
         options["context"] = json!(takes);
+        options["attachments"]["notesAndKnowledge"] = json!(takes);
         Ok(options)
     });
     daemon.returns::<methods::DraftsGet>(Draft::default());

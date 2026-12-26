@@ -17,11 +17,12 @@ use crate::stores::chat::RowItem;
 
 /// The buttons of the finished answer `item`. The answer the chat goes on
 /// from has the row's own under the columns once they are all done
-/// (`row_has_them`).
+/// (`row_has_them`). `permitted`: the account may have it read aloud.
 pub(super) fn buttons(
     host: &RowHost,
     item: &RowItem,
     row_has_them: bool,
+    permitted: bool,
     reading: bool,
     cx: &App,
 ) -> Vec<IconButton> {
@@ -39,7 +40,7 @@ pub(super) fn buttons(
         .size(28., 15.)
         .color(roles.text_subtle)
     };
-    offered(item, matches!(host.pane, RowSink::Pane(_)))
+    offered(item, matches!(host.pane, RowSink::Pane(_)), permitted)
         .into_iter()
         .map(|action| match action {
             MessageAction::ReadAloud => {
@@ -68,14 +69,15 @@ pub(super) fn buttons(
 
 /// Which of Copy and Read Aloud the answer `item` offers, alone in its row or
 /// as a column: none that failed, whose row says what to do. Read Aloud is the
-/// main window's (`pane`), whose bar follows the reading, where the app can
-/// speak, of a whole answer that says something.
-pub(super) fn offered(item: &RowItem, pane: bool) -> Vec<MessageAction> {
+/// main window's (`pane`), whose bar follows the reading, where the account may
+/// (`permitted`) and the app can speak, of a whole answer that says something.
+pub(super) fn offered(item: &RowItem, pane: bool, permitted: bool) -> Vec<MessageAction> {
     let failed = (item.blocks.iter()).any(|b| b.kind == MessageBlockKind::Error);
     if failed {
         return vec![];
     }
     let reads = pane
+        && permitted
         && crate::shell::speech_engine::speaks()
         && !item.streaming
         && !whole_markdown(item).trim().is_empty();
@@ -102,12 +104,13 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            offered(&answer, true),
+            offered(&answer, true, true),
             [MessageAction::Copy, MessageAction::ReadAloud]
         );
-        assert_eq!(offered(&answer, false), [MessageAction::Copy]);
+        assert_eq!(offered(&answer, false, true), [MessageAction::Copy]);
+        assert_eq!(offered(&answer, true, false), [MessageAction::Copy]);
         let mut failed = answer;
         failed.blocks.push(empty_block(MessageBlockKind::Error));
-        assert!(offered(&failed, true).is_empty());
+        assert!(offered(&failed, true, true).is_empty());
     }
 }
