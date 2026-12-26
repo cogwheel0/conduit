@@ -22,6 +22,9 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   late int mode;
+
+  /// Whether Android refuses to leave communication mode.
+  late bool refusesNormal;
   late List<int> devices;
 
   /// Android 11 and older have no communication devices.
@@ -37,6 +40,7 @@ void main() {
     active = _bluetoothSco;
     reads = 0;
     mode = _normal;
+    refusesNormal = false;
     devices = [_builtInSpeaker, _bluetoothSco];
     android12 = true;
     changes = [];
@@ -54,6 +58,9 @@ void main() {
           return mode;
         case 'setMode':
           await modeGate?.future;
+          if (refusesNormal && args.single == _normal) {
+            throw PlatformException(code: 'refused');
+          }
           mode = args.single as int;
           changes.add('mode $mode');
         case 'setCommunicationDevice':
@@ -195,6 +202,27 @@ void main() {
       'mode $_inCommunication',
       'device $_bluetoothSco',
     ]);
+  });
+
+  test('a route Android did not take back is given back at the next start, '
+      'by any dictation', () async {
+    final first = AndroidDictationRoute(isAndroid: true);
+    await first.take();
+    refusesNormal = true;
+    await first.release();
+    check(mode).equals(_inCommunication);
+    refusesNormal = false;
+
+    final next = AndroidDictationRoute(isAndroid: true);
+    check(await next.take()).isTrue();
+    await next.release();
+    check(mode).equals(_normal);
+
+    // Made up for once: a call's mode is left alone again.
+    mode = _inCommunication;
+    changes.clear();
+    check(await next.take()).isFalse();
+    check(changes).isEmpty();
   });
 
   test('a stop while the route is being taken still gives it back', () async {

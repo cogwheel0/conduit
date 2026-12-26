@@ -144,7 +144,8 @@ class DictationAutoSend extends Notifier<bool> {
   bool build() => ref.watch(dictationAutoSendSwitchProvider).on ?? false;
 
   /// Sets the switch that was shown, the [account]'s or this device's, and
-  /// completes once it is read back. Nothing if the other one counts by now.
+  /// completes once it is read back, or can't be. Throws when it isn't stored.
+  /// Nothing if the other one counts by now.
   Future<void> set(bool on, {required bool account}) async {
     if (_isAccountChat(ref.read) != account) return;
     if (!account) {
@@ -159,6 +160,10 @@ class DictationAutoSend extends Notifier<bool> {
     );
     ref.invalidate(rawUserSettingsProvider);
     ref.invalidate(_accountInterfaceSettingsProvider);
-    await ref.read(_accountInterfaceSettingsProvider.future);
+    try {
+      await ref.read(_accountInterfaceSettingsProvider.future);
+    } catch (_) {
+      // The account has it. Until it can be read, the switch isn't known.
+    }
   }
 }

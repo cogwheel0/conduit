@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/widgets/auth_grouped_form.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart' hide ProgressCallback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -217,7 +219,7 @@ void main() {
         saved = server;
         return LibreChatAccount.forUser(server, session.user);
       },
-      serverAt: (baseUrl) async => registry.asSaved(LibreChatServer(baseUrl: baseUrl)),
+      asSaved: (asked) async => registry.asSaved(asked),
       adapter: fake,
     );
     addTearDown(controller.dispose);
@@ -230,14 +232,124 @@ void main() {
     check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
   });
 
+  test('a server typed with http that sends on to https is signed in to and '
+      'saved there, as it is saved already', () async {
+    fake.addUser();
+    final http = fake.baseUrl.replaceFirst('https:', 'http:');
+    final network = _SendsOnToHttps(fake);
+    LibreChatServer? saved;
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async {
+        saved = server;
+        return LibreChatAccount.forUser(server, session.user);
+      },
+      asSaved: (asked) async => LibreChatServer(
+        baseUrl: asked.baseUrl,
+        tailscaleRouting: asked.baseUrl == fake.baseUrl
+            ? ServerTailscaleRouting.always
+            : ServerTailscaleRouting.auto,
+      ),
+      adapter: network,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(http);
+    expect(controller.step, LibreChatSignInStep.methods);
+    controller.email.text = 'dev@example.com';
+    controller.password.text = 'devpassword';
+    await controller.signIn();
+
+    check(saved?.baseUrl).equals(fake.baseUrl);
+    check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
+    // The password's request among those at https.
+    check(network.inTheClear).deepEquals(['GET $http/api/config']);
+  });
+
+  test('a server saved at http that sends on to https now is reached there as '
+      'it was before', () async {
+    fake.addUser();
+    final registry = LibreChatRegistry(
+      accounts: [
+        LibreChatAccount(
+          id: 'librechat:from-before',
+          server: LibreChatServer(
+            baseUrl: fake.baseUrl.replaceFirst('https:', 'http:'),
+            customHeaders: const {'X-Gate': 'open'},
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          userId: 'from-before',
+        ),
+      ],
+    );
+    LibreChatServer? saved;
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async {
+        saved = server;
+        return LibreChatAccount.forUser(server, session.user);
+      },
+      asSaved: (asked) async => registry.asSaved(asked),
+      adapter: _SendsOnToHttps(fake),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(registry.accounts.single.server.baseUrl);
+    controller.email.text = 'dev@example.com';
+    controller.password.text = 'devpassword';
+    await controller.signIn();
+
+    check(saved?.baseUrl).equals(fake.baseUrl);
+    check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
+    check(saved?.customHeaders).isNotNull().deepEquals({'X-Gate': 'open'});
+    for (final request in fake.requests) {
+      check(because: request.path, request.header('X-Gate')).equals('open');
+    }
+  });
+
+  test('a server saved only at https is checked there as it is saved, when '
+      'typed with http', () async {
+    fake.addUser();
+    fake.on(
+      'GET',
+      '/api/config',
+      (request, _) => request.header('X-Gate') == 'open'
+          ? FakeLibreChatResponse.json(fake.startupConfig)
+          : FakeLibreChatResponse.text('', statusCode: 403),
+    );
+    final registry = LibreChatRegistry(
+      accounts: [
+        LibreChatAccount(
+          id: 'librechat:at-https',
+          server: LibreChatServer(
+            baseUrl: fake.baseUrl,
+            customHeaders: const {'X-Gate': 'open'},
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          userId: 'at-https',
+        ),
+      ],
+    );
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async =>
+          fail('nothing to save'),
+      asSaved: (asked) async => registry.asSaved(asked),
+      adapter: _SendsOnToHttps(fake),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(fake.baseUrl.replaceFirst('https:', 'http:'));
+
+    expect(controller.step, LibreChatSignInStep.methods);
+    check(controller.server).identicalTo(registry.accounts.single.server);
+  });
+
   test('saved accounts that cannot be read are said to be why, and nothing is '
       'sent', () async {
     var readable = false;
     final controller = LibreChatSignInController(
       saveSignedIn: ({required server, required session, info}) async =>
           fail('nothing to save'),
-      serverAt: (baseUrl) async => readable
-          ? LibreChatServer(baseUrl: baseUrl)
+      asSaved: (asked) async => readable
+          ? asked
           : throw StateError('the storage is locked'),
       adapter: fake,
     );
@@ -775,4 +887,34 @@ final class _FailingWrites extends InMemorySecureKeyValueStore {
   @override
   Future<void> write({required String key, required String? value}) =>
       Future.error(StateError('secure storage unavailable'));
+}
+
+/// Sends every http request on to https, where [_server] answers.
+final class _SendsOnToHttps implements HttpClientAdapter {
+  _SendsOnToHttps(this._server);
+
+  final HttpClientAdapter _server;
+  final inTheClear = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.uri.isScheme('https')) {
+      return _server.fetch(options, requestStream, cancelFuture);
+    }
+    inTheClear.add('${options.method} ${options.uri}');
+    return ResponseBody.fromString(
+      '',
+      301,
+      headers: {
+        'location': ['${options.uri.replace(scheme: 'https')}'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

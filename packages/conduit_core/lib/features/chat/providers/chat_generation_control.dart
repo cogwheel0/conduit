@@ -98,7 +98,9 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
   return () async {
     final chat = ref.read(activeConversationProvider);
     final owner = captureChatMutationOwner(ref, chat);
-    if (offerHermesConnectionForChat(ref) case final offered?) {
+    final hermesQuestion = HermesHistoryQuestion();
+    if (offerHermesConnectionForChat(ref, question: hermesQuestion)
+        case final offered?) {
       await offered;
       _requireChatStillOpen(ref, owner);
     }
@@ -155,6 +157,7 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
           question.content,
           question.attachmentIds,
           forceImageGeneration: lastAssistantHadImages,
+          hermesQuestion: hermesQuestion,
         );
       } finally {
         if (hidden != null &&

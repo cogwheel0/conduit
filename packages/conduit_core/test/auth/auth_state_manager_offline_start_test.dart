@@ -334,10 +334,34 @@ void main() {
         release();
         final answer = await asked.timeout(const Duration(seconds: 1));
         check(answer?.enableCalendar).equals(true);
-        check(saved.isCompleted).isFalse();
+        // The save has begun, and is held.
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(device.holdTransportSave).isNull();
+        check(container.read(backendConfigProvider).value).isNull();
         saved.complete();
       }),
     );
+  });
+
+  test('a check made before the sign-in changes nothing once the session has '
+      'its own answer', () {
+    onFakeTime(() async {
+      server.websocketOnly = true;
+      final (:process, began: _) = await startedAfter(
+        const Duration(minutes: 1),
+        online: true,
+      );
+      final container = process.container;
+      await container
+          .read(backendConfigProvider.notifier)
+          .cacheForServer(checkedLater, account.id);
+      await Future<void>.delayed(const Duration(seconds: 1));
+
+      check(container.read(backendConfigProvider).value?.enableCalendar)
+          .equals(true);
+      check(container.read(appSettingsProvider).socketTransportMode)
+          .equals('ws');
+    });
   });
 
   test('an answer nobody took does not stand before a read begun after it', () {

@@ -140,6 +140,7 @@ import 'follow_up_suggestions.dart';
 import 'usage_stats_modal.dart';
 import 'use_https_button.dart';
 
+part 'assistant_message_attachments.dart';
 // Handle both URL formats: /api/v1/files/{id} and /api/v1/files/{id}/content
 final _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
 
@@ -2157,50 +2158,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       return widget.message.versions[_activeVersionIndex].usage;
     }
     return widget.message.usage;
-  }
-
-  String _processContentForImages(String content) =>
-      markStandaloneBase64Images(content);
-
-  Widget _buildAttachmentItems() {
-    if (widget.message.attachmentIds == null ||
-        widget.message.attachmentIds!.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final imageCount = widget.message.attachmentIds!.length;
-
-    // Preserve stable attachments when another item arrives. Crossfading the
-    // whole grid made already-loaded images disappear and re-enter.
-    if (imageCount == 1) {
-      return Container(
-        key: ValueKey('single_item_${widget.message.attachmentIds![0]}'),
-        child: EnhancedAttachment(
-          attachmentId: widget.message.attachmentIds![0],
-          isMarkdownFormat: true,
-          constraints: const BoxConstraints(maxWidth: 500, maxHeight: 400),
-          disableAnimation: _uiTreatsAsStreaming,
-        ),
-      );
-    }
-
-    return Wrap(
-      key: const ValueKey('assistant-attachment-grid'),
-      spacing: Spacing.sm,
-      runSpacing: Spacing.sm,
-      children: widget.message.attachmentIds!.map<Widget>((attachmentId) {
-        return EnhancedAttachment(
-          key: ValueKey('attachment_$attachmentId'),
-          attachmentId: attachmentId,
-          isMarkdownFormat: true,
-          constraints: BoxConstraints(
-            maxWidth: imageCount == 2 ? 245 : 160,
-            maxHeight: imageCount == 2 ? 245 : 160,
-          ),
-          disableAnimation: _uiTreatsAsStreaming,
-        );
-      }).toList(),
-    );
   }
 
   Widget _buildEmbedsFromArray(List<Map<String, dynamic>> embeds) {

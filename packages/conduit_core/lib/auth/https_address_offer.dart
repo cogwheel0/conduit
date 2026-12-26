@@ -301,16 +301,17 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
   }
 }
 
-/// The https address saved beside the http one [server], an account's
-/// connection, is reached at, with the same settings; null when there is none.
+/// The https address saved beside the http one [move] began with, with the
+/// same settings; null when there is none.
 Future<String?> savedHttpsAddress(
   ProviderContainer container,
-  ServerConfig server,
+  HttpsMove move,
 ) async {
-  if (!_mayRedirect(server.url)) return null;
+  final HttpsMove(:server, :from) = move;
+  if (from == null || !_mayRedirect(server.url)) return null;
   final storage = container.read(optimizedStorageServiceProvider);
   final registry = await storage.getOpenWebUiRegistryStrict();
-  final saved = registry.server(registry.account(server.id)?.serverId ?? '');
+  final saved = registry.server(from.serverId);
   if (saved == null) return null;
   final secure = Uri.parse(server.url).replace(scheme: 'https');
   return _reachedAs(
