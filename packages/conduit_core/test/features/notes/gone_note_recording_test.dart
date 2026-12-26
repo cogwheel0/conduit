@@ -248,6 +248,8 @@ void main() {
     }
 
     test('goes whole when no recording waits for it', () async {
+      // A move was cut off before it was written down.
+      await File('${cutOff().path}.tmp').create(recursive: true);
       await store.stage(
         source: await recorded(),
         serverId: 'server-1',

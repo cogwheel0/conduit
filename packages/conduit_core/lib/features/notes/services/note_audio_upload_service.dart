@@ -421,7 +421,10 @@ class NoteAudioUploadStore {
     var found = false;
     await for (final entity in account.list(followLinks: false)) {
       final name = path.basename(entity.path);
-      if (entity is File && name.startsWith(_rebindJournalPrefix)) {
+      // One not yet written down in full moved nothing.
+      if (entity is File &&
+          name.startsWith(_rebindJournalPrefix) &&
+          name.endsWith('.json')) {
         throw const FileSystemException('A recording is still to be moved');
       }
       if (entity is! Directory || !folders.contains(name)) continue;
