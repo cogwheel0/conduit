@@ -54,6 +54,8 @@ pub struct ApprovalsView {
     stores: Stores,
     /// Quick Ask's, with its chat's questions; else the main window's.
     pub quick_ask: bool,
+    /// The most height its card may take ([`ApprovalCard::room`]).
+    pub room: Option<gpui_kit::Pixels>,
     /// The request the input below belongs to.
     for_request: Option<String>,
     input: Entity<InputState>,
@@ -147,6 +149,7 @@ impl ApprovalsView {
         Self {
             stores,
             quick_ask: false,
+            room: None,
             for_request: None,
             input,
             secret,
@@ -863,7 +866,7 @@ impl ApprovalsView {
         cx: &mut Context<Self>,
     ) -> ApprovalCard {
         let (card, actions) = self.card_parts(top, l10n, window, cx);
-        card.actions(actions)
+        card.actions(actions).room(self.room)
     }
 
     /// The card for `top` and its buttons, each bound to `top`.

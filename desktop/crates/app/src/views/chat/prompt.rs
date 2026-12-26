@@ -103,6 +103,8 @@ pub fn answer_items(
 }
 
 pub struct PromptCard {
+    /// The most height its card may take ([`ApprovalCard::room`]).
+    pub room: Option<gpui_kit::Pixels>,
     store: Option<Entity<ChatStore>>,
     /// The prompt the state below belongs to.
     for_prompt: Option<String>,
@@ -154,6 +156,7 @@ impl PromptCard {
             },
         )];
         Self {
+            room: None,
             store: None,
             for_prompt: None,
             index: 0,
@@ -628,7 +631,7 @@ impl Render for PromptCard {
                 && let Some(last) = self.last.clone()
             {
                 // Leaving: the last card, as it was, its buttons shielded.
-                let card = self.card(&last, &l10n, window, cx);
+                let card = self.card(&last, &l10n, window, cx).room(self.room);
                 let card = div()
                     .relative()
                     .w_full()
@@ -655,7 +658,7 @@ impl Render for PromptCard {
                 (s.prompt_busy, s.prompt_failed, s.prompt_invalid.clone())
             })
             .unwrap_or_default();
-        let mut card = self.card(&prompt, &l10n, window, cx);
+        let mut card = self.card(&prompt, &l10n, window, cx).room(self.room);
         if busy {
             card = card.note(l10n.desktop_answering());
         } else if failed {

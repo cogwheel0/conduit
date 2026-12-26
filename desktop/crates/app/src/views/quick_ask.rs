@@ -964,10 +964,7 @@ impl Render for QuickAskView {
             chrome.is_some()
         };
         #[cfg(not(target_os = "macos"))]
-        let native_chrome = {
-            let _ = window;
-            false
-        };
+        let native_chrome = { false };
         let ready = self.ready(cx);
         let has_chat = self.chat.is_some();
         let draft = (!self.composer.read(cx).text(cx).trim().is_empty()
@@ -1078,8 +1075,7 @@ impl Render for QuickAskView {
                     .flex_none()
                     .px(px(12.))
                     .pt(px(6.))
-                    .child(self.request_cards())
-                    .child(self.composer.clone()),
+                    .child(self.requests_and_composer(window, cx)),
             )
             .child(
                 div()
