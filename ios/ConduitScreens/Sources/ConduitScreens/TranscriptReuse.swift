@@ -26,6 +26,7 @@ extension TranscriptItem.Content {
     case .aside: "aside"
     case .columns: "columns"
     case .embed: "embed"
+    case .artifact: "artifact"
     case .thinking, .merged: "line"
     case .queued: "queued"
     case .bar: "bar"
@@ -37,6 +38,7 @@ extension TranscriptItem.Content {
   static let reuseKinds = [
     "chunk", "question", "files", "held", "notSent", "header", "error", "line", "body", "aside", "queued",
     "bar", "followUps", "changedFiles", "summary", "embed", "columns", "thread",
+    "artifact",
   ]
 }
 

@@ -65,7 +65,9 @@ final class TranscriptEmbedsTests: XCTestCase {
     XCTAssertEqual(kind, TranscriptItem.Content.embed(page, tool: true).reuseKind)
     for other in [
       TranscriptItem.Content.aside(.mcpApp("tide_chart")), .block(MessageBlockDto(kind: .toolCalls), open: false),
+      .artifact(card),
     ] {
+      XCTAssertTrue(TranscriptItem.Content.reuseKinds.contains(other.reuseKind))
       XCTAssertNotEqual(kind, other.reuseKind)
     }
   }
@@ -126,5 +128,77 @@ final class TranscriptEmbedsTests: XCTestCase {
     embeds.onAccountsChanged = { heard += 1 }
     host.send(.accountsChanged(AccountsChanged()), named: "accounts.changed")
     XCTAssertEqual(heard, 1)
+  }
+
+  // MARK: Pages the model made
+
+  private let card = MadeArtifactDto(id: "0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10", title: "Gift card")
+
+  private func opened(_ id: String) -> ArtifactDocument {
+    ArtifactDocument(
+      html: "<p>Card</p>", baseUrl: "https://embed.conduit.local/",
+      webAddress: "https://chat.example.com/artifacts/a1", pageId: id)
+  }
+
+  /// Each a row of its own that keeps its id while the answer changes others.
+  func testArtifactsAreRows() {
+    let list = MadeArtifactDto(id: "1c7a3d2f-7b64-4a1f-9a66-4d2a7a2a8a21", title: "Packing")
+    let block = MessageBlockDto(kind: .madeArtifacts, madeArtifacts: [card, list])
+    XCTAssertEqual(TranscriptModel.parts([block]), [.block(block)])
+    XCTAssertEqual(TranscriptModel.parts([MessageBlockDto(kind: .madeArtifacts, madeArtifacts: [])]), [])
+    let items = TranscriptItems.items([row([.block(block)])])
+    XCTAssertEqual(items.map(\.id), ["a1/p0/a\(card.id)", "a1/p0/a\(list.id)"])
+    XCTAssertEqual(items.map(\.content), [.artifact(card), .artifact(list)])
+  }
+
+  func testAnArtifactOpensInTheLookAndLanguageOfThePageAndCanSave() async {
+    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+    let outcome = await documents().artifact(card, dark: true, locale: "de")
+    XCTAssertEqual(outcome, .page(opened("p1")))
+    XCTAssertEqual(
+      host.params(Methods.EmbedsArtifact.self),
+      [ArtifactDocumentQuery(artifact: card, theme: "dark", locale: "de", saves: true)])
+  }
+
+  /// The reason is the core's, and a page too large opens in the browser.
+  func testARefusedArtifactSaysWhy() {
+    let large = ArtifactRefusal(
+      RpcError(code: .serverError, args: ["reason": "tooLarge", "webAddress": "https://chat.example.com/artifacts/a1"]))
+    XCTAssertEqual(large, ArtifactRefusal(reason: .tooLarge, webAddress: "https://chat.example.com/artifacts/a1"))
+    XCTAssertFalse(large.canRetry)
+    XCTAssertTrue(ArtifactRefusal(RpcError(code: .offline, args: ["reason": "offline"])).canRetry)
+    XCTAssertEqual(ArtifactRefusal(RpcError(code: .invalidParams)), ArtifactRefusal(reason: .failed))
+  }
+
+  /// `accounts.changed` comes for a lost connection too: the core gives a page
+  /// only to the account that asked.
+  func testAnArtifactOpensThroughAChangeOfTheConnection() async {
+    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+    let embeds = documents()
+    host.hold(Methods.EmbedsArtifact.self)
+    let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
+    let held = await host.untilHeld(Methods.EmbedsArtifact.self)
+    XCTAssertTrue(held)
+    host.send(.accountsChanged(AccountsChanged()), named: "accounts.changed")
+    host.release(Methods.EmbedsArtifact.self)
+    let outcome = await asked.value
+    XCTAssertEqual(outcome, .page(opened("p1")))
+  }
+
+  /// Opened for another chat, the page is closed at the core as well.
+  func testAnArtifactThatArrivesTooLateIsClosed() async {
+    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+    host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+    let embeds = documents()
+    host.hold(Methods.EmbedsArtifact.self)
+    let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
+    let held = await host.untilHeld(Methods.EmbedsArtifact.self)
+    XCTAssertTrue(held)
+    shown = ("c2", 2)
+    host.release(Methods.EmbedsArtifact.self)
+    let outcome = await asked.value
+    XCTAssertEqual(outcome, .ignored)
+    XCTAssertEqual(
+      host.params(Methods.EmbedsArtifactMessage.self), [ArtifactPageMessage(pageId: "p1", closed: true)])
   }
 }

@@ -751,3 +751,20 @@ chatStatusSearching
 chatStatusQuerying
 chatStatusSources
 chatStatusProcessing
+
+# A page a model made (ChatEmbedSheet.swift, lib/features/chat/widgets/
+# artifact_page_view.dart).
+artifactUntitled
+htmlFilePage
+htmlFileMissingParts
+artifactOffline
+artifactSignedOut
+artifactNotAllowed
+artifactGone
+artifactTooLarge
+artifactNotOpened
+artifactSaveTitle
+artifactSaveMessage
+mcpAppToolCallAllow
+mcpAppOpenLinkTitle
+mcpAppOpenLinkConfirm

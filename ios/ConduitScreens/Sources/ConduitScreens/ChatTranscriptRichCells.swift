@@ -375,6 +375,69 @@
     }
   }
 
+  /// A page the answer made, by the name the model gave it: a line like a
+  /// tool's, in the text's own ink on a full-height target, as it leads to
+  /// something of the answer's.
+  final class ArtifactLine: TapRow {
+    private let text = PageItemCell.label(.subheadline, .label)
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      let views = ["macwindow", "chevron.forward"].map { name in
+        let view = UIImageView(image: UIImage(systemName: name))
+        view.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+        view.tintColor = .secondaryLabel
+        view.setContentHuggingPriority(.required, for: .horizontal)
+        view.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return view
+      }
+      text.lineBreakMode = .byTruncatingTail
+      text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      let stack = UIStackView(arrangedSubviews: [views[0], text, views[1]])
+      stack.axis = .horizontal
+      stack.spacing = 6
+      stack.alignment = .center
+      stack.isUserInteractionEnabled = false
+      stack.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(stack)
+      NSLayoutConstraint.activate([
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor),
+        stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+        stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+        stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+      ])
+      isAccessibilityElement = true
+      accessibilityTraits = .button
+      wrapForTextSize()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      wrapForTextSize()
+    }
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      wrapForTextSize()
+    }
+
+    private func wrapForTextSize() {
+      text.numberOfLines = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 2 : 1
+    }
+
+    func show(_ artifact: MadeArtifactDto, strings: ConduitStrings, open action: @escaping () -> Void) {
+      tap = action
+      let title = artifact.title.isEmpty ? strings.artifactUntitled : artifact.title
+      text.text = title
+      accessibilityLabel = "\(title), \(strings.htmlFilePage)"
+    }
+  }
+
   extension UIFont {
     /// This text style's font in another face, following the text size.
     func styled(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {

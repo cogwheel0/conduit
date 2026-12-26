@@ -37,7 +37,7 @@
       /// The directory a changed file is listed from, when Hermes said.
       var workingDirectory: () -> String?
       /// An HTML or web page embed, in a sheet; a tool call's or not.
-      var openEmbed: (EmbedDto, Bool) -> Void
+      var openEmbed: (SheetEmbed) -> Void
       /// An opened sub-agent report's Thread: its own chat, by its id.
       var openThread: (String) -> Void
       /// A Compare Models answer's column, by the answer it shows; Stop
@@ -190,8 +190,12 @@
         install(line)
       case .embed(let embed, let tool):
         let card = view("embed", EmbedCard.init)
-        card.show(embed, tool: tool, strings: context.strings) { actions.openEmbed(embed, tool) }
+        card.show(embed, tool: tool, strings: context.strings) { actions.openEmbed(.embed(embed, tool: tool)) }
         install(card)
+      case .artifact(let artifact):
+        let line = view("artifact", ArtifactLine.init)
+        line.show(artifact, strings: context.strings) { actions.openEmbed(.artifact(artifact)) }
+        install(line)
       case .queued(let queued):
         top = 6
         bottom = 8

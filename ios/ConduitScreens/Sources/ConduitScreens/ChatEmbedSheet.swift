@@ -14,7 +14,7 @@ public final class EmbedDocuments {
     case ignored
   }
 
-  private let client: ScreenHostClient?
+  let client: ScreenHostClient?
   /// The chat the page shows now, and its counter (`TranscriptModel`'s
   /// `chatId` and `conversation`). A new chat getting its id is the same
   /// conversation.
@@ -32,18 +32,24 @@ public final class EmbedDocuments {
     watching = AccountChanges(client) { [weak self] in self?.onAccountsChanged?() }
   }
 
+  /// The chat and the account now.
+  struct Moment: Equatable {
+    var conversation: Int
+    var account: Int
+  }
+
+  var moment: Moment { Moment(conversation: current().conversation, account: accounts.count) }
+
   public func document(_ embed: EmbedDto) async -> Outcome {
     guard let client else { return .failed }
-    let conversation = current().conversation
-    let account = accounts.count
+    let asked = moment
     let outcome: Outcome
     do {
       outcome = .page(try await client.call(Methods.EmbedsDocument.self, EmbedDocumentQuery(embed: embed)))
     } catch {
       outcome = .failed
     }
-    guard current().conversation == conversation, accounts.count == account else { return .ignored }
-    return outcome
+    return asked == moment ? outcome : .ignored
   }
 }
 
@@ -75,6 +81,8 @@ struct EmbedLoad: Equatable {
     case cannotShow
     /// The page around it failed, in the web view's words.
     case said(String)
+    /// The server did not open the artifact.
+    case artifact(ArtifactRefusal)
   }
 
   let webPage: Bool
@@ -94,7 +102,7 @@ struct EmbedLoad: Equatable {
     return start()
   }
 
-  mutating func documentRefused() { shown = .failed(.refused) }
+  mutating func documentRefused(_ why: Failure = .refused) { shown = .failed(why) }
 
   /// True when the web view starts now.
   mutating func pathChanged(online: Bool) -> Bool {
@@ -203,11 +211,15 @@ enum EmbedAddress {
   /// every navigation through the core's rules (`EmbedPolicy`): a tapped
   /// web link opens in Safari's in-app view, a mail link in Mail, nothing
   /// else anywhere.
-  final class ChatEmbedSheet: UIViewController, WKNavigationDelegate, WKUIDelegate {
+  ///
+  /// An artifact (`embeds.artifact`) shows in it the same way, with more to
+  /// it: the core's scripts and rules hold its page, which can ask the app to
+  /// save, once the person allows it, and a link asks before it opens.
+  final class ChatEmbedSheet: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static func presented(
-      embed: EmbedDto, tool: Bool, documents: EmbedDocuments?, strings: ConduitStrings
+      embed: SheetEmbed, documents: EmbedDocuments?, strings: ConduitStrings
     ) -> UINavigationController {
-      let sheet = ChatEmbedSheet(embed: embed, tool: tool, documents: documents, strings: strings)
+      let sheet = ChatEmbedSheet(embed: embed, documents: documents, strings: strings)
       let navigation = UINavigationController(rootViewController: sheet)
       navigation.modalPresentationStyle = .pageSheet
       if let presentation = navigation.sheetPresentationController {
@@ -217,14 +229,19 @@ enum EmbedAddress {
       return navigation
     }
 
-    private let embed: EmbedDto
-    private let tool: Bool
+    private let embed: SheetEmbed
     private let documents: EmbedDocuments?
     private let strings: ConduitStrings
-    private var document: EmbedDocument?
+    /// The page to load. Not as its type: an artifact's is to print nowhere.
+    private var document: (html: String, baseUrl: String, pageScript: String)?
+    private var artifact: ArtifactDocument?
+    /// Says that parts of an artifact may be missing.
+    private let missing = PageItemCell.label(.footnote, .secondaryLabel)
     private var load: EmbedLoad
     private var webView: WKWebView?
     private var asking: Task<Void, Never>?
+    /// A question that waits for the one on screen.
+    private var waiting: (() -> Void)?
     /// Whether the device has a way out: a web page waits for the first
     /// answer, and fails when the way goes before its document answers.
     private var path: NWPathMonitor?
@@ -237,12 +254,11 @@ enum EmbedAddress {
     private lazy var addressHeight = address.heightAnchor.constraint(equalToConstant: 0)
     private let retry = UIButton(configuration: .gray())
 
-    private init(embed: EmbedDto, tool: Bool, documents: EmbedDocuments?, strings: ConduitStrings) {
+    private init(embed: SheetEmbed, documents: EmbedDocuments?, strings: ConduitStrings) {
       self.embed = embed
-      self.tool = tool
       self.documents = documents
       self.strings = strings
-      load = EmbedLoad(webPage: embed.kind == .url)
+      load = EmbedLoad(webPage: embed.address != nil)
       super.init(nibName: nil, bundle: nil)
     }
 
@@ -252,8 +268,7 @@ enum EmbedAddress {
     override func viewDidLoad() {
       super.viewDidLoad()
       view.backgroundColor = .systemBackground
-      let name = tool ? strings.toolCallEmbeddedOutput : strings.embedPreviewTitle
-      navigationItem.title = embed.kind == .url ? EmbedAddress.host(embed.source ?? "") ?? name : name
+      navigationItem.title = title(of: embed)
       navigationItem.rightBarButtonItem = UIBarButtonItem(
         title: strings.done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
       spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -268,8 +283,16 @@ enum EmbedAddress {
         failure.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
         failure.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
       ])
-      documents?.onAccountsChanged = { [weak self] in self?.presentingViewController?.dismiss(animated: false) }
-      if embed.kind == .url {
+      documents?.onAccountsChanged = { [weak self] in
+        guard let self else { return }
+        guard case .artifact = self.embed else {
+          self.presentingViewController?.dismiss(animated: false)
+          return
+        }
+        // Heard for a lost connection as well, which a page outlives.
+        if let page = self.artifact { self.tell(ArtifactPageMessage(pageId: page.pageId)) }
+      }
+      if embed.address != nil {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
           DispatchQueue.main.async { self?.pathChanged(online: path.status == .satisfied) }
@@ -277,7 +300,22 @@ enum EmbedAddress {
         monitor.start(queue: .global(qos: .utility))
         path = monitor
       }
-      ask()
+      if case .embed = embed { ask() }
+    }
+
+    /// An artifact's page is made light or dark, which is known only here.
+    override func viewIsAppearing(_ animated: Bool) {
+      super.viewIsAppearing(animated)
+      if case .artifact = embed, asking == nil { ask() }
+    }
+
+    private func title(of embed: SheetEmbed) -> String {
+      switch embed {
+      case .artifact(let artifact): return artifact.title.isEmpty ? strings.artifactUntitled : artifact.title
+      case .embed(_, let tool):
+        let name = tool ? strings.toolCallEmbeddedOutput : strings.embedPreviewTitle
+        return embed.address.flatMap(EmbedAddress.host) ?? name
+      }
     }
 
     private func setUpFailure() {
@@ -295,8 +333,8 @@ enum EmbedAddress {
       address.adjustsFontForContentSizeCategory = true
       address.textColor = .label
       address.scrollsToTop = false
-      address.text = EmbedAddress.full(embed.source ?? "")
-      address.isHidden = embed.kind != .url
+      address.text = EmbedAddress.full(embed.address ?? "")
+      address.isHidden = embed.address == nil
       retry.configuration?.title = strings.retry
       retry.addAction(UIAction { [weak self] _ in self?.retried() }, for: .primaryActionTriggered)
       for view in [message, address, retry] as [UIView] { failure.addArrangedSubview(view) }
@@ -323,6 +361,7 @@ enum EmbedAddress {
       guard navigationController?.isBeingDismissed ?? isBeingDismissed else { return }
       asking?.cancel()
       dropWebView()
+      closeArtifact()
       path?.cancel()
       path = nil
     }
@@ -343,6 +382,7 @@ enum EmbedAddress {
       }
       dropWebView()
       message.text = words(why)
+      if case .artifact(let refusal) = why { retry.isHidden = !refusal.canRetry } else { retry.isHidden = false }
       guard failure.isHidden else { return }
       failure.isHidden = false
       UIAccessibility.post(notification: .layoutChanged, argument: message)
@@ -355,10 +395,25 @@ enum EmbedAddress {
       case .offline: URLError(.notConnectedToInternet).localizedDescription
       case .status(let status): strings.embedLoadFailedWithStatus(status: status)
       case .said(let words): words.isEmpty ? strings.embedLoadFailed : words
+      case .artifact(let refusal):
+        switch refusal.reason {
+        case .offline: strings.artifactOffline
+        case .signedOut: strings.artifactSignedOut
+        case .notAllowed: strings.artifactNotAllowed
+        case .gone: strings.artifactGone
+        case .tooLarge: strings.artifactTooLarge
+        case .failed: strings.artifactNotOpened
+        }
       }
     }
 
     private func retried() {
+      if case .artifact = embed {
+        // Opened anew, with what it saved by now.
+        closeArtifact()
+        load = EmbedLoad(webPage: false)
+        return ask()
+      }
       load.retry()
       ask()
     }
@@ -367,12 +422,46 @@ enum EmbedAddress {
     private func ask() {
       show()
       asking?.cancel()
-      asking = Task { [weak self, documents, embed] in
+      switch embed {
+      case .embed(let embed, _): ask(for: embed)
+      case .artifact(let artifact): ask(for: artifact)
+      }
+    }
+
+    private func ask(for artifact: MadeArtifactDto) {
+      let dark = traitCollection.userInterfaceStyle == .dark
+      let locale = strings.localization
+      asking = Task { [weak self, documents] in
+        let outcome = await documents?.artifact(artifact, dark: dark, locale: locale) ?? .ignored
+        guard let self, !Task.isCancelled else {
+          // The sheet went meanwhile: so does the page.
+          if case .page(let page) = outcome {
+            _ = await documents?.send(ArtifactPageMessage(pageId: page.pageId, closed: true))
+          }
+          return
+        }
+        switch outcome {
+        case .page(let page):
+          self.artifact = page
+          self.document = (page.html, page.baseUrl, "")
+          self.offerBrowser(page.webAddress)
+          if self.load.documentArrived() { self.startPage() } else { self.show() }
+        case .refused(let refusal):
+          self.offerBrowser(refusal.webAddress)
+          self.load.documentRefused(.artifact(refusal))
+          self.show()
+        case .ignored: self.presentingViewController?.dismiss(animated: false)
+        }
+      }
+    }
+
+    private func ask(for embed: EmbedDto) {
+      asking = Task { [weak self, documents] in
         let outcome = await documents?.document(embed) ?? .failed
         guard let self, !Task.isCancelled else { return }
         switch outcome {
         case .page(let page):
-          self.document = page
+          self.document = (page.html, page.baseUrl, page.pageScript)
           if self.load.documentArrived() { self.startPage() } else { self.show() }
         case .failed:
           self.load.documentRefused()
@@ -391,14 +480,36 @@ enum EmbedAddress {
       }
       dropWebView()
       show()
+      guard let rules = artifact?.contentRules else { return load(document.html, at: base, rules: nil) }
+      // The page loads only once the rules that hold it are set.
+      asking = Task { [weak self] in
+        let list = try? await WKContentRuleListStore.default().compileContentRuleList(
+          forIdentifier: Self.rulesName, encodedContentRuleList: rules)
+        guard let self, !Task.isCancelled else { return }
+        guard let list else { return self.failed(.refused) }
+        self.load(document.html, at: base, rules: list)
+      }
+    }
+
+    private static let rulesName = "conduit-artifact"
+
+    private func load(_ html: String, at base: URL, rules: WKContentRuleList?) {
       let configuration = WKWebViewConfiguration()
+      if let artifact {
+        let content = configuration.userContentController
+        content.addUserScript(
+          WKUserScript(source: artifact.frameScripts, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        content.add(WeakScriptHandler(self), name: "conduitHost")
+        if let rules { content.add(rules) }
+      }
       // The host gives a store of its own the web views' Tailscale rule.
       configuration.websiteDataStore = .nonPersistent()
       configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-      if !document.pageScript.isEmpty {
+      // An artifact's is among its own scripts.
+      if let script = document?.pageScript, !script.isEmpty {
         configuration.userContentController.addUserScript(
           WKUserScript(
-            source: document.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
       }
       let web = WKWebView(frame: view.bounds, configuration: configuration)
       web.navigationDelegate = self
@@ -412,12 +523,27 @@ enum EmbedAddress {
       view.insertSubview(web, at: 0)
       NSLayoutConstraint.activate([
         web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-        web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
         web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       ])
+      if artifact?.loadsOtherSites == true {
+        missing.text = strings.htmlFileMissingParts
+        missing.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(missing)
+        NSLayoutConstraint.activate([
+          missing.topAnchor.constraint(equalTo: web.bottomAnchor, constant: 8),
+          missing.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+          missing.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+          missing.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+        ])
+      } else {
+        // Its own line about saving stands at the page's end, clear of the
+        // home indicator.
+        let end = artifact == nil ? view.bottomAnchor : view.safeAreaLayoutGuide.bottomAnchor
+        web.bottomAnchor.constraint(equalTo: end).isActive = true
+      }
       webView = web
-      web.loadHTMLString(document.html, baseURL: base)
+      web.loadHTMLString(html, baseURL: base)
     }
 
     private func dropWebView() {
@@ -426,7 +552,93 @@ enum EmbedAddress {
       web.stopLoading()
       web.navigationDelegate = nil
       web.uiDelegate = nil
+      web.configuration.userContentController.removeScriptMessageHandler(forName: "conduitHost")
       web.removeFromSuperview()
+      missing.removeFromSuperview()
+    }
+
+    // MARK: An artifact's page and the app
+
+    /// Open in Browser, by the page's address there or the one a refusal has.
+    private func offerBrowser(_ address: String?) {
+      navigationItem.leftBarButtonItem = address.flatMap(URL.init).map { url in
+        let button = UIBarButtonItem(
+          image: UIImage(systemName: "safari"),
+          primaryAction: UIAction { _ in UIApplication.shared.open(url) })
+        button.accessibilityLabel = strings.terminalOpenInBrowserAction
+        return button
+      }
+    }
+
+    private func closeArtifact() {
+      guard let page = artifact else { return }
+      artifact = nil
+      // The rules name the server, and the store keeps them in a file.
+      if page.contentRules != nil {
+        WKContentRuleListStore.default().removeContentRuleList(forIdentifier: Self.rulesName) { _ in }
+      }
+      Task { [documents] in _ = await documents?.send(ArtifactPageMessage(pageId: page.pageId, closed: true)) }
+    }
+
+    func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
+      guard message.webView === webView, message.frameInfo.isMainFrame, let payload = message.body as? String,
+        let page = artifact
+      else { return }
+      tell(ArtifactPageMessage(pageId: page.pageId, payload: payload))
+    }
+
+    private func tell(_ message: ArtifactPageMessage) {
+      Task { [weak self, documents] in
+        guard let answer = await documents?.send(message), let self, self.artifact?.pageId == message.pageId else {
+          return
+        }
+        if answer.closed {
+          self.presentingViewController?.dismiss(animated: false)
+          return
+        }
+        for message in answer.deliver {
+          guard let literal = try? String(decoding: JSONEncoder().encode(message), as: UTF8.self) else { continue }
+          _ = try? await self.webView?.evaluateJavaScript("conduitDeliver(\(literal)); null")
+        }
+        if let title = answer.ask { self.askToSave(title, page: message.pageId) }
+        if let link = answer.link { self.askToOpen(link) }
+      }
+    }
+
+    private func askToSave(_ title: String, page: String) {
+      // Over a link's question, once that is answered: this one comes once.
+      if presentedViewController != nil {
+        waiting = { [weak self] in self?.askToSave(title, page: page) }
+        return
+      }
+      let answer = { [weak self] (allow: Bool) in
+        self?.tell(ArtifactPageMessage(pageId: page, allow: allow)) ?? ()
+      }
+      question(
+        strings.artifactSaveTitle(title: title.isEmpty ? self.title(of: embed) : title), strings.artifactSaveMessage,
+        no: strings.directMcpApprovalDeny, yes: strings.mcpAppToolCallAllow, answer: answer)
+    }
+
+    private func askToOpen(_ link: String) {
+      guard presentedViewController == nil, let url = EmbedPolicy.allowedExternalLink(link) else { return }
+      question(strings.mcpAppOpenLinkTitle, link, no: strings.cancel, yes: strings.mcpAppOpenLinkConfirm) {
+        if $0 { UIApplication.shared.open(url) }
+      }
+    }
+
+    private func question(_ title: String, _ words: String, no: String, yes: String, answer: @escaping (Bool) -> Void) {
+      let alert = UIAlertController(title: title, message: words, preferredStyle: .alert)
+      for (name, style, allow) in [(no, UIAlertAction.Style.cancel, false), (yes, .default, true)] {
+        alert.addAction(
+          UIAlertAction(title: name, style: style) { [weak self] _ in
+            answer(allow)
+            let next = self?.waiting
+            self?.waiting = nil
+            // The alert is gone only after its action has run.
+            DispatchQueue.main.async { next?() }
+          })
+      }
+      present(alert, animated: true)
     }
 
     private func failed(_ failure: EmbedLoad.Failure) {
@@ -475,6 +687,13 @@ enum EmbedAddress {
       // Nothing the page links to is saved: what a web view cannot show is
       // not downloaded, as on Flutter's page.
       decisionHandler(response.canShowMIMEType ? .allow : .cancel)
+    }
+
+    /// An artifact may load from sites that are slow: it shows as it comes.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+      guard webView === self.webView, artifact != nil else { return }
+      load.wrapperFinished()
+      show()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -536,6 +755,9 @@ enum EmbedAddress {
     /// As the page's own links open: the web in Safari's view over the
     /// sheet (no app a link would claim), mail in Mail.
     private func openOutside(_ target: String) {
+      if let page = artifact {
+        return tell(ArtifactPageMessage(pageId: page.pageId, link: target))
+      }
       guard let url = EmbedPolicy.allowedExternalLink(target) else { return }
       switch url.scheme?.lowercased() {
       case "http", "https":
@@ -547,6 +769,17 @@ enum EmbedAddress {
       default:
         UIApplication.shared.open(url)
       }
+    }
+  }
+
+  /// WebKit holds its message handlers, and with them the sheet.
+  private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+    private weak var target: WKScriptMessageHandler?
+
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+
+    func userContentController(_ content: WKUserContentController, didReceive message: WKScriptMessage) {
+      target?.userContentController(content, didReceive: message)
     }
   }
 #endif

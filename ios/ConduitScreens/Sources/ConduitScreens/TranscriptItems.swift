@@ -33,6 +33,8 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     case merged(running: Bool)
     /// An HTML or web page embed's card, an answer's or a tool call's.
     case embed(EmbedDto, tool: Bool)
+    /// The row of a page the answer made on the server.
+    case artifact(MadeArtifactDto)
     case thinking
     /// An answer waiting in the offline queue, in the answer's place.
     case queued(QueuedCompletionDto)
@@ -124,6 +126,10 @@ public enum TranscriptItems {
         case .queued(let queued): add(row.piece(index), .queued(queued))
         case .block(let block) where block.kind == .embeds:
           add(embeds: block.embeds ?? [], tool: false, row.piece(index))
+        case .block(let block) where block.kind == .madeArtifacts:
+          for artifact in block.madeArtifacts ?? [] {
+            add("\(row.piece(index))/a\(artifact.id)", .artifact(artifact))
+          }
         case .block(let block):
           add(block: block, row.piece(index))
           // A done call's embeds, under its line, open or not, as

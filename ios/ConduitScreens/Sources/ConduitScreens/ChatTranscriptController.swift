@@ -893,7 +893,7 @@
         queuedBusy: { [weak self] in self?.queuedActions?.isBusy(rowId) ?? false },
         openDiff: { [weak self] files, index in self?.openDiff(files, at: index) },
         workingDirectory: { [weak self] in self?.workingDirectory() },
-        openEmbed: { [weak self] embed, tool in self?.openEmbed(embed, tool: tool) },
+        openEmbed: { [weak self] in self?.openEmbed($0) },
         openThread: { [weak self] chat in self?.onOpenThread?(chat, self?.topRow, self?.open ?? []) },
         showColumn: { [weak self] answer in
           // Another column's blocks share the row's ids: none starts open.
@@ -922,9 +922,9 @@
       present(sheet, animated: true)
     }
 
-    private func openEmbed(_ embed: EmbedDto, tool: Bool) {
+    private func openEmbed(_ embed: SheetEmbed) {
       guard presentedViewController == nil else { return }
-      let sheet = ChatEmbedSheet.presented(embed: embed, tool: tool, documents: embedDocuments, strings: strings)
+      let sheet = ChatEmbedSheet.presented(embed: embed, documents: embedDocuments, strings: strings)
       dressSheet?(sheet)
       embedSheet = sheet
       present(sheet, animated: true)
