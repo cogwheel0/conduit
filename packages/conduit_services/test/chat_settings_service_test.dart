@@ -153,6 +153,7 @@ void main() {
         scopeOf: turns.scopeOf,
         openChat: turns.openChat,
         temporary: (read: turns.readTemporary, change: turns.inTemporary),
+        events: events,
       );
       owui = await FakeOwuiAuthServer.start(
         users: const {
@@ -328,6 +329,30 @@ void main() {
         const ChatSettingsQuery(chatId: chatId, openChat: true),
       );
       check(stored.chatId).equals(chatId);
+    });
+
+    test('every window hears of a stored chat whose settings were '
+        'saved', () async {
+      const chatId = 'chat-glaze';
+      owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze notes');
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      final told = <Object?>[];
+      events.attach('window', (event) {
+        if (event.event == ConduitEvents.chatsChanged) {
+          told.add(event.payload['chatId']);
+        }
+      });
+      addTearDown(() => events.detach('window'));
+      final saved = await settings.save(
+        const ChatSettingsEdit(
+          chatId: chatId,
+          fields: <ChatSettingFieldEdit>[french],
+        ),
+      );
+      check(saved.saved).isTrue();
+      check(told).contains(chatId);
     });
 
     /// Waits for [chatId]'s answer, and closes its scope as its linger does.

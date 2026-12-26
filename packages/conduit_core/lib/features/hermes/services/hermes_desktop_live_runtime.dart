@@ -71,6 +71,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _announceQueuesOnConnect();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
+      _turnUsage.observe(event, socket: _rpc.socketGeneration);
       _eventBuffer.add(event);
       // Buffered: no turn shows this session's events, so a restored chat
       // re-reads its cards once the saved decisions changed. Only a change
@@ -85,8 +86,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
         }
       }
 
-      // Partial infos (a forwarded owner's relay, a service-tier change)
-      // carry no `running` and say nothing about the turn.
+      // Partial infos carry no `running` and say nothing about the turn.
       if (event.type == 'session.info' && event.payload['running'] is bool) {
         // Update BOTH keys. `session.create` can omit `running`, which parks
         // the stored id at unsupportedGateway; a runtime-only update never
