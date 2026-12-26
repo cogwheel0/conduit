@@ -5,6 +5,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullFetchMemo;
 
 /// Reports completed full-entity fetches once a pull has discovered its total.
 typedef SyncItemProgressCallback = void Function(int completed, int total);
@@ -71,6 +72,13 @@ abstract interface class ReadsBeforePush {
   /// Reads what [op] needs, if anything. Whether it did, which may have changed
   /// or ended the op. Throws when it could not: then the op waits.
   Future<bool> readBeforePush(OutboxOp op);
+}
+
+/// An adapter that can tell whether an entity needs reading again.
+abstract interface class KnowsWhatItHolds {
+  /// Whether this device holds [item] as the server had it at its date, with
+  /// nothing of its own still to send.
+  Future<bool> holdsAsListed(SyncListItem item);
 }
 
 /// The honest shared surface of the two real sync entities — chats and notes
@@ -169,11 +177,16 @@ const int kAdapterPullFetchConcurrency = 4;
 /// [missing] holds the listed entities the last cycle got no answer for, by
 /// their dates, as `PullFetchMemo.missing` does for chats: each is asked for
 /// once more before the watermark passes it.
+///
+/// With a [memo], what it has confirmed and a [KnowsWhatItHolds] adapter holds
+/// is not read again: the overlap lists all that is as new as the newest one in
+/// every cycle.
 Future<AdapterPullResult> runPullFor(
   SyncEntityAdapter adapter, {
   required AppDatabase db,
   SyncItemProgressCallback? onProgress,
   Map<String, int>? missing,
+  PullFetchMemo? memo,
 }) async {
   final watermark = await _readWatermark(db, adapter.watermarkKey);
   final threshold = watermark - adapter.pullOverlap;
@@ -232,6 +245,12 @@ Future<AdapterPullResult> runPullFor(
       if (nextIndex >= toFetch.length) return;
       final item = toFetch[nextIndex++];
       try {
+        if (memo != null &&
+            memo.isConfirmed(item.id, item.updatedAt) &&
+            adapter is KnowsWhatItHolds &&
+            await (adapter as KnowsWhatItHolds).holdsAsListed(item)) {
+          continue;
+        }
         final resp = adapter.listEnvelopeIsFullRaw && item.envelope != null
             ? item.envelope
             : await adapter.fetchRaw(item.id);
@@ -244,6 +263,7 @@ Future<AdapterPullResult> runPullFor(
           continue;
         }
         await adapter.mergeServer(resp);
+        memo?.recordFetched(item.id, item.updatedAt);
       } catch (error, stackTrace) {
         failedFetches++;
         DebugLogger.error(
