@@ -2,8 +2,8 @@
 //! a click away. Which files are, how long one may be and whether a page is
 //! missing anything is the daemon's word ([`TerminalHtmlFile`]).
 //!
-//! The file's text is untrusted. Its page is the one of HTML a tool returned
-//! ([`preview::embed_document`]) and is held as that is
+//! The file's text is untrusted. Its page ([`preview::file_document`]) is held
+//! as that of HTML a tool returned is
 //! ([`crate::views::chat::embed`]): no host at all, a sandboxed frame, and a
 //! link only through a click the app saw and a question. It is there only while it is shown:
 //! Source, or the sheet's end, takes the web view and what runs in it away.

@@ -216,6 +216,12 @@ void main() {
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
 
+    final embed = _plan(['desktop/crates/app/assets/embed/text.js']);
+    check(_names(embed))
+        .deepEquals(['Embed scripts', 'Desktop format', 'Desktop build']);
+    check(embed.steps.first.directory).equals('packages/conduit_core');
+    check(embed.steps.first.optional).isFalse();
+
     final swift = _plan([
       'ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift',
     ]);

@@ -5,7 +5,7 @@
 //!
 //! * **HTML a tool returned:** the Preview window's page and rules ([`super::preview::embed_document`]):
 //!   no network, a sandboxed frame, the tool's arguments as `window.args`.
-//!   The page reports its height (kept within 220–900 pt, as on the
+//!   The page reports its height (kept within 48–900 pt, as on the
 //!   phone); a link the user clicks opens in the browser.
 //! * **A page by its address:** the page in a sandboxed frame; it may load
 //!   what it needs, as on the phone. Nothing else is reachable.
