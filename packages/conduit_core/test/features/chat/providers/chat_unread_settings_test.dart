@@ -667,23 +667,6 @@ void main() {
 
   for (final turn in _turns) {
     group(turn.name, () {
-      // Open WebUI shortens a long chat only for a request that names the
-      // question by its id.
-      test('names its question', () async {
-        final server = _Server([() async => _plain]);
-        final container = await open(turn.messages, server);
-        keep(container);
-
-        await Future.any([server.asked.future, turn.run(container, const [])]);
-        await pumpEventQueue();
-        final question = server.completions.single['user_message'] as Map;
-        final sent = turn.name == 'a message sent in the open chat';
-        check(question['content'])
-            .equals(sent ? 'And?' : _question.content);
-        check(question['id']).isA<String>().isNotEmpty();
-        if (!sent) check(question['id']).equals(_question.id);
-      });
-
       test('goes by the copy when the settings cannot be read', () async {
         final server = _Server([_unreachable, _unreachable]);
         final container = await open(turn.messages, server);
@@ -702,6 +685,14 @@ void main() {
             .isA<Map<String, dynamic>>()['memory']
             .equals(true);
         check(jsonEncode(request['messages'])).contains('Answer briefly.');
+        // Open WebUI shortens a long chat only for a request that names the
+        // question by its id.
+        final question = request['user_message'] as Map;
+        final sent = turn.name == 'a message sent in the open chat';
+        check(question['content'])
+            .equals(sent ? 'And?' : _question.content);
+        check(question['id']).isA<String>().isNotEmpty();
+        if (!sent) check(question['id']).equals(_question.id);
       });
 
       test('follows a second read of the settings', () async {

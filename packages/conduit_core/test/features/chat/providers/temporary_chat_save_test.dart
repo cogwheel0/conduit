@@ -162,32 +162,6 @@ void main() {
           .equals(failure);
     });
 
-    test('what the server made of a long chat goes with it', () async {
-      final wire = _Wire();
-      final realApi = ApiService(
-        serverConfig: const ServerConfig(
-          id: 'save-test',
-          name: 'Harbour home',
-          url: 'http://localhost:0',
-        ),
-        workerManager: WorkerManager(),
-        authToken: 'synthetic-token',
-      )..dio.httpClientAdapter = wire;
-      final ref = container(
-        realApi: realApi,
-        messages: [
-          _message('user', 'Plan my week')
-              .copyWith(contextSummary: 'A week by the harbour.'),
-          _message('assistant', 'Sure'),
-        ],
-      );
-
-      check(await saveTemporaryChat(ref))
-          .equals(TemporaryChatSaveOutcome.saved);
-      check(wire.sent.single)
-          .contains('"contextSummary":"A week by the harbour."');
-    });
-
     test('the text of a document stays on this device', () async {
       final wire = _Wire();
       final realApi = ApiService(

@@ -1770,8 +1770,8 @@ abstract class _ApiServiceBase {
       final messageBase = {...message}
         ..removeWhere((key, _) => key == 'content' || key == 'files');
 
-      if (isContentArray) {
-        return {...messageBase, 'content': content};
+      if (isContentArray || !message.containsKey('content')) {
+        return {...messageBase, 'content': ?content};
       } else if (hasImages && role == 'user') {
         final imageFiles = files.where(isImageFile).toList();
         final contentText = content is String ? content : '';

@@ -1350,8 +1350,7 @@ Future<void> _sendMessageInternal(
 
   // Get conversation history for context
   final List<ChatMessage> messages = ref.read(chatMessagesProvider);
-  final List<Map<String, dynamic>> conversationMessages =
-      <Map<String, dynamic>>[];
+  final history = <(ChatMessage, Map<String, dynamic>)>[];
 
   for (final msg in messages) {
     // Skip in-progress assistant placeholders, but include assistant replies
@@ -1384,7 +1383,7 @@ Future<void> _sendMessageInternal(
         if (msg.output != null && msg.output!.isNotEmpty) {
           messageMap['output'] = msg.output;
         }
-        conversationMessages.add({...messageMap, ..._summaryPlaceFor(ref, msg)});
+        history.add((msg, messageMap));
       } else {
         // Regular text-only message
         final Map<String, dynamic> messageMap = {
@@ -1395,7 +1394,7 @@ Future<void> _sendMessageInternal(
         if (msg.files != null && msg.files!.isNotEmpty) {
           messageMap['files'] = msg.files;
         }
-        conversationMessages.add({...messageMap, ..._summaryPlaceFor(ref, msg)});
+        history.add((msg, messageMap));
       }
     }
   }
@@ -1466,6 +1465,7 @@ Future<void> _sendMessageInternal(
             pickerReasoningEffort: pickerReasoningEffort,
           );
     requireOpenWebUiPreflightOwner();
+    final conversationMessages = _asServerTakes(ref, history);
     _insertOpenWebUiSystemMessage(
       conversationMessages,
       chatParams: turnSettings.chatParams,

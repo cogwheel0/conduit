@@ -2258,7 +2258,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               : Map<String, dynamic>.from(patch.usage!);
           final nextOutput = patch.output == null
               ? current.output
-              : _copyJsonMapList(patch.output!);
+              : _copyJsonMapList(outputKeptBy(current, patch.output!));
           final nextFiles = patch.files == null
               ? current.files
               : _copyJsonMapList(patch.files!);
