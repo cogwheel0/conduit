@@ -481,6 +481,26 @@ class _WebContentFrameState extends State<WebContentFrame> {
     }
   }
 
+  /// Whether the app is dark: an inline page is read on its ground.
+  bool? _dark;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (dark == _dark) return;
+    _dark = dark;
+    unawaited(_tellDark());
+  }
+
+  /// Said again once the page is there: one still loading doesn't hear it.
+  Future<void> _tellDark() async {
+    if (widget.offline || _isRemoteUrl) return;
+    await _controller?.evaluateJavascript(
+      source: 'window.$kWebEmbedDarkFunction?.($_dark);',
+    );
+  }
+
   @override
   void didUpdateWidget(covariant WebContentFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -546,6 +566,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
   @override
   void dispose() {
+    _heightTimer?.cancel();
     _startTimer?.cancel();
     _disposePopupWebViews();
     super.dispose();
@@ -673,6 +694,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
               widget.source,
               argsText: widget.argsText,
               fillAvailableHeight: widget.fillAvailableHeight,
+              dark: _dark,
             );
       final baseUrl = WebUri(_address);
       await controller.loadData(
@@ -893,6 +915,15 @@ class _WebContentFrameState extends State<WebContentFrame> {
     });
   }
 
+  /// Waits for the next heights of a page that settles or moves.
+  Timer? _heightTimer;
+
+  void _heightChanged(InAppWebViewController controller, int requestId) =>
+      _heightTimer ??= Timer(const Duration(milliseconds: 100), () {
+        _heightTimer = null;
+        unawaited(_updateHeight(controller, requestId));
+      });
+
   Future<void> _updateHeight(
     InAppWebViewController controller,
     int requestId,
@@ -908,6 +939,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       final clampedHeight = widget.fillAvailableHeight
           ? _height
           : measuredHeight.clamp(_embedMinHeight, _embedMaxHeight).toDouble();
+      if (clampedHeight == _height && !_isLoading) return;
       setState(() {
         _height = clampedHeight;
         _isLoading = false;
@@ -1028,6 +1060,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
             )
           : null,
       onWebViewCreated: (controller) {
+        if (!widget.fillAvailableHeight) {
+          controller.addJavaScriptHandler(
+            handlerName: kWebEmbedHeightHandler,
+            callback: (_) => _heightChanged(controller, requestId),
+          );
+        }
         unawaited(_handleWebViewCreated(controller, requestId));
       },
       onLoadStart: (_, _) => loading?.call(),
@@ -1036,6 +1074,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
           return;
         }
         _scheduleHeightUpdates(controller, requestId);
+        await _tellDark();
       },
       onReceivedError: (controller, request, error) {
         if (!_shouldSurfaceLoadFailure(
@@ -1127,9 +1166,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
     String source, {
     String argsText = '',
     bool fillAvailableHeight = false,
+    bool? dark,
   }) => wrapSandboxedHtmlDocument(
     source,
     argsText: argsText,
+    onAppGround: true,
+    dark: dark,
     network: WebEmbedNetwork.allowed,
     fillAvailableHeight: fillAvailableHeight,
   );

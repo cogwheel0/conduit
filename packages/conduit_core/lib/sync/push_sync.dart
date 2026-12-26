@@ -27,7 +27,7 @@ import 'package:conduit_core/services/answer_copies.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
-    show answerAt, withDerivedChildren;
+    show answerAt, kMessageTextFields, withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
@@ -174,10 +174,12 @@ class PushSync {
       final found = await findSentChatElseNote(client, _db, seq, rows);
       Map<String, dynamic> resp;
       try {
-        resp = found ?? await client.createChat(
-          blob,
-          folderId: folderGone ? null : chat.folderId,
-        );
+        resp =
+            found ??
+            await client.createChat(
+              blob,
+              folderId: folderGone ? null : chat.folderId,
+            );
       } on ChatFolderGoneException {
         // The server made nothing: the chat is created outside any folder,
         // here too, as a refused move is.
@@ -369,6 +371,15 @@ class PushSync {
         stop,
       )).withHistoryFromMessagesList();
       final changed = _namesOf(stored, messages, settled, legacy: edit.legacy);
+      // Those of them that go without their text, which the server keeps as it
+      // has it by now.
+      var textless = keepsLeftOut && changed != null
+          ? _withServersText(rows, messages, changed.difference(settled))
+          : const <String>{};
+      if (textless.isNotEmpty) {
+        if (!await client.mergesMessageFields()) textless = const {};
+        keepsLeftOut = await client.keepsAnswersLeftOut();
+      }
 
       // With [repair] the save before took all but those of its messages: they
       // go alone.
@@ -383,6 +394,13 @@ class PushSync {
               if (!named.contains(m.id)) m.id,
         };
         final sent = _leaveOut(blob, leftOut);
+        if (!keepsLeftOut) textless = const {};
+        for (final id in textless) {
+          if (sent[id] case final Map<String, dynamic> message) {
+            sent[id] = {...message}
+              ..removeWhere((field, _) => kMessageTextFields.contains(field));
+          }
+        }
         if (alone != null) {
           return {
             'history': {'messages': sent},
@@ -408,10 +426,35 @@ class PushSync {
         );
       }
 
+      // Those that went without their text, while the text the server has isn't
+      // known.
+      var textUnread = const <String>{};
+
       Future<Map<String, dynamic>?> save({Set<String>? repair}) async {
         final blob = updateBlob(repair: repair);
-        await _db.messagesDao.forgetServerCopy(chatId, but: leftOut);
-        return client.updateChat(chatId, blob);
+        await _db.messagesDao.forgetServerCopy(
+          chatId,
+          but: {...leftOut, ...textless},
+        );
+        final answer = await client.updateChat(chatId, blob);
+        textUnread = answer == null ? const {} : textless;
+        if (textUnread.isEmpty) return answer;
+        // The answer has these as they were sent, not with the text they keep.
+        try {
+          final chat = await client.getChatRaw(chatId);
+          textUnread = const {};
+          return chat;
+        } catch (error) {
+          // The save has landed all the same: sent again, it could go over what
+          // another device has changed since. Only these go again, without their
+          // text, to be read then: deleted elsewhere, one would have none now.
+          DebugLogger.warning(
+            'read-after-save-failed',
+            scope: 'sync/push',
+            data: {'errorType': error.runtimeType.toString()},
+          );
+          return answer;
+        }
       }
 
       final first = await save();
@@ -445,10 +488,10 @@ class PushSync {
       // owed.
       var resp = first;
       // One it was not sent is no business of this save.
-      Set<String> keptOf(Map<String, dynamic> resp) =>
-          _answersKeptUnfinished(rows, resp)..removeWhere(
-            (id) => leftOut.contains(id) && !recovered.contains(id),
-          );
+      Set<String> keptOf(Map<String, dynamic> resp) => _answersKeptUnfinished(
+        rows,
+        resp,
+      )..removeWhere((id) => leftOut.contains(id) && !recovered.contains(id));
       var kept = keptOf(resp);
       recovered.addAll(kept);
       for (var saves = 1; saves < _mostSaves; saves++) {
@@ -462,15 +505,19 @@ class PushSync {
         }
         final (rows: placed, :owed) = missing == _Missing.all
             ? (rows: rows, owed: const <String>{})
-            : _owedAfter(
-                resp,
-                rows,
-                leftOut,
-                messages,
-                prints,
-                recovered,
-              );
-        if (!stopNow && missing == _Missing.nothing && owed.isEmpty) break;
+            : _owedAfter(resp, rows, leftOut, messages, prints, recovered);
+        final bare = _leftWithoutText(
+          resp,
+          rows,
+          textless.difference(textUnread),
+        );
+        if (!stopNow &&
+            missing == _Missing.nothing &&
+            owed.isEmpty &&
+            bare.isEmpty) {
+          break;
+        }
+        textless = textless.difference(bare);
         rows = placed;
         keepsLeftOut =
             missing != _Missing.all && await client.keepsAnswersLeftOut();
@@ -490,7 +537,7 @@ class PushSync {
             ours: recovered,
           );
         }
-        final again = await save(repair: {...recovered, ...owed});
+        final again = await save(repair: {...recovered, ...owed, ...bare});
         if (again == null) {
           DebugLogger.warning(
             'update-404',
@@ -645,7 +692,12 @@ class PushSync {
       // lock span, but defensively) stays dirty.
       final sent = [
         for (final id in capturedMessageIds)
-          if (![stop.unsent, kept, waiting.below].any((s) => s.contains(id)))
+          if (![
+            stop.unsent,
+            kept,
+            waiting.below,
+            textUnread,
+          ].any((s) => s.contains(id)))
             id,
       ];
       final taken = {
@@ -678,6 +730,7 @@ class PushSync {
           landed,
           rows,
           leftOut,
+          textless: textless,
         );
         // One left out is weighed again by each later save, until a pull has
         // stored the server's copy, which has no mark.
@@ -697,6 +750,7 @@ class PushSync {
           // are others than here.
           chatRow:
               refused == null &&
+              textUnread.isEmpty &&
               (opSeq == null ||
                   !await _db.outboxDao.hasUnconfirmedUpdate(
                     chatId,
@@ -704,7 +758,8 @@ class PushSync {
                   )),
           serverUpdatedAt:
               refused == null &&
-                  (leftOut.isEmpty || _isAsHere(rows, landed, resp, leftOut))
+                  (leftOut.isEmpty && textless.isEmpty ||
+                      _isAsHere(rows, landed, resp, leftOut))
               ? serverUpdatedAt
               : null,
         );
@@ -719,10 +774,11 @@ class PushSync {
             chatId,
             serverUpdatedAt,
           );
-        } else if (ownSave) {
+        } else if (ownSave && textUnread.isEmpty) {
           await _db.chatsDao.keepReadThroughOwnPush(chatId, serverUpdatedAt);
         }
-        if (!ownSave && landed != null) {
+        // Of a text not read yet it isn't known whether it is news.
+        if (!ownSave && textUnread.isEmpty && landed != null) {
           // The server's copy holds what this device never sent or showed,
           // and isn't stored here: news, whatever the dates say once a pull
           // stores it. Unless the user's own Mark as Read covers it.

@@ -4642,6 +4642,22 @@ class HermesRunRegistry {
 
   String? runIdFor(HermesRunKey key) => _runs[key]?.runId;
 
+  int _prompts = 0;
+
+  /// The run asks for approval [id]. Counted where that is the run's own id, as
+  /// all of its approvals have it then ([hermesPromptKey]). In memory only.
+  void promptAsked(
+    HermesRunKey key, {
+    required CancelToken cancelToken,
+    required String id,
+  }) {
+    if (!owns(key, cancelToken: cancelToken)) return;
+    if (_runs[key]!.runId == id) _runs[key]!.prompt = ++_prompts;
+  }
+
+  /// The count of the last one the run of [generationToken] asked for.
+  int promptOf(Object generationToken) => (generationToken as _ActiveRun).prompt;
+
   /// Returns an opaque identity for the exact live run generation.
   ///
   /// Approval UI captures this before an asynchronous decision POST so a
@@ -4908,6 +4924,7 @@ class _ActiveRun {
   Future<void> Function(String runId)? stopRemote;
   bool cancelled = false;
   bool cleanupReported = false;
+  int prompt = 0;
 }
 
 final hermesRunRegistryProvider = Provider<HermesRunRegistry>((ref) {

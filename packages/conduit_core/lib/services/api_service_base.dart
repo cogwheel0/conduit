@@ -115,6 +115,7 @@ abstract class _ApiServiceBase {
   // ([ServerVersionCompat.runsVersion]): null until its version says.
   bool? _servesRuns;
   bool _keepsAnswersLeftOut = false;
+  bool _mergesMessageFields = false;
   // What memory is for an account with no Memory setting of its own: null
   // until a signed-in read of `/api/config`, or the app's saved copy of one
   // ([seedMemoryDefault]), says.
@@ -329,6 +330,34 @@ abstract class _ApiServiceBase {
   /// once another session has replaced it.
   bool authSnapshotIsCurrent(ApiAuthSnapshot authSnapshot) =>
       _authInterceptor.snapshotIsCurrent(authSnapshot);
+  /// Reads of what the server says of itself that are under way ([_sharedGet]),
+  /// each with its place among all that began.
+  final Map<Object, ({int began, Future<Response<dynamic>> answer})>
+  _sharedReads = {};
+  int _sharedReadsBegun = 0;
+
+  /// GET [path], or the answer of the same read when one is under way for the
+  /// same session and began after [since]: many ask at a start. Nothing is
+  /// kept once it has answered.
+  Future<Response<dynamic>> _sharedGet(
+    String path, {
+    ApiAuthSnapshot? authSnapshot,
+    int since = 0,
+  }) {
+    final key = (path, _authInterceptor.requestIdentity(authSnapshot));
+    if (_sharedReads[key] case final read? when read.began > since) {
+      return read.answer;
+    }
+    final began = ++_sharedReadsBegun;
+    final answer = _dio
+        .get<dynamic>(path, options: _withAuthSnapshot(Options(), authSnapshot))
+        .whenComplete(() {
+          if (_sharedReads[key]?.began == began) _sharedReads.remove(key);
+        });
+    _sharedReads[key] = (began: began, answer: answer);
+    return answer;
+  }
+
   Options _withAuthSnapshot(Options options, ApiAuthSnapshot? authSnapshot) {
     if (authSnapshot == null) return options;
     options.extra = <String, dynamic>{
@@ -548,9 +577,11 @@ abstract class _ApiServiceBase {
   Future<BackendConfig> _enrichBackendConfigWithAudioConfig(
     BackendConfig config, {
     ApiAuthSnapshot? authSnapshot,
+    int since = 0,
   }) async {
     final audioConfig = await _loadServerAudioConfig(
       authSnapshot: authSnapshot,
+      since: since,
     );
     return config.copyWith(
       ttsVoice: audioConfig.voice ?? config.ttsVoice,
@@ -878,7 +909,7 @@ abstract class _ApiServiceBase {
 
   Future<Map<String, dynamic>?> _loadPromptSuggestionConfig() async {
     try {
-      final response = await _dio.get('/api/config');
+      final response = await _sharedGet('/api/config');
       return _coerceResponseMap(response.data);
     } on DioException {
       return null;
@@ -1274,7 +1305,7 @@ abstract class _ApiServiceBase {
   Future<void> _readServerConfig() async {
     final reading = _serverVersionReading ??= () async {
       try {
-        final response = await _dio.get('/api/config');
+        final response = await _sharedGet('/api/config');
         final data = response.data is String && response.data != ''
             ? json.decode(response.data as String)
             : response.data;
@@ -1332,6 +1363,9 @@ abstract class _ApiServiceBase {
     );
     if (servesRuns != null) _setServesRuns(servesRuns);
     _keepsAnswersLeftOut = ServerVersionCompat.keepsAnswersLeftOut(
+      rawVersion?.toString(),
+    );
+    _mergesMessageFields = ServerVersionCompat.mergesMessageFields(
       rawVersion?.toString(),
     );
   }
@@ -1402,15 +1436,19 @@ abstract class _ApiServiceBase {
 
   // Audio
   Future<({String? voice, String? splitOn, List<BackendTtsVoice> voices})>
-  _loadServerAudioConfig({ApiAuthSnapshot? authSnapshot}) async {
+  _loadServerAudioConfig({
+    ApiAuthSnapshot? authSnapshot,
+    required int since,
+  }) async {
     String? voice;
     String? splitOn;
 
     try {
       _traceApi('Fetching server TTS defaults');
-      final response = await _dio.get(
+      final response = await _sharedGet(
         '/api/v1/audio/config',
-        options: _withAuthSnapshot(Options(), authSnapshot),
+        authSnapshot: authSnapshot,
+        since: since,
       );
       final data = response.data;
       final config = _coerceJsonMap(data);
@@ -1430,16 +1468,19 @@ abstract class _ApiServiceBase {
 
     final voices = await _loadServerTtsVoicesOrEmpty(
       authSnapshot: authSnapshot,
+      since: since,
     );
     return (voice: voice, splitOn: splitOn, voices: voices);
   }
 
   Future<List<BackendTtsVoice>> _loadServerTtsVoicesOrEmpty({
     ApiAuthSnapshot? authSnapshot,
+    required int since,
   }) async {
     try {
       return await _loadServerTtsVoicesFromAudioEndpoint(
         authSnapshot: authSnapshot,
+        since: since,
       );
     } catch (e, stackTrace) {
       DebugLogger.error(
@@ -1454,11 +1495,13 @@ abstract class _ApiServiceBase {
 
   Future<List<BackendTtsVoice>> _loadServerTtsVoicesFromAudioEndpoint({
     ApiAuthSnapshot? authSnapshot,
+    required int since,
   }) async {
     _traceApi('Fetching server TTS voices');
-    final response = await _dio.get(
+    final response = await _sharedGet(
       '/api/v1/audio/voices',
-      options: _withAuthSnapshot(Options(), authSnapshot),
+      authSnapshot: authSnapshot,
+      since: since,
     );
     final data = response.data;
     if (data is Map<String, dynamic>) {

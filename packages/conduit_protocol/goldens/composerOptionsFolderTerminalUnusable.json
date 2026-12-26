@@ -11,7 +11,8 @@
     "serverFiles": false,
     "images": true,
     "webPage": false,
-    "mcpContent": false
+    "mcpContent": false,
+    "notesAndKnowledge": false
   },
   "skills": false,
   "context": false,
@@ -24,6 +25,7 @@
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
   "folderTerminal": {
