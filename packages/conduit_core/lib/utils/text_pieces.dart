@@ -16,7 +16,9 @@ List<TextPiece> textPieces(String text, {int most = 2000}) {
       break;
     }
     var end = start + most;
-    final line = text.lastIndexOf('\n', end);
+    // Within the piece: a search of the whole text goes back to its beginning
+    // for every piece of a long line.
+    final line = start + text.substring(start, end + 1).lastIndexOf('\n');
     // A piece of a break alone would show and copy nothing.
     if (line > start) {
       pieces.add((start: start, end: line, breaks: true));
