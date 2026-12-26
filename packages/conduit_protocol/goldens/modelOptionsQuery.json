@@ -1,4 +1,7 @@
 {
   "modelId": "fake-model",
-  "chatId": "chat-1"
+  "chatId": "chat-1",
+  "draft": {
+    "reasoning_effort": "high"
+  }
 }

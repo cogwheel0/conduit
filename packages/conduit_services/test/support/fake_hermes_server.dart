@@ -81,6 +81,16 @@ final class FakeHermesServer {
 
   /// Runs waiting on an approval, by run id.
   final Map<String, Completer<bool>> _waiting = {};
+  final Map<String, void Function(String)> _asks = {};
+
+  /// The approval each waiting run waits on was answered on another device, and
+  /// it asks for the next, [description]: as the runs API tells both, without a
+  /// word that names the prompt, which has its run's id.
+  void askNext(String description) {
+    for (final runId in _waiting.keys) {
+      _asks[runId]!(description);
+    }
+  }
 
   /// Runs whose input starts `hold:<key>` stream their first word, then
   /// wait for [release] of `<key>`. [runHeld] completes as one reaches the
@@ -571,11 +581,17 @@ final class FakeHermesServer {
     if (input.contains('approve')) {
       final decided = Completer<bool>();
       _waiting[runId] = decided;
-      send(<String, dynamic>{
+      void asks(String description) => send(<String, dynamic>{
         'event': 'approval.request',
         'command': 'rm -rf build',
-        'description': 'Clean the build folder',
+        'description': description,
       });
+      _asks[runId] = (description) {
+        send(const <String, dynamic>{'event': 'approval.responded'});
+        asks(description);
+        unawaited(response.flush());
+      };
+      asks('Clean the build folder');
       await response.flush();
       answer = await decided.future ? 'Approved and done.' : 'Not approved.';
     }
