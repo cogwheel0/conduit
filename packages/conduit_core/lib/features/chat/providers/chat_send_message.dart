@@ -1384,7 +1384,7 @@ Future<void> _sendMessageInternal(
         if (msg.output != null && msg.output!.isNotEmpty) {
           messageMap['output'] = msg.output;
         }
-        conversationMessages.add(messageMap);
+        conversationMessages.add({...messageMap, ..._summaryPlaceFor(ref, msg)});
       } else {
         // Regular text-only message
         final Map<String, dynamic> messageMap = {
@@ -1395,7 +1395,7 @@ Future<void> _sendMessageInternal(
         if (msg.files != null && msg.files!.isNotEmpty) {
           messageMap['files'] = msg.files;
         }
-        conversationMessages.add(messageMap);
+        conversationMessages.add({...messageMap, ..._summaryPlaceFor(ref, msg)});
       }
     }
   }

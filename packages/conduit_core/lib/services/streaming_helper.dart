@@ -46,6 +46,7 @@ import 'package:conduit_core/services/api_service.dart';
 
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
+import 'package:conduit_core/services/temporary_chat_summaries.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
@@ -3374,7 +3375,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
     final summary = payload['context_summary'];
     if (checkpoint is String &&
         summary is String &&
-        summary.trim().isNotEmpty) {
+        summary.trim().isNotEmpty &&
+        !summaryTellsOfDeleted(
+          getMessages().where((m) => m.id == assistantMessageId).firstOrNull,
+        )) {
       updateMessageById(
         checkpoint,
         (message) => message.copyWith(contextSummary: summary),

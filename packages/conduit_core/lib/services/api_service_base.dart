@@ -1760,7 +1760,6 @@ abstract class _ApiServiceBase {
     final processedMessages = messages.map((message) {
       final role = message['role'] as String;
       final content = message['content'];
-      final output = message['output'];
       final rawFiles = message['files'];
       final files = rawFiles is List
           ? rawFiles.whereType<Map<String, dynamic>>().toList()
@@ -1768,7 +1767,8 @@ abstract class _ApiServiceBase {
 
       final isContentArray = content is List;
       final hasImages = files.isNotEmpty && files.any(isImageFile);
-      final messageBase = <String, dynamic>{'role': role, 'output': ?output};
+      final messageBase = {...message}
+        ..removeWhere((key, _) => key == 'content' || key == 'files');
 
       if (isContentArray) {
         return {...messageBase, 'content': content};

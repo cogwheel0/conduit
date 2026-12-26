@@ -1434,13 +1434,14 @@ Future<void> regenerateMessage(
           if (msg.output != null && msg.output!.isNotEmpty) {
             messageMap['output'] = msg.output;
           }
-          conversationMessages.add(messageMap);
+          conversationMessages.add({...messageMap, ..._summaryPlaceFor(ref, msg)});
         } else {
           conversationMessages.add({
             'role': msg.role,
             'content': cleaned,
             if (msg.files != null) 'files': msg.files,
             if (msg.output != null) 'output': msg.output,
+            ..._summaryPlaceFor(ref, msg),
           });
         }
       }

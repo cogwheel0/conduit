@@ -36,6 +36,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/temporary_chat_summaries.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 
@@ -138,11 +139,15 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     growable: false,
   );
   final orderedIds = messageIds.reversed.toList(growable: false);
-  final (removed: removedIds, left: updatedMessages) = _deletePlan(
-    latestMessages,
-    messageIds,
-  );
+  final (removed: removedIds, :left) = _deletePlan(latestMessages, messageIds);
   if (removedIds.isEmpty) return ChatMessageDeleteOutcome.nothingToDelete;
+  // A saved chat's summaries are its server's to keep.
+  final updatedMessages =
+      isTemporaryChat(
+        (ref.read(activeConversationProvider) as Conversation?)?.id,
+      )
+      ? withoutSummariesOfDeleted(latestMessages, left)
+      : left;
 
   final removedStreaming = [
     for (final candidate in latestMessages)

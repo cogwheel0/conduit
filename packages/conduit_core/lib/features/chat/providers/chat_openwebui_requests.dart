@@ -709,6 +709,12 @@ String? _resolveOpenWebUiParentIdForNewUserMessage(List<ChatMessage> messages) {
   return null;
 }
 
+/// [summaryPlaceOf] [message], for a server that shortens long chats.
+Map<String, dynamic> _summaryPlaceFor(dynamic ref, ChatMessage message) =>
+    ref.read(contextCompactionEnabledProvider) == true
+    ? summaryPlaceOf(message)
+    : const {};
+
 Map<String, dynamic>? _buildOpenWebUiUserMessage({
   required List<ChatMessage> messages,
   required String? userMessageId,

@@ -116,6 +116,15 @@ void main() {
     return container;
   }
 
+  _summaryCases((server, more) => signedInTo(server, overrides: more));
+  group(
+    'a shortened temporary chat:',
+    () => _shortenedChatCases(
+      (server, more) => signedInTo(server, overrides: more),
+      () => store,
+    ),
+  );
+
   Conversation chat(String id, List<ChatMessage> messages) => Conversation(
     id: id,
     title: 'Birds',
