@@ -67,6 +67,22 @@ void main() {
       check(recorder.started).isEmpty();
       check(route.uses.last).equals('release');
     });
+
+    test('of the next dictation is not given back by the one stopped before '
+        'it', () async {
+      const config = AudioCaptureConfig(
+        profile: AudioCaptureProfile.dictation,
+      );
+      final first = Completer<bool>();
+      route.taken = first.future;
+      final refused = check(capture.startStream(config)).throws<StateError>();
+      await capture.stop();
+      route.taken = Future.value(true);
+      await capture.startStream(config);
+      first.complete(false);
+      await refused;
+      check(route.uses).deepEquals(['take', 'release', 'take']);
+    });
   });
 
   group('android routing', () {
