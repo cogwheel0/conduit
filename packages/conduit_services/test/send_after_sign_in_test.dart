@@ -102,8 +102,12 @@ void main() {
       var ended = false;
       final acting = action(turns, chats).whenComplete(() => ended = true);
       acting.ignore();
-      await pumpEventQueue(times: 200);
-      check(ended).equals(!waits);
+      if (waits) {
+        await pumpEventQueue(times: 200);
+        check(ended).isFalse();
+      } else {
+        await acting;
+      }
       cleared.complete();
       if (waits) await acting;
     });
