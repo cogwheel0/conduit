@@ -454,6 +454,18 @@ class RpcSession {
       ConduitMethodSpecs.serversAddressesReorder,
       (r) => _requireServers().reorder(r),
     );
+    _on(
+      ConduitMethodSpecs.serversHttpsOffer,
+      (r) => _requireServers().httpsOffer(r),
+    );
+    _on(
+      ConduitMethodSpecs.serversSignInHttps,
+      (r) => _requireServers().signInHttps(r),
+    );
+    _on(
+      ConduitMethodSpecs.serversUseHttps,
+      (r) => _requireServers().useHttps(r),
+    );
     _on(ConduitMethodSpecs.serversStatus, (_) => _requireServers().status());
     _on(
       ConduitMethodSpecs.serversDismissVersionNotice,

@@ -40358,7 +40358,7 @@ public enum ServerAddressChangeOutcome: Codable, Hashable, Sendable {
   }
 }
 
-/// Reply to `servers.addresses.save`.
+/// Reply to `servers.addresses.save` and `servers.useHttps`.
 public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
   public var outcome: ServerAddressChangeOutcome
   public var confirmation: ServerAddressConfirmation?
@@ -40366,7 +40366,8 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
   public var host: String?
   public var problem: ServerAddressProblemCode?
   public var errorText: String?
-  /// The server's addresses after the change.
+  /// The server's addresses after the change; not told by
+  /// `servers.useHttps`.
   public var addresses: ServerAddresses?
 
   public init(
@@ -40412,6 +40413,175 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.problem, forKey: .problem)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.addresses, forKey: .addresses)
+  }
+}
+
+/// Params for `servers.httpsOffer`.
+public struct ServerHttpsOfferRequest: Codable, Equatable, Sendable {
+  public var url: String
+  public var allowSelfSignedCertificates: Bool
+  public var tailscaleRouting: String
+  /// The saved server the address is for; null for one being added.
+  public var serverId: String?
+  /// The address of [serverId] it is, or is typed in place of; null for a
+  /// new one.
+  public var endpointId: String?
+
+  public init(
+    url: String,
+    allowSelfSignedCertificates: Bool = false,
+    tailscaleRouting: String = "auto",
+    serverId: String? = nil,
+    endpointId: String? = nil
+  ) {
+    self.url = url
+    self.allowSelfSignedCertificates = allowSelfSignedCertificates
+    self.tailscaleRouting = tailscaleRouting
+    self.serverId = serverId
+    self.endpointId = endpointId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case allowSelfSignedCertificates
+    case tailscaleRouting
+    case serverId
+    case endpointId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.allowSelfSignedCertificates = try container.decodeIfPresent(Bool.self, forKey: .allowSelfSignedCertificates) ?? false
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
+    self.serverId = try container.decodeIfPresent(String.self, forKey: .serverId)
+    self.endpointId = try container.decodeIfPresent(String.self, forKey: .endpointId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.allowSelfSignedCertificates, forKey: .allowSelfSignedCertificates)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
+    try container.encodeIfPresent(self.serverId, forKey: .serverId)
+    try container.encodeIfPresent(self.endpointId, forKey: .endpointId)
+  }
+}
+
+/// Params for `servers.signInHttps`.
+public struct SignInHttpsRequest: Codable, Equatable, Sendable {
+  /// The account that signs in.
+  public var accountId: String
+  /// By LDAP rather than with the server's own password.
+  public var ldap: Bool
+
+  public init(
+    accountId: String,
+    ldap: Bool = false
+  ) {
+    self.accountId = accountId
+    self.ldap = ldap
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case ldap
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.ldap = try container.decodeIfPresent(Bool.self, forKey: .ldap) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.ldap, forKey: .ldap)
+  }
+}
+
+/// Reply to `servers.httpsOffer` and `servers.signInHttps`.
+public struct ServerHttpsAddress: Codable, Equatable, Sendable {
+  /// The full https address, or null for none.
+  public var address: String?
+
+  public init(
+    address: String? = nil
+  ) {
+    self.address = address
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case address
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.address = try container.decodeIfPresent(String.self, forKey: .address)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.address, forKey: .address)
+  }
+}
+
+/// Params for `servers.useHttps`: [accountId] or [server].
+public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
+  /// The saved account whose server moves.
+  public var accountId: String?
+  /// The server about to be added, at its http address still.
+  public var server: ServerDraft?
+  /// What `servers.signInHttps` or `servers.httpsOffer` gave for it: another
+  /// address is refused. Null for the https one of the address in use, as a
+  /// waiting message's card asks for it: the one saved beside it with the
+  /// same settings, which is used from then on, else the one those calls give
+  /// now. With none, nothing is saved ([ServerAddressProblemCode.unreachable]);
+  /// in use at https already, it is done.
+  public var address: String?
+  /// As in [ServerAddressSaveRequest].
+  public var sendSessionConfirmed: Bool
+  public var stopReplies: Bool
+
+  public init(
+    accountId: String? = nil,
+    server: ServerDraft? = nil,
+    address: String? = nil,
+    sendSessionConfirmed: Bool = false,
+    stopReplies: Bool = false
+  ) {
+    self.accountId = accountId
+    self.server = server
+    self.address = address
+    self.sendSessionConfirmed = sendSessionConfirmed
+    self.stopReplies = stopReplies
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case server
+    case address
+    case sendSessionConfirmed
+    case stopReplies
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+    self.server = try container.decodeIfPresent(ServerDraft.self, forKey: .server)
+    self.address = try container.decodeIfPresent(String.self, forKey: .address)
+    self.sendSessionConfirmed = try container.decodeIfPresent(Bool.self, forKey: .sendSessionConfirmed) ?? false
+    self.stopReplies = try container.decodeIfPresent(Bool.self, forKey: .stopReplies) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
+    try container.encodeIfPresent(self.server, forKey: .server)
+    try container.encodeIfPresent(self.address, forKey: .address)
+    try container.encode(self.sendSessionConfirmed, forKey: .sendSessionConfirmed)
+    try container.encode(self.stopReplies, forKey: .stopReplies)
   }
 }
 
@@ -51384,6 +51554,42 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ServerAddressEditResult
   }
 
+  /// The https address to offer for an http one that is typed or saved, whose
+  /// server sends requests on there; none when there is nothing to offer. Asked
+  /// before the address is checked or an account added at it, which would take
+  /// the redirect for a sign-in proxy. Nothing of the user's is sent for it.
+  ///
+  /// `servers.httpsOffer`: ServerHttpsOfferRequest -> ServerHttpsAddress.
+  public enum ServersHttpsOffer: ConduitMethod {
+    public static let name = "servers.httpsOffer"
+    public typealias Params = ConduitProtocol.ServerHttpsOfferRequest
+    public typealias Result = ConduitProtocol.ServerHttpsAddress
+  }
+
+  /// The https address an account's password has to go to, for a server that
+  /// sends requests on there from http: shown in place of the password's
+  /// fields, with `servers.useHttps` to go on. None when the password may be
+  /// sent. Asked for each way of signing in, and again after one failed.
+  ///
+  /// `servers.signInHttps`: SignInHttpsRequest -> ServerHttpsAddress.
+  public enum ServersSignInHttps: ConduitMethod {
+    public static let name = "servers.signInHttps"
+    public typealias Params = ConduitProtocol.SignInHttpsRequest
+    public typealias Result = ConduitProtocol.ServerHttpsAddress
+  }
+
+  /// Moves a saved http address to its https one, checked first, and asks as
+  /// `servers.addresses.save` does. For the account signing in, or for a server
+  /// about to be added, whose saved http address moves so that the account
+  /// joins it; with none saved it is done at once.
+  ///
+  /// `servers.useHttps`: ServerUseHttpsRequest -> ServerAddressSaveResult.
+  public enum ServersUseHttps: ConduitMethod {
+    public static let name = "servers.useHttps"
+    public typealias Params = ConduitProtocol.ServerUseHttpsRequest
+    public typealias Result = ConduitProtocol.ServerAddressSaveResult
+  }
+
   /// Live state of the active server: capabilities, version, reachability.
   /// `accounts.list` reports what is stored; this asks the server.
   ///
@@ -56208,6 +56414,9 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "servers.addresses.save", params: "ServerAddressSaveRequest", result: "ServerAddressSaveResult"),
   MethodSpec(name: "servers.addresses.remove", params: "ServerAddressRemoveRequest", result: "ServerAddressEditResult"),
   MethodSpec(name: "servers.addresses.reorder", params: "ServerAddressReorderRequest", result: "ServerAddressEditResult"),
+  MethodSpec(name: "servers.httpsOffer", params: "ServerHttpsOfferRequest", result: "ServerHttpsAddress"),
+  MethodSpec(name: "servers.signInHttps", params: "SignInHttpsRequest", result: "ServerHttpsAddress"),
+  MethodSpec(name: "servers.useHttps", params: "ServerUseHttpsRequest", result: "ServerAddressSaveResult"),
   MethodSpec(name: "servers.status", params: nil, result: "ServerStatus"),
   MethodSpec(name: "servers.dismissVersionNotice", params: "ServerVersionRef", result: "OkResult"),
   MethodSpec(name: "auth.status", params: nil, result: "AuthSnapshot"),
@@ -58159,9 +58368,12 @@ public enum Conformance {
     "ServerDraft",
     "ServerFile",
     "ServerFileList",
+    "ServerHttpsAddress",
+    "ServerHttpsOfferRequest",
     "ServerRef",
     "ServerStatus",
     "ServerSummary",
+    "ServerUseHttpsRequest",
     "ServerVersionRef",
     "ServerWrittenRowDto",
     "ServersChanged",
@@ -58188,6 +58400,7 @@ public enum Conformance {
     "SharedLinkRef",
     "ShownChat",
     "ShutdownResult",
+    "SignInHttpsRequest",
     "SignOutAll",
     "SkillList",
     "SkillSummary",
@@ -59032,9 +59245,12 @@ public enum Conformance {
     case "ServerDraft": return try json.roundTrip(ServerDraft.self)
     case "ServerFile": return try json.roundTrip(ServerFile.self)
     case "ServerFileList": return try json.roundTrip(ServerFileList.self)
+    case "ServerHttpsAddress": return try json.roundTrip(ServerHttpsAddress.self)
+    case "ServerHttpsOfferRequest": return try json.roundTrip(ServerHttpsOfferRequest.self)
     case "ServerRef": return try json.roundTrip(ServerRef.self)
     case "ServerStatus": return try json.roundTrip(ServerStatus.self)
     case "ServerSummary": return try json.roundTrip(ServerSummary.self)
+    case "ServerUseHttpsRequest": return try json.roundTrip(ServerUseHttpsRequest.self)
     case "ServerVersionRef": return try json.roundTrip(ServerVersionRef.self)
     case "ServerWrittenRowDto": return try json.roundTrip(ServerWrittenRowDto.self)
     case "ServersChanged": return try json.roundTrip(ServersChanged.self)
@@ -59061,6 +59277,7 @@ public enum Conformance {
     case "SharedLinkRef": return try json.roundTrip(SharedLinkRef.self)
     case "ShownChat": return try json.roundTrip(ShownChat.self)
     case "ShutdownResult": return try json.roundTrip(ShutdownResult.self)
+    case "SignInHttpsRequest": return try json.roundTrip(SignInHttpsRequest.self)
     case "SignOutAll": return try json.roundTrip(SignOutAll.self)
     case "SkillList": return try json.roundTrip(SkillList.self)
     case "SkillSummary": return try json.roundTrip(SkillSummary.self)
@@ -59917,9 +60134,12 @@ let wireEntries: [UInt64] = [
   0x99a3c82ac044, // dto ServerDraft
   0xa73633c7fcf6, // dto ServerFile
   0x3523c80c2e85, // dto ServerFileList
+  0x1080aeb744aa, // dto ServerHttpsAddress
+  0x185c5f308f1f, // dto ServerHttpsOfferRequest
   0x4dd05af60b7d, // dto ServerRef
   0xc658b646802c, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
+  0xdfb88d5bc4dd, // dto ServerUseHttpsRequest
   0x52d8c5a35582, // dto ServerVersionRef
   0x9055f5085510, // dto ServerWrittenRowDto
   0x13b7186f2aad, // dto ServersChanged
@@ -59946,6 +60166,7 @@ let wireEntries: [UInt64] = [
   0x00284cd06b93, // dto SharedLinkRef
   0xec1190951960, // dto ShownChat
   0x2174348a872a, // dto ShutdownResult
+  0x01687655ad35, // dto SignInHttpsRequest
   0xaf1a29b777fa, // dto SignOutAll
   0x2292161bdeae, // dto SkillList
   0x51b3c5867d86, // dto SkillSummary
@@ -60731,8 +60952,11 @@ let wireEntries: [UInt64] = [
   0x94bf731cf962, // method servers.addresses.reorder
   0x779aada036e4, // method servers.addresses.save
   0xd8c0dcd7d2c8, // method servers.dismissVersionNotice
+  0x152fd3ea0988, // method servers.httpsOffer
+  0xe0af4ff5dca5, // method servers.signInHttps
   0xf368fa557358, // method servers.status
   0x25a4cf5ffff0, // method servers.update
+  0x6e7478417d34, // method servers.useHttps
   0x29b65fe3cf6c, // method settings.about
   0xabf444dce81b, // method settings.get
   0x8b6738f685df, // method settings.getAccount
@@ -61418,9 +61642,12 @@ let wireEntries: [UInt64] = [
   0x7032e6af0bc8, // name ConduitMethods.serversAddressesReorder
   0x6c463157a5e6, // name ConduitMethods.serversAddressesSave
   0xb1cf5939989c, // name ConduitMethods.serversDismissVersionNotice
+  0x9ef5b8df305b, // name ConduitMethods.serversHttpsOffer
   0x2a78c5321a1c, // name ConduitMethods.serversPrefix
+  0xd4407968364b, // name ConduitMethods.serversSignInHttps
   0x752dae552af1, // name ConduitMethods.serversStatus
   0x561e046f7da2, // name ConduitMethods.serversUpdate
+  0x35d5481573f0, // name ConduitMethods.serversUseHttps
   0x541e6bb54df2, // name ConduitMethods.settingsAbout
   0x09ad6571ade8, // name ConduitMethods.settingsGet
   0x75fd5554b563, // name ConduitMethods.settingsGetAccount

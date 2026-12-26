@@ -1,0 +1,12 @@
+{
+  "server": {
+    "name": "Lab",
+    "url": "http://chat.example",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "clearMutualTls": false
+  },
+  "address": "https://chat.example",
+  "sendSessionConfirmed": false,
+  "stopReplies": false
+}
