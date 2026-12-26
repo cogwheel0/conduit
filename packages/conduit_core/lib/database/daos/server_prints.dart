@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../sync/server_print.dart' show printBesideChange;
 import 'messages_dao.dart';
 
 /// What is known of the server's copy of each message
@@ -37,6 +38,25 @@ extension ServerPrints on MessagesDao {
       "${rowsKept ? ' AND messages.server_print IS NULL' : ''}",
       variables: [copy, Variable.withString(chatId)],
     );
+  });
+
+  /// As [noteServerCopy], of a copy just pulled ([printBesideChange]).
+  Future<void> notePulledCopy(
+    String chatId,
+    Map<String, String> prints, {
+    bool rowsKept = false,
+  }) => transaction(() async {
+    final waiting = selectOnly(messages)
+      ..addColumns([messages.id, messages.serverPrint])
+      ..where(messages.chatId.equals(chatId) & messages.dirty.equals(true));
+    final known = {
+      for (final row in await waiting.get())
+        row.read(messages.id)!: row.read(messages.serverPrint),
+    };
+    await noteServerCopy(chatId, {
+      for (final MapEntry(key: id, value: print) in prints.entries)
+        id: known.containsKey(id) ? printBesideChange(print, known[id]) : print,
+    }, rowsKept: rowsKept);
   });
 
   /// The server's copy of chat [chatId], but for the messages [but], is about to

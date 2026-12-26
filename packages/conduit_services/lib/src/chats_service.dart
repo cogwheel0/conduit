@@ -856,6 +856,7 @@ final class ChatsService {
             id: id,
             title: title,
             updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+            menu: const ChatMenuAbilities(delete: true),
           ),
           messages: parsedMessages,
           // Its history's actions, its agent's work, and its context
@@ -900,6 +901,7 @@ final class ChatsService {
           title: title,
           updatedAtMs: now.millisecondsSinceEpoch,
           folderId: folderId,
+          menu: const ChatMenuAbilities(delete: true),
         ),
         messages: parsedMessages,
         temporary: true,

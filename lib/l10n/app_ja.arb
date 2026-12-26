@@ -1300,11 +1300,11 @@
     "description": "Helper text explaining use-cases for custom headers."
   },
   "savedHeadersNotSent": "このサーバーには送信されず、保存すると削除されます: {names}。必要な場合は、もう一度追加してください。",
-  "allowSelfSignedCertificates": "自己署名証明書を信頼",
+  "allowSelfSignedCertificates": "未検証の証明書を許可",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
   },
-  "allowSelfSignedCertificatesDescription": "自己署名であっても、このサーバーの TLS 証明書を受け入れます。信頼できるサーバーでのみ有効にしてください。",
+  "allowSelfSignedCertificatesDescription": "このデバイスで検証できない証明書を受け入れます。接続の安全性が下がるため、自分で管理しているサーバーとネットワークでのみ有効にしてください。",
   "@allowSelfSignedCertificatesDescription": {
     "description": "Helper text clarifying the risks of enabling the self-signed certificate toggle."
   },
@@ -5329,7 +5329,7 @@
   "directApiKeyPlaceholder": "API キーを入力",
   "hermesOnboardingFailed": "Hermes の設定を完了できませんでした。セキュアストレージを確認して、もう一度お試しください。",
   "hermesConnectionDetailsTitle": "接続の詳細",
-  "hermesMemoryKeyShortDescription": "エージェントの長期記憶をあなたに関連付けます。空欄の場合は Conduit がキーを作成します。",
+  "hermesMemoryKeyShortDescription": "長期メモリをあなたに関連付けます。",
   "hermesConnectAction": "Hermes に接続",
   "hermesToolCount": "ツール {count} 個",
   "@hermesToolCount": {"placeholders":{"count":{"type":"int"}}},
@@ -5352,8 +5352,8 @@
   "hermesSwitchToNativeSignIn": "「Hermes でサインイン」に切り替える",
   "hermesNativeSignInOffer": "このサーバーは「Hermes でサインイン」にも対応しています。ダッシュボードのページを経由せず、直接接続します。もう一度サインインが必要ですが、この接続のチャットと設定はそのまま残ります。",
   "hermesDashboardSignIn": "ダッシュボードのサインインを開く",
-  "hermesGatewayAccessHeaders": "ゲートウェイアクセスヘッダー",
-  "hermesGatewayAccessHeadersHelp": "保護された Hermes ダッシュボード用の任意のヘッダーです。",
+  "hermesGatewayAccessHeaders": "ヘッダーと証明書",
+  "hermesGatewayAccessHeadersHelp": "保護された Hermes サーバー用のカスタムリクエストヘッダーと TLS の信頼設定です。",
   "hermesDesktopGateway": "Desktop Gateway",
   "hermesReloadSkills": "スキルを再読み込み",
   "hermesNoInstalledSkills": "インストール済みのスキルはありません",
