@@ -548,6 +548,44 @@ void main() {
       }
     });
 
+    test('no file is attached to or taken off a note that may only be '
+        'read', () async {
+      await first
+          .into(first.notes)
+          .insert(
+            serverToNoteRow(<String, dynamic>{
+              'id': 'ridge-notes',
+              'user_id': 'someone-else',
+              'title': 'Ridge notes',
+              'data': <String, dynamic>{
+                'content': <String, dynamic>{'md': 'Cairns'},
+                'files': <Object>[
+                  <String, dynamic>{'id': 'f0', 'type': 'file'},
+                ],
+              },
+              'write_access': false,
+              'created_at': 1,
+              'updated_at': 1,
+            }),
+          );
+      final notes = NotesService(container);
+      final refused = throwsA(
+        isA<RpcError>().having((e) => e.args, 'args', {'reason': 'readOnly'}),
+      );
+      const file = NoteFile(id: 'f1', name: 'ridge.pdf');
+      await expectLater(
+        notes.attach(const NoteAttach(noteId: 'ridge-notes', file: file)),
+        refused,
+      );
+      await expectLater(
+        notes.detach(const NoteDetach(noteId: 'ridge-notes', fileId: 'f0')),
+        refused,
+      );
+      final row = await first.notesDao.getNote('ridge-notes');
+      expect(row?.dirtyData, isFalse);
+      expect(await first.outboxDao.activeForChat('ridge-notes'), isEmpty);
+    });
+
     test('a note comes with the last fill of the moment it was read', () async {
       final gate = _ReadGate();
       final gated = AppDatabase(NativeDatabase.memory().interceptWith(gate));

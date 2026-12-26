@@ -408,6 +408,15 @@ final class NotesService {
           debugMessage: 'no note $noteId',
         );
       }
+      try {
+        requireNoteWriteAccess(
+          row,
+          noteId: id,
+          accountId: _container.read(currentUserProvider2)?.id,
+        );
+      } on NoteWriteDeniedException {
+        throw _readOnly(id);
+      }
       final changed = change(decodeNoteData(row.data), pagesServer);
       if (changed == null) return;
       await db.notesDao.updateNoteWithOutbox(
@@ -561,11 +570,7 @@ final class NotesService {
         onCopy: (it) => copy = it,
       );
     } on NoteWriteDeniedException {
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: const <String, String>{'reason': 'readOnly'},
-        debugMessage: 'the account may not edit note $id',
-      );
+      throw _readOnly(id);
     } on NotePageMissingException {
       throw _pageMissing(id, pageId);
     } on NotePageRequiredException {
@@ -587,6 +592,12 @@ final class NotesService {
     if (row != null && !row.deleted) throw _saveFailed(creating: false);
     return _recover(id, title: title, markdown: markdown, access: access);
   }
+
+  static RpcError _readOnly(String id) => RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: const <String, String>{'reason': 'readOnly'},
+    debugMessage: 'the account may not edit note $id',
+  );
 
   /// [markdown] as an editor that was given it writes it.
   static String _rewritten(String markdown) =>

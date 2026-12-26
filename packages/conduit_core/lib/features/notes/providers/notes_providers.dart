@@ -472,7 +472,12 @@ Future<Note?> durableUpdateNote(
         title != null && title != existingRow?.title && title != seen?.title;
     if (!renamed && mergedData == null) return tellCopy();
     if (kept case (:final text, :final beside)?) {
-      await db.notesDao.keepInConflictCopy(existingRow!, text, beside: beside);
+      await db.notesDao.keepInConflictCopy(
+        existingRow!,
+        text,
+        beside: beside,
+        accountId: session.accountId,
+      );
     }
     await db.notesDao.updateNoteWithOutbox(
       resolvedId,
