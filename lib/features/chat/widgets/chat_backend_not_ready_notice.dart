@@ -49,8 +49,9 @@ void showChatContextNotTaken(BuildContext context) {
   );
 }
 
-/// Says a message was not sent because no model is chosen; the draft stays.
-void showNoModelToSendWith(BuildContext context) {
+/// Says a message was not sent because no model is chosen, or the server's
+/// could not be read ([unread]); the draft stays.
+void showNoModelToSendWith(BuildContext context, {required bool unread}) {
   final l10n = AppLocalizations.of(context)!;
   final models = ProviderScope.containerOf(
     context,
@@ -58,7 +59,9 @@ void showNoModelToSendWith(BuildContext context) {
   ).read(modelsProvider);
   AdaptiveSnackBar.show(
     context,
-    message: models.hasError
+    message: unread
+        ? l10n.unableToLoadModels
+        : models.hasError
         ? l10n.failedToLoadModels
         : models.value?.isNotEmpty ?? false
         ? l10n.noModelSelected

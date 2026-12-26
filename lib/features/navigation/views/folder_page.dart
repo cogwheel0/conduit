@@ -633,12 +633,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       stillSends: stillSends,
     );
     // The page over this one may have been the picker.
-    if (model == ModelForSend.none &&
+    if ((model == ModelForSend.none || model == ModelForSend.unread) &&
         await _isBack() &&
         mounted &&
         chat.chatSendOwnerIsCurrent(container, owner) &&
         container.read(selectedModelProvider) == null) {
-      showNoModelToSendWith(context);
+      showNoModelToSendWith(context, unread: model == ModelForSend.unread);
     }
     return model == ModelForSend.taken;
   }

@@ -57,10 +57,10 @@ Future<core.Model?> fallbackModel(
   if (container.read(primaryAccountKindProvider) ==
       PrimaryAccountKind.libreChat) {
     try {
-      await container.read(libreChatModelCatalogProvider.future);
+      await container.read(libreChatCatalogForSendProvider)();
       listed = await readSettled(container, modelsProvider.future);
     } on Object {
-      // A refresh that failed keeps the models it last listed.
+      // Those listed already may still have one.
     }
   }
   return automaticModel(container.read, listed);
@@ -136,9 +136,9 @@ extension on ModelsService {
           );
         case FindingModel(:final loading) when loading && !wait:
           left = 0;
-        case FindingModel(:final find):
+        case FindingModel(:final find, :final again):
           try {
-            await find();
+            await (wait ? again : find)();
           } on Object catch (error) {
             DebugLogger.warning(
               'saved-model-unresolved',
@@ -184,9 +184,9 @@ extension on ModelsService {
     }
     // Sends reconsider the default once the catalog arrives.
     try {
-      await _container.read(libreChatModelCatalogProvider.future);
+      await _container.read(libreChatCatalogForSendProvider)();
     } on Object {
-      // A refresh that failed keeps the models it last listed.
+      // Those listed already may still have one.
     }
     try {
       return among(await _models());
