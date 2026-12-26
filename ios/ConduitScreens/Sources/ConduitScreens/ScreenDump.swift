@@ -85,7 +85,7 @@
       {
         walk.modal = container
       }
-      walk.view(window, parent: nil, clip: nil, exposedAbove: true)
+      walk.view(window, parent: nil, clip: nil, fixed: nil, exposedAbove: true)
       let insets = window.safeAreaInsets
       var out: [String: Any] = [
         "platform": "ios",
@@ -160,8 +160,12 @@
       }
 
       /// `clip`: what ancestors that clip leave, scrollers excepted, in the
-      /// window's space. `exposedAbove`: no ancestor hides its elements.
-      mutating func view(_ v: UIView, parent: String?, clip: CGRect?, exposedAbove: Bool) {
+      /// window's space. `fixed`: what those inside the nearest scroller
+      /// leave: no scrolling brings the rest in. `exposedAbove`: no ancestor
+      /// hides its elements.
+      mutating func view(
+        _ v: UIView, parent: String?, clip: CGRect?, fixed: CGRect?, exposedAbove: Bool
+      ) {
         let me = id()
         let frame = v.convert(v.bounds, to: window)
         let traits = v.accessibilityTraits
@@ -186,9 +190,10 @@
         }
         if let control = v as? UIControl, control.isUserInteractionEnabled {
           node["enabled"] = control.isEnabled
-          node["hit"] = hitSize(control)
-        } else if traits.contains(.notEnabled) {
-          node["enabled"] = false
+          node["hit"] = hitSize(control, within: fixed)
+        } else {
+          if traits.contains(.notEnabled) { node["enabled"] = false }
+          if let fixed, kind(of: v) == "control" { node["hit"] = size(met(frame, fixed)) }
         }
         let exposed = exposedAbove && !unseen && v.isAccessibilityElement
         var a11y: [String: Any] = ["exposed": exposed, "role": role(traits)]
@@ -199,26 +204,28 @@
         nodes.append(node)
 
         var inner = clip
+        var innerFixed = v is UIScrollView ? nil : fixed
         if v.clipsToBounds, !(v is UIScrollView), v !== window {
-          // Disjoint clips meet in `CGRect.null`, whose infinite origin
-          // JSON cannot hold; an empty rect where the clip was hides as well.
-          let met = inner.map { $0.intersection(frame) } ?? frame
-          inner = met.isNull ? CGRect(origin: frame.origin, size: .zero) : met
+          inner = met(frame, inner)
+          innerFixed = met(frame, innerFixed)
         }
         // UIKit keeps a hidden view's whole subtree from VoiceOver.
         let childrenExposed = exposedAbove && !unseen && !v.accessibilityElementsHidden
         for sub in v.subviews {
-          view(sub, parent: me, clip: inner, exposedAbove: childrenExposed)
+          view(sub, parent: me, clip: inner, fixed: innerFixed, exposedAbove: childrenExposed)
         }
         // Elements that are not views: SwiftUI's, and Flutter's semantics.
         if let elements = v.accessibilityElements {
           for case let element as NSObject in elements where !(element is UIView) {
-            self.element(element, parent: me, exposedAbove: childrenExposed, depth: 0)
+            self.element(
+              element, parent: me, fixed: innerFixed, exposedAbove: childrenExposed, depth: 0)
           }
         }
       }
 
-      mutating func element(_ e: NSObject, parent: String, exposedAbove: Bool, depth: Int) {
+      mutating func element(
+        _ e: NSObject, parent: String, fixed: CGRect?, exposedAbove: Bool, depth: Int
+      ) {
         guard depth < 64 else { return }
         let me = id()
         let frame = window.convert(e.accessibilityFrame, from: nil)
@@ -233,12 +240,13 @@
             ? "control" : traits.contains(.staticText) ? "text" : "container",
         ]
         if traits.contains(.notEnabled) { node["enabled"] = false }
+        if let fixed, isControl(traits) { node["hit"] = size(met(frame, fixed)) }
         if traits.contains(.staticText), let label = e.accessibilityLabel { node["text"] = label }
         nodes.append(node)
         for case let child as NSObject in e.accessibilityElements ?? [] where !(child is UIView) {
           element(
-            child, parent: me, exposedAbove: exposedAbove && !e.accessibilityElementsHidden,
-            depth: depth + 1)
+            child, parent: me, fixed: fixed,
+            exposedAbove: exposedAbove && !e.accessibilityElementsHidden, depth: depth + 1)
         }
       }
 
@@ -265,9 +273,19 @@
         return named.filter { traits.contains($0.0) }.map(\.1).joined(separator: ",")
       }
 
+      /// What `clip` leaves of `frame`. Disjoint ones meet in `CGRect.null`,
+      /// whose infinite origin JSON cannot hold; an empty rect hides as well.
+      func met(_ frame: CGRect, _ clip: CGRect?) -> CGRect {
+        let met = clip.map { $0.intersection(frame) } ?? frame
+        return met.isNull ? CGRect(origin: frame.origin, size: .zero) : met
+      }
+
+      func size(_ r: CGRect) -> [String: Any] { ["w": r.width, "h": r.height] }
+
       /// The area a tap lands in: the control's box widened by however far
-      /// `point(inside:)` answers past it, up to 22 pt each side.
-      func hitSize(_ v: UIView) -> [String: Any] {
+      /// `point(inside:)` answers past it, up to 22 pt each side, less what
+      /// `fixed`, in the window's space, cuts of it.
+      func hitSize(_ v: UIView, within fixed: CGRect?) -> [String: Any] {
         let b = v.bounds
         func reach(_ step: (CGFloat) -> CGPoint) -> CGFloat {
           var past: CGFloat = 0
@@ -278,7 +296,10 @@
         let right = reach { CGPoint(x: b.maxX + $0 - 0.01, y: b.midY) }
         let top = reach { CGPoint(x: b.midX, y: b.minY - $0) }
         let bottom = reach { CGPoint(x: b.midX, y: b.maxY + $0 - 0.01) }
-        return ["w": b.width + left + right, "h": b.height + top + bottom]
+        let whole = CGRect(
+          x: b.minX - left, y: b.minY - top, width: b.width + left + right,
+          height: b.height + top + bottom)
+        return size(met(whole, fixed.map { v.convert($0, from: window) }))
       }
 
       func describeText(of v: UIView, into node: inout [String: Any]) {

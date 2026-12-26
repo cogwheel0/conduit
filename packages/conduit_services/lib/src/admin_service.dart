@@ -263,7 +263,7 @@ final class AdminService {
             ),
             _ => result(
               AdminChangeOutcome.refused,
-              refusal: _refusals[e.refusal ?? OpenWebUiAdminRefusal.other],
+              refusal: _refusalOf(e),
             ),
           };
         }
@@ -317,7 +317,7 @@ final class AdminService {
               outcome = AdminChangeOutcome.unknown;
             case _:
               outcome = AdminChangeOutcome.refused;
-              refusal = _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
+              refusal = _refusalOf(e);
           }
         }
         _stillIn(accountId, session, api, snapshot);
@@ -1433,7 +1433,7 @@ final class AdminService {
               refusal = AdminRefusal.notFound;
             case _:
               outcome = AdminChangeOutcome.refused;
-              refusal = _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
+              refusal = _refusalOf(e);
           }
         }
         _stillIn(accountId, session, api, snapshot);
@@ -1795,8 +1795,7 @@ final class AdminService {
               return _importGroupGone(held, k.line);
             case _:
               held.outcomes[k.line] = _Outcome.refused;
-              held.refusals[k.line] =
-                  _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
+              held.refusals[k.line] = _refusalOf(e);
           }
         } finally {
           // Out, and ended some other way (another account took over as it
@@ -2177,6 +2176,11 @@ final class AdminService {
     AdminUserSort.lastActive: OpenWebUiUserSort.lastActive,
     AdminUserSort.created: OpenWebUiUserSort.created,
   };
+
+  static AdminRefusal? _refusalOf(OpenWebUiAdminException e) =>
+      e.failure == OpenWebUiAdminFailure.notSent
+      ? AdminRefusal.notSent
+      : _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
 
   static const _refusals = <OpenWebUiAdminRefusal, AdminRefusal>{
     OpenWebUiAdminRefusal.prohibited: AdminRefusal.prohibited,

@@ -77,8 +77,9 @@ final class CallWindow {
     }
   }
 
-  /// The user says [text] in listen [listen]; [end]: the pause ends it.
-  void say(int listen, String text, {bool end = true}) {
+  /// The user says [text] in listen [listen], heard by this computer's own
+  /// recognizer in [language] or else by a server; [end]: the pause ends it.
+  void say(int listen, String text, {bool end = true, String? language}) {
     calls
       ..report(
         CallReport(kind: CallReportKind.level, listen: listen, level: 0.6),
@@ -89,6 +90,7 @@ final class CallWindow {
           listen: listen,
           text: text,
           done: true,
+          language: language,
         ),
       );
     if (end) {

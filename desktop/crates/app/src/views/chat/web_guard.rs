@@ -20,6 +20,8 @@
 //!   Where the web view is now plays no part, so a click on another control
 //!   in the same place never counts. Each one opens at most one link — a
 //!   page can't open tabs on its own, whatever its scripts post.
+//! * **Esc counts only when it was pressed.** A page may say that it was, and
+//!   is believed as a link is ([`take_escape`]).
 
 use std::time::{Duration, Instant};
 
@@ -116,12 +118,13 @@ pub fn post_script(payload: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::{Guard, guard, take_activation};
+pub use macos::{Guard, guard, take_activation, take_escape};
 
 #[cfg(target_os = "macos")]
 mod macos {
     use std::cell::RefCell;
     use std::ptr::{NonNull, null_mut};
+    use std::thread::LocalKey;
     use std::time::Instant;
 
     use block2::RcBlock;
@@ -148,11 +151,15 @@ mod macos {
 
     thread_local! {
         static GATE: RefCell<Gate<Target>> = RefCell::new(Gate::default());
+        /// The last Esc.
+        static ESCAPE: RefCell<Gate<Target>> = RefCell::new(Gate::default());
         static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     }
 
     /// Return, keypad Enter and Space: the keys that follow a focused link.
     const ACTIVATING_KEYS: [u16; 3] = [36, 76, 49];
+
+    const ESCAPE_KEY: u16 = 53;
 
     /// Watches the app's clicks and key presses, once.
     fn watch() {
@@ -183,9 +190,14 @@ mod macos {
                 NSEventType::LeftMouseUp => {
                     GATE.with(|g| g.borrow_mut().release(Instant::now()));
                 }
-                NSEventType::KeyDown if ACTIVATING_KEYS.contains(&e.keyCode()) => {
+                NSEventType::KeyDown => {
+                    let gate = match e.keyCode() {
+                        ESCAPE_KEY => &ESCAPE,
+                        key if ACTIVATING_KEYS.contains(&key) => &GATE,
+                        _ => return event.as_ptr(),
+                    };
                     if let Some(target) = e.window(mtm).and_then(|w| w.firstResponder()) {
-                        GATE.with(|g| g.borrow_mut().record(Instant::now(), Target::Key(target)));
+                        gate.with(|g| g.borrow_mut().record(Instant::now(), Target::Key(target)));
                     }
                 }
                 _ => {}
@@ -217,9 +229,18 @@ mod macos {
     /// Whether `webview` may open a link now (and uses up the click or key
     /// press that lets it).
     pub fn take_activation(webview: &wry::WebView) -> bool {
+        take(&GATE, webview)
+    }
+
+    /// Whether Esc was pressed in `webview` a moment ago (and uses it up).
+    pub fn take_escape(webview: &wry::WebView) -> bool {
+        take(&ESCAPE, webview)
+    }
+
+    fn take(gate: &'static LocalKey<RefCell<Gate<Target>>>, webview: &wry::WebView) -> bool {
         use wry::WebViewExtMacOS as _;
         let webview = webview.webview();
-        GATE.with(|g| {
+        gate.with(|g| {
             g.borrow_mut()
                 .take(Instant::now(), |target| inside(&webview, target))
         })
