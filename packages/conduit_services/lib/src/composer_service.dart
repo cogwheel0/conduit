@@ -669,6 +669,7 @@ final class ComposerService {
     final q = query.trim().toLowerCase();
     var users = const <MentionTarget>[];
     var channels = const <MentionTarget>[];
+    final failures = ComposerSearchFailures(api);
     await Future.wait<void>(<Future<void>>[
       () async {
         try {
@@ -677,7 +678,8 @@ final class ComposerService {
             for (final user in page.items.take(_mentionsPerKind))
               MentionTarget(id: user.id, name: user.name, detail: user.email),
           ];
-        } on Object catch (error) {
+        } on Object catch (error, stack) {
+          await failures.add(error, stack);
           DebugLogger.error(
             'users-failed',
             scope: 'daemon/composer',
@@ -698,7 +700,8 @@ final class ComposerService {
                   detail: _text(row['description']),
                 ),
           ].take(_mentionsPerKind).toList();
-        } on Object catch (error) {
+        } on Object catch (error, stack) {
+          await failures.add(error, stack);
           DebugLogger.error(
             'channels-failed',
             scope: 'daemon/composer',
@@ -708,6 +711,7 @@ final class ComposerService {
       }(),
     ]);
     account.require('the mentions are answered');
+    failures.throwUnless(found: users.isNotEmpty || channels.isNotEmpty);
     return MentionList(users: users, channels: channels);
   }
 
