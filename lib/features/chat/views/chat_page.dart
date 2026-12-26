@@ -2815,6 +2815,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ProviderScope.containerOf(context, listen: false),
         (agreed) =>
             launcher.launch(startNewConversation: false, agreed: agreed),
+        // Only the system's own alert shows over the native page.
+        onAsk: () {
+          if (!PlatformUiCapabilities.usesNativeIOS26) {
+            _nativePage?.flutterPageNeeded();
+          }
+        },
+        tell: _nativePage?.composerNotice,
       );
     } catch (error, stackTrace) {
       DebugLogger.error(

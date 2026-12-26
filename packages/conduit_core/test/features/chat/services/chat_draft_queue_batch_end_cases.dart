@@ -173,6 +173,10 @@ void _batchEndCases() {
         if (what == 'removed') s.queue.removeDraft(chosen.id);
         await refused();
 
+        // Asked about a queue that is not the open one.
+        s.queue.retryAdmission(agreed: yes, queueId: 'another');
+        await pumpEventQueue();
+        check(sent).isEmpty();
         s.queue.retryAdmission(agreed: yes, draftId: chosen.id);
         await pumpEventQueue();
         await refused();

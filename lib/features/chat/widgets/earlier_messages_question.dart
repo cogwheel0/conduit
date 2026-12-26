@@ -19,24 +19,34 @@ import 'temporary_chat_refused_notice.dart';
 /// so ([TemporaryChatCannotGoOnException]), and it did not run either. What else
 /// refuses it is thrown as it is.
 ///
+/// Where [context]'s own notices would be hidden, [tell] says them, and answers
+/// whether it did. [onAsk] runs before the question shows.
+///
 /// Through [container], which outlives the widget that asks: the page is drawn
 /// again under the chat's new id.
 Future<bool> runAskingForEarlierMessages(
   BuildContext context,
   ProviderContainer container,
-  Future<void> Function(EarlierMessagesYes? agreed) turn,
-) async {
+  Future<void> Function(EarlierMessagesYes? agreed) turn, {
+  void Function()? onAsk,
+  bool Function(String message)? tell,
+}) async {
   EarlierMessagesYes? agreed;
   while (true) {
     try {
       await turn(agreed);
       return true;
     } on EarlierMessagesNotSent catch (refusal) {
+      onAsk?.call();
       if (!context.mounted) return false;
-      agreed = await _yesTo(context, container, refusal.earlier);
+      agreed = await _yesTo(context, container, refusal.earlier, tell);
       if (agreed == null) return false;
     } on TemporaryChatCannotGoOnException catch (refusal) {
-      if (context.mounted) showTemporaryChatRefused(context, refusal);
+      if (!context.mounted) return false;
+      final words = AppLocalizations.of(context)!.temporaryChatCannotGoOn;
+      if (!(tell?.call(words) ?? false)) {
+        showTemporaryChatRefused(context, refusal);
+      }
       return false;
     }
   }
@@ -46,6 +56,7 @@ Future<EarlierMessagesYes?> _yesTo(
   BuildContext context,
   ProviderContainer container,
   EarlierMessages earlier,
+  bool Function(String message)? tell,
 ) async {
   final l10n = AppLocalizations.of(context)!;
   if (!await ThemedDialogs.confirm(
@@ -66,7 +77,11 @@ Future<EarlierMessagesYes?> _yesTo(
     await readyToTakeEarlierMessages(container, yes);
     return yes;
   } on ChatBackendNotReadyException catch (error) {
-    if (context.mounted) showChatBackendNotReady(context, error.reason);
+    if (!context.mounted) return null;
+    if (!(tell?.call(chatBackendNotReadyMessage(l10n, error.reason)) ??
+        false)) {
+      showChatBackendNotReady(context, error.reason);
+    }
   } catch (error, stackTrace) {
     DebugLogger.error(
       'earlier-messages-not-ready',
@@ -74,7 +89,7 @@ Future<EarlierMessagesYes?> _yesTo(
       error: error.runtimeType,
       stackTrace: stackTrace,
     );
-    if (context.mounted) {
+    if (context.mounted && !(tell?.call(l10n.errorMessage) ?? false)) {
       AdaptiveSnackBar.show(
         context,
         message: l10n.errorMessage,
@@ -90,6 +105,10 @@ String _serverOf(EarlierMessages earlier) => switch (earlier.serverHost) {
   null => earlier.server,
 };
 
+/// Which model the turn is on, and that the chat's messages go to its server.
+String earlierMessagesGoTo(AppLocalizations l10n, EarlierMessages earlier) =>
+    l10n.earlierMessagesMessage(earlier.model, _serverOf(earlier));
+
 /// What the question says under its title. [staysTemporary]: said unless the
 /// account's chats all are.
 String earlierMessagesQuestion(
@@ -97,7 +116,7 @@ String earlierMessagesQuestion(
   EarlierMessages earlier, {
   required bool staysTemporary,
 }) => [
-  l10n.earlierMessagesMessage(earlier.model, _serverOf(earlier)),
+  earlierMessagesGoTo(l10n, earlier),
   if (staysTemporary) l10n.earlierMessagesStaysTemporary,
   if (earlier.hasDocuments) l10n.earlierMessagesDocuments,
 ].join(' ');

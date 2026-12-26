@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
+import 'package:conduit/features/chat/widgets/earlier_messages_question.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -16,6 +17,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -53,6 +55,9 @@ const _chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
 final class _Server implements HttpClientAdapter {
   final asked = <List<Object?>>[];
 
+  /// Whether it fails at the account's settings, which a yes waits for.
+  bool failsSettings = false;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -75,6 +80,12 @@ final class _Server implements HttpClientAdapter {
       };
     }
     if (options.path == '/api/v1/users/user/settings') {
+      if (failsSettings) {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'No route to the harbor',
+        );
+      }
       body = const {'ui': <String, dynamic>{}};
     }
     return ResponseBody.fromString(
@@ -168,6 +179,7 @@ void main() {
     bool enforced = false,
     bool file = false,
     bool mayHaveOne = true,
+    List<String>? sentByQueue,
   }) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -205,6 +217,22 @@ void main() {
         toolsListProvider.overrideWith(_Tools.new),
         voiceCallLauncherProvider.overrideWith(_Calls.new),
         if (file) attachedFilesProvider.overrideWith(_Tray.new),
+        if (sentByQueue != null)
+          chatDraftQueueSendProvider.overrideWithValue((
+            ref,
+            text,
+            fileIds, {
+            required attachmentStates,
+            toolIds,
+            contextAttachments,
+            onAssistantPlaceholderCreated,
+            onCommitted,
+            agreed,
+          }) async {
+            requireEarlierMessagesSent(ref, agreed);
+            sentByQueue.add(text);
+            onCommitted?.call();
+          }),
         currentUserProvider2.overrideWithValue(
           const User(
             id: 'me',
@@ -528,4 +556,150 @@ void main() {
       expect(container.read(activeChatDraftQueueProvider), isNull);
     });
   }
+
+  /// A message that waits for its Send, with the queue's sheet open.
+  Future<void> waitingInSheet(WidgetTester tester, String words) async {
+    final messages = container.read(chatMessagesProvider.notifier);
+    messages.updateMessageById('a1', (m) => m.copyWith(isStreaming: true));
+    await tester.pump();
+    container.read(chatDraftQueueProvider.notifier).enqueue(words);
+    messages.finishStreaming();
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('chat-draft-queue-row')));
+    await settle(tester);
+  }
+
+  final sheet = find.byKey(const Key('chat-draft-queue-sheet'));
+
+  testWidgets('a queue that waits for a yes says in the app\'s words why', (
+    tester,
+  ) async {
+    await mount(tester);
+    await waitingInSheet(tester, 'Low tide?');
+    final words = en.earlierMessagesMessage('Harbor', 'Home');
+    expect(
+      find.descendant(of: sheet, matching: find.text(words)),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Try again'), findsNothing);
+  });
+
+  testWidgets('what a yes from the queue\'s sheet then meets is said in the '
+      'sheet, and nothing is sent', (tester) async {
+    await mount(tester);
+    await waitingInSheet(tester, 'Low tide?');
+    server.failsSettings = true;
+    await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
+    await settle(tester);
+    await answer(tester, en.send);
+    expect(
+      find.descendant(
+        of: sheet,
+        matching: find.byKey(const Key('chat-draft-queue-notice')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(SnackBar), findsNothing);
+    expect(server.asked, isEmpty);
+    expect(chat(), _chatId);
+
+    // The next Send takes the words away, and goes on.
+    server.failsSettings = false;
+    await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
+    await settle(tester);
+    expect(find.byKey(const Key('chat-draft-queue-notice')), findsNothing);
+    await answer(tester, en.send);
+    expect(server.asked, hasLength(1));
+  });
+
+  testWidgets("a yes for one chat's queue lets nothing of another go that is "
+      'open by then', (tester) async {
+    final sent = <String>[];
+    await mount(tester, sentByQueue: sent);
+    final open = container.read(activeConversationProvider.notifier);
+    final messages = container.read(chatMessagesProvider.notifier);
+    final temporary = container.read(activeConversationProvider)!;
+    // Its queue waits for the person after an answer that failed.
+    final other = withChatStorageProvenance(
+      temporary.copyWith(id: 'harbor-log', metadata: const {}),
+      ChatStorageKind.openWebUi,
+    );
+    void pick() {
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      container.read(selectedModelProvider.notifier).set(_model);
+    }
+
+    open.set(other);
+    pick();
+    await tester.pump();
+    messages.updateMessageById('a1', (m) => m.copyWith(isStreaming: true));
+    await tester.pump();
+    container.read(chatDraftQueueProvider.notifier).enqueue('Of another chat');
+    messages.updateMessageById(
+      'a1',
+      (m) => m.copyWith(error: const ChatMessageError(content: 'No answer')),
+    );
+    messages.finishStreaming();
+    await settle(tester);
+    ChatDraftQueue? waits() => container.read(activeChatDraftQueueProvider);
+    expect(waits()?.held, isTrue);
+
+    open.set(temporary);
+    pick();
+    await settle(tester);
+    await waitingInSheet(tester, 'Low tide?');
+    await tester.tap(find.byKey(const Key('chat-draft-queue-retry')));
+    await settle(tester);
+    expect(question, findsOneWidget);
+    open.set(other);
+    pick();
+    await settle(tester);
+    await tester.tap(find.text(en.send).last);
+    await settle(tester);
+
+    expect(question, findsNothing);
+    expect(sent, isEmpty);
+    expect(waits()?.drafts.map((draft) => draft.text), ['Of another chat']);
+    expect(waits()?.held, isTrue);
+  });
+
+  testWidgets(
+    'where the page\'s own notices are hidden, it is told what to say '
+    'and that a question comes',
+    (tester) async {
+      await mount(tester);
+      final context = tester.element(find.byType(ChatPage));
+      final told = <String>[];
+      var asks = 0;
+      Future<bool> run(Future<void> Function(EarlierMessagesYes?) turn) =>
+          runAskingForEarlierMessages(
+            context,
+            container,
+            turn,
+            onAsk: () => asks++,
+            tell: (message) {
+              told.add(message);
+              return true;
+            },
+          );
+
+      expect(
+        await run((_) async => throw const TemporaryChatCannotGoOnException()),
+        isFalse,
+      );
+      expect(told, [en.temporaryChatCannotGoOn]);
+      expect(asks, 0);
+
+      server.failsSettings = true;
+      final ran = run(
+        (agreed) async => requireEarlierMessagesSent(container, agreed),
+      );
+      await settle(tester);
+      expect(asks, 1);
+      await answer(tester, en.send);
+      expect(await ran, isFalse);
+      expect(told, hasLength(2));
+      expect(find.byType(SnackBar), findsNothing);
+    },
+  );
 }

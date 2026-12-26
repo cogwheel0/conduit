@@ -650,9 +650,17 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   ///
   /// With [draftId], a refused Send Now ([sendNow]) goes on: that draft alone is
   /// the batch, and the others wait for its answer. Gone by now, nothing goes.
-  void retryAdmission({EarlierMessagesYes? agreed, String? draftId}) {
+  ///
+  /// With [queueId], what waits in that queue was asked about: nothing goes when
+  /// another chat's is open by now.
+  void retryAdmission({
+    EarlierMessagesYes? agreed,
+    String? draftId,
+    String? queueId,
+  }) {
     final queue = _active;
     if (queue == null || !(queue.admissionFailed || queue.held)) return;
+    if (queueId != null && queue.id != queueId) return;
     if (draftId != null && queue.draftById(draftId) == null) return;
     if (agreed == null) {
       _agreed.remove(queue.id);
