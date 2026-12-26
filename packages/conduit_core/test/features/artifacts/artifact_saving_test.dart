@@ -22,6 +22,9 @@ final class _Server implements ApiService {
   /// What it says instead of an answer once it saved.
   ArtifactRefusal? losesAnswer;
   bool unreachable = false;
+
+  /// Why it does not say what it has.
+  ArtifactRefusal? hides;
   Completer<void>? holds;
   final saved = <(String, Object?)>[];
   final clients = <String>{};
@@ -33,9 +36,13 @@ final class _Server implements ApiService {
       : (title: 'Packing', mayWrite: mayWrite);
 
   @override
-  Future<Map<String, dynamic>> getArtifactState(String id) async => unreachable
-      ? throw const ArtifactRefusedException(ArtifactRefusal.offline)
-      : state;
+  Future<Map<String, dynamic>> getArtifactState(String id) async {
+    if (hides case final reason?) throw ArtifactRefusedException(reason);
+    if (unreachable) {
+      throw const ArtifactRefusedException(ArtifactRefusal.offline);
+    }
+    return state;
+  }
 
   @override
   Future<void> saveArtifactState(
@@ -384,6 +391,15 @@ void main() {
       final sent = server.saved.length;
       check(await set('more', 1))
           .deepEquals(refused(sequence, strings.artifactSaveOffline, shown()));
+      for (final (reason, words) in [
+        (ArtifactRefusal.notAllowed, strings.artifactSaveNotAllowed),
+        (ArtifactRefusal.gone, strings.artifactGone),
+        (ArtifactRefusal.failed, strings.artifactSaveFailed),
+      ]) {
+        server.hides = reason;
+        check(await set('more', 1)).deepEquals(refused(sequence, words, shown()));
+      }
+      server.hides = null;
       check(server.saved).length.equals(sent);
       // The server says what it has: the page hears it, and goes on.
       server
@@ -404,6 +420,17 @@ void main() {
       }
       check(await set('more', 2))
           .deepEquals(refused(sequence, strings.artifactSaveOffline, shown()));
+
+      // Closed while a save is on its way: nothing is told, what the server
+      // said before it neither.
+      server
+        ..unreachable = false
+        ..holds = Completer();
+      final onItsWay = set('more', 2);
+      await pumpEventQueue();
+      saving.close();
+      server.holds!.complete();
+      check(await onItsWay).isEmpty();
     },
   );
 

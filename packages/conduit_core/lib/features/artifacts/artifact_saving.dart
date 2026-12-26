@@ -159,16 +159,21 @@ final class ArtifactSaving {
     }
     final settled = await _readState();
     if (_closed.isCompleted) return const [];
-    if (settled == null) {
-      final strings = _strings();
-      return _refused(
-        id,
-        _unreadable == ArtifactRefusal.offline
-            ? strings.artifactSaveOffline
-            : strings.artifactSaveFailed,
-      );
-    }
-    return [_settles(settled), ...await _save(id, key, value, length)];
+    if (settled == null) return _refused(id, _why(_unreadable, sent: false));
+    final told = await _save(id, key, value, length);
+    if (_closed.isCompleted) return const [];
+    return [_settles(settled), ...told];
+  }
+
+  /// What a save says that was refused for [reason].
+  String _why(ArtifactRefusal? reason, {required bool sent}) {
+    final strings = _strings();
+    return switch (reason) {
+      ArtifactRefusal.offline when !sent => strings.artifactSaveOffline,
+      ArtifactRefusal.notAllowed => strings.artifactSaveNotAllowed,
+      ArtifactRefusal.gone => strings.artifactGone,
+      _ => strings.artifactSaveFailed,
+    };
   }
 
   Future<List<String>> _save(
@@ -226,12 +231,7 @@ final class ArtifactSaving {
           const DeepCollectionEquality().equals(_state[key], value)) {
         return _saved(id, settled);
       }
-      return _refused(id, switch (refused.reason) {
-        ArtifactRefusal.offline when !sent => strings.artifactSaveOffline,
-        ArtifactRefusal.notAllowed => strings.artifactSaveNotAllowed,
-        ArtifactRefusal.gone => strings.artifactGone,
-        _ => strings.artifactSaveFailed,
-      });
+      return _refused(id, _why(refused.reason, sent: sent));
     }
   }
 
