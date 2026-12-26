@@ -74,3 +74,16 @@ extension EmbedDocuments {
     return (try? await client.call(Methods.EmbedsArtifactMessage.self, message)) ?? ArtifactPageAnswer()
   }
 }
+
+extension ArtifactPageAnswer {
+  /// Hands `deliver` to the page's `conduitDeliver`, by `run`, which runs a
+  /// script there. In one script: another answer's messages must not come
+  /// between, or a value that was refused could stay on the page.
+  @MainActor
+  func handOver(run: (String) async -> Void) async {
+    let calls = deliver.compactMap { message in
+      (try? JSONEncoder().encode(message)).map { "conduitDeliver(\(String(decoding: $0, as: UTF8.self)));" }
+    }
+    if !calls.isEmpty { await run((calls + ["null"]).joined(separator: "\n")) }
+  }
+}

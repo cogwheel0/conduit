@@ -201,4 +201,24 @@ final class TranscriptEmbedsTests: XCTestCase {
     XCTAssertEqual(
       host.params(Methods.EmbedsArtifactMessage.self), [ArtifactPageMessage(pageId: "p1", closed: true)])
   }
+
+  /// Two changes refused together: the page takes each answer whole, though it
+  /// runs a script only after a while.
+  func testTwoAnswersReachAPageOneAfterTheOther() async {
+    var ran = ""
+    let run = { (script: String) in
+      await Task.yield()
+      ran += script + "\n"
+    }
+    let first = ArtifactPageAnswer(deliver: ["{\"state\":1}", "</first>"])
+    async let one: Void = first.handOver(run: run)
+    async let other: Void = ArtifactPageAnswer(deliver: ["second", "\u{2028}"]).handOver(run: run)
+    _ = await (one, other)
+    await ArtifactPageAnswer().handOver(run: run)
+    let calls = ran.split(separator: "\n").filter { $0 != "null" }
+    XCTAssertEqual(calls.count, 4)
+    XCTAssertEqual(calls.first { $0.contains("state") }, #"conduitDeliver("{\"state\":1}");"#)
+    let starts = calls.map { $0.contains("state") || $0.contains("first") }
+    XCTAssertTrue([[true, true, false, false], [false, false, true, true]].contains(starts), "\(calls)")
+  }
 }

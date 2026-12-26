@@ -354,6 +354,18 @@ enum EmbedAddress {
       if addressHeight.constant != fits { addressHeight.constant = fits }
     }
 
+    /// Nothing more is saved from when the sheet is sure to close, not only
+    /// once it has moved out: at once by Done, and by a swipe as the finger
+    /// lets go of it.
+    override func viewWillDisappear(_ animated: Bool) {
+      super.viewWillDisappear(animated)
+      guard navigationController?.isBeingDismissed ?? isBeingDismissed else { return }
+      guard let transition = transitionCoordinator, transition.isInteractive else { return closeArtifact() }
+      transition.notifyWhenInteractionChanges { [weak self] in
+        if !$0.isCancelled { self?.closeArtifact() }
+      }
+    }
+
     /// Done or a swipe closed the sheet: its web view, and the process
     /// WebKit ran it in, go now.
     override func viewDidDisappear(_ animated: Bool) {
@@ -596,10 +608,7 @@ enum EmbedAddress {
           self.presentingViewController?.dismiss(animated: false)
           return
         }
-        for message in answer.deliver {
-          guard let literal = try? String(decoding: JSONEncoder().encode(message), as: UTF8.self) else { continue }
-          _ = try? await self.webView?.evaluateJavaScript("conduitDeliver(\(literal)); null")
-        }
+        await answer.handOver { [weak self] in _ = try? await self?.webView?.evaluateJavaScript($0) }
         if let title = answer.ask { self.askToSave(title, page: message.pageId) }
         if let link = answer.link { self.askToOpen(link) }
       }
