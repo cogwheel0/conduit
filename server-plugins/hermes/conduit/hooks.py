@@ -448,7 +448,7 @@ def _log_unwatched(kind: str) -> None:
 
 
 def _send_reply(job: _Job) -> None:
-    """Sends the reply if the watches read as its turn ended cover its chat."""
+    """Sends the reply if the watches read as its turn began or as it ended cover its chat."""
     now = time.time()
     try:
         session_id = _pushed_session(job.home, job.platform, job.session_id, job.watched)

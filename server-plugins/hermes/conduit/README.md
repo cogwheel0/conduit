@@ -141,7 +141,8 @@ would otherwise still match. It answers `{"ok": true, "ended": <how many>}`, and
 a session nobody watches is fine. When `state.db` can't be read to the end of
 that lineage it ends nothing and answers `{"ok": false, "error":
 "lineage_unavailable"}`. A reply is decided against the watches as its turn
-ends, and a waiting prompt's first push against those as it comes due, so a
+ends, and a waiting prompt's first push against those as it comes due; from
+version 1.2.3 on, the watches as that turn began count as well for both. So a
 `watch` or an `unwatch` landing while that push waits to be sent doesn't change
 it. A reply whose watch comes only after its turn ended is not pushed. From
 version 1.2.1, a prompt still open that no watch covers as it comes due is
