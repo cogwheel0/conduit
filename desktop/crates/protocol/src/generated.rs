@@ -17065,9 +17065,8 @@ pub struct ServerHttpsAddress {
     pub address: Option<String>,
 }
 
-/// Params for `servers.useHttps`: `accountId` or `server`, and the `address`
-/// that `servers.signInHttps` or `servers.httpsOffer` gave for it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Params for `servers.useHttps`: `accountId` or `server`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerUseHttpsRequest {
     /// The saved account whose server moves.
@@ -17076,7 +17075,14 @@ pub struct ServerUseHttpsRequest {
     /// The server about to be added, at its http address still.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<ServerDraft>,
-    pub address: String,
+    /// What `servers.signInHttps` or `servers.httpsOffer` gave for it: another
+    /// address is refused. Null for the https one of the address in use, as a
+    /// waiting message's card asks for it: the one saved beside it with the
+    /// same settings, which is used from then on, else the one those calls give
+    /// now. With none, nothing is saved (`ServerAddressProblemCode.unreachable`);
+    /// in use at https already, it is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// As in `ServerAddressSaveRequest`.
     #[serde(default)]
     pub send_session_confirmed: bool,
@@ -34661,7 +34667,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x4dd05af60b7d, // dto ServerRef
     0xc658b646802c, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
-    0x5ec63448e879, // dto ServerUseHttpsRequest
+    0xdfb88d5bc4dd, // dto ServerUseHttpsRequest
     0x52d8c5a35582, // dto ServerVersionRef
     0x9055f5085510, // dto ServerWrittenRowDto
     0x13b7186f2aad, // dto ServersChanged

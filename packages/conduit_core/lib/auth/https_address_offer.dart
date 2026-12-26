@@ -4,6 +4,7 @@ import '../features/tailscale/models/tailscale_models.dart'
     show ServerTailscaleRouting;
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
+import '../network/network_address.dart';
 import '../providers/app_providers.dart' show optimizedStorageServiceProvider;
 import '../providers/openwebui_route_resolver.dart';
 import '../services/api_service.dart';
@@ -146,6 +147,10 @@ final httpsSignInAddressProvider = FutureProvider.autoDispose
 /// exactly so, an account being added ([joining]) joins that
 /// one, and nothing moves.
 ///
+/// The write asks once more: with the account gone, or the address that moves no
+/// longer the one in use, as it was, nothing is saved, and that is a
+/// [ServerAddressProblem.serverMissing].
+///
 /// A reply arriving through the address in use ([replyArrives]) is asked about
 /// first, and again when one began before the write. Throws [HttpsMoveDeclined]
 /// when the user said no to one of the questions, or left.
@@ -164,6 +169,11 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
   if (!stillWanted()) throw const HttpsMoveDeclined();
   final inUse = storage.endpointSelection;
   final account = registry.account(server.id);
+  if (account == null && !joining) {
+    return const ServerAddressProblemFailure(
+      ServerAddressProblem.serverMissing,
+    );
+  }
   final from = _reachedAs(
     registry.servers.where(
       (saved) => account == null || saved.id == account.serverId,
@@ -177,6 +187,15 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
         : const ServerAddressProblemFailure(ServerAddressProblem.serverMissing);
   }
   final (saved, endpoint) = from;
+  final wasInUse = saved.selectedEndpoint(inUse[saved.id]).id == endpoint.id;
+  bool stillAsFound(OpenWebUiRegistry stored) =>
+      (account == null || stored.account(account.id)?.serverId == saved.id) &&
+      (!wasInUse ||
+          stored
+                  .server(saved.id)
+                  ?.selectedEndpoint(storage.endpointSelection[saved.id])
+                  .id ==
+              endpoint.id);
   final atHttps = server.copyWith(url: to);
   if (_reachedAs([saved], atHttps, inUse) case (_, final there)?) {
     final check = await checkServerAddressDraft(
@@ -195,19 +214,19 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
         );
       case ServerAddressAnswered():
     }
-    await _untilNoReplyIsCut(
+    final used = await _untilNoReplyIsCut(
       () => _useFirst(
         container,
         saved.id,
         there,
+        forAccount: account?.id,
         confirmChangingInUse: confirmChangingInUse,
         replyArrives: replyArrives,
         stillWanted: stillWanted,
       ),
     );
-    // Changed or removed while it was asked about: not the one agreed to.
-    final used = await _usedNow(container, saved.id);
-    return used?.id == there.id && used!.sameConnection(there)
+    // Else changed or removed while it was asked about: not the one agreed to.
+    return used
         ? null
         : const ServerAddressProblemFailure(ServerAddressProblem.serverMissing);
   }
@@ -218,7 +237,6 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
             ServerAddressProblem.differentServer,
           );
   }
-  final wasInUse = (await _usedNow(container, saved.id))?.id == endpoint.id;
   final draft = ServerAddressDraft.of(endpoint)..url = to;
   final check = await checkServerAddressDraft(
     container,
@@ -250,21 +268,11 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
           confirmChangingInUse: confirmChangingInUse,
           replyArrives: replyArrives,
           stillWanted: stillWanted,
+          stillAsFound: stillAsFound,
           servesRedirect: true,
         ),
       );
       return switch (outcome) {
-        ServerAddressSaved() when wasInUse => switch (await _usedNow(
-          container,
-          saved.id,
-        )) {
-          final used? when used.id == endpoint.id && _samePlace(used.url, to) =>
-            null,
-          // Another was chosen meanwhile, or that one changed again.
-          _ => const ServerAddressProblemFailure(
-            ServerAddressProblem.serverMissing,
-          ),
-        },
         ServerAddressSaved() => null,
         ServerAddressNotSaved(problem: null) => throw const HttpsMoveDeclined(),
         ServerAddressNotSaved(:final problem?) => ServerAddressProblemFailure(
@@ -274,26 +282,34 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
   }
 }
 
-/// The address [serverId] is used at now; null once it is gone.
-Future<OpenWebUiEndpoint?> _usedNow(
+/// The https address saved beside the http one [server], an account's
+/// connection, is reached at, with the same settings; null when there is none.
+Future<String?> savedHttpsAddress(
   ProviderContainer container,
-  String serverId,
+  ServerConfig server,
 ) async {
+  if (!_mayRedirect(server.url)) return null;
   final storage = container.read(optimizedStorageServiceProvider);
   final registry = await storage.getOpenWebUiRegistryStrict();
-  return registry
-      .server(serverId)
-      ?.selectedEndpoint(storage.endpointSelection[serverId]);
+  final saved = registry.server(registry.account(server.id)?.serverId ?? '');
+  if (saved == null) return null;
+  final secure = Uri.parse(server.url).replace(scheme: 'https');
+  return _reachedAs(
+    [saved],
+    server.copyWith(url: '$secure'),
+    storage.endpointSelection,
+  )?.$2.url;
 }
 
-/// Has [serverId] asked at its address [endpoint] first, and used there, unless
-/// that is another connection by now. The order alone moves nothing: a save
-/// keeps the address in use, and the resolver leaves it only once somebody is
-/// signed in.
-Future<void> _useFirst(
+/// Uses [serverId] at its address [endpoint] from now on, and puts that first.
+/// False, with nothing changed, when that is another connection by now or
+/// [forAccount] is gone. The order alone moves nothing: a save keeps the
+/// address in use, and the resolver leaves it only once somebody is signed in.
+Future<bool> _useFirst(
   ProviderContainer container,
   String serverId,
   OpenWebUiEndpoint endpoint, {
+  required String? forAccount,
   required Future<bool> Function() confirmChangingInUse,
   required bool Function() replyArrives,
   required bool Function() stillWanted,
@@ -303,42 +319,47 @@ Future<void> _useFirst(
     return route.serverId == serverId && route.endpointId != endpoint.id;
   }
 
-  // Asked again in each write, with nothing awaited between.
-  void requireFree() {
-    if (!stillWanted()) throw const HttpsMoveDeclined();
-    if (leavesAddressInUse() && replyArrives()) {
-      throw const ServerAddressReplyArriving();
-    }
-  }
+  bool accountThere(OpenWebUiRegistry stored) =>
+      forAccount == null || stored.account(forAccount)?.serverId == serverId;
 
   if (leavesAddressInUse() && !await confirmChangingInUse()) {
     throw const HttpsMoveDeclined();
   }
-  var unchanged = false;
-  await editServerAddresses(container, serverId, (endpoints) {
-    requireFree();
-    unchanged = endpoints.any(
-      (stored) => stored.id == endpoint.id && stored.sameConnection(endpoint),
-    );
-    return unchanged
-        ? serverAddressesInOrder(endpoints, [endpoint.id])
-        : endpoints;
-  });
-  if (!unchanged) return;
-  final changed = await container
-      .read(optimizedStorageServiceProvider)
-      .selectEndpoint(
-        serverId,
-        endpoint.id,
-        unchanged: endpoint,
-        canCommit: () {
-          requireFree();
-          return true;
-        },
-      );
+  final storage = container.read(optimizedStorageServiceProvider);
+  final changed = await storage.selectEndpoint(
+    serverId,
+    endpoint.id,
+    unchanged: endpoint,
+    // Asked in the write, with nothing awaited between.
+    canCommit: (stored) {
+      if (!stillWanted()) throw const HttpsMoveDeclined();
+      if (leavesAddressInUse() && replyArrives()) {
+        throw const ServerAddressReplyArriving();
+      }
+      return accountThere(stored);
+    },
+  );
+  if (!changed) {
+    // Refused, or in use there already.
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    final used = registry
+        .server(serverId)
+        ?.selectedEndpoint(storage.endpointSelection[serverId]);
+    if (used?.id != endpoint.id ||
+        !used!.sameConnection(endpoint) ||
+        !accountThere(registry)) {
+      return false;
+    }
+  }
+  await editServerAddresses(
+    container,
+    serverId,
+    (endpoints) => serverAddressesInOrder(endpoints, [endpoint.id]),
+  );
   if (changed) {
     await reloadAfterRoutesEdited(container, serverId, endpointId: endpoint.id);
   }
+  return true;
 }
 
 /// [save], from its questions on again when a reply began before it wrote.
@@ -389,7 +410,9 @@ Future<String?> _redirectTarget(String typed, AddressCheckRoute route) async {
   for (final server in registry.servers) {
     for (final endpoint in server.endpoints) {
       if ((server.id, endpoint.id) == but) continue;
-      if (_samePlace(endpoint.url, '$address')) return (server, endpoint);
+      if (sameServerAddress(endpoint.url, '$address')) {
+        return (server, endpoint);
+      }
     }
   }
   return null;
@@ -418,17 +441,17 @@ List<(OpenWebUiServer, OpenWebUiEndpoint)> _allReachedAs(
 ) => [
   for (final server in servers)
     for (final endpoint in server.endpoints)
-      if (_samePlace(endpoint.url, config.url) &&
+      if (sameServerAddress(endpoint.url, config.url) &&
           endpoint.carries(config.copyWith(url: endpoint.url)))
         (server, endpoint),
 ];
 
-/// Whether both are one address of a server, however written; a query or
-/// fragment is no part of it.
-bool _samePlace(String url, String other) {
+/// Whether both are one address of a server, however written, an international
+/// name included; a query or fragment is no part of it.
+bool sameServerAddress(String url, String other) {
   (String, String, int, String) place(Uri uri) => (
     uri.scheme,
-    uri.host.toLowerCase(),
+    networkHost(uri.host).toLowerCase(),
     uri.port,
     uri.path.replaceFirst(RegExp(r'/+$'), ''),
   );

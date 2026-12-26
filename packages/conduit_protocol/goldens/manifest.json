@@ -902,6 +902,7 @@
   "serverSummaryMinimal": "ServerSummary",
   "serverUseHttpsRequest": "ServerUseHttpsRequest",
   "serverUseHttpsRequestAdding": "ServerUseHttpsRequest",
+  "serverUseHttpsRequestInUse": "ServerUseHttpsRequest",
   "serverVersionRef": "ServerVersionRef",
   "serverWrittenRowDto": "ServerWrittenRowDto",
   "serversChanged": "ServersChanged",

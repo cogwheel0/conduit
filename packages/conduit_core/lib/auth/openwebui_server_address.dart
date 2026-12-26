@@ -1217,6 +1217,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
   required Future<bool> Function() confirmChangingInUse,
   required bool Function() stillWanted,
   bool Function()? replyArrives,
+  bool Function(OpenWebUiRegistry stored)? stillAsFound,
   bool servesRedirect = false,
 }) async {
   final storage = container.read(optimizedStorageServiceProvider);
@@ -1437,10 +1438,14 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
       editedFrom: editedFrom,
       // Asked again inside the write, about the address as stored then: a
       // reply that started since the question is never cut off unasked.
-      beforeWrite: replyArrives == null
+      beforeWrite: replyArrives == null && stillAsFound == null
           ? null
           : (stored, saving, accounts, activeId) {
-              if (changesInUseConnection(stored, saving, accounts, activeId) &&
+              if (stillAsFound?.call(accounts) == false) {
+                throw const _AddressGone();
+              }
+              if (replyArrives != null &&
+                  changesInUseConnection(stored, saving, accounts, activeId) &&
                   replyArrives()) {
                 throw const ServerAddressReplyArriving();
               }

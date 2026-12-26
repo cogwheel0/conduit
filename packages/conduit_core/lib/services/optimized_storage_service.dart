@@ -3068,7 +3068,7 @@ class OptimizedStorageService {
     String endpointId, {
     String? expectedCurrentId,
     OpenWebUiEndpoint? unchanged,
-    bool Function()? canCommit,
+    bool Function(OpenWebUiRegistry stored)? canCommit,
   }) {
     // Its read can run the migration too.
     return _synchronizedServerConfigsRead(() async {
@@ -3080,7 +3080,7 @@ class OptimizedStorageService {
       if (current == endpointId ||
           unchanged?.sameConnection(server.endpoint(endpointId)!) == false ||
           (expectedCurrentId != null && current != expectedCurrentId) ||
-          (canCommit != null && !canCommit())) {
+          (canCommit != null && !canCommit(registry))) {
         return false;
       }
       selection[serverId] = endpointId;

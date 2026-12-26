@@ -40527,14 +40527,19 @@ public struct ServerHttpsAddress: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `servers.useHttps`: [accountId] or [server], and the [address]
-/// that `servers.signInHttps` or `servers.httpsOffer` gave for it.
+/// Params for `servers.useHttps`: [accountId] or [server].
 public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
   /// The saved account whose server moves.
   public var accountId: String?
   /// The server about to be added, at its http address still.
   public var server: ServerDraft?
-  public var address: String
+  /// What `servers.signInHttps` or `servers.httpsOffer` gave for it: another
+  /// address is refused. Null for the https one of the address in use, as a
+  /// waiting message's card asks for it: the one saved beside it with the
+  /// same settings, which is used from then on, else the one those calls give
+  /// now. With none, nothing is saved ([ServerAddressProblemCode.unreachable]);
+  /// in use at https already, it is done.
+  public var address: String?
   /// As in [ServerAddressSaveRequest].
   public var sendSessionConfirmed: Bool
   public var stopReplies: Bool
@@ -40542,7 +40547,7 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
   public init(
     accountId: String? = nil,
     server: ServerDraft? = nil,
-    address: String,
+    address: String? = nil,
     sendSessionConfirmed: Bool = false,
     stopReplies: Bool = false
   ) {
@@ -40565,7 +40570,7 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
     self.server = try container.decodeIfPresent(ServerDraft.self, forKey: .server)
-    self.address = try container.decode(String.self, forKey: .address)
+    self.address = try container.decodeIfPresent(String.self, forKey: .address)
     self.sendSessionConfirmed = try container.decodeIfPresent(Bool.self, forKey: .sendSessionConfirmed) ?? false
     self.stopReplies = try container.decodeIfPresent(Bool.self, forKey: .stopReplies) ?? false
   }
@@ -40574,7 +40579,7 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
     try container.encodeIfPresent(self.server, forKey: .server)
-    try container.encode(self.address, forKey: .address)
+    try container.encodeIfPresent(self.address, forKey: .address)
     try container.encode(self.sendSessionConfirmed, forKey: .sendSessionConfirmed)
     try container.encode(self.stopReplies, forKey: .stopReplies)
   }
@@ -60134,7 +60139,7 @@ let wireEntries: [UInt64] = [
   0x4dd05af60b7d, // dto ServerRef
   0xc658b646802c, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
-  0x5ec63448e879, // dto ServerUseHttpsRequest
+  0xdfb88d5bc4dd, // dto ServerUseHttpsRequest
   0x52d8c5a35582, // dto ServerVersionRef
   0x9055f5085510, // dto ServerWrittenRowDto
   0x13b7186f2aad, // dto ServersChanged

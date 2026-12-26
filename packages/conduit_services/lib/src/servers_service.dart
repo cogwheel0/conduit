@@ -859,30 +859,84 @@ final class ServersService {
     );
   }
 
-  /// What the account's client found as it held a password back, else what the
-  /// server says now. The client has the server's certificate, which the
-  /// question goes without.
   Future<ServerHttpsAddress> signInHttps(SignInHttpsRequest request) async {
     final server = await _connectionOf(request.accountId);
     if (server == null) throw _notFound(request.accountId);
+    return ServerHttpsAddress(
+      address:
+          await _foundBySignIn(server, ldap: request.ldap) ??
+          await _askedForSignIn(server, ldap: request.ldap),
+    );
+  }
+
+  /// What the account's client found as it held a password back. The client has
+  /// the server's certificate, which [_askedForSignIn] goes without.
+  Future<String?> _foundBySignIn(
+    ServerConfig server, {
+    required bool ldap,
+  }) async {
     final active = await readSettled(_container, activeServerProvider.future);
     final api = _container.read(apiServiceProvider);
-    if (active?.id == server.id && api?.serverConfig.url == server.url) {
-      final found = api?.httpsOfPassword(ldap: request.ldap);
-      if (found != null) return ServerHttpsAddress(address: found);
-    }
+    return active?.id == server.id && api?.serverConfig.url == server.url
+        ? api?.httpsOfPassword(ldap: ldap)
+        : null;
+  }
+
+  Future<String?> _askedForSignIn(
+    ServerConfig server, {
+    required bool ldap,
+  }) async {
     final asking = httpsSignInAddressProvider((
       url: server.url,
       routing: server.tailscaleRouting,
       selfSigned: server.allowSelfSignedCertificates,
       headers: server.customHeaders.isNotEmpty,
-      ldap: request.ldap,
+      ldap: ldap,
     ));
     final kept = _container.listen(asking, (_, _) {});
     try {
-      return ServerHttpsAddress(address: await _container.read(asking.future));
+      return await _container.read(asking.future);
     } finally {
       kept.close();
+    }
+  }
+
+  /// The https addresses to use in place of [server]'s http one, each asked for
+  /// once the ones before were not it: the one saved beside it, and what
+  /// [signInHttps] and [httpsOffer] give.
+  Stream<String> _httpsOf(ServerConfig server, {String? accountId}) async* {
+    if (accountId != null) {
+      if (await savedHttpsAddress(_container, server) case final saved?) {
+        yield saved;
+      }
+      for (final ldap in [false, true]) {
+        if (await _foundBySignIn(server, ldap: ldap) case final found?) {
+          yield found;
+        }
+      }
+    }
+    final registry = await _storage.getOpenWebUiRegistryStrict();
+    final serverId = accountId == null
+        ? null
+        : registry.account(accountId)?.serverId;
+    final offered = await httpsAddressToOffer(
+      _container,
+      server,
+      serverId: serverId,
+      endpointId: serverId == null
+          ? null
+          : registry
+                .server(serverId)
+                ?.selectedEndpoint(_storage.endpointSelection[serverId])
+                .id,
+    );
+    if (offered != null) yield offered;
+    if (accountId != null) {
+      for (final ldap in [false, true]) {
+        if (await _askedForSignIn(server, ldap: ldap) case final asked?) {
+          yield asked;
+        }
+      }
     }
   }
 
@@ -901,13 +955,28 @@ final class ServersService {
         ? await _connectionOf(accountId!)
         : configOf(added, id: '', name: '', url: validateUrl(added.url));
     if (server == null) throw _notFound(accountId!);
-    final to = validateUrl(request.address);
-    if (!to.startsWith('https://') ||
-        Uri.parse(to).host != Uri.parse(server.url).host) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: "not the server's https address",
-      );
+    final address = request.address;
+    String? to;
+    await for (final https in _httpsOf(server, accountId: accountId)) {
+      if (address != null && !sameServerAddress(https, address)) continue;
+      to = https;
+      break;
+    }
+    if (to == null) {
+      if (address != null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: "not the server's https address",
+        );
+      }
+      return Uri.parse(server.url).isScheme('https')
+          ? const ServerAddressSaveResult(
+              outcome: ServerAddressChangeOutcome.done,
+            )
+          : const ServerAddressSaveResult(
+              outcome: ServerAddressChangeOutcome.notSaved,
+              problem: ServerAddressProblemCode.unreachable,
+            );
     }
     ServerAddressConfirmation? asked;
     String? host;
@@ -951,6 +1020,8 @@ final class ServersService {
         error: error,
         stackTrace: stackTrace,
       );
+      // Whether it was written is unknown: the readers look again.
+      _changed(null);
       return const ServerAddressSaveResult(
         outcome: ServerAddressChangeOutcome.notSaved,
         problem: ServerAddressProblemCode.serverError,

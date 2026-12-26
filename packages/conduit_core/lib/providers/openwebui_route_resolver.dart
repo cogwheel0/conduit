@@ -421,7 +421,7 @@ class OpenWebUiRouteResolver extends Notifier<OpenWebUiRouteStatus> {
           expectedCurrentId: current.id,
           // Asked again as the selection is made: a reply or a sign-in can
           // begin while it waits for storage.
-          canCommit: currentStillAnswers ? () => !_upgradeHeldBack() : null,
+          canCommit: currentStillAnswers ? (_) => !_upgradeHeldBack() : null,
         );
         // Even when a newer check has started: one that picks the same route
         // finds it already selected and leaves the configs alone, which would

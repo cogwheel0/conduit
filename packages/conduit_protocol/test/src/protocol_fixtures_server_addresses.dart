@@ -93,6 +93,9 @@ final Map<String, Object> serverAddressFixtures = <String, Object>{
     sendSessionConfirmed: true,
     stopReplies: true,
   ),
+  'serverUseHttpsRequestInUse': const ServerUseHttpsRequest(
+    accountId: '0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11',
+  ),
   'serverUseHttpsRequestAdding': const ServerUseHttpsRequest(
     server: ServerDraft(name: 'Lab', url: 'http://chat.example'),
     address: 'https://chat.example',

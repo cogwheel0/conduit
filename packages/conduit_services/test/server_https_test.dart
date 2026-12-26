@@ -4,6 +4,8 @@ library;
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -136,9 +138,92 @@ void main() {
     },
   );
 
+  /// Two addresses of [account]'s server, with [second] beside its own.
+  Future<void> save(AccountSummary account, OpenWebUiEndpoint second) => runtime
+      .container
+      .read(optimizedStorageServiceProvider)
+      .editServerEndpoints(
+        account.serverId,
+        (endpoints) => [endpoints.first, second],
+      );
+
+  Future<List<String>> addresses(AccountSummary account) async => [
+    for (final address in (await servers.addresses(
+      ServerRef(serverId: account.serverId),
+    )).addresses)
+      address.url,
+  ];
+
+  test('without an address, it is the https one of the address in use, saved '
+      'or found', () async {
+    final account = await add(http);
+    final asked = ServerUseHttpsRequest(accountId: account.id);
+    check((await servers.useHttps(asked)).outcome)
+        .equals(ServerAddressChangeOutcome.done);
+    check(await urls()).deepEquals([https]);
+    // In use at https already.
+    check((await servers.useHttps(asked)).outcome)
+        .equals(ServerAddressChangeOutcome.done);
+    check(await addresses(account)).deepEquals([https]);
+
+    final other = await add('http://else.example');
+    await save(
+      other,
+      OpenWebUiEndpoint(id: 'secure', url: 'https://else.example'),
+    );
+    final used = await servers.useHttps(
+      ServerUseHttpsRequest(accountId: other.id),
+    );
+    check(used.outcome).equals(ServerAddressChangeOutcome.done);
+    check(await addresses(other))
+        .deepEquals(['https://else.example', 'http://else.example']);
+    check(await urls()).contains('https://else.example');
+  });
+
+  test('without one to be found, nothing is saved', () async {
+    network.redirects = false;
+    final account = await add(http);
+    final moved = await servers.useHttps(
+      ServerUseHttpsRequest(accountId: account.id),
+    );
+    check(moved.outcome).equals(ServerAddressChangeOutcome.notSaved);
+    check(moved.problem).equals(ServerAddressProblemCode.unreachable);
+    check(await urls()).deepEquals([http]);
+  });
+
+  test('the offer for a host with an international name is taken', () async {
+    final account = await add('http://b\u00fccher.example');
+    // Saved as it was typed before names were written for lookups.
+    await runtime.container
+        .read(optimizedStorageServiceProvider)
+        .editServerEndpoints(
+          account.serverId,
+          (endpoints) => [
+            OpenWebUiEndpoint(
+              id: endpoints.single.id,
+              url: 'http://b\u00fccher.example',
+            ),
+          ],
+        );
+    final offer = await servers.httpsOffer(
+      const ServerHttpsOfferRequest(url: 'http://b\u00fccher.example'),
+    );
+    check(offer.address).isNotNull();
+    final moved = await servers.useHttps(
+      ServerUseHttpsRequest(accountId: account.id, address: offer.address),
+    );
+    check(moved.outcome).equals(ServerAddressChangeOutcome.done);
+    check((await urls()).single).startsWith('https://');
+  });
+
   test("only the server's own https address is taken", () async {
     final account = await add(http);
-    for (final address in ['https://else.example', 'http://chat.example']) {
+    for (final address in [
+      'https://else.example',
+      'http://chat.example',
+      'https://chat.example/elsewhere',
+      'https://chat.example:8443',
+    ]) {
       await check(
         servers.useHttps(
           ServerUseHttpsRequest(accountId: account.id, address: address),
@@ -149,7 +234,7 @@ void main() {
   });
 }
 
-/// chat.example, on loopback: http is sent on to https, which is an Open WebUI
+/// Any host, on loopback: http is sent on to https, which is an Open WebUI
 /// server.
 final class _RedirectsToHttps extends HttpOverrides {
   _RedirectsToHttps(this._owui, this._http);
@@ -168,7 +253,8 @@ final class _RedirectsToHttps extends HttpOverrides {
         ..statusCode = HttpStatus.movedPermanently
         ..headers.set(
           HttpHeaders.locationHeader,
-          'https://chat.example${request.uri}',
+          'https://${request.headers.value(HttpHeaders.hostHeader)}'
+          '${request.uri}',
         )
         ..close().ignore();
     });

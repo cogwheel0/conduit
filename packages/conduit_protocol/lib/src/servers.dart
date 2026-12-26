@@ -509,8 +509,7 @@ abstract class ServerHttpsAddress with _$ServerHttpsAddress {
       _$ServerHttpsAddressFromJson(json);
 }
 
-/// Params for `servers.useHttps`: [accountId] or [server], and the [address]
-/// that `servers.signInHttps` or `servers.httpsOffer` gave for it.
+/// Params for `servers.useHttps`: [accountId] or [server].
 @freezed
 abstract class ServerUseHttpsRequest with _$ServerUseHttpsRequest {
   const factory ServerUseHttpsRequest({
@@ -519,7 +518,14 @@ abstract class ServerUseHttpsRequest with _$ServerUseHttpsRequest {
 
     /// The server about to be added, at its http address still.
     ServerDraft? server,
-    required String address,
+
+    /// What `servers.signInHttps` or `servers.httpsOffer` gave for it: another
+    /// address is refused. Null for the https one of the address in use, as a
+    /// waiting message's card asks for it: the one saved beside it with the
+    /// same settings, which is used from then on, else the one those calls give
+    /// now. With none, nothing is saved ([ServerAddressProblemCode.unreachable]);
+    /// in use at https already, it is done.
+    String? address,
 
     /// As in [ServerAddressSaveRequest].
     @Default(false) bool sendSessionConfirmed,

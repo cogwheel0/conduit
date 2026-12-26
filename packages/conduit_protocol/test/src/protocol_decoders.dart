@@ -683,6 +683,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'serverHttpsAddress': ServerHttpsAddress.fromJson,
       'serverHttpsAddressNone': ServerHttpsAddress.fromJson,
       'serverUseHttpsRequest': ServerUseHttpsRequest.fromJson,
+      'serverUseHttpsRequestInUse': ServerUseHttpsRequest.fromJson,
       'serverUseHttpsRequestAdding': ServerUseHttpsRequest.fromJson,
       'appPreferencesDefault': AppPreferences.fromJson,
       'appPreferencesFull': AppPreferences.fromJson,

@@ -551,9 +551,6 @@ void main() {
   });
 
   group('a server used at http that has https too', () {
-    var looks = 0;
-    setUp(() => looks = 0);
-
     Future<ProviderContainer> withHttps({
       Map<String, String> headers = const {},
       bool twice = false,
@@ -616,8 +613,8 @@ void main() {
       });
     }
 
-    test('with its http address saved twice, is not told as moved when the '
-        'other one is chosen meanwhile', () async {
+    test('with its http address saved twice, stays as it was when the other '
+        'one is chosen meanwhile', () async {
       final (container, server) = await signedIn(http);
       await storage.editServerEndpoints(
         server.id,
@@ -631,42 +628,72 @@ void main() {
         user: 'user-a',
         whileChecked: () => storage.selectEndpoint(server.id, 'again'),
       );
-      check(saved).deepEquals([https, http.url]);
+      check(saved).deepEquals([http.url, http.url]);
       check(await inUse()).equals(http.url);
       check(failure).equals(
         const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
       );
     });
 
+    for (final both in [false, true]) {
+      test('stays as it was, ${both ? 'with' : 'without'} https saved too, '
+          'when the account it is moved for goes meanwhile', () async {
+        final container = both
+            ? await withHttps()
+            : (await signedIn(http)).$1;
+        // Another account on the server, reached the same.
+        await storage.saveServerConfigs([
+          ...await storage.getServerConfigsStrict(),
+          http.copyWith(id: 'c'),
+        ]);
+        Future<List<String>> urls() async => [
+          for (final endpoint
+              in (await storage.getOpenWebUiRegistryStrict())
+                  .servers.single.endpoints)
+            endpoint.url,
+        ];
+        final before = await urls();
+        const gone = ServerAddressProblemFailure(
+          ServerAddressProblem.serverMissing,
+        );
+        final (failure, after, _) = await moved(
+          container,
+          user: 'user-a',
+          whileChecked: () => storage.removeAccount('a', thenActivate: 'c'),
+        );
+        check(failure).equals(gone);
+        check(after).deepEquals(before);
+        check((await storage.getServerConfigsStrict()).single.url)
+            .equals(http.url);
+
+        // Or before anything was read.
+        final (late, still, _) = await moved(container, user: 'user-a');
+        check(late).equals(gone);
+        check(still).deepEquals(before);
+      });
+    }
+
     test('is not used at https as an edit there comes in just before', () async {
       final container = await withHttps();
       final server =
           (await storage.getOpenWebUiRegistryStrict()).servers.single.id;
-      Future<void>? edit;
-      final (failure, _, _) = await moved(
+      final (failure, urls, _) = await moved(
         container,
-        // The second look is taken as the order is written.
-        stillWanted: () {
-          if (looks++ == 1) {
-            edit = storage.editServerEndpoints(
-              server,
-              (endpoints) => [
-                for (final endpoint in endpoints)
-                  endpoint.id == 'away'
-                      ? OpenWebUiEndpoint(
-                          id: 'away',
-                          url: https,
-                          customHeaders: const {'X-Team': 'blue'},
-                        )
-                      : endpoint,
-              ],
-            );
-          }
-          return true;
-        },
+        whileChecked: () => storage.editServerEndpoints(
+          server,
+          (endpoints) => [
+            for (final endpoint in endpoints)
+              endpoint.id == 'away'
+                  ? OpenWebUiEndpoint(
+                      id: 'away',
+                      url: https,
+                      customHeaders: const {'X-Team': 'blue'},
+                    )
+                  : endpoint,
+          ],
+        ),
       );
-      check(edit).isNotNull();
-      await edit;
+      check(urls).deepEquals([http.url, https]);
       check(failure).equals(
         const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
       );

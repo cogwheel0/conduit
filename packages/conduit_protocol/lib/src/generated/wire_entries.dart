@@ -699,7 +699,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto ServerRef': 0x4dd05af60b7d,
   'dto ServerStatus': 0xc658b646802c,
   'dto ServerSummary': 0x127930320db4,
-  'dto ServerUseHttpsRequest': 0x5ec63448e879,
+  'dto ServerUseHttpsRequest': 0xdfb88d5bc4dd,
   'dto ServerVersionRef': 0x52d8c5a35582,
   'dto ServerWrittenRowDto': 0x9055f5085510,
   'dto ServersChanged': 0x13b7186f2aad,

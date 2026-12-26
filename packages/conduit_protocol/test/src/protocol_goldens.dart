@@ -739,6 +739,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "stopReplies": true
 }''',
 
+  'serverUseHttpsRequestInUse': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "sendSessionConfirmed": false,
+  "stopReplies": false
+}''',
+
   'serverUseHttpsRequestAdding': r'''
 {
   "server": {
