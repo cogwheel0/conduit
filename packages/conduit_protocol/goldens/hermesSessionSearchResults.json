@@ -6,7 +6,8 @@
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
       "updatedAtMs": 1767225600000,
-      "archived": false
+      "archived": false,
+      "connection": "run1:2"
     }
   ],
   "offered": true

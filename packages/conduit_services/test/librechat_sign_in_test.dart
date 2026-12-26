@@ -3,12 +3,13 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show libreChatRepliesRunProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart'
-    show LibreChatRegistry;
+    show LibreChatAccount, LibreChatRegistry;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
@@ -32,6 +33,7 @@ import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/tailscale_refusal_error.dart';
+import 'package:dio/dio.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -248,6 +250,166 @@ void main() {
       expect(await saved(), {done.accountId: 'never'});
     });
   }
+
+  group('a server saved at http that sends on to https now', () {
+    late String http;
+
+    setUp(() async {
+      http = bench.fake.baseUrl.replaceFirst('https:', 'http:');
+      await bench.container
+          .read(libreChatRegistryProvider.notifier)
+          .save(
+            LibreChatAccount(
+              id: 'librechat:from-before',
+              server: LibreChatServer(
+                baseUrl: http,
+                customHeaders: const {'X-Gate': 'open'},
+                tailscaleRouting: ServerTailscaleRouting.always,
+              ),
+              userId: 'from-before',
+            ),
+          );
+    });
+
+    // By the address its probe gave, or by the one typed.
+    for (final typed in [false, true]) {
+      final by = typed ? 'http' : 'https';
+      for (final twoStep in [false, true]) {
+        test('is signed in to at $by${twoStep ? ' with a code' : ''} and saved '
+            'as it was reached before', () async {
+          bench.fake.addUser(
+            email: _casey,
+            password: 'pw-casey',
+            totpCode: twoStep ? '246810' : null,
+          );
+          if (!typed) {
+            final found = await bench.service.probe(LibreChatProbe(url: http));
+            expect(found.server?.baseUrl, bench.fake.baseUrl);
+          }
+          var done = await bench.service.signIn(
+            LibreChatSignIn(
+              url: typed ? http : bench.fake.baseUrl,
+              email: _casey,
+              password: 'pw-casey',
+            ),
+          );
+          if (twoStep) {
+            done = await bench.service.verify(
+              LibreChatVerify(flowId: done.flowId!, code: '246810'),
+            );
+          }
+
+          expect(done.outcome, LibreChatSignInOutcome.signedIn);
+          final server = (await bench.registry()).byId(done.accountId!)!.server;
+          expect(server.baseUrl, bench.fake.baseUrl);
+          expect(server.tailscaleRouting, ServerTailscaleRouting.always);
+          expect(server.customHeaders, const {'X-Gate': 'open'});
+          for (final request in bench.fake.requests) {
+            expect(request.header('X-Gate'), 'open', reason: request.path);
+          }
+        });
+      }
+
+      test('keeps its sign-in page shut at $by while Tailscale is not '
+          'connected', () async {
+        bench.fake.startupConfig
+          ..['socialLoginEnabled'] = true
+          ..['openidLoginEnabled'] = true;
+        final router = bench.container.read(tailscaleRouterProvider);
+        addTearDown(router.reset);
+        if (!typed) await bench.service.probe(LibreChatProbe(url: http));
+        router.updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+        await expectLater(
+          withTailscaleRefusals(
+            () => bench.service.ssoStart(
+              LibreChatSsoStart(
+                url: typed ? http : bench.fake.baseUrl,
+                provider: 'openid',
+              ),
+            ),
+          ),
+          throwsA(
+            isA<RpcError>().having((e) => e.args['routing'], 'routing', 'always'),
+          ),
+        );
+      });
+    }
+
+    test('is signed in to with a code by the setting it has by then', () async {
+      bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: '246810',
+      );
+      final flow = await bench.service.signIn(
+        LibreChatSignIn(url: http, email: _casey, password: 'pw-casey'),
+      );
+      await bench.container
+          .read(libreChatRegistryProvider.notifier)
+          .setRouting(http, ServerTailscaleRouting.never);
+      final done = await bench.service.verify(
+        LibreChatVerify(flowId: flow.flowId!, code: '246810'),
+      );
+
+      final server = (await bench.registry()).byId(done.accountId!)!.server;
+      expect(server.tailscaleRouting, ServerTailscaleRouting.never);
+      expect(server.customHeaders, const {'X-Gate': 'open'});
+    });
+
+    test('goes by what is saved at https once it is saved there', () async {
+      await bench.saveLibreChatAccount(routing: ServerTailscaleRouting.never);
+      await bench.service.probe(LibreChatProbe(url: http));
+      final blake = await bench.service.signIn(
+        LibreChatSignIn(
+          url: bench.fake.baseUrl,
+          email: _blake,
+          password: 'pw-blake',
+        ),
+      );
+      final server = (await bench.registry()).byId(blake.accountId!)!.server;
+      expect(server.tailscaleRouting, ServerTailscaleRouting.never);
+      expect(server.customHeaders, isEmpty);
+    });
+  });
+
+  test('a server saved only at https is checked there as it is saved, when '
+      'typed with http', () async {
+    final fake = bench.fake;
+    fake.on(
+      'GET',
+      '/api/config',
+      (request, _) => request.header('X-Gate') == 'open'
+          ? FakeLibreChatResponse.json(fake.startupConfig)
+          : FakeLibreChatResponse.text('', statusCode: 403),
+    );
+    await bench.container
+        .read(libreChatRegistryProvider.notifier)
+        .save(
+          LibreChatAccount(
+            id: 'librechat:at-https',
+            server: LibreChatServer(
+              baseUrl: fake.baseUrl,
+              customHeaders: const {'X-Gate': 'open'},
+              tailscaleRouting: ServerTailscaleRouting.always,
+            ),
+            userId: 'at-https',
+          ),
+        );
+    final http = fake.baseUrl.replaceFirst('https:', 'http:');
+
+    final found = await bench.service.probe(LibreChatProbe(url: http));
+    expect(found.server?.baseUrl, fake.baseUrl);
+    final blake = await bench.service.signIn(
+      LibreChatSignIn(url: http, email: _blake, password: 'pw-blake'),
+    );
+
+    final server = (await bench.registry()).byId(blake.accountId!)!.server;
+    expect(server.tailscaleRouting, ServerTailscaleRouting.always);
+    expect(server.customHeaders, const {'X-Gate': 'open'});
+  });
 
   for (final twoStep in [false, true]) {
     test('Always saved by another window during a sign-in'
@@ -1031,7 +1193,7 @@ final class _Bench {
         ),
         accountChangeReplyGuardProvider.overrideWithValue(() => false),
         accountChangeStopRepliesProvider.overrideWithValue(() => stops.value++),
-        libreChatHttpAdapterProvider.overrideWithValue(fake),
+        libreChatHttpAdapterProvider.overrideWithValue(_SendsOnToHttps(fake)),
         libreChatRepliesRunProvider.overrideWithValue((_) => bench.replying),
       ],
       retry: (_, _) => null,
@@ -1065,6 +1227,31 @@ final class _Bench {
     await Hive.close();
     if (_tempDir.existsSync()) _tempDir.deleteSync(recursive: true);
   }
+}
+
+/// Sends each http request on to https, where [_server] is.
+final class _SendsOnToHttps implements HttpClientAdapter {
+  _SendsOnToHttps(this._server);
+
+  final HttpClientAdapter _server;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => options.uri.isScheme('https')
+      ? _server.fetch(options, requestStream, cancelFuture)
+      : ResponseBody.fromString(
+          '',
+          301,
+          headers: {
+            'location': ['${options.uri.replace(scheme: 'https')}'],
+          },
+        );
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _Count {

@@ -54,7 +54,10 @@ pub use rpc::{
     ErrorObject, EventSpec, JSONRPC_VERSION, Message, MethodSpec, NoParams, NoResult, Request,
     Response, RpcMethod,
 };
-pub use transport::{APP_ORIGIN, EVENT_NOTIFICATION, SUBPROTOCOL, routes, subprotocols};
+pub use transport::{
+    APP_ORIGIN, EVENT_NOTIFICATION, SUBPROTOCOL, WAIT_NOTIFICATION, WAIT_TOKEN, routes,
+    subprotocols,
+};
 pub use version::PROTOCOL_VERSION;
 
 impl TryFrom<EventEnvelope> for Event {

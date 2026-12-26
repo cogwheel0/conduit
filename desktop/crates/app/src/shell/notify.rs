@@ -40,6 +40,9 @@ pub enum NotificationKind {
 pub struct OnScreen {
     /// The app is in front (active).
     pub app_active: bool,
+    /// A window that draws banners is on screen: the main or the setup one,
+    /// not Quick Ask.
+    pub banner_seen: bool,
     /// The main window is the key window (visible, focused, app active).
     pub main_key: bool,
     /// The stored chat the main window shows.
@@ -53,6 +56,13 @@ pub struct OnScreen {
 }
 
 impl OnScreen {
+    /// Whether the app is in front, for an alert the user is `viewing` the
+    /// subject of or not: active, and with a window a banner can be seen in.
+    /// With the main window closed to the menu bar it can stay active.
+    pub fn in_front(&self, viewing: bool) -> bool {
+        self.app_active && (viewing || self.banner_seen)
+    }
+
     /// Whether `chat_id` is in front of the user.
     pub fn shows(&self, chat_id: &str) -> bool {
         (self.main_key && self.main_chat.as_deref() == Some(chat_id))
@@ -255,17 +265,25 @@ pub fn waiting_identifier(chat_id: &str) -> String {
     format!("{WAITING_PREFIX}{chat_id}")
 }
 
+/// The chat of a waiting notification's `identifier`; none of another's.
+pub fn waiting_chat_of(identifier: &str) -> Option<&str> {
+    identifier.strip_prefix(WAITING_PREFIX)
+}
+
 /// The chat `request` waits on the user in, when it alerts: an approval or
 /// a question a run stops for (a LibreChat pause's cards too), as the phone
 /// alerts for, named with its chat (`detail.chatId`). A confirmation does
-/// too. An MCP App's own question and a model switch don't, nor does a
-/// question that names no chat.
+/// too, and an MCP App's own question: its page can ask while Quick Ask, which
+/// has it, is hidden. A model switch doesn't, nor does a question that names
+/// no chat.
 pub fn waiting_chat(request: &UiRequest) -> Option<String> {
     match request.kind {
         UiRequestKind::Confirm
         | UiRequestKind::ToolApproval
         | UiRequestKind::InputPrompt
         | UiRequestKind::McpApproval
+        | UiRequestKind::McpAppToolCall
+        | UiRequestKind::McpAppOpenLink
         | UiRequestKind::HermesDecision
         | UiRequestKind::HermesClarify
         | UiRequestKind::HermesSudo
@@ -313,10 +331,11 @@ pub fn waiting_notification(
 /// (`notifications.route`): whether the app is in front, and whether the
 /// chat is on screen, which holds the alert back.
 pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRouteParams {
+    let viewing = on_screen.shows(chat_id);
     NotificationRouteParams {
         kind: NotifyKind::Waiting,
-        foreground: on_screen.app_active,
-        viewing: on_screen.shows(chat_id),
+        foreground: on_screen.in_front(viewing),
+        viewing,
         alert: true,
         mention: false,
         direct: false,
@@ -324,9 +343,10 @@ pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRoutePa
 }
 
 /// The questions waiting on the user, from `ui.request` to `ui.settled`.
-/// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open; a
-/// chat's alert stands for the questions it was shown for, and goes when
-/// the last of them settles.
+/// Each alerts once, [`WAITING_GRACE`] after it was asked, if still open, or
+/// once its chat is left when that was on screen then; a chat's alert stands
+/// for the questions it was shown for, and goes when the last of them
+/// settles.
 #[derive(Default)]
 pub struct Waiting {
     /// Open questions that alert, by request: their chat.
@@ -342,6 +362,10 @@ pub struct Waiting {
     /// The questions that came due while the other way's question for their
     /// chat was routed, by that route: its answer is theirs too.
     joined: HashMap<String, Vec<String>>,
+    /// The open questions whose alert the chat on screen held back, by
+    /// request: the account they were asked for. They alert once the chat is
+    /// left.
+    held: HashMap<String, Option<String>>,
     /// Which daemon session the questions are of ([`Waiting::reset`]): a
     /// grace that started in an earlier one raises nothing.
     generation: u64,
@@ -378,6 +402,29 @@ impl Waiting {
     /// The daemon session a grace starting now belongs to.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// The open questions are in their chats of today (`now` gives a chat's id
+    /// after `route.remap`), so that one chat's share an alert whichever id
+    /// they were asked under. An alert that shows keeps the id it has, and its
+    /// chat's others go by that.
+    pub fn moved(&mut self, now: impl Fn(&str) -> String) {
+        let shown: HashMap<String, String> =
+            self.shown.keys().map(|c| (now(c), c.clone())).collect();
+        for chat in self.open.values_mut() {
+            let today = now(chat);
+            *chat = shown.get(&today).cloned().unwrap_or(today);
+        }
+    }
+
+    /// The alert `identifier` was not posted after all, as its chat was seen
+    /// by then: its questions, asked for the account `raised_for`, are held
+    /// back again.
+    pub fn unposted(&mut self, identifier: &str, raised_for: &Option<String>) {
+        let chat = waiting_chat_of(identifier);
+        for request in chat.and_then(|c| self.shown.remove(c)).unwrap_or_default() {
+            self.held.insert(request, raised_for.clone());
+        }
     }
 
     /// The grace that started in `generation` ran out for `request_id`: its
@@ -425,22 +472,81 @@ impl Waiting {
     /// which `shows` (a banner or a notification) or not: whether the
     /// question is still open, to present the answer. One answered meanwhile
     /// shows nothing, nor does an answer from an earlier daemon session.
-    pub fn routed(&mut self, request_id: &str, generation: u64, shows: bool) -> bool {
+    pub fn routed(&mut self, request_id: &str, generation: u64, shows: bool) -> Option<String> {
+        let still = self.answered(request_id, generation);
+        let chat = still.first().and_then(|r| self.open.get(r)).cloned()?;
+        if shows {
+            self.shown.entry(chat.clone()).or_default().extend(still);
+        }
+        Some(chat)
+    }
+
+    /// As [`Self::routed`], when the core showed nothing while the chat was
+    /// on screen: the question, asked for the account `raised_for`, waits
+    /// for the chat to be left ([`Self::left`]).
+    pub fn held_back(
+        &mut self,
+        request_id: &str,
+        generation: u64,
+        raised_for: Option<String>,
+    ) -> bool {
+        let still = self.answered(request_id, generation);
+        let open = !still.is_empty();
+        self.held
+            .extend(still.into_iter().map(|r| (r, raised_for.clone())));
+        open
+    }
+
+    /// The route for `request_id`, asked in `generation`, is answered: the
+    /// questions it was for that are still open.
+    fn answered(&mut self, request_id: &str, generation: u64) -> Vec<String> {
         if generation != self.generation || !self.routing.remove(request_id) {
-            return false;
+            return Vec::new();
         }
         let joined = self.joined.remove(request_id).unwrap_or_default();
-        let still: Vec<String> = std::iter::once(request_id.to_string())
+        std::iter::once(request_id.to_string())
             .chain(joined)
             .filter(|r| self.open.contains_key(r))
+            .collect()
+    }
+
+    /// Whether a question is held back, which [`Self::left`] may let go.
+    pub fn holds(&self) -> bool {
+        !self.held.is_empty()
+    }
+
+    /// The questions held back whose chat is not `seen` any more, to ask the
+    /// core about again: each a request, its chat and the account it was
+    /// asked for. One for each chat, which the chat's others join. `now`
+    /// gives a chat's id after `route.remap`.
+    pub fn left(
+        &mut self,
+        now: impl Fn(&str) -> String,
+        seen: impl Fn(&str) -> bool,
+    ) -> Vec<(String, String, Option<String>)> {
+        self.moved(&now);
+        let mut left: Vec<(String, String)> = self
+            .held
+            .keys()
+            .filter_map(|r| Some((self.open.get(r)?.clone(), r.clone())))
+            .filter(|(chat, _)| !seen(&now(chat)))
             .collect();
-        let Some(chat) = still.first().and_then(|r| self.open.get(r)).cloned() else {
-            return false;
-        };
-        if shows {
-            self.shown.entry(chat).or_default().extend(still);
+        left.sort();
+        let mut routes: Vec<(String, String, Option<String>)> = Vec::new();
+        for (chat, request) in left {
+            let raised_for = self.held.remove(&request).flatten();
+            match routes.last() {
+                Some((route, routed, _)) if *routed == chat => {
+                    self.joined.entry(route.clone()).or_default().push(request);
+                }
+                _ => {
+                    if self.due(&request, self.generation).is_some() {
+                        routes.push((request, chat, raised_for));
+                    }
+                }
+            }
         }
-        true
+        routes
     }
 
     /// The core could not be asked about `request_id`'s alert in
@@ -463,7 +569,7 @@ impl Waiting {
     /// permission to notify, or while it was posted), and while the user
     /// still wants waiting chats in Notification Center.
     pub fn wanted(&self, identifier: &str, settings: &NotificationSettingsDto) -> bool {
-        match identifier.strip_prefix(WAITING_PREFIX) {
+        match waiting_chat_of(identifier) {
             Some(chat) => {
                 self.shown.contains_key(chat)
                     && settings.enabled
@@ -482,6 +588,7 @@ impl Waiting {
         self.routing.clear();
         self.told.clear();
         self.joined.clear();
+        self.held.clear();
         self.generation += 1;
         let mut shown: Vec<String> = self
             .shown
@@ -501,6 +608,7 @@ impl Waiting {
             self.routing.remove(request_id);
         }
         self.told.remove(request_id);
+        self.held.remove(request_id);
         let questions = self.shown.get_mut(&chat)?;
         if !questions.remove(request_id) || !questions.is_empty() {
             return None;
@@ -523,6 +631,7 @@ mod tests {
     fn screen(main_key: bool, main: Option<&str>, qa_key: bool, qa: Option<&str>) -> OnScreen {
         OnScreen {
             app_active: main_key || qa_key,
+            banner_seen: main_key,
             main_key,
             main_chat: main.map(String::from),
             quick_ask_key: qa_key,
@@ -642,6 +751,8 @@ mod tests {
             UiRequestKind::ToolApproval,
             UiRequestKind::InputPrompt,
             UiRequestKind::McpApproval,
+            UiRequestKind::McpAppToolCall,
+            UiRequestKind::McpAppOpenLink,
             UiRequestKind::HermesDecision,
             UiRequestKind::HermesClarify,
             UiRequestKind::HermesSudo,
@@ -664,13 +775,8 @@ mod tests {
             waiting_chat(&asked("r1", UiRequestKind::HermesDecision, None)),
             None
         );
-        for kind in [
-            UiRequestKind::McpAppToolCall,
-            UiRequestKind::McpAppOpenLink,
-            UiRequestKind::HermesModelSwitch,
-        ] {
-            assert_eq!(waiting_chat(&asked("r1", kind, Some("c1"))), None);
-        }
+        let switch = asked("r1", UiRequestKind::HermesModelSwitch, Some("c1"));
+        assert_eq!(waiting_chat(&switch), None);
         assert_eq!(
             waiting_chat(&asked("r1", UiRequestKind::HermesSudo, Some("../x"))),
             None
@@ -680,7 +786,11 @@ mod tests {
     /// `request_id`'s grace ran out and the core answered: its alert shows.
     fn alerted(waiting: &mut Waiting, request_id: &str) {
         assert!(waiting.due(request_id, waiting.generation()).is_some());
-        assert!(waiting.routed(request_id, waiting.generation(), true));
+        assert!(
+            waiting
+                .routed(request_id, waiting.generation(), true)
+                .is_some()
+        );
     }
 
     /// Whether `identifier` may be delivered with every switch on.
@@ -700,7 +810,7 @@ mod tests {
         assert_eq!(waiting.opened(&request), None);
         assert_eq!(waiting.due("r1", waiting.generation()), Some("c1".into()));
         assert_eq!(waiting.due("r1", waiting.generation()), None);
-        assert!(waiting.routed("r1", waiting.generation(), true));
+        assert!(waiting.routed("r1", waiting.generation(), true).is_some());
         assert_eq!(waiting.due("r1", waiting.generation()), None);
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r1"), None);
@@ -738,9 +848,93 @@ mod tests {
         alerted(&mut waiting, "r1");
         // The chat came on screen: the core holds r2's alert back.
         waiting.due("r2", waiting.generation());
-        assert!(waiting.routed("r2", waiting.generation(), false));
+        assert!(waiting.routed("r2", waiting.generation(), false).is_some());
         assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
         assert_eq!(waiting.settled("r2"), None);
+    }
+
+    /// `request_id`'s grace ran out with its chat on screen.
+    fn held(waiting: &mut Waiting, request_id: &str) {
+        assert!(waiting.due(request_id, waiting.generation()).is_some());
+        assert!(waiting.held_back(request_id, waiting.generation(), Some("a".into())));
+    }
+
+    /// What is asked about again now, with no chat's id moved and `seen` in
+    /// front.
+    fn left(waiting: &mut Waiting, seen: &str) -> Vec<(String, String)> {
+        let routes = waiting.left(str::to_string, |chat| chat == seen);
+        assert!(routes.iter().all(|r| r.2.as_deref() == Some("a")));
+        routes.into_iter().map(|(r, chat, _)| (r, chat)).collect()
+    }
+
+    #[test]
+    fn a_question_held_back_alerts_once_its_chat_is_not_seen() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::HermesClarify, Some("c1")));
+        waiting.told(&told("k1", "c1", true));
+        held(&mut waiting, "r1");
+        held(&mut waiting, "k1");
+        assert!(waiting.holds());
+        assert_eq!(left(&mut waiting, "c1"), []);
+        // Both of the chat's questions share one alert.
+        assert_eq!(left(&mut waiting, "c2"), [("k1".into(), "c1".into())]);
+        assert_eq!(left(&mut waiting, "c2"), []);
+        assert!(waiting.routed("k1", waiting.generation(), true).is_some());
+        assert_eq!(waiting.settled("k1"), None);
+        assert_eq!(waiting.settled("r1"), Some(waiting_identifier("c1")));
+        // Seen and left again: it alerted already.
+        assert!(!waiting.holds());
+    }
+
+    /// A chat's two questions, one asked under the id it had before: they
+    /// share the alert, whether that is being routed or shows.
+    #[test]
+    fn a_chat_that_moved_alerts_once() {
+        let now = |id: &str| if id == "local:1" { "c9" } else { id }.to_string();
+        for shows in [false, true] {
+            let mut waiting = Waiting::default();
+            let generation = waiting.generation();
+            waiting.opened(&asked("r1", UiRequestKind::HermesClarify, Some("local:1")));
+            waiting.moved(str::to_string);
+            assert_eq!(waiting.due("r1", generation), Some("local:1".into()));
+            if shows {
+                assert!(waiting.routed("r1", generation, true).is_some());
+            }
+            waiting.told(&told("k1", "c9", true));
+            waiting.moved(now);
+            assert_eq!(waiting.due("k1", generation), None, "shows: {shows}");
+            if !shows {
+                assert!(waiting.routed("r1", generation, true).is_some());
+            }
+            assert_eq!(waiting.settled("r1"), None);
+            let shown = if shows { "local:1" } else { "c9" };
+            assert_eq!(waiting.settled("k1"), Some(waiting_identifier(shown)));
+        }
+    }
+
+    #[test]
+    fn a_question_held_back_that_settled_or_moved_does_not_alert_for_the_old_chat() {
+        let mut waiting = Waiting::default();
+        waiting.opened(&asked("r1", UiRequestKind::HermesClarify, Some("c1")));
+        held(&mut waiting, "r1");
+        waiting.settled("r1");
+        assert_eq!(left(&mut waiting, "c2"), []);
+
+        // Its chat's id moves while it is on screen: not left.
+        waiting.opened(&asked("r2", UiRequestKind::HermesClarify, Some("local:1")));
+        held(&mut waiting, "r2");
+        let now = |id: &str| if id == "local:1" { "c9" } else { id }.to_string();
+        assert_eq!(waiting.left(now, |chat| chat == "c9"), []);
+        let routes = waiting.left(now, |_| false);
+        assert_eq!(routes, [("r2".into(), "c9".into(), Some("a".into()))]);
+        assert!(waiting.routed("r2", waiting.generation(), true).is_some());
+        assert!(wanted(&waiting, &waiting_identifier("c9")));
+
+        // Another daemon session: its questions are asked anew.
+        waiting.opened(&asked("r3", UiRequestKind::HermesClarify, Some("c3")));
+        held(&mut waiting, "r3");
+        waiting.reset();
+        assert_eq!(left(&mut waiting, "c2"), []);
     }
 
     fn told(key: &str, chat: &str, open: bool) -> WaitingNotice {
@@ -800,7 +994,7 @@ mod tests {
         assert!(waiting.due("r1", now).is_some());
         // Due before r1's route answers: no route of its own.
         assert_eq!(waiting.due("k1", now), None);
-        assert!(waiting.routed("r1", now, true));
+        assert!(waiting.routed("r1", now, true).is_some());
         assert_eq!(waiting.settled("r1"), None);
         assert_eq!(waiting.settled("k1"), Some(waiting_identifier("c1")));
 
@@ -811,7 +1005,7 @@ mod tests {
         waiting.due("r2", now);
         waiting.due("k2", now);
         waiting.settled("r2");
-        assert!(waiting.routed("r2", now, true));
+        assert!(waiting.routed("r2", now, true).is_some());
         assert!(wanted(&waiting, &waiting_identifier("c2")));
         // Its route failing forgets them both, to be put again.
         waiting.opened(&asked("r3", UiRequestKind::McpApproval, Some("c3")));
@@ -831,15 +1025,42 @@ mod tests {
         assert!(!waiting_route("c2", &screen).viewing);
     }
 
+    /// Active, but with no window that draws banners: the core is told that
+    /// the app isn't in front, and tells the system.
+    #[test]
+    fn the_app_is_in_front_only_with_a_window_that_shows_banners() {
+        let asked = |screen: &OnScreen, chat: &str| {
+            let route = waiting_route(chat, screen);
+            (route.foreground, route.viewing)
+        };
+        // The main window behind another one of the app's.
+        let mut screen = OnScreen {
+            app_active: true,
+            banner_seen: true,
+            main_chat: Some("c1".into()),
+            ..OnScreen::default()
+        };
+        assert_eq!(asked(&screen, "c1"), (true, false));
+        // Closed to the menu bar.
+        screen.banner_seen = false;
+        assert_eq!(asked(&screen, "c1"), (false, false));
+        // Quick Ask alone draws none; the chat it shows is seen there.
+        screen.quick_ask_key = true;
+        screen.quick_ask_chat = Some("c2".into());
+        assert_eq!(asked(&screen, "c1"), (false, false));
+        assert_eq!(asked(&screen, "c2"), (true, true));
+        assert!(!screen.in_front(screen.shows_channel("ch1")));
+    }
+
     #[test]
     fn a_question_answered_while_its_alert_is_routed_shows_nothing() {
         let mut waiting = Waiting::default();
         waiting.opened(&asked("r1", UiRequestKind::McpApproval, Some("c1")));
         waiting.due("r1", waiting.generation());
         assert_eq!(waiting.settled("r1"), None);
-        assert!(!waiting.routed("r1", waiting.generation(), true));
+        assert!(waiting.routed("r1", waiting.generation(), true).is_none());
         assert!(!wanted(&waiting, &waiting_identifier("c1")));
-        assert!(!waiting.routed("r9", waiting.generation(), true));
+        assert!(waiting.routed("r9", waiting.generation(), true).is_none());
     }
 
     #[test]
@@ -849,7 +1070,7 @@ mod tests {
         waiting.opened(&request);
         waiting.due("r1", waiting.generation());
         waiting.failed("r1", waiting.generation());
-        assert!(!waiting.routed("r1", waiting.generation(), true));
+        assert!(waiting.routed("r1", waiting.generation(), true).is_none());
         // The daemon puts it again: a new grace, and an alert.
         assert_eq!(waiting.opened(&request), Some("c1".into()));
         alerted(&mut waiting, "r1");
@@ -881,15 +1102,15 @@ mod tests {
         assert_eq!(waiting.reset(), vec![waiting_identifier("c1")]);
         assert!(!wanted(&waiting, &waiting_identifier("c1")));
         // The old session's route answer and timer raise nothing.
-        assert!(!waiting.routed("r3", before, true));
+        assert!(waiting.routed("r3", before, true).is_none());
         waiting.opened(&asked("r2", UiRequestKind::McpApproval, Some("c2")));
         assert_eq!(waiting.due("r2", before), None);
         assert_eq!(waiting.due("r2", waiting.generation()), Some("c2".into()));
         // r2's route from the old session completes only now, while the new
         // session's is out: it neither takes that route nor forgets r2.
-        assert!(!waiting.routed("r2", before, false));
+        assert!(waiting.routed("r2", before, false).is_none());
         waiting.failed("r2", before);
-        assert!(waiting.routed("r2", waiting.generation(), true));
+        assert!(waiting.routed("r2", waiting.generation(), true).is_some());
         assert!(wanted(&waiting, &waiting_identifier("c2")));
     }
 

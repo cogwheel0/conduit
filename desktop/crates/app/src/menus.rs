@@ -1399,12 +1399,12 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
     // A Hermes session: its own commands, in the same slots.
     let hermes = state.hermes.as_ref().map(|session| {
         (
-            session.id.clone(),
+            crate::views::hermes_sessions::of(session),
             crate::views::hermes_sessions::commands(session, state.hermes_gateway),
         )
     });
     for slot in CHAT_COMMAND_ORDER {
-        if let Some((session_id, commands)) = &hermes {
+        if let Some((session, commands)) = &hermes {
             for command in commands.iter().filter(|c| c.slot() == slot) {
                 if slot == ChatCommandSlot::Delete {
                     items.push(MenuItem::separator());
@@ -1429,7 +1429,7 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                 items.push(MenuItem::action(
                     command.label(l10n),
                     crate::views::hermes_sessions::HermesMenu {
-                        session_id: session_id.clone(),
+                        session: session.clone(),
                         command: *command,
                     },
                 ));

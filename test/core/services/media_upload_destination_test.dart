@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatSendNotSent;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -193,6 +195,86 @@ void main() {
     await attach(container, 'tides.txt');
 
     expect(ids(container)['tides.txt'], 'server-tides.txt');
+  });
+
+  // A shortcut adds a picture as the app starts, before the models are read.
+  for (final (name, kind, model, id) in [
+    ('a new chat, then one of this device', null, () => onDevice, startsWith('direct-local:')),
+    ("a new chat, then a server's", null, () => plain, equals('server-tides.txt')),
+    ("the server's chat, then its own", ChatStorageKind.openWebUi, () => plain, equals('server-tides.txt')),
+  ]) {
+    test('a file waits for a model in $name', () async {
+      final container = await start(
+        null,
+        chat: kind == null ? null : _chat(kind),
+      );
+      final picked = file('tides.txt');
+      // Accepted at once: a shortcut waits for that.
+      await container
+          .read(mediaUploadControllerProvider)
+          .enqueueUpload(
+            filePath: picked.path,
+            fileName: 'tides.txt',
+            fileSize: 3,
+            publishAttachment: LocalAttachment(
+              file: picked,
+              displayName: 'tides.txt',
+            ),
+          );
+      await pumpEventQueue();
+      expect(uploaded, isEmpty);
+      expect(
+        container.read(attachedFilesProvider).single.status,
+        FileUploadStatus.pending,
+      );
+
+      final done = Completer<void>();
+      container.listen(attachedFilesProvider, (_, files) {
+        if (files.single.fileId != null && !done.isCompleted) done.complete();
+      });
+      container.read(selectedModelProvider.notifier).set(model());
+      await done.future;
+
+      expect(ids(container)['tides.txt'], id);
+      expect(uploaded, [if (model() == plain) 'tides.txt']);
+    });
+  }
+
+  test('a file taken off while it waits for a model goes nowhere', () async {
+    final container = await start(null);
+    final waiting = expectLater(
+      attach(container, 'tides.txt'),
+      throwsA(isA<MediaUploadCancelledException>()),
+    );
+    await pumpEventQueue();
+    await container
+        .read(mediaUploadControllerProvider)
+        .removeAttachment('${directory.path}/tides.txt');
+    await waiting;
+
+    container.read(selectedModelProvider.notifier).set(plain);
+    await pumpEventQueue();
+    expect(uploaded, isEmpty);
+  });
+
+  test('a file waiting for a model does not go with another chat', () async {
+    final container = await start(null);
+    final waiting = expectLater(
+      attach(container, 'tides.txt'),
+      throwsA(isA<ChatSendNotSent>()),
+    );
+    await pumpEventQueue();
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_chat(ChatStorageKind.openWebUi));
+    container.read(selectedModelProvider.notifier).set(plain);
+    await waiting;
+
+    expect(uploaded, isEmpty);
+    expect(
+      container.read(attachedFilesProvider).single.status,
+      FileUploadStatus.failed,
+    );
   });
 
   // The send refuses these chats' messages, after their files went up.

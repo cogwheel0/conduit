@@ -834,9 +834,19 @@ final class NotesService {
     final account = _recordingAccount(noteId);
     final recorder = await _recorderFor(noteId);
     _requireRecordingStill(noteId, account);
-    await recorder.controller.loadPending();
+    await recorder.controller.loadPending(retryFailed: _firstListing(recorder));
     _requireRecordingStill(noteId, account);
     return _recordingsOf(noteId, recorder);
+  }
+
+  /// Whether [recorder]'s recordings are listed for the first time over this
+  /// connection to the server. An editor lists them again at each change, and
+  /// a recording that fails is one: tried again then, it would be without end.
+  bool _firstListing(_NoteRecorder recorder) {
+    final api = _container.read(apiServiceProvider);
+    if (identical(recorder.listedOver, api)) return false;
+    recorder.listedOver = api;
+    return true;
   }
 
   /// Keeps the audio file at [request.path] for the note (the core moves it
@@ -1179,6 +1189,9 @@ final class _NoteRecorder {
   String noteId;
   Note? note;
   NoteAudioNotice? lastNotice;
+
+  /// The server's client they were last listed over.
+  Object? listedOver;
 
   /// The list as last announced with `notes.changed`.
   NoteRecordings? announced;

@@ -99,13 +99,14 @@ void main() {
       );
 
       expect(found.offered, isTrue);
-      expect(found.hits, const [
+      expect(found.hits, [
         HermesSessionSearchHitDto(
           sessionId: 'tip-2',
           chatId: 'local:hermes_tip-2',
           title: 'Ferry times',
           snippet: 'the \u2068ferry\u2069 leaves at nine',
           updatedAtMs: 1764498000000,
+          connection: hermes.connection.row,
         ),
       ]);
       final (_, asked, _) = gateway.restCalls.single;
@@ -134,11 +135,12 @@ void main() {
       );
       expect(titles.offered, isFalse);
       expect(titles.titlesOnly, HermesSearchTitlesOnly.noServerSearch);
-      expect(titles.hits, const [
+      expect(titles.hits, [
         HermesSessionSearchHitDto(
           sessionId: 'stored-1',
           chatId: 'local:hermes_stored-1',
           title: 'Ferry times',
+          connection: hermes.connection.row,
         ),
       ]);
 

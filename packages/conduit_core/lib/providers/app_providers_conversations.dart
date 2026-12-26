@@ -321,7 +321,7 @@ class Conversations extends _$Conversations {
   /// Refreshing pulls changed rows and reconciles remote deletions; the
   /// database stream delivers the result. Folders are part of every pull
   /// cycle, so [includeFolders] needs no extra work.
-  Future<void> refresh({
+  Future<PullResult?> refresh({
     bool includeFolders = false,
     bool forceFresh = false,
   }) async {
@@ -331,14 +331,16 @@ class Conversations extends _$Conversations {
     // Local-only direct chats are already live through Drift. Refresh the
     // account side when it is available.
     final sync = ref.read(primarySyncProvider);
+    PullResult? pulled;
     if (sync.canSync) {
-      await sync.requestPull(reason: 'refresh');
+      pulled = await sync.requestPull(reason: 'refresh');
       // A normal pull uses the 24-hour background deletion throttle. A user
       // initiated refresh must also run the unthrottled reconcile so chats
       // deleted from another client disappear immediately.
       await sync.reconcileNow();
     }
     folderConversationRefresh.bumpIfMounted();
+    return pulled;
   }
 
   /// Expands the live database window; the replacement stream remains the

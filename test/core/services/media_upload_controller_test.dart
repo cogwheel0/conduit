@@ -373,7 +373,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([]),
@@ -441,7 +441,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           terminalAttachmentCleanupProvider.overrideWithValue((
             filePath, {
@@ -516,7 +516,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         attachedFilesProvider.overrideWith(
           () => _SeededAttachedFilesNotifier([]),
@@ -591,7 +591,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([]),
@@ -680,7 +680,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([
@@ -770,7 +770,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           mediaUploadCleanupBarrierProvider.overrideWithValue((filePath) async {
             if (filePath != document.path) return;
@@ -930,7 +930,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           imageUploadConverterProvider.overrideWithValue(
             (_) async => converted.path,
@@ -1007,7 +1007,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         imageUploadConverterProvider.overrideWithValue((filePath) async {
           converted.add(p.basename(filePath));
@@ -1068,7 +1068,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         imageUploadConverterProvider.overrideWithValue((filePath) async {
           converted.add(filePath);
@@ -1145,7 +1145,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachedFilesProvider.overrideWith(
           () => _SeededAttachedFilesNotifier([uploaded]),
         ),
@@ -1217,7 +1217,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           imageUploadConverterProvider.overrideWithValue((_) async => null),
           uploadImagePrecacheReaderProvider.overrideWithValue((path, maxBytes) {
@@ -1285,7 +1285,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           attachedFilesProvider.overrideWith(
             _ThrowingAttachedFilesNotifier.new,
@@ -1498,7 +1498,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(null),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([
@@ -1558,7 +1558,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([
@@ -1669,7 +1669,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           mediaUploadCleanupBarrierProvider.overrideWithValue((filePath) async {
             if (!cleanupEntered.isCompleted) cleanupEntered.complete();
@@ -1768,7 +1768,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([
@@ -2027,7 +2027,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([oldAttachment]),
           ),
@@ -2065,7 +2065,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachedFilesProvider.overrideWith(
           () => _SeededAttachedFilesNotifier([uploaded, uploading]),
         ),
@@ -2121,7 +2121,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([uploaded]),
           ),
@@ -2433,7 +2433,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         imageUploadConverterProvider.overrideWithValue((_) async => null),
         uploadImagePrecacheReaderProvider.overrideWithValue((
@@ -2493,7 +2493,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([
@@ -2540,7 +2540,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           terminalAttachmentCleanupProvider.overrideWithValue((
             filePath, {
@@ -2819,7 +2819,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         imageUploadConverterProvider.overrideWithValue((_) async {
           return converted.path;
@@ -2963,7 +2963,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         imageUploadConverterProvider.overrideWithValue(
           (_) async => converted.path,
@@ -3026,7 +3026,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         attachedFilesProvider.overrideWith(
           () => _SeededAttachedFilesNotifier([
@@ -3098,7 +3098,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(null),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           imageUploadConverterProvider.overrideWithValue((_) {
             conversionCalls++;
@@ -3712,7 +3712,7 @@ void main() {
           apiServiceProvider.overrideWith(
             (ref) => ref.watch(ownerProvider).api,
           ),
-          selectedModelProvider.overrideWith(() => _SeededSelectedModel(null)),
+          selectedModelProvider.overrideWith(() => _SeededSelectedModel(_serverModel)),
           attachmentUploadQueueProvider.overrideWithValue(queue),
           terminalAttachmentCleanupProvider.overrideWithValue((
             filePath, {
@@ -4546,6 +4546,8 @@ final class _ThrowingAttachedFilesNotifier extends AttachedFilesNotifier {
     throw StateError('attachment publication unavailable');
   }
 }
+
+const _serverModel = Model(id: 'server-model', name: 'Server model');
 
 final class _SeededSelectedModel extends SelectedModel {
   _SeededSelectedModel(this.model);

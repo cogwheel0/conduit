@@ -45,8 +45,8 @@ class BrowserSignInSection extends StatelessWidget {
   /// the in-app page gets around; null otherwise.
   final VoidCallback? onUseInApp;
 
-  /// Opens the browser sign-in settings, after a [failure] they fix; null
-  /// otherwise.
+  /// Opens the browser sign-in settings, after a sign-in that signed nobody
+  /// in; null otherwise.
   final VoidCallback? onOpenSettings;
 
   /// Tries the failed sign-in's exchange again.
