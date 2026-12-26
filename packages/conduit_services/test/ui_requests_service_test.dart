@@ -60,6 +60,13 @@ void main() {
       for (final request in broker.pending) request.detail['chatId'],
     ];
     expect(waiting(), ['c42', 'chat-b']);
+    // Put again by who still knows it under the first id.
+    final first = broker.pending.first;
+    final detail = {...first.detail, 'chatId': 'local:1'};
+    expect(broker.refresh(first.requestId, detail), isFalse);
+    expect(broker.refresh(first.requestId, {...detail, 'more': 1}), isTrue);
+    expect(lastRequest().detail['chatId'], 'c42');
+    expect(waiting(), ['c42', 'chat-b']);
     unawaited(broker.promptForText(title: 'Which one?', chatId: 'local:1'));
     expect(lastRequest().detail['chatId'], 'c42');
     expect(waiting(), ['c42', 'chat-b', 'c42']);

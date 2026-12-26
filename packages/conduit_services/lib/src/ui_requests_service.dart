@@ -701,11 +701,14 @@ final class UiRequestsService implements UiRequestPort {
   /// detail is unchanged, or nothing waits for it.
   bool refresh(String requestId, Map<String, dynamic> detail) {
     final entry = _pending[requestId];
-    if (entry == null ||
-        const DeepCollectionEquality().equals(entry.request.detail, detail)) {
+    if (entry == null) return false;
+    final request = _named(entry.request.copyWith(detail: detail));
+    if (const DeepCollectionEquality().equals(
+      entry.request.detail,
+      request.detail,
+    )) {
       return false;
     }
-    final request = entry.request.copyWith(detail: detail);
     _pending[requestId] = (request: request, answer: entry.answer);
     _events.emit(ConduitEventSpecs.uiRequest, request);
     return true;
