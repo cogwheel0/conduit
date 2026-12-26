@@ -10,6 +10,8 @@ const Map<String, int> wireEntries = <String, int>{
   'constant kEventNotification': 0x05f31cbe7323,
   'constant kMaxUiFontSize': 0x234107725f72,
   'constant kMinUiFontSize': 0x61047fdbc0c6,
+  'constant kWaitNotification': 0xee4e3ef42a7a,
+  'constant kWaitToken': 0xe52ecd8e16cd,
   'constant negotiatedSubprotocol': 0x2985ed73dc40,
   'constant redactedOutsideDart': 0xf3c6cae3e470,
   'constant reservedMethodPrefixes': 0xf87a215298e1,

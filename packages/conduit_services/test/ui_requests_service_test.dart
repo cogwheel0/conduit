@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesHeldModelSwitch;
@@ -9,6 +10,8 @@ import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 /// The broker between the core's questions and whichever window answers.
@@ -73,6 +76,54 @@ void main() {
     // Back under an id it had before.
     moves('c42', 'local:1');
     expect(waiting(), ['local:1', 'chat-b', 'local:1']);
+  });
+
+  // Any question, of whichever feature: the window rests the limit of the call
+  // that asked it.
+  test('a call says that it waits for the answer', () async {
+    openWindow();
+    final pipe = StreamChannelController<String>(sync: true);
+    final server = json_rpc.Peer(pipe.local);
+    registerSpecMethod(server, ConduitMethodSpecs.systemPing, (_) async {
+      // As a send does: after other work of its own.
+      await Future<void>.delayed(Duration.zero);
+      final yes = await broker.confirm(title: 'Switch to Orchard?');
+      return PongResult(uptimeMs: yes ? 1 : 0, serverTimeMs: 2);
+    });
+    unawaited(server.listen());
+    addTearDown(server.close);
+    final frames = <Map<String, dynamic>>[];
+    pipe.foreign.stream.listen(
+      (text) => frames.add(jsonDecode(text) as Map<String, dynamic>),
+    );
+    pipe.foreign.sink.add(
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': ConduitMethodSpecs.systemPing.name,
+        'params': {kWaitToken: 1},
+      }),
+    );
+    await pumpEventQueue();
+    expect(
+      [for (final frame in frames) frame['params']],
+      [
+        {kWaitToken: 1, 'waits': true},
+      ],
+    );
+
+    broker.respond(
+      UiResponse(requestId: lastRequest().requestId, choice: 'allow'),
+    );
+    await pumpEventQueue();
+    expect(
+      [for (final frame in frames.skip(1)) frame['params']],
+      [
+        {kWaitToken: 1, 'waits': false},
+        null,
+      ],
+    );
+    expect((frames.last['result'] as Map)['uptimeMs'], 1);
   });
 
   test('a confirmation goes to the windows and waits for them', () async {
@@ -171,30 +222,33 @@ void main() {
     },
   );
 
-  test('a text prompt names its chat, and goes when nobody waits for it', () async {
-    openWindow();
-    final ended = Completer<void>();
-    final answer = broker.promptForText(
-      title: 'Which berth?',
-      chatId: 'chat-1',
-      until: ended.future,
-    );
-    await pumpEventQueue();
-    expect(lastRequest().detail, {'chatId': 'chat-1'});
-    ended.complete();
-    expect(await answer, isNull);
-    expect(broker.pending, isEmpty);
-    expect(
-      broker.respond(
-        UiResponse(
-          requestId: lastRequest().requestId,
-          choice: 'allow',
-          text: 'North',
+  test(
+    'a text prompt names its chat, and goes when nobody waits for it',
+    () async {
+      openWindow();
+      final ended = Completer<void>();
+      final answer = broker.promptForText(
+        title: 'Which berth?',
+        chatId: 'chat-1',
+        until: ended.future,
+      );
+      await pumpEventQueue();
+      expect(lastRequest().detail, {'chatId': 'chat-1'});
+      ended.complete();
+      expect(await answer, isNull);
+      expect(broker.pending, isEmpty);
+      expect(
+        broker.respond(
+          UiResponse(
+            requestId: lastRequest().requestId,
+            choice: 'allow',
+            text: 'North',
+          ),
         ),
-      ),
-      isFalse,
-    );
-  });
+        isFalse,
+      );
+    },
+  );
 
   test('a password prompt says so, and keeps its spaces', () async {
     openWindow();

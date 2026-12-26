@@ -673,6 +673,7 @@ final class UiRequestsService implements UiRequestPort {
     final answer = Completer<UiResponse>();
     _pending[request.requestId] = (request: request, answer: answer);
     if (held) _held.add(request.requestId);
+    callWaitsForPerson(answer.future);
     _events.emit(ConduitEventSpecs.uiRequest, request);
     // What asked is gone: the question goes with it, answered as refused.
     unawaited(

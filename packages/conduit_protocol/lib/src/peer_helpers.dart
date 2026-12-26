@@ -109,7 +109,11 @@ void registerSpecMethod<P, R>(
       ).toException();
     }
     try {
-      final result = await handler(decoded);
+      final result = await _waitingForPeople(
+        peer,
+        params.value,
+        () => handler(decoded),
+      );
       return spec.result == null
           ? const <String, dynamic>{}
           : encodeDto(result as Object);
@@ -122,6 +126,61 @@ void registerSpecMethod<P, R>(
     }
   });
 }
+
+/// The member of a call's params that asks to be told while the call waits for
+/// a person: the token [kWaitNotification] names the call by. A caller with a
+/// time limit rests it meanwhile; one that sends no token is told nothing.
+const String kWaitToken = 'waitToken';
+
+/// The JSON-RPC notification that a call ([kWaitToken]) waits for a person
+/// (`waits` true), or does no more.
+const String kWaitNotification = 'waiting';
+
+final class _CallWaits {
+  _CallWaits(this._peer, this._token);
+
+  final json_rpc.Peer _peer;
+  final Object _token;
+  int _open = 0;
+  bool _answered = false;
+
+  void _tell(bool waits) {
+    if (_answered || _peer.isClosed) return;
+    _peer.sendNotification(kWaitNotification, <String, Object?>{
+      kWaitToken: _token,
+      'waits': waits,
+    });
+  }
+
+  void until(Future<Object?> answer) {
+    if (_open++ == 0) _tell(true);
+    void over() {
+      if (--_open == 0) _tell(false);
+    }
+
+    answer.then((_) => over(), onError: (Object _) => over()).ignore();
+  }
+}
+
+FutureOr<R> _waitingForPeople<R>(
+  json_rpc.Peer peer,
+  Object? params,
+  FutureOr<R> Function() handler,
+) async {
+  final token = params is Map ? params[kWaitToken] : null;
+  if (token == null) return handler();
+  final waits = _CallWaits(peer, token as Object);
+  try {
+    return await runZoned(handler, zoneValues: {_CallWaits: waits});
+  } finally {
+    waits._answered = true;
+  }
+}
+
+/// The call this runs in, if any, waits for a person until [answer] is there:
+/// its caller is told ([kWaitToken]).
+void callWaitsForPerson(Future<Object?> answer) =>
+    (Zone.current[_CallWaits] as _CallWaits?)?.until(answer);
 
 /// Told of an error a handler threw that is not an [RpcError], with its
 /// stack trace, before the caller is answered with its text alone.

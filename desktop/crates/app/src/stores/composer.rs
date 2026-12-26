@@ -5524,19 +5524,20 @@ pub fn beyond_account_rights(model: &ModelSummary) -> bool {
 /// (a coding agent as "Codex · gpt-5.1", even once its terminal no longer
 /// offers it); else by the name the answer kept when it was written
 /// (`fallback`, a Hermes answer's agent id after a confirmed model switch,
-/// as the phone's header falls back to it); else as it is.
+/// as the phone's header falls back to it); else as it is. A Hermes agent's
+/// id is the same on every connection: there the kept name comes first, unless
+/// it is only the id.
 pub fn answer_model_name(list: Option<&ModelList>, id: &str, fallback: Option<&str>) -> String {
+    let kept = fallback.map(str::trim).filter(|f| !f.is_empty());
+    if let Some(kept) = kept.filter(|kept| is_hermes_agent_id(id) && *kept != id) {
+        return kept.to_string();
+    }
     list.and_then(|list| {
         find_model(list, id)
             .map(|m| m.name.clone())
             .or_else(|| list.agent_names.get(id).cloned())
     })
-    .or_else(|| {
-        fallback
-            .map(str::trim)
-            .filter(|f| !f.is_empty())
-            .map(str::to_string)
-    })
+    .or_else(|| kept.map(str::to_string))
     .unwrap_or_else(|| id.to_string())
 }
 
