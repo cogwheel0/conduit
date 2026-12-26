@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
@@ -229,6 +230,8 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     }
     // It exists now, whoever asked for it is gone or not.
     if (!sameSession()) return TemporaryChatSaveOutcome.skipped;
+    final AttachedFilesNotifier box = ref.read(attachedFilesProvider.notifier);
+    box.moved(sourceId, conversationScopedId(created));
     if (!isOpen()) {
       _list(ref, created);
       onSavedAside?.call(created);

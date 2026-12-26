@@ -708,14 +708,12 @@ class ConversationSelectionController
     Conversation full, {
     required String scopedId,
   }) {
+    ref.read(attachedFilesProvider.notifier).opening(full);
     ref.read(temporaryChatEnabledProvider.notifier).set(false);
     final outgoing = ref.read(activeConversationProvider);
     if (!isSameStoredConversation(outgoing, summary)) {
       chat.clearSelectedFiltersForConversationBoundary(ref);
       ref.read(contextAttachmentsProvider.notifier).clear();
-      ref
-          .read(attachedFilesProvider.notifier)
-          .chatChanged(from: outgoing?.id, to: summary.id);
       if (outgoing != null) {
         markConversationRead(ref, conversationScopedId(outgoing));
       }

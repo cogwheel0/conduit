@@ -164,7 +164,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     ref.read(chat.chatMessagesProvider.notifier).clearMessages();
     ref.read(activeConversationProvider.notifier).clear();
     ref.read(contextAttachmentsProvider.notifier).clear();
-    _clearAttachmentsForConversationBoundary();
     try {
       ref.read(chat.prefilledInputTextProvider.notifier).clear();
     } catch (_) {}
@@ -525,13 +524,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     }
   }
 
-  void _clearAttachmentsForConversationBoundary() {
-    _cleanUp(
-      ref.read(mediaUploadControllerProvider).clearAttachments(),
-      'attachment-boundary-cleanup-failed',
-    );
-  }
-
   void _toggleDrawer() {
     final layout = SidebarDrawerControllerScope.maybeOf(context);
     if (layout == null) {
@@ -547,7 +539,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   void _handleNewChat() {
     ConduitHaptics.selectionClick();
     _dismissComposerFocus();
-    _clearAttachmentsForConversationBoundary();
     try {
       ref.read(chat.prefilledInputTextProvider.notifier).clear();
     } catch (_) {}

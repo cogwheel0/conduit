@@ -13,10 +13,22 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachedFor, AttachmentDestination;
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show messageBoxesProvider;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show UsesModel, chatModelNow;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show isHermesModel;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveConnectionIdProvider;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 
 /// Standard web image formats that LLMs can process directly.
 const Set<String> _standardImageFormats = {
@@ -131,10 +143,6 @@ class FileUploadState {
   /// which then sets it, once.
   AttachedFor? attachedFor;
 
-  /// The chat it was added in ('' for a new one), once that chat was left with
-  /// the file still in the box; null in its own chat.
-  String? leftIn;
-
   FileUploadState({
     required this.file,
     required this.fileName,
@@ -161,14 +169,230 @@ class FileUploadState {
 
 enum FileUploadStatus { pending, uploading, completed, failed }
 
-// State notifier for managing attached files
+/// Whether a new chat's box holds files, for the temporary switch
+/// (`TemporaryChatEnabled`), which the box itself reads and so cannot be
+/// watched by.
+final newChatFilesProvider = Provider((ref) => NewChatFiles());
+
+class NewChatFiles {
+  bool Function()? _held;
+  final _whenEmpty = <void Function()>{};
+
+  bool get held => _held?.call() ?? false;
+
+  /// Runs [empty] when the box is emptied; the answer ends that.
+  void Function() whenEmpty(void Function() empty) {
+    _whenEmpty.add(empty);
+    return () => _whenEmpty.remove(empty);
+  }
+}
+
+/// Whose files the box holds: an open chat's, by its scoped id, or a new
+/// chat's, by what tells the drafts of new chats apart (`composerDraftKey`).
+typedef _Draft = ({String? chat, String newChat, bool temporary});
+
+/// The files of the message box, for the chat it shows. Another chat's stay
+/// aside with it, as its words do, and keep uploading; they are back when it
+/// is.
 class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
+  AttachedFilesNotifier({this.followsChats = true});
+
+  /// The app's box does. A chat session's belongs to its one chat.
+  final bool followsChats;
+
+  final _aside = <_Draft, List<FileUploadState>>{};
+
+  /// The chat a file was added in (null: a new one) and the model it had then,
+  /// where that was known.
+  final _addedIn = Expando<({Conversation? chat, Model? model})>();
+  _Draft? _shown;
+
+  /// The state, for who asks while it is worked out.
+  List<FileUploadState> _files = const [];
+  String? _chatId;
+
+  /// Files that came back with a new chat's draft. They are that draft's; those
+  /// added since are the chat's that is begun.
+  Set<FileUploadState> _cameBack = Set.identity();
+
+  /// The chat about to be opened, and whether the new chat left for it was a
+  /// temporary one.
+  ({String chat, bool temporary})? _opening;
+
+  /// Told of files whose chat is gone: their uploads end, their copies go.
+  void Function(List<FileUploadState> files)? onForgotten;
+
   /// The state [updateFileState] put in each one's place: the same file, its
   /// upload further on.
   final _successors = Expando<FileUploadState>();
 
   @override
-  List<FileUploadState> build() => [];
+  List<FileUploadState> build() {
+    ref.read(newChatFilesProvider)._held = () =>
+        _shown?.chat == null && _files.isNotEmpty;
+    return _files = followsChats ? _filesHere() : const [];
+  }
+
+  List<FileUploadState> _filesHere() {
+    final scopedId = ref.watch(
+      activeConversationProvider.select(
+        (chat) => chat == null ? null : conversationScopedId(chat),
+      ),
+    );
+    final newChat = scopedId == null ? _newChatDraft() : '';
+    final left = _shown;
+    final leftId = _chatId;
+    _chatId = ref.read(activeConversationProvider)?.id;
+    if (left != null && left.chat == scopedId && left.newChat == newChat) {
+      return _files;
+    }
+    final opening = _opening?.chat == scopedId ? _opening : null;
+    _opening = null;
+    final temporary =
+        scopedId == null && ref.read(temporaryChatEnabledProvider);
+    final next = (chat: scopedId, newChat: newChat, temporary: temporary);
+    _shown = next;
+    final files = _files;
+    if (left == null) return files;
+
+    final bool Function(FileUploadState) goesAlong;
+    if (scopedId == null) {
+      // A new chat whose model the app settled late takes what was put in it
+      // since it began, unless words typed there stay behind.
+      final settled =
+          left.chat == null &&
+          _folderOf(left.newChat) == _folderOf(newChat) &&
+          !ref.read(isManualModelSelectionProvider) &&
+          !ref.read(messageBoxesProvider).typedInNewChat;
+      goesAlong = (file) => settled && !_cameBack.contains(file);
+    } else {
+      // The new chat a send just made, or the same chat under another id.
+      final same =
+          opening == null &&
+          (left.chat == null ||
+              leftId == _chatId ||
+              (ref
+                      .read(activeConversationInPlaceRemapProvider)
+                      ?.matches(leftId, _chatId) ??
+                  false));
+      goesAlong = (_) => same;
+    }
+    final goes = files.where(goesAlong).toList();
+    final stays = [
+      for (final file in files)
+        if (!goes.contains(file)) file,
+    ];
+    if (stays.isNotEmpty) {
+      final own = (
+        chat: left.chat,
+        newChat: left.newChat,
+        temporary: left.chat == null && (opening?.temporary ?? temporary),
+      );
+      _aside[own] = [...?_aside[own], ...stays];
+    }
+    final back = _aside.remove(next) ?? const <FileUploadState>[];
+    _cameBack = Set.identity()..addAll(scopedId == null ? back : const []);
+    return [...back, ...goes];
+  }
+
+  /// As the scope of `resolveComposerDraftContext`: a new chat with a Hermes
+  /// model has a draft of its own, and so has one in a folder.
+  String _newChatDraft() {
+    final model = ref.watch(selectedModelProvider);
+    final hermes = model != null && isHermesModel(model)
+        ? 'hermes:${ref.watch(hermesActiveConnectionIdProvider)}'
+        : '';
+    return '$hermes\n${ref.watch(pendingFolderIdProvider) ?? ''}';
+  }
+
+  static String _folderOf(String newChat) => newChat.split('\n').last;
+
+  @override
+  set state(List<FileUploadState> files) {
+    final had = state.isNotEmpty;
+    super.state = _files = files;
+    if (!had || files.isNotEmpty) return;
+    for (final empty in [...ref.read(newChatFilesProvider)._whenEmpty]) {
+      empty();
+    }
+  }
+
+  /// [chat] is about to be opened. Without this word a chat that follows a new
+  /// one is the one its send made, and keeps its files.
+  void opening(Conversation chat) {
+    if (!followsChats) return;
+    _opening = (
+      chat: conversationScopedId(chat),
+      temporary: ref.read(temporaryChatEnabledProvider),
+    );
+  }
+
+  /// The chat [from] goes on as [to] (scoped ids), whether or not it is the one
+  /// shown.
+  void moved(String from, String to) {
+    if (_shown?.chat == from) _shown = _draftOf(to);
+    final files = _aside.remove(_draftOf(from));
+    if (files != null) _aside[_draftOf(to)] = files;
+  }
+
+  /// The chat [scopedId] is deleted, and so is what waited in its box.
+  void forget(String scopedId) {
+    final files = [...?_aside.remove(_draftOf(scopedId))];
+    if (_shown?.chat == scopedId) {
+      files.addAll(state);
+      state = const [];
+    }
+    if (files.isNotEmpty) onForgotten?.call(files);
+  }
+
+  /// [forget] for a chat asked for by [id], scoped or not: one without a
+  /// storage names an Open WebUI chat, or one that is stored nowhere.
+  void forgetSelection(String id) {
+    forget(id);
+    if (ChatStorageIdentity.parse(id).storage == null) {
+      forget(
+        ChatStorageIdentity(rawId: id, storage: ChatStorageKind.openWebUi)
+            .scopedId,
+      );
+    }
+  }
+
+  static _Draft _draftOf(String scopedId) =>
+      (chat: scopedId, newChat: '', temporary: false);
+
+  /// The files of every chat, the shown one's first.
+  Iterable<FileUploadState> get everywhere =>
+      _aside.values.fold(state, (all, files) => all.followedBy(files));
+
+  /// The files beside [file] in its own chat's box, itself included: the
+  /// shown one's when it is in none.
+  List<FileUploadState> boxOf(FileUploadState? file) =>
+      _aside.values
+          .where((files) => files.any((entry) => identical(entry, file)))
+          .firstOrNull ??
+      state;
+
+  bool isAside(FileUploadState? file) =>
+      file != null && !identical(boxOf(file), state);
+
+  /// What an upload of [file] that begins once its chat is left goes by; null
+  /// while the file is in the shown box.
+  ({Conversation? chat, Model? model})? leftIn(FileUploadState? file) =>
+      isAside(file) ? _addedIn[file!] ?? (chat: null, model: null) : null;
+
+  /// Changes every box by [change], and tells of the shown one alone.
+  void _changeAll(
+    List<FileUploadState> Function(List<FileUploadState> files) change,
+  ) {
+    _aside
+      ..updateAll((_, files) => change(files))
+      ..removeWhere((_, files) => files.isEmpty);
+    final files = change(state);
+    if (files.length != state.length ||
+        files.indexed.any((entry) => !identical(entry.$2, state[entry.$1]))) {
+      state = files;
+    }
+  }
 
   /// What [captured] is now: itself, or the state that took its place as its
   /// upload went on. A file attached anew at its path is another file.
@@ -178,15 +402,6 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
       final next = _successors[current];
       if (next == null) return current;
       current = next;
-    }
-  }
-
-  /// The box goes from the chat [from] to the chat [to] (null for a new one)
-  /// with its files ([FileUploadState.leftIn]).
-  void chatChanged({required String? from, required String? to}) {
-    for (final file in state) {
-      final addedIn = file.leftIn ?? from ?? '';
-      file.leftIn = addedIn == (to ?? '') ? null : addedIn;
     }
   }
 
@@ -204,6 +419,16 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
         )
         .toList();
 
+    if (followsChats && newStates.isNotEmpty) {
+      final chat = ref.read(activeConversationProvider);
+      final model = switch (chatModelNow(ref.read, chat)) {
+        UsesModel(:final model) => model,
+        _ => null,
+      };
+      for (final file in newStates) {
+        _addedIn[file] = (chat: chat, model: model);
+      }
+    }
     state = [...state, ...newStates];
   }
 
@@ -230,10 +455,12 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
   void releaseIdentical(Iterable<FileUploadState> states) {
     final released = states.toList(growable: false);
     if (released.isEmpty) return;
-    state = [
-      for (final entry in state)
-        if (!released.any((candidate) => identical(candidate, entry))) entry,
-    ];
+    _changeAll(
+      (files) => [
+        for (final entry in files)
+          if (!released.any((candidate) => identical(candidate, entry))) entry,
+      ],
+    );
   }
 
   /// Puts [newState] in the place of the file at [filePath]: of exactly [of],
@@ -244,22 +471,24 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
     FileUploadState newState, {
     FileUploadState? of,
   }) {
-    state = [
-      for (final fileState in state)
-        if (fileState.file.path == filePath &&
-            (of == null ||
-                identical(fileState, of) ||
-                _isUnfinished(fileState) && fileState.follows(newState)))
-          _succeed(fileState, newState)
-        else
-          fileState,
-    ];
+    _changeAll(
+      (files) => [
+        for (final fileState in files)
+          if (fileState.file.path == filePath &&
+              (of == null ||
+                  identical(fileState, of) ||
+                  _isUnfinished(fileState) && fileState.follows(newState)))
+            _succeed(fileState, newState)
+          else
+            fileState,
+      ],
+    );
   }
 
   FileUploadState _succeed(FileUploadState previous, FileUploadState next) {
     if (!identical(previous, next)) {
       _successors[previous] = next;
-      next.leftIn ??= previous.leftIn;
+      if (_cameBack.remove(previous)) _cameBack.add(next);
     }
     return next;
   }
@@ -274,10 +503,9 @@ class AttachedFilesNotifier extends Notifier<List<FileUploadState>> {
   /// A newer session may reuse the same pathname with a different state object;
   /// path-only removal would incorrectly retire that replacement.
   bool removeFileIfIdentical(FileUploadState attachment) {
-    final hasOwner = state.any((entry) => identical(entry, attachment));
-    if (!hasOwner) return false;
-    state = state.where((entry) => !identical(entry, attachment)).toList();
-    return true;
+    final hasOwner = everywhere.any((entry) => identical(entry, attachment));
+    if (hasOwner) releaseIdentical([attachment]);
+    return hasOwner;
   }
 
   void clearAll() {
@@ -289,21 +517,6 @@ final attachedFilesProvider =
     NotifierProvider<AttachedFilesNotifier, List<FileUploadState>>(
       AttachedFilesNotifier.new,
     );
-
-/// Takes the files now in the composer's tray, to retire at a chat boundary:
-/// the function it returns removes exactly those, however far their uploads
-/// got, and leaves any attached since, even at one's path. The app replaces
-/// it with its upload controller's, whose retirement also stops the files'
-/// uploads and removes their staged copies.
-final composerTrayCaptureProvider = Provider<void Function() Function()>(
-  (ref) => () {
-    final captured = ref.read(attachedFilesProvider);
-    return () {
-      final notifier = ref.read(attachedFilesProvider.notifier);
-      notifier.releaseIdentical(captured.map(notifier.latest));
-    };
-  },
-);
 
 /// Whether a send takes [file] from the tray: its upload finished.
 bool isSendableTrayFile(FileUploadState file) =>
@@ -415,7 +628,6 @@ class QueuedDraftAttachmentsNotifier
         .where((entry) => identical(entry.upload, current))
         .firstOrNull;
     if (owner == null) return false;
-    next.leftIn ??= current.leftIn;
     state = [
       for (final entry in state)
         if (identical(entry.upload, current) ||

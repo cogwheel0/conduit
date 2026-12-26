@@ -9,6 +9,7 @@
 /// Hermes app owns, opened read-only).
 library;
 
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -106,6 +107,9 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   if (ref.read(hermesActiveSessionProvider) == sessionId) {
     ref.read(hermesActiveSessionProvider.notifier).set(null);
   }
+  (ref.read(attachedFilesProvider.notifier) as AttachedFilesNotifier).forget(
+    '$kHermesSessionConversationIdPrefix$sessionId',
+  );
 
   final activeConversation = ref.read(activeConversationProvider);
   final activeConnectionIdentity =

@@ -831,7 +831,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void startNewChat() {
     _attachGenerations.newChat();
-    clearHermesTrayForNewChat(ref);
     resetHermesForNewChat(ref);
     resetDirectRunsForNewChat(ref);
     clearSelectedFiltersForConversationBoundary(ref);

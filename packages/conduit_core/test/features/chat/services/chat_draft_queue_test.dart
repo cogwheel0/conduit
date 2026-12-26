@@ -697,52 +697,48 @@ void main() {
     // A file prepared for Hermes goes to Hermes or nowhere. Queued under an
     // Open WebUI model, it left the tray for the queue's own store, which
     // the send's Hermes check did not read.
-    // Nor does a picture added in another chat for a model on this device.
-    for (final (what, mark) in <(String, void Function(FileUploadState))>[
-      ('file prepared for Hermes', markHermesFile),
-      ('picture of another chat', (file) => file.leftIn = 'direct-chat'),
-    ]) {
-      test(
-        'a queued $what is not sent to Open WebUI',
-        () async {
-          const image = 'data:image/png;base64,AQID';
-          final s = await _Session.start();
-          final file = FileUploadState(
-            file: File('/queue-test/chart.png'),
-            fileName: 'chart.png',
-            fileSize: 3,
-            progress: 1,
-            status: FileUploadStatus.completed,
-            fileId: image,
-            isImage: true,
-            base64DataUrl: image,
-          );
-          mark(file);
-          s.attach([file]);
-          s.queue.enqueue('What does the chart show?');
+    test(
+      'a queued file prepared for Hermes is not sent to Open WebUI',
+      () async {
+        const image = 'data:image/png;base64,AQID';
+        final s = await _Session.start();
+        s.attach([
+          markHermesFile(
+            FileUploadState(
+              file: File('/queue-test/chart.png'),
+              fileName: 'chart.png',
+              fileSize: 3,
+              progress: 1,
+              status: FileUploadStatus.completed,
+              fileId: image,
+              isImage: true,
+              base64DataUrl: image,
+            ),
+          ),
+        ]);
+        s.queue.enqueue('What does the chart show?');
 
-          // The batch goes once the answer ends: refused, or (on main) sent.
-          final settled = s.reaches(
-            () => s.active == null || s.active!.admissionFailed,
-          );
-          s.finishResponse();
-          await settled;
+        // The batch goes once the answer ends: refused, or (on main) sent.
+        final settled = s.reaches(
+          () => s.active == null || s.active!.admissionFailed,
+        );
+        s.finishResponse();
+        await settled;
 
-          final stored = [
-            for (final row in await s.db.messagesDao.getForChat(_Session.chatId))
-              row.payload,
-            for (final op in await s.db.outboxDao.pendingForChat(_Session.chatId))
-              op.payload,
-          ].join('\n');
-          check(stored).not((it) => it.contains('data:image'));
-          check(await s.sentUserRows()).isEmpty();
-          // Refused before anything was written: the draft and its file stay.
-          check(s.active).isNotNull()
-            ..has((q) => q.admissionFailed, 'admissionFailed').isTrue()
-            ..has((q) => q.drafts, 'drafts').length.equals(1);
-        },
-      );
-    }
+        final stored = [
+          for (final row in await s.db.messagesDao.getForChat(_Session.chatId))
+            row.payload,
+          for (final op in await s.db.outboxDao.pendingForChat(_Session.chatId))
+            op.payload,
+        ].join('\n');
+        check(stored).not((it) => it.contains('data:image'));
+        check(await s.sentUserRows()).isEmpty();
+        // Refused before anything was written: the draft and its file stay.
+        check(s.active).isNotNull()
+          ..has((q) => q.admissionFailed, 'admissionFailed').isTrue()
+          ..has((q) => q.drafts, 'drafts').length.equals(1);
+      },
+    );
 
     test(
       'a draft of files alone adds its files, and no blank line, to the turn',

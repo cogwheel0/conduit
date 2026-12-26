@@ -942,6 +942,14 @@ Future<void> deleteConversation(
     return;
   }
   final active = _readProvider(ref, activeConversationProvider);
+  final box = _readProvider(ref, attachedFilesProvider.notifier);
+  if (active != null && isDeleted(active)) {
+    box.forget(conversationScopedId(active));
+  }
+  if (named != null) box.forget(conversationScopedId(named));
+  for (final id in {conversationId, ?deletedAs}) {
+    box.forgetSelection(id);
+  }
   final shown = deletedAs == null
       ? isDeleted(active)
       : openChatAskedFor(

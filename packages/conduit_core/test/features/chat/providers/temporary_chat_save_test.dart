@@ -10,9 +10,11 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -336,6 +338,51 @@ void main() {
       check(api.created).isEmpty();
       check(ref.read(temporaryChatEnabledProvider)).isTrue();
     });
+
+    for (final left in [false, true]) {
+      test('the files over the message box go along'
+          '${left ? ', from a chat that is left by then' : ''}', () async {
+        final gate = Completer<void>();
+        final ref = container(withApi: _CreatingApi(gate: gate.future));
+        final box = ref.read(attachedFilesProvider.notifier)
+          ..addRemoteFile(
+            FileInfo(
+              id: 'file-1',
+              filename: 'week.pdf',
+              originalFilename: 'week.pdf',
+              size: 3,
+              mimeType: 'application/pdf',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+          );
+        Iterable<String?> shown() =>
+            ref.read(attachedFilesProvider).map((file) => file.fileId);
+        Conversation? aside;
+        final saving = saveTemporaryChat(
+          ref,
+          onSavedAside: (saved) => aside = saved,
+        );
+        await api.requested.future;
+        if (left) {
+          ref
+              .read(activeConversationProvider.notifier)
+              .set(temporary('local:temp-2'));
+          check(shown()).isEmpty();
+        }
+        gate.complete();
+        await saving;
+
+        if (aside case final saved?) {
+          check(shown()).isEmpty();
+          box.opening(saved);
+          ref.read(activeConversationProvider.notifier).set(saved);
+        }
+        check(ref.read(activeConversationProvider)!.id)
+            .not((it) => it.startsWith('local:'));
+        check(shown()).deepEquals(['file-1']);
+      });
+    }
 
     // The server has made the chat by then, as asked.
     for (final (what, deleted, open) in [

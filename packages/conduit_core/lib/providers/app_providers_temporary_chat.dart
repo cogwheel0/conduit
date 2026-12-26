@@ -84,14 +84,14 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
       activeConversationProvider.select((chat) => chat?.id),
     );
     final enforced = ref.watch(temporaryChatEnforcedProvider);
-    final hasFiles = ref.watch(
-      attachedFilesProvider.select((files) => files.isNotEmpty),
-    );
     final hasContext = ref.watch(
       contextAttachmentsProvider.select((items) => items.isNotEmpty),
     );
     final boxes = ref.read(messageBoxesProvider);
     ref.onDispose(boxes.whenEmpty(ref.invalidateSelf));
+    // Asked, not watched: whose files the box holds depends on this switch.
+    final files = ref.read(newChatFilesProvider);
+    ref.onDispose(files.whenEmpty(ref.invalidateSelf));
 
     // Another chat on show ends the new one.
     if (openId != null && openId != _openId) _moved = false;
@@ -107,7 +107,7 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
     // before its first message. What is in it by then was written for the
     // switch as it shows, which stays: nothing begun as temporary is ever saved
     // unasked. Emptied, it follows them again.
-    final begun = hasFiles || hasContext || boxes.beginNewChat;
+    final begun = files.held || hasContext || boxes.beginNewChat;
     if (shown != null && (openId != null || _moved || begun)) return shown;
     // Read, not watched: a change of the setting is for the next new chat.
     return ref.read(appSettingsProvider).temporaryChatByDefault &&
