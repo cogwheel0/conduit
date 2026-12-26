@@ -849,7 +849,9 @@ Future<void> settleHeldOpenWebUiCompletion(
         );
       } catch (error) {
         // Already gone, with its chat.
-        if (error is! DioException || error.response?.statusCode != 404) {
+        if (error is! DioException ||
+            error.response?.statusCode != 404 ||
+            !isOpenWebUiError(error.response)) {
           DebugLogger.warning(
             'held-answer-delete-failed',
             scope: 'chat/completion',
