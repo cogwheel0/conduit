@@ -136,8 +136,6 @@ final class PrimaryAccountSwitcher {
   final Ref _ref;
   Future<void> _lastSwitch = Future<void>.value();
 
-  String? get _cancelling => _ref.read(cancelledAdditionProvider);
-
   Future<T> _afterLastSwitch<T>(Future<T> Function() run) {
     final next = _lastSwitch.then(
       (_) => _ref.read(accountChangeUnderWayProvider.notifier).during(() async {
@@ -221,20 +219,35 @@ final class PrimaryAccountSwitcher {
   }
 
   /// Makes [config] the Open WebUI account to sign in to: see
-  /// [AuthStateManager.selectUnauthenticatedServerConfig].
+  /// [AuthStateManager.selectUnauthenticatedServerConfig]. One not saved
+  /// before is the account of the addition in progress, which Cancel may
+  /// remove ([addedAccountProvider]).
   Future<bool> selectUnauthenticatedOpenWebUi(
     ServerConfig config, {
     bool Function()? canCommit,
     bool Function(OpenWebUiRegistry stored)? joins,
-  }) => _afterLastSwitch(
-    () => _ref
-        .read(authStateManagerProvider.notifier)
-        .selectUnauthenticatedServerConfig(
-          config,
-          canCommit: canCommit,
-          joins: joins,
-        ),
-  );
+  }) {
+    final stillAdding = _ref
+        .read(accountAdditionOriginProvider.notifier)
+        .stillInProgress();
+    return _afterLastSwitch(() async {
+      if (stillAdding()) {
+        final saved = await _ref
+            .read(optimizedStorageServiceProvider)
+            .getOpenWebUiRegistryStrict();
+        if (saved.account(config.id) == null && stillAdding()) {
+          _ref.read(addedAccountProvider.notifier).set(config.id);
+        }
+      }
+      return _ref
+          .read(authStateManagerProvider.notifier)
+          .selectUnauthenticatedServerConfig(
+            config,
+            canCommit: canCommit,
+            joins: joins,
+          );
+    });
+  }
 
   /// Leaves the addition in progress as this is asked, unless its account
   /// signed in, and ends it. Back to the account that has the chats at its
@@ -268,19 +281,23 @@ final class PrimaryAccountSwitcher {
     String backTo,
     bool Function() stillInProgress,
   ) async {
-    final added =
-        await _ref
-            .read(optimizedStorageServiceProvider)
-            .getEffectiveActiveServerId() ??
-        _cancelling;
-    return added != null &&
-        !await _signedInOnce(added) &&
-        await _cancelAddition(
-              added,
-              backTo: backTo,
-              stillAdding: stillInProgress,
-            ) !=
-            null;
+    final added = _ref.read(addedAccountProvider);
+    if (added == null) return false;
+    final active = await _ref
+        .read(optimizedStorageServiceProvider)
+        .getEffectiveActiveServerId();
+    // Put away, it is no longer signed in to: one whose sign-in came just
+    // before stays saved, and the addition is over all the same.
+    final putAway = active == null && added.putAway;
+    if (!putAway && (active != added.id || await _signedInOnce(added.id))) {
+      return false;
+    }
+    return await _cancelAddition(
+          added.id,
+          backTo: backTo,
+          stillAdding: stillInProgress,
+        ) !=
+        null;
   }
 
   /// Runs [change], a switch to [to]. One that fails with [to] in charge
@@ -495,7 +512,8 @@ final class PrimaryAccountSwitcher {
     if (!stillAdding()) return null;
     final storage = _ref.read(optimizedStorageServiceProvider);
     final active = await storage.getEffectiveActiveServerId();
-    if (active != null || _cancelling != accountId) {
+    final marked = _ref.read(addedAccountProvider);
+    if (active != null || marked != (id: accountId, putAway: true)) {
       try {
         if (!await _ref
             .read(authStateManagerProvider.notifier)
@@ -506,7 +524,7 @@ final class PrimaryAccountSwitcher {
         // It can fail after the account is put away, closing its database.
         if (await _isActiveOpenWebUi(accountId)) rethrow;
       }
-      _ref.read(cancelledAdditionProvider.notifier).set(accountId);
+      _ref.read(addedAccountProvider.notifier).set(accountId, putAway: true);
     }
     // Asked once it is put away, when no sign-in reaches it any more.
     if (!await _signedInOnce(accountId)) {
@@ -514,7 +532,7 @@ final class PrimaryAccountSwitcher {
           .read(openWebUiAccountsControllerProvider)
           .signOut(accountId, force: true);
     }
-    _ref.read(cancelledAdditionProvider.notifier).set(null);
+    _ref.read(addedAccountProvider.notifier).clear();
     // Signed out of meanwhile, there is none to go back to: whoever has the
     // chats keeps them.
     final back = await _useLibreChat(backTo, force: true);

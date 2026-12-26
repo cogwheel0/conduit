@@ -434,6 +434,7 @@ void main() {
       ];
       final container_ = container();
       container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('a');
 
       check(await container_.read(pendingSignInAbandonableProvider.future))
           .isTrue();
@@ -487,6 +488,27 @@ void main() {
       check(auth.abandoned).isEmpty();
     });
 
+    test('leaves a saved account picked meanwhile alone', () async {
+      // Carried over without a known user, and signed out since.
+      accounts = [
+        entry('a', hasSession: false).withUser(null),
+        entry('b', lastUsedAt: DateTime(2026, 9)),
+        entry('added', hasSession: false).withUser(null),
+      ];
+      final container_ = container();
+      container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('added');
+
+      check(await container_.read(pendingSignInAbandonableProvider.future))
+          .isFalse();
+      check(
+        await container_
+            .read(openWebUiAccountsControllerProvider)
+            .abandonPendingSignIn(),
+      ).isFalse();
+      check(auth.abandoned).isEmpty();
+    });
+
     test('keeps an added account whose sign-in finishes meanwhile', () async {
       accounts = [
         entry('a', hasSession: false).withUser(null),
@@ -500,6 +522,7 @@ void main() {
       });
       final container_ = container();
       container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('a');
       await container_.read(authStateManagerProvider.future);
 
       check(
@@ -522,6 +545,7 @@ void main() {
         ..abandonRefused = true;
       final container_ = container();
       container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('a');
       await container_.read(authStateManagerProvider.future);
 
       check(
@@ -558,6 +582,7 @@ void main() {
       );
       addTearDown(container_.dispose);
       container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('a');
       await container_.read(openWebUiAccountsProvider.future);
       final before = listed;
 
@@ -584,6 +609,7 @@ void main() {
       });
       final container_ = container();
       container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('a');
       await container_.read(authStateManagerProvider.future);
 
       check(
@@ -598,6 +624,7 @@ void main() {
       accounts = [entry('a', hasSession: false), entry('b')];
       final container_ = container();
       container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('a');
 
       check(await container_.read(pendingSignInAbandonableProvider.future))
           .isFalse();
@@ -616,6 +643,7 @@ void main() {
       ];
       final container_ = container();
       container_.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
+      container_.read(addedAccountProvider.notifier).set('a');
 
       check(await container_.read(pendingSignInAbandonableProvider.future))
           .isFalse();
@@ -1208,6 +1236,7 @@ void main() {
       start(duringAbandon: () => storage.active = 'elsewhere');
       container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('a'));
       storage.active = 'c';
+      container.read(addedAccountProvider.notifier).set('c');
 
       check(
         await container
@@ -1225,6 +1254,7 @@ void main() {
       start(duringSignOut: () => serverAsked.future);
       container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('a'));
       storage.active = 'c';
+      container.read(addedAccountProvider.notifier).set('c');
       final controller = container.read(openWebUiAccountsControllerProvider);
 
       final signingOut = controller.signOut('a');
@@ -1247,6 +1277,7 @@ void main() {
     storage.active = 'a';
     container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('a'));
     storage.active = 'c';
+    container.read(addedAccountProvider.notifier).set('c');
 
     check(await controller.abandonPendingSignIn()).isTrue();
     check(storage.active).equals('a');
@@ -1268,6 +1299,7 @@ void main() {
     final origin = container.read(accountAdditionOriginProvider.notifier);
     origin.begin(const PrimaryAccountRef.openWebUi('b'));
     storage.active = 'c';
+    container.read(addedAccountProvider.notifier).set('c');
 
     final first = controller.abandonPendingSignIn();
     final second = controller.abandonPendingSignIn();
@@ -1276,6 +1308,7 @@ void main() {
     origin.endLater()();
     origin.begin(const PrimaryAccountRef.openWebUi('b'));
     storage.active = 'c';
+    container.read(addedAccountProvider.notifier).set('c');
     release.complete();
 
     check(await first).isTrue();
@@ -1315,6 +1348,7 @@ void main() {
     // Another addition starts from B, and is cancelled before signing in.
     container.read(accountAdditionOriginProvider.notifier).begin(const PrimaryAccountRef.openWebUi('b'));
     storage.active = 'c';
+    container.read(addedAccountProvider.notifier).set('c');
 
     check(await controller.abandonPendingSignIn()).isTrue();
     check(storage.active).equals('b');

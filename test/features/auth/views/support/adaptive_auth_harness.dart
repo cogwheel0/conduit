@@ -104,11 +104,10 @@ class AdaptiveAuthHarness {
     when(
       () => _storage.sweepOrphanBrowserSignInSessions(),
     ).thenAnswer((_) async => const []);
-    if (savedServersError case final error?) {
-      when(
-        () => _storage.getOpenWebUiRegistryStrict(),
-      ).thenAnswer((_) async => throw error);
-    }
+    when(() => _storage.getOpenWebUiRegistryStrict()).thenAnswer((_) async {
+      if (savedServersError case final error?) throw error;
+      return OpenWebUiRegistry.empty;
+    });
     if (authActions != null) {
       // A sign-in attempt first saves the server it was opened for.
       registerFallbackValue(server);

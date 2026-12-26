@@ -180,6 +180,13 @@ class AccountAdditionOrigin extends Notifier<PrimaryAccountRef?> {
   @override
   PrimaryAccountRef? build() => null;
 
+  /// One begun from the same account is another addition.
+  @override
+  bool updateShouldNotify(
+    PrimaryAccountRef? previous,
+    PrimaryAccountRef? next,
+  ) => true;
+
   void begin(PrimaryAccountRef from) {
     _begun++;
     state = from.id == null ? null : from;
@@ -209,42 +216,48 @@ class AccountAdditionOrigin extends Notifier<PrimaryAccountRef?> {
   }
 }
 
-/// The added account that Cancel put away and could not remove yet: pressed
-/// again, it goes on from there. For one addition only.
-final cancelledAdditionProvider = NotifierProvider<CancelledAddition, String?>(
-  CancelledAddition.new,
+/// The account the addition in progress made, the only one Cancel may remove:
+/// another can be in use by then. Null until it is made, and for an addition
+/// that signs in to an account saved before.
+final addedAccountProvider = NotifierProvider<AddedAccount, AddedAccountRef?>(
+  AddedAccount.new,
 );
 
-class CancelledAddition extends Notifier<String?> {
+/// [putAway]: Cancel put it away and could not remove it yet; pressed again, it
+/// goes on from there.
+typedef AddedAccountRef = ({String id, bool putAway});
+
+class AddedAccount extends Notifier<AddedAccountRef?> {
   @override
-  String? build() {
+  AddedAccountRef? build() {
     ref.watch(accountAdditionOriginProvider);
     return null;
   }
 
-  void set(String? accountId) => state = accountId;
+  void set(String accountId, {bool putAway = false}) =>
+      state = (id: accountId, putAway: putAway);
+
+  void clear() => state = null;
 }
 
 /// Whether the active account is a sign-in started for an added account that
-/// can be left: an addition is in progress, the account is not the one it
-/// began from, it never signed in, and there is one to go back to: the LibreChat
-/// account that has the chats, or another one still signed in. Sign-in screens
-/// offer Cancel instead of Back then. Never signed in is not enough on its own:
-/// an account carried over from before accounts existed may not know its user,
-/// and be the one adding began from.
+/// can be left: it is the one the addition in progress made, it never signed
+/// in, and there is one to go back to: the LibreChat account that has the
+/// chats, or another one still signed in. Sign-in screens offer Cancel instead
+/// of Back then. Never signed in is not enough on its own: an account carried
+/// over from before accounts existed may not know its user.
 final pendingSignInAbandonableProvider = FutureProvider<bool>((ref) async {
   final origin = ref.watch(accountAdditionOriginProvider);
-  if (origin == null) return false;
+  final added = ref.watch(addedAccountProvider);
+  if (origin == null || added == null) return false;
   final entries = await ref.watch(openWebUiAccountsProvider.future);
   final active = entries.where((entry) => entry.isActive).firstOrNull;
   final inCharge = ref.watch(primaryAccountProvider);
   final libreChat = inCharge.kind == PrimaryAccountKind.libreChat;
   if (active == null) {
-    return libreChat &&
-        inCharge.id != null &&
-        ref.watch(cancelledAdditionProvider) != null;
+    return libreChat && inCharge.id != null && added.putAway;
   }
-  if (origin == PrimaryAccountRef.openWebUi(active.id) ||
+  if (active.id != added.id ||
       active.account.userId != null ||
       active.hasSession) {
     return false;
@@ -473,16 +486,14 @@ class OpenWebUiAccountsController {
 
   Future<bool> _abandonPendingSignIn(bool Function() stillInProgress) async {
     if (!stillInProgress()) return false;
-    // Only an addition's own sign-in is left: an account carried over from
-    // before accounts existed can look the same, and leaving it would delete
-    // its data. So can the account the addition began from, until the new
-    // one is made active.
+    // Only the account the addition made is left: one carried over from before
+    // accounts existed can look the same, and leaving it would delete its data.
     final origin = _ref.read(accountAdditionOriginProvider);
     if (origin == null) return false;
     // The cached list can trail a sign-in that just finished; auth cannot.
     if (_signedIn()) return false;
     final activeId = await _activeAccountId();
-    if (activeId == null || origin == PrimaryAccountRef.openWebUi(activeId)) {
+    if (activeId == null || activeId != _ref.read(addedAccountProvider)?.id) {
       return false;
     }
     final entries = await _ref.read(openWebUiAccountsProvider.future);
