@@ -682,6 +682,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'signInHttpsRequest': SignInHttpsRequest.fromJson,
       'serverHttpsAddress': ServerHttpsAddress.fromJson,
       'serverHttpsAddressNone': ServerHttpsAddress.fromJson,
+      'serverUseHttpsAsks': ServerAddressSaveResult.fromJson,
       'serverUseHttpsRequest': ServerUseHttpsRequest.fromJson,
       'serverUseHttpsRequestInUse': ServerUseHttpsRequest.fromJson,
       'serverUseHttpsRequestAdding': ServerUseHttpsRequest.fromJson,

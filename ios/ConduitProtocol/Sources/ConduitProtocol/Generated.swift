@@ -40373,6 +40373,9 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
   public var confirmation: ServerAddressConfirmation?
   /// The host [ServerAddressConfirmation.sendSession] names.
   public var host: String?
+  /// What the question of `servers.useHttps` is about: a yes to it goes
+  /// back with this.
+  public var confirmationId: String?
   public var problem: ServerAddressProblemCode?
   public var errorText: String?
   /// The server's addresses after the change; not told by
@@ -40383,6 +40386,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     outcome: ServerAddressChangeOutcome,
     confirmation: ServerAddressConfirmation? = nil,
     host: String? = nil,
+    confirmationId: String? = nil,
     problem: ServerAddressProblemCode? = nil,
     errorText: String? = nil,
     addresses: ServerAddresses? = nil
@@ -40390,6 +40394,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     self.outcome = outcome
     self.confirmation = confirmation
     self.host = host
+    self.confirmationId = confirmationId
     self.problem = problem
     self.errorText = errorText
     self.addresses = addresses
@@ -40399,6 +40404,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     case outcome
     case confirmation
     case host
+    case confirmationId
     case problem
     case errorText
     case addresses
@@ -40409,6 +40415,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     self.outcome = try container.decode(ServerAddressChangeOutcome.self, forKey: .outcome)
     self.confirmation = try container.decodeIfPresent(ServerAddressConfirmation.self, forKey: .confirmation)
     self.host = try container.decodeIfPresent(String.self, forKey: .host)
+    self.confirmationId = try container.decodeIfPresent(String.self, forKey: .confirmationId)
     self.problem = try container.decodeIfPresent(ServerAddressProblemCode.self, forKey: .problem)
     self.errorText = try container.decodeIfPresent(String.self, forKey: .errorText)
     self.addresses = try container.decodeIfPresent(ServerAddresses.self, forKey: .addresses)
@@ -40419,6 +40426,7 @@ public struct ServerAddressSaveResult: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.confirmation, forKey: .confirmation)
     try container.encodeIfPresent(self.host, forKey: .host)
+    try container.encodeIfPresent(self.confirmationId, forKey: .confirmationId)
     try container.encodeIfPresent(self.problem, forKey: .problem)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.addresses, forKey: .addresses)
@@ -40549,6 +40557,10 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
   /// now. With none, nothing is saved ([ServerAddressProblemCode.unreachable]);
   /// in use at https already, it is done.
   public var address: String?
+  /// [ServerAddressSaveResult.confirmationId] of the last question. A yes
+  /// below counts only with it, for what was asked under it: with the address
+  /// in use or its https one another by now, it is asked again.
+  public var confirmationId: String?
   /// As in [ServerAddressSaveRequest].
   public var sendSessionConfirmed: Bool
   public var stopReplies: Bool
@@ -40557,12 +40569,14 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
     accountId: String? = nil,
     server: ServerDraft? = nil,
     address: String? = nil,
+    confirmationId: String? = nil,
     sendSessionConfirmed: Bool = false,
     stopReplies: Bool = false
   ) {
     self.accountId = accountId
     self.server = server
     self.address = address
+    self.confirmationId = confirmationId
     self.sendSessionConfirmed = sendSessionConfirmed
     self.stopReplies = stopReplies
   }
@@ -40571,6 +40585,7 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
     case accountId
     case server
     case address
+    case confirmationId
     case sendSessionConfirmed
     case stopReplies
   }
@@ -40580,6 +40595,7 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
     self.server = try container.decodeIfPresent(ServerDraft.self, forKey: .server)
     self.address = try container.decodeIfPresent(String.self, forKey: .address)
+    self.confirmationId = try container.decodeIfPresent(String.self, forKey: .confirmationId)
     self.sendSessionConfirmed = try container.decodeIfPresent(Bool.self, forKey: .sendSessionConfirmed) ?? false
     self.stopReplies = try container.decodeIfPresent(Bool.self, forKey: .stopReplies) ?? false
   }
@@ -40589,6 +40605,7 @@ public struct ServerUseHttpsRequest: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
     try container.encodeIfPresent(self.server, forKey: .server)
     try container.encodeIfPresent(self.address, forKey: .address)
+    try container.encodeIfPresent(self.confirmationId, forKey: .confirmationId)
     try container.encode(self.sendSessionConfirmed, forKey: .sendSessionConfirmed)
     try container.encode(self.stopReplies, forKey: .stopReplies)
   }
@@ -60138,7 +60155,7 @@ let wireEntries: [UInt64] = [
   0xa18b9b49c231, // dto ServerAddressRemoveRequest
   0x73ecd2759094, // dto ServerAddressReorderRequest
   0x3b323fe349e2, // dto ServerAddressSaveRequest
-  0xc8695e9b7286, // dto ServerAddressSaveResult
+  0x884fce236e6f, // dto ServerAddressSaveResult
   0xb493e478180a, // dto ServerAddresses
   0x99a3c82ac044, // dto ServerDraft
   0xa73633c7fcf6, // dto ServerFile
@@ -60148,7 +60165,7 @@ let wireEntries: [UInt64] = [
   0x4dd05af60b7d, // dto ServerRef
   0xc658b646802c, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
-  0xdfb88d5bc4dd, // dto ServerUseHttpsRequest
+  0x811b8fabe2bc, // dto ServerUseHttpsRequest
   0x52d8c5a35582, // dto ServerVersionRef
   0x9055f5085510, // dto ServerWrittenRowDto
   0x13b7186f2aad, // dto ServersChanged
