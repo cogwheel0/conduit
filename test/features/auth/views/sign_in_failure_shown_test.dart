@@ -26,18 +26,24 @@ void main() {
   // The sign-in reads the auth manager's own words for a server out of
   // reach or too slow, and shows the page's specific message for each
   // rather than the general "couldn't sign you in".
-  for (final (failure, shown) in [
-    (signInUnreachableMessage, 'Unable to connect to server'),
-    (signInTimedOutMessage, 'The request timed out'),
-    (openWebUiAccountArchivedMessage, 'Your account has been archived'),
+  for (final (failure, shown, settingsKept) in [
+    (signInUnreachableMessage, 'Unable to connect to server', true),
+    (signInTimedOutMessage, 'The request timed out', true),
+    (openWebUiAccountArchivedMessage, 'Your account has been archived', true),
+    // It is reached even when what the server offers cannot be saved first.
+    (openWebUiAccountArchivedMessage, 'Your account has been archived', false),
   ]) {
-    testWidgets('a sign-in that fails with "$failure" says so', (tester) async {
+    testWidgets('a sign-in that fails with "$failure" says so'
+        '${settingsKept ? '' : ', the server\'s settings not saved'}', (
+      tester,
+    ) async {
       debugIsWebViewSupportedOverride = false;
       addTearDown(() => debugIsWebViewSupportedOverride = null);
       final harness = AdaptiveAuthHarness(
         server: server,
         backendConfig: const BackendConfig(enableLdap: true),
         authActions: _FailingAuthActions(failure),
+        serverSettingsKept: settingsKept,
       );
       addTearDown(harness.dispose);
 

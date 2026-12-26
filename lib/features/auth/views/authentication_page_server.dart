@@ -134,10 +134,19 @@ extension _SignInServer on _AuthenticationPageState {
       // The config was already verified for this server before sign-in. Keep it
       // associated with the newly active server so capability warnings and
       // transport options do not wait for another fetch after authentication.
-      await ref.read(backendConfigProvider.future);
-      await ref
-          .read(backendConfigProvider.notifier)
-          .cacheForServer(backendConfig, config.id);
+      // Only a head start: the sign-in goes on without it.
+      try {
+        await ref.read(backendConfigProvider.future);
+        await ref
+            .read(backendConfigProvider.notifier)
+            .cacheForServer(backendConfig, config.id);
+      } catch (error) {
+        DebugLogger.warning(
+          'sign-in-server-config-not-kept',
+          scope: 'auth/page',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
     }
 
     // Browser sign-in chosen for the server being added: saved on it now that

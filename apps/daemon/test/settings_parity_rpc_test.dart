@@ -1727,7 +1727,7 @@ final class _PreSignInConfig extends BackendConfigNotifier {
       BackendConfig(serverId: _server.id, enableDirectIntegrations: false);
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool firstWillDo = false}) async {
     if (!asked.isCompleted) asked.complete();
     await held?.future;
     state = AsyncData(

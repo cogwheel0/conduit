@@ -30,6 +30,8 @@ final class HermesPendingDecision {
   final String runtimeId;
   final HermesDecisionKind kind;
 
+  String get promptKey => hermesPromptKey(messageId, requestId);
+
   /// When Hermes stops waiting for the answer.
   final DateTime expiresAt;
 
