@@ -644,6 +644,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Dotazování"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenalezeny žádné zdroje", .one: "Nalezen %1$ld zdroj", .few: "Nalezeny %1$ld zdroje", .other: "Nalezeno %1$ld zdrojů"])]),
         "chatStatusProcessing": .text("Zpracování"),
+        "artifactUntitled": .text("Stránka bez názvu"),
+        "htmlFilePage": .text("Stránka"),
+        "htmlFileMissingParts": .text("Tato stránka používá soubory, které nejsou její součástí. Zde se nenačítají, takže některé části mohou chybět."),
+        "artifactOffline": .text("Tato stránka je uložená na vašem serveru, který teď není dostupný."),
+        "artifactSignedOut": .text("Chcete-li tuto stránku otevřít, znovu se přihlaste."),
+        "artifactNotAllowed": .text("Tento účet nemá oprávnění tuto stránku otevřít."),
+        "artifactGone": .text("Tato stránka už na vašem serveru není."),
+        "artifactTooLarge": .text("Tato stránka je příliš velká na to, aby se zde zobrazila."),
+        "artifactNotOpened": .text("Tuto stránku se nepodařilo otevřít."),
+        "artifactSaveTitle": .format("Povolit stránce „%1$@“ ukládat změny?"),
+        "artifactSaveMessage": .text("Co na této stránce změníte, uloží se na vašem serveru. Uvidí to každý, kdo může stránku otevřít. Vaše odpověď platí, dokud stránku nezavřete."),
+        "artifactSaveUnknown": .text("Není známo, zda se změna uložila. Zkontrolujte ji, až bude server dostupný."),
+        "mcpAppToolCallAllow": .text("Povolit"),
+        "mcpAppOpenLinkTitle": .text("Otevřít tento odkaz?"),
+        "mcpAppOpenLinkConfirm": .text("Otevřít"),
       ])
     case "de":
       return (.oneOther, [
@@ -1278,6 +1293,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Abfrage läuft"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Keine Quellen gefunden", .one: "%1$ld Quelle abgerufen", .other: "%1$ld Quellen abgerufen"])]),
         "chatStatusProcessing": .text("Wird verarbeitet"),
+        "artifactUntitled": .text("Seite ohne Titel"),
+        "htmlFilePage": .text("Seite"),
+        "htmlFileMissingParts": .text("Diese Seite verwendet Dateien, die nicht in ihr enthalten sind. Sie werden hier nicht geladen, daher können Teile fehlen."),
+        "artifactOffline": .text("Diese Seite liegt auf deinem Server, der gerade nicht erreichbar ist."),
+        "artifactSignedOut": .text("Melde dich erneut an, um diese Seite zu öffnen."),
+        "artifactNotAllowed": .text("Dieses Konto darf diese Seite nicht öffnen."),
+        "artifactGone": .text("Diese Seite ist nicht mehr auf deinem Server."),
+        "artifactTooLarge": .text("Diese Seite ist zu groß, um hier angezeigt zu werden."),
+        "artifactNotOpened": .text("Diese Seite konnte nicht geöffnet werden."),
+        "artifactSaveTitle": .format("Darf „%1$@“ Änderungen speichern?"),
+        "artifactSaveMessage": .text("Was du auf dieser Seite änderst, wird auf deinem Server gespeichert. Alle, die die Seite öffnen können, sehen es. Deine Antwort gilt, bis du die Seite schließt."),
+        "artifactSaveUnknown": .text("Es ist nicht bekannt, ob eine Änderung gespeichert wurde. Prüfe sie, sobald dein Server erreichbar ist."),
+        "mcpAppToolCallAllow": .text("Erlauben"),
+        "mcpAppOpenLinkTitle": .text("Diesen Link öffnen?"),
+        "mcpAppOpenLinkConfirm": .text("Öffnen"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1912,6 +1942,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Consultando"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No se encontraron fuentes", .one: "Se obtuvo %1$ld fuente", .other: "Se obtuvieron %1$ld fuentes"])]),
         "chatStatusProcessing": .text("Procesando"),
+        "artifactUntitled": .text("Página sin título"),
+        "htmlFilePage": .text("Página"),
+        "htmlFileMissingParts": .text("Esta página usa archivos que no contiene. Aquí no se cargan, así que pueden faltar partes."),
+        "artifactOffline": .text("Esta página está en tu servidor, al que no se puede acceder ahora."),
+        "artifactSignedOut": .text("Vuelve a iniciar sesión para abrir esta página."),
+        "artifactNotAllowed": .text("Esta cuenta no tiene permiso para abrir esta página."),
+        "artifactGone": .text("Esta página ya no está en tu servidor."),
+        "artifactTooLarge": .text("Esta página es demasiado grande para mostrarla aquí."),
+        "artifactNotOpened": .text("No se pudo abrir esta página."),
+        "artifactSaveTitle": .format("¿Permitir que «%1$@» guarde cambios?"),
+        "artifactSaveMessage": .text("Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. Tu respuesta vale hasta que cierres la página."),
+        "artifactSaveUnknown": .text("No se sabe si un cambio se guardó. Compruébalo cuando se pueda acceder a tu servidor."),
+        "mcpAppToolCallAllow": .text("Permitir"),
+        "mcpAppOpenLinkTitle": .text("¿Abrir este enlace?"),
+        "mcpAppOpenLinkConfirm": .text("Abrir"),
       ])
     case "fr":
       return (.french, [
@@ -2546,6 +2591,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Interrogation en cours"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Aucune source trouvée", .one: "%1$ld source récupérée", .other: "%1$ld sources récupérées"])]),
         "chatStatusProcessing": .text("Traitement en cours"),
+        "artifactUntitled": .text("Page sans titre"),
+        "htmlFilePage": .text("Page"),
+        "htmlFileMissingParts": .text("Cette page utilise des fichiers qu'elle ne contient pas. Ils ne sont pas chargés ici : des parties peuvent manquer."),
+        "artifactOffline": .text("Cette page se trouve sur votre serveur, qui est injoignable pour le moment."),
+        "artifactSignedOut": .text("Reconnectez-vous pour ouvrir cette page."),
+        "artifactNotAllowed": .text("Ce compte n'est pas autorisé à ouvrir cette page."),
+        "artifactGone": .text("Cette page n'est plus sur votre serveur."),
+        "artifactTooLarge": .text("Cette page est trop volumineuse pour être affichée ici."),
+        "artifactNotOpened": .text("Impossible d'ouvrir cette page."),
+        "artifactSaveTitle": .format("Autoriser « %1$@ » à enregistrer des modifications ?"),
+        "artifactSaveMessage": .text("Ce que vous modifiez dans cette page est enregistré sur votre serveur. Toutes les personnes qui peuvent ouvrir la page le voient. Votre réponse vaut jusqu'à la fermeture de la page."),
+        "artifactSaveUnknown": .text("On ne sait pas si une modification a été enregistrée. Vérifiez-la dès que votre serveur est joignable."),
+        "mcpAppToolCallAllow": .text("Autoriser"),
+        "mcpAppOpenLinkTitle": .text("Ouvrir ce lien ?"),
+        "mcpAppOpenLinkConfirm": .text("Ouvrir"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -3180,6 +3240,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Interrogazione in corso"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nessuna fonte trovata", .one: "%1$ld fonte recuperata", .other: "%1$ld fonti recuperate"])]),
         "chatStatusProcessing": .text("Elaborazione in corso"),
+        "artifactUntitled": .text("Pagina senza titolo"),
+        "htmlFilePage": .text("Pagina"),
+        "htmlFileMissingParts": .text("Questa pagina usa file che non contiene. Qui non vengono caricati, quindi alcune parti potrebbero mancare."),
+        "artifactOffline": .text("Questa pagina si trova sul tuo server, che al momento non è raggiungibile."),
+        "artifactSignedOut": .text("Accedi di nuovo per aprire questa pagina."),
+        "artifactNotAllowed": .text("Questo account non è autorizzato ad aprire questa pagina."),
+        "artifactGone": .text("Questa pagina non è più sul tuo server."),
+        "artifactTooLarge": .text("Questa pagina è troppo grande per essere mostrata qui."),
+        "artifactNotOpened": .text("Impossibile aprire questa pagina."),
+        "artifactSaveTitle": .format("Consentire a “%1$@” di salvare le modifiche?"),
+        "artifactSaveMessage": .text("Ciò che modifichi in questa pagina viene salvato sul tuo server. Lo vedono tutti quelli che possono aprire la pagina. La tua risposta vale finché non chiudi la pagina."),
+        "artifactSaveUnknown": .text("Non si sa se una modifica è stata salvata. Controllala quando il server sarà raggiungibile."),
+        "mcpAppToolCallAllow": .text("Consenti"),
+        "mcpAppOpenLinkTitle": .text("Aprire questo link?"),
+        "mcpAppOpenLinkConfirm": .text("Apri"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3814,6 +3889,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("問い合わせ中"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "ソースが見つかりませんでした", .other: "%1$ld 件のソースを取得しました"])]),
         "chatStatusProcessing": .text("処理中"),
+        "artifactUntitled": .text("無題のページ"),
+        "htmlFilePage": .text("ページ"),
+        "htmlFileMissingParts": .text("このページは外部のファイルを使用しています。ここでは読み込まれないため、一部が表示されないことがあります。"),
+        "artifactOffline": .text("このページはサーバーに保存されていますが、現在サーバーに接続できません。"),
+        "artifactSignedOut": .text("このページを開くには、もう一度サインインしてください。"),
+        "artifactNotAllowed": .text("このアカウントにはこのページを開く権限がありません。"),
+        "artifactGone": .text("このページはサーバーにもうありません。"),
+        "artifactTooLarge": .text("このページは大きすぎるため、ここでは表示できません。"),
+        "artifactNotOpened": .text("このページを開けませんでした。"),
+        "artifactSaveTitle": .format("「%1$@」に変更の保存を許可しますか？"),
+        "artifactSaveMessage": .text("このページでの変更はサーバーに保存され、ページを開けるすべての人に表示されます。この選択はページを閉じるまで有効です。"),
+        "artifactSaveUnknown": .text("保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。"),
+        "mcpAppToolCallAllow": .text("許可"),
+        "mcpAppOpenLinkTitle": .text("このリンクを開きますか？"),
+        "mcpAppOpenLinkConfirm": .text("開く"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -4448,6 +4538,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("질의 중"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "출처를 찾지 못했습니다", .other: "출처 %1$ld개를 가져왔습니다"])]),
         "chatStatusProcessing": .text("처리 중"),
+        "artifactUntitled": .text("제목 없는 페이지"),
+        "htmlFilePage": .text("페이지"),
+        "htmlFileMissingParts": .text("이 페이지는 외부 파일을 사용합니다. 여기서는 불러오지 않으므로 일부가 보이지 않을 수 있습니다."),
+        "artifactOffline": .text("이 페이지는 서버에 있는데 지금은 서버에 연결할 수 없습니다."),
+        "artifactSignedOut": .text("이 페이지를 열려면 다시 로그인하세요."),
+        "artifactNotAllowed": .text("이 계정은 이 페이지를 열 권한이 없습니다."),
+        "artifactGone": .text("이 페이지는 더 이상 서버에 없습니다."),
+        "artifactTooLarge": .text("이 페이지는 너무 커서 여기에 표시할 수 없습니다."),
+        "artifactNotOpened": .text("이 페이지를 열 수 없습니다."),
+        "artifactSaveTitle": .format("“%1$@”에서 변경 내용을 저장하도록 허용할까요?"),
+        "artifactSaveMessage": .text("이 페이지에서 변경한 내용은 서버에 저장되며 페이지를 열 수 있는 모든 사람에게 표시됩니다. 선택한 내용은 페이지를 닫을 때까지 유지됩니다."),
+        "artifactSaveUnknown": .text("저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요."),
+        "mcpAppToolCallAllow": .text("허용"),
+        "mcpAppOpenLinkTitle": .text("이 링크를 열까요?"),
+        "mcpAppOpenLinkConfirm": .text("열기"),
       ])
     case "nl":
       return (.oneOther, [
@@ -5082,6 +5187,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Bevragen"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Geen bronnen gevonden", .one: "%1$ld bron opgehaald", .other: "%1$ld bronnen opgehaald"])]),
         "chatStatusProcessing": .text("Bezig met verwerken"),
+        "artifactUntitled": .text("Pagina zonder titel"),
+        "htmlFilePage": .text("Pagina"),
+        "htmlFileMissingParts": .text("Deze pagina gebruikt bestanden die er niet in zitten. Ze worden hier niet geladen, dus er kunnen delen ontbreken."),
+        "artifactOffline": .text("Deze pagina staat op je server, die nu niet bereikbaar is."),
+        "artifactSignedOut": .text("Log opnieuw in om deze pagina te openen."),
+        "artifactNotAllowed": .text("Dit account mag deze pagina niet openen."),
+        "artifactGone": .text("Deze pagina staat niet meer op je server."),
+        "artifactTooLarge": .text("Deze pagina is te groot om hier te tonen."),
+        "artifactNotOpened": .text("Deze pagina kon niet worden geopend."),
+        "artifactSaveTitle": .format("Mag ‘%1$@’ wijzigingen opslaan?"),
+        "artifactSaveMessage": .text("Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Je antwoord geldt tot je de pagina sluit."),
+        "artifactSaveUnknown": .text("Het is niet bekend of een wijziging is opgeslagen. Controleer dit zodra je server bereikbaar is."),
+        "mcpAppToolCallAllow": .text("Toestaan"),
+        "mcpAppOpenLinkTitle": .text("Deze link openen?"),
+        "mcpAppOpenLinkConfirm": .text("Openen"),
       ])
     case "pl":
       return (.polish, [
@@ -5716,6 +5836,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Wysyłanie zapytań"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nie znaleziono źródeł", .one: "Pobrano %1$ld źródło", .few: "Pobrano %1$ld źródła", .many: "Pobrano %1$ld źródeł", .other: "Pobrano %1$ld źródła"])]),
         "chatStatusProcessing": .text("Przetwarzanie"),
+        "artifactUntitled": .text("Strona bez tytułu"),
+        "htmlFilePage": .text("Strona"),
+        "htmlFileMissingParts": .text("Ta strona używa plików, których sama nie zawiera. Nie są tu wczytywane, więc może brakować niektórych części."),
+        "artifactOffline": .text("Ta strona jest na Twoim serwerze, który jest teraz nieosiągalny."),
+        "artifactSignedOut": .text("Zaloguj się ponownie, aby otworzyć tę stronę."),
+        "artifactNotAllowed": .text("To konto nie ma uprawnień do otwarcia tej strony."),
+        "artifactGone": .text("Tej strony nie ma już na Twoim serwerze."),
+        "artifactTooLarge": .text("Ta strona jest zbyt duża, aby ją tu pokazać."),
+        "artifactNotOpened": .text("Nie udało się otworzyć tej strony."),
+        "artifactSaveTitle": .format("Zezwolić stronie „%1$@” na zapisywanie zmian?"),
+        "artifactSaveMessage": .text("To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony."),
+        "artifactSaveUnknown": .text("Nie wiadomo, czy zmiana została zapisana. Sprawdź ją, gdy serwer będzie osiągalny."),
+        "mcpAppToolCallAllow": .text("Zezwól"),
+        "mcpAppOpenLinkTitle": .text("Otworzyć ten link?"),
+        "mcpAppOpenLinkConfirm": .text("Otwórz"),
       ])
     case "ru":
       return (.russian, [
@@ -6350,6 +6485,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Выполнение запросов"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Источники не найдены", .one: "Найден %1$ld источник", .few: "Найдено %1$ld источника", .many: "Найдено %1$ld источников", .other: "Найдено %1$ld источника"])]),
         "chatStatusProcessing": .text("Обработка"),
+        "artifactUntitled": .text("Страница без названия"),
+        "htmlFilePage": .text("Страница"),
+        "htmlFileMissingParts": .text("Эта страница использует внешние файлы. Здесь они не загружаются, поэтому некоторых частей может не хватать."),
+        "artifactOffline": .text("Эта страница хранится на вашем сервере, который сейчас недоступен."),
+        "artifactSignedOut": .text("Войдите снова, чтобы открыть эту страницу."),
+        "artifactNotAllowed": .text("У этого аккаунта нет разрешения открывать эту страницу."),
+        "artifactGone": .text("Этой страницы больше нет на вашем сервере."),
+        "artifactTooLarge": .text("Эта страница слишком большая, чтобы показать её здесь."),
+        "artifactNotOpened": .text("Не удалось открыть эту страницу."),
+        "artifactSaveTitle": .format("Разрешить странице «%1$@» сохранять изменения?"),
+        "artifactSaveMessage": .text("То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Ваш ответ действует, пока вы не закроете страницу."),
+        "artifactSaveUnknown": .text("Неизвестно, сохранилось ли одно из изменений. Проверьте его, когда сервер станет доступен."),
+        "mcpAppToolCallAllow": .text("Разрешить"),
+        "mcpAppOpenLinkTitle": .text("Открыть эту ссылку?"),
+        "mcpAppOpenLinkConfirm": .text("Открыть"),
       ])
     case "sk":
       return (.czech, [
@@ -6984,6 +7134,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Dopytovanie"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenašli sa žiadne zdroje", .one: "Načítaný %1$ld zdroj", .few: "Načítané %1$ld zdroje", .other: "Načítaných %1$ld zdrojov"])]),
         "chatStatusProcessing": .text("Spracúva sa"),
+        "artifactUntitled": .text("Stránka bez názvu"),
+        "htmlFilePage": .text("Stránka"),
+        "htmlFileMissingParts": .text("Táto stránka používa súbory, ktoré nie sú jej súčasťou. Tu sa nenačítavajú, takže niektoré časti môžu chýbať."),
+        "artifactOffline": .text("Táto stránka je uložená na vašom serveri, ktorý teraz nie je dostupný."),
+        "artifactSignedOut": .text("Ak chcete túto stránku otvoriť, znova sa prihláste."),
+        "artifactNotAllowed": .text("Tento účet nemá oprávnenie túto stránku otvoriť."),
+        "artifactGone": .text("Táto stránka už na vašom serveri nie je."),
+        "artifactTooLarge": .text("Táto stránka je príliš veľká na to, aby sa tu zobrazila."),
+        "artifactNotOpened": .text("Túto stránku sa nepodarilo otvoriť."),
+        "artifactSaveTitle": .format("Povoliť stránke „%1$@“ ukladať zmeny?"),
+        "artifactSaveMessage": .text("Čo na tejto stránke zmeníte, uloží sa na vašom serveri. Uvidí to každý, kto môže stránku otvoriť. Vaša odpoveď platí, kým stránku nezatvoríte."),
+        "artifactSaveUnknown": .text("Nie je známe, či sa zmena uložila. Skontrolujte ju, keď bude server dostupný."),
+        "mcpAppToolCallAllow": .text("Povoliť"),
+        "mcpAppOpenLinkTitle": .text("Otvoriť tento odkaz?"),
+        "mcpAppOpenLinkConfirm": .text("Otvoriť"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -7618,6 +7783,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("正在查询"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "未找到来源", .other: "已获取 %1$ld 个来源"])]),
         "chatStatusProcessing": .text("正在处理"),
+        "artifactUntitled": .text("无标题页面"),
+        "htmlFilePage": .text("页面"),
+        "htmlFileMissingParts": .text("此页面使用了外部文件。这些文件不会在此处加载，因此部分内容可能缺失。"),
+        "artifactOffline": .text("此页面保存在你的服务器上，但目前无法连接该服务器。"),
+        "artifactSignedOut": .text("请重新登录以打开此页面。"),
+        "artifactNotAllowed": .text("此账户无权打开此页面。"),
+        "artifactGone": .text("此页面已不在你的服务器上。"),
+        "artifactTooLarge": .text("此页面过大，无法在此处显示。"),
+        "artifactNotOpened": .text("无法打开此页面。"),
+        "artifactSaveTitle": .format("允许“%1$@”保存更改吗？"),
+        "artifactSaveMessage": .text("你在此页面所做的更改会保存在你的服务器上，所有能打开此页面的人都会看到。你的选择在关闭页面之前有效。"),
+        "artifactSaveUnknown": .text("不清楚某项更改是否已保存。请在能够连接服务器后检查。"),
+        "mcpAppToolCallAllow": .text("允许"),
+        "mcpAppOpenLinkTitle": .text("打开此链接吗？"),
+        "mcpAppOpenLinkConfirm": .text("打开"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -8252,6 +8432,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("正在查詢"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "找不到來源", .other: "已取得 %1$ld 個來源"])]),
         "chatStatusProcessing": .text("正在處理"),
+        "artifactUntitled": .text("無標題頁面"),
+        "htmlFilePage": .text("頁面"),
+        "htmlFileMissingParts": .text("此頁面使用了外部檔案。這些檔案不會在此處載入，因此部分內容可能缺漏。"),
+        "artifactOffline": .text("此頁面儲存在你的伺服器上，但目前無法連線至該伺服器。"),
+        "artifactSignedOut": .text("請重新登入以開啟此頁面。"),
+        "artifactNotAllowed": .text("此帳號無權開啟此頁面。"),
+        "artifactGone": .text("此頁面已不在你的伺服器上。"),
+        "artifactTooLarge": .text("此頁面過大，無法在此處顯示。"),
+        "artifactNotOpened": .text("無法開啟此頁面。"),
+        "artifactSaveTitle": .format("允許「%1$@」儲存變更嗎？"),
+        "artifactSaveMessage": .text("你在此頁面所做的變更會儲存在你的伺服器上，所有能開啟此頁面的人都會看到。你的選擇在關閉頁面之前有效。"),
+        "artifactSaveUnknown": .text("不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。"),
+        "mcpAppToolCallAllow": .text("允許"),
+        "mcpAppOpenLinkTitle": .text("開啟此連結嗎？"),
+        "mcpAppOpenLinkConfirm": .text("開啟"),
       ])
     default:
       return (.oneOther, [
@@ -8886,6 +9081,21 @@ extension ConduitStrings {
         "chatStatusQuerying": .text("Querying"),
         "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No sources found", .one: "Retrieved %1$ld source", .other: "Retrieved %1$ld sources"])]),
         "chatStatusProcessing": .text("Processing"),
+        "artifactUntitled": .text("Untitled page"),
+        "htmlFilePage": .text("Page"),
+        "htmlFileMissingParts": .text("This page uses files from outside itself. They aren't loaded here, so parts of it may be missing."),
+        "artifactOffline": .text("This page is kept on your server, which can't be reached right now."),
+        "artifactSignedOut": .text("Sign in again to open this page."),
+        "artifactNotAllowed": .text("This account isn't allowed to open this page."),
+        "artifactGone": .text("This page is no longer on your server."),
+        "artifactTooLarge": .text("This page is too large to show here."),
+        "artifactNotOpened": .text("This page couldn't be opened."),
+        "artifactSaveTitle": .format("Let “%1$@” save changes?"),
+        "artifactSaveMessage": .text("What you change in this page is kept on your server. Everyone who can open the page sees it. Your answer is good until you close the page."),
+        "artifactSaveUnknown": .text("It isn't known whether a change was saved. Check it once your server can be reached."),
+        "mcpAppToolCallAllow": .text("Allow"),
+        "mcpAppOpenLinkTitle": .text("Open this link?"),
+        "mcpAppOpenLinkConfirm": .text("Open"),
       ])
     }
   }
@@ -9449,6 +9659,20 @@ extension ConduitStrings {
     ("chatStatusSearching", \.chatStatusSearching),
     ("chatStatusQuerying", \.chatStatusQuerying),
     ("chatStatusProcessing", \.chatStatusProcessing),
+    ("artifactUntitled", \.artifactUntitled),
+    ("htmlFilePage", \.htmlFilePage),
+    ("htmlFileMissingParts", \.htmlFileMissingParts),
+    ("artifactOffline", \.artifactOffline),
+    ("artifactSignedOut", \.artifactSignedOut),
+    ("artifactNotAllowed", \.artifactNotAllowed),
+    ("artifactGone", \.artifactGone),
+    ("artifactTooLarge", \.artifactTooLarge),
+    ("artifactNotOpened", \.artifactNotOpened),
+    ("artifactSaveMessage", \.artifactSaveMessage),
+    ("artifactSaveUnknown", \.artifactSaveUnknown),
+    ("mcpAppToolCallAllow", \.mcpAppToolCallAllow),
+    ("mcpAppOpenLinkTitle", \.mcpAppOpenLinkTitle),
+    ("mcpAppOpenLinkConfirm", \.mcpAppOpenLinkConfirm),
   ]
 
   /// Archived
@@ -12753,4 +12977,81 @@ extension ConduitStrings {
   ///
   /// A line of an answer's status timeline for an update that says nothing more.
   public var chatStatusProcessing: String { self.table.text("chatStatusProcessing") }
+
+  /// Untitled page
+  ///
+  /// Name of a page a model made (an artifact), on its chip in the chat, when it has no title.
+  public var artifactUntitled: String { self.table.text("artifactUntitled") }
+
+  /// Page
+  ///
+  /// Segment that shows an HTML file from a terminal drawn as a web page. Beside htmlFileSource.
+  public var htmlFilePage: String { self.table.text("htmlFilePage") }
+
+  /// This page uses files from outside itself. They aren't loaded here, so parts of it may be missing.
+  ///
+  /// Shown above an HTML file drawn as a page when it refers to scripts, styles or pictures outside the file, which are never loaded.
+  public var htmlFileMissingParts: String { self.table.text("htmlFileMissingParts") }
+
+  /// This page is kept on your server, which can't be reached right now.
+  ///
+  /// Shown after a tap on a page a model made (an artifact), when the server that keeps it can't be reached.
+  public var artifactOffline: String { self.table.text("artifactOffline") }
+
+  /// Sign in again to open this page.
+  ///
+  /// Shown after a tap on a page a model made (an artifact), when the account is no longer signed in.
+  public var artifactSignedOut: String { self.table.text("artifactSignedOut") }
+
+  /// This account isn't allowed to open this page.
+  ///
+  /// Shown after a tap on a page a model made (an artifact), when the server doesn't let this account open it.
+  public var artifactNotAllowed: String { self.table.text("artifactNotAllowed") }
+
+  /// This page is no longer on your server.
+  ///
+  /// Shown after a tap on a page a model made (an artifact), when the server no longer has it.
+  public var artifactGone: String { self.table.text("artifactGone") }
+
+  /// This page is too large to show here.
+  ///
+  /// Shown after a tap on a page a model made (an artifact) that is too large to show in the app. An Open in Browser button is beside it.
+  public var artifactTooLarge: String { self.table.text("artifactTooLarge") }
+
+  /// This page couldn't be opened.
+  ///
+  /// Shown after a tap on a page a model made (an artifact) that couldn't be opened, for a reason not known.
+  public var artifactNotOpened: String { self.table.text("artifactNotOpened") }
+
+  /// Let “{title}” save changes?
+  ///
+  /// Asked before a page a model made (an artifact, such as a tracker) saves a change for the first time. Allow and Deny follow.
+  public func artifactSaveTitle(title a1: String) -> String {
+    self.table.format("artifactSaveTitle", [a1 as NSString])
+  }
+
+  /// What you change in this page is kept on your server. Everyone who can open the page sees it. Your answer is good until you close the page.
+  ///
+  /// The text under the question artifactSaveTitle.
+  public var artifactSaveMessage: String { self.table.text("artifactSaveMessage") }
+
+  /// It isn't known whether a change was saved. Check it once your server can be reached.
+  ///
+  /// Shown under a page (an artifact a model made) when the app couldn't find out whether what the user changed in it was saved: the server gave no answer or an error, and couldn't be asked afterwards. The page still shows the change.
+  public var artifactSaveUnknown: String { self.table.text("artifactSaveUnknown") }
+
+  /// Allow
+  ///
+  /// Confirm button that lets an MCP App run one tool call.
+  public var mcpAppToolCallAllow: String { self.table.text("mcpAppToolCallAllow") }
+
+  /// Open this link?
+  ///
+  /// Title of the confirmation shown before a link an MCP App asks to open is opened in the browser; the link follows.
+  public var mcpAppOpenLinkTitle: String { self.table.text("mcpAppOpenLinkTitle") }
+
+  /// Open
+  ///
+  /// Confirm button that opens a link an MCP App asked to open.
+  public var mcpAppOpenLinkConfirm: String { self.table.text("mcpAppOpenLinkConfirm") }
 }

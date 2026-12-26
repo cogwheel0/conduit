@@ -23,6 +23,8 @@ final class FakeHost: ScreenHostClient {
   private(set) weak var token: AnyObject?
 
   func call<M: ConduitMethod>(_ method: M.Type, _ params: M.Params) async throws -> M.Result {
+    // As the real client: cancelled, nothing goes out, and no reply comes.
+    try Task.checkCancellation()
     calls.append((M.name, params))
     // Its answer is the one waiting when the call starts, whenever it lands.
     guard var queue = answers[M.name], let answer = queue.first else {
@@ -34,6 +36,7 @@ final class FakeHost: ScreenHostClient {
     }
     if held.contains(M.name) {
       await withCheckedContinuation { park(M.name, $0) }
+      try Task.checkCancellation()
     }
     return try answer.get() as! M.Result
   }

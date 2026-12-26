@@ -65,7 +65,9 @@ final class TranscriptEmbedsTests: XCTestCase {
     XCTAssertEqual(kind, TranscriptItem.Content.embed(page, tool: true).reuseKind)
     for other in [
       TranscriptItem.Content.aside(.mcpApp("tide_chart")), .block(MessageBlockDto(kind: .toolCalls), open: false),
+      .artifact(card),
     ] {
+      XCTAssertTrue(TranscriptItem.Content.reuseKinds.contains(other.reuseKind))
       XCTAssertNotEqual(kind, other.reuseKind)
     }
   }
@@ -123,8 +125,187 @@ final class TranscriptEmbedsTests: XCTestCase {
     // With nothing asked, the open sheet hears of it too: its page was the
     // earlier account's.
     var heard = 0
-    embeds.onAccountsChanged = { heard += 1 }
+    embeds.onAccountsChanged = { _ in heard += 1 }
     host.send(.accountsChanged(AccountsChanged()), named: "accounts.changed")
     XCTAssertEqual(heard, 1)
+  }
+
+  // MARK: Pages the model made
+
+  private let card = MadeArtifactDto(id: "0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10", title: "Gift card")
+
+  private func opened(_ id: String) -> ArtifactDocument {
+    ArtifactDocument(
+      html: "<p>Card</p>", baseUrl: "https://embed.conduit.local/",
+      webAddress: "https://chat.example.com/artifacts/a1", pageId: id)
+  }
+
+  /// Each a row of its own that keeps its id while the answer changes others.
+  func testArtifactsAreRows() {
+    let list = MadeArtifactDto(id: "1c7a3d2f-7b64-4a1f-9a66-4d2a7a2a8a21", title: "Packing")
+    let block = MessageBlockDto(kind: .madeArtifacts, madeArtifacts: [card, list])
+    XCTAssertEqual(TranscriptModel.parts([block]), [.block(block)])
+    XCTAssertEqual(TranscriptModel.parts([MessageBlockDto(kind: .madeArtifacts, madeArtifacts: [])]), [])
+    let items = TranscriptItems.items([row([.block(block)])])
+    XCTAssertEqual(items.map(\.id), ["a1/p0/a\(card.id)", "a1/p0/a\(list.id)"])
+    XCTAssertEqual(items.map(\.content), [.artifact(card), .artifact(list)])
+  }
+
+  func testAnArtifactOpensInTheLookAndLanguageOfThePageAndCanSave() async {
+    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+    let outcome = await documents().artifact(card, dark: true, locale: "de")
+    XCTAssertEqual(outcome, .page(opened("p1")))
+    XCTAssertEqual(
+      host.params(Methods.EmbedsArtifact.self),
+      [ArtifactDocumentQuery(artifact: card, theme: "dark", locale: "de", saves: true)])
+  }
+
+  /// The reason is the core's, and a page too large opens in the browser.
+  func testARefusedArtifactSaysWhy() {
+    let large = ArtifactRefusal(
+      RpcError(code: .serverError, args: ["reason": "tooLarge", "webAddress": "https://chat.example.com/artifacts/a1"]))
+    XCTAssertEqual(large, ArtifactRefusal(reason: .tooLarge, webAddress: "https://chat.example.com/artifacts/a1"))
+    XCTAssertFalse(large.canRetry)
+    XCTAssertTrue(ArtifactRefusal(RpcError(code: .offline, args: ["reason": "offline"])).canRetry)
+    XCTAssertEqual(ArtifactRefusal(RpcError(code: .invalidParams)), ArtifactRefusal(reason: .failed))
+  }
+
+  /// `accounts.changed` comes for a lost connection too, with the same word for
+  /// who is in charge: the page opens. Where the host can't say who is, it may
+  /// be another account's: it is given back.
+  func testAnArtifactOpensThroughAChangeOfTheConnectionButNotInDoubt() async {
+    for (word, opens) in [("avery", true), ("", false)] {
+      let host = FakeHost()
+      host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+      host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+      let embeds = EmbedDocuments(client: host) { ("c1", 1) }
+      host.send(.accountsChanged(AccountsChanged(inCharge: "avery")), named: "accounts.changed")
+      host.hold(Methods.EmbedsArtifact.self)
+      let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
+      let held = await host.untilHeld(Methods.EmbedsArtifact.self)
+      XCTAssertTrue(held)
+      host.send(.accountsChanged(AccountsChanged(inCharge: word)), named: "accounts.changed")
+      host.release(Methods.EmbedsArtifact.self)
+      let outcome = await asked.value
+      XCTAssertEqual(outcome, opens ? .page(opened("p1")) : .ignored)
+      XCTAssertEqual(
+        host.params(Methods.EmbedsArtifactMessage.self),
+        opens ? [] : [ArtifactPageMessage(pageId: "p1", closed: true)])
+    }
+  }
+
+  /// Opened for another chat, the page is closed at the core as well.
+  func testAnArtifactThatArrivesTooLateIsClosed() async {
+    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+    host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+    let embeds = documents()
+    host.hold(Methods.EmbedsArtifact.self)
+    let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
+    let held = await host.untilHeld(Methods.EmbedsArtifact.self)
+    XCTAssertTrue(held)
+    shown = ("c2", 2)
+    host.release(Methods.EmbedsArtifact.self)
+    let outcome = await asked.value
+    XCTAssertEqual(outcome, .ignored)
+    XCTAssertEqual(
+      host.params(Methods.EmbedsArtifactMessage.self), [ArtifactPageMessage(pageId: "p1", closed: true)])
+  }
+
+  /// The sheet went while its page was asked for: a page that comes after that
+  /// is given back.
+  func testAnArtifactThatComesAfterItsSheetIsGivenBack() async {
+    host.answer(Methods.EmbedsArtifact.self, opened("p1"))
+    host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+    let embeds = documents()
+    host.hold(Methods.EmbedsArtifact.self)
+    let asked = Task { await embeds.artifact(card, dark: false, locale: "en") }
+    let held = await host.untilHeld(Methods.EmbedsArtifact.self)
+    XCTAssertTrue(held)
+    asked.cancel()
+    host.release(Methods.EmbedsArtifact.self)
+    let outcome = await asked.value
+    XCTAssertEqual(outcome, .ignored)
+    XCTAssertEqual(
+      host.params(Methods.EmbedsArtifactMessage.self), [ArtifactPageMessage(pageId: "p1", closed: true)])
+  }
+
+  /// Two changes refused together: the page takes each answer whole, though it
+  /// runs a script only after a while.
+  func testTwoAnswersReachAPageOneAfterTheOther() async {
+    var ran = ""
+    let run = { (script: String) in
+      await Task.yield()
+      ran += script + "\n"
+    }
+    let first = ArtifactPageAnswer(deliver: ["{\"state\":1}", "</first>"])
+    async let one: Void = first.handOver(run: run)
+    async let other: Void = ArtifactPageAnswer(deliver: ["second", "\u{2028}"]).handOver(run: run)
+    _ = await (one, other)
+    await ArtifactPageAnswer().handOver(run: run)
+    let calls = ran.split(separator: "\n").filter { $0 != "null" }
+    XCTAssertEqual(calls.count, 4)
+    XCTAssertEqual(calls.first { $0.contains("state") }, #"conduitDeliver("{\"state\":1}");"#)
+    let starts = calls.map { $0.contains("state") || $0.contains("first") }
+    XCTAssertTrue([[true, true, false, false], [false, false, true, true]].contains(starts), "\(calls)")
+  }
+
+  /// Where the page goes with its account, the changes nothing is known of are
+  /// said: the one the question is about too, until its answer is replied to.
+  func testChangesWithoutAWordOfTheCoreAreUnsettled() {
+    let change = ArtifactPageMessage(pageId: "p1", payload: "{}")
+    let answer = ArtifactPageMessage(pageId: "p1", allow: true)
+    let gone = ArtifactPageAnswer(closed: true)
+    let rows: [(String, [(ArtifactPageMessage, ArtifactPageAnswer?)], unsettled: Bool)] = [
+      ("nothing changed", [(ArtifactPageMessage(pageId: "p1"), gone)], false),
+      ("saved", [(change, ArtifactPageAnswer())], false),
+      ("on its way", [(change, nil)], true),
+      ("the page went", [(change, gone)], true),
+      ("asked about", [(change, ArtifactPageAnswer(ask: "Packing"))], true),
+      ("allowed, saved", [(change, ArtifactPageAnswer(ask: "Packing")), (answer, ArtifactPageAnswer())], false),
+      ("allowed, the page went", [(change, ArtifactPageAnswer(ask: "Packing")), (answer, gone)], true),
+      ("one of two saved", [(change, ArtifactPageAnswer()), (change, gone)], true),
+      ("a link", [(ArtifactPageMessage(pageId: "p1", link: "https://example.com/"), ArtifactPageAnswer())], false),
+    ]
+    for (name, exchange, unsettled) in rows {
+      var saves = UnsettledSaves()
+      for (message, reply) in exchange {
+        saves.sent(message)
+        if let reply { saves.answered(message, reply) }
+      }
+      XCTAssertEqual(!saves.isEmpty, unsettled, name)
+    }
+  }
+
+  /// A call that failed settles nothing, and the page keeps the change with the
+  /// core's own words for it. The one the question was about, too, where its
+  /// answer failed.
+  func testAChangeWhoseCallFailedIsNotKnown() async throws {
+    let embeds = documents()
+    let change = ArtifactPageMessage(pageId: "p1", payload: #"{"type":"set","id":7,"key":"done","value":"socks"}"#)
+    let answer = ArtifactPageMessage(pageId: "p1", allow: true)
+    host.fail(Methods.EmbedsArtifactMessage.self, .serverError)
+    let failed = await embeds.send(change)
+    XCTAssertNil(failed)
+    host.answers[Methods.EmbedsArtifactMessage.name] = nil
+    host.answer(Methods.EmbedsArtifactMessage.self, ArtifactPageAnswer())
+    let given = await embeds.send(change)
+    XCTAssertEqual(given, ArtifactPageAnswer())
+
+    let words = "Check it"
+    let told = [
+      #"{"error":"Check it","id":7,"kept":true,"type":"result"}"#, #"{"note":"Check it","type":"saving"}"#,
+    ]
+    var saves = UnsettledSaves()
+    saves.sent(change)
+    XCTAssertEqual(saves.failed(change, words: words).deliver, told)
+    XCTAssertFalse(saves.isEmpty)
+
+    saves = UnsettledSaves()
+    saves.sent(change)
+    saves.answered(change, ArtifactPageAnswer(ask: "Packing"))
+    saves.sent(answer)
+    XCTAssertEqual(saves.failed(answer, words: words).deliver, told)
+    XCTAssertFalse(saves.isEmpty)
+    XCTAssertEqual(saves.failed(ArtifactPageMessage(pageId: "p1"), words: words).deliver, [])
   }
 }

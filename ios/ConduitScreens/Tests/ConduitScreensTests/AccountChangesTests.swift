@@ -88,6 +88,7 @@ final class AccountChangesTests: XCTestCase {
       say(to, to: host)
       XCTAssertEqual(changes.count, 1, what)
       XCTAssertEqual(heard, 1, what)
+      XCTAssertTrue(changes.certain, what)
     }
   }
 
@@ -97,6 +98,7 @@ final class AccountChangesTests: XCTestCase {
     await settle()
     say(accounts(), to: host)
     XCTAssertEqual(changes.count, 1, "who was in charge is not known")
+    XCTAssertFalse(changes.certain)
     host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
     XCTAssertEqual(changes.count, 2, "the host doesn't say who is")
     say(accounts(), to: host)
@@ -105,6 +107,7 @@ final class AccountChangesTests: XCTestCase {
     host.emit(.connected(ChatListModelTests.handshake))
     await settle()
     XCTAssertEqual(changes.count, 4, "who is in charge after a lost session can't be read")
+    XCTAssertFalse(changes.certain)
   }
 
   /// Once it can be read again, the account from before is no other one: what
