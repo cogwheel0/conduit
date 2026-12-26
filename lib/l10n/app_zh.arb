@@ -5874,6 +5874,7 @@
   "answerErrorCallCutOff": "通话已中断。要继续，请开始新的通话。",
   "answerErrorCallRefused": "语音服务未接受通话。请在设置中检查其各个模型和语音。",
   "answerErrorServerSays": "{name} 提示：“{words}”",
+  "answerErrorProvider": "提供商",
   "labsTitle": "实验室",
   "labsArchivedChats": "原生已存档聊天",
   "labsFooter": "试用部分界面的原生版本。它们可能会更改或移除。Hermes 会话有自己的“已存档”列表。",

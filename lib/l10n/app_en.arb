@@ -13989,6 +13989,10 @@
       }
     }
   },
+  "answerErrorProvider": "the provider",
+  "@answerErrorProvider": {
+    "description": "Takes the place of {name} in the answerError… sentences for a model provider of no known kind whose connection has no name. It has to read right in each of them, as the subject and after a preposition, without changing: in a language that declines nouns, put it in quotation marks like a name. Starts with a small letter where the language allows it; the app capitalizes the start of a line."
+  },
   "labsTitle": "Labs",
   "@labsTitle": {
     "description": "Title of the Settings row and page for trying native versions of some screens, shown only in test builds on an iPhone. Short."

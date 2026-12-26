@@ -5646,6 +5646,7 @@
   "answerErrorCallCutOff": "통화가 끊겼습니다. 계속하려면 새 통화를 시작하세요.",
   "answerErrorCallRefused": "음성 서비스가 통화를 받아들이지 않았습니다. 설정에서 모델들과 음성을 확인하세요.",
   "answerErrorServerSays": "{name}의 메시지: “{words}”",
+  "answerErrorProvider": "공급자",
   "labsTitle": "실험실",
   "labsArchivedChats": "네이티브 보관된 채팅",
   "labsFooter": "일부 화면의 네이티브 버전을 사용해 보세요. 변경되거나 없어질 수 있습니다. Hermes 세션에는 자체 보관됨 목록이 있습니다.",

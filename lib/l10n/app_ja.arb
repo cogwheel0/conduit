@@ -7705,6 +7705,7 @@
   "answerErrorCallCutOff": "通話が切れました。続けるには新しい通話を始めてください。",
   "answerErrorCallRefused": "音声サービスが通話を受け付けませんでした。設定で各モデルと音声を確認してください。",
   "answerErrorServerSays": "{name} からのメッセージ：「{words}」",
+  "answerErrorProvider": "プロバイダー",
   "labsTitle": "ラボ",
   "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
   "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Hermes セッションには独自の「アーカイブ済み」リストがあります。",

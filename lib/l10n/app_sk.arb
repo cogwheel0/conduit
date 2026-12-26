@@ -8011,6 +8011,7 @@
   "answerErrorCallCutOff": "Hovor sa prerušil. Ak chcete pokračovať, začnite nový.",
   "answerErrorCallRefused": "Hlasová služba hovor neprijala. Skontrolujte jej modely a hlas v nastaveniach.",
   "answerErrorServerSays": "{name} hlási: „{words}“",
+  "answerErrorProvider": "„Poskytovateľ“",
   "labsTitle": "Laboratórium",
   "labsArchivedChats": "Natívne archivované chaty",
   "labsFooter": "Vyskúšajte natívne verzie niektorých obrazoviek. Môžu sa zmeniť alebo zmiznúť. Relácie Hermes majú vlastný zoznam Archivované.",

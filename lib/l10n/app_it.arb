@@ -5874,6 +5874,7 @@
   "answerErrorCallCutOff": "La chiamata si è interrotta. Avviane una nuova per proseguire.",
   "answerErrorCallRefused": "Il servizio vocale non ha accettato la chiamata. Controlla i modelli e la voce nelle impostazioni.",
   "answerErrorServerSays": "{name} dice: «{words}»",
+  "answerErrorProvider": "questo provider",
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chat archiviate native",
   "labsFooter": "Prova le versioni native di alcune schermate. Potrebbero cambiare o scomparire. Le sessioni Hermes mantengono il proprio elenco Archiviati.",

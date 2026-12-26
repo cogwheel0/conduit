@@ -5874,6 +5874,7 @@
   "answerErrorCallCutOff": "La llamada se cortó. Inicia otra para seguir.",
   "answerErrorCallRefused": "El servicio de voz no aceptó la llamada. Comprueba sus modelos y su voz en Ajustes.",
   "answerErrorServerSays": "{name} dice: «{words}»",
+  "answerErrorProvider": "este proveedor",
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chats archivados nativos",
   "labsFooter": "Prueba versiones nativas de algunas pantallas. Pueden cambiar o desaparecer. Las sesiones de Hermes mantienen su propia lista de Archivado.",
