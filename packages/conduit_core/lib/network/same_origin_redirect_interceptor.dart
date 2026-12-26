@@ -131,22 +131,25 @@ Uri sameOriginRedirectStart(RequestOptions options) {
 
 /// Replays only credential-safe, idempotent redirects surfaced by Dio.
 ///
-/// It also holds back a file for an address whose last answer sent the app on
-/// to https: no file follows there, and each try would leave unencrypted.
+/// It also holds back a file for each origin that sent the app on to https and
+/// has not answered at http since: no file follows there, and each try would
+/// leave unencrypted.
 final class SameOriginRedirectInterceptor extends Interceptor {
   SameOriginRedirectInterceptor(this.dio, {required this.prepareReplay});
 
   final Dio dio;
   final void Function(RequestOptions options) prepareReplay;
 
-  /// The origin whose last answer at http sent a request on to https.
-  String? _sendsOnToHttps;
+  /// The http origins that sent a request on to https, until they answer one.
+  final _sendOnToHttps = <String>{};
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    if (options.data is! FormData ||
+    final data = options.data;
+    if (data is! FormData ||
+        data.files.isEmpty ||
         !options.uri.isScheme('http') ||
-        options.uri.origin != _sendsOnToHttps) {
+        !_sendOnToHttps.contains(options.uri.origin)) {
       return handler.next(options);
     }
     // As the server would answer it.
@@ -180,9 +183,9 @@ final class SameOriginRedirectInterceptor extends Interceptor {
     final asked = response.requestOptions.uri;
     if (!asked.isScheme('http')) return;
     if (redirectsToHttps(response)) {
-      _sendsOnToHttps = asked.origin;
-    } else if (asked.origin == _sendsOnToHttps) {
-      _sendsOnToHttps = null;
+      _sendOnToHttps.add(asked.origin);
+    } else if (!_redirectStatusCodes.contains(response.statusCode)) {
+      _sendOnToHttps.remove(asked.origin);
     }
   }
 

@@ -4,11 +4,13 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:dio/dio.dart';
@@ -20,6 +22,9 @@ import 'package:test/test.dart';
 final class _Server implements HttpClientAdapter {
   bool redirects = true;
 
+  /// Where it sends a request instead of on to the same address at https.
+  String? signIn;
+
   /// How often a file's bytes went out, and to which addresses.
   final files = <Uri>[];
 
@@ -29,7 +34,7 @@ final class _Server implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (options.data is FormData) {
+    if (options.data case FormData(files: [_, ...])) {
       await requestStream?.drain<void>();
       files.add(options.uri);
     }
@@ -39,7 +44,8 @@ final class _Server implements HttpClientAdapter {
       sentOn ? 301 : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
-        if (sentOn) 'location': ['${options.uri.replace(scheme: 'https')}'],
+        if (sentOn)
+          'location': [signIn ?? '${options.uri.replace(scheme: 'https')}'],
       },
     );
   }
@@ -108,6 +114,34 @@ void main() {
     check(server.files).length.equals(1);
   });
 
+  test(
+    'a file stays after a redirect elsewhere, which is no answer at http',
+    () async {
+      await api.getUserPermissions();
+      server.signIn = 'https://chat.example/login';
+      await _failureOf(api.getUserPermissions);
+      check(failedForHttps(await _failureOf(ways['a file']!))).isTrue();
+      check(server.files).isEmpty();
+    },
+  );
+
+  test('a file stays after another server sent a read on, too', () async {
+    await api.getUserPermissions();
+    await api.dio.get<dynamic>('http://pictures.example/heron.png');
+    for (final address in ['', 'http://pictures.example']) {
+      final error = await _failureOf(
+        () => api.dio.post<dynamic>(
+          '$address/api/v1/files/',
+          data: FormData.fromMap({
+            'file': MultipartFile.fromBytes([1]),
+          }),
+        ),
+      );
+      check(because: address, failedForHttps(error)).isTrue();
+    }
+    check(server.files).isEmpty();
+  });
+
   test('a file for a LibreChat server stays, too', () async {
     final client = LibreChatHttpClient(
       server: const LibreChatServer(baseUrl: 'http://chat.example'),
@@ -116,16 +150,41 @@ void main() {
     addTearDown(client.close);
     // This client follows no redirect to another origin, not even for a read.
     await _failureOf(() => client.dio.get<dynamic>('/api/config'));
-    final error = await _failureOf(
-      () => client.dio.post<dynamic>(
-        '/api/files',
-        data: FormData.fromMap({
-          'file': MultipartFile.fromBytes([1]),
-        }),
-      ),
-    );
-    check(failedForHttps(error)).isTrue();
+    final libreChat = LibreChatApiService(client);
+    final error = await _failureOf(() => _upload(libreChat));
+    check(classifyUploadFailure(error!)).equals(UploadFailureKind.needsHttps);
     check(server.files).isEmpty();
+  });
+
+  test(
+    'a file for a LibreChat server leaves once when nothing was read before',
+    () async {
+      final client = LibreChatHttpClient(
+        server: const LibreChatServer(baseUrl: 'http://chat.example'),
+        adapter: server,
+      );
+      addTearDown(client.close);
+      final libreChat = LibreChatApiService(client);
+      for (var time = 0; time < 2; time++) {
+        final error = await _failureOf(() => _upload(libreChat));
+        check(classifyUploadFailure(error!))
+            .equals(UploadFailureKind.needsHttps);
+      }
+      check(server.files).length.equals(1);
+    },
+  );
+
+  test('a form without a file is sent: a LibreChat server may read aloud at '
+      'http', () async {
+    final client = LibreChatHttpClient(
+      server: const LibreChatServer(baseUrl: 'http://chat.example'),
+      adapter: server,
+    );
+    addTearDown(client.close);
+    await _failureOf(() => client.dio.get<dynamic>('/api/config'));
+    server.redirects = false;
+    final spoken = await LibreChatApiService(client).synthesize('High water');
+    check(spoken.bytes).isNotEmpty();
   });
 
   test('a redirect elsewhere is not taken for one to https', () {
@@ -157,35 +216,76 @@ void main() {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     var tries = 0;
+    var offline = true;
     var now = DateTime(2026);
-    final queue = AttachmentUploadQueue(now: () => now);
-    addTearDown(queue.dispose);
-    await queue.initialize(
-      onUpload: (path, name, {cancelToken}) {
-        tries++;
-        return api.uploadFile(path, name, cancelToken: cancelToken);
-      },
-      database: () => database,
-    );
+    Future<AttachmentUploadQueue> open() async {
+      final queue = AttachmentUploadQueue(now: () => now);
+      addTearDown(queue.dispose);
+      await queue.initialize(
+        onUpload: (path, name, {cancelToken}) {
+          tries++;
+          if (offline) {
+            throw DioException.connectionError(
+              requestOptions: RequestOptions(path: path),
+              reason: 'offline',
+            );
+          }
+          return api.uploadFile(path, name, cancelToken: cancelToken);
+        },
+        database: () => database,
+      );
+      return queue;
+    }
+
+    final queue = await open();
     // Failed for good, or put off for another try.
-    final gaveUp = queue.queueStream.firstWhere(
-      (files) => files.any((file) => file.lastError != null),
+    Future<void> ended(String? before) => queue.queueStream.firstWhere(
+      (files) => files.any(
+        (file) =>
+            file.lastError != null &&
+            file.lastError != before &&
+            file.status != QueuedAttachmentStatus.uploading,
+      ),
     );
+    final putOff = ended(null);
     await queue.enqueueOrJoin(
       filePath: file.path,
       fileName: 'tides.txt',
       fileSize: 10,
     );
     // Added, a file is tried without being asked for: until that try ended.
+    await putOff;
+    check(queue.queue.single.nextRetryAt).isNotNull();
+
+    offline = false;
+    final gaveUp = ended(queue.queue.single.lastError);
+    now = now.add(const Duration(hours: 1));
+    await queue.processQueue();
     await gaveUp;
     now = now.add(const Duration(hours: 1));
     await queue.processQueue();
-    check(tries).equals(1);
-    check(queue.queue.single)
+    check(tries).equals(2);
+    void says(AttachmentUploadQueue queue) => check(queue.queue.single)
       ..has((it) => it.status, 'status').equals(QueuedAttachmentStatus.failed)
-      ..has((it) => it.lastError, 'lastError').equals(kHttpsOnlyError);
+      ..has((it) => it.lastError, 'lastError').equals(kHttpsOnlyError)
+      ..has((it) => it.nextRetryAt, 'nextRetryAt').isNull();
+    says(queue);
+
+    // Started again, the app still knows why, and does not try again.
+    queue.dispose();
+    final reopened = await open();
+    await reopened.processQueue();
+    says(reopened);
+    check(tries).equals(2);
   });
 }
+
+Future<Object?> _upload(LibreChatApiService libreChat) => libreChat.uploadFile(
+  bytes: Uint8List.fromList([1]),
+  filename: 'tides.txt',
+  fileId: 'file-1',
+  endpoint: 'openAI',
+);
 
 Future<Object?> _failureOf(Future<Object?> Function() send) async {
   try {

@@ -46,6 +46,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show ToolsList, toolsListProvider;
@@ -834,6 +836,13 @@ void main() {
     );
     expect(needsHttps['retry'], 'exhausted');
     expect(needsHttps['httpsOnly'], 'true');
+    expect(
+      uploadRetryArgs(
+        const LibreChatApiException(message: 'refused', needsHttps: true),
+        1,
+      )['retry'],
+      'exhausted',
+    );
   });
 
   test("a draft asked for under one account is not the next one's", () async {

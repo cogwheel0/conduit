@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show redirectsToHttps;
 import 'package:dio/dio.dart';
 
 /// A LibreChat request the server refused or could not serve.
@@ -14,7 +16,12 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.said = false,
     this.reason,
     this.sent = const [],
+    this.needsHttps = false,
   });
+
+  /// Whether the server, saved with http, sent the request on to https
+  /// ([redirectsToHttps]).
+  final bool needsHttps;
 
   /// What the request carried that [message] must not be shown or stored
   /// with. Another session, or none, can be in charge once it is read.
@@ -72,6 +79,7 @@ class LibreChatApiException implements Exception, KeepsCause {
       code: code,
       said: said,
       sent: sent,
+      needsHttps: redirectsToHttps(response),
     );
   }
 

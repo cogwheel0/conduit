@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
 import 'package:dio/dio.dart';
 
@@ -38,7 +39,10 @@ const Duration _maxRetryDelay = Duration(minutes: 5);
 
 /// What [error] says about trying the upload again.
 UploadFailureKind classifyUploadFailure(Object error) {
-  if (failedForHttps(error)) return UploadFailureKind.needsHttps;
+  if (failedForHttps(error) ||
+      error is LibreChatApiException && error.needsHttps) {
+    return UploadFailureKind.needsHttps;
+  }
   if (_isSafeTransientTransportFailure(error)) return UploadFailureKind.offline;
   if (_isIndeterminateUploadFailure(error)) {
     return UploadFailureKind.indeterminate;
