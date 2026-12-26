@@ -231,7 +231,7 @@ void main() {
         url: 'http://chat.example',
         customHeaders: {'X-Team': 'blue'},
       ),
-      backendConfig: const BackendConfig(),
+      backendConfig: const BackendConfig(enableLdap: true),
       authActions: _RefusesForTheRedirect(),
       httpsOfPassword: 'https://chat.example',
     );
@@ -257,6 +257,16 @@ void main() {
 
     expect(notice, findsOneWidget);
     expect(find.text(l10n.serverHttpsOfferAccept), findsOneWidget);
+
+    // Another way to sign in is asked about on its own.
+    await tester.ensureVisible(find.text(l10n.ldap));
+    await tester.tap(find.text(l10n.ldap));
+    await settle(tester);
+    expect(notice, findsNothing);
+    expect(find.byType(EditableText), findsNWidgets(2));
+    await tester.tap(find.text(l10n.credentials).first);
+    await settle(tester);
+    expect(notice, findsOneWidget);
     await harness.unmount(tester);
   });
 

@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/deletion_reconcile.dart' show ReconcileReason;
@@ -680,4 +681,81 @@ void main() {
     final result = await reconcileWith(client).run(ReconcileReason.background);
     check(result.ran).isFalse();
   });
+
+  // The account could write in another's shared note once. Its words are in a
+  // copy, which is its own, whatever became of the note.
+  for (final (how, note) in [
+    ('deleted there', null),
+    (
+      'changed there',
+      {
+        ..._sharedNote,
+        'data': {
+          'content': {'md': 'their words'},
+        },
+        'write_access': false,
+        'updated_at': 3,
+      },
+    ),
+  ]) {
+    test('the copy of a shared note $how is the own note of the account that '
+        'wrote in it', () async {
+      await db.notesDao.mergeServerNote(
+        serverRaw: _sharedNote,
+        readerId: 'reader',
+      );
+      await db.notesDao.updateNoteWithOutbox(
+        'shared',
+        data: Value(
+          jsonEncode({
+            'content': {'md': 'my words'},
+          }),
+        ),
+        localUpdatedAtNs: 2,
+        enqueue: true,
+      );
+      // The right to write and to read is taken away before.
+      await db.notesDao.storeNoteAccessProjection('shared', writeAccess: false);
+      await db.notesDao.retireNoteReadEvidence('shared', accountId: 'reader');
+      if (note == null) {
+        final client = FakeSyncApiClient(server)..nullNoteIds.add('shared');
+        await reconcileWith(
+          client,
+          reader: () => 'reader',
+        ).run(ReconcileReason.manualRefresh);
+      } else {
+        await db.notesDao.mergeServerNote(serverRaw: note, readerId: 'reader');
+      }
+
+      final copy = (await db.select(db.notes).get()).singleWhere(
+        (row) => row.isConflictCopy,
+      );
+      check(copy.data).contains('my words');
+      check(jsonDecode(copy.rawExtra))
+          .isA<Map>()
+          .deepEquals({'user_id': 'reader'});
+      check(noteRowWriteAccess(copy, accountId: 'reader'))
+          .equals(NoteWriteAccess.allowed);
+      final listed = await db.notesDao.watchNotes(userId: 'reader').first;
+      check(listed.map((entry) => entry.id)).contains(copy.id);
+      final others = await db.notesDao.watchNotes(userId: 'owner').first;
+      check(others.map((entry) => entry.id)).not((it) => it.contains(copy.id));
+    });
+  }
 }
+
+const _sharedNote = <String, dynamic>{
+  'id': 'shared',
+  'user_id': 'owner',
+  'user': {'id': 'owner', 'name': 'Ada'},
+  'title': 'Tides',
+  'data': {
+    'content': {'md': 'the start'},
+  },
+  'access_grants': [
+    {'principal_type': 'user', 'principal_id': 'reader', 'permission': 'read'},
+  ],
+  'write_access': true,
+  'created_at': 1,
+  'updated_at': 1,
+};

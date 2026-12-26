@@ -202,7 +202,10 @@ class NoteDeletionReconcile {
           skipped++;
           return;
         }
-        await _db.notesDao.purgeReconciledNote(id);
+        await _db.notesDao.letGoneNoteGo(
+          id,
+          accountId: _readerAccountId?.call(),
+        );
         purged++;
         DebugLogger.log(
           'note-reconcile-purged',

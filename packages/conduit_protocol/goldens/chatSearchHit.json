@@ -24,7 +24,7 @@
       "generateTitle": false,
       "export": false,
       "tags": true,
-      "delete": true
+      "delete": false
     }
   }
 }
