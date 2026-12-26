@@ -17045,6 +17045,10 @@ pub struct ServerAddressSaveResult {
     /// The host `ServerAddressConfirmation.sendSession` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// What the question of `servers.useHttps` is about: a yes to it goes
+    /// back with this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -17115,6 +17119,11 @@ pub struct ServerUseHttpsRequest {
     /// in use at https already, it is done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// `ServerAddressSaveResult.confirmationId` of the last question. A yes
+    /// below counts only with it, for what was asked under it: with the address
+    /// in use or its https one another by now, it is asked again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_id: Option<String>,
     /// As in `ServerAddressSaveRequest`.
     #[serde(default)]
     pub send_session_confirmed: bool,
@@ -34012,6 +34021,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x05f31cbe7323, // constant kEventNotification
     0x234107725f72, // constant kMaxUiFontSize
     0x61047fdbc0c6, // constant kMinUiFontSize
+    0xee4e3ef42a7a, // constant kWaitNotification
+    0xe52ecd8e16cd, // constant kWaitToken
     0x2985ed73dc40, // constant negotiatedSubprotocol
     0xf3c6cae3e470, // constant redactedOutsideDart
     0xf87a215298e1, // constant reservedMethodPrefixes
@@ -34692,7 +34703,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa18b9b49c231, // dto ServerAddressRemoveRequest
     0x73ecd2759094, // dto ServerAddressReorderRequest
     0x3b323fe349e2, // dto ServerAddressSaveRequest
-    0xc8695e9b7286, // dto ServerAddressSaveResult
+    0x884fce236e6f, // dto ServerAddressSaveResult
     0xb493e478180a, // dto ServerAddresses
     0x99a3c82ac044, // dto ServerDraft
     0xa73633c7fcf6, // dto ServerFile
@@ -34702,7 +34713,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x4dd05af60b7d, // dto ServerRef
     0xc658b646802c, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
-    0xdfb88d5bc4dd, // dto ServerUseHttpsRequest
+    0x811b8fabe2bc, // dto ServerUseHttpsRequest
     0x52d8c5a35582, // dto ServerVersionRef
     0x9055f5085510, // dto ServerWrittenRowDto
     0x13b7186f2aad, // dto ServersChanged

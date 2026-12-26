@@ -50,6 +50,27 @@ void main() {
     expect(find.text('Entire Knowledge Base'), findsNothing);
   });
 
+  testWidgets('a # search that failed says so, until typing on asks again', (
+    tester,
+  ) async {
+    final api = _SearchlessApi()..fails = true;
+    await _pumpComposer(tester, api: api);
+    Future<void> type(String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    final failed = find.text('Something went wrong. Please try again.');
+    await type('#t');
+    expect(failed, findsOneWidget);
+    expect(find.text('Browse Knowledge Base'), findsOneWidget);
+    api.fails = false;
+    await type('#ti');
+    expect(failed, findsNothing);
+    expect(find.text('Browse Knowledge Base'), findsOneWidget);
+  });
+
   testWidgets('an open # list closes when the account may add no files any '
       'more', (tester) async {
     final container = await _pumpComposer(tester);
@@ -77,12 +98,15 @@ final class _Permissions extends Notifier<Map<String, dynamic>> {
   };
 }
 
-Future<ProviderContainer> _pumpComposer(WidgetTester tester) async {
+Future<ProviderContainer> _pumpComposer(
+  WidgetTester tester, {
+  ApiService? api,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         selectedModelProvider.overrideWith(_SelectedServerModel.new),
-        apiServiceProvider.overrideWithValue(_SearchlessApi()),
+        apiServiceProvider.overrideWithValue(api ?? _SearchlessApi()),
         authTokenProvider3.overrideWithValue('token'),
         isAuthenticatedProvider2.overrideWithValue(true),
         isChatStreamingProvider.overrideWithValue(false),
@@ -136,6 +160,8 @@ final class _SearchlessApi extends ApiService {
         workerManager: WorkerManager(),
       );
 
+  bool fails = false;
+
   @override
   Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
       const <String, dynamic>{};
@@ -151,7 +177,7 @@ final class _SearchlessApi extends ApiService {
     String? query,
     String? viewOption,
     int? page,
-  }) async => const [];
+  }) async => fails ? throw StateError('away') : const [];
 
   @override
   Future<List<Map<String, dynamic>>> searchKnowledgeFiles({
