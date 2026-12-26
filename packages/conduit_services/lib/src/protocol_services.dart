@@ -571,6 +571,7 @@ final class ProtocolServices {
     settings: _settings,
     chats: _chats,
     turns: _turns,
+    files: _files,
     libreChatFiles: _libreChatFiles,
     models: _models,
     uiRequests: _uiRequests,

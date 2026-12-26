@@ -22152,6 +22152,66 @@ public struct HeldFileIds: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `files.resolveLink`: a link as the message holds it.
+public struct FileLinkRef: Codable, Equatable, Sendable {
+  public var url: String
+  /// The account the message is shown for, whose server the link can name:
+  /// no other account in charge is asked.
+  public var accountId: String
+
+  public init(
+    url: String,
+    accountId: String
+  ) {
+    self.url = url
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.url = try container.decode(String.self, forKey: .url)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.url, forKey: .url)
+    try container.encode(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Reply to `files.resolveLink`.
+public struct FileLinkTarget: Codable, Equatable, Sendable {
+  /// The file to open, as one attached to a message; null for a link that
+  /// opens as any other.
+  public var file: ChatFileDto?
+
+  public init(
+    file: ChatFileDto? = nil
+  ) {
+    self.file = file
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case file
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.file = try container.decodeIfPresent(ChatFileDto.self, forKey: .file)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.file, forKey: .file)
+  }
+}
+
 /// Payload of `handoff.requested`: the server (an Open WebUI function, with
 /// `chat:handoff`) suggests carrying on in a new chat with another model.
 /// Nothing happens unless the user agrees, and then only this: a new chat
@@ -53444,6 +53504,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// The file on the account's own Open WebUI server that a link clicked in a
+  /// message names, with its name and type. Only reads: its bytes come from
+  /// `/files/{server}/{id}`. Refused with `resource.notFound` when the account
+  /// may not see the file, or it is gone. Asked only for a link in words Open
+  /// WebUI holds (`ChatMessageDto.openWebUiLinks`, a channel's message, a row
+  /// the server wrote).
+  ///
+  /// `files.resolveLink`: FileLinkRef -> FileLinkTarget.
+  public enum FilesResolveLink: ConduitMethod {
+    public static let name = "files.resolveLink"
+    public typealias Params = ConduitProtocol.FileLinkRef
+    public typealias Result = ConduitProtocol.FileLinkTarget
+  }
+
   /// The account's saved prompts, for the composer's `/` menu.
   ///
   /// `prompts.list`: no params -> PromptList.
@@ -56701,6 +56775,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "context.fetchUrl", params: "FetchUrl", result: "FetchedUrl"),
   MethodSpec(name: "files.list", params: "ComposerSearch", result: "ServerFileList"),
   MethodSpec(name: "files.releaseHeld", params: "HeldFileIds", result: "OkResult"),
+  MethodSpec(name: "files.resolveLink", params: "FileLinkRef", result: "FileLinkTarget"),
   MethodSpec(name: "prompts.list", params: nil, result: "PromptList"),
   MethodSpec(name: "prompts.render", params: "RenderPrompt", result: "RenderedPrompt"),
   MethodSpec(name: "direct.list", params: nil, result: "DirectConnectionList"),
@@ -58096,6 +58171,8 @@ public enum Conformance {
     "ExternalAuthCompletion",
     "FetchUrl",
     "FetchedUrl",
+    "FileLinkRef",
+    "FileLinkTarget",
     "FolderAutomationDto",
     "FolderContents",
     "FolderCreated",
@@ -58974,6 +59051,8 @@ public enum Conformance {
     case "ExternalAuthCompletion": return try json.roundTrip(ExternalAuthCompletion.self)
     case "FetchUrl": return try json.roundTrip(FetchUrl.self)
     case "FetchedUrl": return try json.roundTrip(FetchedUrl.self)
+    case "FileLinkRef": return try json.roundTrip(FileLinkRef.self)
+    case "FileLinkTarget": return try json.roundTrip(FileLinkTarget.self)
     case "FolderAutomationDto": return try json.roundTrip(FolderAutomationDto.self)
     case "FolderContents": return try json.roundTrip(FolderContents.self)
     case "FolderCreated": return try json.roundTrip(FolderCreated.self)
@@ -59866,6 +59945,8 @@ let wireEntries: [UInt64] = [
   0x62f848522534, // dto ExternalAuthCompletion
   0x4ebd93d6c606, // dto FetchUrl
   0x56e3925128c9, // dto FetchedUrl
+  0x736ecee38cb0, // dto FileLinkRef
+  0x637e5c29f80c, // dto FileLinkTarget
   0x347a147c5b36, // dto FolderAutomationDto
   0x4e5b21ccc10c, // dto FolderContents
   0xf8f1a2799393, // dto FolderCreated
@@ -60840,6 +60921,7 @@ let wireEntries: [UInt64] = [
   0x5587225f061b, // method events.subscribe
   0xf28020506177, // method files.list
   0xaaf4d81c969e, // method files.releaseHeld
+  0x8b7316eb0c5b, // method files.resolveLink
   0x85f333764bf1, // method folders.create
   0x2091c554faef, // method folders.delete
   0x505a5f92aaff, // method folders.draftModel
@@ -61510,6 +61592,7 @@ let wireEntries: [UInt64] = [
   0x0f9ffe22f422, // name ConduitMethods.filesList
   0x971f5138b1a1, // name ConduitMethods.filesPrefix
   0xd9afe08860d3, // name ConduitMethods.filesReleaseHeld
+  0x37d1e7b6e890, // name ConduitMethods.filesResolveLink
   0x112afcb5c713, // name ConduitMethods.foldersCreate
   0x33a96dafa72e, // name ConduitMethods.foldersDelete
   0xda809c4ad3bf, // name ConduitMethods.foldersDraftModel
