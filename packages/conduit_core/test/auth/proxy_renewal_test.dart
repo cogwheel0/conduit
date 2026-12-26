@@ -440,9 +440,12 @@ void main() {
     // the renewed token there ("User mismatch. Please sign in again."). The
     // earlier cookie goes back, and the account signs in again, as the
     // server asks; nothing of the other person's session stays on it.
+    for (final stuck in [false, true]) {
     test('with the access token run out, another person\'s proxy session '
-        'is not kept, and the account signs in again', () async {
+        'is not kept, and the account signs in again'
+        '${stuck ? ', though its saved sign-in can\'t be cleared' : ''}', () async {
       server.expireAccessTokens();
+      if (stuck) device.secure.alwaysRefusedDeleteKey = 'user_credentials_v2';
 
       await check(renew('other')).throws<Object>();
 
@@ -451,6 +454,7 @@ void main() {
           .not((it) => it.equals(AuthStatus.authenticated));
       check(process.current.token).isNull();
     });
+    }
 
     // The session renews, then the proxy turns the last question away. The
     // rotated token is the only one the server still takes: it stays, behind
@@ -718,20 +722,23 @@ void main() {
     });
 
     // The password is sent through the new cookies, and only there.
-    for (final (cookie, changed, stored) in [
-      ('renewed', false, 'proxy_session=renewed'),
-      ('renewed', true, 'proxy_session=renewed'),
-      ('other', false, 'proxy_session=old'),
+    for (final (cookie, changed, stuck, stored) in [
+      ('renewed', false, false, 'proxy_session=renewed'),
+      ('renewed', true, false, 'proxy_session=renewed'),
+      ('renewed', true, true, 'proxy_session=renewed'),
+      ('other', false, false, 'proxy_session=old'),
+      ('other', false, true, 'proxy_session=old'),
     ]) {
       test('a session with a saved password signs in again with it: '
-          'the cookie "$cookie"${changed ? ', the password changed since' : ''}',
-          () async {
+          'the cookie "$cookie"${changed ? ', the password changed since' : ''}'
+          '${stuck ? ', and it can\'t be cleared' : ''}', () async {
         await device.storage.saveCredentials(
           serverId: 'a',
           username: email,
           password: 'invented-password-a',
         );
         server.expireAccessTokens();
+        if (stuck) device.secure.alwaysRefusedDeleteKey = 'user_credentials_v2';
         if (changed) {
           server.users[email] = (id: 'user-a', password: 'invented-other');
         }

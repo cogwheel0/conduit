@@ -4454,11 +4454,7 @@ class AuthStateManager extends _$AuthStateManager {
       errorMessage = browserFailure!.renewalErrorMessage;
     }
     // Open WebUI ended the session this app renews: signed out, for good.
-    final sessionEnd = error is OpenWebUiSessionEnded
-        ? error.reason
-        : RefusedOpenWebUiSession._meansSessionEnded(error, attemptedCredentials)
-        ? OpenWebUiSessionEndReason.ended
-        : null;
+    final sessionEnd = _sessionEndBy(error, attemptedCredentials);
     if (sessionEnd != null) {
       errorMessage = sessionEnd == OpenWebUiSessionEndReason.disabled
           ? openWebUiAppSessionsDisabledMessage

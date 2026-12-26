@@ -1,5 +1,9 @@
 part of 'auth_state_manager.dart';
 
+/// Whether the last sign-in with what is saved failed as the server refused the
+/// token it had just issued for it.
+final _refusedItsOwnToken = Expando<bool>('refused-its-own-token');
+
 /// What follows once Open WebUI itself refused the session in use, and which
 /// saved sign-ins can answer that without the user.
 extension RefusedOpenWebUiSession on AuthStateManager {
@@ -15,6 +19,22 @@ extension RefusedOpenWebUiSession on AuthStateManager {
           AuthTypes.sso,
           AuthTypes.ldap,
         ].contains(saved['authType'] ?? AuthTypes.credentials);
+  }
+
+  /// How [error], from signing in again with [saved], ends the session, or null.
+  OpenWebUiSessionEndReason? _sessionEndBy(
+    Object error,
+    Map<String, String>? saved,
+  ) {
+    final reason = error is OpenWebUiSessionEnded
+        ? error.reason
+        : _meansSessionEnded(error, saved)
+        ? OpenWebUiSessionEndReason.ended
+        : null;
+    // A saved token was not issued just now: its refusal is the session's end.
+    _refusedItsOwnToken[this] =
+        reason == null && error is! DioException && isRefusedToken(error);
+    return reason;
   }
 
   /// Whether [error], from signing in again with [saved], says that the session
@@ -77,6 +97,7 @@ extension RefusedOpenWebUiSession on AuthStateManager {
   Future<({String? token, bool ended})> renewOrEndRefusedSession(
     String refused,
   ) async {
+    _refusedItsOwnToken[this] = false;
     final renewed = await renewOpenWebUiSession(refused);
     if (renewed != null) return (token: renewed, ended: false);
     // One without a renewal of its own: its saved password, or its end.
@@ -94,7 +115,7 @@ extension RefusedOpenWebUiSession on AuthStateManager {
       ended:
           now == null &&
           _current.status == AuthStatus.credentialError &&
-          _current.error != signInFailedMessage,
+          _refusedItsOwnToken[this] == false,
     );
   }
 
