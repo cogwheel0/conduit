@@ -909,7 +909,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
       String? name;
       String? collectionName;
       final api = ref.read(apiServiceProvider);
-      if (api != null) {
+      if (api != null && ref.read(openWebUiWebPagesSwitchedOnProvider)) {
         final result = isYoutube
             ? await api.processYoutube(url: url)
             : await api.processWebpage(url: url);

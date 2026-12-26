@@ -5821,6 +5821,7 @@
   "fileRefusalAttachedElsewhere": "Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.",
   "queuedFileForAnotherModel": "{name} is toegevoegd voor een ander model. Kies dat model opnieuw of verwijder het bestand.",
   "fileRefusalAttachedForAnotherModel": "{name} is toegevoegd voor een ander model. Verwijder het en voeg het opnieuw toe.",
+  "fileRefusalUploadsNotAllowed": "Je Open WebUI-account mag geen bestanden toevoegen. Vraag het de beheerder.",
   "fileRefusalNotSentWithEdit": "{name} kan niet met een bewerking naar dit model worden gestuurd. Stuur een nieuw bericht met het bestand als bijlage.",
   "fileRefusalNotRegenerated": "Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.",
   "attachmentLeftOut": "Het model heeft {name} van eerder in de chat niet gekregen.",

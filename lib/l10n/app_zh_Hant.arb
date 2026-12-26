@@ -5822,6 +5822,7 @@
   "fileRefusalAttachedElsewhere": "Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。",
   "queuedFileForAnotherModel": "{name} 是為其他模型附加的。請重新選擇該模型，或移除此檔案。",
   "fileRefusalAttachedForAnotherModel": "{name} 是為其他模型附加的。請將其移除，然後重新附加。",
+  "fileRefusalUploadsNotAllowed": "你的 Open WebUI 帳號不能新增檔案。請聯絡管理員。",
   "fileRefusalNotSentWithEdit": "編輯訊息時無法將 {name} 傳送給此模型。請附加該檔案並傳送新訊息。",
   "fileRefusalNotRegenerated": "「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。",
   "attachmentLeftOut": "模型未收到此聊天前面的 {name}。",

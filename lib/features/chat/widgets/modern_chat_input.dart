@@ -250,7 +250,8 @@ bool composerAcceptsImageInput(ComposerRead read) {
     // transport cannot faithfully deliver.
     return read(hermesCapabilitiesProvider).asData?.value.inputImages == true;
   }
-  return read(visionCapableModelsProvider).contains(model.id);
+  return attachingAllowedFor(read, model) &&
+      read(visionCapableModelsProvider).contains(model.id);
 }
 
 /// Whether the selected model may accept locally pasted/picked images.
@@ -2346,7 +2347,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       selectionStart: selection.start,
       selectionEnd: selection.end,
       allowSkills: _openWebUiSkillsAvailable,
-      allowContext: composerContextAvailable(model),
+      allowContext: composerContextAvailable(ref.read, model),
       triggers: {
         ComposerCommandTrigger.prompt,
         ComposerCommandTrigger.context,
@@ -3621,6 +3622,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       camera: kinds.image && widget.onCameraCapture != null,
       web: kinds.web && widget.onWebAttachment != null,
       mcpContent: kinds.mcpContent,
+      filesAllowed: attachingAllowedFor(read, model),
+      webAllowed: webPagesAllowedFor(read, model),
     );
   }
 
@@ -4249,12 +4252,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final isGenerating = busy.answering;
     final canStop = busy.stop;
     final desktopTurnRunning = busy.hermes == ComposerBusyHermes.steer;
-    // Watching the capabilities value makes a loading -> data transition
-    // rebuild the composer. Attachment access still fails closed below.
-    ref.watch(hermesCapabilitiesProvider);
     final visionCapableModelIds = ref.watch(visionCapableModelsProvider);
-    ref.watch(fileUploadCapableModelsProvider);
-    final attachmentAvailability = _overflowAttachmentAvailability;
+    // Watched: what the account may add, and what a Hermes server takes, can
+    // change while the panel is open.
+    final attachmentAvailability = _attachmentAvailability(ref.watch);
     final List<Tool> availableTools =
         (isDirectComposer ? directMcpToolsAsync : toolsAsync)
             .maybeWhen<List<Tool>>(

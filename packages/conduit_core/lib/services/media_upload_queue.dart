@@ -282,6 +282,10 @@ extension _UploadExecution on MediaUploadCoordinator {
       return;
     }
 
+    // As above, asked once: what was attached before the right went still goes.
+    if (!_ref.read(openWebUiAttachingSwitchedOnProvider)) {
+      throw const UploadsNotAllowedException();
+    }
     // Upload all files (including images) to the server — mirrors OpenWebUI:
     // images go to /api/v1/files/ and the server resolves them when sending to
     // the LLM. The queue is owned by attachmentUploadQueueProvider (one

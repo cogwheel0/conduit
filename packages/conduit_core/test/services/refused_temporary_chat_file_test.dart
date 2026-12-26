@@ -15,6 +15,7 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
@@ -44,6 +45,7 @@ final _coordinator = Provider(
 void main() {
   late ProviderContainer container;
   late DirectModelRegistry registry;
+  var mayAttach = true;
   late Directory directory;
   late List<String> uploaded;
   void Function()? whileDefaultSettles;
@@ -81,6 +83,7 @@ void main() {
           return _servers;
         }),
         temporaryChatAllowedProvider.overrideWithValue(false),
+        openWebUiAttachingSwitchedOnProvider.overrideWith((_) => mayAttach),
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
     );
@@ -112,6 +115,35 @@ void main() {
   void saysWhy(FileUploadState file) => check(file)
     ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
     ..has((f) => f.error, 'error').equals(kTemporaryChatNotAllowedMessage);
+
+  test('go nowhere from an account that may not add files, and what is there '
+      'already stays', () async {
+    await open();
+    container.read(temporaryChatEnabledProvider.notifier).set(false);
+    await add();
+    check(uploaded).deepEquals(['tides.txt']);
+
+    mayAttach = false;
+    addTearDown(() => mayAttach = true);
+    container.invalidate(openWebUiAttachingSwitchedOnProvider);
+    final late = LocalAttachment(
+      file: File('${directory.path}/ebb.txt')..writeAsStringSync('Low.'),
+      displayName: 'ebb.txt',
+    );
+    container.read(attachedFilesProvider.notifier).addFiles([late]);
+    await check(
+      container
+          .read(_coordinator)
+          .upload(filePath: late.file.path, fileName: 'ebb.txt', fileSize: 4),
+    ).throws<UploadsNotAllowedException>();
+    check(uploaded).deepEquals(['tides.txt']);
+    final [first, second] = tray();
+    check(first.fileId).equals('server-tides.txt');
+    check(second)
+      ..has((f) => f.status, 'status').equals(FileUploadStatus.failed)
+      ..has((f) => f.refusal?.reason, 'refusal')
+          .equals(FileRefusalReason.uploadsNotAllowed);
+  });
 
   Future<void> isRefused(Future<void> upload) async {
     await check(upload).throws<AttachmentRouteRefusedException>(
