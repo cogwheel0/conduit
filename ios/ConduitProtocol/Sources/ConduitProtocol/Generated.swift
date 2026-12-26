@@ -35092,30 +35092,39 @@ public struct ModelOptionsQuery: Codable, Equatable, Sendable {
   public var modelId: String?
   /// The chat a reasoning pick is saved on; null for a new chat.
   public var chatId: String?
+  /// A new chat's own settings, as it would be sent with
+  /// (`SendTurn.chatParams`), which decide the effort it sends. Not read for
+  /// a stored chat. Null: the answer goes by the model alone.
+  public var draft: [String: JSONValue]?
 
   public init(
     modelId: String? = nil,
-    chatId: String? = nil
+    chatId: String? = nil,
+    draft: [String: JSONValue]? = nil
   ) {
     self.modelId = modelId
     self.chatId = chatId
+    self.draft = draft
   }
 
   private enum CodingKeys: String, CodingKey {
     case modelId
     case chatId
+    case draft
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.draft = try container.decodeIfPresent([String: JSONValue].self, forKey: .draft)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.draft, forKey: .draft)
   }
 }
 
@@ -59789,7 +59798,7 @@ let wireEntries: [UInt64] = [
   0x6c5f667ca23e, // dto ModelList
   0x8e46d4b33e78, // dto ModelListQuery
   0x375f552aa9db, // dto ModelOptionsDto
-  0xd8fa11855e4d, // dto ModelOptionsQuery
+  0x069e880c2533, // dto ModelOptionsQuery
   0xd30396cba747, // dto ModelPrompt
   0x3bc68aa0f86f, // dto ModelPromptEdit
   0x8546f174f667, // dto ModelPromptRef

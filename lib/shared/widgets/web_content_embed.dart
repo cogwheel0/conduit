@@ -566,6 +566,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
   @override
   void dispose() {
+    _heightTimer?.cancel();
     _startTimer?.cancel();
     _disposePopupWebViews();
     super.dispose();
@@ -914,6 +915,15 @@ class _WebContentFrameState extends State<WebContentFrame> {
     });
   }
 
+  /// Waits for the next heights of a page that settles or moves.
+  Timer? _heightTimer;
+
+  void _heightChanged(InAppWebViewController controller, int requestId) =>
+      _heightTimer ??= Timer(const Duration(milliseconds: 100), () {
+        _heightTimer = null;
+        unawaited(_updateHeight(controller, requestId));
+      });
+
   Future<void> _updateHeight(
     InAppWebViewController controller,
     int requestId,
@@ -929,6 +939,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
       final clampedHeight = widget.fillAvailableHeight
           ? _height
           : measuredHeight.clamp(_embedMinHeight, _embedMaxHeight).toDouble();
+      if (clampedHeight == _height && !_isLoading) return;
       setState(() {
         _height = clampedHeight;
         _isLoading = false;
@@ -1049,6 +1060,12 @@ class _WebContentFrameState extends State<WebContentFrame> {
             )
           : null,
       onWebViewCreated: (controller) {
+        if (!widget.fillAvailableHeight) {
+          controller.addJavaScriptHandler(
+            handlerName: kWebEmbedHeightHandler,
+            callback: (_) => _heightChanged(controller, requestId),
+          );
+        }
         unawaited(_handleWebViewCreated(controller, requestId));
       },
       onLoadStart: (_, _) => loading?.call(),

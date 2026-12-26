@@ -4204,6 +4204,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'modelOptionsQuery': const ModelOptionsQuery(
     modelId: 'fake-model',
     chatId: 'chat-1',
+    draft: <String, dynamic>{'reasoning_effort': 'high'},
   ),
   'reasoningOptions': const ReasoningOptions(
     visible: true,

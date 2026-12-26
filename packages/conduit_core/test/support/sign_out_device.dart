@@ -19,6 +19,7 @@ import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/socket_transport_availability.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -145,6 +146,9 @@ final class SignOutDevice {
 
   /// Run once a conditional clear is done, storage's lock let go.
   void Function()? afterClear;
+
+  /// When set, the next save of the transport options waits for it.
+  Completer<void>? holdTransportSave;
 
   /// While set, there is no live client: the server reloading.
   var clientless = false;
@@ -577,6 +581,16 @@ final class _Storage extends OptimizedStorageService {
   });
 
   final SignOutDevice _device;
+
+  @override
+  Future<void> saveLocalTransportOptions(
+    SocketTransportAvailability? options,
+  ) async {
+    final held = _device.holdTransportSave;
+    _device.holdTransportSave = null;
+    await held?.future;
+    return super.saveLocalTransportOptions(options);
+  }
 
   @override
   Future<ServerSessionOwnershipSnapshot?> captureServerSessionOwnership({

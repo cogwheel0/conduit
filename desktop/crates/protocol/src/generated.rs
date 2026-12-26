@@ -14741,6 +14741,11 @@ pub struct ModelOptionsQuery {
     /// The chat a reasoning pick is saved on; null for a new chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
+    /// A new chat's own settings, as it would be sent with
+    /// (`SendTurn.chatParams`), which decide the effort it sends. Not read for
+    /// a stored chat. Null: the answer goes by the model alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<serde_json::Value>,
 }
 
 /// How the picker offers reasoning effort for one model.
@@ -34402,7 +34407,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6c5f667ca23e, // dto ModelList
     0x8e46d4b33e78, // dto ModelListQuery
     0x375f552aa9db, // dto ModelOptionsDto
-    0xd8fa11855e4d, // dto ModelOptionsQuery
+    0x069e880c2533, // dto ModelOptionsQuery
     0xd30396cba747, // dto ModelPrompt
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef

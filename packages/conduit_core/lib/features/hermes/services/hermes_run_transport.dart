@@ -429,7 +429,7 @@ Future<bool> dispatchHermesTurn({
         );
       }
       var eventRunId = responseId;
-      if (event case HermesApprovalRequested(:final raw)) {
+      if (event case HermesApprovalRequested(:final raw, :final approvalId)) {
         final rawRunId = raw.containsKey('run_id') ? raw['run_id'] : responseId;
         eventRunId = _validatedHermesOpaqueIdentifier(
           rawRunId is String ? rawRunId : null,
@@ -443,6 +443,11 @@ Future<bool> dispatchHermesTurn({
             )) {
           eventRunId = null;
         }
+        registry.promptAsked(
+          registryKey(),
+          cancelToken: responseCancelToken,
+          id: approvalId,
+        );
       }
       _handleEvent(
         event,
@@ -752,6 +757,27 @@ Future<void> dispatchHermesRun({
   String? finalOutput;
   Object? streamError;
 
+  void handle(HermesRunEvent event) {
+    if (event is HermesApprovalRequested) {
+      registry.promptAsked(
+        registryKey(),
+        cancelToken: runCancelToken,
+        id: event.approvalId,
+      );
+    }
+    _handleEvent(
+      event,
+      source: _hermesSource(service),
+      runId: runId,
+      storedSessionId: null,
+      sensitiveValues: sensitiveProviderValues,
+      appendContent: appendContent,
+      appendStatus: statusAccumulator.appendStatus,
+      appendReasoning: statusAccumulator.appendReasoning,
+      updateMessage: updateMessage,
+    );
+  }
+
   late final StreamSubscription<HermesRunEvent> sub;
   sub =
       _resumableHermesRunEvents(
@@ -780,17 +806,7 @@ Future<void> dispatchHermesRun({
             sawTerminal = true;
             if (!completer.isCompleted) completer.complete();
           }
-          _handleEvent(
-            event,
-            source: _hermesSource(service),
-            runId: runId,
-            storedSessionId: null,
-            sensitiveValues: sensitiveProviderValues,
-            appendContent: appendContent,
-            appendStatus: statusAccumulator.appendStatus,
-            appendReasoning: statusAccumulator.appendReasoning,
-            updateMessage: updateMessage,
-          );
+          handle(event);
         },
         onError: (Object e, StackTrace st) {
           if (!runCancelToken.isCancelled ||
@@ -878,17 +894,6 @@ Future<void> dispatchHermesRun({
         // twice.
         final shownControls = <String, String>{};
         final closedControls = <String>{};
-        void handle(HermesRunEvent event) => _handleEvent(
-          event,
-          source: _hermesSource(service),
-          runId: runId,
-          storedSessionId: null,
-          sensitiveValues: sensitiveProviderValues,
-          appendContent: appendContent,
-          appendStatus: statusAccumulator.appendStatus,
-          appendReasoning: statusAccumulator.appendReasoning,
-          updateMessage: updateMessage,
-        );
         ({String kind, String id})? control(HermesRunEvent event) =>
             switch (event) {
               HermesApprovalRequested(:final approvalId) => (
