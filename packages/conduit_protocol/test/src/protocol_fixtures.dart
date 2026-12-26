@@ -2798,6 +2798,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     timestampMs: 1758412800000,
     model: 'llama3.2:1b',
     modelName: 'Llama 3.2 1B',
+    displayName: 'Llama 3.2 1B',
     openWebUiLinks: true,
     blocks: <MessageBlockDto>[
       MessageBlockDto(
@@ -4612,6 +4613,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-a1',
     model: 'fake-model',
     companionIds: <String>['msg-b1'],
+    displayNames: <String, String>{'msg-a1': 'Fake', 'msg-b1': 'Fake B'},
   ),
   'handoffRequest': const HandoffRequest(
     requestId: 'handoff-1',

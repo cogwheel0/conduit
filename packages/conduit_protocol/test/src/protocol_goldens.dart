@@ -1355,7 +1355,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageId": "msg-assistant-1",
   "model": "gpt-4o",
   "companionIds": [],
-  "over": []
+  "over": [],
+  "displayNames": {}
 }''',
 
   'turnDelta': r'''
@@ -7350,6 +7351,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timestampMs": 1758412800000,
   "model": "llama3.2:1b",
   "modelName": "Llama 3.2 1B",
+  "displayName": "Llama 3.2 1B",
   "sources": [],
   "blocks": [
     {
@@ -11766,7 +11768,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "companionIds": [
     "msg-b1"
   ],
-  "over": []
+  "over": [],
+  "displayNames": {
+    "msg-a1": "Fake",
+    "msg-b1": "Fake B"
+  }
 }''',
 
   'handoffRequest': r'''

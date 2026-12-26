@@ -131,6 +131,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
+import 'answer_presentations.dart' show writtenAnswerNames;
 import 'apple_models_service.dart' show appleErrorType;
 import 'chat_prompts_service.dart';
 import 'chats_service.dart' show ChatTurns;
@@ -4231,6 +4232,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         messageId: turn.messageId,
         model: turn.model,
         companionIds: turn.companions.keys.toList(growable: false),
+        displayNames: _answerNames(session, turn),
       ),
       scope: chatId,
     );

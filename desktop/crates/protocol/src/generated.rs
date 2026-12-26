@@ -6450,17 +6450,19 @@ pub struct ChatMessageVersionDto {
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Its model's name when it answered, as `ChatMessageDto.modelName`.
+    /// Its model's name when it answered, as `ChatMessageDto.modelName`, and
+    /// the one its row shows, as `AnswerPresentationDto.displayName`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_name: Option<String>,
-    /// This version's own sources (a regenerated answer searches again),
-    /// then those of earlier answers it cites, as `ChatMessageDto.sources`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Its own sources, then those of earlier answers it cites, as
+    /// `ChatMessageDto.sources`.
     #[serde(default)]
     pub sources: Vec<ChatSourceDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ChatUsageDto>,
-    /// This answer, ready to draw, as `ChatMessageDto.blocks`. A version
-    /// keeps no status timeline.
+    /// Ready to draw, as `ChatMessageDto.blocks`; no status timeline.
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
     /// This answer's artifacts, as `ChatMessageDto.artifacts`.
@@ -6472,8 +6474,7 @@ pub struct ChatMessageVersionDto {
     /// Its saved merged response, as `ChatMessageDto.merged`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged: Option<String>,
-    /// The server still reports it as being written (another column of a
-    /// comparison that is still answering).
+    /// Still being written (another column of a comparison).
     #[serde(default)]
     pub streaming: bool,
     /// Set when this answer failed.
@@ -19941,6 +19942,10 @@ pub struct TurnStarted {
     /// the others are still written: it did not wait for them.
     #[serde(default)]
     pub over: Vec<String>,
+    /// The name each of its answers shows, by id, as
+    /// `AnswerPresentationDto.displayName`: once stored, it is the same.
+    #[serde(default)]
+    pub display_names: BTreeMap<String, String>,
 }
 
 /// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent
@@ -34357,7 +34362,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
     0x79b8889b4584, // dto ChatMessageDto
-    0x13659068ef4a, // dto ChatMessageVersionDto
+    0xb93e4334f7fe, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -34932,7 +34937,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x844025287f40, // dto TurnFailed
     0x5f146770049f, // dto TurnFeedback
     0xb64f29b0df11, // dto TurnFinished
-    0x8ea0c53a2438, // dto TurnStarted
+    0xc20aba6eb1e3, // dto TurnStarted
     0x9d7cca53db1e, // dto TwoStepChallenge
     0x66e65b3e4c8d, // dto TwoStepCode
     0x95436e0b0e2c, // dto TwoStepResetToken

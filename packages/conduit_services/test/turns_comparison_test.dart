@@ -50,7 +50,7 @@ void main() {
           timestamp: now,
           content: 'Part',
           isStreaming: true,
-          model: 'model-$slot',
+          model: 'lab/model-$slot',
           metadata: {
             'parentId': question.id,
             kMessageModelIdxMetadataKey: slot,
@@ -68,6 +68,13 @@ void main() {
         final notifier = runtime.container.read(chatMessagesProvider.notifier);
         notifier.setMessages([question, answer(0), answer(1)]);
         expect(turns.isRunning(chat.id), isTrue);
+        // Each column by the core's rule, as it is named once it is stored.
+        expect(
+          heard
+              .firstWhere((e) => e.event == ConduitEvents.turnStarted)
+              .payload['displayNames'],
+          {'slot-0': 'model-0', 'slot-1': 'model-1'},
+        );
         final other = 1 - shown;
         void reload({required bool writing, bool shownWriting = false}) {
           notifier.setMessages([

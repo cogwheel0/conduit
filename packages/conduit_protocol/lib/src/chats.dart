@@ -458,16 +458,17 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
     required int timestampMs,
     String? model,
 
-    /// Its model's name when it answered, as [ChatMessageDto.modelName].
+    /// Its model's name when it answered, as [ChatMessageDto.modelName], and
+    /// the one its row shows, as `AnswerPresentationDto.displayName`.
     String? modelName,
+    String? displayName,
 
-    /// This version's own sources (a regenerated answer searches again),
-    /// then those of earlier answers it cites, as [ChatMessageDto.sources].
+    /// Its own sources, then those of earlier answers it cites, as
+    /// [ChatMessageDto.sources].
     @Default(<ChatSourceDto>[]) List<ChatSourceDto> sources,
     ChatUsageDto? usage,
 
-    /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version
-    /// keeps no status timeline.
+    /// Ready to draw, as [ChatMessageDto.blocks]; no status timeline.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
 
     /// This answer's artifacts, as [ChatMessageDto.artifacts].
@@ -479,8 +480,7 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
     /// Its saved merged response, as [ChatMessageDto.merged].
     String? merged,
 
-    /// The server still reports it as being written (another column of a
-    /// comparison that is still answering).
+    /// Still being written (another column of a comparison).
     @Default(false) bool streaming,
 
     /// Set when this answer failed.

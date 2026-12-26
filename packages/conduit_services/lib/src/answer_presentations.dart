@@ -5,16 +5,20 @@ import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directContextLengthOverridesProvider;
+    show directContextLengthOverridesProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show directModelAdvertisedContextLength;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show kHermesDefaultModelId;
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
+    show chatHermesBotPresentation;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -81,6 +85,30 @@ Set<String> answersAcross(List<ChatMessage> page, AnswerPlaces places) {
       if (!paged.contains(owner) && ids.any(paged.contains)) owner,
     for (final MapEntry(key: answer, value: from) in places.from.entries)
       if (!paged.contains(answer) && paged.contains(from)) answer,
+  };
+}
+
+/// The name each of [answers], being written in [chat], shows, by id: what
+/// [AnswerPresentations] says of it once it is stored.
+Map<String, String> writtenAnswerNames(
+  ProviderContainer container,
+  Conversation? chat,
+  Iterable<ChatMessage> answers,
+) {
+  final models = container.read(modelsProvider).value;
+  final lookup = chatModelLookup(
+    models,
+    directModelRegistry: container.read(directModelRegistryProvider),
+  );
+  final botTitle = chatHermesBotPresentation(chat)?.title;
+  return {
+    for (final answer in answers)
+      answer.id: ?transcriptRowModelPresentation(
+        answer,
+        models: models,
+        modelLookup: lookup,
+        botTitle: botTitle,
+      ).displayName,
   };
 }
 
@@ -178,6 +206,17 @@ final class AnswerPresentations {
     );
     return actions?.map((action) => action.name).toList(growable: false);
   }
+
+  /// The name the row shows for [version] of an answer: null where it names no
+  /// model.
+  String? versionNameOf(ChatMessageVersion version) =>
+      botTitle ??
+      chatModelPresentation(
+        rawModel: version.model,
+        fallbackModelName: version.modelName,
+        models: models,
+        modelLookup: lookup,
+      ).displayName;
 
   AnswerPresentationDto? at(
     int index,

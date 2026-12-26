@@ -14742,14 +14742,15 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var content: String
   public var timestampMs: Int
   public var model: String?
-  /// Its model's name when it answered, as [ChatMessageDto.modelName].
+  /// Its model's name when it answered, as [ChatMessageDto.modelName], and
+  /// the one its row shows, as `AnswerPresentationDto.displayName`.
   public var modelName: String?
-  /// This version's own sources (a regenerated answer searches again),
-  /// then those of earlier answers it cites, as [ChatMessageDto.sources].
+  public var displayName: String?
+  /// Its own sources, then those of earlier answers it cites, as
+  /// [ChatMessageDto.sources].
   public var sources: [ChatSourceDto]
   public var usage: ChatUsageDto?
-  /// This answer, ready to draw, as [ChatMessageDto.blocks]. A version
-  /// keeps no status timeline.
+  /// Ready to draw, as [ChatMessageDto.blocks]; no status timeline.
   public var blocks: [MessageBlockDto]
   /// This answer's artifacts, as [ChatMessageDto.artifacts].
   public var artifacts: [ArtifactDto]
@@ -14757,8 +14758,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var slot: Int?
   /// Its saved merged response, as [ChatMessageDto.merged].
   public var merged: String?
-  /// The server still reports it as being written (another column of a
-  /// comparison that is still answering).
+  /// Still being written (another column of a comparison).
   public var streaming: Bool
   /// Set when this answer failed.
   public var errorCode: String?
@@ -14771,6 +14771,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     timestampMs: Int,
     model: String? = nil,
     modelName: String? = nil,
+    displayName: String? = nil,
     sources: [ChatSourceDto] = [],
     usage: ChatUsageDto? = nil,
     blocks: [MessageBlockDto] = [],
@@ -14786,6 +14787,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.timestampMs = timestampMs
     self.model = model
     self.modelName = modelName
+    self.displayName = displayName
     self.sources = sources
     self.usage = usage
     self.blocks = blocks
@@ -14803,6 +14805,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     case timestampMs
     case model
     case modelName
+    case displayName
     case sources
     case usage
     case blocks
@@ -14821,6 +14824,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
+    self.displayName = try container.decodeIfPresent(String.self, forKey: .displayName)
     self.sources = try container.decodeIfPresent([ChatSourceDto].self, forKey: .sources) ?? []
     self.usage = try container.decodeIfPresent(ChatUsageDto.self, forKey: .usage)
     self.blocks = try container.decodeIfPresent([MessageBlockDto].self, forKey: .blocks) ?? []
@@ -14839,6 +14843,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
+    try container.encodeIfPresent(self.displayName, forKey: .displayName)
     try container.encode(self.sources, forKey: .sources)
     try container.encodeIfPresent(self.usage, forKey: .usage)
     try container.encode(self.blocks, forKey: .blocks)
@@ -46948,19 +46953,24 @@ public struct TurnStarted: Codable, Equatable, Sendable {
   /// The answers of these already over, told to a window that comes while
   /// the others are still written: it did not wait for them.
   public var over: [String]
+  /// The name each of its answers shows, by id, as
+  /// `AnswerPresentationDto.displayName`: once stored, it is the same.
+  public var displayNames: [String: String]
 
   public init(
     chatId: String,
     messageId: String,
     model: String,
     companionIds: [String] = [],
-    over: [String] = []
+    over: [String] = [],
+    displayNames: [String: String] = [:]
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.model = model
     self.companionIds = companionIds
     self.over = over
+    self.displayNames = displayNames
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -46969,6 +46979,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     case model
     case companionIds
     case over
+    case displayNames
   }
 
   public init(from decoder: Decoder) throws {
@@ -46978,6 +46989,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     self.model = try container.decode(String.self, forKey: .model)
     self.companionIds = try container.decodeIfPresent([String].self, forKey: .companionIds) ?? []
     self.over = try container.decodeIfPresent([String].self, forKey: .over) ?? []
+    self.displayNames = try container.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -46987,6 +46999,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     try container.encode(self.model, forKey: .model)
     try container.encode(self.companionIds, forKey: .companionIds)
     try container.encode(self.over, forKey: .over)
+    try container.encode(self.displayNames, forKey: .displayNames)
   }
 }
 
@@ -60002,7 +60015,7 @@ let wireEntries: [UInt64] = [
   0xa362ec6f1e1a, // dto ChatList
   0xa2d7dab0204b, // dto ChatMenuAbilities
   0x79b8889b4584, // dto ChatMessageDto
-  0x13659068ef4a, // dto ChatMessageVersionDto
+  0xb93e4334f7fe, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x2b48781db083, // dto ChatPromptAnswer
   0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -60577,7 +60590,7 @@ let wireEntries: [UInt64] = [
   0x844025287f40, // dto TurnFailed
   0x5f146770049f, // dto TurnFeedback
   0xb64f29b0df11, // dto TurnFinished
-  0x8ea0c53a2438, // dto TurnStarted
+  0xc20aba6eb1e3, // dto TurnStarted
   0x9d7cca53db1e, // dto TwoStepChallenge
   0x66e65b3e4c8d, // dto TwoStepCode
   0x95436e0b0e2c, // dto TwoStepResetToken
