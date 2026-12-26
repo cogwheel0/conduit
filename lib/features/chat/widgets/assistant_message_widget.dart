@@ -1933,7 +1933,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (surface == null) return null;
     return HermesErrorCard(
       surface: surface,
-      errorText: message.error?.content,
+      errorText: message.error?.failure?.known == null
+          ? message.error?.content
+          : assistantErrorText(AppLocalizations.of(context)!, message.error!),
       onRetry: widget.readOnly ? null : widget.onRegenerate,
       onContinue: widget.readOnly ? null : () => _handleFollowUpTap('continue'),
     );

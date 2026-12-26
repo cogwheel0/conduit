@@ -249,7 +249,7 @@
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "波兰语",
+  "polish": "Polski",
   "deleteMessagesTitle": "删除消息",
   "deleteMessagesMessage": "删除 {count} 条消息？",
   "@deleteMessagesMessage": {
@@ -1446,6 +1446,8 @@
   "channelTypingMany": "多人正在输入…",
   "channelMembers": "{count} {count, plural, =1{位成员} other{位成员}}",
   "channelMessageReply": "回复",
+  "channelReplies": "{count, plural, other{{count} 条回复}}",
+  "channelNoReplies": "暂无回复",
   "channelMessageReact": "表情回应",
   "channelMessageEdit": "编辑",
   "channelMessageDelete": "删除",
@@ -5552,6 +5554,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "在 {folderName} 中发消息",
   "showModelNameInComposer": "在消息框中显示模型名称",
   "showModelNameInComposerDescription": "空消息框将显示所选模型的名称，而不是 Conduit。",
   "workspaceEditorAccountChanged": "已登录的账户发生了变化，因此未保存你的更改。",
@@ -5875,6 +5878,7 @@
   "answerErrorCallCutOff": "通话已中断。要继续，请开始新的通话。",
   "answerErrorCallRefused": "语音服务未接受通话。请在设置中检查其各个模型和语音。",
   "answerErrorServerSays": "{name} 提示：“{words}”",
+  "answerErrorProvider": "提供商",
   "labsTitle": "实验室",
   "labsArchivedChats": "原生已存档聊天",
   "labsFooter": "试用部分界面的原生版本。它们可能会更改或移除。Hermes 会话有自己的“已存档”列表。",
