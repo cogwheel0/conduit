@@ -1098,24 +1098,6 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     return l10n.ssoDescription;
   }
 
-  String _serverAddressForDisplay(String? rawUrl) {
-    if (rawUrl == null || rawUrl.trim().isEmpty) {
-      return AppLocalizations.of(context)!.serverAddressUnavailable;
-    }
-
-    final value = rawUrl.trim();
-    final uri = Uri.tryParse(value);
-    final scheme = uri?.scheme.toLowerCase();
-    if (uri == null ||
-        uri.host.isEmpty ||
-        (scheme != 'http' && scheme != 'https')) {
-      return AppLocalizations.of(context)!.serverAddressUnavailable;
-    }
-
-    final path = uri.path == '/' ? '' : uri.path;
-    return '${uri.origin}$path';
-  }
-
   Widget _buildAuthForm() {
     final form = switch (_authMode) {
       AuthMode.credentials when _hasLoginFormEnabled => _buildCredentialsForm(),
