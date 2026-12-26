@@ -1170,6 +1170,17 @@ class NoteAudioUploadCoordinator {
     return true;
   }
 
+  /// Until what holds [item] now ends, a try to upload it or a move, in
+  /// whatever editor; null when nothing does.
+  static Future<void>? heldUntil(PendingNoteAudioUpload item) {
+    final key = _keyFor(item);
+    final Future<void>? held =
+        _inFlight[key] ??
+        _rebindReservations[key]?.future ??
+        _removalReservations[key]?.future;
+    return held?.then<void>((_) {}, onError: (Object _) {});
+  }
+
   static void releaseRemoval(PendingNoteAudioUpload item) {
     final reservation = _removalReservations.remove(_keyFor(item));
     if (reservation != null && !reservation.isCompleted) {
