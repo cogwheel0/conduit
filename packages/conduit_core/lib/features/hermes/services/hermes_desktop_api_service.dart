@@ -1052,11 +1052,10 @@ final class HermesDesktopApiService
     title: title,
     options: options,
     cancelToken: cancelToken,
-    history: history.isNotEmpty && await _takesHistory ? history : const [],
+    history: await _sendableHistory(history),
   );
-  late final Future<bool> _takesHistory = _askTakesHistory();
   @override
-  Future<bool> takesSessionHistory() => _takesHistory;
+  Future<bool> takesSessionHistory() => _askTakesHistory();
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,

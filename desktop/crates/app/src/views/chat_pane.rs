@@ -54,11 +54,11 @@ use crate::stores::chat::{
 };
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
-    UploadRequest, UploadTo, Uploader,
+    UploadRequest, UploadTo, Uploader, beyond_account_rights, find_model, is_hermes_agent_id,
 };
 use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
-use crate::stores::navigation::Selection;
+use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
@@ -200,6 +200,12 @@ pub struct ChatPane {
     /// The open new chat's temporary switch was moved by hand, so a later
     /// change to the default leaves it alone (until another chat opens).
     temporary_hand_chosen: bool,
+    /// The new chat was asked for as temporary by the setting alone, and
+    /// nothing is in it yet: it is one only with a model that may have them
+    /// ([`Self::temporary_off_for`]).
+    temporary_by_setting: bool,
+    /// [`Self::offers_temporary`], as the menus last heard it.
+    temporary_offered: bool,
     /// What the Chat and More menus offer for this chat: Chat Settings
     /// (Open WebUI chats with something to show or edit) and Tool Settings
     /// (the tools, filters and pipe with personal valves).
@@ -635,18 +641,13 @@ impl ChatPane {
                             conduit_components::announce::Priority::Medium,
                             cx,
                         );
-                        this.temporary_chosen = true;
-                        this.temporary_hand_chosen = true;
-                        this.composer_store.update(cx, |c, _| c.ask_temporary(on));
+                        this.own_switch(on, cx);
                         // At once, though the models may not be known, or not
                         // for a while: only the account's rule may put it back.
                         if !this.composer_store.read(cx).models_settled() {
                             this.show_temporary(on, cx);
                         }
-                        this.follow_temporary_rule(cx);
-                        this.stores
-                            .navigation
-                            .update(cx, |n, cx| n.set_new_chat_temporary(on, cx));
+                        this.settle_new_chat_kind(cx);
                     }
                     ChatComposerEvent::PickerChanged => cx.notify(),
                     ChatComposerEvent::SaveAsNote(text) => {
@@ -668,6 +669,7 @@ impl ChatPane {
                     ChatComposerEvent::OutsideEmptied => this.end_outside(false, cx),
                 },
             ),
+            cx.observe(&composer, |this, _, cx| this.begin_new_chat(cx)),
             // The voice call: its strip or capsule, the composer's call
             // button, and the new chat a call started, once it has an id.
             cx.subscribe(
@@ -753,6 +755,8 @@ impl ChatPane {
             requests: (0, 0),
             temporary_chosen: false,
             temporary_hand_chosen: false,
+            temporary_by_setting: false,
+            temporary_offered: true,
             settings_offer: SettingsOffer::default(),
             context_offered: std::cell::Cell::new(false),
             export_offered: std::cell::Cell::new(false),
@@ -931,10 +935,11 @@ impl ChatPane {
     ) {
         // A chat that is kept, whatever "temporary by default" says: the
         // user chose it.
-        self.temporary_chosen = true;
-        self.stores
-            .navigation
-            .update(cx, |n, cx| n.new_chat(false, cx));
+        if self.chat.is_none() && self.selects_new_chat(false, cx) {
+            self.own_switch(false, cx);
+            self.settle_new_chat_kind(cx);
+        }
+        self.choose_new_chat(false, cx, |n, cx| n.new_chat(false, cx));
         // Once the composer is on the new chat (the switch, which empties
         // the field, follows this update): the suggested model is picked for
         // it (never for the chat open before), and the suggested message
@@ -1047,7 +1052,7 @@ impl ChatPane {
     /// the choice is recorded (it outlasts "temporary by default") and the
     /// same new chat stays, in its folder, with its settings.
     pub fn toggle_temporary(&mut self, cx: &mut Context<Self>) {
-        if self.temporary_fixed(cx) {
+        if !self.temporary_switch(cx) || self.temporary_fixed(cx) {
             return;
         }
         self.composer.update(cx, |c, cx| {
@@ -1073,25 +1078,127 @@ impl ChatPane {
         self.temporary_fixed_for(next.map(|m| m.id.as_str()), cx)
     }
 
+    /// The account may not start temporary chats: its server has switched them
+    /// off.
+    fn no_temporary(&self, cx: &App) -> bool {
+        let session = self.stores.session.read(cx);
+        session.capabilities().temporary_chats_off
+    }
+
+    /// So a new chat whose message goes to `model` may not be one.
+    fn temporary_off_for(&self, model: Option<&str>, cx: &App) -> bool {
+        let store = self.composer_store.read(cx);
+        let named = |id: &str| {
+            let listed = store.models.as_ref().and_then(|list| find_model(list, id));
+            listed.or_else(|| store.next_model().filter(|m| m.id == id))
+        };
+        self.no_temporary(cx) && !model.and_then(named).is_some_and(beyond_account_rights)
+    }
+
+    /// Whether New Temporary Chat is offered: not where no model may have one.
+    /// It is until the models are known.
+    pub fn offers_temporary(&self, cx: &App) -> bool {
+        let models = self.composer_store.read(cx).models.as_ref();
+        !self.no_temporary(cx) || models.is_none_or(|l| l.models.iter().any(|m| m.from_device))
+    }
+
+    /// Whether this new chat shows the switch: where it may be temporary, and
+    /// to turn it off where it is all the same.
+    fn temporary_switch(&self, cx: &App) -> bool {
+        let next = self.composer_store.read(cx).next_model();
+        self.composer.read(cx).temporary || !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
+    }
+
     /// Whether a new chat whose message goes to `model` is a temporary one: the
-    /// user asked for it, or it can be nothing else.
+    /// user asked for it, or it can be nothing else. Asked for where it may not
+    /// be one, it isn't sent, nor saved instead; the setting asks only where it
+    /// may.
     fn temporary_for(&self, model: Option<&str>, cx: &App) -> bool {
-        self.composer_store.read(cx).asked_temporary() || self.temporary_fixed_for(model, cx)
+        self.temporary_fixed_for(model, cx)
+            || self.composer_store.read(cx).asked_temporary()
+                && !(self.temporary_by_setting && self.temporary_off_for(model, cx))
     }
 
     /// [`Self::temporary_fixed`] for a message that goes to `model`.
     fn temporary_fixed_for(&self, model: Option<&str>, cx: &App) -> bool {
-        self.only_temporary(cx) && !model.is_some_and(|id| id.starts_with("hermes:"))
+        self.only_temporary(cx) && !model.is_some_and(is_hermes_agent_id)
+    }
+
+    /// Whether anything is in the box, or dictation listens for it.
+    fn box_begun(&self, cx: &App) -> bool {
+        let store = self.composer_store.read(cx);
+        let composer = self.composer.read(cx);
+        !(store.attachments.is_empty() && store.context.is_empty() && store.knowledge.is_empty())
+            || !composer.text(cx).trim().is_empty()
+            || composer.dictating(cx)
+    }
+
+    /// What is begun in the new chat is written for the switch as it shows:
+    /// from then on the switch is the user's own, and neither the account's
+    /// rights nor another model change it. One the account's rule holds on
+    /// becomes theirs as the rule ends. So nothing begun as temporary is ever
+    /// saved unasked.
+    fn begin_new_chat(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_some() || self.temporary_hand_chosen {
+            return;
+        }
+        let freed = self.composer_store.read(cx).forced_temporary() && !self.only_temporary(cx);
+        if !(self.temporary_by_setting || freed) || !self.box_begun(cx) {
+            return;
+        }
+        let on = self.composer_store.read(cx).is_temporary();
+        self.own_switch(on, cx);
+    }
+
+    /// The new chat's switch is the user's own from now on, and stands `on`.
+    fn own_switch(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.temporary_by_setting = false;
+        self.temporary_hand_chosen = true;
+        self.composer_store.update(cx, |c, _| c.ask_temporary(on));
+        // The selection says so too.
+        if self.selects_new_chat(!on, cx) {
+            self.choose_new_chat(on, cx, |n, cx| n.set_new_chat_temporary(on, cx));
+        }
+    }
+
+    fn selects_new_chat(&self, on: bool, cx: &App) -> bool {
+        *self.stores.navigation.read(cx).selection() == Selection::New { temporary: on }
+    }
+
+    /// Selects, by `select`, a new chat the user wants temporary or not. Said
+    /// only where the selection changes: nothing follows it otherwise, and it
+    /// would be left for the next new chat.
+    fn choose_new_chat(
+        &mut self,
+        on: bool,
+        cx: &mut Context<Self>,
+        select: impl FnOnce(&mut NavigationStore, &mut Context<NavigationStore>),
+    ) {
+        self.temporary_chosen = !self.selects_new_chat(on, cx);
+        self.stores.navigation.clone().update(cx, select);
+    }
+
+    /// The account's rights or the model may have changed.
+    fn follow_temporary_rule(&mut self, cx: &mut Context<Self>) {
+        self.begin_new_chat(cx);
+        self.settle_new_chat_kind(cx);
     }
 
     /// Keeps the new chat shown the kind [`Self::temporary_for`] says, once its
     /// models are known. It changes in place, with the model it shows, so
     /// asked again with nothing changed it stays as it is.
-    fn follow_temporary_rule(&mut self, cx: &mut Context<Self>) {
+    fn settle_new_chat_kind(&mut self, cx: &mut Context<Self>) {
+        let offered = self.offers_temporary(cx);
+        if std::mem::replace(&mut self.temporary_offered, offered) != offered {
+            cx.defer(crate::menus::refresh_menus);
+            if self.composer_store.read(cx).prefs.temporary_by_default {
+                self.start_untouched_again(cx);
+            }
+        }
         let store = self.composer_store.read(cx);
         // Until the chat's own list and pick are in, the model named is the
         // last chat's; a first send on its way has taken its kind with it.
-        let known = store.models_settled() || store.asked_temporary();
+        let known = store.models_settled() || store.asked_temporary() && !self.temporary_by_setting;
         if !known {
             return;
         }
@@ -1279,7 +1386,9 @@ impl ChatPane {
                     .new_chat_folder()
                     .map(str::to_string);
                 let default = self.composer_store.read(cx).prefs.temporary_by_default;
+                let default = default && self.offers_temporary(cx);
                 let asked = temporary || (!chosen && default);
+                self.temporary_by_setting = asked && !temporary;
                 let temporary = asked || self.temporary_fixed(cx);
                 let text = self.composer.read(cx).text(cx);
                 // The chat already shown stays as it is: the rule changes it
@@ -1518,16 +1627,22 @@ impl ChatPane {
             return;
         }
         let default_moved = store.prefs.temporary_by_default != prefs.temporary_by_default;
-        let untouched = store.attachments.is_empty()
-            && store.context.is_empty()
-            && self.composer.read(cx).text(cx).trim().is_empty();
         self.composer_store
             .update(cx, |c, cx| c.set_prefs(prefs, cx));
+        if default_moved {
+            self.start_untouched_again(cx);
+        }
+    }
+
+    /// Opens the new chat shown again, temporary or not as one starts now,
+    /// unless something is in it or its switch was moved by hand.
+    fn start_untouched_again(&mut self, cx: &mut Context<Self>) {
+        let untouched = !self.box_begun(cx);
         let new_chat = matches!(
             self.stores.navigation.read(cx).selection(),
             Selection::New { .. }
         );
-        if default_moved && untouched && new_chat && !self.temporary_hand_chosen {
+        if untouched && new_chat && self.chat.is_none() && !self.temporary_hand_chosen {
             self.sync_selection(cx);
         }
     }
@@ -4598,6 +4713,7 @@ impl Render for ChatPane {
                     .is_some_and(|c| c.available() && &c.chat_id == id)
             }),
             side_pane: crate::views::side_pane::OFFERED,
+            switch: self.temporary_switch(cx),
         };
         let new_chat = || {
             PairItem::new("new-chat-toolbar", IconName::SquarePen, l10n.new_chat())
@@ -5048,6 +5164,8 @@ struct HeaderState {
     computer: bool,
     /// The side pane can be shown (the Mac).
     side_pane: bool,
+    /// A new chat has the temporary switch.
+    switch: bool,
 }
 
 /// The second button of the header's glass pair.
@@ -5184,7 +5302,9 @@ fn header_items(s: &HeaderState) -> Vec<HeaderItem> {
     if s.side_pane {
         items.push(HeaderItem::SidePane);
     }
-    items.push(if !s.chat_open {
+    items.push(if !s.chat_open && !s.switch {
+        HeaderItem::NewChat
+    } else if !s.chat_open {
         HeaderItem::Pair(PairSecond::NewChatMenu)
     } else if s.temporary && s.saves {
         HeaderItem::Pair(PairSecond::SaveChat)
@@ -5522,6 +5642,7 @@ mod header_tests {
             live_down: false,
             computer: false,
             side_pane: false,
+            switch: true,
         }
     }
 
@@ -5553,6 +5674,15 @@ mod header_tests {
         let new_chat = HeaderState {
             chat_open: false,
             ..plain()
+        };
+        let no_switch = HeaderState {
+            switch: false,
+            ..new_chat
+        };
+        assert_eq!(header_items(&no_switch), vec![HeaderItem::NewChat]);
+        let new_chat = HeaderState {
+            switch: true,
+            ..no_switch
         };
         assert_eq!(
             header_items(&new_chat),
@@ -5759,6 +5889,7 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
     match (action, reason) {
         (ChatAction::Load, _) => l10n.desktop_chat_load_failed(),
         (ChatAction::Send, Some("libreChatTemporaryChat")) => l10n.libre_chat_temporary_chat_off(),
+        (ChatAction::Send, Some("temporaryChatNotAllowed")) => l10n.temporary_chat_not_allowed(),
         (ChatAction::Rate, _) => l10n.desktop_rating_not_saved(),
         (ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),
         (ChatAction::Branch | ChatAction::Fork, Some("responseRunning" | "forkConflict")) => {
@@ -7827,6 +7958,7 @@ mod tests {
         mod compare_refusals;
         mod files;
         mod settings;
+        mod temporary_off;
         mod temporary_only;
 
         /// The header's More › Temporary Chat in a new chat (it replaced the

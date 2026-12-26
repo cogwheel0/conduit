@@ -415,6 +415,8 @@ impl Stores {
         let shown = self.navigation.read(cx).selection().clone();
         self.hermes_admin
             .update(cx, |a, _| a.on_remap(&from, &to, &shown));
+        self.ui_requests
+            .update(cx, |u, cx| u.on_remap(&from, &to, cx));
         self.router.update(cx, |r, cx| r.on_remap(from, to, cx));
     }
 

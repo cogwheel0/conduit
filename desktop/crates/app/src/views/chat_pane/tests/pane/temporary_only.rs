@@ -20,7 +20,14 @@ fn rule(on: bool, stores: &Stores, vcx: &mut VisualTestContext) {
 }
 
 fn is_temporary(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> bool {
-    pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary)
+    pane.read_with(vcx, |p, cx| {
+        let shown = p.composer.read(cx).temporary;
+        if p.chat.is_none() {
+            let kept = p.composer_store.read(cx).is_temporary();
+            assert_eq!(shown, kept, "the switch shows what the chat is");
+        }
+        shown
+    })
 }
 
 fn new_chat(stores: &Stores, vcx: &mut VisualTestContext) {
@@ -57,8 +64,8 @@ fn attached(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> Vec<String>
 
 /// The rule can come while a new chat is written in: it is temporary from
 /// then on, whatever its switch is asked, keeps what was written and attached,
-/// offers no Compare,
-/// and goes out temporary. Without the rule all of it is free again.
+/// offers no Compare, and goes out temporary. Once the rule ends, its switch
+/// is the user's, and all of it is free again once they turn it off.
 #[gpui_kit::test]
 fn its_new_chat_is_temporary_and_stays_so(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -103,7 +110,11 @@ fn its_new_chat_is_temporary_and_stays_so(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(is_temporary(&pane, vcx), "the switch turned it off");
 
+    // Begun under it, it is not saved for the rule's end alone.
     rule(false, &stores, vcx);
+    assert!(is_temporary(&pane, vcx));
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    vcx.run_until_parked();
     assert!(!is_temporary(&pane, vcx));
     assert_eq!(text_of(&pane, vcx), "Which beans first?");
     assert_eq!(attached(&pane, vcx), ["beds.md", "Garden"]);
@@ -509,7 +520,7 @@ fn nothing_typed_while_the_rule_holds_is_stored(cx: &mut TestAppContext) {
 
 /// Once the rule goes, what is in the box is stored, with no key pressed.
 #[gpui_kit::test]
-fn the_box_is_stored_once_the_rule_goes(cx: &mut TestAppContext) {
+fn the_box_is_stored_once_the_user_turns_the_switch_off(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
     picks_per_kind(&daemon, "k", "k");
     let kept = stored_draft(&daemon, "An older draft");
@@ -518,6 +529,9 @@ fn the_box_is_stored_once_the_rule_goes(cx: &mut TestAppContext) {
     type_in(", and more", &pane, vcx);
     assert_eq!(*kept.lock().unwrap(), "An older draft");
     rule(false, &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(*kept.lock().unwrap(), "An older draft");
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
     wait_past_saves(vcx);
     assert_eq!(text_of(&pane, vcx), "An older draft, and more");
     assert_eq!(*kept.lock().unwrap(), "An older draft, and more");
@@ -1072,4 +1086,43 @@ fn a_refused_follow_up_in_a_temporary_chat_is_not_stored(cx: &mut TestAppContext
         .update(vcx, |n, cx| n.open("local:t1", cx));
     wait_past_saves(vcx);
     assert_eq!(text_of(&pane, vcx), "");
+}
+
+/// Once the rule ends, only an untouched new chat becomes an ordinary one. What
+/// was begun as temporary stays so until the user turns the switch off.
+#[gpui_kit::test]
+fn only_an_empty_new_chat_becomes_ordinary_as_the_rule_ends(cx: &mut TestAppContext) {
+    for held in ["nothing", "words", "a file", "a page"] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        drafts(&daemon);
+        picks_per_kind(&daemon, "k", "k");
+        rule(true, &stores, vcx);
+        new_chat(&stores, vcx);
+        match held {
+            "words" => type_in("Which beans first?", &pane, vcx),
+            "a file" => pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |s, cx| {
+                    s.adopt_attachments(vec![uploaded("beds.md")], cx)
+                })
+            }),
+            "a page" => pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |s, cx| {
+                    s.knowledge = vec![
+                        serde_json::from_value(serde_json::json!({"id": "k1", "name": "Garden"}))
+                            .unwrap(),
+                    ];
+                    cx.notify();
+                })
+            }),
+            _ => {}
+        }
+        vcx.run_until_parked();
+        rule(false, &stores, vcx);
+        let begun = held != "nothing";
+        assert_eq!(is_temporary(&pane, vcx), begun, "{held}");
+        // Theirs from now on.
+        pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+        vcx.run_until_parked();
+        assert_eq!(is_temporary(&pane, vcx), !begun, "{held}, by hand");
+    }
 }

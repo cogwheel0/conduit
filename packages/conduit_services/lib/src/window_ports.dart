@@ -118,7 +118,12 @@ final class WindowPorts {
       // A message, or a call's first words, in a chat whose Hermes session is
       // on another saved connection offers to switch, as a phone does.
       hermesConnectionSwitchPromptProvider.overrideWith(
-        (ref) => (name, {required removed, required withoutHistory}) {
+        (ref) => (
+          name, {
+          required removed,
+          required withoutHistory,
+          required chatId,
+        }) {
           final strings = ref.read(coreStringsProvider);
           if (removed) {
             return uiRequests.confirm(
@@ -131,6 +136,7 @@ final class WindowPorts {
               ].join('\n\n'),
               confirmLabel: strings.continueAction,
               cancelLabel: strings.cancel,
+              chatId: chatId,
             );
           }
           return uiRequests.confirm(
@@ -141,6 +147,7 @@ final class WindowPorts {
             ].join('\n\n'),
             confirmLabel: strings.hermesSwitchConnectionConfirm,
             cancelLabel: strings.hermesKeepCurrentConnection,
+            chatId: chatId,
           );
         },
       ),

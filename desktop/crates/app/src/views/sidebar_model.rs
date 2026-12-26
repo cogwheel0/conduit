@@ -581,12 +581,6 @@ pub fn channel_unread(channel: &ChannelSummary) -> i64 {
     if channel.muted { 0 } else { channel.unread }
 }
 
-/// What a Group Chat's row marks: unread (news, or a question for you), and
-/// working (a bot answering).
-pub fn room_marks(room: &HermesRoomDto) -> (bool, bool) {
-    (room.unread || room.needs_you, room.working)
-}
-
 /// The histories `areas` holds, from the core's tab rule as the capabilities
 /// carry it (`visibleSidebarTabIds`: Chats unless Hermes is the only
 /// backend, Hermes while it is set up).
