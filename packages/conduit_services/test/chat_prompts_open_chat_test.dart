@@ -18,7 +18,7 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/providers/answering_chats.dart'
-    show awaitingApprovalChatIdsProvider;
+    show awaitingApprovalChatIdsProvider, windowPromptChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -462,6 +462,20 @@ void main() {
         'content': {'berth': 'n'},
       },
     ]);
+  });
+
+  test('the services started again say anew which chats wait', () async {
+    runtime.container
+        .read(windowPromptChatIdsProvider.notifier)
+        .replace({'chat-of-the-last-service'});
+    final again = TurnsService(
+      runtime.container,
+      EventBus(),
+      chatPrompts: ChatPromptsService(EventBus()),
+    );
+    addTearDown(again.dispose);
+    await pumpEventQueue();
+    check(runtime.container.read(awaitingApprovalChatIdsProvider)).isEmpty();
   });
 
   test('an MCP server\'s form waits while the app shows another chat, and '

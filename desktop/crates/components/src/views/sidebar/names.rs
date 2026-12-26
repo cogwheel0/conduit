@@ -1,6 +1,6 @@
 //! What a sidebar row is called (moved whole from `sidebar.rs`).
 
-use super::RowState;
+use super::{FaceLine, RowState};
 use crate::views::model::ChatRow;
 
 /// What VoiceOver hears for chat row `chat` drawn in `state`: what the
@@ -40,6 +40,30 @@ pub fn chat_row_label(chat: &ChatRow, state: RowState) -> String {
             chat.status
                 .as_ref()
                 .map_or("writing an answer", |s| s.as_ref()),
+        );
+    }
+    label
+}
+
+/// What VoiceOver hears for the row `line` with a face: its title, what it
+/// says of itself (that it waits too), then its Unread mark or its work, as
+/// the row shows them.
+pub fn face_row_label(line: &FaceLine, state: RowState) -> String {
+    let mut label = line.title.to_string();
+    if let Some(d) = &line.description {
+        label.push_str(", ");
+        label.push_str(d);
+    }
+    if line.unread && !state.selected {
+        label.push_str(", ");
+        label.push_str(line.unread_spoken.as_ref().map_or("unread", |s| s.as_ref()));
+    }
+    if line.working && !line.waiting {
+        label.push_str(", ");
+        label.push_str(
+            line.working_spoken
+                .as_ref()
+                .map_or("working", |s| s.as_ref()),
         );
     }
     label

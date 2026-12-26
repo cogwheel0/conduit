@@ -257,6 +257,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ?..onWaiting = _promptsWait
       ..storedPrompt = storedPrompt
       ..resolveStored = resolveStoredPrompt;
+    // What the service before this one said, on the same container, is over.
+    if (chatPrompts != null) _promptsWait(chatPrompts.waitingChatIds);
     // A chat belongs to the account it is stored in: a change of that
     // account closes it, its running turn with it. A chat stored in none
     // stays open, its answer running on ([accountChangeEndsChat]).

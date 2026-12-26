@@ -671,7 +671,7 @@ pub struct FaceLine {
     pub reduce_motion: bool,
     /// Spoken when `unread`.
     pub unread_spoken: Option<SharedString>,
-    /// Spoken when `working`.
+    /// Spoken when `working`, unless it waits.
     pub working_spoken: Option<SharedString>,
 }
 
@@ -688,23 +688,7 @@ pub fn face_row(
 ) -> Stateful<Div> {
     let r = t.roles;
     let m = t.metrics;
-    let mut label = line.title.to_string();
-    if let Some(d) = &line.description {
-        label.push_str(", ");
-        label.push_str(d);
-    }
-    if line.unread && !state.selected {
-        label.push_str(", ");
-        label.push_str(line.unread_spoken.as_ref().map_or("unread", |s| s.as_ref()));
-    }
-    if line.working {
-        label.push_str(", ");
-        label.push_str(
-            line.working_spoken
-                .as_ref()
-                .map_or("working", |s| s.as_ref()),
-        );
-    }
+    let label = face_row_label(line, state);
     let show_actions = state.hovered && !actions.is_empty();
     let mark: Option<AnyElement> = if line.waiting {
         Some(waiting_hand(t))
@@ -1661,4 +1645,4 @@ mod tests;
 
 use marks::waiting_hand;
 pub use marks::{RowMark, row_mark};
-pub use names::chat_row_label;
+pub use names::{chat_row_label, face_row_label};

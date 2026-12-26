@@ -98,7 +98,8 @@ final answeringChatIdsProvider = Provider<Set<String>>((ref) {
 
 /// The chats of windows an Open WebUI question waits in: one asked over the
 /// live connection (a confirmation, `ask_user`, a form), which the server
-/// does not report, or one saved in the answer. A host that shows several
+/// does not report, or one saved in the answer of a chat that is followed: a
+/// saved one otherwise waits by the server's word. A host that shows several
 /// chats says so; the phone's own page answers its chat's when it is left.
 final windowPromptChatIdsProvider =
     NotifierProvider<WindowPromptChatIds, Set<String>>(WindowPromptChatIds.new);
