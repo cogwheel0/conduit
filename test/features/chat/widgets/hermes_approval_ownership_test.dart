@@ -23,6 +23,7 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -46,6 +47,9 @@ class _GatedApprovalService extends HermesApiService {
   final Completer<void> gate;
   final List<(String, String, bool)> decisions = [];
   final List<String?> choices = [];
+
+  /// What the router keeps the answer here with.
+  TailscaleRouteRefused? refusal;
   final StreamController<HermesRunEvent> events =
       StreamController<HermesRunEvent>(sync: true);
   final Completer<void> runEventsStarted = Completer<void>();
@@ -86,6 +90,7 @@ class _GatedApprovalService extends HermesApiService {
     int? executionGeneration,
     String? choice,
   }) async {
+    if (refusal case final refusal?) throw witnessed(refusal);
     decisions.add((runId, approvalId, approved));
     choices.add(choice);
     await gate.future;
@@ -421,7 +426,8 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('an approval scope reaches the API server', (tester) async {
+  testWidgets('an approval held back by Tailscale says why, and its scope '
+      'reaches the API server after', (tester) async {
     final gate = Completer<void>()..complete();
     final service = _GatedApprovalService(gate);
     final container = ProviderContainer(
@@ -488,8 +494,21 @@ void main() {
     );
     await tester.pump();
     check(find.text('Always allow').evaluate()).isEmpty();
+    final why = find.textContaining('Tailscale isn');
+    service.refusal = const TailscaleRouteRefused(
+      TailscaleRefusalReason.needsLogin,
+      always: true,
+    );
     await tester.tap(find.text('Allow for Session'));
     await tester.pump();
+    await tester.pump();
+    check(why.evaluate()).length.equals(1);
+    check(service.decisions).isEmpty();
+
+    service.refusal = null;
+    await tester.tap(find.text('Allow for Session'));
+    await tester.pump();
+    check(why.evaluate()).isEmpty();
     await tester.pump();
 
     check(
