@@ -515,7 +515,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
-
     /// The person's yes to what the call takes to the account's server.
     EarlierMessagesYes? agreed,
   }) async {
