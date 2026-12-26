@@ -342,13 +342,13 @@
   "nederlands": "Nederlands",
   "russian": "Русский",
   "chinese": "中文",
-  "chineseSimplified": "중국어(간체)",
-  "chineseTraditional": "중국어(번체)",
+  "chineseSimplified": "简体中文",
+  "chineseTraditional": "繁體中文",
   "korean": "한국어",
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "폴란드어",
+  "polish": "Polski",
   "deleteMessagesTitle": "메시지 삭제",
   "deleteMessagesMessage": "{count}개의 메시지를 삭제하시겠습니까?",
   "@deleteMessagesMessage": {
@@ -1224,6 +1224,8 @@
   "channelTypingMany": "여러 명이 입력 중…",
   "channelMembers": "{count} {count, plural, =1{멤버} other{멤버}}",
   "channelMessageReply": "답장",
+  "channelReplies": "{count, plural, other{답글 {count}개}}",
+  "channelNoReplies": "아직 답글이 없습니다",
   "channelMessageReact": "반응",
   "channelMessageEdit": "편집",
   "channelMessageDelete": "삭제",
@@ -5324,6 +5326,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "{folderName}에서 메시지 보내기",
   "showModelNameInComposer": "메시지 입력란에 모델 이름 표시",
   "showModelNameInComposerDescription": "비어 있는 메시지 입력란에 Conduit 대신 선택한 모델 이름을 표시합니다.",
   "workspaceEditorAccountChanged": "로그인한 계정이 변경되어 변경 사항을 저장하지 않았습니다.",

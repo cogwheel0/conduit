@@ -1015,11 +1015,11 @@
   "@chinese": {
     "description": "Language name: Chinese."
   },
-  "chineseSimplified": "中国語（簡体字）",
+  "chineseSimplified": "简体中文",
   "@chineseSimplified": {
     "description": "Language name: Chinese (Simplified)."
   },
-  "chineseTraditional": "中国語（繁体字）",
+  "chineseTraditional": "繁體中文",
   "@chineseTraditional": {
     "description": "Language name: Chinese (Traditional)."
   },
@@ -1039,7 +1039,7 @@
   "@slovak": {
     "description": "Language name: Slovak."
   },
-  "polish": "ポーランド語",
+  "polish": "Polski",
   "@polish": {
     "description": "Language name: Polish."
   },
@@ -3215,6 +3215,8 @@
   "@channelMessageReply": {
     "description": "Context menu option to reply to a message"
   },
+  "channelReplies": "{count, plural, other{{count}件の返信}}",
+  "channelNoReplies": "返信はまだありません",
   "channelMessageReact": "リアクション",
   "@channelMessageReact": {
     "description": "Context menu option to add a reaction"
@@ -7386,6 +7388,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "{folderName}でメッセージを送信",
   "showModelNameInComposer": "メッセージ欄にモデル名を表示",
   "showModelNameInComposerDescription": "空のメッセージ欄に、Conduit の代わりに選択中のモデル名を表示します。",
   "workspaceEditorAccountChanged": "サインイン中のアカウントが変更されたため、変更は保存されませんでした。",

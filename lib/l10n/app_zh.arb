@@ -249,7 +249,7 @@
   "japanese": "日本語",
   "czech": "Čeština",
   "slovak": "Slovenčina",
-  "polish": "波兰语",
+  "polish": "Polski",
   "deleteMessagesTitle": "删除消息",
   "deleteMessagesMessage": "删除 {count} 条消息？",
   "@deleteMessagesMessage": {
@@ -1446,6 +1446,8 @@
   "channelTypingMany": "多人正在输入…",
   "channelMembers": "{count} {count, plural, =1{位成员} other{位成员}}",
   "channelMessageReply": "回复",
+  "channelReplies": "{count, plural, other{{count} 条回复}}",
+  "channelNoReplies": "暂无回复",
   "channelMessageReact": "表情回应",
   "channelMessageEdit": "编辑",
   "channelMessageDelete": "删除",
@@ -5552,6 +5554,7 @@
       }
     }
   },
+  "messageHintTextForFolder": "在 {folderName} 中发消息",
   "showModelNameInComposer": "在消息框中显示模型名称",
   "showModelNameInComposerDescription": "空消息框将显示所选模型的名称，而不是 Conduit。",
   "workspaceEditorAccountChanged": "已登录的账户发生了变化，因此未保存你的更改。",
