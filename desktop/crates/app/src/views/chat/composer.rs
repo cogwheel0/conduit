@@ -245,6 +245,7 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod comparison;
 mod given;
 mod outside;
 mod picker;
@@ -493,6 +494,7 @@ impl ChatComposer {
                 },
             ),
             cx.observe(&composer, |this, store, cx| {
+                store.update(cx, |s, cx| s.ask_comparison(cx));
                 // Send on Enter follows the Chats setting.
                 let on_enter = store.read(cx).prefs.send_on_enter;
                 if this.send_on_enter != on_enter {
@@ -4782,6 +4784,9 @@ impl Render for ChatComposer {
                 .into_any_element()
         };
 
+        let comparison = (!self.temporary)
+            .then(|| comparison::words(composer.read(cx), &l10n))
+            .and_then(|words| comparison::line(words, &t));
         // Chips for this message's `@` model, its Compare Models model and
         // `#` knowledge.
         let mut chips: Vec<AnyElement> = vec![];
@@ -5228,6 +5233,7 @@ impl Render for ChatComposer {
                                 .children(chips),
                         )
                     })
+                    .children(comparison)
                     .child(
                         div()
                             .flex()
@@ -5493,6 +5499,7 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 
 #[cfg(test)]
 mod tests {
+    mod comparison;
     mod menu_keys;
     mod waiting_answer;
 
