@@ -907,6 +907,7 @@
     }
   },
   "usageLoadDuration": "모델 로드 시간",
+  "usageHermesRecentSpeed": "Hermes 측정 속도(최근 모델 호출)",
   "usageIncomplete": "일부 단계에서 사용량이 보고되지 않아 이 수치가 실제보다 낮을 수 있습니다.",
   "usageQueueTime": "대기 시간",
   "usageReasoningTokens": "추론 토큰",

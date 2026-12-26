@@ -731,10 +731,19 @@ const Map<String, String> protocolGoldens = <String, String>{
   'serverHttpsAddressNone': r'''
 {}''',
 
+  'serverUseHttpsAsks': r'''
+{
+  "outcome": "needsConfirmation",
+  "confirmation": "sendSession",
+  "host": "chat.example",
+  "confirmationId": "d1f6c1de-7a55-4a55-8f0e-2f5f3c1b9e64"
+}''',
+
   'serverUseHttpsRequest': r'''
 {
   "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
   "address": "https://chat.example",
+  "confirmationId": "d1f6c1de-7a55-4a55-8f0e-2f5f3c1b9e64",
   "sendSessionConfirmed": true,
   "stopReplies": true
 }''',
@@ -4083,7 +4092,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pinned": true,
   "archived": false,
   "hidden": false,
-  "running": false
+  "running": false,
+  "connection": "run1:2"
 }''',
 
   'hermesSessions': r'''
@@ -4182,16 +4192,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "s1"
 }''',
 
+  'hermesSessionRef': r'''
+{
+  "id": "s1",
+  "connection": "run1:2"
+}''',
+
   'hermesRename': r'''
 {
   "id": "s1",
-  "title": "Trip"
+  "title": "Trip",
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdate': r'''
 {
   "id": "s1",
-  "archived": true
+  "archived": true,
+  "connection": "run1:2"
 }''',
 
   'hermesSessionUpdatePin': r'''
@@ -4235,7 +4253,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
       "updatedAtMs": 1767225600000,
-      "archived": false
+      "archived": false,
+      "connection": "run1:2"
     }
   ],
   "offered": true

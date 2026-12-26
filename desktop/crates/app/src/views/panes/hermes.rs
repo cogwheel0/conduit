@@ -16,7 +16,7 @@ use gpui_kit::{AnyElement, App, ElementId, FontWeight, Role, SharedString, div, 
 use crate::l10n::L10n;
 use crate::stores::Stores;
 use crate::stores::navigation::AreaItem;
-use crate::views::hermes_sessions::{HermesCommand, run};
+use crate::views::hermes_sessions::{HermesCommand, of, run};
 use crate::views::sidebar::hermes_title;
 
 /// The Hidden Chats page.
@@ -77,7 +77,7 @@ pub fn hidden_pane(stores: &Stores, t: &ConduitTheme, l: &L10n, cx: &App) -> Any
                     let open_stores = stores.clone();
                     let open_id = session.id.clone();
                     let unhide_stores = stores.clone();
-                    let unhide_id = session.id.clone();
+                    let hidden = of(session);
                     let spoken = match &preview {
                         Some(p) => format!("{title}, {p}"),
                         None => title.clone(),
@@ -139,13 +139,7 @@ pub fn hidden_pane(stores: &Stores, t: &ConduitTheme, l: &L10n, cx: &App) -> Any
                                 l.hermes_session_unhide(),
                             )
                             .on_click(Rc::new(move |_, window, cx| {
-                                run(
-                                    &unhide_stores,
-                                    &unhide_id,
-                                    HermesCommand::Unhide,
-                                    window,
-                                    cx,
-                                );
+                                run(&unhide_stores, &hidden, HermesCommand::Unhide, window, cx);
                             })),
                         )
                         .into_any_element()

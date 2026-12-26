@@ -63,11 +63,13 @@ void Function() _captureComposerTray(dynamic ref) =>
 /// were already attached in the next. A new chat whose model comes from the
 /// default restore is settled by [restoreDefaultModelForNewChat].
 void clearHermesTrayForNewChat(dynamic ref, {Model? next}) {
+  if (_newChatMeetsHermes(ref, next)) _captureComposerTray(ref)();
+}
+
+bool _newChatMeetsHermes(dynamic ref, Model? next) {
   final current = ref.read(selectedModelProvider) as Model?;
-  if ((next != null && isHermesModel(next)) ||
-      (current != null && isHermesModel(current))) {
-    _captureComposerTray(ref)();
-  }
+  return (next != null && isHermesModel(next)) ||
+      (current != null && isHermesModel(current));
 }
 
 /// [restoreDefaultModel] for a new chat. When the default it picks is
@@ -75,15 +77,31 @@ void clearHermesTrayForNewChat(dynamic ref, {Model? next}) {
 /// attached while it was chosen, such as a share, stay with the new chat.
 Future<void> restoreDefaultModelForNewChat(dynamic ref) async {
   final retirePreviousFiles = _captureComposerTray(ref);
+  final previousContext =
+      ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
   await restoreDefaultModel(ref);
   if (ref is Ref && !ref.mounted) return;
   final selected = ref.read(selectedModelProvider) as Model?;
-  if (selected != null && isHermesModel(selected)) retirePreviousFiles();
+  if (selected != null && isHermesModel(selected)) {
+    retirePreviousFiles();
+    ref.read(contextAttachmentsProvider.notifier).removeTaken(previousContext);
+  }
 }
 
-// Start a new chat (unified function for both "New Chat" button and home screen)
-void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
+/// Start a new chat (unified function for both "New Chat" button and home screen)
+///
+/// [fromOutside]: a share, a Shortcut, a handoff, a widget or the like opens
+/// it. The user didn't leave the draft then, so its web pages, notes and
+/// knowledge stay over the message box as its files do, but for Hermes
+/// ([clearHermesTrayForNewChat]).
+void startNewChat(
+  dynamic ref, {
+  Model? modelForNewConversation,
+  bool fromOutside = false,
+}) {
   (ref.read(launchHoldProvider) as LaunchHold).end();
+  final keepsContext =
+      fromOutside && !_newChatMeetsHermes(ref, modelForNewConversation);
   clearHermesTrayForNewChat(ref, next: modelForNewConversation);
   resetHermesForNewChat(ref);
   resetDirectRunsForNewChat(ref);
@@ -96,7 +114,7 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
   ref.read(chatMessagesProvider.notifier).clearMessages();
 
   // Clear context attachments (web pages, YouTube, knowledge base docs)
-  ref.read(contextAttachmentsProvider.notifier).clear();
+  if (!keepsContext) ref.read(contextAttachmentsProvider.notifier).clear();
 
   // Clear any pending folder selection
   ref.read(pendingFolderIdProvider.notifier).clear();

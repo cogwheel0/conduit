@@ -262,11 +262,12 @@ Browser sign-in is set up in the server's settings, not on the sign-in screen.
   Keycloak the audience mapper). Choose **Save**, or **Remove** to turn it off.
   After saving, sign in through the browser once to check that.
 
-The SSO button then signs in through the browser. After a failure the settings
-fix, such as a wrong client ID or an issuer Conduit couldn't find, the sign-in
-screen offers **Browser sign-in settings…**. The in-app sign-in is offered
-again only after a failure it gets around, such as no suitable browser, an
-authenticating proxy, or a user Open WebUI doesn't have yet.
+The SSO button then signs in through the browser. After a try that didn't sign
+you in, also when you closed the browser yourself, the sign-in screen offers
+**Browser sign-in settings…**. Correct them there, or choose **Remove** to have
+the in-app sign-in back. The screen offers the in-app sign-in directly only
+after a failure it gets around, such as no suitable browser, an authenticating
+proxy, or a user Open WebUI doesn't have yet.
 
 The settings belong to the **server**, so every account on it uses them, on
 any of its addresses. Changing the provider, client ID or issuer, or removing

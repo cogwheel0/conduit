@@ -130,6 +130,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   /// Why the last browser sign-in failed, for the section's actions.
   BrowserSignInFailure? _browserFailure;
 
+  /// Whether a browser sign-in ended on this page without signing in.
+  bool _browserTried = false;
+
   /// Whether the system browser is open for a sign-in.
   bool _browserOpen = false;
 
@@ -925,7 +928,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             l10n.browserSignInUseInApp,
             _navigateToSso,
           ),
-        if (_offersSettingsAfterBrowserFailure)
+        if (_offersBrowserSettings)
           action(
             'browser-sign-in-settings',
             l10n.browserSignInSettings,
@@ -960,13 +963,10 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   }
 
   /// Browser sign-in is set up in the server's settings, so this page offers
-  /// its settings only once a sign-in failed in a way they fix.
-  bool get _offersSettingsAfterBrowserFailure {
-    final failure = _browserFailure;
-    return _browserConfigured &&
-        failure != null &&
-        browserSignInSuggestsSettings(failure);
-  }
+  /// its settings only once a sign-in ended without signing in, however it
+  /// did: a provider can show its error in the browser and tell the app
+  /// nothing. Removing them there is the way back to the in-app page.
+  bool get _offersBrowserSettings => _browserConfigured && _browserTried;
 
   /// The SSO method can only set up browser sign-in: it is not set up, and
   /// the in-app page cannot run here.
@@ -1133,9 +1133,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       insecureAddress: configured && address?.scheme.toLowerCase() == 'http',
       failure: _browserFailure,
       onUseInApp: _offersInAppAfterBrowserFailure ? _navigateToSso : null,
-      onOpenSettings: _offersSettingsAfterBrowserFailure
-          ? _openBrowserSignInSettings
-          : null,
+      onOpenSettings: _offersBrowserSettings ? _openBrowserSignInSettings : null,
       onRetry: _retryBrowserSignIn,
     );
   }
@@ -1175,6 +1173,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       _browserConfigChosen = true;
       _browserConfigPersisted = persist;
       _browserFailure = null;
+      _browserTried = false;
       _loginError = null;
       if (config != null) _authMode = AuthMode.sso;
     });
@@ -1270,6 +1269,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         setState(() {
           _isSigningIn = false;
           _browserOpen = false;
+          _browserTried = true;
         });
       }
     }

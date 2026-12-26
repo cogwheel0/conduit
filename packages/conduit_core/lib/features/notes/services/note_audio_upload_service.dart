@@ -357,10 +357,12 @@ class NoteAudioUploadStore {
     }
   }
 
+  /// [known] is what the caller has of them already ([_readOrRecover]).
   Future<List<PendingNoteAudioUpload>> loadForNote({
     required String serverId,
     String accountId = '',
     required String noteId,
+    Iterable<PendingNoteAudioUpload> known = const [],
   }) async {
     final serverScope = _scope(serverId);
     final accountScope = _scope(accountId);
@@ -387,6 +389,9 @@ class NoteAudioUploadStore {
                 serverScope: serverScope,
                 accountScope: accountScope,
                 noteId: noteId,
+                known: known
+                    .where((it) => it.id == path.basename(entity.path))
+                    .firstOrNull,
               )
             : null,
       );
@@ -454,6 +459,7 @@ class NoteAudioUploadStore {
               serverScope: item.serverScope,
               accountScope: item.accountScope,
               noteId: item.noteId,
+              known: item,
             )
           : null,
     );
@@ -500,6 +506,7 @@ class NoteAudioUploadStore {
             serverScope: item.serverScope,
             accountScope: item.accountScope,
             noteId: noteId,
+            known: item,
           );
         }
 
@@ -508,6 +515,7 @@ class NoteAudioUploadStore {
           serverScope: item.serverScope,
           accountScope: item.accountScope,
           noteId: item.noteId,
+          known: item,
         );
         if (current == null) return null;
         if (await destinationDirectory.exists()) {
@@ -516,6 +524,7 @@ class NoteAudioUploadStore {
             serverScope: item.serverScope,
             accountScope: item.accountScope,
             noteId: noteId,
+            known: item,
           );
         }
 
@@ -810,11 +819,15 @@ class NoteAudioUploadStore {
     });
   }
 
+  /// The record in [itemDirectory]. What [known], an editor's own copy of it,
+  /// says of its file and that file's place on the server is kept where the
+  /// stored one can't be read, or lost it.
   Future<PendingNoteAudioUpload?> _readOrRecover(
     Directory itemDirectory, {
     required String serverScope,
     required String accountScope,
     required String noteId,
+    PendingNoteAudioUpload? known,
   }) async {
     if (_activeStageDirectories.contains(path.normalize(itemDirectory.path))) {
       return null;
@@ -836,6 +849,14 @@ class NoteAudioUploadStore {
         throw const FormatException('Note audio manifest scope mismatch');
       }
       item = await _recoverInterruptedStage(item);
+      final String? fileId = known?.serverFileId;
+      if (item.serverFileId == null && fileId != null) {
+        item = item.transition(
+          item.status,
+          lastError: item.lastError,
+          serverFileId: fileId,
+        );
+      }
       if (!await File(item.localPath).exists()) {
         item = item.transition(
           NoteAudioUploadStatus.failed,
@@ -857,6 +878,7 @@ class NoteAudioUploadStore {
         serverScope: serverScope,
         accountScope: accountScope,
         noteId: noteId,
+        known: known,
       );
     }
   }
@@ -973,6 +995,7 @@ class NoteAudioUploadStore {
     required String serverScope,
     required String accountScope,
     required String noteId,
+    PendingNoteAudioUpload? known,
   }) async {
     File? recording;
     await for (final entity in itemDirectory.list(followLinks: false)) {
@@ -990,11 +1013,14 @@ class NoteAudioUploadStore {
       accountScope: accountScope,
       noteId: noteId,
       localPath: recording.path,
-      fileName: 'recording${path.extension(recording.path)}',
+      fileName:
+          known?.fileName ?? 'recording${path.extension(recording.path)}',
       fileSize: await recording.length(),
       status: NoteAudioUploadStatus.failed,
-      createdAt: await recording.lastModified(),
+      createdAt: known?.createdAt ?? await recording.lastModified(),
       lastError: 'The upload state was interrupted and needs to be retried.',
+      serverFileId: known?.serverFileId,
+      pageId: known?.pageId,
     );
     return await _saveUnlocked(item, itemDirectory) ? item : null;
   }

@@ -9,6 +9,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -34,6 +35,7 @@ class _Api extends ApiService {
         workerManager: WorkerManager(),
       );
 
+  int uploads = 0;
   final entered = Completer<void>();
   final uploaded = Completer<String>()..future.ignore();
 
@@ -46,9 +48,20 @@ class _Api extends ApiService {
     CancelToken? cancelToken,
     ApiAuthSnapshot? authSnapshot,
   }) {
+    uploads++;
     if (!entered.isCompleted) entered.complete();
     return uploaded.future;
   }
+
+  @override
+  Future<List<FileInfo>?> searchFilesForSession({
+    String? query,
+    String? contentType,
+    int? limit,
+    int? offset,
+    ApiAuthSnapshot? authSnapshot,
+    CancelToken? cancelToken,
+  }) async => const [];
 }
 
 class _Offline extends ConnectivityStatusNotifier {
@@ -72,6 +85,19 @@ class _Store extends NoteAudioUploadStore {
   });
 
   bool full = false;
+
+  /// Runs as an attempt reads its recording, once.
+  Future<void> Function()? reading;
+
+  @override
+  Future<PendingNoteAudioUpload?> loadCurrent(
+    PendingNoteAudioUpload item,
+  ) async {
+    final run = reading;
+    reading = null;
+    await run?.call();
+    return super.loadCurrent(item);
+  }
 
   @override
   Future<bool> save(PendingNoteAudioUpload item) {
@@ -236,6 +262,41 @@ void main() {
     return open;
   }
 
+  for (final (what, removing) in [
+    ('a retry that finds it gone', false),
+    ('a removal that waits for such a retry', true),
+  ]) {
+    for (final attached in [false, true]) {
+      test('$what says that it is saved only when it was attached '
+          '(attached: $attached)', () async {
+        final open = editor();
+        await open.loadPending();
+        final item = open.pending.single;
+        if (attached) {
+          final other = editor();
+          await other.loadPending();
+          api.uploaded.complete('file-1');
+          await other.retry();
+        } else {
+          await store.remove(item);
+        }
+        Future<void>? removal;
+        if (removing) {
+          store.reading = () async {
+            removal = open.removePending(item.id);
+            await pumpEventQueue();
+          };
+        }
+        await open.retry(showFeedback: !removing);
+        if (removing) await removal!;
+        check(open.pending).isEmpty();
+        check(
+          notices,
+        ).deepEquals([if (attached) NoteAudioNotice.recordingSaved]);
+      });
+    }
+  }
+
   test('it stays with the note when an attempt in another editor has attached '
       'it, and that is said', () async {
     final open = await removedAs(() async {});
@@ -306,4 +367,37 @@ void main() {
     check(await stored()).length.equals(1);
     check(notices).deepEquals([NoteAudioNotice.uploadFailed]);
   });
+
+  for (final (moment, loaded) in [
+    ('at once', false),
+    ('after its recordings are read again', true),
+  ]) {
+    test('a retry attaches the file it has on the server, by its own name, when '
+        'the stored record cannot be read: $moment', () async {
+      final row = (await db.notesDao.getNote('herons'))!;
+      final open = editor();
+      await open.loadPending();
+      final attempt = open.retry();
+      await api.entered.future;
+      await db.delete(db.notes).go();
+      api.uploaded.complete('file-1');
+      await attempt;
+      final item = open.pending.single;
+      check(item.serverFileId).equals('file-1');
+      await db.into(db.notes).insert(row);
+      final manifest = File(
+        '${File(item.localPath).parent.path}/manifest.json',
+      );
+      check(await manifest.exists()).isTrue();
+      await manifest.writeAsString('{');
+
+      if (loaded) await open.loadPending();
+      await open.retry();
+      check(open.pending).isEmpty();
+      check(note.data.files!.single)
+        ..has((file) => file['id'], 'id').equals('file-1')
+        ..has((file) => file['name'], 'name').equals('reeds.m4a');
+      check(api.uploads).equals(1);
+    });
+  }
 }

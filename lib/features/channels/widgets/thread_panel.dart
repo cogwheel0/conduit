@@ -20,6 +20,7 @@ import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/measure_size.dart';
 import '../../../shared/widgets/model_avatar.dart';
+import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/user_avatar.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 
@@ -203,7 +204,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
       child: Container(
         decoration: BoxDecoration(
           color: theme.surfaceBackground,
-          border: Border(left: BorderSide(color: theme.dividerColor)),
+          // Between it and the channel beside it.
+          border: usesPersistentTabletSidebar(context)
+              ? Border(left: BorderSide(color: theme.dividerColor))
+              : null,
         ),
         child: Column(
           children: [

@@ -1195,6 +1195,11 @@ void main() {
             .equals(OpenWebUiChatSettingsMenuEntry.editor);
         check(await entry(menu()))
             .equals(OpenWebUiChatSettingsMenuEntry.editor);
+        // With no model known, only a stored chat says whose it is.
+        check(await entry(menu(model: null, active: _conversation('c1'))))
+            .equals(OpenWebUiChatSettingsMenuEntry.editor);
+        check(await entry(menu(model: null)))
+            .equals(OpenWebUiChatSettingsMenuEntry.none);
       },
     );
 
@@ -1269,6 +1274,9 @@ void main() {
 
     test('Hermes models never see it', () async {
       check(await entry(menu(model: hermesSyntheticModel())))
+          .equals(OpenWebUiChatSettingsMenuEntry.none);
+      final saved = _conversation('c1').copyWith(model: 'hermes:agent:a');
+      check(await entry(menu(model: null, active: saved)))
           .equals(OpenWebUiChatSettingsMenuEntry.none);
     });
 
