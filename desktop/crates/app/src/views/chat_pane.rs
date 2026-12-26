@@ -54,11 +54,11 @@ use crate::stores::chat::{
 };
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, UploadError, UploadFuture,
-    UploadRequest, UploadTo, Uploader, beyond_account_rights, find_model,
+    UploadRequest, UploadTo, Uploader, beyond_account_rights, find_model, is_hermes_agent_id,
 };
 use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
-use crate::stores::navigation::Selection;
+use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
@@ -935,10 +935,11 @@ impl ChatPane {
     ) {
         // A chat that is kept, whatever "temporary by default" says: the
         // user chose it.
-        self.temporary_chosen = true;
-        self.stores
-            .navigation
-            .update(cx, |n, cx| n.new_chat(false, cx));
+        if self.chat.is_none() && self.selects_new_chat(false, cx) {
+            self.own_switch(false, cx);
+            self.settle_new_chat_kind(cx);
+        }
+        self.choose_new_chat(false, cx, |n, cx| n.new_chat(false, cx));
         // Once the composer is on the new chat (the switch, which empties
         // the field, follows this update): the suggested model is picked for
         // it (never for the chat open before), and the suggested message
@@ -1120,7 +1121,7 @@ impl ChatPane {
 
     /// [`Self::temporary_fixed`] for a message that goes to `model`.
     fn temporary_fixed_for(&self, model: Option<&str>, cx: &App) -> bool {
-        self.only_temporary(cx) && !model.is_some_and(|id| id.starts_with("hermes:"))
+        self.only_temporary(cx) && !model.is_some_and(is_hermes_agent_id)
     }
 
     /// Whether anything is in the box, or dictation listens for it.
@@ -1138,7 +1139,7 @@ impl ChatPane {
     /// becomes theirs as the rule ends. So nothing begun as temporary is ever
     /// saved unasked.
     fn begin_new_chat(&mut self, cx: &mut Context<Self>) {
-        if self.chat.is_some() {
+        if self.chat.is_some() || self.temporary_hand_chosen {
             return;
         }
         let freed = self.composer_store.read(cx).forced_temporary() && !self.only_temporary(cx);
@@ -1154,14 +1155,27 @@ impl ChatPane {
         self.temporary_by_setting = false;
         self.temporary_hand_chosen = true;
         self.composer_store.update(cx, |c, _| c.ask_temporary(on));
-        // The selection says so too. Where it does already nothing follows it,
-        // and `temporary_chosen` would be left for the next new chat.
-        let navigation = self.stores.navigation.clone();
-        if matches!(navigation.read(cx).selection(), Selection::New { temporary } if *temporary != on)
-        {
-            self.temporary_chosen = true;
-            navigation.update(cx, |n, cx| n.set_new_chat_temporary(on, cx));
+        // The selection says so too.
+        if self.selects_new_chat(!on, cx) {
+            self.choose_new_chat(on, cx, |n, cx| n.set_new_chat_temporary(on, cx));
         }
+    }
+
+    fn selects_new_chat(&self, on: bool, cx: &App) -> bool {
+        *self.stores.navigation.read(cx).selection() == Selection::New { temporary: on }
+    }
+
+    /// Selects, by `select`, a new chat the user wants temporary or not. Said
+    /// only where the selection changes: nothing follows it otherwise, and it
+    /// would be left for the next new chat.
+    fn choose_new_chat(
+        &mut self,
+        on: bool,
+        cx: &mut Context<Self>,
+        select: impl FnOnce(&mut NavigationStore, &mut Context<NavigationStore>),
+    ) {
+        self.temporary_chosen = !self.selects_new_chat(on, cx);
+        self.stores.navigation.clone().update(cx, select);
     }
 
     /// The account's rights or the model may have changed.

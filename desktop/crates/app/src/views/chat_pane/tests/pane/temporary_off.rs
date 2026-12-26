@@ -273,3 +273,103 @@ fn the_setting_counts_again_in_the_next_new_chat(cx: &mut TestAppContext) {
     new_chat(false, &stores, vcx);
     assert_eq!(shows(&pane, vcx), (true, true));
 }
+
+/// A new chat the user chose to be kept is one, also where a new chat shows
+/// already, and that counts for this one only.
+#[gpui_kit::test]
+fn a_handoff_opens_a_kept_chat_and_the_setting_counts_again_after(cx: &mut TestAppContext) {
+    for from_a_chat in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        models(&daemon, false);
+        by_default(&pane, vcx);
+        new_chat(false, &stores, vcx);
+        assert_eq!(shows(&pane, vcx), (true, true));
+        if from_a_chat {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+        }
+        pane.update_in(vcx, |p, window, cx| {
+            p.open_handoff(None, Some("Carry on from here".into()), window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(text_of(&pane, vcx), "Carry on from here");
+        assert_eq!(
+            shows(&pane, vcx),
+            (false, true),
+            "from a chat: {from_a_chat}"
+        );
+        new_chat(false, &stores, vcx);
+        assert_eq!(
+            shows(&pane, vcx),
+            (true, true),
+            "from a chat: {from_a_chat}"
+        );
+    }
+}
+
+/// Turned off by hand while the first message is on its way, the switch stays
+/// off, whether that message comes back or something is typed meanwhile.
+#[gpui_kit::test]
+fn turned_off_while_a_message_is_on_its_way_it_stays_off(cx: &mut TestAppContext) {
+    for typed in [None, Some("And egrets?")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        models(&daemon, false);
+        new_chat(true, &stores, vcx);
+        assert_eq!(shows(&pane, vcx), (true, true));
+        daemon.on::<methods::TurnsSend>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "capability.unsupported",
+                "refused",
+            ))
+        });
+        let answer = daemon.hold::<methods::TurnsSend>();
+        let write = |text: &str, send: bool, vcx: &mut VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer.update(cx, |c, cx| {
+                    c.set_text(text, window, cx);
+                    c.offline = false;
+                    if send {
+                        c.submit(window, cx)
+                    }
+                })
+            });
+            vcx.run_until_parked();
+        };
+        write("Which beans first?", true, vcx);
+        assert_eq!(text_of(&pane, vcx), "", "it is on its way");
+        toggle(&pane, vcx);
+        if let Some(text) = typed {
+            write(text, false, vcx);
+        }
+        answer.release();
+        vcx.run_until_parked();
+        assert!(!text_of(&pane, vcx).is_empty());
+        assert_eq!(shows(&pane, vcx), (false, true), "typed: {typed:?}");
+    }
+}
+
+/// A server's model may be called as Hermes is: only the core's own prefix is
+/// an agent's.
+#[gpui_kit::test]
+fn a_servers_model_named_like_hermes_has_the_accounts_rights(cx: &mut TestAppContext) {
+    for (id, agent) in [("hermes:latest", false), ("hermes:agent:default", true)] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        models(&daemon, false);
+        daemon.on::<methods::ModelsList>(move |_| {
+            Ok(serde_json::json!({"models": [{"id": id, "name": id}], "selectedId": id}))
+        });
+        right(true, &stores, vcx);
+        new_chat(false, &stores, vcx);
+        assert_eq!(shows(&pane, vcx), (false, agent), "{id}");
+        // Where the server keeps no other chats, its model has no other.
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                temporary_chats_only: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(shows(&pane, vcx).0, !agent, "{id}");
+    }
+}

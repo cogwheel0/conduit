@@ -755,7 +755,11 @@ const HERMES_FILES_RETRY: Duration = Duration::from_secs(2);
 /// A Hermes agent's model id: the prefix the core reserves for them
 /// (`kHermesModelIdPrefix`), which a server's model may not claim.
 fn is_hermes_agent(model: &ModelSummary) -> bool {
-    model.id.starts_with("hermes:agent:")
+    is_hermes_agent_id(&model.id)
+}
+
+pub fn is_hermes_agent_id(id: &str) -> bool {
+    id.starts_with("hermes:agent:")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2787,9 +2791,7 @@ impl ComposerStore {
     pub fn is_hermes(&self) -> bool {
         self.chat_id()
             .is_some_and(|id| id.starts_with("local:hermes_"))
-            || self
-                .selected_model()
-                .is_some_and(|m| m.id.starts_with("hermes:"))
+            || self.selected_model().is_some_and(is_hermes_agent)
     }
 
     /// [`Self::is_hermes`], going by the model only once the open chat's own
@@ -2797,10 +2799,7 @@ impl ComposerStore {
     fn is_hermes_for_certain(&self) -> bool {
         self.chat_id()
             .is_some_and(|id| id.starts_with("local:hermes_"))
-            || (self.list_answered()
-                && self
-                    .selected_model()
-                    .is_some_and(|m| m.id.starts_with("hermes:")))
+            || (self.list_answered() && self.selected_model().is_some_and(is_hermes_agent))
     }
 
     /// The agent's skills were read again (Reload Skills) on
@@ -5576,10 +5575,7 @@ pub fn find_model<'a>(list: &'a ModelList, id: &str) -> Option<&'a ModelSummary>
 /// chat with `model`: it runs from this computer, or is a Hermes agent's or
 /// LibreChat's, which have rules of their own.
 pub fn beyond_account_rights(model: &ModelSummary) -> bool {
-    model.from_device
-        || ["hermes:", "librechat:"]
-            .iter()
-            .any(|p| model.id.starts_with(p))
+    model.from_device || is_hermes_agent(model) || model.id.starts_with("librechat:")
 }
 
 /// An answer's model, `id`, as its header names it: as the picker names it
