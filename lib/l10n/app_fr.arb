@@ -5875,6 +5875,7 @@
   "answerErrorCallCutOff": "L'appel a été coupé. Lancez-en un nouveau pour poursuivre.",
   "answerErrorCallRefused": "Le service vocal n'a pas accepté l'appel. Vérifiez ses modèles et sa voix dans les réglages.",
   "answerErrorServerSays": "{name} indique : « {words} »",
+  "answerErrorProvider": "ce fournisseur",
   "labsTitle": "Labo",
   "labsArchivedChats": "Discussions archivées natives",
   "labsFooter": "Essayez les versions natives de certains écrans. Elles peuvent changer ou disparaître. Les sessions Hermes conservent leur propre liste Archivé.",

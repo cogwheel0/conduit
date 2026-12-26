@@ -5874,6 +5874,7 @@
   "answerErrorCallCutOff": "Het gesprek werd verbroken. Begin een nieuw gesprek om verder te gaan.",
   "answerErrorCallRefused": "De spraakdienst nam het gesprek niet aan. Controleer de modellen en de stem in Instellingen.",
   "answerErrorServerSays": "{name} meldt: ‘{words}’",
+  "answerErrorProvider": "deze provider",
   "labsTitle": "Lab",
   "labsArchivedChats": "Native gearchiveerde chats",
   "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",

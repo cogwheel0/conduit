@@ -5875,6 +5875,7 @@
   "answerErrorCallCutOff": "Der Anruf wurde unterbrochen. Starte einen neuen, um weiterzumachen.",
   "answerErrorCallRefused": "Der Sprachdienst hat den Anruf nicht angenommen. Prüfe Modelle und Stimme in den Einstellungen.",
   "answerErrorServerSays": "{name} meldet: „{words}“",
+  "answerErrorProvider": "„Anbieter“",
   "labsTitle": "Labor",
   "labsArchivedChats": "Native archivierte Chats",
   "labsFooter": "Probiere native Versionen einiger Bildschirme aus. Sie können sich ändern oder wegfallen. Hermes-Sitzungen behalten ihre eigene Liste „Archiviert“.",
