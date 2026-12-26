@@ -16,6 +16,8 @@
 /// `<details>` into a semantic wrapper that these helpers would strip.
 library;
 
+import 'next_in_text.dart';
+
 const Set<String> _semanticDetailsTypes = {
   'reasoning',
   'tool_calls',
@@ -430,6 +432,7 @@ String stripDetailsForSpeech(String content) {
     return content;
   }
 
+  final closes = NextInText(content, _detailsClosePattern);
   final kept = StringBuffer();
   var cursor = 0;
   while (cursor < content.length) {
@@ -440,7 +443,7 @@ String stripDetailsForSpeech(String content) {
     }
 
     kept.write(content.substring(cursor, open.start));
-    final blockEnd = _findDetailsBlockEnd(content, open.end);
+    final blockEnd = _findDetailsBlockEnd(content, open.end, closes);
     if (blockEnd == null) {
       if (open.isSemantic) {
         // Still streaming, and everything after the opener belongs to the
@@ -462,23 +465,22 @@ String stripDetailsForSpeech(String content) {
 
 /// The index just past the `</details>` that closes the block opened before
 /// [searchFrom], or null when the block is still open.
-int? _findDetailsBlockEnd(String content, int searchFrom) {
+int? _findDetailsBlockEnd(String content, int searchFrom, NextInText closes) {
   var depth = 1;
   var cursor = searchFrom;
   while (cursor < content.length) {
-    final open = _nextDetailsOpener(content, cursor);
-    final close = _detailsClosePattern.firstMatch(content.substring(cursor));
-    if (close == null) {
+    final closeStart = closes.from(cursor);
+    if (closeStart == content.length) {
       return null;
     }
-    final closeStart = cursor + close.start;
+    final open = _nextDetailsOpener(content, cursor);
     if (open != null && open.start < closeStart) {
       depth++;
       cursor = open.end;
       continue;
     }
     depth--;
-    cursor = cursor + close.end;
+    cursor = _detailsClosePattern.matchAsPrefix(content, closeStart)!.end;
     if (depth == 0) {
       return cursor;
     }

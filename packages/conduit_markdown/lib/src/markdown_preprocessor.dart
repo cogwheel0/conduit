@@ -1,5 +1,6 @@
 import 'package:html_unescape/html_unescape.dart';
 
+import 'markup_blocks.dart';
 import 'next_in_text.dart';
 import 'semantic_details.dart';
 
@@ -46,30 +47,43 @@ class ConduitMarkdownPreprocessor {
   );
   static final _multipleNewlines = RegExp(r'\n{3,}');
 
-  /// Combined pattern for all reasoning/thinking blocks.
-  static final _reasoningBlocks = RegExp(
-    r'<details\s+type="(?:reasoning|code_interpreter)"[^>]*>[\s\S]*?</details>|'
-    r'<(?:think|thinking|reasoning|reason|thought|Thought)(?:\s[^>]*)?>[\s\S]*?</(?:think|thinking|reasoning|reason|thought|Thought)>|'
-    r'<\|begin_of_thought\|>[\s\S]*?<\|end_of_thought\|>|'
-    r'◁think▷[\s\S]*?◁/think▷',
-    multiLine: true,
-    dotAll: true,
-  );
-  static final _ttsReasoningDetailsBlocks = RegExp(
-    r'<details\b[^>]*>\s*<summary>\s*(?:Thought|Thinking|Reasoning)(?:\.{3}|…)?\s*</summary>[\s\S]*?</details>',
-    multiLine: true,
-    dotAll: true,
+  /// All reasoning/thinking blocks.
+  static final _reasoningBlocks = [
+    MarkupBlock(
+      RegExp(r'<details\s+type="(?:reasoning|code_interpreter)"'),
+      closing: '</details>',
+    ),
+    MarkupBlock(
+      RegExp(r'<(?:think|thinking|reasoning|reason|thought|Thought)(?=[\s>])'),
+      closing: RegExp('</(?:think|thinking|reasoning|reason|thought|Thought)>'),
+    ),
+    const MarkupBlock(
+      '<|begin_of_thought|>',
+      hasAttributes: false,
+      closing: '<|end_of_thought|>',
+    ),
+    const MarkupBlock('◁think▷', hasAttributes: false, closing: '◁/think▷'),
+  ];
+  static final _ttsReasoningDetailsBlocks = [
+    MarkupBlock(
+      RegExp(r'<details\b', caseSensitive: false),
+      heading: RegExp(
+        r'\s*<summary>\s*(?:Thought|Thinking|Reasoning)(?:\.{3}|…)?\s*</summary>',
+        caseSensitive: false,
+      ),
+      closing: _detailsClose,
+    ),
+  ];
+  static final _detailsClose = RegExp('</details>', caseSensitive: false);
+  static final _attachedDetailsOpen = RegExp(
+    r'[^\n]<details(?=[\s/>])',
     caseSensitive: false,
   );
-  static final _toolCallBlocks = RegExp(
-    r'<details\s+type="tool_calls"[^>]*>[\s\S]*?</details>',
-    multiLine: true,
-    dotAll: true,
-  );
-  static final _attachedToolCallDetailsOpen = RegExp(
-    r'''([^\n])(<details(?=[\s/>])(?=[^>\n]*\stype\s*=\s*["']tool_calls["']))''',
+  static final _toolCallsType = RegExp(
+    r'''\stype\s*=\s*["']tool_calls["']''',
     caseSensitive: false,
   );
+  static final _tagOrLineEnd = RegExp(r'[>\n]');
 
   /// Case-insensitive `<details` marker used by the open-tag normalizer.
   /// Exact tag-name boundary so custom elements such as `<details-panel>`
@@ -103,12 +117,6 @@ class ConduitMarkdownPreprocessor {
     r'^ {0,3}(~{3,})[^\n]*\n[\s\S]*?^ {0,3}\3~*[ \t]*(?=\n|$)',
     multiLine: true,
   );
-  static final _allDetailsBlocks = RegExp(
-    r'<details[^>]*>[\s\S]*?</details>',
-    multiLine: true,
-    dotAll: true,
-    caseSensitive: false,
-  );
 
   // ============================================================
   // Pre-compiled Patterns - Plain Text (TTS)
@@ -116,8 +124,6 @@ class ConduitMarkdownPreprocessor {
 
   static final _codeBlock = RegExp(r'```[^\n]*\n[\s\S]*?```');
   static final _inlineCode = RegExp(r'`([^`]+)`');
-  static final _image = RegExp(r'!\[[^\]]*\]\([^)]+\)');
-  static final _link = RegExp(r'\[([^\]]+)\]\([^)]+\)');
   // Paired markdown formatting - only unambiguous markers for TTS
   // Single * and _ are skipped as they're ambiguous (math, variable names)
   static final _boldItalic = RegExp(r'\*\*\*([^*]+)\*\*\*');
@@ -137,7 +143,6 @@ class ConduitMarkdownPreprocessor {
     r'^[\s]*[-*_]{3,}[\s]*$',
     multiLine: true,
   );
-  static final _htmlTag = RegExp(r'<[^>]+>');
 
   /// Comprehensive emoji pattern for TTS cleanup.
   static final _emoji = RegExp(
@@ -232,12 +237,8 @@ class ConduitMarkdownPreprocessor {
     // Raw model output can attach Open WebUI's tool-call block directly to
     // answer text. Put it on a Markdown block boundary without rewriting
     // literal examples inside code spans or fences.
-    if (output.contains('<') && _attachedToolCallDetailsOpen.hasMatch(output)) {
-      output = _replaceMarkupOutsideCode(
-        output,
-        _attachedToolCallDetailsOpen,
-        (match) => '${match[1]}\n\n${match[2]}',
-      );
+    if (output.contains('<') && _attachedToolCalls(output).isNotEmpty) {
+      output = _maskCodeAndTransform(output, _detachToolCalls);
     }
 
     return output;
@@ -266,8 +267,7 @@ class ConduitMarkdownPreprocessor {
         .replaceAll('\r\n', '\n')
         .transform(_stripLinkReferenceDefinitions)
         .transform(
-          (content) =>
-              _replaceMarkupOutsideCode(content, _reasoningBlocks, (_) => ''),
+          (content) => _withoutBlocksOutsideCode(content, _reasoningBlocks),
         )
         .replaceAll(_multipleNewlines, '\n\n')
         .trim();
@@ -306,7 +306,7 @@ class ConduitMarkdownPreprocessor {
     if (input.isEmpty) return input;
 
     final sanitized = sanitize(input);
-    return _replaceMarkupOutsideCode(sanitized, _toolCallBlocks, (_) => '')
+    return _withoutBlocksOutsideCode(sanitized, toolCallBlocks)
         // Stored assistant content is HTML-escaped for the renderer; the
         // clipboard needs the literal text back (`"` not `&quot;`). API
         // replay deliberately does NOT decode — it cannot distinguish
@@ -321,12 +321,12 @@ class ConduitMarkdownPreprocessor {
     if (input.trim().isEmpty) return '';
 
     return sanitize(input)
-        .replaceAll(_ttsReasoningDetailsBlocks, '')
-        .replaceAll(_toolCallBlocks, '')
+        .transform((text) => withoutBlocks(text, _ttsReasoningDetailsBlocks))
+        .transform((text) => withoutBlocks(text, toolCallBlocks))
         .replaceAll(_codeBlock, '') // Remove code blocks
         .replaceAllMapped(_inlineCode, (m) => m[1] ?? '') // Keep code text
-        .replaceAll(_image, '') // Remove images
-        .replaceAllMapped(_link, (m) => m[1] ?? '') // Keep link text
+        .transform(_withoutImages)
+        .transform(_inlineLinksAsTheirText)
         // Strip paired markdown formatting (preserves lone * and _ in text)
         .replaceAllMapped(_boldItalic, (m) => m[1] ?? '')
         .replaceAllMapped(_bold, (m) => m[1] ?? '')
@@ -337,7 +337,7 @@ class ConduitMarkdownPreprocessor {
         .replaceAll(_listMarker, '') // Strip list markers
         .replaceAll(_blockquote, '') // Strip > markers
         .replaceAll(_horizontalRule, '') // Remove ---
-        .replaceAll(_htmlTag, '') // Remove HTML
+        .transform(_withoutTags)
         .transform(_htmlUnescape.convert) // Decode entities
         .replaceAll(_emoji, '') // Remove emojis
         .replaceAll(_whitespace, ' ') // Normalize whitespace
@@ -362,7 +362,7 @@ class ConduitMarkdownPreprocessor {
   static String removeAllDetails(String input) {
     if (input.isEmpty) return input;
 
-    return _replaceMarkupOutsideCode(input, _allDetailsBlocks, (_) => '');
+    return _withoutBlocksOutsideCode(input, detailsBlocks);
   }
 
   /// Breaks long inline code spans for better wrapping.
@@ -634,18 +634,42 @@ class ConduitMarkdownPreprocessor {
     return _openWebUiRemoveFormattings(_removeEmojis(input.trim()));
   }
 
-  static String _replaceMarkupOutsideCode(
+  static String _withoutBlocksOutsideCode(
     String input,
-    RegExp pattern,
-    String Function(Match) replace,
+    List<MarkupBlock> kinds,
   ) {
     // These rules require a markup opener. Probe only for its marker: matching
     // a full block before masking would also scan literal tags inside code.
     if (!input.contains('<') && !input.contains('◁')) return input;
     return _maskCodeAndTransform(
       input,
-      (content) => content.replaceAllMapped(pattern, replace),
+      (content) => withoutBlocks(content, kinds),
     );
+  }
+
+  /// Where a tool-call block's opening tag, all of it up to its type on one
+  /// line, directly follows other text on its line.
+  static Iterable<int> _attachedToolCalls(String input) sync* {
+    final end = NextInText(input, _tagOrLineEnd);
+    final type = NextInText(input, _toolCallsType);
+    for (final match in _attachedDetailsOpen.allMatches(input)) {
+      final at = type.from(match.end);
+      // The blank before the type may be the line break itself.
+      if (at < input.length && at <= end.from(match.end)) yield match.start + 1;
+    }
+  }
+
+  static String _detachToolCalls(String input) {
+    final buffer = StringBuffer();
+    var copied = 0;
+    for (final start in _attachedToolCalls(input)) {
+      buffer
+        ..write(input.substring(copied, start))
+        ..write('\n\n');
+      copied = start;
+    }
+    buffer.write(input.substring(copied));
+    return buffer.toString();
   }
 
   /// Case-insensitive `String.indexOf` for `<details` starting at [start].
@@ -879,6 +903,72 @@ class ConduitMarkdownPreprocessor {
         ..write(input.substring(open + 1, textEnd));
       copied = close + 1;
       open = opening.from(copied);
+    }
+    if (copied == 0) return input;
+    buffer.write(input.substring(copied));
+    return buffer.toString();
+  }
+
+  static String _withoutImages(String input) =>
+      _replaceInlineLinks(input, '![', (text) => '');
+
+  static String _inlineLinksAsTheirText(String input) =>
+      _replaceInlineLinks(input, '[', (text) => text.isEmpty ? null : text);
+
+  /// [input] with every `[text](address)` after [open] replaced by what
+  /// [shown] makes of its text, or left where that is null.
+  static String _replaceInlineLinks(
+    String input,
+    String open,
+    String? Function(String text) shown,
+  ) {
+    final opening = NextInText(input, open);
+    final bracket = NextInText(input, ']');
+    final parenthesis = NextInText(input, ')');
+    final buffer = StringBuffer();
+    var copied = 0;
+    var start = opening.from(0);
+    while (start < input.length) {
+      final textStart = start + open.length;
+      final textEnd = bracket.from(textStart);
+      if (textEnd == input.length) break;
+      if (input.startsWith('(', textEnd + 1)) {
+        final close = parenthesis.from(textEnd + 2);
+        if (close == input.length) break;
+        final text = shown(input.substring(textStart, textEnd));
+        if (close > textEnd + 2 && text != null) {
+          buffer
+            ..write(input.substring(copied, start))
+            ..write(text);
+          copied = close + 1;
+          start = opening.from(copied);
+          continue;
+        }
+      }
+      start = opening.from(start + 1);
+    }
+    if (copied == 0) return input;
+    buffer.write(input.substring(copied));
+    return buffer.toString();
+  }
+
+  /// [input] without anything between a `<` and the next `>`.
+  static String _withoutTags(String input) {
+    final opening = NextInText(input, '<');
+    final closing = NextInText(input, '>');
+    final buffer = StringBuffer();
+    var copied = 0;
+    var start = opening.from(0);
+    while (start < input.length) {
+      final close = closing.from(start + 1);
+      if (close == input.length) break;
+      if (close == start + 1) {
+        start = opening.from(close);
+        continue;
+      }
+      buffer.write(input.substring(copied, start));
+      copied = close + 1;
+      start = opening.from(copied);
     }
     if (copied == 0) return input;
     buffer.write(input.substring(copied));
