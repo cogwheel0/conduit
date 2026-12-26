@@ -85,24 +85,30 @@ RequestOptions? nextSameOriginRedirectRequest({
 /// ([nextSameOriginRedirectRequest]): whatever else is sent to such an address
 /// never arrives. A redirect elsewhere, to a sign-in page say, is none.
 bool redirectsToHttps(Response<dynamic>? response) {
-  if (response == null ||
-      !const {
-        HttpStatus.movedPermanently,
-        HttpStatus.found,
-        HttpStatus.temporaryRedirect,
-        HttpStatus.permanentRedirect,
-      }.contains(response.statusCode)) {
-    return false;
+  if (response?.statusCode == HttpStatus.seeOther) return false;
+  final from = response?.requestOptions.uri;
+  final to = _httpsOfItsHost(response);
+  return to != null && to.path == from!.path && to.query == from.query;
+}
+
+/// Whether [response] sends an http address on to https on the same host, both
+/// ports the default, wherever that leads there.
+bool leadsToHttpsOfItsHost(Response<dynamic>? response) =>
+    _httpsOfItsHost(response) != null;
+
+Uri? _httpsOfItsHost(Response<dynamic>? response) {
+  if (response == null || !_redirectStatusCodes.contains(response.statusCode)) {
+    return null;
   }
   final from = response.requestOptions.uri;
   final locations = response.headers[HttpHeaders.locationHeader];
   final to = locations?.length == 1 ? Uri.tryParse(locations!.single) : null;
   return to != null &&
-      to.isScheme('https') &&
-      from.isScheme('http') &&
-      isCredentialSafeRedirectTarget(from, to) &&
-      to.path == from.path &&
-      to.query == from.query;
+          to.isScheme('https') &&
+          from.isScheme('http') &&
+          isCredentialSafeRedirectTarget(from, to)
+      ? to
+      : null;
 }
 
 /// Whether [options] replays a redirect [SameOriginRedirectInterceptor]

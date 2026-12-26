@@ -950,7 +950,7 @@ class SettingsController {
           error: error,
           stackTrace: stackTrace,
         );
-        outcome = l10n.errorMessage;
+        outcome = passwordChangeFailureText(error, l10n);
       }
     }
     // The page was left, or opened again, while the change was sent: the

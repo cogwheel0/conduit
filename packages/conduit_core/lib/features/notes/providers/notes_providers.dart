@@ -696,6 +696,28 @@ class NotesList extends _$NotesList {
     _notesSubscription = null;
   }
 
+  /// A list that failed: with no row changed, its watch says nothing more. One
+  /// that still can't be read stays failed, as a new watch would begin empty.
+  Future<void> _readAnew() async {
+    final db = ref.read(appDatabaseProvider);
+    final userId = ref.read(currentUserProvider2)?.id;
+    if (db == null || userId == null) return;
+    try {
+      await db.notesDao.watchNotes(userId: userId).first;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'read-anew-failed',
+        scope: 'notes',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return;
+    }
+    if (!ref.mounted) return;
+    ref.invalidateSelf();
+    await future;
+  }
+
   /// Refresh the notes list from the server.
   Future<void> refresh() async {
     if (ref.read(appDatabaseProvider) != null) {
@@ -711,6 +733,7 @@ class NotesList extends _$NotesList {
           stackTrace: stackTrace,
         );
       }
+      if (ref.mounted && state.hasError) await _readAnew();
       return;
     }
 
