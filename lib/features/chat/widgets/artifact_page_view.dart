@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/utils/platform_page_route.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
@@ -147,17 +148,26 @@ class _ArtifactPageViewState extends ConsumerState<ArtifactPageView> {
     );
   }
 
-  /// Takes this page away, and a question over it.
+  /// Takes this page away, and a question over it, and says what became of
+  /// changes that were not saved yet.
   void _close() {
     if (_closing) return;
     _closing = true;
-    widget.saves._saving?.close();
+    final words = widget.saves._saving?.close();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final route = mounted ? ModalRoute.of(context) : null;
       if (route == null || !route.isActive) return;
-      route.navigator!
+      final navigator = route.navigator!
         ..popUntil((other) => identical(other, route))
         ..removeRoute(route);
+      if (words != null) {
+        UiUtils.showMessage(
+          navigator.overlay!.context,
+          words,
+          isError: true,
+          duration: const Duration(seconds: 6),
+        );
+      }
     });
   }
 
