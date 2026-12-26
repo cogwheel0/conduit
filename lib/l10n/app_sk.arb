@@ -8143,5 +8143,10 @@
   "toolSignInsDescription": "Nástroje na tomto serveri, ku ktorým ste sa sami prihlásili",
   "toolSignInsNone": "Nie ste prihlásení k žiadnemu nástroju.",
   "toolSignOutConfirm": "Odhlásiť sa od nástroja {tool}? Ak ho budete chcieť znova používať, budete sa musieť prihlásiť.",
-  "toolSignOutFailed": "Odhlásenie sa nepodarilo. Skúste to znova."
+  "toolSignOutFailed": "Odhlásenie sa nepodarilo. Skúste to znova.",
+  "earlierMessagesTitle": "Odoslať skoršie správy na {server}?",
+  "earlierMessagesMessage": "{model} beží na serveri {server}. Aby sa dalo pokračovať tu, odošle sa tam všetko, čo v tomto chate doteraz odznelo.",
+  "earlierMessagesStaysTemporary": "Chat zostane dočasný.",
+  "earlierMessagesDocuments": "Text vašich dokumentov zostane v tomto zariadení.",
+  "terminalFileTooLongToCopy": "Tento súbor je na skopírovanie príliš dlhý. Namiesto toho ho stiahnite."
 }

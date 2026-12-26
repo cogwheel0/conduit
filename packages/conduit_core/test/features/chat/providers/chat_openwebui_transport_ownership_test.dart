@@ -3611,7 +3611,7 @@ void main() {
           .equals(_snapshot(onScreen));
     });
 
-    DioException deleteFailure({int? status}) {
+    DioException deleteFailure({int? status, bool proxy = false}) {
       final request = RequestOptions(
         path: '/api/v1/chats/$chatId/messages/$assistantId',
       );
@@ -3622,7 +3622,11 @@ void main() {
             : DioExceptionType.badResponse,
         response: status == null
             ? null
-            : Response<Object?>(requestOptions: request, statusCode: status),
+            : Response<Object?>(
+                requestOptions: request,
+                statusCode: status,
+                data: proxy ? null : {'detail': 'Not Found'},
+              ),
       );
     }
 
@@ -3646,46 +3650,48 @@ void main() {
               as Map<String, dynamic>;
     }
 
-    test('an empty answer the server could not delete yet is deleted '
-        'later, and the question still waits', () async {
-      await seedTurn();
-      final api = _GatedCompletionApi(Completer<void>())
-        ..deleteFailures.add(deleteFailure())
-        ..onSend = () => throw const ChatCompletionHeld();
-      final drains = <String>[];
-      final messages = <ChatMessage>[
-        _user(userId, 'Say the word: heron'),
-        _streamingAssistant(assistantId, ''),
-      ];
-      final engine = _OrderedDrainSyncEngine(db, api, drains);
-      final container = _container(
-        db: db,
-        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
-        messages: messages,
-        api: api,
-        syncEngine: engine,
-      );
-      addTearDown(container.dispose);
+    for (final (how, status) in [('offline', null), ('a proxy', 404)]) {
+      test('an empty answer not deleted yet ($how) is deleted '
+          'later, and the question still waits', () async {
+        await seedTurn();
+        final api = _GatedCompletionApi(Completer<void>())
+          ..deleteFailures.add(deleteFailure(status: status, proxy: true))
+          ..onSend = () => throw const ChatCompletionHeld();
+        final drains = <String>[];
+        final messages = <ChatMessage>[
+          _user(userId, 'Say the word: heron'),
+          _streamingAssistant(assistantId, ''),
+        ];
+        final engine = _OrderedDrainSyncEngine(db, api, drains);
+        final container = _container(
+          db: db,
+          active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+          messages: messages,
+          api: api,
+          syncEngine: engine,
+        );
+        addTearDown(container.dispose);
 
-      await runQueuedCompletion(
-        container,
-        chatId: chatId,
-        assistantMessageId: assistantId,
-        model: 'model-1',
-      );
-      await engine.drained.future;
+        await runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        );
+        await engine.drained.future;
 
-      check(api.completionCalls).equals(1);
-      final shown = container.read(chatMessagesProvider);
-      check(shown.map((m) => m.id).toList()).deepEquals([userId]);
-      check(shown.single.isHeldByServer).isTrue();
-      check(await storedMessage(assistantId)).isNull();
-      check(api.deletedMessages).isEmpty();
-      check(await heldDeletes()).deepEquals([
-        [assistantId],
-      ]);
-      check(drains).deepEquals(['drain']);
-    });
+        check(api.completionCalls).equals(1);
+        final shown = container.read(chatMessagesProvider);
+        check(shown.map((m) => m.id).toList()).deepEquals([userId]);
+        check(shown.single.isHeldByServer).isTrue();
+        check(await storedMessage(assistantId)).isNull();
+        check(api.deletedMessages).isEmpty();
+        check(await heldDeletes()).deepEquals([
+          [assistantId],
+        ]);
+        check(drains).deepEquals(['drain']);
+      });
+    }
 
     test('an empty answer already gone from the server is not deleted '
         'again', () async {

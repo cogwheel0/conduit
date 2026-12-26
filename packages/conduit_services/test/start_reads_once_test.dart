@@ -8,7 +8,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show defaultModelProvider;
+    show backendConfigProvider, defaultModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
@@ -22,11 +22,11 @@ import 'support/fake_owui_auth_server.dart';
 /// the Mac app's does.
 void main() {
   // While the account settles its answers have no owner to take them, and
-  // after that everything can ask at once: the answers come in either.
-  for (final late in [false, true]) {
+  // after that everything can ask at once: the answers come in either, or
+  // have all come when the server tells whose account it is.
+  for (final when in ['before', 'as', 'after']) {
     test(
-      'one start reads the server settings and its voices once, '
-      '${late ? 'answered once the account has settled' : 'answered at once'}',
+      'one start reads the server settings and its voices once, answered $when the account settles',
       () async {
         final temporary = Directory.systemTemp.createTempSync('start-reads');
         addTearDown(() => temporary.deleteSync(recursive: true));
@@ -83,7 +83,9 @@ void main() {
 
         owui.requests.clear();
         final answer = Completer<void>();
-        if (late) owui.holdConfig = answer;
+        if (when == 'after') owui.holdConfig = answer;
+        final known = Completer<void>();
+        if (when == 'before') owui.holdSessionCheck = known;
         final runtime = await start();
         addTearDown(runtime.dispose);
         final services = ProtocolServices(
@@ -139,6 +141,21 @@ void main() {
           },
           fireImmediately: true,
         );
+        if (when == 'before') {
+          final answered = Completer<void>();
+          final settings = runtime.container.listen(backendConfigProvider, (
+            _,
+            config,
+          ) {
+            if (config.value != null && !answered.isCompleted) {
+              answered.complete();
+            }
+          }, fireImmediately: true);
+          await answered.future;
+          settings.close();
+          await pumpEventQueue();
+          known.complete();
+        }
         await settled.future;
         watch.close();
         await pumpEventQueue();

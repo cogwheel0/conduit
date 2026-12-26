@@ -22,6 +22,7 @@ import '../controllers/terminal_coordinator.dart';
 import '../models/terminal_models.dart';
 import '../services/terminal_service.dart';
 import 'html_file_preview.dart';
+import 'long_terminal_text.dart';
 import 'terminal_section_components.dart';
 
 class TerminalFilesSection extends StatelessWidget {
@@ -453,7 +454,10 @@ Future<void> showTerminalFileDialog(
         context: dialogContext,
         title: sanitizeUtf16(undisguisedName(title)),
         // Any text size or a phone on its side: the whole scrolls.
-        scrollable: path != null || _isHtml(preview),
+        scrollable:
+            path != null ||
+            _isHtml(preview) ||
+            (preview.text?.length ?? 0) > kLongTerminalText,
         content: path == null
             ? _terminalPreviewContent(dialogContext, l10n, preview, page: page)
             : Column(
@@ -528,26 +532,31 @@ Widget _terminalPreviewContent(
     );
   }
   if (preview.isText) {
-    final source = SizedBox(
-      width: 520,
-      height: 360,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.codeBackground,
-          borderRadius: BorderRadius.circular(AppBorderRadius.standard),
-          border: Border.all(color: theme.codeBorder),
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(Spacing.md),
-          child: SelectableText(
-            sanitizeUtf16(preview.text ?? ''),
-            magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-            style: AppTypography.codeStyle.copyWith(color: theme.codeText),
-            contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
-          ),
-        ),
-      ),
-    );
+    final text = preview.text ?? '';
+    final source = text.length > kLongTerminalText
+        ? LongTerminalText(text: text)
+        : SizedBox(
+            width: 520,
+            height: 360,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.codeBackground,
+                borderRadius: BorderRadius.circular(AppBorderRadius.standard),
+                border: Border.all(color: theme.codeBorder),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(Spacing.md),
+                child: SelectableText(
+                  sanitizeUtf16(text),
+                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+                  style: AppTypography.codeStyle.copyWith(
+                    color: theme.codeText,
+                  ),
+                  contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,
+                ),
+              ),
+            ),
+          );
     return _isHtml(preview)
         ? HtmlFilePreview(html: preview.text!, source: source)
         : source;

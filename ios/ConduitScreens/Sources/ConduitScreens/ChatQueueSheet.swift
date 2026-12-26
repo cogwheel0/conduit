@@ -148,8 +148,11 @@
   final class ChatQueueSheet: UINavigationController {
     private let list: QueueListing
 
-    convenience init(queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void) {
-      self.init(list: ChatQueueList(queue: queue, strings: strings, say: say))
+    convenience init(
+      queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void,
+      retry: @escaping (_ draftId: String?) -> Void
+    ) {
+      self.init(list: ChatQueueList(queue: queue, strings: strings, say: say, retry: retry))
     }
 
     /// The Hermes mode. `giveBack` puts an edit's words in the message box,
@@ -200,6 +203,9 @@
     private let queue: ChatQueueModel
     private let strings: ConduitStrings
     private let say: (String) -> Void
+    /// Send or Try Again, as the page does it; with an id, Stop & Send of that
+    /// message once it has to be asked about.
+    private let retry: (_ draftId: String?) -> Void
     private var state = QueueState(chatId: "")
     private var rows: [Row] = []
     /// The calls out when it was last drawn: a message with one out waits.
@@ -207,10 +213,14 @@
     /// Send or Try Again: the queue waits for the person.
     private var waits: Bool { state.phase == .idle && (state.admissionFailed || state.held) }
 
-    init(queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void) {
+    init(
+      queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void,
+      retry: @escaping (_ draftId: String?) -> Void
+    ) {
       self.queue = queue
       self.strings = strings
       self.say = say
+      self.retry = retry
       super.init(style: .insetGrouped)
       title = strings.queuedDraftsTitle
       navigationItem.rightBarButtonItem = UIBarButtonItem(
@@ -434,7 +444,7 @@
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
       tableView.deselectRow(at: indexPath, animated: true)
       if isStatus(indexPath.section) {
-        if indexPath.row == 1 { run("retry") { await $0.retry() } }
+        if indexPath.row == 1 { retry(nil) }
         return
       }
       if let draft = draft(at: indexPath) { edit(draft) }
@@ -497,6 +507,8 @@
         case .admitted: self.dismiss(animated: true)
         case .waitingForUpload: self.say(self.strings.queuedDraftUploading)
         case .stopFailed: self.say(self.strings.queuedDraftStopFailed)
+        case .sendFailed where queue.state?.refusalArgs.flatMap(EarlierMessages.init(args:)) != nil:
+          self.retry(draftId)
         case .sendFailed: self.say(self.strings.queuedDraftsSendFailed)
         case .failed: self.say(self.strings.errorMessage)
         case .refused(let refusal): self.say(refusal.words(self.strings))
@@ -512,10 +524,10 @@
           done(!outcome.isFailure)
           guard let self else { return }
           switch outcome {
-          case .done, .ignored: break
+          case .done, .ask, .ignored: break
           // It started sending meanwhile: the editor closes, and says why.
           case .conflict: self.say(self.strings.queuedDraftsSending)
-          case .failed: self.say(self.strings.errorMessage)
+          case .failed, .cannotGoOn: self.say(self.strings.errorMessage)
           case .refused(let refusal): self.say(refusal.words(self.strings))
           }
         }

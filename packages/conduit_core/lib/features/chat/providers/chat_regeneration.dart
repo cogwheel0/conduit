@@ -461,7 +461,9 @@ Future<void> _regenerateDirectMessage(
   final initialRunKey = _directRunKeyForConversation(ref, active, assistant.id);
   final reservation = registry.reserve(initialRunKey, route.binding.profileId);
   stopIndex.track(initialRunKey);
-  if (!identical(active, shown)) _showAskedNext(ref, active);
+  final takeBackMark = identical(active, shown)
+      ? null
+      : _showAskedNext(ref, from: shown, to: active);
   final preflightCancelToken = CancelToken();
   ChatDatabaseLocation? location;
   DatabaseLifetimeLease? databaseLease;
@@ -690,6 +692,7 @@ Future<void> _regenerateDirectMessage(
         notifier.updateMessageById(assistant.id, (_) => stoppedSnapshot);
       }
     }
+    if (ownerIsActive) takeBackMark?.call();
   } catch (error) {
     DebugLogger.error(
       'regenerate-failed',

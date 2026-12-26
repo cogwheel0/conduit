@@ -423,20 +423,15 @@ class ConnectivityService {
         }
       });
 
-      final Response<dynamic> response;
+      final Response<dynamic>? response;
       try {
-        response = await _dio
-            .getUri<dynamic>(
-              healthUri,
-              options: Options(
-                sendTimeout: _probeConnectTimeout,
-                receiveTimeout: _probeConnectTimeout,
-                followRedirects: false,
-                validateStatus: (status) => status != null && status < 500,
-              ),
+        response =
+            await _healthAnswer(
+              _dio,
+              '$healthUri',
+              timeout: _probeConnectTimeout,
               cancelToken: cancelToken,
-            )
-            .timeout(
+            ).timeout(
               _probeDeadline,
               onTimeout: () {
                 if (!cancelToken.isCancelled) {
@@ -449,7 +444,11 @@ class ConnectivityService {
         deadlineTimer.cancel();
       }
 
-      final isHealthy = response.statusCode == 200;
+      final isHealthy =
+          response?.statusCode == 200 &&
+          // Where a redirect led to a page, it led to a proxy's sign-in.
+          !(response!.requestOptions.uri != healthUri &&
+              answeredWithWebPage(response.headers));
 
       if (isHealthy) {
         _lastLatencyMs = DateTime.now().difference(start).inMilliseconds;
@@ -774,8 +773,8 @@ final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
 /// Builds the origin-bound health client without automatic redirects.
 ///
 /// Server custom headers may carry proxy credentials. Following a cross-origin
-/// `/health` redirect would disclose them to an untrusted host, so redirects
-/// are handled as an unhealthy probe instead.
+/// `/health` redirect would disclose them to an untrusted host, so a probe
+/// follows one itself, and only where [_healthAnswer] says.
 @visibleForTesting
 Dio createConnectivityHealthClient(
   ServerConfig server, {
@@ -854,6 +853,49 @@ bool answeredWithWebPage(Headers headers) =>
       (type) => type.toLowerCase().contains('text/html'),
     );
 
+/// The answer to a health check at [address]. A redirect is followed only
+/// where the API client would follow it: on the same host and port, or up to
+/// HTTPS on that host. Null for one anywhere else, which is never asked.
+Future<Response<dynamic>?> _healthAnswer(
+  Dio dio,
+  String address, {
+  required Duration timeout,
+  required CancelToken cancelToken,
+}) async {
+  final options = Options(
+    sendTimeout: timeout,
+    receiveTimeout: timeout,
+    followRedirects: false,
+    validateStatus: (status) => status != null && status < 500,
+  );
+  var response = await dio.get<dynamic>(
+    address,
+    options: options,
+    cancelToken: cancelToken,
+  );
+  for (
+    var hop = 0;
+    hop < _probeRedirectLimit &&
+        _probeRedirectStatusCodes.contains(response.statusCode);
+    hop++
+  ) {
+    final from = response.requestOptions.uri;
+    final location =
+        (response.headers['location'] ?? const <String>[]).firstOrNull;
+    final to = location == null ? null : Uri.tryParse(location);
+    final target = to == null ? null : from.resolveUri(to);
+    if (target == null || !isCredentialSafeRedirectTarget(from, target)) {
+      return null;
+    }
+    response = await dio.getUri<dynamic>(
+      target,
+      options: options,
+      cancelToken: cancelToken,
+    );
+  }
+  return response;
+}
+
 /// Whether [server] answers its health check within [timeout], over exactly
 /// the URL, headers and TLS settings it carries.
 ///
@@ -882,45 +924,17 @@ Future<bool> probeServerHealth(
   final cancelToken = CancelToken();
   try {
     // Relative to the client's base URL, so a server mounted under a path
-    // (https://host/owui) is asked there and not at the host's root.
-    final options = Options(
-      sendTimeout: timeout,
-      receiveTimeout: timeout,
-      followRedirects: false,
-      validateStatus: (status) => status != null && status < 500,
-    );
-    // One deadline for the probe, its redirects included: a route checked
+    // (https://host/owui) is asked there and not at the host's root. One
+    // deadline for the probe, its redirects included: a route checked
     // alongside others must not hold the answer up beyond it.
-    final deadline = DateTime.now().add(timeout);
-    var response = await dio
-        .get<dynamic>('/health', options: options, cancelToken: cancelToken)
-        .timeout(timeout);
-    for (
-      var hop = 0;
-      hop < _probeRedirectLimit &&
-          _probeRedirectStatusCodes.contains(response.statusCode);
-      hop++
-    ) {
-      final from = response.requestOptions.uri;
-      final location =
-          (response.headers['location'] ?? const <String>[])
-              .firstOrNull;
-      final to = location == null ? null : Uri.tryParse(location);
-      final target = to == null ? null : from.resolveUri(to);
-      if (target == null || !isCredentialSafeRedirectTarget(from, target)) {
-        return false;
-      }
-      final left = deadline.difference(DateTime.now());
-      if (left <= Duration.zero) return false;
-      response = await dio
-          .getUri<dynamic>(
-            target,
-            options: options.copyWith(sendTimeout: left, receiveTimeout: left),
-            cancelToken: cancelToken,
-          )
-          .timeout(left);
-    }
-    return response.statusCode == 200 && !answeredWithWebPage(response.headers);
+    final response = await _healthAnswer(
+      dio,
+      '/health',
+      timeout: timeout,
+      cancelToken: cancelToken,
+    ).timeout(timeout);
+    return response?.statusCode == 200 &&
+        !answeredWithWebPage(response!.headers);
   } catch (_) {
     if (!cancelToken.isCancelled) cancelToken.cancel('Route probe ended');
     return false;

@@ -6006,5 +6006,10 @@
   "toolSignInsDescription": "Strumenti di questo server a cui hai effettuato l'accesso",
   "toolSignInsNone": "Non hai effettuato l'accesso a nessuno strumento.",
   "toolSignOutConfirm": "Uscire da {tool}? Per usarlo di nuovo dovrai accedere.",
-  "toolSignOutFailed": "Impossibile uscire. Riprova."
+  "toolSignOutFailed": "Impossibile uscire. Riprova.",
+  "earlierMessagesTitle": "Inviare i messaggi precedenti a {server}?",
+  "earlierMessagesMessage": "{model} è in esecuzione su {server}. Per continuare qui, tutto ciò che è stato detto finora in questa chat viene inviato lì.",
+  "earlierMessagesStaysTemporary": "La chat resta temporanea.",
+  "earlierMessagesDocuments": "Il testo dei tuoi documenti resta su questo dispositivo.",
+  "terminalFileTooLongToCopy": "Questo file è troppo lungo per essere copiato. Scaricalo invece."
 }

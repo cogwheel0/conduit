@@ -19,7 +19,12 @@ enum TemporaryChatSaveOutcome {
   /// The chat is now a server conversation.
   saved,
 
-  /// Nothing to do, or the chat on screen changed while saving.
+  /// The server has made the chat, but another one is on screen by now, which
+  /// stays, or the temporary one was deleted: the saved one is in the list.
+  savedAside,
+
+  /// Nothing to do, or the chat on screen changed before the server was asked,
+  /// or the account at any time.
   skipped,
 
   /// The server refused or the transcript could not be read.
@@ -42,28 +47,35 @@ String temporaryChatTitle(List<ChatMessage> messages) {
 /// Saves the active temporary chat to the server and switches the chat to
 /// it. [isCurrentOwner] is the page's check that the chat it started saving
 /// is still the one on screen (the Flutter page's conversation generation).
+/// A chat the user deleted meanwhile ([isDeleted]) is no longer open.
 ///
-/// The save is dropped ([TemporaryChatSaveOutcome.skipped]) if the chat,
-/// the API client or the Open WebUI session changes on the way.
+/// The save is dropped ([TemporaryChatSaveOutcome.skipped]) if the API client
+/// or the Open WebUI session changes on the way, or the chat before the server
+/// is asked. Once it has made the chat, that one is saved whatever is on screen
+/// ([TemporaryChatSaveOutcome.savedAside]); [onSavedAside] is told which.
 ///
 /// The chat is held meanwhile ([chatTurnHoldsProvider]): a queued batch would
 /// go to the temporary chat being replaced.
 Future<TemporaryChatSaveOutcome> saveTemporaryChat(
   dynamic ref, {
   bool Function()? isCurrentOwner,
+  bool Function()? isDeleted,
+  void Function(Conversation saved)? onSavedAside,
 }) {
   if (ref.read(isChatStreamingProvider) == true) {
     return Future.value(TemporaryChatSaveOutcome.skipped);
   }
   return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
     (ref.read(activeConversationProvider) as Conversation?)?.id,
-    () => _saveTemporaryChat(ref, isCurrentOwner),
+    () => _saveTemporaryChat(ref, isCurrentOwner, isDeleted, onSavedAside),
   );
 }
 
 Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   dynamic ref,
   bool Function()? isCurrentOwner,
+  bool Function()? isDeleted,
+  void Function(Conversation saved)? onSavedAside,
 ) async {
   // Typed: `ref` is dynamic, and an untyped Conversation would take
   // `const []` below as a List<dynamic>.
@@ -74,14 +86,18 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   final authEpoch = ref.read(openWebUiAuthSessionEpochProvider);
   final AppDatabase? database = ref.read(appDatabaseProvider);
 
-  bool owns() {
-    if (!(isCurrentOwner?.call() ?? true)) return false;
+  bool sameSession() =>
+      identical(ref.read(apiServiceProvider), api) &&
+      identical(ref.read(openWebUiAuthSessionEpochProvider), authEpoch);
+
+  bool isOpen() {
+    if (isDeleted?.call() ?? false) return false;
     final active = ref.read(activeConversationProvider);
-    return active != null &&
-        conversationScopedId(active) == sourceId &&
-        identical(ref.read(apiServiceProvider), api) &&
-        identical(ref.read(openWebUiAuthSessionEpochProvider), authEpoch);
+    return active != null && conversationScopedId(active) == sourceId;
   }
+
+  bool owns() =>
+      (isCurrentOwner?.call() ?? true) && isOpen() && sameSession();
 
   try {
     final List<ChatMessage> messages = (await readCompleteActiveChatHistory(
@@ -108,7 +124,13 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
       chatParams: source.chatParams.isEmpty ? null : source.chatParams,
     );
     await _keepDocumentText(database, created, messages);
-    if (!owns()) return TemporaryChatSaveOutcome.skipped;
+    // It exists now, whoever asked for it is gone or not.
+    if (!sameSession()) return TemporaryChatSaveOutcome.skipped;
+    if (!isOpen()) {
+      _list(ref, created);
+      onSavedAside?.call(created);
+      return TemporaryChatSaveOutcome.savedAside;
+    }
 
     // The created chat carries what it was created with, which is what the
     // temporary chat had been sent with.
@@ -120,17 +142,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     );
     ref.read(temporaryChatEnabledProvider.notifier).set(false);
     ref.read(activeConversationProvider.notifier).set(saved);
-    ref
-        .read(conversationsProvider.notifier)
-        .upsertConversation(
-          saved.copyWith(
-            messages: const <ChatMessage>[],
-            updatedAt: DateTime.now(),
-          ),
-          trustFolderConversation:
-              saved.folderId != null && saved.folderId!.isNotEmpty,
-        );
-    refreshConversationsCache(ref);
+    _list(ref, saved);
     return TemporaryChatSaveOutcome.saved;
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -143,6 +155,21 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
         ? TemporaryChatSaveOutcome.failed
         : TemporaryChatSaveOutcome.skipped;
   }
+}
+
+/// Puts [saved] into the list of chats, before the next sync would.
+void _list(dynamic ref, Conversation saved) {
+  ref
+      .read(conversationsProvider.notifier)
+      .upsertConversation(
+        saved.copyWith(
+          messages: const <ChatMessage>[],
+          updatedAt: DateTime.now(),
+        ),
+        trustFolderConversation:
+            saved.folderId != null && saved.folderId!.isNotEmpty,
+      );
+  refreshConversationsCache(ref);
 }
 
 /// The text of the documents a Direct model read in [messages] did not go to

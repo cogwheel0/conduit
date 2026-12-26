@@ -754,6 +754,36 @@ void main() {
       });
     }
 
+    test('a temporary chat deleted while the server makes its saved copy stays '
+        'deleted, and the copy is in the list', () async {
+      final chatId = await temporaryChat();
+      final moved = <Object?>[];
+      addTearDown(
+        events.tap((event, payload, _) {
+          if (event == ConduitEvents.routeRemap) moved.add(payload);
+        }),
+      );
+      final made = owui.chats.holdNewChats = Completer<void>();
+      final gone = refused(
+        turns.saveTemporary(chatId),
+        ConduitErrorCodes.notFound,
+      );
+      await owui.chats.newChatAsked.future;
+      final opened = <String?>[];
+      final open = turns
+          .scopeOf(chatId)!
+          .listen(activeConversationProvider, (_, now) => opened.add(now?.id));
+      addTearDown(open.close);
+      turns.temporary.delete(chatId);
+      made.complete();
+      await gone;
+      check(moved).isEmpty();
+      check(opened).not((it) => it.contains(owui.chats.stored.keys.single));
+      final list = runtime.container.read(conversationsProvider).requireValue;
+      check(list.map((chat) => chat.id))
+          .contains(owui.chats.stored.keys.single);
+    });
+
     test('a change to a chat\'s settings during Save Chat is refused, not '
         'answered as saved and lost', () async {
       final chatId = await temporaryChat();

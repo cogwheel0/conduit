@@ -5778,5 +5778,10 @@
   "toolSignInsDescription": "이 서버에서 직접 로그인한 도구",
   "toolSignInsNone": "로그인한 도구가 없습니다.",
   "toolSignOutConfirm": "{tool}에서 로그아웃할까요? 다시 사용하려면 로그인해야 합니다.",
-  "toolSignOutFailed": "로그아웃하지 못했습니다. 다시 시도하세요."
+  "toolSignOutFailed": "로그아웃하지 못했습니다. 다시 시도하세요.",
+  "earlierMessagesTitle": "이전 메시지를 {server}(으)로 전송할까요?",
+  "earlierMessagesMessage": "{model}은(는) {server}에서 실행됩니다. 여기서 계속하려면 이 채팅에서 지금까지 나눈 모든 내용이 그곳으로 전송됩니다.",
+  "earlierMessagesStaysTemporary": "채팅은 임시로 유지됩니다.",
+  "earlierMessagesDocuments": "문서의 텍스트는 이 기기에 남습니다.",
+  "terminalFileTooLongToCopy": "파일이 너무 길어 복사할 수 없습니다. 대신 다운로드하세요."
 }

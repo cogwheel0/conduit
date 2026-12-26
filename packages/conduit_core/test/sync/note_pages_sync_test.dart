@@ -783,6 +783,7 @@ void main() {
       data: twoPages(),
       createdAt: kT1,
       updatedAt: kT1,
+      extra: _bensNote,
     );
     await pull();
     await locks.runExclusive('n1', () async {
@@ -813,6 +814,10 @@ void main() {
     check(copies).length.equals(1);
     check((decodeNoteData(copies.single.data)['content'] as Map)['md'])
         .equals('whole note, edited');
+    // A copy of another's note is the note of the account that wrote it.
+    check(jsonDecode(copies.single.rawExtra))
+        .isA<Map>()
+        .deepEquals({'user_id': FakeOpenWebUiServer.userId});
     check(serverPageMd('n1', 'p2')).equals('two edited');
     check(serverPageMd('n1', 'main')).equals('one');
   });
@@ -947,3 +952,13 @@ void main() {
     },
   );
 }
+
+/// A note of another account's that this one may write in.
+const _bensNote = <String, dynamic>{
+  'user_id': 'ben',
+  'user': {'id': 'ben', 'name': 'Ben'},
+  'access_grants': [
+    {'principal_type': 'user', 'principal_id': '*', 'permission': 'write'},
+  ],
+  'write_access': true,
+};

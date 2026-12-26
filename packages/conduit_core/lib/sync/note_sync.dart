@@ -433,7 +433,10 @@ class NotePushSync {
         // A build before page-aware edits changed the combined view of every
         // page, which belongs to no page: it is kept as a note of its own, and
         // the pages edited here are sent as usual.
-        data = await _db.notesDao.keepCombinedEditAsCopy(note);
+        data = await _db.notesDao.keepCombinedEditAsCopy(
+          note,
+          accountId: accountId,
+        );
       }
       final saves = includeData
           ? _contentSaves(noteId, data)
