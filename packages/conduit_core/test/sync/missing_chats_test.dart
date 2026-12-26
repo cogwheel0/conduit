@@ -12,6 +12,7 @@ import 'package:conduit_core/sync/deletion_reconcile.dart';
 import 'package:conduit_core/sync/missing_chat_bodies.dart';
 import 'package:conduit_core/sync/more_chats_on_server.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/sync_api_client.dart' show ChatSeemsGone;
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -48,6 +49,9 @@ final class _Client extends ChatSyncClient {
 
   /// The page of the list that fails.
   int? failingPage;
+
+  /// A proxy hides what the server says of those.
+  var behindProxy = false;
 
   /// No request gets through once this many bodies were read.
   int? offlineAfter;
@@ -105,8 +109,13 @@ final class _Client extends ChatSyncClient {
   }
 
   @override
-  Future<bool> probeChatExists(String id) async =>
-      !gone.contains(id) && await super.probeChatExists(id);
+  Future<bool> probeChatExists(String id) async {
+    if (gone.contains(id)) {
+      if (behindProxy) throw const ChatSeemsGone();
+      return false;
+    }
+    return super.probeChatExists(id);
+  }
 }
 
 Map<String, dynamic> _blob(String title) => {
@@ -280,44 +289,52 @@ void main() {
     check(client.read.toSet()).length.equals(300);
   });
 
-  test('chats gone since they were listed hold up none, and are asked for '
-      'once more, then hourly', () async {
-    for (var i = 0; i < 8; i++) {
-      import('gone-$i', updatedAt: 200);
-      client.gone.add('gone-$i');
-    }
-    import('plain');
-    await reconcile();
-    var now = 0;
-    final unread = UnreadBodies(elapsedMs: () => now);
-    Future<int> asked() async {
-      client.read.clear();
-      await readBodies(unread: unread);
-      return client.read.length;
-    }
-
-    check(await asked()).equals(9);
-    check(await db.messagesDao.getForChat('plain')).length.equals(1);
-    check(await asked()).equals(8);
-    check(await asked()).equals(0);
-    now += UnreadBodies.again.inMilliseconds;
-    check(await asked()).equals(8);
-    check(await asked()).equals(0);
-  });
-
-  test("a chat a proxy's 404 hid for a moment is read by the next pass",
+  for (final behindProxy in [false, true]) {
+    test(
+      'chats gone since they were listed hold up none, and are asked for '
+      'once more, then hourly${behindProxy ? ', behind a proxy too' : ''}',
       () async {
-    import('plain');
-    await reconcile();
-    final unread = UnreadBodies();
-    client.failures['plain'] = () => null;
-    await readBodies(unread: unread);
-    check(await without()).deepEquals(['plain']);
+        client.behindProxy = behindProxy;
+        for (var i = 0; i < 8; i++) {
+          import('gone-$i', updatedAt: 200);
+          client.gone.add('gone-$i');
+        }
+        import('plain');
+        await reconcile();
+        var now = 0;
+        final unread = UnreadBodies(elapsedMs: () => now);
+        Future<int> asked() async {
+          client.read.clear();
+          await readBodies(unread: unread);
+          return client.read.length;
+        }
 
-    client.failures.clear();
-    await readBodies(unread: unread);
-    check(await without()).isEmpty();
-  });
+        check(await asked()).equals(9);
+        check(await db.messagesDao.getForChat('plain')).length.equals(1);
+        check(await asked()).equals(8);
+        check(await asked()).equals(0);
+        now += UnreadBodies.again.inMilliseconds;
+        check(await asked()).equals(8);
+        check(await asked()).equals(0);
+      },
+    );
+  }
+
+  test(
+    "a chat a proxy's 404 hid for a moment is read by the next pass",
+    () async {
+      import('plain');
+      await reconcile();
+      final unread = UnreadBodies();
+      client.failures['plain'] = () => null;
+      await readBodies(unread: unread);
+      check(await without()).deepEquals(['plain']);
+
+      client.failures.clear();
+      await readBodies(unread: unread);
+      check(await without()).isEmpty();
+    },
+  );
 
   DioException refused(int? status) {
     final request = RequestOptions(path: '/api/v1/chats/x');
@@ -345,8 +362,7 @@ void main() {
       await reconcile();
       final unread = UnreadBodies();
       await readBodies(unread: unread);
-      check(await without())
-          .deepEquals([for (var i = 0; i < 9; i++) 'bad-$i']);
+      check(await without()).deepEquals([for (var i = 0; i < 9; i++) 'bad-$i']);
       // Once more, and then not with every sync.
       for (final asks in [9, 0]) {
         client.read.clear();
@@ -390,7 +406,8 @@ void main() {
   test('in whatever order the answers come, every chat that can be read is, '
       'and none is asked for twice', () async {
     final rows = [
-      for (var i = 0; i < 40; i++) ('chat-$i', i % 3 == 0 ? refused(500) : null),
+      for (var i = 0; i < 40; i++)
+        ('chat-$i', i % 3 == 0 ? refused(500) : null),
     ];
     for (final (id, failure) in rows) {
       import(id, updatedAt: 200);
@@ -407,10 +424,12 @@ void main() {
         "updated_at = 100 + abs(random() % 50) WHERE id <> 'today'",
       );
       await readBodies();
-      check(because: 'seed $seed', await without()).deepEquals([
-        for (final (id, failure) in rows)
-          if (failure != null) id,
-      ]..sort());
+      check(because: 'seed $seed', await without()).deepEquals(
+        [
+          for (final (id, failure) in rows)
+            if (failure != null) id,
+        ]..sort(),
+      );
       check(client.read.toSet()).length.equals(client.read.length);
     }
   });
