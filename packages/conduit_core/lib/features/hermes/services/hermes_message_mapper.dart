@@ -1253,7 +1253,7 @@ List<ChatMessage> keepHermesMessageIds(
         break;
       }
       if (askedHere != null &&
-          !_hermesSameQuestion(out[askedHere], source[askedThere!])) {
+          !hermesSameQuestion(out[askedHere], source[askedThere!])) {
         break;
       }
       final pairs = <(int, int, bool)>[
@@ -1400,7 +1400,7 @@ bool _hermesStagedAs(String staged, String name) {
 /// gateway's stand-ins for none read as none. A legacy gateway that
 /// renders a PDF's pages adds the PDF's text after the words (or in their
 /// place), then the pages.
-bool _hermesSameQuestion(ChatMessage read, ChatMessage known) {
+bool hermesSameQuestion(ChatMessage read, ChatMessage known) {
   final stored = read.content.trim();
   final typed = known.content.trim();
   if (stored == typed) return true;

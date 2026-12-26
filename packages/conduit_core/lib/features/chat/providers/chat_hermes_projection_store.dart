@@ -73,6 +73,32 @@ final class _HermesRunProjection {
   bool approvalCompacted = false;
   void Function()? approvalPersistenceScheduler;
 
+  /// What finds the turn in a transcript ([HermesKeptTurn]).
+  Set<int> turnRowIds = const <int>{};
+  ChatMessage? question;
+  int lastRowBefore = 0;
+
+  /// Notes the turn's [rows], which find it without its question: that may hold
+  /// pictures, and is let go.
+  void turnStoredIn(Set<int> rows) {
+    if (rows.isEmpty) return;
+    turnRowIds = rows;
+    question = null;
+  }
+
+  /// Notes what this answers, of the messages [shown] as it was sent.
+  void rememberQuestion(List<ChatMessage> shown) {
+    final reply = shown.indexWhere((next) => next.id == message.id);
+    if (reply < 1) return;
+    final asked = shown.lastIndexWhere((next) => next.role == 'user', reply);
+    if (asked < 0) return;
+    question = shown[asked];
+    for (final earlier in shown.take(asked)) {
+      final row = hermesChatMessageRowId(earlier) ?? 0;
+      if (row > lastRowBefore) lastRowBefore = row;
+    }
+  }
+
   /// What tells the waiting alerts about this answer's prompts.
   HermesPromptWatch? prompts;
   int persistenceRevision = 0;

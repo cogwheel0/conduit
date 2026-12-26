@@ -273,7 +273,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             if (rowId is int &&
                 rowId > 0 &&
                 (!canonical || owner == null || owner == submissionId)) {
-              controller.add(HermesPromptStored(rowId));
+              controller.add(HermesPromptStored.of(rowId, receipt));
             }
           }
           final failed =

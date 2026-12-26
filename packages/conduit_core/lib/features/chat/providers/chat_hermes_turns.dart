@@ -1352,7 +1352,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
     cancelToken: cancelToken,
     requiresDurablePersistence: owner.usesOpenWebUiBackend,
     initialMessage: assistantSeed,
-  );
+  )..rememberQuestion(visibleMessages);
   if (owner.usesOpenWebUiBackend) {
     final approvalPersistenceCoordinator =
         _HermesApprovalPersistenceCoordinator(
@@ -2401,7 +2401,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
       onTurnAccepted: markPromptAccepted,
-      onPromptStored: (rowId) {
+      onPromptStored: (stored) {
+        final rowId = stored.rowId;
+        projection.turnStoredIn(stored.turnRowIds);
         if (!owner.isActive(ref) || !ownsRun()) return;
         final shown = ref.read(chatMessagesProvider) as List<ChatMessage>;
         final reply = shown.indexWhere(
