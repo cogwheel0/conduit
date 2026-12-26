@@ -219,7 +219,7 @@ void main() {
         saved = server;
         return LibreChatAccount.forUser(server, session.user);
       },
-      serverAt: (baseUrl) async => registry.asSaved(LibreChatServer(baseUrl: baseUrl)),
+      asSaved: (asked) async => registry.asSaved(asked),
       adapter: fake,
     );
     addTearDown(controller.dispose);
@@ -243,9 +243,9 @@ void main() {
         saved = server;
         return LibreChatAccount.forUser(server, session.user);
       },
-      serverAt: (baseUrl) async => LibreChatServer(
-        baseUrl: baseUrl,
-        tailscaleRouting: baseUrl == fake.baseUrl
+      asSaved: (asked) async => LibreChatServer(
+        baseUrl: asked.baseUrl,
+        tailscaleRouting: asked.baseUrl == fake.baseUrl
             ? ServerTailscaleRouting.always
             : ServerTailscaleRouting.auto,
       ),
@@ -265,14 +265,54 @@ void main() {
     check(network.inTheClear).deepEquals(['GET $http/api/config']);
   });
 
+  test('a server saved at http that sends on to https now is reached there as '
+      'it was before', () async {
+    fake.addUser();
+    final registry = LibreChatRegistry(
+      accounts: [
+        LibreChatAccount(
+          id: 'librechat:from-before',
+          server: LibreChatServer(
+            baseUrl: fake.baseUrl.replaceFirst('https:', 'http:'),
+            customHeaders: const {'X-Gate': 'open'},
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          userId: 'from-before',
+        ),
+      ],
+    );
+    LibreChatServer? saved;
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async {
+        saved = server;
+        return LibreChatAccount.forUser(server, session.user);
+      },
+      asSaved: (asked) async => registry.asSaved(asked),
+      adapter: _SendsOnToHttps(fake),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(registry.accounts.single.server.baseUrl);
+    controller.email.text = 'dev@example.com';
+    controller.password.text = 'devpassword';
+    await controller.signIn();
+
+    check(saved?.baseUrl).equals(fake.baseUrl);
+    check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
+    check(saved?.customHeaders).isNotNull().deepEquals({'X-Gate': 'open'});
+    for (final request in fake.requests) {
+      check(because: request.path, request.header('X-Gate')).equals('open');
+    }
+  });
+
   test('saved accounts that cannot be read are said to be why, and nothing is '
       'sent', () async {
     var readable = false;
     final controller = LibreChatSignInController(
       saveSignedIn: ({required server, required session, info}) async =>
           fail('nothing to save'),
-      serverAt: (baseUrl) async => readable
-          ? LibreChatServer(baseUrl: baseUrl)
+      asSaved: (asked) async => readable
+          ? asked
           : throw StateError('the storage is locked'),
       adapter: fake,
     );

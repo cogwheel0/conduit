@@ -92,6 +92,9 @@ final class LibreChatService {
   /// sign-in reaches the server is that sign-in's own ([_server]).
   final Map<String, LibreChatServerInfo> _probed = {};
 
+  /// The https address each http one led to when it was probed last.
+  final Map<String, String> _sentOn = {};
+
   /// Two-step sign-ins waiting for their code, by flow id.
   final Map<String, _TwoFactorFlow> _flows = {};
 
@@ -143,6 +146,11 @@ final class LibreChatService {
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
         _probed[server.baseUrl] = info;
+        if (server.baseUrl == baseUrl) {
+          _sentOn.remove(baseUrl);
+        } else {
+          _sentOn[baseUrl] = server.baseUrl;
+        }
         return LibreChatProbeResult(
           outcome: LibreChatProbeOutcome.found,
           server: LibreChatServerDto(
@@ -175,18 +183,25 @@ final class LibreChatService {
   }
 
   /// The server at [baseUrl] for a sign-in that picked [routing], as it is
-  /// saved now when it is.
-  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) =>
-      _asSaved(
-        LibreChatServer(
-          baseUrl: baseUrl,
-          tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
-        ),
-      );
+  /// saved now when it is, or as the one is whose http address led to it.
+  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) async {
+    final registry = await _registry();
+    final before = _sentOn.entries
+        .where((sent) => sent.value == baseUrl)
+        .map((sent) => registry.savedServerAt(sent.key))
+        .nonNulls
+        .firstOrNull;
+    return registry.asSaved(
+      before?.atHttps() ??
+          LibreChatServer(
+            baseUrl: baseUrl,
+            tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
+          ),
+    );
+  }
 
-  Future<LibreChatServer> _asSaved(LibreChatServer asked) async =>
-      (await readSettled(_container, libreChatRegistryProvider.future))
-          .asSaved(asked);
+  Future<LibreChatRegistry> _registry() =>
+      readSettled(_container, libreChatRegistryProvider.future);
 
   /// Changes how a saved account's server is reached
   /// ([saveLibreChatRouting]). Called again with `force` once the user has
@@ -226,12 +241,13 @@ final class LibreChatService {
   Future<_Target?> _server(String url, String? routing) async {
     final baseUrl = LibreChatServer.normalizeBaseUrl(url);
     if (baseUrl == null) return null;
-    if (!_probed.containsKey(baseUrl)) {
+    if (!_probed.containsKey(_sentOn[baseUrl] ?? baseUrl)) {
       await probe(LibreChatProbe(url: baseUrl, tailscaleRouting: routing));
     }
-    final info = _probed[baseUrl];
+    final found = _sentOn[baseUrl] ?? baseUrl;
+    final info = _probed[found];
     if (info == null) return null;
-    return (server: await _serverToAsk(baseUrl, routing), info: info);
+    return (server: await _serverToAsk(found, routing), info: info);
   }
 
   // -------------------------------------------------------------------------
@@ -287,7 +303,7 @@ final class LibreChatService {
   /// never supersede each other: the server takes its token once.
   Future<LibreChatSignInResult> verify(LibreChatVerify request) async {
     final begunAt = _flows[request.flowId]?.target;
-    final server = begunAt == null ? null : await _asSaved(begunAt.server);
+    final server = begunAt == null ? null : (await _registry()).asSaved(begunAt.server);
     final flow = _flows[request.flowId];
     if (server == null ||
         flow == null ||
