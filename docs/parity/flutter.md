@@ -8,7 +8,6 @@ is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
-| Hermes's own speed in an answer's Info (`UsageSummary.hermesRecentCallsPerSecond`) | No | A line of its own that says whose number it is and over what: Hermes's average over its last model calls, not this answer's speed. The turn's token counts show already, in the usual words. |
 | Skip on a Hermes sudo password or secret card | #1744 | The native iPhone page and the Mac skip one with an empty value, which Hermes reads as none given; Flutter's card (`HermesDecisionCard`) refuses an empty answer and offers no Skip. Awaiting the maintainer's decision on whether Flutter's card gets it. |
 | Mark All as Read on Hermes's side (`hermes.markAllRead`) | #1597 | Hermes's sessions draw no unread dot and nothing marks them read. Draw a session's dot where the gateway keeps read state (`HermesSessionDto.unread`), and offer Mark All as Read, which marks every listed session (archived ones too) and every room read in one call. |
 | A voice call from the round button (`composerBusyActions`' `voiceCall`) | #1674 | The message box decides it in `_buildPrimaryButton` (`modern_chat_input.dart`), not from the core's rule, and does not run the voice-call cases of `chat_page/busy_composer.json`. It agrees with them today: with nothing typed or attached the waveform shows where Stop does not, and starts a call only while no answer runs. |
