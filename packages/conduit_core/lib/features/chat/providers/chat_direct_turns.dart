@@ -1,5 +1,31 @@
 part of 'chat_providers.dart';
 
+/// [chat] with the mark that the connection of [binding] is asked last in it,
+/// so that its account's server has not had all of it.
+Conversation _askedLast(Conversation chat, DirectModelBinding binding) =>
+    chat.copyWith(
+      metadata: <String, dynamic>{
+        ...chat.metadata,
+        'backend': kDirectTransport,
+        'directProfileId': binding.profileId,
+      },
+    );
+
+/// Marks the open chat ([_askedLast]) where it is stored nowhere: an answer in
+/// it is given again there. Before the chat's owner is captured, which the mark
+/// is part of.
+void _markAskedLast(
+  dynamic ref,
+  DirectModelBinding binding,
+  List<ChatMessage> messages,
+) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  if (chat == null || !isUnstoredChat(chat)) return;
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(_askedLast(chat.copyWith(messages: messages), binding));
+}
+
 Future<_DirectConversationOwner?> _persistDirectTurnStart(
   dynamic ref, {
   required _ResolvedDirectRoute route,
@@ -49,16 +75,12 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
 
   // Over the open chat as it is by then: its settings or its name may have
   // changed since the send read [active].
-  Conversation withTurn(Conversation open) => open.copyWith(
-    model: route.model.id,
-    messages: allMessages,
-    updatedAt: DateTime.now(),
-    metadata: <String, dynamic>{
-      ...open.metadata,
-      'backend': kDirectTransport,
-      'directProfileId': route.binding.profileId,
-    },
-  );
+  Conversation withTurn(Conversation open) =>
+      _askedLast(open, route.binding).copyWith(
+        model: route.model.id,
+        messages: allMessages,
+        updatedAt: DateTime.now(),
+      );
 
   if (isTemporary) {
     final id = active?.id ?? 'local:${const Uuid().v4()}';

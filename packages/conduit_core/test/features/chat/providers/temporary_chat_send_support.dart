@@ -300,4 +300,84 @@ void _whatWasAgreedToCases(
     await check(readyToTakeEarlierMessages(container, yes)!)
         .throws<TemporaryChatNeedsConnectionException>();
   });
+
+  test("an answer a Direct model gives again in the account's chat has not "
+      'been to its server', () async {
+    final reef = DirectConnectionProfile(
+      id: 'reef',
+      name: 'Reef',
+      adapterKey: kOllamaAdapterKey,
+      baseUrl: 'http://reef.example.test',
+    );
+    final server = _Server();
+    final container = await opened(
+      server,
+      more: [
+        directConnectionProfilesProvider.overrideWith(() => _Profiles([reef])),
+        directProviderAdapterRegistryProvider.overrideWithValue(
+          DirectProviderAdapterRegistry([_Reef()]),
+        ),
+      ],
+    );
+    final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+    await readyToTakeEarlierMessages(container, yes);
+    check(takeAgreedEarlierMessages(container, yes)).isTrue();
+    check(earlierMessagesNotSent(container, model: _model)).isNull();
+
+    final direct = container
+        .read(directModelRegistryProvider)
+        .replaceProfileModels(reef, [DirectRemoteModel(id: 'reef')])
+        .single;
+    container.read(selectedModelProvider.notifier).set(direct);
+    await regenerateMessage(container, asked.first.content, null);
+    await pumpEventQueue();
+
+    final answer = container.read(chatMessagesProvider).last;
+    check(answer.metadata!['transport']).equals('direct');
+    check(answer.isStreaming).isFalse();
+    check(answer.error).isNull();
+    check(server.completions).isEmpty();
+    check(earlierMessagesNotSent(container, model: _model)).isNotNull();
+    check(chatOwnerOf(container.read(activeConversationProvider)!))
+        .equals(ChatOwner.openWebUi);
+  });
+}
+
+final class _Profiles extends DirectConnectionProfilesController {
+  _Profiles(this.all);
+  final List<DirectConnectionProfile> all;
+
+  @override
+  Future<List<DirectConnectionProfile>> build() async => all;
+}
+
+/// A connection that answers at once.
+final class _Reef implements DirectProviderAdapter {
+  @override
+  String get key => kOllamaAdapterKey;
+
+  @override
+  Future<List<DirectRemoteModel>> listModels(
+    DirectConnectionProfile profile,
+  ) async => const [];
+
+  @override
+  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async =>
+      const DirectConnectionProbe(reachable: true);
+
+  @override
+  DirectCompletionRun startCompletion(
+    DirectConnectionProfile profile,
+    DirectCompletionRequest request,
+  ) => DirectCompletionRun(
+    id: 'reef-run',
+    profileId: profile.id,
+    remoteModelId: request.remoteModelId,
+    events: Stream.fromIterable(const [
+      DirectContentDelta('Three.'),
+      DirectStreamDone(),
+    ]),
+    cancelToken: CancelToken(),
+    done: Future.value(),
+  );
 }
