@@ -329,6 +329,29 @@ void main() {
     expect(connection.isElsewhere(bench.harbourSession), isFalse);
   });
 
+  test('Continue in a Copy of it is refused, and works once its connection is '
+      'back', () async {
+    final bench = await _Bench.start();
+    bench.answered.ignore();
+    final there = bench.orchard.sessions.length;
+    final copy = HermesContinue(chatId: bench.chatId, copy: true);
+    await expectLater(
+      bench.hermes.continueChat(copy),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.sessionExpired,
+        ),
+      ),
+    );
+    expect(bench.orchard.sessions, hasLength(there));
+    await bench.admin.activate(bench.harbourId);
+    final made = await bench.hermes.continueChat(copy);
+    expect(bench.harbour.sessions, contains(made.id));
+    expect(made.id, isNot(bench.harbourSession));
+  });
+
   test('its connection\'s key renewed while another is in use: it is still '
       'offered', () async {
     final bench = await _Bench.start();

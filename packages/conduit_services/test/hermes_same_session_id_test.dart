@@ -9,6 +9,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -75,6 +76,7 @@ final class _Gateway {
 
 final class _Bench {
   _Bench._(
+    this.container,
     this.harbour,
     this.orchard,
     this.hermes,
@@ -86,6 +88,7 @@ final class _Bench {
     this._finished,
   );
 
+  final ProviderContainer container;
   final _Gateway harbour;
   final _Gateway orchard;
   final HermesService hermes;
@@ -164,6 +167,7 @@ final class _Bench {
         .id;
     await ModelsService(container).select(model);
     final bench = _Bench._(
+      container,
       harbour,
       orchard,
       hermes,
@@ -198,6 +202,14 @@ final class _Bench {
     expect(await bench.shown(), ['Harbour question', 'Harbour answer']);
     return bench;
   }
+
+  /// A checkpoint of the chat, asked for under the connection in use, as the
+  /// sheet asks.
+  HermesCheckpointRef get checkpoint => HermesCheckpointRef(
+    chatId: _chat,
+    hash: 'b2c3d4e5f6a7',
+    connection: hermes.connection.current,
+  );
 
   Future<void> remove(_Gateway gateway) =>
       admin.deleteConnection(_ids[gateway]!);
@@ -250,6 +262,75 @@ void main() {
     ]) {
       await expectLater(asked(), throwsA(isA<RpcError>()));
     }
+    expect(bench.orchard.mentions(bench.harbour), isEmpty);
+  });
+
+  final asks = <(String, String), Future<Object?> Function(_Bench)>{
+    ('its checkpoints', 'rollback.list'): (bench) => bench.hermes.checkpoints(
+      HermesCheckpointsQuery(
+        chatId: _chat,
+        connection: bench.hermes.connection.current,
+      ),
+    ),
+    ('what a checkpoint would change', 'rollback.diff'): (bench) =>
+        bench.hermes.checkpointDiff(bench.checkpoint),
+    ('a restore', 'rollback.restore'): (bench) =>
+        bench.turns.restoreHermesCheckpoint(bench.checkpoint),
+    ('Continue Here', 'session.branch'): (bench) =>
+        bench.hermes.continueChat(const HermesContinue(chatId: _chat)),
+  };
+  for (final MapEntry(key: (name, method), value: action) in asks.entries) {
+    test('$name in a chat left behind: refused, and the connection in use '
+        'hears nothing; back on its own, that one is asked', () async {
+      final bench = await _Bench.start();
+      for (final gateway in [bench.harbour, bench.orchard]) {
+        gateway.fake.answers.addAll({
+          'rollback.list': (_) => {'enabled': true, 'checkpoints': <Object?>[]},
+          'rollback.diff': (_) => {'stat': '', 'diff': ''},
+          'rollback.restore': (_) => {'success': true, 'history_removed': 0},
+          'session.branch': (_) => {
+            'session_id': 'rt-branch',
+            'stored_session_id': 'branch-1',
+            'parent': _session,
+          },
+        });
+      }
+      await bench.use(bench.orchard);
+      await expectLater(
+        action(bench),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      expect(bench.orchard.mentions(bench.harbour), isEmpty);
+
+      await bench.use(bench.harbour);
+      expect(bench.harbour.fake.paramsOf(method), isEmpty);
+      await action(bench);
+      expect(bench.harbour.fake.paramsOf(method), hasLength(1));
+    });
+  }
+
+  test('a chat left behind comes on screen again, and its work is followed: '
+      'the connection in use is not asked about it', () async {
+    final bench = await _Bench.start();
+    await bench.use(bench.orchard);
+    await bench.hermes.sessions();
+    bench.hermes.setShown('window/quickAsk', _chat);
+    await pumpEventQueue();
+    final cards = HermesCardsService(
+      bench.container,
+      EventBus(),
+      hold: bench.turns.holdScope,
+      release: bench.turns.releaseScope,
+      connection: bench.hermes.connection,
+    );
+    await cards.watch('w', const HermesWorkWatch(chatId: _chat));
+    await pumpEventQueue();
     expect(bench.orchard.mentions(bench.harbour), isEmpty);
   });
 

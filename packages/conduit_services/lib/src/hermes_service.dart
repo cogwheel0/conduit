@@ -648,7 +648,7 @@ final class HermesService {
     final known = _known[sessionId];
     if (known != null && _onPage.containsKey(sessionId)) {
       _readOnScreen(known);
-    } else {
+    } else if (!connection.isElsewhere(sessionId)) {
       // Not on the gateway's page (never listed, kept past it, or pushed
       // off it since), where no list read refreshes it: its row is read
       // from the gateway now, and it is listed from then on.
@@ -1008,16 +1008,17 @@ final class HermesService {
   /// the copy's earlier messages (as the phone's notice does).
   Future<HermesSessionDto> continueChat(HermesContinue request) =>
       _guard(() async {
-        final sessionId = hermesSessionOf(request.chatId);
+        final sessionId = _sessionOfChat(request.chatId);
+        final began = connection.current;
         final service = _container.read(hermesApiServiceProvider);
-        if (sessionId == null || service == null) {
-          throw RpcError(
-            code: ConduitErrorCodes.invalidParams,
-            args: <String, String>{'chatId': request.chatId},
-            debugMessage: 'not a Hermes chat',
+        if (service == null) {
+          throw const RpcError(
+            code: ConduitErrorCodes.unsupported,
+            debugMessage: 'Hermes is not connected',
           );
         }
         final title = await titleOf(sessionId) ?? '';
+        connection.stillCurrent(began);
         if (!request.copy) {
           final forked = await fork(sessionId);
           return forked.title.isEmpty ? forked.copyWith(title: title) : forked;
@@ -1274,13 +1275,19 @@ final class HermesService {
     );
   });
 
-  String _sessionOfChat(String chatId) =>
-      hermesSessionOf(chatId) ??
-      (throw RpcError(
+  /// The session of [chatId], refused when it is another connection's.
+  String _sessionOfChat(String chatId) {
+    final sessionId = hermesSessionOf(chatId);
+    if (sessionId == null) {
+      throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{'chatId': chatId},
         debugMessage: 'not a Hermes chat',
-      ));
+      );
+    }
+    connection.requireSession(sessionId);
+    return sessionId;
+  }
 
   /// A copy of a session to go on from; answers with the copy.
   Future<HermesSessionDto> fork(String id) => _guard(() async {
