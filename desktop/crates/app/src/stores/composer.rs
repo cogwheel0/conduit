@@ -5678,23 +5678,34 @@ pub fn picker_rows(
     rows
 }
 
-/// Models whose name or id matches `query`: those that start with it first.
+/// Models whose name, id, connection or place ([`model_place`]) matches
+/// `query`: those that start with it first, and last those only their
+/// connection or place names.
 pub fn match_models<'a>(
     query: &str,
     models: &'a [ModelSummary],
     limit: usize,
 ) -> Vec<&'a ModelSummary> {
     let query = query.to_lowercase();
-    let (mut starts, mut contains) = (vec![], vec![]);
+    let (mut starts, mut contains, mut beside) = (vec![], vec![], vec![]);
     for m in models {
         let (name, id) = (m.name.to_lowercase(), m.id.to_lowercase());
         if name.starts_with(&query) || id.starts_with(&query) {
             starts.push(m);
         } else if name.contains(&query) || id.contains(&query) {
             contains.push(m);
+        } else if m
+            .connection
+            .iter()
+            .cloned()
+            .chain(model_place(m))
+            .any(|at| at.to_lowercase().contains(&query))
+        {
+            beside.push(m);
         }
     }
     starts.extend(contains);
+    starts.extend(beside);
     starts.truncate(limit);
     starts
 }
@@ -6338,6 +6349,19 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["mini-2", "a/mini"]);
         assert_eq!(match_models("", &models, 2).len(), 2);
+
+        // What a row shows under the name finds it too, after the names.
+        let mut here = model("d", "Llama");
+        here.connection = Some("Pier models".into());
+        let mut there = model("t", "Qwen");
+        there.device = Some("Studio Mac \u{b7} Pier lab".into());
+        let found = [here, there, model("p", "The pier")];
+        let ids = |query: &str| -> Vec<String> {
+            let found = match_models(query, &found, 8);
+            found.iter().map(|m| m.id.clone()).collect()
+        };
+        assert_eq!(ids("pier"), ["p", "d", "t"]);
+        assert_eq!(ids("studio"), ["t"]);
         let mut direct = model("d", "Llama");
         direct.connection = Some("Local".into());
         assert_eq!(model_label(&direct), "Llama \u{b7} Local");

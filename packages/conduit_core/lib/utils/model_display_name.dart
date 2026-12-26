@@ -153,11 +153,10 @@ String? directModelSourceLabel(Model model) {
 List<String> modelPickerTags(Model model) {
   final device = tetherModelDeviceTag(model);
   final source = directModelSourceLabel(model);
+  final named =
+      source?.toLowerCase() == displayNameForModel(model).toLowerCase();
   final tags = <String, String>{};
-  for (final tag in [
-    ...model.modelTags,
-    if (source != displayNameForModel(model)) ?source,
-  ]) {
+  for (final tag in [...model.modelTags, if (!named) ?source]) {
     if (tag != device) tags.putIfAbsent(tag.toLowerCase(), () => tag);
   }
   return tags.values.toList();
