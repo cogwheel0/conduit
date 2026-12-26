@@ -154,7 +154,8 @@ From version 1.2.2, a waiting prompt whose push fails in passing (no answer, a
 the prompt is answered or over, or 15 minutes have gone by since it opened. Each
 new try asks again which devices still want this kind and, before each of them,
 whether the session is still watched, so an `unwatch` ends these tries, unless
-the watches can't be read. What is left to send is kept in memory only. Replies
+the watches can't be read or the reply that asks was already running as the watch
+ended (1.2.3 and newer). What is left to send is kept in memory only. Replies
 and cron deliveries are sent once.
 
 The watch is what makes a session notify, not proof that Conduit started it.

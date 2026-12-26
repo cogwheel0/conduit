@@ -27,8 +27,8 @@ still open after ``WAITING_GRACE_SECONDS`` pushes ``waiting`` to the devices
 that asked for that kind, with the chat's title and none of the prompt's text.
 
 Whether a reply pushes is decided once, as its turn ends: against the watches read then and those
-read as the turn began (``pre_llm_call``). A prompt's first push is decided so as it comes due. The
-two together, since a session's watch is everybody's: a voice call ends it with an ``unwatch``, as its
+read as the turn began (``pre_llm_call``). A prompt's push is decided so as it comes due, and before
+each new try. The two together, since a session's watch is everybody's: a voice call ends it with an ``unwatch``, as its
 own replies are heard, and must not take along the reply another device was still waiting for. The
 call's own turn begins after its ``unwatch``, also when Hermes queued it. Neither an ``unwatch`` nor a
 ``watch`` landing while a push waits for a send thread changes it. What can't
@@ -41,7 +41,7 @@ nothing here can raise into Hermes. A reply is sent once. A prompt is worth more
 still until it is answered: it is kept until it settles or every device that wants it has accepted its
 push, and a push that failed in passing is sent again, with the same dedup key, for up to
 ``PROMPT_NEWS_SECONDS`` after the prompt opened. Each new try asks again which devices still want
-the kind and, before each of them, whether the chat is still watched.
+the kind and, before each of them, whether the chat is still covered.
 """
 
 from __future__ import annotations
@@ -583,13 +583,13 @@ def _is_news(request_id: str, prompt: _Prompt) -> bool:
 
 
 def _watch_ended(prompt: _Prompt) -> bool:
-    """Whether Conduit no longer watches the prompt's chat: only when that is certain, since what
-    can't be read now must not cost the person the alert."""
+    """Whether the prompt's chat is no longer covered (``_covering``): only when that is certain, since
+    what can't be read now must not cost the person the alert."""
     if prompt.platform in ALWAYS_PUSH:
         return False
     try:
         watched = frozenset(Store(prompt.home).watched(time.time(), strict=True))
-        return watched_session(prompt.home, prompt.session_id, watched) is None
+        return _covering(prompt.home, prompt.platform, prompt.session_id, watched) is None
     except Exception:
         return False
 
@@ -656,15 +656,20 @@ def _send_waiting(request_id: str, session_id: str, again: Optional[Dict[str, _A
     scheduler.call_later(request_id, delay, _queue_waiting, request_id, session_id, left)
 
 
+def _covering(home: Path, platform: str, session_id: str, watched: FrozenSet[str]) -> Optional[str]:
+    """The session a push for a prompt in ``session_id`` names: the one rule for its first push and for
+    each new try. From ``watched``, the watches there are now, or from those as its turn began, for as
+    long as that runs; None when neither covers it. Raises as ``watched_session`` does."""
+    found = _pushed_session(home, platform, session_id, watched)
+    if found is not None:
+        return found
+    return _pushed_session(home, platform, session_id, _watched_as_it_began(home, session_id))
+
+
 def _covered(home: Path, platform: str, session_id: str) -> Optional[str]:
-    """The session a push for a prompt in ``session_id`` names, from the watches there are now, or
-    there were as its turn began; None when none covers it, or none can be read."""
+    """``_covering`` with the watches there are now; None too when what it takes can't be read."""
     try:
-        watched = frozenset() if platform in ALWAYS_PUSH else _watched(home)
-        found = _pushed_session(home, platform, session_id, watched)
-        if found is not None:
-            return found
-        return _pushed_session(home, platform, session_id, _watched_as_it_began(home, session_id))
+        return _covering(home, platform, session_id, frozenset() if platform in ALWAYS_PUSH else _watched(home))
     except Exception:
         return None
 

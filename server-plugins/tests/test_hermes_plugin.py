@@ -801,14 +801,67 @@ def test_a_question_of_a_reply_already_running_is_pushed_after_a_call_began(env,
     assert device.open(request)["ids"]["session"] == "api-0"
 
 
-def test_a_question_of_a_calls_own_turn_stays_quiet(env, later):
-    env.subscribe(Device("wants", events=["waiting"]))
+@pytest.mark.parametrize("status", [429, 503, 0])
+@pytest.mark.parametrize("ends", ["before", "between"])
+def test_a_question_of_a_reply_already_running_is_sent_again_after_a_call_began(env, later, status, ends):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
     assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
-    assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
     _begins(env)
+    if ends == "before":
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    env.relay.fail = status == 0
+    env.relay.status = status
     _ask(env, platform="api_server", session="api-1")
+    later.run_due(env)
+    tried = len(env.relay.requests)
+    if ends == "between":
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    env.relay.fail = False
+    env.relay.status = 201
+    later.run_due(env)
+    assert len(env.relay.requests) == tried + 1
+    assert device.open(env.relay.requests[-1])["ids"]["session"] == "api-1"
+    assert (later.pending, env.hooks._prompts) == ({}, {})
+
+
+def test_tries_after_a_call_began_end_with_the_answer_and_with_the_turn(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    env.relay.status = 503
+    for end in (lambda: _answer(env), lambda: _turn(
+            env, platform="api_server", session="api-1", turn="t1", interrupted=True)):
+        assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+        _begins(env)
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+        _ask(env, platform="api_server", session="api-1")
+        later.run_due(env)
+        tried = len(env.relay.requests)
+        end()
+        later.run_out(env)
+        assert len(env.relay.requests) == tried
+        env.hooks._running.clear()
+    assert tried == 2
+
+
+@pytest.mark.parametrize("asked", ["before", "after"])
+def test_a_question_of_a_calls_own_turn_stays_quiet(env, later, asked):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = 503
+    if asked == "before":
+        assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    _begins(env)
+    if asked == "after":
+        # Another device writes in the chat, and the call speaks again.
+        assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _ask(env, platform="api_server", session="api-1")
+    later.run_due(env)
+    assert len(env.relay.requests) == (asked == "after")
+    env.relay.status = 201
+    env.op({"op": "unwatch", "session_id": "api-1"})
     later.run_out(env)
-    assert env.relay.requests == []
+    assert len(env.relay.requests) == (asked == "after")
 
 
 def test_an_interrupted_reply_pushes_nothing_whatever_was_watched_as_it_began(env):
