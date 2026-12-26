@@ -6007,5 +6007,9 @@
   "toolSignInsNone": "你未登录任何工具。",
   "toolSignOutConfirm": "要退出登录 {tool} 吗？再次使用时需要重新登录。",
   "toolSignOutFailed": "无法退出登录。请重试。",
+  "earlierMessagesTitle": "要将之前的消息发送到 {server} 吗？",
+  "earlierMessagesMessage": "{model} 在 {server} 上运行。要在此继续，此聊天中到目前为止的所有内容都会发送到该服务器。",
+  "earlierMessagesStaysTemporary": "此聊天仍为临时聊天。",
+  "earlierMessagesDocuments": "文档的文本会保留在此设备上。",
   "terminalFileTooLongToCopy": "此文件过长，无法复制。请改为下载。"
 }

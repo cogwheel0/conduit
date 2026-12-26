@@ -377,6 +377,51 @@ void main() {
     await turns.settled(gone.chatId);
   });
 
+  test('a yes to the Send Now of one of two messages sends that one, and the '
+      'other after its answer', () async {
+    final chatId = await begunWith(_By.direct);
+    await turns.send(
+      SendTurn(
+        model: models[_By.direct],
+        text: 'hold:coots Two',
+        chatId: chatId,
+      ),
+    );
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Egrets?'));
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'Rails?'));
+    final scope = turns.scopeOf(chatId)!;
+    final account = (await scope.read(modelsProvider.future))
+        .firstWhere((model) => model.id == models[_By.openWebUi]);
+    scope.read(isManualModelSelectionProvider.notifier).set(true);
+    scope.read(selectedModelProvider.notifier).set(account);
+    final before = owui.chats.completions.length;
+    final chosen = turns.queueGet(chatId).drafts.last.id;
+    final refused = await turns.queueSendNow(
+      QueueDraftRef(chatId: chatId, draftId: chosen),
+    );
+    check(refused.outcome).equals('admissionFailed');
+    check(refused.queue.drafts.map((draft) => draft.text))
+        .deepEquals(['Egrets?', 'Rails?']);
+
+    final moved = Completer<String>();
+    remapWaits[chatId] = moved;
+    await turns.queueRetry(
+      QueueRetry(
+        id: chatId,
+        earlierMessages: refused.queue.refusalArgs!['agreement'],
+        draftId: chosen,
+      ),
+    );
+    final next = await moved.future;
+    await queueOf(next, (queue) => queue.drafts.isEmpty);
+    await endOf(turns.openMessages(next)!.last.id).future;
+    await turns.settled(next);
+    check([
+      for (final request in owui.chats.completions.skip(before))
+        _wordsOf(request['messages']).last,
+    ]).deepEquals(['Rails?', 'Egrets?']);
+  });
+
   /// The files held on this computer.
   Iterable<File> held() =>
       Directory('${temporary.path}/held')
@@ -791,7 +836,8 @@ void main() {
       await calls.dispose();
       await speech.dispose();
     });
-    final window = CallWindow(events, calls, speech, name: 'call');
+    final window = CallWindow(events, calls, speech, name: 'call')
+      ..holdSpeech = true;
     final chatId = await begunWith(_By.direct);
     final moved = remapWaits[chatId] = Completer<String>();
     await calls.start(

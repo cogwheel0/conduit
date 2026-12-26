@@ -24,6 +24,7 @@ impl ChatStore {
         let retry = conduit_protocol::QueueRetry {
             id: self.chat_id.clone(),
             earlier_messages: None,
+            draft_id: None,
         };
         self.queue_call::<methods::QueueRetry>(retry, cx)
     }

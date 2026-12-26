@@ -13,16 +13,24 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ComposerTextInsertionNotifier,
         chatComposerTextInsertionTargetId,
-        composerTextInsertionProvider;
+        composerTextInsertionProvider,
+        EarlierMessagesYes,
+        earlierMessagesNotSent,
+        prepareChatTurnBackend;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReadyException;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show mayStartTemporaryChat, selectedModelProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/chat_backend_not_ready_notice.dart'
     show chatBackendNotReadyMessage;
+import 'package:conduit/features/chat/widgets/earlier_messages_question.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/utils/file_refusal_text.dart';
@@ -129,7 +137,18 @@ String? _refusalWords(
         final refusal? => _fileRefusalWords(l10n, refusal),
         null => switch (queue.backendRefusal) {
           final reason? => chatBackendNotReadyMessage(l10n, reason),
-          null => queue.refusal,
+          // The account may not have the chat the messages wait in.
+          null
+              when earlierMessagesNotSent(ref) != null &&
+                  !mayStartTemporaryChat(
+                    ref.watch,
+                    ref.watch(selectedModelProvider),
+                  ) =>
+            l10n.temporaryChatCannotGoOn,
+          null => switch (earlierMessagesNotSent(ref)) {
+            final earlier? => earlierMessagesGoTo(l10n, earlier),
+            null => queue.refusal,
+          },
         },
       };
 
@@ -275,6 +294,10 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
   String? _editingId;
   bool _closing = false;
 
+  /// What the last Send met, said here: a notice under the sheet could not be
+  /// seen.
+  ({String words, bool error})? _notice;
+
   @override
   void dispose() {
     for (final removed in _removed) {
@@ -291,6 +314,12 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
     if (_closing || !mounted) return;
     _closing = true;
     Navigator.of(context).maybePop();
+  }
+
+  bool _say(String words, {bool error = true}) {
+    if (!mounted) return false;
+    setState(() => _notice = (words: words, error: error));
+    return true;
   }
 
   void _startEdit(QueuedChatDraft draft) {
@@ -464,31 +493,60 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
     );
   }
 
+  /// Sends what waits for the user's Send. What refuses it but the question
+  /// asked first is the queue's to say, as it is sent. With [draftId], the one
+  /// message of a Send Now goes.
+  ///
+  /// Asked about this queue, it goes on with no other: another chat can open
+  /// meanwhile. A yes whose waits then fail sends nothing: that is said, and the
+  /// messages wait as they did.
+  Future<void> _sendWaiting({String? draftId}) async {
+    final queue = _queue;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final l10n = AppLocalizations.of(context)!;
+    String? openQueue() => container.read(activeChatDraftQueueProvider)?.id;
+    final queueId = openQueue();
+    if (_notice != null) setState(() => _notice = null);
+    EarlierMessagesYes? agreed;
+    try {
+      final mayGo = await runAskingForEarlierMessages(context, container, (
+        yes,
+      ) async {
+        if (openQueue() != queueId) return;
+        agreed = yes;
+        await prepareChatTurnBackend(container, agreed: yes);
+      }, tell: _say);
+      if (!mayGo) return;
+    } catch (error) {
+      if (agreed != null) {
+        _say(
+          error is ChatBackendNotReadyException
+              ? chatBackendNotReadyMessage(l10n, error.reason)
+              : l10n.errorMessage,
+        );
+        return;
+      }
+    }
+    queue.retryAdmission(agreed: agreed, draftId: draftId, queueId: queueId);
+  }
+
   Future<void> _sendNow(QueuedChatDraft draft) async {
     final l10n = AppLocalizations.of(context)!;
+    if (_notice != null) setState(() => _notice = null);
     final outcome = await _queue.sendNow(draft.id);
     if (!mounted) return;
     switch (outcome) {
       case ChatDraftSendNowOutcome.admitted:
         _close();
       case ChatDraftSendNowOutcome.blockedByUpload:
-        AdaptiveSnackBar.show(
-          context,
-          message: l10n.queuedDraftUploading,
-          type: AdaptiveSnackBarType.warning,
-        );
+        _say(l10n.queuedDraftUploading, error: false);
       case ChatDraftSendNowOutcome.stopFailed:
-        AdaptiveSnackBar.show(
-          context,
-          message: l10n.queuedDraftStopFailed,
-          type: AdaptiveSnackBarType.error,
-        );
+        _say(l10n.queuedDraftStopFailed);
       case ChatDraftSendNowOutcome.admissionFailed:
-        AdaptiveSnackBar.show(
-          context,
-          message: l10n.queuedDraftsSendFailed,
-          type: AdaptiveSnackBarType.error,
-        );
+        // Otherwise the sheet says itself that it was not sent, and why.
+        if (earlierMessagesNotSent(ref) != null) {
+          return _sendWaiting(draftId: draft.id);
+        }
       case ChatDraftSendNowOutcome.unavailable:
       case ChatDraftSendNowOutcome.changed:
         break;
@@ -518,6 +576,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
       return const SizedBox.shrink();
     }
     final busy = queue.phase != ChatDraftQueuePhase.idle;
+    final refusal = queue.admissionFailed && !busy
+        ? _refusalWords(ref, queue, attachments, l10n)
+        : null;
 
     return AnimatedPadding(
       duration: const Duration(milliseconds: 180),
@@ -562,6 +623,20 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                 ),
               ),
             ),
+            if (_notice case (:final words, :final error)
+                when words != refusal) ...[
+              const SizedBox(height: Spacing.sm),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  words,
+                  key: const Key('chat-draft-queue-notice'),
+                  style: theme.bodySmall?.copyWith(
+                    color: error ? theme.error : theme.textSecondary,
+                  ),
+                ),
+              ),
+            ],
             if ((queue.admissionFailed || queue.held) && !busy) ...[
               const SizedBox(height: Spacing.sm),
               Text(
@@ -577,22 +652,18 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                 ),
               ),
               // The send's own words for what it refused.
-              if (queue.admissionFailed)
-                if (_refusalWords(ref, queue, attachments, l10n)
-                    case final words?)
-                  Text(
-                    words,
-                    key: const Key('chat-draft-queue-refusal'),
-                    style: theme.bodySmall?.copyWith(
-                      color: theme.textSecondary,
-                    ),
-                  ),
+              if (refusal case final words?)
+                Text(
+                  words,
+                  key: const Key('chat-draft-queue-refusal'),
+                  style: theme.bodySmall?.copyWith(color: theme.textSecondary),
+                ),
               const SizedBox(height: Spacing.xs),
               ConduitButton(
                 key: const Key('chat-draft-queue-retry'),
                 text: queue.admissionFailed ? l10n.retry : l10n.send,
                 isCompact: true,
-                onPressed: _queue.retryAdmission,
+                onPressed: () => unawaited(_sendWaiting()),
               ),
             ],
             // "Sent when the response finishes" is not so while they wait
@@ -650,8 +721,11 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
             ),
-          for (final (index, file)
-              in chatDraftFiles(queue, draft, attachments).indexed)
+          for (final (index, file) in chatDraftFiles(
+            queue,
+            draft,
+            attachments,
+          ).indexed)
             _attachmentRow(
               context,
               draft: draft,

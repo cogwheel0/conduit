@@ -259,6 +259,11 @@ abstract class QueueRetry with _$QueueRetry {
     /// Direct or Apple model was asked in last, for a model of the account's.
     /// Refused without it, they stay as they are.
     String? earlierMessages,
+
+    /// The one draft of a `queue.sendNow` that ended in `admissionFailed`, to go
+    /// on with just that one: the others wait for its answer. Nothing goes when
+    /// it is not queued any more. Null sends everything that waits.
+    String? draftId,
   }) = _QueueRetry;
 
   factory QueueRetry.fromJson(Map<String, dynamic> json) =>

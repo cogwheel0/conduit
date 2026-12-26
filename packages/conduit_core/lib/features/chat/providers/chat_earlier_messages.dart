@@ -367,6 +367,65 @@ void takeEarlierMessagesToRegenerate(
   takeAgreedEarlierMessages(ref, agreed);
 }
 
+/// [chat] with the mark that the connection of [binding] is asked last in it,
+/// so that its account's server has not had all of it.
+Conversation _askedLast(Conversation chat, DirectModelBinding binding) =>
+    chat.copyWith(
+      metadata: <String, dynamic>{
+        ...chat.metadata,
+        'backend': kDirectTransport,
+        'directProfileId': binding.profileId,
+      },
+    );
+
+/// The open [chat] as the one an answer is given again in on [route]: with its
+/// mark where the chat is stored nowhere and lacks it. The chat's model goes
+/// with it, as one that changes owner shows its own in the picker.
+Conversation _askedNext(Conversation chat, _ResolvedDirectRoute route) =>
+    isUnstoredChat(chat) && chat.metadata['backend'] != kDirectTransport
+    ? _askedLast(chat, route.binding).copyWith(model: route.model.id)
+    : chat;
+
+/// Opens [from] as [to], with its mark ([_askedNext]), which is part of what
+/// owns it: once the run is named under that owner, and with the answer begun in
+/// it, as the transcript is read again from the chat. What it gives back undoes
+/// that, for a run stopped before anything was sent: the mark and the chat's
+/// model go, and the model picked stays.
+void Function() _showAskedNext(
+  dynamic ref, {
+  required Conversation from,
+  required Conversation to,
+}) {
+  final ActiveConversationNotifier open = ref.read(
+    activeConversationProvider.notifier,
+  );
+  final IsManualModelSelection pick = ref.read(
+    isManualModelSelectionProvider.notifier,
+  );
+  final picked = pick.pickIn(from) != null;
+  void show(Conversation chat) => open.set(
+    chat.copyWith(
+      messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+    ),
+  );
+  show(to);
+  return () {
+    final model = ref.read(selectedModelProvider) as Model?;
+    final chat = ref.read(activeConversationProvider) as Conversation;
+    show(
+      chat.copyWith(
+        model: from.model,
+        metadata: {...chat.metadata}
+          ..remove('backend')
+          ..remove('directProfileId')
+          ..addAll({'backend': ?from.metadata['backend']}),
+      ),
+    );
+    ref.read(selectedModelProvider.notifier).set(model);
+    if (picked) pick.set(true);
+  };
+}
+
 /// Whether what the composer holds for the chat [previousId] goes along to
 /// [nextId]: the open chat is the same one under another id, as when a Hermes
 /// answer goes on in another session, or a temporary chat goes on as the

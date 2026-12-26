@@ -42,6 +42,9 @@ final class _AgreedCall {
   final harbor = _Harbor();
   final bridge = _RealtimeBridge();
   final sent = <EarlierMessagesYes?>[];
+
+  /// The models a realtime voice was looked for.
+  final routed = <Model>[];
   late final ProviderContainer container;
   late final EarlierMessagesYes yes;
 
@@ -98,10 +101,13 @@ final class _AgreedCall {
           ),
         if (realtime) ...[
           realtimePcmAudioFactoryProvider.overrideWithValue(_RealtimeAudio.new),
-          realtimeCallRouteResolverProvider.overrideWithValue(
-            (_, {newChat = false}) async =>
-                (bridge: call.bridge, hermes: null, block: null),
-          ),
+          realtimeCallRouteResolverProvider.overrideWithValue((
+            model, {
+            newChat = false,
+          }) async {
+            call.routed.add(model);
+            return (bridge: call.bridge, hermes: null, block: null);
+          }),
         ],
       ],
     );
@@ -141,9 +147,9 @@ final class _AgreedCall {
   ChatVoiceModeController get controller =>
       container.read(chatVoiceModeControllerProvider.notifier);
 
-  Future<ChatVoiceModeStartResult> start() => controller.start(
+  Future<ChatVoiceModeStartResult> start({Model? admitted}) => controller.start(
     startNewConversation: false,
-    admittedModel: _model,
+    admittedModel: admitted ?? _model,
     agreed: yes,
   );
 
@@ -238,6 +244,16 @@ void _earlierMessagesCases() {
       });
     },
   );
+
+  test('a call goes by the model it was agreed to on, though another is picked '
+      'by the time it starts', () async {
+    final call = await _AgreedCall.prepared(realtime: true);
+    final other = Model(id: 'harbor-later', name: 'Later');
+    check(await call.start(admitted: other))
+        .equals(ChatVoiceModeStartResult.started);
+    check(call.routed).deepEquals([_model]);
+    await call.controller.stop();
+  });
 
   test('a first reply cut off by hanging up is saved with the yes of its '
       'call', () async {
