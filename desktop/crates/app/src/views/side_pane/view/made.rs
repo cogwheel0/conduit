@@ -1,0 +1,913 @@
+//! A page a model made with Open WebUI's `manage_artifact`, in the side pane.
+//! The server is asked for it at each click, and it goes with this: the page,
+//! the address the server gave for this opening, what it stored and what runs
+//! in it. The core says what it may load: from any site, or, when it may call
+//! tools, its own files alone. It opens nothing by itself, and keeps the light or
+//! dark look it opened in.
+//!
+//! What the page saves goes to the daemon, which asks back before the first:
+//! everybody who can open the page gets it, and a model wrote the page.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use conduit_components::ActiveConduitTheme as _;
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::{Button, IconButton};
+use conduit_protocol::{
+    ArtifactDocument, ArtifactPageAnswer, ArtifactPageMessage, Event, MadeArtifactDto,
+    TailscaleWebViewProxyDto, methods,
+};
+use futures::StreamExt as _;
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, AsyncApp, AsyncWindowContext, Context, Entity, Role, SharedString, Subscription,
+    Task, WeakEntity, Window, div, px,
+};
+
+use super::SidePane;
+use crate::l10n::ActiveL10n as _;
+use crate::shell::sheet::{SheetCloser, SheetSpec, present_sheet_closable};
+use crate::shell::sso::tailscale_proxy;
+use crate::stores::accounts::InSession;
+use crate::stores::connection::{ConnectionEvent, ConnectionStore};
+use crate::stores::rpc::Rpc;
+use crate::views::chat::blocks::spinner;
+use crate::views::chat::inline_web::{InlineWebView, inline_web_fill};
+use crate::views::chat::made_artifact_chip::{Refusal, blank, give_back, name_of, query};
+use crate::views::chat::markdown::{open_web_link, web_link};
+use crate::views::chat::web_guard::{Guard, deliver, guard_with_links, take_activation};
+
+/// A page as it came, until its web view is made.
+struct Arrived {
+    page: ArtifactDocument,
+    rule: Option<TailscaleWebViewProxyDto>,
+}
+
+enum State {
+    Opening,
+    Arrived(Box<Arrived>),
+    Shown,
+    Refused(Refusal),
+}
+
+/// What of the page is still needed once it is shown.
+#[derive(Default)]
+struct Kept {
+    web_address: String,
+    loads_other_sites: bool,
+    /// Names the open page to the daemon.
+    page_id: String,
+}
+
+impl Kept {
+    fn of(page: &ArtifactDocument) -> Self {
+        Self {
+            web_address: page.web_address.clone(),
+            loads_other_sites: page.loads_other_sites,
+            page_id: page.page_id.clone(),
+        }
+    }
+}
+
+/// How long a save may wait for the user's word on the first.
+const SAVE_WAIT: Duration = Duration::from_secs(60 * 60);
+
+pub struct MadePage {
+    pub artifact: MadeArtifactDto,
+    rpc: Rpc,
+    session: InSession,
+    /// The daemon no longer has it.
+    ended: bool,
+    dark: bool,
+    state: State,
+    kept: Kept,
+    _guard: Option<Guard>,
+    view: Option<Rc<InlineWebView>>,
+    /// The question over the page, while one is up.
+    asking: Option<SheetCloser>,
+    _asked: Option<Task<()>>,
+    /// The daemon wants the user's word on saving, for the artifact so named.
+    saving_asked: Option<String>,
+    _account: Subscription,
+    _ended: Option<Task<()>>,
+    _links: Option<Task<()>>,
+    _messages: Option<Task<()>>,
+    /// Waits for word that its content rules can't be set.
+    _held: Option<Task<()>>,
+    _follow: Option<tailscale_proxy::Following>,
+}
+
+impl SidePane {
+    /// The pane opens on a page the model made, asked for anew.
+    pub fn show_made(&mut self, artifact: MadeArtifactDto, cx: &mut Context<Self>) {
+        let Some(rpc) = self.chat.as_ref().map(|c| c.read(cx).rpc()) else {
+            return;
+        };
+        let same = |page: &MadePage| page.opening() && page.artifact == artifact;
+        if !self.made.as_ref().is_some_and(|(p, _)| same(p.read(cx))) {
+            let session = InSession::now(&self.stores.accounts, cx);
+            let connection = self.stores.connection.clone();
+            let page = cx.new(|cx| MadePage::new(artifact, &rpc, session, &connection, cx));
+            let changes = cx.observe(&page, |this, _, cx| this.drop_ended(cx));
+            self.made = Some((page, changes));
+        }
+        self.drop_page();
+        self.layout
+            .update(cx, |l, cx| l.set_side_pane_open(true, cx));
+        cx.notify();
+    }
+
+    /// Takes away a page whose account is no longer the one in charge.
+    pub(super) fn drop_ended(&mut self, cx: &mut Context<Self>) {
+        self.made.take_if(|(page, _)| !page.read(cx).lasts(cx));
+        cx.notify();
+    }
+}
+
+impl MadePage {
+    pub fn new(
+        artifact: MadeArtifactDto,
+        rpc: &Rpc,
+        session: InSession,
+        connection: &Entity<ConnectionStore>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let query = query(&artifact, true, cx);
+        let dark = query.theme == "dark";
+        let asked = rpc.call::<methods::EmbedsArtifact>(&query);
+        let daemon = rpc.clone();
+        // Heard to its end, also when another click took its place meanwhile.
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let page = match asked.await {
+                Ok(page) => page,
+                Err(e) => {
+                    let _ = this.update(cx, |s, cx| s.refuse(Refusal::of(&e, cx.l10n()), cx));
+                    return;
+                }
+            };
+            let kept = Kept::of(&page);
+            if this.update(cx, |s, _| s.kept = kept).is_err() {
+                give_back(&daemon, &page.page_id);
+                return;
+            }
+            let server = page.web_address.clone();
+            let arrived = this.clone();
+            let asking = cx.update(|cx| {
+                tailscale_proxy::with_current_rule(
+                    server,
+                    None,
+                    cx,
+                    move |rule, cx| {
+                        let _ = arrived.update(cx, |s, cx| s.arrived(page, rule, cx));
+                        Task::ready(Ok(()))
+                    },
+                    Err,
+                )
+            });
+            if let Err(e) = asking.await {
+                log::warn!("artifact: no Tailscale rule, not loaded: {e}");
+                let _ = this.update(cx, |s, cx| s.not_opened(cx));
+            }
+        })
+        .detach();
+        cx.on_release(|s, cx| {
+            if let Some(question) = s.asking.take() {
+                question.close(cx);
+            }
+            give_back(&s.rpc, &s.kept.page_id);
+        })
+        .detach();
+        Self {
+            artifact,
+            rpc: rpc.clone(),
+            session,
+            ended: false,
+            dark,
+            state: State::Opening,
+            kept: Kept::default(),
+            _guard: None,
+            view: None,
+            asking: None,
+            _asked: None,
+            saving_asked: None,
+            _account: cx.subscribe(connection, |this, _, event, cx| {
+                if let ConnectionEvent::Daemon(event) = event
+                    && matches!(**event, Event::AccountsChanged(_) | Event::AuthChanged)
+                {
+                    this.ask_if_ended(cx);
+                }
+            }),
+            _ended: None,
+            _links: None,
+            _messages: None,
+            _held: None,
+            _follow: None,
+        }
+    }
+
+    pub fn opening(&self) -> bool {
+        matches!(self.state, State::Opening | State::Arrived(_))
+    }
+
+    /// Whether the account it was opened for is still the one in charge.
+    pub fn lasts(&self, cx: &gpui_kit::App) -> bool {
+        !self.ended && self.session.lasts(cx)
+    }
+
+    /// Something of the accounts changed, which can be less than who is signed
+    /// in: the daemon says whether the page's account is gone.
+    fn ask_if_ended(&mut self, cx: &mut Context<Self>) {
+        if self.kept.page_id.is_empty() {
+            return;
+        }
+        let asked = self
+            .rpc
+            .call::<methods::EmbedsArtifactMessage>(&self.blank());
+        self._ended = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                if asked.await.is_ok_and(|answer| answer.closed) {
+                    let _ = this.update(cx, |s, cx| s.end(cx));
+                }
+            }),
+        );
+    }
+
+    fn end(&mut self, cx: &mut Context<Self>) {
+        self.ended = true;
+        cx.notify();
+    }
+
+    fn refuse(&mut self, why: Refusal, cx: &mut Context<Self>) {
+        self._guard = None;
+        self.view = None;
+        self._links = None;
+        self._messages = None;
+        self._held = None;
+        self._follow = None;
+        self._asked = None;
+        self.saving_asked = None;
+        if let Some(question) = self.asking.take() {
+            question.close(cx);
+        }
+        self.state = State::Refused(why);
+        cx.notify();
+    }
+
+    fn not_opened(&mut self, cx: &mut Context<Self>) {
+        let words = cx.l10n().artifact_not_opened();
+        self.refuse_for(words, cx);
+    }
+
+    fn refuse_for(&mut self, words: String, cx: &mut Context<Self>) {
+        let web_address = Some(self.kept.web_address.clone()).filter(|a| !a.is_empty());
+        self.refuse(Refusal { words, web_address }, cx);
+    }
+
+    fn arrived(
+        &mut self,
+        page: ArtifactDocument,
+        rule: Option<TailscaleWebViewProxyDto>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(rule) = rule
+            .as_ref()
+            .filter(|rule| tailscale_proxy::refuses(rule, &page.web_address))
+        {
+            // Only a rule for saved servers not read names no host.
+            let words = if rule.match_domains.is_empty() {
+                cx.l10n().desktop_embed_servers_unread()
+            } else {
+                cx.l10n().desktop_embed_needs_tailscale()
+            };
+            self.refuse_for(words, cx);
+            return;
+        }
+        self.state = State::Arrived(Box::new(Arrived { page, rule }));
+        cx.notify();
+    }
+
+    /// Makes the web view for the page that came, and loads it.
+    fn show(&mut self, arrived: Arrived, window: &mut Window, cx: &mut Context<Self>) {
+        let Arrived { page, rule } = arrived;
+        // As the core's page is behind its content.
+        let ground = if self.dark { 0x12 } else { 0xff };
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
+        let (messages, mut said) = futures::channel::mpsc::unbounded::<String>();
+        let builder = wry::WebViewBuilder::new()
+            .with_incognito(true)
+            .with_devtools(false)
+            .with_background_color((ground, ground, ground, 255))
+            .with_initialization_script_for_main_only(page.frame_scripts, false);
+        let rules = page.content_rules.as_deref();
+        let mut guard = None;
+        let address = page.base_url.as_str();
+        let ready = |view: &wry::WebView| {
+            let on_link = move |url| {
+                let _ = tx.unbounded_send(url);
+            };
+            let on_message = move |payload| {
+                let _ = messages.unbounded_send(payload);
+            };
+            guard = guard_with_links(
+                view,
+                address.to_string(),
+                page.any_site,
+                on_message,
+                on_link,
+            );
+            guard.is_some() && tailscale_proxy::attach(view, rule.as_ref())
+        };
+        let view = InlineWebView::at(address, rules, &page.html, builder, window, ready);
+        let Some(view) = view else {
+            return self.not_opened(cx);
+        };
+        self._guard = guard;
+        self._held = view.refused().map(|refused| {
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                if refused.await.is_ok() {
+                    let _ = this.update(cx, |s, cx| s.not_opened(cx));
+                }
+            })
+        });
+        self._follow = tailscale_proxy::follow_page(page.web_address, None, Self::take_rule, cx);
+        self._links = Some(cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                while let Some(url) = rx.next().await {
+                    let heard = this.update_in(cx, |s, window, cx| s.on_link(&url, window, cx));
+                    if heard.is_err() {
+                        break;
+                    }
+                }
+            },
+        ));
+        self._messages = Some(cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                while let Some(payload) = said.next().await {
+                    let heard = this.update_in(cx, |s, window, cx| {
+                        let message = ArtifactPageMessage {
+                            payload: Some(payload),
+                            ..s.blank()
+                        };
+                        s.send(message, window, cx)
+                    });
+                    if heard.is_err() {
+                        break;
+                    }
+                }
+            },
+        ));
+        self.view = Some(view);
+        self.state = State::Shown;
+    }
+
+    /// Tailscale changed while the page is open: it takes the rule as it is
+    /// now, or ends when there is none to be had.
+    fn take_rule(
+        &mut self,
+        rule: Result<Option<TailscaleWebViewProxyDto>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let kept = rule.is_ok_and(|rule| {
+            self.view
+                .as_ref()
+                .is_some_and(|view| tailscale_proxy::attach(view.webview(), rule.as_ref()))
+        });
+        if !kept {
+            log::warn!("artifact: no current Tailscale rule, closed");
+            self.not_opened(cx);
+        }
+    }
+
+    /// The page wants to lead to `url`: only a click or key press in it that
+    /// the app saw lets it ask.
+    fn on_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.view.as_ref();
+        if view.is_some_and(|view| take_activation(view.webview())) {
+            let message = ArtifactPageMessage {
+                link: Some(url.into()),
+                ..self.blank()
+            };
+            self.send(message, window, cx);
+        } else {
+            log::info!("an artifact asked to open a link without a click: refused");
+        }
+    }
+
+    /// Asks before `url`, the daemon's word for where a link leads, opens: a
+    /// script of the page can lead anywhere after any click. One question at a
+    /// time.
+    fn ask(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = web_link(url).filter(|_| self.asking.is_none()) else {
+            return;
+        };
+        let l10n = cx.l10n();
+        let question = SheetSpec::new(
+            l10n.mcp_app_open_link_title(),
+            target.to_string(),
+            l10n.mcp_app_open_link_confirm(),
+            l10n.cancel(),
+        );
+        self.question(question, window, cx, move |_, yes, _, cx| {
+            if yes {
+                open_web_link(target.as_str(), cx);
+            }
+        });
+    }
+
+    /// Asks `question` over the page, then goes on with `done`, and with the
+    /// question about saving if that had to wait.
+    fn question(
+        &mut self,
+        question: SheetSpec,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        // Return may still be on its way to the page.
+        let question = question.cancel_default();
+        let (answer, closer) = present_sheet_closable(window, question, cx);
+        self.asking = Some(closer);
+        self._asked = Some(cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let yes = answer.await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    s.asking = None;
+                    done(s, yes, window, cx);
+                    s.ask_to_save(window, cx);
+                });
+            },
+        ));
+    }
+
+    /// Asks whether the page may save, once no other question is up.
+    fn ask_to_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asking.is_some() {
+            return;
+        }
+        let Some(mut title) = self.saving_asked.take() else {
+            return;
+        };
+        let l10n = cx.l10n();
+        if title.is_empty() {
+            title = name_of(&self.artifact, l10n);
+        }
+        let question = SheetSpec::new(
+            l10n.artifact_save_title(&title),
+            l10n.artifact_save_message(),
+            l10n.mcp_app_tool_call_allow(),
+            l10n.direct_mcp_approval_deny(),
+        );
+        self.question(question, window, cx, |s, yes, window, cx| {
+            let message = ArtifactPageMessage {
+                allow: Some(yes),
+                ..s.blank()
+            };
+            s.send(message, window, cx)
+        });
+    }
+
+    /// What the daemon is told about the open page, still blank.
+    fn blank(&self) -> ArtifactPageMessage {
+        blank(&self.kept.page_id)
+    }
+
+    /// Tells the daemon `message`, and hands the page what comes back.
+    fn send(&mut self, message: ArtifactPageMessage, window: &mut Window, cx: &mut Context<Self>) {
+        let rpc = &self.rpc;
+        let asked = rpc.call_with_timeout::<methods::EmbedsArtifactMessage>(&message, SAVE_WAIT);
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let answer = match asked.await {
+                    Ok(answer) => answer,
+                    Err(e) => {
+                        log::warn!("artifact: a message of the page got no answer: {}", e.code);
+                        return;
+                    }
+                };
+                let _ = this.update_in(cx, |s, window, cx| s.answered(answer, window, cx));
+            },
+        )
+        .detach();
+    }
+
+    fn answered(
+        &mut self,
+        answer: ArtifactPageAnswer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if answer.closed {
+            return self.end(cx);
+        }
+        if matches!(self.state, State::Refused(_)) {
+            return;
+        }
+        if let Some(view) = &self.view {
+            for message in &answer.deliver {
+                deliver(view.webview(), message);
+            }
+        }
+        if let Some(link) = &answer.link {
+            self.ask(link, window, cx);
+        }
+        if answer.ask.is_some() {
+            self.saving_asked = answer.ask;
+            self.ask_to_save(window, cx);
+        }
+    }
+
+    /// What the page is called, and Open in Browser.
+    pub fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.conduit();
+        let l10n = cx.l10n();
+        let address = matches!(self.state, State::Shown).then(|| self.kept.web_address.clone());
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(t.metrics.control))
+                    .text_color(t.roles.text)
+                    .child(SharedString::from(name_of(&self.artifact, l10n))),
+            )
+            .when_some(address, |d, address| {
+                d.child(
+                    IconButton::new(
+                        "side-pane-made-in-browser",
+                        IconName::Globe,
+                        l10n.terminal_open_in_browser_action(),
+                    )
+                    .size(28., 15.)
+                    .round()
+                    .on_click(Rc::new(move |_, _, cx| open_web_link(&address, cx))),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The page. While something GPUI draws would lie under it (`covered`)
+    /// it is hidden, not stopped: what was done in it stays.
+    pub fn body(
+        &mut self,
+        covered: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !covered && matches!(self.state, State::Arrived(_)) {
+            let State::Arrived(arrived) = std::mem::replace(&mut self.state, State::Opening) else {
+                unreachable!()
+            };
+            self.show(*arrived, window, cx);
+        }
+        let t = cx.conduit();
+        let (r, m) = (t.roles, t.metrics);
+        let l10n = cx.l10n();
+        let words = |id: &'static str, words: String| {
+            div()
+                .id(id)
+                .role(Role::Status)
+                .aria_label(SharedString::from(words.clone()))
+                .text_color(r.text_subtle)
+                .child(SharedString::from(words))
+        };
+        match &self.state {
+            State::Opening | State::Arrived(_) => div()
+                .id("side-pane-made-opening")
+                .role(Role::Status)
+                .aria_label(SharedString::from(l10n.desktop_loading()))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(spinner("side-pane-made-spinner", 16., r.text_subtle))
+                .into_any_element(),
+            State::Refused(why) => div()
+                .size_full()
+                .p(px(20.))
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(12.))
+                .child(words("side-pane-made-refused", why.words.clone()).text_size(px(m.body)))
+                .when_some(why.web_address.clone(), |d, address| {
+                    d.child(
+                        Button::new(
+                            "side-pane-made-refused-browser",
+                            l10n.terminal_open_in_browser_action(),
+                        )
+                        .on_click(Rc::new(move |_, _, cx| open_web_link(&address, cx))),
+                    )
+                })
+                .into_any_element(),
+            State::Shown => {
+                let page = self.view.clone().filter(|_| !covered).map(inline_web_fill);
+                let missing = self.kept.loads_other_sites.then(|| {
+                    words("side-pane-made-missing", l10n.html_file_missing_parts())
+                        .px(px(12.))
+                        .py(px(8.))
+                        .text_size(px(m.small))
+                });
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h_0().children(page))
+                    .children(missing)
+                    .into_any_element()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{TestAppContext, VisualTestContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::shell::sheet::HeldAnswers;
+    use crate::stores::Stores;
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::main_window::MainWindow;
+    use crate::views::main_window::chat_menu_tests::{bench_on_a_chat, chats};
+
+    const WEB: &str = "https://chat.example.com/artifacts/a1";
+
+    fn tides() -> MadeArtifactDto {
+        serde_json::from_value(json!({"id": "a1", "title": "Tides"})).unwrap()
+    }
+
+    fn answers_with_a_page(daemon: &FakeDaemon) {
+        daemon.on::<methods::EmbedsArtifact>(|_| {
+            Ok(json!({
+                "html": "<p>Tides</p>",
+                "baseUrl": "https://embed.conduit.local/",
+                "webAddress": WEB,
+                "pageId": "p1",
+            }))
+        });
+    }
+
+    fn page(view: &Entity<MainWindow>, vcx: &VisualTestContext) -> Option<Entity<MadePage>> {
+        let pane = view.read_with(vcx, |v, _| v.side_pane.clone());
+        pane.read_with(vcx, |p, _| p.made.as_ref().map(|(page, _)| page.clone()))
+    }
+
+    /// Opens the page; nothing draws in between, as a test window can make
+    /// no web view.
+    fn open(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+        let pane = view.read_with(vcx, |v, _| v.side_pane.clone());
+        pane.update(vcx, |p, cx| p.show_made(tides(), cx));
+    }
+
+    fn sign_in_elsewhere(stores: &Stores, vcx: &mut VisualTestContext) {
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.told_active(Some("another"), cx));
+        vcx.run_until_parked();
+    }
+
+    /// An open page goes with its account, its chat and the pane, which the
+    /// daemon hears: a yes to saving holds no longer. A second click while it
+    /// opens asks nothing more.
+    #[gpui_kit::test]
+    fn a_page_goes_with_its_account_its_chat_and_the_pane(cx: &mut TestAppContext) {
+        let daemon = chats();
+        answers_with_a_page(&daemon);
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        type Leave = fn(&Stores, &Entity<MainWindow>, &mut VisualTestContext);
+        let leave: [(&str, Leave); 4] = [
+            ("another account", |stores, _, vcx| {
+                sign_in_elsewhere(stores, vcx)
+            }),
+            ("another chat", |stores, _, vcx| {
+                stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+                vcx.run_until_parked();
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            }),
+            ("the pane closed", |_, view, vcx| {
+                let pane = view.read_with(vcx, |v, _| v.side_pane.clone());
+                pane.update(vcx, |p, cx| p.close(cx));
+            }),
+            ("the window left", |_, view, vcx| {
+                view.update(vcx, |v, cx| v.leaving_screen(cx))
+            }),
+        ];
+        for (n, (case, leave)) in leave.into_iter().enumerate() {
+            open(&view, vcx);
+            open(&view, vcx);
+            assert!(page(&view, vcx).is_some(), "{case}: not opened");
+            vcx.run_until_parked();
+            leave(&stores, &view, vcx);
+            vcx.run_until_parked();
+            let told = daemon.calls::<methods::EmbedsArtifactMessage>();
+            assert_eq!(told.len(), n + 1, "{case}: not told, or more than once");
+            assert_eq!(told[n]["closed"], true, "{case}");
+            assert!(page(&view, vcx).is_none(), "{case}: still open");
+            let asked = daemon.calls::<methods::EmbedsArtifact>();
+            assert_eq!(asked.len(), n + 1, "{case}");
+        }
+    }
+
+    /// The accounts change for less than another sign-in (the server's
+    /// address): the page goes only when the daemon says so.
+    #[gpui_kit::test]
+    fn a_change_of_the_accounts_ends_the_page_only_by_the_daemons_word(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        open(&view, vcx);
+        let made = page(&view, vcx).expect("not opened");
+        made.update(vcx, |p, _| p.kept.page_id = "p1".into());
+        drop(made);
+        for closed in [false, true] {
+            daemon.on::<methods::EmbedsArtifactMessage>(move |_| Ok(json!({"closed": closed})));
+            stores.connection.update(vcx, |_, cx| {
+                cx.emit(ConnectionEvent::Daemon(Box::new(Event::AuthChanged)))
+            });
+            vcx.run_until_parked();
+            assert_eq!(page(&view, vcx).is_none(), closed);
+        }
+        let asked = &daemon.calls::<methods::EmbedsArtifactMessage>()[0];
+        assert_eq!(asked["pageId"], "p1");
+        assert_eq!(asked["closed"], false);
+    }
+
+    /// What the page leads to, in the daemon's words, opens only after a yes,
+    /// and not once the page has gone.
+    #[gpui_kit::test]
+    fn a_link_asks_first(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let _opening = daemon.hold::<methods::EmbedsArtifact>();
+        daemon.on::<methods::EmbedsArtifactMessage>(|asked| {
+            Ok(match asked["link"].as_str() {
+                Some(link) if link.contains("own") => json!({"link": WEB}),
+                Some(link) if link.starts_with("https:") => json!({"link": link}),
+                _ => json!({}),
+            })
+        });
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        let harbour = "https://harbour.example/";
+        for (link, yes, leaves, asks, opens) in [
+            (harbour, true, false, 1, Some(harbour)),
+            ("https://refused.example/", false, false, 1, None),
+            ("https://own.example/", true, false, 1, Some(WEB)),
+            ("https://late.example/", true, true, 1, None),
+            ("other:thing", true, false, 0, None),
+        ] {
+            open(&view, vcx);
+            let made = page(&view, vcx).expect("not opened");
+            made.update_in(vcx, |p, window, cx| {
+                p.kept.page_id = "p1".into();
+                let message = ArtifactPageMessage {
+                    link: Some(link.into()),
+                    ..p.blank()
+                };
+                p.send(message.clone(), window, cx);
+                p.send(message, window, cx);
+            });
+            drop(made);
+            vcx.run_until_parked();
+            let answers = vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+            assert_eq!(answers.len(), asks, "{link}");
+            if leaves {
+                sign_in_elsewhere(&stores, vcx);
+            }
+            let before = vcx.opened_url();
+            for answer in answers {
+                let _ = answer.send(yes);
+            }
+            vcx.run_until_parked();
+            let opened = opens.map(str::to_string).or(before);
+            assert_eq!(vcx.opened_url(), opened, "{link}");
+        }
+    }
+
+    /// Another click while a page is asked for takes its place. The page that
+    /// comes too late is given back: the daemon keeps only so many, and would
+    /// end one that is open.
+    #[gpui_kit::test]
+    fn a_page_that_comes_after_another_click_is_given_back(cx: &mut TestAppContext) {
+        let daemon = chats();
+        answers_with_a_page(&daemon);
+        let (_stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        let late = daemon.hold_one::<methods::EmbedsArtifact>(0);
+        open(&view, vcx);
+        let harbour: MadeArtifactDto =
+            serde_json::from_value(json!({"id": "a2", "title": "Harbour"})).unwrap();
+        let pane = view.read_with(vcx, |v, _| v.side_pane.clone());
+        pane.update(vcx, |p, cx| p.show_made(harbour.clone(), cx));
+        late.release();
+        vcx.run_until_parked();
+        let told = daemon.calls::<methods::EmbedsArtifactMessage>();
+        assert_eq!(told.len(), 1, "not given back");
+        assert_eq!(told[0]["pageId"], "p1");
+        assert_eq!(told[0]["closed"], true);
+        let shown = page(&view, vcx).expect("the later one went");
+        assert!(shown.read_with(vcx, |p, _| p.artifact == harbour));
+    }
+
+    /// A page taken away for want of a Tailscale rule takes its question with
+    /// it, and asks no more.
+    #[gpui_kit::test]
+    fn a_page_that_can_not_go_on_asks_nothing(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let _opening = daemon.hold::<methods::EmbedsArtifact>();
+        daemon.on::<methods::EmbedsArtifactMessage>(|_| {
+            Ok(json!({"link": "https://harbour.example/"}))
+        });
+        let (_stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        open(&view, vcx);
+        let made = page(&view, vcx).expect("not opened");
+        made.update_in(vcx, |p, window, cx| {
+            p.kept.page_id = "p1".into();
+            p.ask("https://harbour.example/", window, cx);
+            p.not_opened(cx);
+            p.send(p.blank(), window, cx);
+        });
+        vcx.run_until_parked();
+        let questions = vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+        assert_eq!(questions.len(), 1, "asked after the page had gone");
+        for question in questions {
+            let _ = question.send(true);
+        }
+        vcx.run_until_parked();
+        assert_eq!(vcx.opened_url(), None);
+    }
+
+    /// The daemon's question about saving: asked once a question about a link
+    /// is answered, named, and its answer sent. The page's end is told.
+    #[gpui_kit::test]
+    fn saving_asks_and_the_answer_and_the_end_are_told(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let _opening = daemon.hold::<methods::EmbedsArtifact>();
+        daemon.on::<methods::EmbedsArtifactMessage>(|asked| {
+            Ok(match asked["payload"].as_str() {
+                Some(_) => json!({"ask": ""}),
+                None => json!({}),
+            })
+        });
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        let up = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0))
+        };
+        open(&view, vcx);
+        let made = page(&view, vcx).expect("not opened");
+        made.update_in(vcx, |p, window, cx| {
+            p.kept.page_id = "p1".into();
+            p.ask("https://harbour.example/", window, cx);
+            let message = ArtifactPageMessage {
+                payload: Some("{}".into()),
+                ..p.blank()
+            };
+            p.send(message, window, cx);
+        });
+        drop(made);
+        vcx.run_until_parked();
+        let link = up(vcx);
+        assert_eq!(link.len(), 1, "both questions at once");
+        for answer in link {
+            let _ = answer.send(false);
+        }
+        vcx.run_until_parked();
+        let saving = up(vcx);
+        assert_eq!(saving.len(), 1, "not asked after the first");
+        for answer in saving {
+            let _ = answer.send(true);
+        }
+        vcx.run_until_parked();
+        sign_in_elsewhere(&stores, vcx);
+        let told: Vec<_> = daemon
+            .calls::<methods::EmbedsArtifactMessage>()
+            .into_iter()
+            .map(|m| {
+                (
+                    m["payload"].clone(),
+                    m["allow"].clone(),
+                    m["closed"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (json!("{}"), json!(null), json!(false)),
+                (json!(null), json!(true), json!(false)),
+                (json!(null), json!(null), json!(true)),
+            ]
+        );
+    }
+}

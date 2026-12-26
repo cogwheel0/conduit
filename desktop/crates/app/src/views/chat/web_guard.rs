@@ -110,6 +110,26 @@ pub fn landed_in<V: PartialEq>(hit: &V, webview: &V, parent: impl Fn(&V) -> Opti
     false
 }
 
+/// Whether a page at `address` that shows its content in a frame may let
+/// `frame` (whether it is the main one, and what it shows now; none for a
+/// window) go to `url`: only its own documents, and with `sites` other sites in
+/// the frames inside the content. The content's own frame, which shows
+/// `about:srcdoc` or a part of it, goes nowhere else: from a blank or a `data:`
+/// page it could go on to any site.
+fn stays(url: &str, frame: Option<(bool, &str)>, address: &str, sites: bool) -> bool {
+    match frame {
+        None => false,
+        Some((true, _)) => url == address,
+        Some((false, shows)) if shows.starts_with("about:srcdoc") => {
+            url.starts_with("about:srcdoc")
+        }
+        Some((false, _)) => {
+            super::preview::own_document(url)
+                || sites && (url.starts_with("https://") || url.starts_with("http://"))
+        }
+    }
+}
+
 /// The JavaScript that sends `payload` (a string expression) to the app.
 /// Looked up when sent: the handler is added just after the web view is
 /// made, which a script run at document start could come before.
@@ -118,7 +138,7 @@ pub fn post_script(payload: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::{Guard, guard, take_activation, take_escape};
+pub use macos::{Guard, deliver, guard, guard_with_links, take_activation, take_escape};
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -132,14 +152,15 @@ mod macos {
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
     use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSResponder, NSView};
-    use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, NSURL};
+    use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, NSURL, NSURLRequest};
     use objc2_web_kit::{
-        WKFrameInfo, WKMediaCaptureType, WKOpenPanelParameters, WKPermissionDecision,
-        WKScriptMessage, WKScriptMessageHandler, WKSecurityOrigin, WKUIDelegate,
-        WKUserContentController, WKWebView,
+        WKFrameInfo, WKMediaCaptureType, WKNavigationAction, WKNavigationActionPolicy,
+        WKNavigationDelegate, WKOpenPanelParameters, WKPermissionDecision, WKScriptMessage,
+        WKScriptMessageHandler, WKSecurityOrigin, WKUIDelegate, WKUserContentController, WKWebView,
+        WKWebViewConfiguration, WKWindowFeatures,
     };
 
-    use super::{Gate, HOST_HANDLER, landed_in};
+    use super::{Gate, HOST_HANDLER, landed_in, stays};
 
     /// The view a click hit, or the responder a key press went to.
     enum Target {
@@ -288,18 +309,41 @@ mod macos {
         }
     }
 
+    struct RefusingIvars {
+        /// Hears the address a window was asked for.
+        on_window: Option<Box<dyn Fn(String)>>,
+    }
+
     define_class!(
         // SAFETY: NSObject has no subclassing requirements and `Refusing`
         // does not implement Drop.
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
+        #[ivars = RefusingIvars]
         struct Refusing;
 
         unsafe impl NSObjectProtocol for Refusing {}
 
-        // No `webView:createWebViewWithConfiguration:…`: WebKit makes no
-        // window for `window.open` or a `target=_blank` link.
         unsafe impl WKUIDelegate for Refusing {
+            // No window for `window.open` or a `target=_blank` link.
+            #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+            fn create_window(
+                &self,
+                _webview: &WKWebView,
+                _configuration: &WKWebViewConfiguration,
+                action: &WKNavigationAction,
+                _features: &WKWindowFeatures,
+            ) -> Option<Retained<WKWebView>> {
+                if let Some(on_window) = &self.ivars().on_window {
+                    // SAFETY: WebKit hands the delegate a live action.
+                    let url = unsafe { action.request() }.URL();
+                    if let Some(url) = url.and_then(|url| url.absoluteString()) {
+                        on_window(url.to_string());
+                    }
+                }
+                None
+            }
+
             #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
             fn open_panel(
                 &self,
@@ -327,12 +371,63 @@ mod macos {
     );
 
     impl Refusing {
-        fn new(mtm: MainThreadMarker) -> Retained<Self> {
-            let this = Self::alloc(mtm).set_ivars(());
+        fn new(mtm: MainThreadMarker, on_window: Option<Box<dyn Fn(String)>>) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(RefusingIvars { on_window });
             // SAFETY: NSObject's designated initializer.
             unsafe { msg_send![super(this), init] }
         }
     }
+
+    struct StayingIvars {
+        address: String,
+        sites: bool,
+        on_link: Box<dyn Fn(String)>,
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements and `Staying`
+        // does not implement Drop.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = StayingIvars]
+        struct Staying;
+
+        unsafe impl NSObjectProtocol for Staying {}
+
+        unsafe impl WKNavigationDelegate for Staying {
+            #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+            fn decide(
+                &self,
+                _webview: &WKWebView,
+                action: &WKNavigationAction,
+                decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+            ) {
+                let text = |request: Retained<NSURLRequest>| {
+                    let url = request.URL().and_then(|url| url.absoluteString());
+                    url.map(|url| url.to_string()).unwrap_or_default()
+                };
+                // SAFETY: WebKit hands the delegate a live action.
+                let (url, frame, download) = unsafe {
+                    let frame = action
+                        .targetFrame()
+                        .map(|f| (f.isMainFrame(), text(f.request())));
+                    let download = action.shouldPerformDownload();
+                    (text(action.request()), frame, download)
+                };
+                let ivars = self.ivars();
+                let frame = frame.as_ref().map(|(main, shows)| (*main, shows.as_str()));
+                let stays = !download && stays(&url, frame, &ivars.address, ivars.sites);
+                if !stays && !download {
+                    (ivars.on_link)(url);
+                }
+                decision_handler.call((if stays {
+                    WKNavigationActionPolicy::Allow
+                } else {
+                    WKNavigationActionPolicy::Cancel
+                },));
+            }
+        }
+    );
 
     /// The app's handler and UI delegate for one web view: kept as long as
     /// the web view (WebKit holds the delegate weakly).
@@ -340,6 +435,7 @@ mod macos {
         controller: Retained<WKUserContentController>,
         _host: Retained<Host>,
         _ui: Retained<Refusing>,
+        _staying: Option<Retained<Staying>>,
     }
 
     impl Drop for Guard {
@@ -356,13 +452,72 @@ mod macos {
     /// messages reach `on_message`, it gets no file picker, capture or new
     /// window, and the app watches clicks for [`take_activation`].
     pub fn guard(webview: &wry::WebView, on_message: impl Fn(String) + 'static) -> Option<Guard> {
+        put_under(webview, Box::new(on_message), None)
+    }
+
+    /// [`guard`] for the page at `address`, which never leaves its place:
+    /// `on_link` hears each address it, or a
+    /// window it asks for, would go to. Any script can ask: [`take_activation`]
+    /// tells a click. With `sites`, frames in the page show other sites.
+    pub fn guard_with_links(
+        webview: &wry::WebView,
+        address: String,
+        sites: bool,
+        on_message: impl Fn(String) + 'static,
+        on_link: impl Fn(String) + 'static,
+    ) -> Option<Guard> {
+        use wry::WebViewExtMacOS as _;
+        let on_link = std::rc::Rc::new(on_link);
+        let on_window = on_link.clone();
+        let mut guard = put_under(
+            webview,
+            Box::new(on_message),
+            Some(Box::new(move |url| on_window(url))),
+        )?;
+        let staying = Staying::alloc(MainThreadMarker::new()?).set_ivars(StayingIvars {
+            address,
+            sites,
+            on_link: Box::new(move |url| on_link(url)),
+        });
+        // SAFETY: NSObject's designated initializer, then a main-thread WebKit
+        // call on a live web view; the guard keeps the delegate alive.
+        unsafe {
+            let staying: Retained<Staying> = msg_send![super(staying), init];
+            webview
+                .webview()
+                .setNavigationDelegate(Some(ProtocolObject::from_ref(&*staying)));
+            guard._staying = Some(staying);
+        }
+        Some(guard)
+    }
+
+    /// Hands `message` to the page's [`super::APP_DELIVER`]. Not by wry's
+    /// `evaluate_script`, which holds a script back until wry's own navigation
+    /// delegate saw the page load: [`guard_with_links`] put ours there.
+    pub fn deliver(webview: &wry::WebView, message: &str) {
+        use wry::WebViewExtMacOS as _;
+        let message = crate::views::chat::preview::js_string(message);
+        let script = format!("{}({message});", super::APP_DELIVER);
+        // SAFETY: a main-thread WebKit call on a live web view.
+        unsafe {
+            webview
+                .webview()
+                .evaluateJavaScript_completionHandler(&NSString::from_str(&script), None);
+        }
+    }
+
+    fn put_under(
+        webview: &wry::WebView,
+        on_message: Box<dyn Fn(String)>,
+        on_window: Option<Box<dyn Fn(String)>>,
+    ) -> Option<Guard> {
         use wry::WebViewExtMacOS as _;
         let mtm = MainThreadMarker::new()?;
         watch();
         let view = webview.webview();
         let controller = webview.manager();
-        let host = Host::new(mtm, Box::new(on_message));
-        let ui = Refusing::new(mtm);
+        let host = Host::new(mtm, on_message);
+        let ui = Refusing::new(mtm, on_window);
         // SAFETY: main-thread WebKit calls on a live web view; the guard
         // keeps both objects alive while it is.
         unsafe {
@@ -376,6 +531,7 @@ mod macos {
             controller,
             _host: host,
             _ui: ui,
+            _staying: None,
         })
     }
 }
@@ -460,6 +616,34 @@ mod tests {
         assert!(!gate.take(t0, inside), "a press alone is not a click");
         gate.release(t0);
         assert!(gate.take(t0, inside));
+    }
+
+    #[test]
+    fn a_page_stays_in_its_place_and_only_its_inner_frames_show_sites() {
+        let at = "https://embed.example/";
+        let map = "https://map.example/";
+        let content = Some((false, "about:srcdoc"));
+        let inner = Some((false, ""));
+        for (url, frame, sites, may) in [
+            (at, Some((true, "")), true, true),
+            (map, Some((true, at)), true, false),
+            ("about:srcdoc", content, false, true),
+            (map, content, true, false),
+            (map, Some((false, "about:srcdoc#end")), true, false),
+            ("about:srcdoc#end", content, true, true),
+            ("data:text/html,x", content, true, false),
+            (map, inner, true, true),
+            (map, Some((false, "https://other.example/")), true, true),
+            (map, inner, false, false),
+            ("file:///etc/hosts", inner, true, false),
+            (map, None, true, false),
+        ] {
+            assert_eq!(
+                stays(url, frame, at, sites),
+                may,
+                "{url} in {frame:?}, {sites}"
+            );
+        }
     }
 
     #[test]
