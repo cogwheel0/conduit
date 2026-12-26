@@ -250,6 +250,16 @@ OpenWebUiChatPermissions chatPermissionsFor(
     ? ref.read(openWebUiChatPermissionsProvider) as OpenWebUiChatPermissions
     : kEveryChatPermission;
 
+/// [chatPermissionsFor] the chat on show; nothing is switched off without one.
+final activeChatPermissionsProvider = Provider<OpenWebUiChatPermissions>((ref) {
+  final chat = ref.watch(activeConversationProvider);
+  if (chat == null) return kEveryChatPermission;
+  final temporary = openChatIsTemporary(ref.watch);
+  return chatIsOpenWebUis(chat, temporary: temporary)
+      ? ref.watch(openWebUiChatPermissionsProvider)
+      : kEveryChatPermission;
+});
+
 // A cached transcript can open before the server answers. Hosts already
 // refresh chat menus when capabilities arrive. What was loaded last holds
 // while a later read fails: hosts hear of none of that.
