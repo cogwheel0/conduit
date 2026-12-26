@@ -15,7 +15,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, IconButton};
 use conduit_protocol::{
-    ArtifactDocument, ArtifactPageAnswer, ArtifactPageMessage, Event, MadeArtifactDto,
+    ArtifactDocument, ArtifactPageAnswer, ArtifactPageMessage, Event, MadeArtifactDto, NoticeLevel,
     TailscaleWebViewProxyDto, methods,
 };
 use futures::StreamExt as _;
@@ -89,6 +89,8 @@ pub struct MadePage {
     _asked: Option<Task<()>>,
     /// The daemon wants the user's word on saving, for the artifact so named.
     saving_asked: Option<String>,
+    /// How many changes the daemon has given no last word on.
+    unsettled: usize,
     _account: Subscription,
     _ended: Option<Task<()>>,
     _links: Option<Task<()>>,
@@ -118,9 +120,16 @@ impl SidePane {
         cx.notify();
     }
 
-    /// Takes away a page whose account is no longer the one in charge.
+    /// Takes away a page whose account is no longer the one in charge, and
+    /// says so where a change of it may be lost.
     pub(super) fn drop_ended(&mut self, cx: &mut Context<Self>) {
-        self.made.take_if(|(page, _)| !page.read(cx).lasts(cx));
+        let gone = self.made.take_if(|(page, _)| !page.read(cx).lasts(cx));
+        if gone.is_some_and(|(page, _)| page.read(cx).unsettled > 0) {
+            let words = cx.l10n().artifact_save_unknown();
+            self.stores
+                .toasts
+                .update(cx, |t, cx| t.show(NoticeLevel::Error, words, cx));
+        }
         cx.notify();
     }
 }
@@ -191,6 +200,7 @@ impl MadePage {
             asking: None,
             _asked: None,
             saving_asked: None,
+            unsettled: 0,
             _account: cx.subscribe(connection, |this, _, event, cx| {
                 if let ConnectionEvent::Daemon(event) = event
                     && matches!(**event, Event::AccountsChanged(_) | Event::AuthChanged)
@@ -477,6 +487,8 @@ impl MadePage {
 
     /// Tells the daemon `message`, and hands the page what comes back.
     fn send(&mut self, message: ArtifactPageMessage, window: &mut Window, cx: &mut Context<Self>) {
+        let (change, word) = (message.payload.is_some(), message.allow.is_some());
+        self.unsettled += usize::from(change);
         let rpc = &self.rpc;
         let asked = rpc.call_with_timeout::<methods::EmbedsArtifactMessage>(&message, SAVE_WAIT);
         cx.spawn_in(
@@ -489,7 +501,14 @@ impl MadePage {
                         return;
                     }
                 };
-                let _ = this.update_in(cx, |s, window, cx| s.answered(answer, window, cx));
+                let _ = this.update_in(cx, |s, window, cx| {
+                    // The change that raised the question is settled by the
+                    // reply to the user's word.
+                    if !answer.closed && (change && answer.ask.is_none() || word) {
+                        s.unsettled -= 1;
+                    }
+                    s.answered(answer, window, cx)
+                });
             },
         )
         .detach();
@@ -719,6 +738,84 @@ mod tests {
             assert!(page(&view, vcx).is_none(), "{case}: still open");
             let asked = daemon.calls::<methods::EmbedsArtifact>();
             assert_eq!(asked.len(), n + 1, "{case}");
+        }
+    }
+
+    /// A change nothing is known of is said where the page goes with its
+    /// account, and not where the user closes it.
+    #[gpui_kit::test]
+    fn a_change_that_may_be_lost_is_said(cx: &mut TestAppContext) {
+        for (case, reply, allow, user, said) in [
+            ("on its way", None, false, false, true),
+            ("on its way, the user closed", None, false, true, false),
+            (
+                "the page went",
+                Some(json!({"closed": true})),
+                false,
+                false,
+                true,
+            ),
+            ("saved", Some(json!({})), false, false, false),
+            (
+                "asked about",
+                Some(json!({"ask": "Tides"})),
+                false,
+                false,
+                true,
+            ),
+            (
+                "allowed, saved",
+                Some(json!({"ask": "Tides"})),
+                true,
+                false,
+                false,
+            ),
+        ] {
+            let daemon = chats();
+            let _opening = daemon.hold::<methods::EmbedsArtifact>();
+            let held = reply
+                .is_none()
+                .then(|| daemon.hold::<methods::EmbedsArtifactMessage>());
+            daemon.on::<methods::EmbedsArtifactMessage>(move |asked| {
+                Ok(match (&reply, asked["payload"].as_str()) {
+                    (Some(reply), Some(_)) => reply.clone(),
+                    _ => json!({}),
+                })
+            });
+            let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+            vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+            open(&view, vcx);
+            let made = page(&view, vcx).expect("not opened");
+            made.update_in(vcx, |p, window, cx| {
+                p.kept.page_id = "p1".into();
+                let message = ArtifactPageMessage {
+                    payload: Some("{}".into()),
+                    ..p.blank()
+                };
+                p.send(message, window, cx);
+            });
+            drop(made);
+            vcx.run_until_parked();
+            // Dropped, one would be answered with No.
+            let mut open =
+                vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+            if allow {
+                let _ = open.remove(0).send(true);
+            }
+            vcx.run_until_parked();
+            if user {
+                let pane = view.read_with(vcx, |v, _| v.side_pane.clone());
+                pane.update(vcx, |p, cx| p.close(cx));
+                vcx.run_until_parked();
+            }
+            sign_in_elsewhere(&stores, vcx);
+            assert!(page(&view, vcx).is_none(), "{case}: still open");
+            let words = vcx.update(|_, cx| cx.l10n().artifact_save_unknown());
+            let toasts = stores.toasts.read_with(vcx, |t, _| {
+                t.toasts.iter().filter(|t| t.message == words).count()
+            });
+            assert_eq!(toasts, usize::from(said), "{case}");
+            drop((held, open));
         }
     }
 

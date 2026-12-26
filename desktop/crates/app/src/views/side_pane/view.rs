@@ -143,6 +143,7 @@ impl SidePane {
         if self.chat.as_ref().map(Entity::entity_id) == chat.as_ref().map(Entity::entity_id) {
             return;
         }
+        self.drop_ended(cx);
         self.release();
         self.save_failed = None;
         self._chat_events = chat
