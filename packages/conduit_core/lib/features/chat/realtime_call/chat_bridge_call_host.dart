@@ -477,25 +477,41 @@ final class _ChatTurn implements DelegatedTurn {
   /// has let go of the turn.
   void _stopOnceAlone() {
     var asking = false;
+    var changed = false;
     late final ProviderSubscription<List<ChatMessage>> watch;
-    // A provider's own listening pauses while nobody watches it, as the call's
-    // may once it is over.
-    watch = _ref.container.listen(chatMessagesProvider, (_, messages) {
+    void look(List<ChatMessage> messages) {
       final answer = messages
           .where((message) => message.id == assistantMessageId)
           .firstOrNull;
-      if (answer == null || asking) return;
+      if (answer == null) return;
+      if (asking) {
+        changed = true;
+        return;
+      }
       if (!answer.isStreaming) return watch.close();
       asking = true;
+      changed = false;
       // Not while the chat tells of the change. Another answer can start
       // before that: then the next change is looked at again.
       scheduleMicrotask(() async {
         if (!_ref.mounted) return watch.close();
         final asked = await _askStop();
         asking = false;
-        if (asked != null) watch.close();
+        if (asked != null) return watch.close();
+        if (!changed) return;
+        if (!_ref.mounted) return watch.close();
+        look(_ref.read(chatMessagesProvider));
       });
-    });
+    }
+
+    // A provider's own listening pauses while nobody watches it, as the call's
+    // may once it is over.
+    watch = _ref.container.listen(
+      chatMessagesProvider,
+      (_, messages) => look(messages),
+    );
+    // The other answer can have ended as the first ask was out.
+    look(_ref.read(chatMessagesProvider));
   }
 
   Future<bool?> _askStop() => _ref

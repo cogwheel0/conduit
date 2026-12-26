@@ -153,6 +153,7 @@ class ChatVoiceModeSnapshot {
     bool modelMissedWords = false,
     bool canStopWork = false,
     this.workRequest,
+    this.stoppingWork = false,
     this.spokenResponse = '',
     this.spokenWordStart,
     this.spokenWordEnd,
@@ -205,6 +206,10 @@ class ChatVoiceModeSnapshot {
 
   /// The request [canStopWork] is about, for the controller's `stopWork`.
   final int? workRequest;
+
+  /// A stop of [workRequest] was asked for already, and it isn't known yet what
+  /// came of it: another one does nothing.
+  final bool stoppingWork;
   final String spokenResponse;
   final int? spokenWordStart;
   final int? spokenWordEnd;
@@ -284,6 +289,7 @@ class ChatVoiceModeSnapshot {
     bool? modelMissedWords,
     bool? canStopWork,
     int? Function()? workRequest,
+    bool? stoppingWork,
     String? spokenResponse,
     bool clearSpokenResponse = false,
     int? spokenWordStart,
@@ -314,6 +320,7 @@ class ChatVoiceModeSnapshot {
       modelMissedWords: modelMissedWords ?? this.modelMissedWords,
       canStopWork: canStopWork ?? this.canStopWork,
       workRequest: workRequest == null ? this.workRequest : workRequest(),
+      stoppingWork: stoppingWork ?? this.stoppingWork,
       spokenResponse: clearSpokenResponse
           ? ''
           : spokenResponse ?? this.spokenResponse,

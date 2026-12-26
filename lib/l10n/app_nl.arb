@@ -4675,6 +4675,7 @@
   "serverHttpsOfferMessage": "Deze server antwoordt op {address}. Alleen daar kun je berichten versturen en afbeeldingen bekijken, en gaat je aanmelding versleuteld over het netwerk.",
   "serverHttpsOfferAccept": "https gebruiken",
   "serverHttpsOfferDecline": "http houden",
+  "signInHttpsNeeded": "Deze server stuurt de app door naar {address}. Een wachtwoord kun je alleen daar gebruiken, waar het versleuteld over het netwerk gaat.",
   "chatHandoffPromptTitle": "Overschakelen naar {model}?",
   "chatHandoffPromptMessage": "Je server stelt voor om verder te gaan in een nieuwe chat met {model}. Een voorgesteld bericht blijft in het invoerveld staan tot je het verstuurt.",
   "chatHandoffStartNewChat": "Nieuwe chat starten",

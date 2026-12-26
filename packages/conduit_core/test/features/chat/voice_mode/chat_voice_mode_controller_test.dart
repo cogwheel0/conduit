@@ -3397,7 +3397,10 @@ void main() {
       final request = shown().workRequest!;
       for (final (asked, stopped) in [(request + 1, false), (request, true)]) {
         unawaited(controller.stopWork(asked));
+        time.elapse(const Duration(seconds: 1));
+        check(shown().stoppingWork).equals(stopped);
         time.elapse(stopAnswerWait);
+        check(shown().stoppingWork).isFalse();
         check(shown().canStopWork).equals(!stopped);
         check(shown().workRequest).equals(stopped ? null : request);
         check(shown().modelMissedWords).equals(!stopped);
