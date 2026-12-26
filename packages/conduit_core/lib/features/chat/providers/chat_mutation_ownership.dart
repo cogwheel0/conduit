@@ -125,6 +125,11 @@ typedef ChatSendOwner = ({
 final class HermesHistoryQuestion {
   bool _asked = false;
   bool? _goesAlong;
+
+  /// The gateway said the same before anything of the chat was changed for
+  /// the send: it is not asked again, and what was said stays true. A session
+  /// made with the messages is refused by a gateway that takes none.
+  bool _settled = false;
 }
 
 /// Asked again within one send, that send keeps its [question].

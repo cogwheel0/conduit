@@ -461,3 +461,77 @@ fn a_hermes_chats_switch_stays_the_users_under_the_servers_rule(cx: &mut TestApp
         assert!(!shows(&pane, vcx).0, "by the setting: {by_the_setting}");
     }
 }
+
+/// The rule holds a handoff's switch by the model it goes to, not by the one
+/// of the chat before: a server's model is held to it, a Hermes agent is not.
+#[gpui_kit::test]
+fn a_handoff_is_held_to_the_rule_by_the_model_it_goes_to(cx: &mut TestAppContext) {
+    const AGENT: &str = "hermes:agent:default";
+    for (before, after, from_a_chat, prompt) in [
+        (AGENT, SERVERS, true, true),
+        (AGENT, SERVERS, false, true),
+        (AGENT, SERVERS, false, false),
+        (SERVERS, AGENT, true, true),
+        (SERVERS, AGENT, false, true),
+        (SERVERS, AGENT, false, false),
+    ] {
+        let case = format!("{before} to {after}, from a chat: {from_a_chat}, text: {prompt}");
+        let (daemon, stores, pane, vcx) = bench(cx);
+        models(&daemon, false);
+        let picked = Arc::new(Mutex::new(before.to_string()));
+        let list = |picked: &str| {
+            serde_json::json!({
+                "models": [
+                    {"id": SERVERS, "name": "Kestrel"},
+                    {"id": AGENT, "name": "Harbour"},
+                ],
+                "selectedId": picked,
+            })
+        };
+        let read = picked.clone();
+        daemon.on::<methods::ModelsList>(move |_| Ok(list(&read.lock().unwrap())));
+        daemon.on::<methods::ModelsSelect>(move |p| {
+            *picked.lock().unwrap() = p["id"].as_str().unwrap().to_string();
+            Ok(list(&picked.lock().unwrap()))
+        });
+        let only = |only: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    temporary_chats_only: only,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        only(true, vcx);
+        new_chat(false, &stores, vcx);
+        if from_a_chat {
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+        }
+        pick(before, &pane, vcx);
+        let next = pane.read_with(vcx, |p, cx| {
+            let store = p.composer_store.read(cx);
+            store.next_model().map(|m| m.id.clone())
+        });
+        assert_eq!(next.as_deref(), Some(before), "{case}, before");
+        let text = prompt.then(|| "Carry on from here".to_string());
+        pane.update_in(vcx, |p, window, cx| {
+            p.open_handoff(Some(after.into()), text, window, cx)
+        });
+        vcx.run_until_parked();
+        let held = after == SERVERS;
+        assert_eq!(shows(&pane, vcx).0, held, "{case}");
+
+        // The rule ends. What was begun under it stays temporary; the kept
+        // chat the user chose stays kept, whatever the setting says.
+        only(false, vcx);
+        if !held {
+            by_default(&pane, vcx);
+            pane.update(vcx, |p, cx| p.start_untouched_again(cx));
+            vcx.run_until_parked();
+        }
+        assert_eq!(shows(&pane, vcx).0, held && prompt, "{case}, afterwards");
+    }
+}

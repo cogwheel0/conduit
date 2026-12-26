@@ -978,6 +978,7 @@ Future<bool> _newHermesSessionStartsBare(
 ) async {
   question
     ?.._asked = true
+    .._settled = false
     .._goesAlong = null;
   final service = ref.read(hermesApiServiceProvider);
   if (service is! HermesSessionHistoryService ||
@@ -995,9 +996,36 @@ Future<bool> _hermesHistoryGoesAlong(
   HermesSessionHistoryService service,
   HermesHistoryQuestion question,
 ) async {
+  if (question._goesAlong case final settled? when question._settled) {
+    return settled;
+  }
   final takes = await service.takesSessionHistory();
   if (question._asked && question._goesAlong != takes) {
-    throw ChatSendNotSent('Not sent: the Hermes connection changed. Try again.');
+    throw HermesHistoryChanged();
   }
   return takes;
+}
+
+/// Asks [_hermesHistoryGoesAlong] for an answer that takes the place of
+/// something in [chat], before anything there gives way: refused, all of it
+/// stays. [history] is what the new session would be given.
+Future<void> _settleHermesHistory(
+  dynamic ref,
+  Conversation? chat,
+  HermesBackendService? service,
+  HermesHistoryQuestion question,
+  List<ChatMessage> history,
+) async {
+  if (service is! HermesSessionHistoryService ||
+      !_leavesHermesConnection(ref, chat) ||
+      _hermesVisibleHistory(
+        history,
+        inputImagesSupported: false,
+      ).history.isEmpty) {
+    return;
+  }
+  final goesAlong = await _hermesHistoryGoesAlong(service, question);
+  question
+    .._goesAlong = goesAlong
+    .._settled = true;
 }

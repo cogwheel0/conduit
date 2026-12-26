@@ -952,6 +952,7 @@ impl ChatPane {
                         this.composer_store
                             .update(cx, |c, cx| c.select_model(&model, cx));
                     }
+                    this.handed_off(cx);
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
                     return;
                 };
@@ -965,10 +966,19 @@ impl ChatPane {
                         c.outside_landed(&prompt);
                     }
                 });
+                this.handed_off(cx);
                 this.composer.update(cx, |c, cx| c.focus_input(window, cx));
             });
         })
         .detach();
+    }
+
+    /// The handoff's model is the new chat's now: it says whether the kept
+    /// chat was the user's to choose, which the model before could not.
+    fn handed_off(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_none() {
+            self.temporary_hand_chosen = !self.temporary_fixed(cx);
+        }
     }
 
     /// [`ChatComposer::start_outside`] for request `number`, apart from a first

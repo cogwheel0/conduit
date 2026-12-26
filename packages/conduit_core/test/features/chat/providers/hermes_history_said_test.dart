@@ -314,10 +314,11 @@ void main() {
   });
 
   // Each way a message or a new answer reaches its gateway takes its own
-  // question along.
-  for (final (name, act)
-      in <(String, Future<void> Function(ProviderContainer))>[
-        ('a message', (c) => durableSend(c, 'And then?', null)),
+  // question along. One that would replace something in the chat leaves it as
+  // it was when it doesn't go.
+  for (final (name, act, replaces, later)
+      in <(String, Future<void> Function(ProviderContainer), bool, bool)>[
+        ('a message', (c) => durableSend(c, 'And then?', null), false, false),
         (
           'a message whose caller asked first',
           (c) async {
@@ -335,6 +336,8 @@ void main() {
               backendPrepared: true,
             );
           },
+          false,
+          false,
         ),
         (
           'an edited message',
@@ -343,14 +346,20 @@ void main() {
             messageId: 'asked',
             newText: 'And at noon?',
           ),
+          true,
+          true,
         ),
         (
           'the last answer again',
           (c) => c.read(regenerateLastMessageProvider)(),
+          true,
+          false,
         ),
         (
           'an earlier answer again',
           (c) => regenerateHistoricalMessageById(c, 'told'),
+          true,
+          true,
         ),
       ]) {
     for (final changes in [false, true]) {
@@ -362,18 +371,37 @@ void main() {
           _answer('earlier-told', 'At six.'),
           _question('asked', 'And high tide?'),
           _answer('told', 'At twelve.'),
+          if (later) ...[
+            _question('later', 'And tomorrow?'),
+            _answer('later-told', 'At one.'),
+          ],
         ]);
-        final asking = asks.future;
-        final acting = act(
-          scope.container,
-        ).then<Object?>((_) => null, onError: (Object error) => error);
-        final question = await asking;
-        check(question.goesAlong).isFalse();
-        gateway.takes = changes;
-        question.answer.complete(false);
-        await acting;
+        List<ChatMessage> shown() =>
+            scope.container.read(chatMessagesProvider);
+        final before = [for (final message in shown()) message.toJson()];
+        Future<Object?> acts({required bool takes}) async {
+          final asking = asks.future;
+          final acting = act(
+            scope.container,
+          ).then<Object?>((_) => null, onError: (Object error) => error);
+          final question = await asking;
+          gateway.takes = takes;
+          question.answer.complete(false);
+          return acting;
+        }
+
+        final outcome = await acts(takes: changes);
+        check(asked.single.goesAlong).isFalse();
         check(gateway.created).deepEquals([if (!changes) <String?>[]]);
-        check(asked).length.equals(1);
+        if (!changes || !replaces) return;
+
+        check(outcome).isA<ChatSendNotSent>();
+        check([for (final message in shown()) message.toJson()])
+            .deepEquals(before);
+        // The same can be tried again, and is asked about again.
+        check(await acts(takes: true)).isNull();
+        check(asked.last.goesAlong).isTrue();
+        check(gateway.created).length.equals(1);
       });
     }
   }

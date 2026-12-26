@@ -307,6 +307,14 @@ Future<void> _regenerateHermesMessage(
           promptNeverSent: promptNeverSent,
         );
   if (overtaken()) return;
+  await _settleHermesHistory(
+    ref,
+    activeAtStart,
+    serviceGeneration,
+    question,
+    continuityMessages,
+  );
+  if (overtaken()) return;
   requireWanted?.call();
 
   // Historical regeneration leaves the selected assistant at the tail. Reuse
