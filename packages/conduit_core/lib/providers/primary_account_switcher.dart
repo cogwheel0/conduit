@@ -237,19 +237,41 @@ final class PrimaryAccountSwitcher {
         ),
   );
 
-  /// Leaves the addition in progress as this is asked: see
-  /// [OpenWebUiAccountsController.abandonPendingSignIn].
+  /// Leaves the addition in progress as this is asked, unless its account
+  /// signed in: see [OpenWebUiAccountsController.abandonPendingSignIn]. One
+  /// begun from the LibreChat account that has the chats goes back to that
+  /// one, as [cancelAddition] does.
   Future<bool> abandonPendingSignIn() {
-    final stillInProgress = _ref
-        .read(accountAdditionOriginProvider.notifier)
-        .stillInProgress();
-    return _afterLastSwitch(
-      () async =>
-          stillInProgress() &&
+    final origin = _ref.read(accountAdditionOriginProvider);
+    final addition = _ref.read(accountAdditionOriginProvider.notifier);
+    final stillInProgress = addition.stillInProgress();
+    final endAddition = addition.endLater();
+    final fromLibreChat =
+        origin != null &&
+        _ref.read(primaryAccountProvider) ==
+            PrimaryAccountRef(PrimaryAccountKind.libreChat, origin);
+    return _afterLastSwitch(() async {
+      if (!stillInProgress()) return false;
+      if (!fromLibreChat) {
+        return _ref
+            .read(openWebUiAccountsControllerProvider)
+            .abandonPendingSignIn();
+      }
+      final added =
           await _ref
-              .read(openWebUiAccountsControllerProvider)
-              .abandonPendingSignIn(),
-    );
+              .read(optimizedStorageServiceProvider)
+              .getEffectiveActiveServerId() ??
+          _cancelling;
+      if (added == null || await _signedInOnce(added)) return false;
+      final left = await _cancelAddition(
+        added,
+        backTo: origin,
+        stillAdding: stillInProgress,
+      );
+      if (left == null) return false;
+      endAddition();
+      return true;
+    });
   }
 
   /// Runs [change], a switch to [to]. One that fails with [to] in charge
@@ -441,6 +463,7 @@ final class PrimaryAccountSwitcher {
 
   /// Leaves [accountId], being added while LibreChat has the chats: it is
   /// signed out of and removed, and LibreChat account [backTo] is in charge.
+  /// One that signed in just before stays saved, with its session.
   /// Null, with nothing changed, once the addition is over at its turn:
   /// another account is active, or [stillAdding] says so.
   ///
@@ -451,7 +474,15 @@ final class PrimaryAccountSwitcher {
     String accountId, {
     required String backTo,
     required bool Function() stillAdding,
-  }) => _afterLastSwitch(() async {
+  }) => _afterLastSwitch(
+    () => _cancelAddition(accountId, backTo: backTo, stillAdding: stillAdding),
+  );
+
+  Future<PrimarySwitchResult?> _cancelAddition(
+    String accountId, {
+    required String backTo,
+    required bool Function() stillAdding,
+  }) async {
     if (!stillAdding()) return null;
     final storage = _ref.read(optimizedStorageServiceProvider);
     final active = await storage.getEffectiveActiveServerId();
@@ -468,9 +499,12 @@ final class PrimaryAccountSwitcher {
       }
       _cancelling = accountId;
     }
-    await _ref
-        .read(openWebUiAccountsControllerProvider)
-        .signOut(accountId, force: true);
+    // Asked once it is put away, when no sign-in reaches it any more.
+    if (!await _signedInOnce(accountId)) {
+      await _ref
+          .read(openWebUiAccountsControllerProvider)
+          .signOut(accountId, force: true);
+    }
     _cancelling = null;
     // Signed out of meanwhile, there is none to go back to: whoever has the
     // chats keeps them.
@@ -478,7 +512,14 @@ final class PrimaryAccountSwitcher {
     return back == PrimarySwitchResult.unknownAccount
         ? PrimarySwitchResult.done
         : back;
-  });
+  }
+
+  Future<bool> _signedInOnce(String accountId) async {
+    final storage = _ref.read(optimizedStorageServiceProvider);
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    return registry.account(accountId)?.userId != null ||
+        (await storage.accountIdsWithSession()).contains(accountId);
+  }
 
   Future<bool> _isActiveOpenWebUi(String accountId) async =>
       await _ref

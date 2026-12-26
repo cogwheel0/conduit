@@ -1,11 +1,10 @@
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show settledActiveAccountIdProvider;
-import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show accountAdditionOriginProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -45,9 +44,6 @@ class _AuthenticationRouteState extends ConsumerState<AuthenticationRoute> {
   /// Whether the route was opened to add a server.
   late final bool _adds;
 
-  /// The account the addition began from, once it is in use again.
-  String? _backTo;
-
   @override
   void initState() {
     super.initState();
@@ -56,25 +52,23 @@ class _AuthenticationRouteState extends ConsumerState<AuthenticationRoute> {
     _account = widget.serverConfig?.id ?? _inUse;
   }
 
-  /// Whether [now] is in use only because the addition is being left. The page
-  /// goes on to the chat then, so it stays the one it is, unless [now] has to
-  /// sign in.
-  bool _leaving(String now) {
-    if (!_adds || _taken > 0) return false;
-    if (now == ref.read(accountAdditionOriginProvider)) {
-      _backTo = now;
-      return true;
-    }
-    return now == _backTo &&
-        ref.read(authNavigationStateProvider) != AuthNavigationState.needsLogin;
-  }
+  /// Whether the account in use has no session to go on with.
+  bool get _mustSignIn => switch (ref.read(authNavigationStateProvider)) {
+    AuthNavigationState.needsLogin => true,
+    AuthNavigationState.error =>
+      !(ref.read(authStateManagerProvider).value?.hasValidToken ?? false),
+    AuthNavigationState.loading || AuthNavigationState.authenticated => false,
+  };
 
   void _follow() {
     final now = ref.read(settledActiveAccountIdProvider);
-    if (now == null || _leaving(now)) return;
+    if (now == null) return;
     // Read for the first time, it is no other account; and a server added
     // becomes the account in use with its first sign-in.
     final another = _inUse != null && now != _inUse && now != _account;
+    // Leaving an addition takes the account before it into use, on the way to
+    // the chat. The page signs in to the added server alone, whoever is in use.
+    if (another && _adds && _taken == 0 && !_mustSignIn) return;
     _inUse = now;
     if (another) {
       setState(() {
@@ -90,7 +84,6 @@ class _AuthenticationRouteState extends ConsumerState<AuthenticationRoute> {
   Widget build(BuildContext context) {
     ref
       ..listen(settledActiveAccountIdProvider, (_, _) => _follow())
-      ..listen(accountAdditionOriginProvider, (_, _) => _follow())
       ..listen(authNavigationStateProvider, (_, _) => _follow());
     final asOpened = _taken == 0;
     return AuthenticationPage(

@@ -28,19 +28,26 @@ const _before = ServerConfig(
 void main() {
   final chat = find.byKey(const ValueKey<String>('chat'));
 
+  /// A few frames: a page that asks its server shows progress meanwhile.
+  Future<void> pass(WidgetTester tester) async {
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+  }
+
   Future<(AdaptiveAuthHarness, _Leaving)> open(
     WidgetTester tester, {
-    AuthStatus status = AuthStatus.authenticated,
+    AuthState state = const AuthState(
+      status: AuthStatus.authenticated,
+      token: 'synthetic-session',
+    ),
   }) async {
     final leaving = _Leaving();
     final harness = AdaptiveAuthHarness(
       server: _added,
       abandonablePendingSignIn: true,
       accountsController: leaving,
-      authState: AuthState(
-        status: status,
-        token: status == AuthStatus.authenticated ? 'synthetic-session' : null,
-      ),
+      authState: state,
     );
     addTearDown(harness.dispose);
     await tester.pumpWidget(harness.build(initialLocation: Routes.chat));
@@ -83,29 +90,53 @@ void main() {
     });
   }
 
-  testWidgets('an account whose session ended meanwhile gets its own sign-in '
-      'page once the addition is over', (tester) async {
+  // Whoever took it into use: Cancel, or a notification of that account.
+  for (final (status, error, token, signsIn) in [
+    (AuthStatus.unauthenticated, null, null, true),
+    (AuthStatus.error, 'Connection issue', null, true),
+    (AuthStatus.error, 'Connection issue', 'synthetic-session', false),
+    (AuthStatus.loading, null, null, false),
+  ]) {
+    testWidgets('an account back in use gets a sign-in page of its own only '
+        'when it has to sign in: ${status.name}, '
+        '${token == null ? 'no session' : 'a session kept'}', (tester) async {
+      final (harness, _) = await open(
+        tester,
+        state: AuthState(status: status, error: error, token: token),
+      );
+      expect(find.textContaining('harbour.example'), findsWidgets);
+
+      harness.switchTo(tester, _before);
+      await pass(tester);
+
+      final (shown, gone) = signsIn
+          ? ('library.example', 'harbour.example')
+          : ('harbour.example', 'library.example');
+      expect(find.textContaining(shown), findsWidgets);
+      expect(find.textContaining(gone), findsNothing);
+      await harness.unmount(tester);
+    });
+  }
+
+  testWidgets('Cancel goes on also when the account back in use got a '
+      'sign-in page of its own', (tester) async {
     final (harness, leaving) = await open(
       tester,
-      status: AuthStatus.unauthenticated,
+      state: const AuthState(status: AuthStatus.unauthenticated),
     );
-    expect(find.textContaining('harbour.example'), findsWidgets);
-
-    // Its page asks the server, with progress shown.
-    Future<void> pass() async {
-      for (var frame = 0; frame < 5; frame++) {
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-    }
-
+    await tester.tap(
+      find.byKey(const ValueKey<String>('authentication-back-button')),
+    );
+    await tester.pump();
     harness.switchTo(tester, _before);
-    await pass();
-    expect(find.textContaining('harbour.example'), findsWidgets);
-    leaving.endAddition();
-    await pass();
+    await pass(tester);
+    leaving.done.complete();
+    await pass(tester);
+    await tester.pump(const Duration(seconds: 1));
 
-    expect(find.textContaining('harbour.example'), findsNothing);
-    expect(find.textContaining('library.example'), findsWidgets);
+    // The router takes it on from there.
+    expect(chat, findsOneWidget);
+    expect(find.byType(AuthenticationPage), findsNothing);
     await harness.unmount(tester);
   });
 }

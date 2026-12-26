@@ -36,6 +36,7 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 enum OpenWebUiAccountChangeResult {
@@ -163,6 +164,8 @@ final hostActiveAccountChangedProvider = Provider<void Function(String?)>(
 /// a signed-in user away from. While the account named here is still the
 /// active one, the router leaves the flow alone; once the new account is
 /// active, ordinary routing takes over and lands it in chat.
+///
+/// An addition begun while a LibreChat account has the chats names that one.
 final accountAdditionOriginProvider =
     NotifierProvider<AccountAdditionOrigin, String?>(AccountAdditionOrigin.new);
 
@@ -206,7 +209,7 @@ class AccountAdditionOrigin extends Notifier<String?> {
 /// Whether the active account is a sign-in started for an added account that
 /// can be left: an addition is in progress, the account is not the one it
 /// began from, it never signed in, and another account is still signed in to
-/// go back to. Sign-in screens offer Cancel instead of Back then. Never
+/// go back to, or the LibreChat account it began from still has the chats. Sign-in screens offer Cancel instead of Back then. Never
 /// signed in is not enough on its own: an account carried over from before
 /// accounts existed may not know its user, and be the one adding began from.
 final pendingSignInAbandonableProvider = FutureProvider<bool>((ref) async {
@@ -219,6 +222,10 @@ final pendingSignInAbandonableProvider = FutureProvider<bool>((ref) async {
       active.account.userId != null ||
       active.hasSession) {
     return false;
+  }
+  if (ref.watch(primaryAccountProvider) ==
+      PrimaryAccountRef(PrimaryAccountKind.libreChat, origin)) {
+    return true;
   }
   return entries.any((entry) => !entry.isActive && entry.hasSession);
 });

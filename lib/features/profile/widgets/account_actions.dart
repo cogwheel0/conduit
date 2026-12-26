@@ -5,6 +5,8 @@ import 'package:conduit_core/auth/sign_in_failure.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/navigation/route_redirect.dart'
+    show isAuthLocation;
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -539,7 +541,7 @@ void openAddAccount(
 }) {
   ref
       .read(accountAdditionOriginProvider.notifier)
-      .begin(ref.read(settledActiveAccountIdProvider));
+      .begin(ref.read(primaryAccountProvider).id);
   context.goNamed(RouteNames.addServer, extra: handoff ?? serverId);
 }
 
@@ -560,6 +562,7 @@ void connectFirstOpenWebUiAccount(
 /// account's sign-in again, without one. Returns false then, for the page to
 /// say so.
 Future<bool> abandonAddedAccount(BuildContext context, WidgetRef ref) async {
+  final router = GoRouter.of(context);
   var left = false;
   try {
     left = await ref
@@ -573,16 +576,20 @@ Future<bool> abandonAddedAccount(BuildContext context, WidgetRef ref) async {
       stackTrace: stackTrace,
     );
   }
-  if (!context.mounted) return true;
-  if (!left) {
-    // Not dropped because a sign-in reached it is not still pending; read
-    // again, not as last shown. Unreadable, it may be: stay.
-    final stillPending = await ref
-        .read(pendingSignInAbandonableProvider.future)
-        .then((pending) => pending, onError: (Object _) => true);
-    if (!context.mounted) return true;
-    if (stillPending) return false;
+  if (left) {
+    // The page Cancel was on can be gone: the account in use again gets one of
+    // its own when it has to sign in.
+    if (isAuthLocation(router.state.matchedLocation)) router.go(Routes.chat);
+    return true;
   }
+  if (!context.mounted) return true;
+  // Not dropped because a sign-in reached it is not still pending; read
+  // again, not as last shown. Unreadable, it may be: stay.
+  final stillPending = await ref
+      .read(pendingSignInAbandonableProvider.future)
+      .then((pending) => pending, onError: (Object _) => true);
+  if (!context.mounted) return true;
+  if (stillPending) return false;
   context.go(Routes.chat);
   return true;
 }
