@@ -58,7 +58,7 @@ use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat_pane::ChatPane;
-use crate::views::hermes_sessions::{HermesCommand, HermesMenu};
+use crate::views::hermes_sessions::{self, HermesCommand, HermesMenu};
 use crate::views::palette::PaletteView;
 use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
@@ -535,7 +535,7 @@ impl MainWindow {
     /// sidebar first (the name is edited in its row).
     pub fn run_hermes(
         &mut self,
-        session_id: &str,
+        session: &conduit_protocol::HermesSessionRef,
         command: HermesCommand,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -544,7 +544,7 @@ impl MainWindow {
             self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
         }
         self.sidebar
-            .update(cx, |s, cx| s.run_hermes(session_id, command, window, cx));
+            .update(cx, |s, cx| s.run_hermes(session, command, window, cx));
     }
 
     /// A Chat menu command on the open chat (the sidebar carries it out, as
@@ -584,7 +584,7 @@ impl MainWindow {
                 _ => None,
             };
             if let Some(hermes) = hermes {
-                self.run_hermes(&session.id, hermes, window, cx);
+                self.run_hermes(&hermes_sessions::of(&session), hermes, window, cx);
             }
             return;
         }
@@ -1245,8 +1245,7 @@ impl Render for MainWindow {
                 }),
             )
             .on_action(cx.listener(|this, a: &HermesMenu, window, cx| {
-                let (id, command) = (a.session_id.clone(), a.command);
-                this.run_hermes(&id, command, window, cx);
+                this.run_hermes(&a.session, a.command, window, cx);
             }))
             .on_action(cx.listener(
                 |this, a: &crate::views::hermes_rooms::RoomMenu, window, cx| {
@@ -3603,7 +3602,10 @@ pub(crate) mod chat_menu_tests {
         layout.update(&mut vcx.cx, |l, cx| l.toggle_sidebar(cx));
         run(
             Box::new(HermesMenu {
-                session_id: "session-1".into(),
+                session: conduit_protocol::HermesSessionRef {
+                    id: "session-1".into(),
+                    connection: None,
+                },
                 command: HermesCommand::Rename,
             }),
             vcx,
@@ -4016,3 +4018,6 @@ mod channel_front_tests;
 
 #[cfg(test)]
 mod hermes_look_tests;
+
+#[cfg(test)]
+mod hermes_menu_tests;

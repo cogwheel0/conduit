@@ -307,6 +307,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesSessionsSetAside': HermesSessions.fromJson,
       'hermesHiddenSession': HermesSessionDto.fromJson,
       'hermesRef': HermesRef.fromJson,
+      'hermesSessionRef': HermesSessionRef.fromJson,
       'hermesRename': HermesRename.fromJson,
       'hermesSessionUpdate': HermesSessionUpdate.fromJson,
       'hermesSessionUpdatePin': HermesSessionUpdate.fromJson,

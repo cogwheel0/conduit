@@ -2337,15 +2337,15 @@ abstract final class ConduitMethodSpecs {
         result: HermesSessions.fromJson,
       );
   static const hermesDeleteSession =
-      ConduitMethodSpec<HermesRef, HermesSessions>(
+      ConduitMethodSpec<HermesSessionRef, HermesSessions>(
         ConduitMethods.hermesDeleteSession,
-        params: HermesRef.fromJson,
+        params: HermesSessionRef.fromJson,
         result: HermesSessions.fromJson,
       );
   static const hermesForkSession =
-      ConduitMethodSpec<HermesRef, HermesSessionDto>(
+      ConduitMethodSpec<HermesSessionRef, HermesSessionDto>(
         ConduitMethods.hermesForkSession,
-        params: HermesRef.fromJson,
+        params: HermesSessionRef.fromJson,
         result: HermesSessionDto.fromJson,
       );
   static const hermesSessionsUpdate =

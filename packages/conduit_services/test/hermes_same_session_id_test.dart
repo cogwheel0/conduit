@@ -9,11 +9,13 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_gateway.dart';
+import 'support/window_client.dart';
 
 const _session = 'stored-1';
 const _chat = 'local:hermes_$_session';
@@ -314,6 +316,109 @@ void main() {
       expect(bench.harbour.fake.paramsOf(method), hasLength(1));
     });
   }
+
+  /// The changes the list's menus ask for, each for the row it was opened on.
+  final changes =
+      <String, (String, Map<String, dynamic>) Function(HermesSessionDto)>{
+        'Rename': (row) => (
+          ConduitMethods.hermesRenameSession,
+          HermesRename(
+            id: row.id,
+            title: 'Regatta',
+            connection: row.connection,
+          ).toJson(),
+        ),
+        'Delete': (row) => (
+          ConduitMethods.hermesDeleteSession,
+          HermesSessionRef(id: row.id, connection: row.connection).toJson(),
+        ),
+        'Archive': (row) => (
+          ConduitMethods.hermesSessionsUpdate,
+          HermesSessionUpdate(
+            id: row.id,
+            archived: true,
+            connection: row.connection,
+          ).toJson(),
+        ),
+        'Pin': (row) => (
+          ConduitMethods.hermesSessionsUpdate,
+          HermesSessionUpdate(
+            id: row.id,
+            pinned: true,
+            connection: row.connection,
+          ).toJson(),
+        ),
+        'Fork': (row) => (
+          ConduitMethods.hermesForkSession,
+          HermesSessionRef(id: row.id, connection: row.connection).toJson(),
+        ),
+      };
+  for (final MapEntry(key: name, value: change) in changes.entries) {
+    test('$name on a row of the connection left behind: refused, and the '
+        "session of the same id on the one in use isn't touched; on its own "
+        'row, that one is asked', () async {
+      final bench = await _Bench.start(listed: true);
+      final window = await windowClientOver(
+        EventBus(),
+        () => CoreServices(hermes: bench.hermes),
+      );
+      for (final gateway in [bench.harbour, bench.orchard]) {
+        gateway.fake.rest['GET /api/sessions/$_session/mutation-snapshot'] =
+            (_, _) => (200, {'exists': true, 'runtime_revision': 3});
+        gateway.fake.answers['session.branch'] = (_) => {
+          'session_id': 'rt-branch',
+          'stored_session_id': 'branch-1',
+        };
+      }
+      Future<HermesSessionDto> row() async => HermesSessions.fromJson(
+        await window.sendRequest(ConduitMethods.hermesSessions)
+            as Map<String, dynamic>,
+      ).sessions.single;
+      final left = await row();
+      await bench.use(bench.orchard);
+      final own = await row();
+      expect((left.id, left.title), (own.id, 'Harbour title'));
+      expect(own.title, 'Orchard title');
+      final before = bench.orchard.mentions(bench.harbour).length;
+
+      final (method, params) = change(left);
+      await expectLater(
+        window.sendRequest(method, params),
+        throwsA(
+          isA<json_rpc.RpcException>().having(
+            (e) => RpcError.fromException(e).code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+      expect(bench.orchard.mentions(bench.harbour), hasLength(before));
+
+      final (_, onItsOwn) = change(own);
+      await window.sendRequest(method, onItsOwn);
+      expect(
+        bench.orchard.mentions(bench.harbour).length,
+        greaterThan(before),
+      );
+    });
+  }
+
+  test('a delete that names no connection is refused', () async {
+    final bench = await _Bench.start();
+    final window = await windowClientOver(
+      EventBus(),
+      () => CoreServices(hermes: bench.hermes),
+    );
+    final before = bench.harbour.mentions(bench.orchard).length;
+    await expectLater(
+      window.sendRequest(
+        ConduitMethods.hermesDeleteSession,
+        const HermesSessionRef(id: _session).toJson(),
+      ),
+      throwsA(isA<json_rpc.RpcException>()),
+    );
+    expect(bench.harbour.mentions(bench.orchard), hasLength(before));
+  });
 
   test('a chat left behind comes on screen again, and its work is followed: '
       'the connection in use is not asked about it', () async {

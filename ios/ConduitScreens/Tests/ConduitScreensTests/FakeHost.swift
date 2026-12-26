@@ -93,8 +93,8 @@ final class FakeHost: ScreenHostClient {
     answers[M.name] = results.map { .success($0) }
   }
 
-  func fail<M: ConduitMethod>(_ method: M.Type, _ code: ErrorCode) {
-    answers[M.name] = [.failure(RpcError(code: code, debugMessage: "refused"))]
+  func fail<M: ConduitMethod>(_ method: M.Type, _ code: ErrorCode, args: [String: String] = [:]) {
+    answers[M.name] = [.failure(RpcError(code: code, args: args, debugMessage: "refused"))]
   }
 
   /// Fails as a server set to Always use Tailscale does while it is off.
@@ -170,3 +170,6 @@ final class FakeHost: ScreenHostClient {
     calls.filter { $0.method == M.name }.compactMap { $0.params as? M.Params }
   }
 }
+
+/// Hermes session `id` as its row named it, on the connection it was read from.
+func ref(_ id: String) -> HermesSessionRef { HermesSessionRef(id: id, connection: "run1:2") }
