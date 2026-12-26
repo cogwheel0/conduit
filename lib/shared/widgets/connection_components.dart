@@ -7,6 +7,7 @@ import '../theme/theme_extensions.dart';
 import 'adaptive_route_shell.dart';
 import 'adaptive_toolbar_components.dart';
 import 'platform_ui/platform_ui.dart';
+import 'reveal_on_show.dart';
 import 'utility_components.dart';
 
 export 'package:conduit_core/models/connection_attempt.dart';
@@ -129,6 +130,16 @@ class ConnectionAttemptBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final banner = UtilityStatusBanner(
+      message: state.message ?? '',
+      tone: switch (state.phase) {
+        ConnectionAttemptPhase.connecting => UtilityStatusTone.info,
+        ConnectionAttemptPhase.connected => UtilityStatusTone.success,
+        ConnectionAttemptPhase.failed => UtilityStatusTone.error,
+        ConnectionAttemptPhase.idle => UtilityStatusTone.neutral,
+      },
+      progress: state.isBusy,
+    );
     return AnimatedSwitcher(
       duration: context.motionDuration(AnimationDuration.microInteraction),
       switchInCurve: Curves.easeOutCubic,
@@ -137,16 +148,9 @@ class ConnectionAttemptBanner extends StatelessWidget {
           ? const SizedBox.shrink(key: ValueKey<String>('connection-idle'))
           : KeyedSubtree(
               key: ValueKey<ConnectionAttemptPhase>(state.phase),
-              child: UtilityStatusBanner(
-                message: state.message ?? '',
-                tone: switch (state.phase) {
-                  ConnectionAttemptPhase.connecting => UtilityStatusTone.info,
-                  ConnectionAttemptPhase.connected => UtilityStatusTone.success,
-                  ConnectionAttemptPhase.failed => UtilityStatusTone.error,
-                  ConnectionAttemptPhase.idle => UtilityStatusTone.neutral,
-                },
-                progress: state.isBusy,
-              ),
+              child: state.phase == ConnectionAttemptPhase.failed
+                  ? RevealOnShow(message: state.message ?? '', child: banner)
+                  : banner,
             ),
     );
   }

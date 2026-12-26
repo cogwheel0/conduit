@@ -6,6 +6,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
+import '../../../shared/widgets/reveal_on_show.dart';
 import '../../../shared/widgets/utility_components.dart';
 
 /// Inset-grouped form pieces for the iOS sign-in flow: the server address and
@@ -228,28 +229,31 @@ class AuthGroupedFooter extends StatelessWidget {
         liveRegion: true,
         label: error,
         child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              authGroupedInset,
-              Spacing.sm - Spacing.xxs,
-              authGroupedInset,
-              0,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  // Centres the glyph on the first line of footnote text.
-                  padding: const EdgeInsets.only(top: 1.5),
-                  child: Icon(
-                    CupertinoIcons.exclamationmark_circle_fill,
-                    size: 15,
-                    color: theme.error,
+          child: RevealOnShow(
+            message: error,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                authGroupedInset,
+                Spacing.sm - Spacing.xxs,
+                authGroupedInset,
+                0,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    // Centres the glyph on the first line of footnote text.
+                    padding: const EdgeInsets.only(top: 1.5),
+                    child: Icon(
+                      CupertinoIcons.exclamationmark_circle_fill,
+                      size: 15,
+                      color: theme.error,
+                    ),
                   ),
-                ),
-                const SizedBox(width: Spacing.xs + Spacing.xxs),
-                Expanded(child: Text(error, style: style)),
-              ],
+                  const SizedBox(width: Spacing.xs + Spacing.xxs),
+                  Expanded(child: Text(error, style: style)),
+                ],
+              ),
             ),
           ),
         ),
