@@ -14540,9 +14540,9 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
 
 /// How an answer was produced, in the figures people read.
 ///
-/// Computed by the core's `UsageSummary` from whichever of the four shapes
-/// the provider used, so a field is null when that provider did not say --
-/// never zero.
+/// Computed by the core's `UsageSummary` from whatever shape the provider used:
+/// a field is null when it did not say, never zero. Hermes's own speed is its
+/// average over its last model calls, not this answer's: a line of its own.
 public struct ChatUsageDto: Codable, Equatable, Sendable {
   public var generationPerSecond: Double?
   public var generationTokens: Int?
@@ -14553,6 +14553,7 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
   public var totalSeconds: Double?
   public var queueSeconds: Double?
   public var loadSeconds: Double?
+  public var hermesRecentCallsPerSecond: Double?
   /// The context window of the model that answered, in tokens, when the
   /// model says (or one is set for a Direct model).
   public var contextLength: Int?
@@ -14573,6 +14574,7 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
     totalSeconds: Double? = nil,
     queueSeconds: Double? = nil,
     loadSeconds: Double? = nil,
+    hermesRecentCallsPerSecond: Double? = nil,
     contextLength: Int? = nil,
     contextTokens: Int? = nil,
     incomplete: Bool = false
@@ -14586,6 +14588,7 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
     self.totalSeconds = totalSeconds
     self.queueSeconds = queueSeconds
     self.loadSeconds = loadSeconds
+    self.hermesRecentCallsPerSecond = hermesRecentCallsPerSecond
     self.contextLength = contextLength
     self.contextTokens = contextTokens
     self.incomplete = incomplete
@@ -14601,6 +14604,7 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
     case totalSeconds
     case queueSeconds
     case loadSeconds
+    case hermesRecentCallsPerSecond
     case contextLength
     case contextTokens
     case incomplete
@@ -14617,6 +14621,7 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
     self.totalSeconds = try container.decodeIfPresent(Double.self, forKey: .totalSeconds)
     self.queueSeconds = try container.decodeIfPresent(Double.self, forKey: .queueSeconds)
     self.loadSeconds = try container.decodeIfPresent(Double.self, forKey: .loadSeconds)
+    self.hermesRecentCallsPerSecond = try container.decodeIfPresent(Double.self, forKey: .hermesRecentCallsPerSecond)
     self.contextLength = try container.decodeIfPresent(Int.self, forKey: .contextLength)
     self.contextTokens = try container.decodeIfPresent(Int.self, forKey: .contextTokens)
     self.incomplete = try container.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
@@ -14633,6 +14638,7 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.totalSeconds, forKey: .totalSeconds)
     try container.encodeIfPresent(self.queueSeconds, forKey: .queueSeconds)
     try container.encodeIfPresent(self.loadSeconds, forKey: .loadSeconds)
+    try container.encodeIfPresent(self.hermesRecentCallsPerSecond, forKey: .hermesRecentCallsPerSecond)
     try container.encodeIfPresent(self.contextLength, forKey: .contextLength)
     try container.encodeIfPresent(self.contextTokens, forKey: .contextTokens)
     try container.encode(self.incomplete, forKey: .incomplete)
@@ -59679,7 +59685,7 @@ let wireEntries: [UInt64] = [
   0x5a753d68e806, // dto ChatTaskDto
   0x19878f0e3214, // dto ChatTree
   0xbc03ff00ca72, // dto ChatTreeNode
-  0xb0135ec22edb, // dto ChatUsageDto
+  0x79a7edbafc5d, // dto ChatUsageDto
   0x15cf23d7d872, // dto ChatsChanged
   0x16aeaec385ab, // dto CodeRunResult
   0x57d6d7fdb44b, // dto CompactChat

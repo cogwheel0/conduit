@@ -1581,6 +1581,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "totalSeconds": 2.25,
   "queueSeconds": 0.02,
   "loadSeconds": 1.0,
+  "hermesRecentCallsPerSecond": 41.5,
   "incomplete": false
 }''',
 

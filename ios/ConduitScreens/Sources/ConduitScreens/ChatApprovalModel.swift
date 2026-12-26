@@ -48,6 +48,8 @@ public final class ChatApprovalModel {
     public var kind: String? = nil
     /// A folder's access: `read` or `read_write`.
     public var access: String? = nil
+    /// Asked again, as Tailscale held the last answer back.
+    public var heldBack: AlwaysRefusal? = nil
 
     /// The buttons, as Flutter's card has them: Approve and Deny when no
     /// choice is offered, else one a choice, in order.
@@ -154,6 +156,17 @@ public final class ChatApprovalModel {
       case .mcp(let mcp): mcp.requestId
       case .libreChatTool(let tool): tool.requestId
       case .question(let question): question.requestId
+      }
+    }
+
+    /// Why Tailscale held the last answer back, when that is why it is asked
+    /// again.
+    public var heldBack: AlwaysRefusal? {
+      switch self {
+      case .approval(let approval): approval.heldBack
+      case .mcp: nil
+      case .libreChatTool(let tool): tool.heldBack
+      case .question(let question): question.libreChat?.heldBack
       }
     }
 
@@ -705,7 +718,7 @@ public final class ChatApprovalModel {
     }
     return Approval(
       requestId: request.requestId, chatId: chatId, summary: request.messageArgs["summary"] ?? "",
-      choices: choices, cost: cost, kind: kind, access: access)
+      choices: choices, cost: cost, kind: kind, access: access, heldBack: AlwaysRefusal(heldBack: request.detail))
   }
 
   /// A Hermes question for the app's open chat, as the request puts it.
