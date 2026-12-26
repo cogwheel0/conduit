@@ -180,6 +180,7 @@ impl QuickAskView {
                 if !window.is_window_active() {
                     cx.emit(QuickAskEvent::Blurred);
                 }
+                crate::desktop::seen_changed(cx);
             }),
             // ⌘H hides the app, panel included, without hiding Quick Ask
             // (`hide_quick_ask`); minimized or fully covered, it shows
@@ -367,8 +368,10 @@ impl QuickAskView {
         self.follow_requests(cx);
         let shown = self.shown_chat_id(cx);
         let rpc = self.stores.connection.read(cx).rpc();
-        self.shown_report
-            .report(shown, &rpc, cx, |panel| &mut panel.shown_report);
+        let changed = (self.shown_report).report(shown, &rpc, cx, |panel| &mut panel.shown_report);
+        if changed {
+            crate::desktop::seen_changed(cx);
+        }
     }
 
     /// The app quits: the chat the panel shows is left, by a read the quit

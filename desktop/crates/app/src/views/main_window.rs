@@ -4006,6 +4006,12 @@ mod capabilities_tests;
 mod area_toasts_tests;
 
 #[cfg(test)]
+mod banner_tests;
+
+#[cfg(test)]
+mod held_question_tests;
+
+#[cfg(test)]
 mod request_keys_tests;
 
 #[cfg(test)]

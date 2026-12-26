@@ -1770,17 +1770,17 @@ impl ShownReport {
         self.sends += 1;
     }
 
-    /// Tells the daemon the view shows `shown`, unless it was the last chat
-    /// told. `of` finds this report in the view, for the daemon's answer.
+    /// Tells the daemon the view shows `shown`: false where it was told that
+    /// last. `of` finds this report in the view, for the daemon's answer.
     pub fn report<V: 'static>(
         &mut self,
         shown: Option<String>,
         rpc: &Rpc,
         cx: &mut Context<V>,
         of: fn(&mut V) -> &mut ShownReport,
-    ) {
+    ) -> bool {
         if self.sent.as_ref() == Some(&shown) {
-            return;
+            return false;
         }
         self.sent = Some(shown.clone());
         self.sends += 1;
@@ -1792,16 +1792,16 @@ impl ShownReport {
         cx.spawn(async move |this: WeakEntity<V>, cx: &mut AsyncApp| {
             if let Err(e) = call.await {
                 log::warn!("chats.setShown: {e}");
-                this.update(cx, |view, _| {
+                let _ = this.update(cx, |view, _| {
                     let report = of(view);
                     if report.sends == send {
                         report.sent = None;
                     }
-                })
-                .ok();
+                });
             }
         })
         .detach();
+        true
     }
 }
 
