@@ -992,8 +992,7 @@ void main() {
       // Agreed to, with the Hermes model picked again since.
       pick.set(hermes);
       await prepared(EarlierMessagesYes(earlier));
-      check(bound.asked).isEmpty();
-      check(bound.config.switchedTo).isEmpty();
+      check([...bound.asked, ...bound.config.switchedTo]).isEmpty();
     });
 
     test('does not send into a chat opened during the switch', () async {
