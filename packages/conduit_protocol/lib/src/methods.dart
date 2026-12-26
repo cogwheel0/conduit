@@ -881,6 +881,9 @@ abstract final class ConduitMethods {
   /// An embed's page. `rpc.invalidParams` for an MCP App, or for no page.
   static const String embedsDocument = 'embeds.document';
 
+  /// A file's text as a page: HTML a model wrote, say.
+  static const String embedsHtmlFile = 'embeds.htmlFile';
+
   static const String embedsArtifact = 'embeds.artifact';
   static const String embedsArtifactMessage = 'embeds.artifactMessage';
 

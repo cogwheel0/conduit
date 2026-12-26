@@ -894,6 +894,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'embedDocument': EmbedDocument.fromJson,
       'madeArtifact': MadeArtifactDto.fromJson,
       'madeItem': MadeItemDto.fromJson,
+      'htmlFileQuery': HtmlFileQuery.fromJson,
+      'htmlFileDocument': HtmlFileDocument.fromJson,
       'artifactDocumentQuery': ArtifactDocumentQuery.fromJson,
       'artifactDocument': ArtifactDocument.fromJson,
       'artifactPageMessage': ArtifactPageMessage.fromJson,

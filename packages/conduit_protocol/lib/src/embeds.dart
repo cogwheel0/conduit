@@ -39,6 +39,63 @@ abstract class EmbedDocument with _$EmbedDocument {
       _$EmbedDocumentFromJson(json);
 }
 
+/// Params for `embeds.htmlFile`: a file's [text], with the name and type its
+/// holder gives it. The text is untrusted.
+@freezed
+@redactedOutsideDart
+abstract class HtmlFileQuery with _$HtmlFileQuery {
+  const HtmlFileQuery._();
+
+  const factory HtmlFileQuery({
+    required String name,
+    @Default('') String contentType,
+    required String text,
+  }) = _HtmlFileQuery;
+
+  factory HtmlFileQuery.fromJson(Map<String, dynamic> json) =>
+      _$HtmlFileQueryFromJson(json);
+
+  @override
+  String toString() => 'HtmlFileQuery(<redacted>)';
+}
+
+/// Reply to `embeds.htmlFile`: the file as a page that loads nothing. Without
+/// [html] there is its source alone.
+@freezed
+@redactedOutsideDart
+abstract class HtmlFileDocument with _$HtmlFileDocument {
+  const HtmlFileDocument._();
+
+  const factory HtmlFileDocument({
+    /// The page, to load as a string. Null for a file that is no HTML, or one
+    /// that is [tooLong].
+    String? html,
+
+    /// The address to load [html] at.
+    @Default('') String baseUrl,
+
+    /// Run this in every frame, before the page's own scripts.
+    @Default('') String frameScripts,
+
+    /// WebKit content rules (a rule list's JSON) that hold the page to no host:
+    /// set them before the page loads, and load none where they can't be set.
+    @Default('') String contentRules,
+
+    /// An HTML file too long to be drawn: say so above its source.
+    @Default(false) bool tooLong,
+
+    /// It would load something it doesn't hold itself: say that parts of it may
+    /// be missing.
+    @Default(false) bool missesParts,
+  }) = _HtmlFileDocument;
+
+  factory HtmlFileDocument.fromJson(Map<String, dynamic> json) =>
+      _$HtmlFileDocumentFromJson(json);
+
+  @override
+  String toString() => 'HtmlFileDocument(<redacted>)';
+}
+
 /// Params for `embeds.artifact`: an artifact as an answer's block named it.
 @freezed
 abstract class ArtifactDocumentQuery with _$ArtifactDocumentQuery {

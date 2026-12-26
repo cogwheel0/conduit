@@ -1620,6 +1620,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   }
 }''',
 
+  'htmlFileQuery': r'''
+{
+  "name": "tides.html",
+  "contentType": "text/html",
+  "text": "<h1>High water</h1>"
+}''',
+
+  'htmlFileDocument': r'''
+{
+  "html": "<!DOCTYPE html><h1>High water</h1>",
+  "baseUrl": "https://embed.conduit.local/",
+  "frameScripts": "start();",
+  "contentRules": "[]",
+  "tooLong": false,
+  "missesParts": true
+}''',
+
   'chatUsage': r'''
 {
   "generationPerSecond": 42.5,
