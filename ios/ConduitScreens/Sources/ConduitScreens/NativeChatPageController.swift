@@ -1264,7 +1264,7 @@
     /// Sends `words` in the app's open chat. `typed` is the composer's text
     /// when it sent them (a follow-up sends none): cleared at once, as
     /// Flutter's composer clears, and put back if the send is refused.
-    func send(_ words: String, typed: String?, compare: [String] = []) {
+    func send(_ words: String, typed: String?, compare: [String] = [], agreed: String? = nil) {
       guard let model, let transcript, ComposerRules.sends(dictation: facts.dictation) else { return }
       // A send of the draft: the app notes its saved recordings, and
       // discards them once the send is taken, as its own send does.
@@ -1289,7 +1289,7 @@
       Task { [weak self] in
         do {
           try await model.send(
-            words, typed: typed, files: files, shownTray: shown, followUp: typed == nil, compare: compare)
+            words, typed: typed, files: files, shownTray: shown, followUp: typed == nil, compare: compare, agreed: agreed)
           settle(true)
         } catch let held as RefusalHeldAside {
           settle(false)
@@ -1312,7 +1312,7 @@
           {
             self.putBack(back, chatId: model.chatId)
           }
-          if same { self.compareRefused(reason, conversation) }
+          if same { self.sendRefused(reason, words, typed: typed, conversation) }
         }
       }
     }

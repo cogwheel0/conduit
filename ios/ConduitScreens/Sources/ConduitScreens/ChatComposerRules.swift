@@ -183,8 +183,8 @@ public enum RefusalLog {
   /// The `reason` words the services refuse turns and messages with.
   static let reasons = Set(BackendRefusal.allCases.filter { $0 != .modelGone }.map(\.rawValue)).union([
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
-    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
-    "superseded", "temporaryChatNotAllowed", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
+    "earlierMessagesNotSent", "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
+    "superseded", "temporaryChatCannotGoOn", "temporaryChatNotAllowed", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
   ]).union(AlwaysRefusal.reasons)
 
   public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
@@ -222,6 +222,9 @@ public enum NotSent: Equatable, Sendable {
   case libreChatTemporary
   /// A new temporary chat, which the account's server has switched off.
   case temporaryNotAllowed
+  /// A temporary chat that would go on as one of an account that may not have
+  /// them.
+  case temporaryChatCannotGoOn
   /// The tray is not what the page showed (an item gone, or one ready that
   /// it did not name): it shows the tray as it is now.
   case trayChanged
@@ -243,6 +246,10 @@ public enum NotSent: Equatable, Sendable {
   /// The account's settings, which hold a tool server or terminal picked for
   /// it, could not be read.
   case settingsUnread
+  /// To be asked before what a temporary chat told a Direct or Apple model
+  /// goes to the account's server: no row says so, the text goes back, and
+  /// the page asks.
+  case earlierMessages(EarlierMessages)
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
@@ -278,6 +285,10 @@ public enum NotSent: Equatable, Sendable {
       self = .settingsUnread
       return
     }
+    if let earlier = EarlierMessages(args: error.args) {
+      self = .earlierMessages(earlier)
+      return
+    }
     if let refusal = BackendRefusal(args: error.args) {
       self = .backend(refusal)
       return
@@ -300,6 +311,7 @@ public enum NotSent: Equatable, Sendable {
       switch error.args["reason"] {
       case "libreChatTemporaryChat": self = .libreChatTemporary
       case "temporaryChatNotAllowed": self = .temporaryNotAllowed
+      case "temporaryChatCannotGoOn": self = .temporaryChatCannotGoOn
       case "contextNotOffered": self = .contextNotOffered
       // The one refusal of a turn that names none: a server without models.
       case nil: self = .noModels
