@@ -1,6 +1,8 @@
 //! A question whose alert was held back because its chat was seen.
 
-use conduit_protocol::{NotificationRoute, NotifySurface, UiRequest, methods};
+use conduit_protocol::{
+    NotificationRoute, NotificationSettingsDto, NotifySurface, UiRequest, methods,
+};
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::*;
@@ -156,22 +158,103 @@ fn a_question_alerts_when_the_app_loses_the_focus(cx: &mut TestAppContext) {
     }
 }
 
-/// The window loses the key while it is in view and the app active. Hidden or
-/// minimized just after, it can't show a banner. With another window of
-/// Conduit in front instead, it can.
-#[gpui_kit::test]
-fn a_question_alerts_where_the_window_ends_up(cx: &mut TestAppContext) {
-    for hides in [true, false] {
-        let (daemon, _stores, _view, vcx) = held(cx);
-        in_front(true, false, vcx);
-        vcx.deactivate_window();
-        vcx.run_until_parked();
-        if hides {
-            vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
-        }
-        settle(vcx);
-        assert_eq!(asked(&daemon), [!hides], "hides: {hides}");
+/// The window loses the key while it is in view and the app active; then it
+/// goes, or not. Whether the core is told that the app is in front.
+fn told_after_the_key_is_lost(hides: bool, cx: &mut TestAppContext) -> Vec<bool> {
+    let (daemon, _stores, _view, vcx) = held(cx);
+    in_front(true, false, vcx);
+    vcx.deactivate_window();
+    vcx.run_until_parked();
+    if hides {
+        vcx.simulate_visibility_change(gpui_kit::WindowVisibility::Hidden);
     }
+    settle(vcx);
+    asked(&daemon)
+}
+
+/// Hidden with ⌘H or minimized: it can't show a banner any more.
+#[gpui_kit::test]
+fn a_question_alerts_where_a_window_that_hides_ends_up(cx: &mut TestAppContext) {
+    assert_eq!(told_after_the_key_is_lost(true, cx), [false]);
+}
+
+/// Another window of Conduit in front, such as Settings: it still can.
+#[gpui_kit::test]
+fn a_question_alerts_in_the_window_that_stays_in_view(cx: &mut TestAppContext) {
+    assert_eq!(told_after_the_key_is_lost(false, cx), [true]);
+}
+
+/// The window closes while the core is asked: its banner would go with it, so
+/// the question is asked about again.
+#[gpui_kit::test]
+fn a_banner_for_a_window_that_closed_is_asked_about_again(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    let slow = daemon.hold::<methods::NotificationsRoute>();
+    let note = AreaItem::Note("n1".into());
+    stores.navigation.update(vcx, |n, cx| n.open_item(note, cx));
+    settle(vcx);
+    assert_eq!(asked(&daemon), [true]);
+    vcx.update(|_, cx| crate::desktop::main_should_close(cx));
+    vcx.run_until_parked();
+    drop(slow);
+    vcx.run_until_parked();
+    assert!(notices(&stores, vcx).is_empty());
+    settle(vcx);
+    assert_eq!(asked(&daemon), [true, false]);
+}
+
+/// The settings refused the alert while the chat was in view: it is not asked
+/// for again on leaving, though they allow it by then.
+#[gpui_kit::test]
+fn an_alert_the_settings_refused_stays_refused(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    vcx.update(|_, cx| alerts::settled("r1", cx));
+    daemon.returns::<methods::NotificationsRoute>(NotificationRoute {
+        surface: NotifySurface::Suppressed,
+        ..Default::default()
+    });
+    let allow = |waiting: bool, vcx: &mut VisualTestContext| {
+        daemon.returns::<methods::NotificationsGet>(NotificationSettingsDto {
+            waiting,
+            ..crate::stores::notifications::desktop_defaults()
+        });
+        stores.notifications.update(vcx, |s, cx| s.refresh(cx));
+        vcx.run_until_parked();
+    };
+    allow(false, vcx);
+    vcx.update(|_, cx| alerts::asked(&question("c1"), cx));
+    vcx.executor()
+        .advance_clock(crate::shell::notify::WAITING_GRACE);
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
+    allow(true, vcx);
+    stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+    settle(vcx);
+    assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
+}
+
+/// Back in the chat while macOS asks whether Conduit may notify: nothing is
+/// posted, and the next time of leaving alerts.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_notification_is_not_posted_for_a_chat_seen_by_then(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    let leave = |vcx: &mut VisualTestContext| {
+        let note = AreaItem::Note("n1".into());
+        stores.navigation.update(vcx, |n, cx| n.open_item(note, cx));
+        settle(vcx);
+    };
+    let due = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| alerts::still_due("waiting:c1", &None, cx))
+    };
+    leave(vcx);
+    assert!(due(vcx));
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    settle(vcx);
+    assert!(!due(vcx));
+    assert_eq!(asked(&daemon), [true]);
+    leave(vcx);
+    assert_eq!(asked(&daemon), [true, true]);
 }
 
 /// Asked while its chat had an id of this device, and due once it has the

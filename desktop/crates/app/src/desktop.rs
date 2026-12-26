@@ -1748,7 +1748,8 @@ fn post(n: notify::Notification, raised_for: RaisedFor, cx: &mut App) {
             }
             let (accounts, asked) = raised_for;
             let sent = cx.update(|cx| {
-                if !still_in_charge(&accounts, &asked, cx) || !alerts::still_wanted(&n.id, cx) {
+                if !still_in_charge(&accounts, &asked, cx) || !alerts::still_due(&n.id, &asked, cx)
+                {
                     return None;
                 }
                 cx.try_global::<Desktop>()

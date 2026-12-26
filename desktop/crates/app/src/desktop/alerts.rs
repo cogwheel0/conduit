@@ -101,21 +101,22 @@ fn grace(request_id: String, cx: &mut App) {
 }
 
 fn due(request_id: &str, generation: u64, raised_for: Option<String>, cx: &mut App) {
-    // Its chat may have got the server's id since it was asked.
-    let asked_in = cx
-        .default_global::<WaitingQuestions>()
-        .0
-        .chat_of(request_id);
-    let now = asked_in.map(|chat| today(&chat, cx));
-    let questions = &mut cx.default_global::<WaitingQuestions>().0;
-    if let Some(chat) = now {
-        questions.in_chat(request_id, chat);
-    }
+    let questions = questions_of_today(cx);
     let Some(chat_id) = questions.due(request_id, generation) else {
         return;
     };
     let asked = notify::waiting_route(&chat_id, &on_screen(cx));
     route(request_id, chat_id, asked, generation, raised_for, cx);
+}
+
+/// The questions, each in its chat of today: it may have got the server's id
+/// since they were asked.
+fn questions_of_today(cx: &mut App) -> &mut Waiting {
+    let mut questions = std::mem::take(&mut cx.default_global::<WaitingQuestions>().0);
+    questions.moved(|id| today(id, cx));
+    let held = &mut cx.default_global::<WaitingQuestions>().0;
+    *held = questions;
+    held
 }
 
 /// The id chat `id` has by now (`route.remap`).
@@ -154,22 +155,44 @@ pub(crate) fn hold_for_test(request: &UiRequest, cx: &mut App) {
 /// Asks the core again about the questions held back in chats that are not
 /// seen any more ([`on_screen`], as for the first time).
 fn left(cx: &mut App) {
-    let Some(state) = cx.try_global::<AppState>() else {
+    if !cx.has_global::<AppState>() {
         return;
-    };
-    let router = state.stores.router.clone();
+    }
     let on_screen = on_screen(cx);
     let mut questions = std::mem::take(&mut cx.default_global::<WaitingQuestions>().0);
-    let routes = questions.left(
-        |id| router.read(cx).resolve(id),
-        |chat| on_screen.shows(chat),
-    );
+    let routes = questions.left(|id| today(id, cx), |chat| on_screen.shows(chat));
     let generation = questions.generation();
     cx.default_global::<WaitingQuestions>().0 = questions;
     for (request_id, chat_id, raised_for) in routes {
         let asked = notify::waiting_route(&chat_id, &on_screen);
         route(&request_id, chat_id, asked, generation, raised_for, cx);
     }
+}
+
+/// Whether the settings let a waiting chat alert.
+fn alerts_on(cx: &App) -> bool {
+    cx.try_global::<AppState>().is_some_and(|state| {
+        let settings = state.stores.notifications.read(cx).settings();
+        settings.enabled && settings.waiting
+    })
+}
+
+/// The alert for a question waiting in `chat_id`.
+fn alert(chat_id: &str, cx: &App) -> notify::Notification {
+    let title = chat_title(chat_id, cx);
+    let l10n = cx.l10n().clone();
+    let (untitled, waiting) = (
+        l10n.desktop_new_conversation(),
+        l10n.notification_waiting_body(),
+    );
+    notify::waiting_notification(
+        chat_id,
+        title.as_deref(),
+        &notify::WaitingWords {
+            untitled: &untitled,
+            waiting: &waiting,
+        },
+    )
 }
 
 /// Asks the core about `request_id`'s alert, and shows its answer.
@@ -181,20 +204,6 @@ fn route(
     raised_for: Option<String>,
     cx: &mut App,
 ) {
-    let title = chat_title(&chat_id, cx);
-    let l10n = cx.l10n().clone();
-    let (untitled, waiting) = (
-        l10n.desktop_new_conversation(),
-        l10n.notification_waiting_body(),
-    );
-    let n = notify::waiting_notification(
-        &chat_id,
-        title.as_deref(),
-        &notify::WaitingWords {
-            untitled: &untitled,
-            waiting: &waiting,
-        },
-    );
     let Some(state) = cx.try_global::<AppState>() else {
         return;
     };
@@ -212,25 +221,35 @@ fn route(
                 );
             // Seen while the core was asked, under its id of today: nothing to
             // show, while it is.
-            let seen = in_charge && on_screen(cx).shows(&today(&chat_id, cx));
+            let screen = on_screen(cx);
+            let seen = in_charge && screen.shows(&today(&chat_id, cx));
+            // The window its banner was for has gone since: asked again.
+            let missed =
+                asked.foreground && answer.surface == NotifySurface::Banner && !screen.banner_seen;
+            // Refused for being seen, not by the settings, which is final.
+            let hold = asked.viewing && !shows && alerts_on(cx);
             // Answered meanwhile: nothing to show either.
-            let questions = &mut cx.default_global::<WaitingQuestions>().0;
-            if shows && seen {
+            let questions = questions_of_today(cx);
+            if shows && (seen || missed) {
                 questions.held_back(&request_id, generation, raised_for);
+                if !seen {
+                    seen_changed(cx);
+                }
                 return;
             }
-            let open = if asked.viewing && in_charge && !shows {
+            let chat = if hold && in_charge {
                 let open = questions.held_back(&request_id, generation, raised_for.clone());
                 // Left meanwhile: nothing tells it again.
                 if !seen {
                     seen_changed(cx);
                 }
-                open
+                open.then_some(chat_id)
             } else {
                 questions.routed(&request_id, generation, shows)
             };
-            if open && in_charge {
-                let open_chat = OpenRequest::Chat { id: chat_id };
+            if let Some(chat) = chat.filter(|_| in_charge) {
+                let n = alert(&chat, cx);
+                let open_chat = OpenRequest::Chat { id: chat };
                 present(
                     answer,
                     n,
@@ -286,6 +305,26 @@ pub(super) fn still_wanted(identifier: &str, cx: &mut App) -> bool {
     cx.default_global::<WaitingQuestions>()
         .0
         .wanted(identifier, &settings)
+}
+
+/// Whether the notification `identifier`, about to be posted for the account
+/// `raised_for`, is still to be: [`still_wanted`], and its chat not seen since
+/// (macOS may have asked for the permission meanwhile). Seen, its questions
+/// are held back again.
+#[cfg(target_os = "macos")]
+pub(crate) fn still_due(identifier: &str, raised_for: &Option<String>, cx: &mut App) -> bool {
+    if !still_wanted(identifier, cx) {
+        return false;
+    }
+    let seen = notify::waiting_chat_of(identifier)
+        .is_some_and(|chat| on_screen(cx).shows(&today(chat, cx)));
+    if seen {
+        withdraw(identifier, cx);
+        cx.default_global::<WaitingQuestions>()
+            .0
+            .unposted(identifier, raised_for);
+    }
+    !seen
 }
 
 /// The notification `identifier` was handed to macOS: one no longer wanted
