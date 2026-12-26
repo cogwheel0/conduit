@@ -1,3 +1,10 @@
+/// Marks a usage as a Hermes turn's: its counts are over all the model calls of
+/// the turn, so they say nothing of the context window.
+const String kHermesTurnUsageKey = 'hermes_turn';
+
+/// Hermes's own tokens per second over its last model calls, in such a usage.
+const String kHermesRecentCallsSpeedKey = 'hermes_recent_calls_per_second';
+
 /// What an answer's `usage` block says, reduced to the figures people read.
 ///
 /// Providers report usage in at least four shapes: OpenAI's token counts,
@@ -17,6 +24,7 @@ class UsageSummary {
     this.queueSeconds,
     this.loadSeconds,
     this.contextTokens,
+    this.hermesRecentCallsPerSecond,
     this.incomplete = false,
   });
 
@@ -50,6 +58,11 @@ class UsageSummary {
   /// model's context length, which the usage does not carry.
   final int? contextTokens;
 
+  /// Tokens per second as Hermes itself reports them: an average over its last
+  /// model calls, ten at most, without the time its tools took. Not this
+  /// answer's speed, so never shown as [generationPerSecond].
+  final double? hermesRecentCallsPerSecond;
+
   /// Whether Open WebUI marked the usage `incomplete`: some steps of the
   /// reply, a tool round say, reported none, so the figures may be low.
   final bool incomplete;
@@ -63,7 +76,8 @@ class UsageSummary {
       totalTokens == null &&
       totalSeconds == null &&
       queueSeconds == null &&
-      loadSeconds == null;
+      loadSeconds == null &&
+      hermesRecentCallsPerSecond == null;
 
   factory UsageSummary.fromUsage(Map<String, dynamic> usage) {
     num? read(String key) => _number(usage[key]);
@@ -153,14 +167,15 @@ class UsageSummary {
     // (cache_n).
     num? both(num? prompt, num? answer) =>
         prompt != null && answer != null ? prompt + answer : null;
-    final contextCount =
-        both(promptTokens, completionTokens) ??
-        both(promptEvalCount, evalCount) ??
-        both(
-          promptN == null ? null : promptN + (read('cache_n') ?? 0),
-          predictedN,
-        ) ??
-        both(inputTokens, outputTokens);
+    final contextCount = usage[kHermesTurnUsageKey] == true
+        ? null
+        : both(promptTokens, completionTokens) ??
+              both(promptEvalCount, evalCount) ??
+              both(
+                promptN == null ? null : promptN + (read('cache_n') ?? 0),
+                predictedN,
+              ) ??
+              both(inputTokens, outputTokens);
 
     double? seconds;
     if (totalDuration != null && totalDuration > 0) {
@@ -195,6 +210,7 @@ class UsageSummary {
       contextTokens: contextCount != null && contextCount > 0
           ? contextCount.toInt()
           : null,
+      hermesRecentCallsPerSecond: read(kHermesRecentCallsSpeedKey)?.toDouble(),
       incomplete: usage['incomplete'] == true,
     );
   }

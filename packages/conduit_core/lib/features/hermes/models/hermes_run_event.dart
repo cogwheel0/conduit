@@ -282,6 +282,24 @@ final class HermesFinalOutput extends HermesRunEvent {
   final String text;
 }
 
+/// What the turn took, told as it ends and before [HermesRunDone]; not told
+/// where Hermes does not say it.
+final class HermesTurnUsage extends HermesRunEvent {
+  const HermesTurnUsage({
+    required this.inputTokens,
+    required this.outputTokens,
+    this.recentCallsTokensPerSecond,
+  });
+
+  /// Over all the turn's model calls.
+  final int inputTokens;
+  final int outputTokens;
+
+  /// Hermes's own average over the last model calls, ten at most, the time its
+  /// tools took left out. Some of them can be of earlier turns.
+  final double? recentCallsTokensPerSecond;
+}
+
 /// The stored row of the turn's prompt (`messages.id`), as the Desktop
 /// Gateway's receipt names it (`message.complete.persisted_turn`).
 final class HermesPromptStored extends HermesRunEvent {

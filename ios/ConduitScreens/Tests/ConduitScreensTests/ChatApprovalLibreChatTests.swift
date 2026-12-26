@@ -288,6 +288,27 @@ final class ChatApprovalLibreChatTests: XCTestCase {
     XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "answer", text: "Fern Cove"))
   }
 
+  func testACardPutAgainForTailscaleSaysWhyAndKeepsWhatWasSent() async {
+    let heldBack: [String: JSONValue] = [
+      "failed": .bool(true),
+      "heldBack": .object(["reason": .string("noRoute"), "routing": .string("always")]),
+    ]
+    tool("t-1")
+    _ = await model.decide("t-1", "respond", text: "High at noon")
+    settled("t-1")
+    tool("t-2", marks: heldBack)
+    XCTAssertEqual(model.libreChatTool?.heldBack, .noRoute)
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "respond", text: "High at noon"))
+    settled("t-2")
+
+    question("q-1", marks: ["failed": .bool(true)])
+    XCTAssertEqual(model.question?.libreChat?.failed, true)
+    XCTAssertNil(model.question?.libreChat?.heldBack)
+    settled("q-1")
+    question("q-2", marks: heldBack)
+    XCTAssertEqual(model.question?.libreChat?.heldBack, .noRoute)
+  }
+
   /// The session ends while the answer is out: the new session's card comes
   /// before the failed call returns. What was typed still comes back, onto
   /// the card already shown and onto that card again later.
