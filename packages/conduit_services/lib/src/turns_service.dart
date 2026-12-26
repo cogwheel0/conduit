@@ -1156,7 +1156,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     if (previous?.id == next?.id) return;
     if (!isActiveConversationInPlaceRemap(_container, previous?.id, next?.id)) {
-      if (TemporaryChats.isUnstored(previous)) temporary.left(previous!.id);
+      if (TemporaryChats.isUnstored(previous)) {
+        final deleted = _container.read(deletedTemporaryChatsProvider);
+        deleted.contains(previous!.id)
+            ? temporary.delete(previous.id)
+            : temporary.left(previous.id);
+      }
       _events.emit(
         ConduitEventSpecs.chatsOpenChanged,
         OpenChat(chatId: next?.id),

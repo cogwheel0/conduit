@@ -119,6 +119,11 @@ final class FakeOwuiChats {
   Completer<String>? chatSaved;
   Map<String, dynamic>? lastSave;
 
+  /// While set, a chat's delete (`DELETE /api/v1/chats/{id}`) waits for it;
+  /// [chatDeleteAsked] completes as one reaches it.
+  Completer<void>? holdChatDeletes;
+  Completer<void> chatDeleteAsked = Completer<void>();
+
   /// While set, a message delete (`DELETE /api/v1/chats/{id}/messages/{id}`)
   /// is done, and its answer waits for it. [messageDeleteAsked] completes as
   /// one is done, held or not.
@@ -380,6 +385,7 @@ final class FakeOwuiChats {
       holdChatReads,
       holdChatSaves,
       holdNewChats,
+      holdChatDeletes,
       holdMessageDeletes,
       ..._holds.values,
       ..._streamHolds,
@@ -1009,6 +1015,8 @@ final class FakeOwuiChats {
         chatDeleted != null &&
         stored.containsKey(chatDeleted[1])) {
       await request.drain<void>();
+      if (!chatDeleteAsked.isCompleted) chatDeleteAsked.complete();
+      await holdChatDeletes?.future;
       stored.remove(chatDeleted[1]);
       return json(true);
     }
