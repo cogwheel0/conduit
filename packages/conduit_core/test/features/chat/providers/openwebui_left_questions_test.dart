@@ -224,7 +224,14 @@ void main() {
         time.elapse(const Duration(seconds: 119));
         check(answers).isEmpty();
         time.elapse(const Duration(seconds: 1));
-        check(answers).length.equals(1);
+        // As Open WebUI's own page answers what is cancelled there.
+        check(answers).deepEquals([
+          switch (type) {
+            'request:user_input' => {'status': 'cancelled', 'answers': {}},
+            'request:elicitation' => {'action': 'cancel'},
+            _ => false,
+          },
+        ]);
         time.flushMicrotasks();
         check(marked()).isEmpty();
         opens('chat-1');
