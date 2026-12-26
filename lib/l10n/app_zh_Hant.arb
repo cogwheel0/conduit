@@ -4451,6 +4451,24 @@
   "chatCompareSecondModel": "第二個模型",
   "chatCompareChooseModel": "選擇模型",
   "chatCompareStart": "比較",
+  "chatCompareOnlySearches": "只有 {model} 會搜尋網頁。",
+  "@chatCompareOnlySearches": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
+  "chatCompareOnlyDraws": "只有 {model} 會產生圖片。",
+  "@chatCompareOnlyDraws": {
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Tide"
+      }
+    }
+  },
   "chatCompareErrorUnavailable": "此聊天中無法比較模型。",
   "chatCompareErrorModelUnavailable": "{count, plural, other{{models} 在此伺服器上無法使用。}}",
   "@chatCompareErrorModelUnavailable": {
@@ -4816,6 +4834,7 @@
   "computerZoom": "放大",
   "temporaryChatsTurnedOff": "您的伺服器已為您的帳戶關閉暫時聊天。",
   "temporaryChatNotAllowed": "您的伺服器已為您的帳戶關閉暫時聊天。請關閉暫時聊天後再傳送。",
+  "temporaryChatCannotGoOn": "您的伺服器已為您的帳戶關閉暫時聊天。如需使用此模型傳送，請先儲存聊天，或選擇不屬於此伺服器的模型。",
   "temporaryChatFileNotUploaded": "您的伺服器已為您的帳戶關閉暫時聊天，因此此檔案未上傳。請在暫時聊天關閉的狀態下移除該檔案，然後重新加入。",
   "libreChatTemporaryChatOff": "LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。",
   "libreChatTitle": "LibreChat",
