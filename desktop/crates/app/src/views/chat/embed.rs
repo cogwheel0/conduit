@@ -326,7 +326,7 @@ impl EmbedView {
                 }
             },
             _ => (
-                preview::embed_document(&source, &self.embed.args_text, &theme),
+                preview::embed_document(&source, &self.embed.args_text, theme.dark),
                 false,
             ),
         };

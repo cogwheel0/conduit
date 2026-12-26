@@ -19,7 +19,7 @@ use crate::stores::accounts::InSession;
 use crate::views::chat::embed::{PageMessage, page_message};
 use crate::views::chat::inline_web::{InlineWebView, inline_web};
 use crate::views::chat::link_question::LinkQuestion;
-use crate::views::chat::preview::{self, PreviewTheme};
+use crate::views::chat::preview;
 
 const HEIGHT: f32 = 440.;
 
@@ -131,9 +131,7 @@ impl HtmlPage {
         let text = self.text.clone();
         // The paper a browser puts behind a page that names no colour of its
         // own, in the dark too, as on the phones.
-        let document = cx.background_spawn(async move {
-            preview::embed_document(&text, "", &PreviewTheme::plain(false))
-        });
+        let document = cx.background_spawn(async move { preview::file_document(&text) });
         self._made = Some(cx.spawn_in(window, async move |this, cx| {
             let document = document.await;
             this.update_in(cx, |page, window, cx| page.load(&document, window, cx))
