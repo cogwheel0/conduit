@@ -7,8 +7,8 @@ import 'package:test/test.dart';
 /// The desktop app as a call sees it: answers `calls.command` and
 /// `speech.command` at once, and says what the test tells it to.
 final class CallWindow {
-  CallWindow(this.bus, this.calls, this.speech) {
-    bus.attach('window', _deliver);
+  CallWindow(this.bus, this.calls, this.speech, {String name = 'window'}) {
+    bus.attach(name, _deliver);
   }
 
   final EventBus bus;
@@ -34,17 +34,42 @@ final class CallWindow {
   int speechStops = 0;
   CallState? last;
 
+  final _waits = <(bool Function(), Completer<void>)>[];
+
+  /// Completes once [holds] is so of what this window was told or asked, looked
+  /// at again with each of those.
+  Future<void> reaches(bool Function() holds) {
+    final reached = Completer<void>();
+    _waits.add((holds, reached));
+    _look();
+    return reached.future;
+  }
+
+  void _look() => _waits.removeWhere((wait) {
+    final (holds, reached) = wait;
+    if (!holds()) return false;
+    reached.complete();
+    return true;
+  });
+
   void _deliver(EventEnvelope envelope) {
     events.add(envelope.event);
     switch (envelope.event) {
       case ConduitEvents.callsChanged:
         last = CallState.fromJson(envelope.payload);
+        _look();
       case ConduitEvents.callsCommand:
         final command = CallCommand.fromJson(envelope.payload);
-        scheduleMicrotask(() => _call(command));
+        scheduleMicrotask(() {
+          _call(command);
+          _look();
+        });
       case ConduitEvents.speechCommand:
         final command = SpeechCommand.fromJson(envelope.payload);
-        scheduleMicrotask(() => _speech(command));
+        scheduleMicrotask(() {
+          _speech(command);
+          _look();
+        });
     }
   }
 

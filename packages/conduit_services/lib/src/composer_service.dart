@@ -272,6 +272,18 @@ final class ComposerService {
           )
         : const <QuickPillCandidate>[];
     final voiceCall = await _voiceCallAdmitted(answersFor);
+    // As the send takes it: a Direct model on this computer, a LibreChat or a
+    // Hermes one would refuse it.
+    final takesContext =
+        _container.read(apiServiceProvider) != null &&
+        (model == null ||
+            chatSendTakesContext(
+              chatSendRouteFactsFor(
+                _container,
+                chat: conversation,
+                model: model,
+              ),
+            ));
     // A chat a coding agent answers takes only new messages at its end.
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
@@ -330,6 +342,7 @@ final class ComposerService {
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
       voiceCall: voiceCall,
+      dictation: dictationAllowedFor(read, answersFor),
       webSearch: webSearch,
       imageGeneration: imageGeneration,
       tools: tools,
@@ -352,22 +365,13 @@ final class ComposerService {
         files: hermes ? hermesFiles != false : kinds.file,
         serverFiles: kinds.serverFile,
         images: hermes ? hermesFiles != false : kinds.image,
-        webPage: kinds.web,
+        webPage: kinds.web && webPagesAllowedFor(read, answersFor),
         mcpContent: kinds.mcpContent,
+        notesAndKnowledge:
+            takesContext && attachingAllowedFor(read, answersFor),
       ),
       skills: openWebUi,
-      // As the send takes it: a Direct model on this computer, a LibreChat
-      // or a Hermes one would refuse it.
-      context:
-          _container.read(apiServiceProvider) != null &&
-          (model == null ||
-              chatSendTakesContext(
-                chatSendRouteFactsFor(
-                  _container,
-                  chat: conversation,
-                  model: model,
-                ),
-              )),
+      context: takesContext,
       notes: _container.read(notesFeatureEnabledProvider),
       // Users and channels are Open WebUI's, and a turn that never reaches
       // the server would carry their tokens as plain text.
@@ -407,6 +411,44 @@ final class ComposerService {
             targetId: pill.targetId,
           ),
       ],
+    );
+  }
+
+  /// `composer.comparison`. A model or a chat that isn't found has nothing
+  /// said of it: the send refuses it with its reason.
+  Future<ComparisonFeaturesDto> comparison(ComparisonQuery query) async {
+    final account = AccountScope.capture(_container);
+    await Future.wait<Object?>(<Future<Object?>>[
+      _settle(backendConfigProvider.future),
+      _settle(userPermissionsProvider.future),
+      _settle(modelsProvider.future),
+    ]);
+    account.require('the chat is read');
+    final chatId = query.chatId;
+    final read = chatId == null ? null : await _conversation(chatId);
+    final models = <Model?>[
+      for (final id in query.models) await _shownModel(id),
+    ];
+    account.require('the comparison is answered');
+    if (read?.unread == true ||
+        models.indexed.any((entry) => entry.$2?.id != query.models[entry.$1])) {
+      return const ComparisonFeaturesDto();
+    }
+    // In the app's new chat the send puts the settings it carries, if any,
+    // over the ones kept there.
+    final own = query.chatParams ?? const <String, dynamic>{};
+    final (:webSearch, :images) = await comparisonFeaturesFor(
+      _container,
+      models.nonNulls.toList(),
+      chat: read?.chat,
+      newChatParams: query.openChat && own.isEmpty ? null : own,
+    );
+    account.require('the comparison is answered');
+    bool shows(ProviderListenable<bool> on) =>
+        !query.openChat || _container.read(on);
+    return ComparisonFeaturesDto(
+      webSearch: shows(webSearchEnabledProvider) ? webSearch : const [],
+      images: shows(imageGenerationEnabledProvider) ? images : const [],
     );
   }
 

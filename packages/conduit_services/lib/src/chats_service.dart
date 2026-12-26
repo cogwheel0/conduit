@@ -480,7 +480,8 @@ final class ChatsService {
 
     follow(openWebUiChatActionAllowedProvider('export'));
     follow(openWebUiChatPermissionsProvider);
-    follow(libreChatCapabilitiesProvider);
+    // As last loaded: a read that fails and is retried says nothing new.
+    follow(libreChatCapabilitiesProvider.select((state) => state.value));
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
@@ -855,6 +856,7 @@ final class ChatsService {
             id: id,
             title: title,
             updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+            menu: const ChatMenuAbilities(delete: true),
           ),
           messages: parsedMessages,
           // Its history's actions, its agent's work, and its context
@@ -899,6 +901,7 @@ final class ChatsService {
           title: title,
           updatedAtMs: now.millisecondsSinceEpoch,
           folderId: folderId,
+          menu: const ChatMenuAbilities(delete: true),
         ),
         messages: parsedMessages,
         temporary: true,
@@ -1547,16 +1550,33 @@ final class ChatsService {
 
   Future<ChatList> delete(String id) async {
     if (_moved(id) case final moved?) id = await moved;
-    id = _temporary.currentId(id);
-    // Never on the server: forgetting it here is the whole delete.
-    if (_temporary.contains(id)) {
-      _temporary.delete(id);
-      await directFiles?.releaseChat(id);
-      _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id));
-      return _refresh();
-    }
-    await _deleteConversation(id);
+    await _deleteNow(id);
     return _refresh();
+  }
+
+  /// Deletes the chat [id] names now ([TemporaryChats.now]).
+  Future<void> _deleteNow(String id) async {
+    bool isOpen(String id) =>
+        _container.read(activeConversationProvider)?.id == id;
+    final now = _temporary.now(id, isOpen: isOpen);
+    switch (now) {
+      // Never on the server: forgetting it here is the whole delete.
+      case TemporaryChatKept(:final chatId):
+        _temporary.delete(chatId);
+        // The app's own page, where it shows the chat.
+        if (isOpen(chatId)) {
+          await mutations.deleteConversation(_container, chatId);
+        }
+        await directFiles?.releaseChat(chatId);
+        _events?.emit(
+          ConduitEventSpecs.chatsChanged,
+          ChatsChanged(chatId: chatId),
+        );
+      case TemporaryChatEnded(:final chatId):
+        await directFiles?.releaseChat(chatId);
+      case NoTemporaryChat(:final chatId):
+        await _deleteConversation(chatId);
+    }
   }
 
   /// Deletes through the core, with [id] scoped to LibreChat when this
@@ -1612,7 +1632,7 @@ final class ChatsService {
           case BulkChatAction.unarchive:
             await _archive(id, false);
           case BulkChatAction.delete:
-            await _deleteConversation(id);
+            await _deleteNow(id);
           case BulkChatAction.move:
             final session = _container.read(openWebUiAuthSessionEpochProvider);
             await _moveToFolder(id, request.folderId);

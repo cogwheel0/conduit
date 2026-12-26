@@ -996,6 +996,13 @@ Future<String?> _deleteStoredConversation(
     await deleteLibreChatConversation(ref, conversationId);
     return null;
   }
+  // The open temporary chat: closing it is the whole delete.
+  final open = _readProvider(ref, activeConversationProvider);
+  if (identity.storage == null &&
+      open?.id == identity.rawId &&
+      isUnstoredChat(open)) {
+    return null;
+  }
   // Revoke first: a thrown DELETE can still mean the server committed and
   // only its response was lost. A crash must not leave replayable proof for
   // a remotely deleted conversation. Do not restore proof based on an HTTP

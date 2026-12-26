@@ -54,32 +54,42 @@ final class _Box implements ComposerDraftInput {
       this,
       onFailure: (_, _) {},
       boxes: container.read(messageBoxesProvider),
-      listening: () => listening,
+      listening: () => _listening,
     );
     addTearDown(binding.dispose);
-    unawaited(
-      binding.bind(
-        ephemeralComposerDraftContext(
-          scope: 'test',
-          chatId: chatId,
-          session: container,
-        ),
+    bound = binding.bind(
+      ephemeralComposerDraftContext(
+        scope: 'test',
+        chatId: chatId,
+        session: container,
       ),
     );
   }
 
   late final ComposerDraftBinding binding;
-  String text = '';
-  bool listening = false;
+  late final Future<void> bound;
+  void Function()? _changed;
+  String _text = '';
+  bool _listening = false;
+
+  set listening(bool value) {
+    _listening = value;
+    binding.listeningChanged();
+  }
+
+  set text(String value) {
+    _text = value;
+    _changed?.call();
+  }
 
   @override
-  void addListener(void Function() listener) {}
+  void addListener(void Function() listener) => _changed = listener;
   @override
-  void removeListener(void Function() listener) {}
+  void removeListener(void Function() listener) => _changed = null;
   @override
   void replacePlainText(String value) => text = value;
   @override
-  String snapshotDraft() => text;
+  String snapshotDraft() => _text;
   @override
   bool restoreDraft(String snapshot) {
     text = snapshot;
@@ -94,6 +104,8 @@ final class _Settings extends AppSettingsNotifier {
 
   @override
   AppSettings build() => AppSettings(temporaryChatByDefault: _byDefault);
+
+  void turn(bool on) => state = AppSettings(temporaryChatByDefault: on);
 }
 
 final class _Selected extends SelectedModel {
@@ -270,7 +282,7 @@ void main() {
       c.listen(temporaryChatEnabledProvider, (_, _) {});
       check(on()).isTrue();
       box = _Box(c);
-      await pumpEventQueue();
+      await box.bound;
     });
 
     Future<void> denied() async {
@@ -351,8 +363,7 @@ void main() {
           box.text = 'H';
           check(c.read(messageBoxesProvider).beginNewChat).isTrue();
           await box.binding.dispose();
-          _Box(c);
-          await pumpEventQueue();
+          await _Box(c).bound;
         },
       ),
     ]) {
@@ -363,22 +374,115 @@ void main() {
       });
     }
 
-    test('follows the account again once what was in it is out', () async {
+    for (final (what, begin, end)
+        in <(String, void Function(), void Function())>[
+          ('words', () => box.text = 'H', () => box.text = ''),
+          (
+            'dictation without words',
+            () => box.listening = true,
+            () => box.listening = false,
+          ),
+          (
+            'a page',
+            () => c
+                .read(contextAttachmentsProvider.notifier)
+                .addWeb(
+                  displayName: 'Tides',
+                  content: 'High at six.',
+                  url: 'https://tides.example',
+                ),
+            () => c.read(contextAttachmentsProvider.notifier).clear(),
+          ),
+          (
+            'a file',
+            () => c.read(attachedFilesProvider.notifier).addFiles([
+              LocalAttachment(
+                file: File('pubspec.yaml'),
+                displayName: 'tides.txt',
+              ),
+            ]),
+            () => c.read(attachedFilesProvider.notifier).clearAll(),
+          ),
+        ]) {
+      test('follows the account again as $what in it ends', () async {
+        begin();
+        await denied();
+        check(on()).isTrue();
+        end();
+        await pumpEventQueue();
+        check(on()).isFalse();
+      });
+    }
+
+    test('is what a new chat is once emptied, by the setting of now', () async {
       box.text = 'H';
       await denied();
-      check(on()).isTrue();
-      box.text = '';
+      final settings = c.read(appSettingsProvider.notifier) as _Settings;
+      settings.turn(false);
       pick(_direct(DirectModelSource.device));
       await c.pump();
       check(on()).isTrue();
-      pick(_gpt);
+      box.text = '';
+      await pumpEventQueue();
+      check(on()).isFalse();
+      settings.turn(true);
+      box.text = 'H';
+      await pumpEventQueue();
+      check(on()).isFalse();
+      box.text = '';
+      await pumpEventQueue();
+      check(on()).isTrue();
+    });
+
+    // The native page empties the box before the message is handed over.
+    test('stays so while its words are on their way', () async {
+      box.text = 'H';
+      await denied();
+      box.binding.emptyFor(1);
+      await pumpEventQueue();
+      check(on()).isTrue();
+      pick(_direct(DirectModelSource.openWebUi));
+      await c.pump();
+      check(on()).isTrue();
+      // Refused, they come back.
+      box.text = 'H';
+      await pumpEventQueue();
+      check(on()).isTrue();
+    });
+
+    test('follows again after a saved chat was on show', () async {
+      c.read(temporaryChatEnabledProvider.notifier).set(false);
+      final active = c.read(activeConversationProvider.notifier);
+      active.set(
+        Conversation(
+          id: 'chat-1',
+          title: 'Saved',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
       await c.pump();
       check(on()).isFalse();
+      // Deleted, say.
+      active.clear();
+      pick(_direct(DirectModelSource.device));
+      await c.pump();
+      check(on()).isTrue();
+    });
+
+    test('stays as the user set it when the box is emptied', () async {
+      c.read(temporaryChatEnabledProvider.notifier).set(true);
+      box.text = 'H';
+      await denied();
+      box.text = '';
+      await pumpEventQueue();
+      check(on()).isTrue();
     });
 
     test("follows the account whatever another chat's box holds", () async {
-      _Box(c, chatId: 'chat-1').text = 'And egrets?';
-      await pumpEventQueue();
+      final other = _Box(c, chatId: 'chat-1');
+      await other.bound;
+      other.text = 'And egrets?';
       await denied();
       check(on()).isFalse();
     });

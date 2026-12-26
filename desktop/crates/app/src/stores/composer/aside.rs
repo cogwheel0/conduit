@@ -7,6 +7,9 @@
 //! nothing is written over it), with one exception: words from outside that the
 //! user changed are stored in front of it, to outlive the app.
 
+use conduit_protocol::ModelOptionsDto;
+
+use super::settings::Asked;
 use super::*;
 
 /// New Chat's draft while something from outside has the box, and after that
@@ -18,6 +21,8 @@ pub(super) struct Aside {
     model: Option<String>,
     /// Its Chat Settings, and whose they are.
     params: (serde_json::Value, Option<ParamsOwner>),
+    /// The model shown with it, named or not.
+    shown: Option<String>,
     /// What is stored for it, with words from outside in front of it or
     /// without.
     saved: String,
@@ -129,6 +134,7 @@ impl ComposerStore {
                     .filter(|_| !empty)
                     .map(|m| m.id.clone()),
                 params: (self.draft_params.clone(), self.params_owner.clone()),
+                shown: self.selected_model().map(|m| m.id.clone()),
                 alone: self.draft_saved.clone(),
                 saved: std::mem::take(&mut self.draft_saved),
                 unknown: self.draft_unknown || self.draft.is_none(),
@@ -346,6 +352,8 @@ impl ComposerStore {
         let mentions = std::mem::take(&mut aside.used.mentions);
         self.put_draft(aside.used, cx);
         self.follow_model_options(cx);
+        // Its effort can have been answered while it was aside.
+        self.refresh_model_options(cx);
         cx.notify();
         match aside.text {
             Some(text) => cx.emit(ComposerEvent::DraftBack(text, mentions)),
@@ -356,6 +364,43 @@ impl ComposerStore {
             self.read_draft(key, cx);
         }
         true
+    }
+
+    /// The answer to an effort `asked` for the draft that was put aside since
+    /// with the same model: its own settings take it, if they are still
+    /// `owner`'s, and are `mark`'s then. What the model offers is read again
+    /// when the draft is back.
+    pub(super) fn effort_for_aside(
+        &mut self,
+        asked: &Asked,
+        (owner, mark): (Option<ParamsOwner>, ParamsOwner),
+        answer: Result<ModelOptionsDto, RpcError>,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = self.aside.as_ref().and_then(|aside| {
+            let model = aside.shown.as_deref()?;
+            Some((aside.used.draft, model))
+        });
+        if !shown.is_some_and(|(round, model)| self.asked_in(asked, round, model)) {
+            return;
+        }
+        let options = match answer {
+            Ok(options) => options,
+            Err(e) => {
+                log::warn!("models.setReasoningEffort: {e}");
+                cx.emit(ComposerEvent::ControlNotSaved(e.to_string()));
+                return;
+            }
+        };
+        self.params_rev += 1;
+        let rev = self.params_rev;
+        // Settings sent since went with their message.
+        if let Some(aside) = &mut self.aside
+            && aside.params.1 == owner
+            && let Some(params) = options.draft
+        {
+            aside.params = (params, Some(ParamsOwner { rev, ..mark }));
+        }
     }
 
     /// The settings `sent` with a message of the draft put aside went with it.

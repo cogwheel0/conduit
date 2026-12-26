@@ -1,7 +1,7 @@
 name: conduit
 label: Conduit
 kind: platform
-version: 1.2.2
+version: 1.2.3
 description: >
   End-to-end encrypted push notifications for the Conduit app. Notifies
   your phone when a reply you started from Conduit finishes (or fails),
@@ -14,6 +14,7 @@ homepage: https://github.com/cogwheel0/conduit
 license: GPL-3.0-only
 requires_hermes: ">=0.21.2"
 provides_hooks:
+  - pre_llm_call
   - post_llm_call
   - on_session_end
   - on_human_input_request

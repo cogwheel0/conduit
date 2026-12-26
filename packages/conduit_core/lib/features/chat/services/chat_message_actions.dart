@@ -30,7 +30,6 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -339,6 +338,9 @@ Future<bool> resendEditedUserMessage(
   void Function()? onTaken,
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
+
+  /// The person's yes to what this takes to the account's server.
+  EarlierMessagesYes? agreed,
 }) async {
   var told = false;
   void taken() {
@@ -366,8 +368,15 @@ Future<bool> resendEditedUserMessage(
     if (isCancelled?.call() ?? false) throw const ChatEditCancelledException();
   }
 
-  final asked = captureChatSendOwner(ref);
-  final prepared = prepareChatTurnBackend(ref);
+  var asked = captureChatSendOwner(ref);
+  Future<void>? prepare() {
+    final prepared = prepareChatTurnBackend(ref, agreed: agreed);
+    return prepared == null
+        ? readyToTakeEarlierMessages(ref, agreed)
+        : prepared.then((_) => readyToTakeEarlierMessages(ref, agreed));
+  }
+
+  final prepared = prepare();
   if (prepared != null) {
     try {
       await prepared;
@@ -419,14 +428,14 @@ Future<bool> resendEditedUserMessage(
       return true;
     }
     // Nothing could send it: refused before the transcript is cut.
-    final selected = ref.read(selectedModelProvider) as Model?;
+    final selected = turnModelNow(ref, agreed);
     if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
     }
     // Sent again it takes the composer's notes and pages where a send does:
     // refused before the transcript is cut. Elsewhere it leaves them be.
     final takesContext = chatSendTakesContext(
-      chatSendRouteFactsFor(ref, chat: active),
+      chatSendRouteFactsFor(ref, chat: active, model: selected),
     );
     if (takesContext && !chatSendTrayIsCurrent(ref, asked)) {
       throw ChatSendNotSent('Not sent: what it takes along changed.');
@@ -462,6 +471,9 @@ Future<bool> resendEditedUserMessage(
       messageId,
       includeTarget: false,
     );
+    if (takeAgreedEarlierMessages(ref, agreed)) {
+      asked = captureChatSendOwner(ref);
+    }
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);
     cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
@@ -485,6 +497,7 @@ Future<bool> resendEditedUserMessage(
       backendPrepared: true,
       askedBy: asked,
       mayBeHeld: false,
+      agreed: agreed,
     );
     requireEditTaken(ref, cut);
     // A send can also end without going out, and says so by nothing else.

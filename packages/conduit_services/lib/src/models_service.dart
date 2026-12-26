@@ -404,6 +404,10 @@ final class ModelsService {
         openWebUiImageGenerationSwitchedOnProvider,
         openWebUiWebSearchSwitchedOnProvider,
         openWebUiCallsSwitchedOnProvider,
+        openWebUiDictationSwitchedOnProvider,
+        openWebUiAttachingSwitchedOnProvider,
+        openWebUiWebPagesSwitchedOnProvider,
+        openWebUiComparisonSwitchedOnProvider,
       ])
         _container.listen<bool>(switchedOn, (_, _) => _announce()),
     ]);

@@ -327,10 +327,8 @@ console.log(JSON.stringify([
       final frame = ComposedPage(page).frame;
       // A doctype stays first: the page is laid out as written.
       check(frame).startsWith('$start<script>');
-      return RegExp(
-        '<script>(.*?)</script><p id="end">',
-        dotAll: true,
-      ).firstMatch(frame)![1]!;
+      return RegExp('<script>(.*?)</script>', dotAll: true)
+          .firstMatch(frame)![1]!;
     }
 
     script('<!-- Tides --> <!-- of-a--day -->\n<!DOCTYPE html>');

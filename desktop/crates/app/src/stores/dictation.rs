@@ -927,8 +927,7 @@ impl DictationStore {
         });
         let rpc = self.rpc.clone();
         let reference = self.reference(&id);
-        let mut saved = self.recordings.iter();
-        let noted = saved.find(|r| r.id == id).and_then(|r| r.failure_noted);
+        let draft = self.target.recordings();
         let model = self.target.model_id.clone();
         let http = self.http(cx);
         self._busy = Some(
@@ -937,6 +936,10 @@ impl DictationStore {
                 let whisper = status.engine == "local" && status.local_ready;
                 // This Mac's recognizer, which the daemon hears nothing of.
                 let here = on_this_mac && !whisper;
+                let noted = match here {
+                    true => failures::noted_now(&rpc, &draft, &reference.id).await,
+                    false => None,
+                };
                 let result: Result<String, String> = if !on_this_mac || whisper {
                     rpc.call::<methods::RecordingsTranscribe>(&RecordingTranscribe {
                         id: reference.id.clone(),
@@ -969,9 +972,6 @@ impl DictationStore {
                             // A new failure, whatever was dismissed before.
                             s.dismissed_failures.remove(&id);
                             s.notice = Some(Notice::TranscriptionFailed(Some(id)));
-                            // The daemon may have noted it: a retry here has
-                            // to name it.
-                            s.refresh_recordings(cx);
                         }
                     }
                     cx.notify();
