@@ -409,7 +409,7 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       (_, _) => _readForRenewedSession(),
     );
     final cached = await _storage.getLocalBackendConfig();
-    final held = api == null ? null : await _heldFor(api);
+    final held = api == null || !ref.mounted ? null : await _heldFor(api);
     if (ref.mounted) {
       // The saved answer tells a send the server's memory default before
       // the refresh below answers, or when it fails.
@@ -511,11 +511,16 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
 
   /// The answer shown, if it is one to [api]'s session and not as to nobody.
   Future<BackendConfig?> _heldFor(ApiService api) async {
-    if (!_answered(api)) return null;
-    final said = await _shown?.answer;
-    return ref.mounted && _answered(api) && _answersSession(said)
-        ? said?.copyWith(serverId: api.serverConfig.id)
-        : null;
+    while (_answered(api)) {
+      final shown = _shown;
+      final said = await shown?.answer;
+      if (!ref.mounted) return null;
+      if (!identical(_shown, shown)) continue;
+      return _answered(api) && _answersSession(said)
+          ? said?.copyWith(serverId: api.serverConfig.id)
+          : null;
+    }
+    return null;
   }
 
   /// A new read for [api]'s session. With [join] its first answer will do: that
@@ -579,10 +584,12 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
 
   /// Stores a configuration that was just verified while connecting to
   /// [serverId]. This avoids a stale global cache hiding server-specific
-  /// capability state during the first authenticated frame.
+  /// capability state during the first authenticated frame. The check was made
+  /// before the sign-in began: an answer shown to this session since is newer.
   Future<void> cacheForServer(BackendConfig config, String serverId) async {
     final api = ref.read(apiServiceProvider);
     if (api == null || api.serverConfig.id != serverId) return;
+    if (_answered(api)) return;
     final ownership = captureOpenWebUiCacheOwnership(
       ref,
       api: api,
