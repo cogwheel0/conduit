@@ -26,11 +26,13 @@ final class DaemonUiRequestPort implements UiRequestPort {
     String message = '',
     String? confirmLabel,
     String? cancelLabel,
+    String? chatId,
   }) => _target.confirm(
     title: title,
     message: message,
     confirmLabel: confirmLabel,
     cancelLabel: cancelLabel,
+    chatId: chatId,
   );
 
   @override

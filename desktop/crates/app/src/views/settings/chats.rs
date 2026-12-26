@@ -228,6 +228,13 @@ impl ChatsPane {
             return settings_row(chat_icon(id), title, Some(subtitle.into()), switch, cx)
                 .into_any_element();
         }
+        // Off and fixed where no model may have them, as on the phone.
+        if !crate::menus::temporary_offered(cx) {
+            let why = l10n.temporary_chats_turned_off();
+            let switch = Switch::new(id, title.clone(), false).disabled(true);
+            return settings_row(chat_icon(id), title, Some(why.into()), switch, cx)
+                .into_any_element();
+        }
         let patch = |v| AppSettingsPatch {
             temporary_chat_by_default: Some(v),
             ..Default::default()
