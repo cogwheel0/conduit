@@ -4488,6 +4488,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       );
     }
 
+    final voiceCallOffered =
+        widget.onVoiceCall != null && ref.watch(voiceCallAllowedProvider);
+
     // Keep focused single-line input compact. Move to the two-tier shell only
     // when the text becomes multiline or selected quick pills need a row.
     // At accessibility text sizes, keeping the growing controls and editable
@@ -4505,6 +4508,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       files: hasFiles,
       uploading: !allUploadsComplete,
       sendingDraft: _sendingDraft,
+      voiceCall: voiceCallOffered,
     );
     final bool showCompactComposer =
         conduitSystemControlScaleOf(context) <=
@@ -4630,6 +4634,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 allUploadsComplete,
                 hasUploadsInProgress,
                 canStop: canStop,
+                voiceCallOffered: voiceCallOffered,
+                startsVoiceCall: busyActions.voiceCall,
                 dense: true,
               ),
             ],
@@ -4729,6 +4735,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   allUploadsComplete,
                   hasUploadsInProgress,
                   canStop: canStop,
+                  voiceCallOffered: voiceCallOffered,
+                  startsVoiceCall: busyActions.voiceCall,
                   dense: true,
                 ),
               ],
@@ -5549,6 +5557,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     bool allUploadsComplete,
     bool hasUploadsInProgress, {
     required bool canStop,
+    required bool voiceCallOffered,
+    required bool startsVoiceCall,
     bool dense = false,
   }) {
     final double buttonSize = conduitScaledControlExtent(
@@ -5660,11 +5670,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // VOICE CALL variant when no text is present and the account may call.
     // Otherwise fall back to a muted send button.
-    if (widget.onVoiceCall != null && ref.watch(voiceCallAllowedProvider)) {
-      // Not while a reply runs: in a shared chat that is another person's,
-      // which leaves no Stop in its place.
-      final bool enabledVoiceCall =
-          widget.enabled && !_isRecording && !isGenerating;
+    if (voiceCallOffered) {
+      // The core says when it starts one. Not while a reply runs: in a shared
+      // chat that is another person's, which leaves no Stop in its place.
+      final enabledVoiceCall = widget.enabled && startsVoiceCall;
       return AdaptiveTooltip(
         message: AppLocalizations.of(context)!.voiceCallTitle,
         excludeFromSemantics: true,
