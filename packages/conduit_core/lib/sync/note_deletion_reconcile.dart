@@ -133,8 +133,7 @@ class NoteDeletionReconcile {
     }
     if (!featureEnabled) {
       // Notes feature off is not a deletion of everything. Verify the broader
-      // session is alive before advancing the throttle because the notes list
-      // endpoint also reports auth loss as featureEnabled=false.
+      // session is alive before advancing the throttle.
       try {
         await _client.getChatListPage(1);
       } catch (error, stackTrace) {
