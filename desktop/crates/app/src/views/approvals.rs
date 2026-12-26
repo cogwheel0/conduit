@@ -49,6 +49,7 @@ use crate::stores::ui_requests::{
 use crate::views::chat::blocks::{is_tool_id, tool_display_name};
 use crate::views::forms;
 use crate::views::hermes_cards::{self, ClarifyDraft, FormQuestion};
+use crate::views::words::{held_back_words, hermes_answer_failed};
 
 pub struct ApprovalsView {
     stores: Stores,
@@ -1672,11 +1673,14 @@ impl Render for ApprovalsView {
                 u.error
                     .clone()
                     .filter(|_| u.error_for.as_deref() == Some(top.request_id.as_str())),
-                u.hermes_failed.contains(&top.request_id),
+                u.hermes_failed.get(&top.request_id).cloned(),
             )
         };
         let card_kind = card(&top);
         let mut card = self.card_for(&top, &l10n, window, cx);
+        if let Some(why) = held_back_words(&top.detail, &l10n) {
+            card = card.alert(why);
+        }
         // A paused LibreChat reply's card shows its place among the calls
         // or questions the reply paused on instead.
         let stepped = matches!(
@@ -1695,11 +1699,8 @@ impl Render for ApprovalsView {
         self.refocus(window, cx);
         if answering {
             card = card.note(l10n.desktop_answering());
-        } else if hermes_failed {
-            card = card.note(match card_kind {
-                Card::HermesClarify { .. } => l10n.hermes_clarify_send_failed(),
-                _ => l10n.desktop_approval_failed(),
-            });
+        } else if let Some(error) = hermes_failed {
+            card = card.note(hermes_answer_failed(&card_kind, error.as_ref(), &l10n));
         } else if error.is_some() {
             card = card.note(l10n.desktop_approval_failed());
         }
