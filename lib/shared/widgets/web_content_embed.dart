@@ -332,7 +332,7 @@ class WebContentChannel {
     ].join();
   }
 
-  void _listen(InAppWebViewController controller, String origin) {
+  void listen(InAppWebViewController controller, String origin) {
     controller.addJavaScriptHandler(
       handlerName: _handlerName,
       // Typed: the plugin hands a handler that takes any argument only the bare
@@ -345,11 +345,15 @@ class WebContentChannel {
         )) {
           return false;
         }
-        for (final message in await receive(data.args[1] as String)) {
-          await controller.evaluateJavascript(
-            source: '$deliverName(${jsonEncode(message)});',
-          );
-        }
+        final messages = await receive(data.args[1] as String);
+        if (messages.isEmpty) return true;
+        // In one script: another answer's messages must not come between.
+        await controller.evaluateJavascript(
+          source: [
+            for (final message in messages)
+              '$deliverName(${jsonEncode(message)});',
+          ].join('\n'),
+        );
         return true;
       },
     );
@@ -712,7 +716,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
     } else {
       _controller = controller;
     }
-    widget.channel?._listen(controller, Uri.parse(_address).origin);
+    widget.channel?.listen(controller, Uri.parse(_address).origin);
     if (_rulesHoldTheNetwork) return;
 
     try {
