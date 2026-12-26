@@ -817,6 +817,41 @@ void main() {
     check(serverPageMd('n1', 'main')).equals('one');
   });
 
+  test('a note deleted there keeps both an earlier build\'s combined edit and '
+      'a page edit, each in a copy', () async {
+    server.notePagesEnabled = true;
+    server.seedNote(
+      id: 'n1',
+      title: 'Doc',
+      data: twoPages(),
+      createdAt: kT1,
+      updatedAt: kT1,
+    );
+    await pull();
+    await locks.runExclusive('n1', () async {
+      final data = decodeNoteData((await db.notesDao.getNote('n1'))!.data);
+      await db.notesDao.updateNoteWithOutbox(
+        'n1',
+        data: Value(
+          jsonEncode({
+            ...data,
+            'content': {'json': null, 'html': '', 'md': 'whole note, edited'},
+          }),
+        ),
+        localUpdatedAtNs: kT2,
+        enqueue: true,
+      );
+    });
+    await editContent('n1', 'two edited', pageId: 'p2');
+
+    await db.notesDao.letGoneNoteGo('n1');
+
+    check([
+      for (final note in await db.select(db.notes).get())
+        (decodeNoteData(note.data)['content'] as Map)['md'],
+    ]).unorderedEquals(['whole note, edited', 'two edited']);
+  });
+
   test('a newer edit there keeps both an earlier build\'s combined edit and '
       'a page edit here, each in a copy', () async {
     server.notePagesEnabled = true;

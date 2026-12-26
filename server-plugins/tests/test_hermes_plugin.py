@@ -267,7 +267,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.2.2", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.2.3", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -725,6 +725,191 @@ def test_api_server_reply_in_a_child_of_an_unwatched_chat_pushes_nothing_and_log
     assert env.relay.requests == []
     assert "conduit push: kind=reply skipped=unwatched" in caplog.text
     assert "api-1" not in caplog.text
+
+
+# -- a turn keeps the watches it began with ------------------------------------
+
+def _begins(env, *, platform="api_server", session="api-1", turn="t1", text="hi", history=()):
+    """A turn begins, as Hermes says it. What a hook returns goes into the prompt."""
+    assert env.hooks.on_pre_llm_call(
+        session_id=session, task_id="task", turn_id=turn, user_message=text,
+        conversation_history=list(history), is_first_turn=not history, model="m", platform=platform,
+        parent_session_id="", sender_id="", telemetry_schema_version=1) is None
+
+
+@pytest.mark.parametrize("platform", ["api_server", "desktop", "local"])
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_call_leaves_the_push_of_a_reply_already_running_and_none_of_its_own(env, platform, failed):
+    phone, tablet = Device("phone"), Device("tablet")
+    env.subscribe(phone)
+    env.subscribe(tablet)
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _begins(env, platform=platform, turn="typed")
+    # A call on the other device speaks: its turn waits behind this one.
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    _turn(env, platform=platform, session="api-1", turn="typed", failed=failed)
+    assert len(env.pushes_for(phone)) == len(env.pushes_for(tablet)) == 1
+    assert phone.open(env.pushes_for(phone)[0])["k"] == ("reply_failed" if failed else "reply")
+    _begins(env, platform=platform, turn="spoken")
+    _turn(env, platform=platform, session="api-1", turn="spoken")
+    assert len(env.relay.requests) == 2
+    assert env.hooks._running == {}
+
+
+def test_a_reply_keeps_its_first_watch_through_a_compression_in_mid_turn(env):
+    device = Device("a")
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(2))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _begins(env, session="api-0")
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    _turn(env, platform="api_server", session="api-1", turn="t1")
+    [request] = env.relay.requests
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+def test_what_another_chat_was_watched_for_as_a_turn_began_is_not_its_own(env, later):
+    env.subscribe(Device("a", events=["reply", "waiting"]))
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _begins(env, session="api-2", turn="t2")
+    _ask(env, platform="api_server", session="api-2")
+    _turn(env, platform="api_server", session="api-2", turn="t2")
+    later.run_out(env)
+    assert env.relay.requests == []
+
+
+def test_a_first_watch_that_lands_after_the_turn_began_still_counts(env):
+    device = Device("a")
+    env.subscribe(device)
+    _begins(env)
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _turn(env, platform="api_server", session="api-1", turn="t1")
+    assert len(env.pushes_for(device)) == 1
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_a_question_of_a_reply_already_running_is_pushed_after_a_call_began(env, later, compressed):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(2))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    _begins(env, session="api-0")
+    assert env.op({"op": "unwatch", "session_id": "api-0"})["ended"] == 1
+    _ask(env, platform="api_server", session="api-1" if compressed else "api-0")
+    later.run_due(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+@pytest.mark.parametrize("status", [429, 503, 0])
+@pytest.mark.parametrize("ends", ["before", "between"])
+def test_a_question_of_a_reply_already_running_is_sent_again_after_a_call_began(env, later, status, ends):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _begins(env)
+    if ends == "before":
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    env.relay.fail = status == 0
+    env.relay.status = status
+    _ask(env, platform="api_server", session="api-1")
+    later.run_due(env)
+    tried = len(env.relay.requests)
+    if ends == "between":
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    env.relay.fail = False
+    env.relay.status = 201
+    later.run_due(env)
+    assert len(env.relay.requests) == tried + 1
+    assert device.open(env.relay.requests[-1])["ids"]["session"] == "api-1"
+    assert (later.pending, env.hooks._prompts) == ({}, {})
+
+
+def test_tries_after_a_call_began_end_with_the_answer_and_with_the_turn(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    env.relay.status = 503
+    for end in (lambda: _answer(env), lambda: _turn(
+            env, platform="api_server", session="api-1", turn="t1", interrupted=True)):
+        assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+        _begins(env)
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+        _ask(env, platform="api_server", session="api-1")
+        later.run_due(env)
+        tried = len(env.relay.requests)
+        end()
+        later.run_out(env)
+        assert len(env.relay.requests) == tried
+        env.hooks._running.clear()
+    assert tried == 2
+
+
+@pytest.mark.parametrize("asked", ["before", "after"])
+def test_a_question_of_a_calls_own_turn_stays_quiet(env, later, asked):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = 503
+    if asked == "before":
+        assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+        assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    _begins(env)
+    if asked == "after":
+        # Another device writes in the chat, and the call speaks again.
+        assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _ask(env, platform="api_server", session="api-1")
+    later.run_due(env)
+    assert len(env.relay.requests) == (asked == "after")
+    env.relay.status = 201
+    env.op({"op": "unwatch", "session_id": "api-1"})
+    later.run_out(env)
+    assert len(env.relay.requests) == (asked == "after")
+
+
+def test_an_interrupted_reply_pushes_nothing_whatever_was_watched_as_it_began(env):
+    env.subscribe(Device("a"))
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _begins(env)
+    _turn(env, platform="api_server", session="api-1", turn="t1", interrupted=True)
+    assert env.relay.requests == []
+    assert env.hooks._running == {}
+
+
+def test_turns_that_never_end_leave_nothing_behind(env, monkeypatch):
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 21600})["ok"]
+    for index in range(env.hooks._PENDING_MAX + 5):
+        _begins(env, turn=f"t{index}")
+    assert len(env.hooks._running) == env.hooks._PENDING_MAX
+    assert "t0" not in env.hooks._running
+    later = time.time() + env.store.MAX_WATCH_TTL + 1
+    monkeypatch.setattr(env.hooks, "time", types.SimpleNamespace(time=lambda: later, monotonic=time.monotonic))
+    env.store.Store(env.home).watch("api-1", 600, now=later)
+    _begins(env, turn="new")
+    assert list(env.hooks._running) == ["new"]
+
+
+def test_a_turn_with_nothing_watched_and_a_mobile_one_are_not_kept(env):
+    _begins(env)
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    _begins(env, platform="mobile", turn="t2")
+    assert env.hooks._running == {}
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_the_prompt_and_the_history_are_neither_kept_nor_logged(env, monkeypatch, caplog, broken):
+    caplog.set_level(logging.DEBUG)
+    env.subscribe(Device("a"))
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600})["ok"]
+    if broken:
+        def fails():
+            raise RuntimeError("heron nest at the weir")
+        monkeypatch.setattr(env.hooks, "_hermes_home", fails)
+    _begins(env, text="heron nest at the weir", history=[{"role": "user", "content": "otter holt below the mill"}])
+    assert (env.hooks._running == {}) == broken
+    kept = repr(env.hooks._running) + repr(env.hooks._pending) + "".join(
+        path.read_text() for path in env.home.rglob("*") if path.is_file())
+    for word in ("heron", "otter"):
+        assert word not in kept
+        assert word not in caplog.text
+    assert ("pre_llm_call hook failed (RuntimeError)" in caplog.text) == broken
 
 
 @pytest.mark.parametrize("state", ["missing", "older"])
@@ -2065,7 +2250,8 @@ def test_register(env):
     assert platform["env_enablement_fn"]() == {"home_channel": {"chat_id": "devices", "name": "Conduit devices"}}
     env.hermes.secrets["CONDUIT_HOME_CHANNEL"] = "phones"
     assert platform["env_enablement_fn"]()["home_channel"]["chat_id"] == "phones"
-    assert ctx.hooks == [("post_llm_call", env.hooks.on_post_llm_call),
+    assert ctx.hooks == [("pre_llm_call", env.hooks.on_pre_llm_call),
+                         ("post_llm_call", env.hooks.on_post_llm_call),
                          ("on_session_end", env.hooks.on_session_end),
                          ("on_human_input_request", env.hooks.on_human_input_request),
                          ("on_human_input_resolved", env.hooks.on_human_input_resolved)]
@@ -2083,7 +2269,7 @@ def test_manifests_agree():
     assert dashboard["api"] == "plugin_api.py"
     assert (PLUGIN_DIR / "dashboard" / dashboard["entry"]).is_file()
     assert set(manifest["provides_hooks"]) == {
-        "post_llm_call", "on_session_end", "on_human_input_request", "on_human_input_resolved"}
+        "pre_llm_call", "post_llm_call", "on_session_end", "on_human_input_request", "on_human_input_resolved"}
 
 
 # -- dashboard routes --------------------------------------------------------------
@@ -2113,7 +2299,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.2.2")
+    assert (status, body["version"]) == (200, "1.2.3")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})
