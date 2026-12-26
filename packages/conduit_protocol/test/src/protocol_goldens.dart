@@ -708,6 +708,51 @@ const Map<String, String> protocolGoldens = <String, String>{
   }
 }''',
 
+  'serverHttpsOfferRequest': r'''
+{
+  "url": "http://chat.example",
+  "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "never",
+  "serverId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "endpointId": "route-home"
+}''',
+
+  'signInHttpsRequest': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "ldap": true
+}''',
+
+  'serverHttpsAddress': r'''
+{
+  "address": "https://chat.example"
+}''',
+
+  'serverHttpsAddressNone': r'''
+{}''',
+
+  'serverUseHttpsRequest': r'''
+{
+  "accountId": "0b9d7a52-1c1e-4b55-9a0e-6f0f4f3f2a11",
+  "address": "https://chat.example",
+  "sendSessionConfirmed": true,
+  "stopReplies": true
+}''',
+
+  'serverUseHttpsRequestAdding': r'''
+{
+  "server": {
+    "name": "Lab",
+    "url": "http://chat.example",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "clearMutualTls": false
+  },
+  "address": "https://chat.example",
+  "sendSessionConfirmed": false,
+  "stopReplies": false
+}''',
+
   'serversChanged': r'''
 {
   "serverId": "b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d"

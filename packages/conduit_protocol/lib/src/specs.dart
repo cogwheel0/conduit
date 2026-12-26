@@ -174,6 +174,24 @@ abstract final class ConduitMethodSpecs {
         params: ServerAddressReorderRequest.fromJson,
         result: ServerAddressEditResult.fromJson,
       );
+  static const serversHttpsOffer =
+      ConduitMethodSpec<ServerHttpsOfferRequest, ServerHttpsAddress>(
+        ConduitMethods.serversHttpsOffer,
+        params: ServerHttpsOfferRequest.fromJson,
+        result: ServerHttpsAddress.fromJson,
+      );
+  static const serversSignInHttps =
+      ConduitMethodSpec<SignInHttpsRequest, ServerHttpsAddress>(
+        ConduitMethods.serversSignInHttps,
+        params: SignInHttpsRequest.fromJson,
+        result: ServerHttpsAddress.fromJson,
+      );
+  static const serversUseHttps =
+      ConduitMethodSpec<ServerUseHttpsRequest, ServerAddressSaveResult>(
+        ConduitMethods.serversUseHttps,
+        params: ServerUseHttpsRequest.fromJson,
+        result: ServerAddressSaveResult.fromJson,
+      );
   static const serversStatus = ConduitMethodSpec<void, ServerStatus>(
     ConduitMethods.serversStatus,
     result: ServerStatus.fromJson,
@@ -3136,6 +3154,9 @@ abstract final class ConduitMethodSpecs {
         serversAddressesSave,
         serversAddressesRemove,
         serversAddressesReorder,
+        serversHttpsOffer,
+        serversSignInHttps,
+        serversUseHttps,
         serversStatus,
         serversDismissVersionNotice,
         authStatus,

@@ -249,6 +249,7 @@ void main() {
     Future<bool> Function()? stopReply,
     bool Function()? replyArrives,
     bool Function()? stillWanted,
+    Future<void> Function()? whileChecked,
   }) async {
     var asked = 0;
     final failure = await HttpOverrides.runWithHttpOverrides(
@@ -277,7 +278,7 @@ void main() {
         'needsCookie': needsCookie,
         'user': user,
         'identity': identity,
-      }),
+      })..whileChecked = whileChecked,
     );
     final registry = await storage.getOpenWebUiRegistryStrict();
     return (
@@ -615,6 +616,28 @@ void main() {
       });
     }
 
+    test('with its http address saved twice, is not told as moved when the '
+        'other one is chosen meanwhile', () async {
+      final (container, server) = await signedIn(http);
+      await storage.editServerEndpoints(
+        server.id,
+        (endpoints) => [
+          ...endpoints,
+          OpenWebUiEndpoint(id: 'again', url: http.url),
+        ],
+      );
+      final (failure, saved, _) = await moved(
+        container,
+        user: 'user-a',
+        whileChecked: () => storage.selectEndpoint(server.id, 'again'),
+      );
+      check(saved).deepEquals([https, http.url]);
+      check(await inUse()).equals(http.url);
+      check(failure).equals(
+        const ServerAddressProblemFailure(ServerAddressProblem.serverMissing),
+      );
+    });
+
     test('is not used at https as an edit there comes in just before', () async {
       final container = await withHttps();
       final server =
@@ -861,6 +884,9 @@ final class _Network extends HttpOverrides {
   final _origins = <int, Uri>{};
   final asked = <_Asked>[];
 
+  /// Done before the first answer at https.
+  Future<void> Function()? whileChecked;
+
   /// The connections made with a client certificate to show.
   int certificates = 0;
 
@@ -881,6 +907,11 @@ final class _Network extends HttpOverrides {
 
   Future<void> _answer(HttpRequest request) async {
     final origin = _origins[request.connectionInfo!.remotePort]!;
+    if (origin.isScheme('https')) {
+      final first = whileChecked;
+      whileChecked = null;
+      await first?.call();
+    }
     final headers = request.headers;
     final gate = headers.value('X-Gate') != null;
     asked.add((

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart' as core;
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart'
@@ -826,6 +827,175 @@ final class ServersService {
       addresses: await _addressesNow(request.serverId),
     );
   }
+
+  // ---------------------------------------------------------------------
+  // The https address of an http one
+  // ---------------------------------------------------------------------
+
+  Future<ServerHttpsAddress> httpsOffer(ServerHttpsOfferRequest request) async {
+    const none = ServerHttpsAddress();
+    final String url;
+    try {
+      url = core.formatServerAddressInput(request.url);
+    } on core.ServerAddressInputException {
+      return none; // The check says what is wrong with it.
+    }
+    if (Uri.parse(url).userInfo.isNotEmpty) return none;
+    return ServerHttpsAddress(
+      address: await httpsAddressToOffer(
+        _container,
+        ServerConfig(
+          id: '',
+          name: '',
+          url: url,
+          allowSelfSignedCertificates: request.allowSelfSignedCertificates,
+          tailscaleRouting: ServerTailscaleRouting.fromStorage(
+            request.tailscaleRouting,
+          ),
+        ),
+        serverId: request.serverId,
+        endpointId: request.endpointId,
+      ),
+    );
+  }
+
+  /// What the account's client found as it held a password back, else what the
+  /// server says now. The client has the server's certificate, which the
+  /// question goes without.
+  Future<ServerHttpsAddress> signInHttps(SignInHttpsRequest request) async {
+    final server = await _connectionOf(request.accountId);
+    if (server == null) throw _notFound(request.accountId);
+    final active = await readSettled(_container, activeServerProvider.future);
+    final api = _container.read(apiServiceProvider);
+    if (active?.id == server.id && api?.serverConfig.url == server.url) {
+      final found = api?.httpsOfPassword(ldap: request.ldap);
+      if (found != null) return ServerHttpsAddress(address: found);
+    }
+    final asking = httpsSignInAddressProvider((
+      url: server.url,
+      routing: server.tailscaleRouting,
+      selfSigned: server.allowSelfSignedCertificates,
+      headers: server.customHeaders.isNotEmpty,
+      ldap: request.ldap,
+    ));
+    final kept = _container.listen(asking, (_, _) {});
+    try {
+      return ServerHttpsAddress(address: await _container.read(asking.future));
+    } finally {
+      kept.close();
+    }
+  }
+
+  Future<ServerAddressSaveResult> useHttps(
+    ServerUseHttpsRequest request,
+  ) async {
+    final accountId = request.accountId;
+    final added = request.server;
+    if ((accountId == null) == (added == null)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'servers.useHttps needs an account or a server',
+      );
+    }
+    final server = added == null
+        ? await _connectionOf(accountId!)
+        : configOf(added, id: '', name: '', url: validateUrl(added.url));
+    if (server == null) throw _notFound(accountId!);
+    final to = validateUrl(request.address);
+    if (!to.startsWith('https://') ||
+        Uri.parse(to).host != Uri.parse(server.url).host) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: "not the server's https address",
+      );
+    }
+    ServerAddressConfirmation? asked;
+    String? host;
+    final core.ServerAddressFailure? failure;
+    try {
+      failure = await moveSavedAddressToHttps(
+        _container,
+        server: server,
+        to: to,
+        joining: added != null,
+        confirmSendingSession: (address) async {
+          if (request.sendSessionConfirmed) return true;
+          asked = ServerAddressConfirmation.sendSession;
+          host = address.authority;
+          return false;
+        },
+        confirmChangingInUse: () async {
+          if (!_replyArrives()) return true;
+          if (request.stopReplies) {
+            await _stopReplies();
+            return true;
+          }
+          asked = ServerAddressConfirmation.replyInProgress;
+          return false;
+        },
+        replyArrives: _replyArrives,
+        stillWanted: () => true,
+      );
+    } on HttpsMoveDeclined {
+      return ServerAddressSaveResult(
+        outcome: asked == null
+            ? ServerAddressChangeOutcome.notSaved
+            : ServerAddressChangeOutcome.needsConfirmation,
+        confirmation: asked,
+        host: host,
+      );
+    } on Object catch (error, stackTrace) {
+      DebugLogger.error(
+        'server-https-move-failed',
+        scope: 'daemon/servers',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const ServerAddressSaveResult(
+        outcome: ServerAddressChangeOutcome.notSaved,
+        problem: ServerAddressProblemCode.serverError,
+      );
+    }
+    if (failure != null) {
+      final unusable = _unusableFor(failure);
+      return ServerAddressSaveResult(
+        outcome: ServerAddressChangeOutcome.notSaved,
+        problem: unusable.problem,
+        errorText: unusable.errorText,
+      );
+    }
+    _changed(null);
+    return const ServerAddressSaveResult(
+      outcome: ServerAddressChangeOutcome.done,
+    );
+  }
+
+  Future<ServerConfig?> _connectionOf(String accountId) async =>
+      (await _storage.getServerConfigsStrict())
+          .where((config) => config.id == accountId)
+          .firstOrNull;
+
+  /// [draft] as a connection of its own, saved nowhere.
+  static ServerConfig configOf(
+    ServerDraft draft, {
+    required String id,
+    required String name,
+    required String url,
+  }) => ServerConfig(
+    id: id,
+    name: name,
+    url: url,
+    customHeaders: draft.customHeaders ?? const <String, String>{},
+    allowSelfSignedCertificates: draft.allowSelfSignedCertificates,
+    tailscaleRouting: ServerTailscaleRouting.fromStorage(
+      draft.tailscaleRouting,
+    ),
+    mtlsCertificateChainPem: draft.mtlsCertificateChainPem,
+    mtlsCertificateLabel: draft.mtlsCertificateLabel,
+    mtlsPrivateKeyPem: draft.mtlsPrivateKeyPem,
+    mtlsPrivateKeyLabel: draft.mtlsPrivateKeyLabel,
+    mtlsPrivateKeyPassword: draft.mtlsPrivateKeyPassword,
+  );
 
   Future<ServerAddresses> _addressesNow(String serverId) async {
     final registry = await _storage.getOpenWebUiRegistryStrict();

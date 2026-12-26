@@ -441,7 +441,7 @@ enum ServerAddressChangeOutcome {
   needsConfirmation,
 }
 
-/// Reply to `servers.addresses.save`.
+/// Reply to `servers.addresses.save` and `servers.useHttps`.
 @freezed
 abstract class ServerAddressSaveResult with _$ServerAddressSaveResult {
   const factory ServerAddressSaveResult({
@@ -453,12 +453,81 @@ abstract class ServerAddressSaveResult with _$ServerAddressSaveResult {
     ServerAddressProblemCode? problem,
     String? errorText,
 
-    /// The server's addresses after the change.
+    /// The server's addresses after the change; not told by
+    /// `servers.useHttps`.
     ServerAddresses? addresses,
   }) = _ServerAddressSaveResult;
 
   factory ServerAddressSaveResult.fromJson(Map<String, dynamic> json) =>
       _$ServerAddressSaveResultFromJson(json);
+}
+
+/// Params for `servers.httpsOffer`.
+@freezed
+abstract class ServerHttpsOfferRequest with _$ServerHttpsOfferRequest {
+  const factory ServerHttpsOfferRequest({
+    required String url,
+    @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
+
+    /// The saved server the address is for; null for one being added.
+    String? serverId,
+
+    /// The address of [serverId] it is, or is typed in place of; null for a
+    /// new one.
+    String? endpointId,
+  }) = _ServerHttpsOfferRequest;
+
+  factory ServerHttpsOfferRequest.fromJson(Map<String, dynamic> json) =>
+      _$ServerHttpsOfferRequestFromJson(json);
+}
+
+/// Params for `servers.signInHttps`.
+@freezed
+abstract class SignInHttpsRequest with _$SignInHttpsRequest {
+  const factory SignInHttpsRequest({
+    /// The account that signs in.
+    required String accountId,
+
+    /// By LDAP rather than with the server's own password.
+    @Default(false) bool ldap,
+  }) = _SignInHttpsRequest;
+
+  factory SignInHttpsRequest.fromJson(Map<String, dynamic> json) =>
+      _$SignInHttpsRequestFromJson(json);
+}
+
+/// Reply to `servers.httpsOffer` and `servers.signInHttps`.
+@freezed
+abstract class ServerHttpsAddress with _$ServerHttpsAddress {
+  const factory ServerHttpsAddress({
+    /// The full https address, or null for none.
+    String? address,
+  }) = _ServerHttpsAddress;
+
+  factory ServerHttpsAddress.fromJson(Map<String, dynamic> json) =>
+      _$ServerHttpsAddressFromJson(json);
+}
+
+/// Params for `servers.useHttps`: [accountId] or [server], and the [address]
+/// that `servers.signInHttps` or `servers.httpsOffer` gave for it.
+@freezed
+abstract class ServerUseHttpsRequest with _$ServerUseHttpsRequest {
+  const factory ServerUseHttpsRequest({
+    /// The saved account whose server moves.
+    String? accountId,
+
+    /// The server about to be added, at its http address still.
+    ServerDraft? server,
+    required String address,
+
+    /// As in [ServerAddressSaveRequest].
+    @Default(false) bool sendSessionConfirmed,
+    @Default(false) bool stopReplies,
+  }) = _ServerUseHttpsRequest;
+
+  factory ServerUseHttpsRequest.fromJson(Map<String, dynamic> json) =>
+      _$ServerUseHttpsRequestFromJson(json);
 }
 
 /// Params for `servers.addresses.remove`.

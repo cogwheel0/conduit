@@ -96,10 +96,7 @@ typedef HttpsSignInServer = ({
 /// some), and whether https can be used is found as the address is moved
 /// there, over https ([moveSavedAddressToHttps]).
 final httpsSignInAddressProvider = FutureProvider.autoDispose
-    .family<String?, HttpsSignInServer>((
-      ref,
-      server,
-    ) async {
+    .family<String?, HttpsSignInServer>((ref, server) async {
       ApiService? api;
       try {
         if (!_mayRedirect(server.url)) return null;
@@ -209,8 +206,7 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
       ),
     );
     // Changed or removed while it was asked about: not the one agreed to.
-    final now = (await storage.getOpenWebUiRegistryStrict()).server(saved.id);
-    final used = now?.selectedEndpoint(storage.endpointSelection[saved.id]);
+    final used = await _usedNow(container, saved.id);
     return used?.id == there.id && used!.sameConnection(there)
         ? null
         : const ServerAddressProblemFailure(ServerAddressProblem.serverMissing);
@@ -222,6 +218,7 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
             ServerAddressProblem.differentServer,
           );
   }
+  final wasInUse = (await _usedNow(container, saved.id))?.id == endpoint.id;
   final draft = ServerAddressDraft.of(endpoint)..url = to;
   final check = await checkServerAddressDraft(
     container,
@@ -257,6 +254,17 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
         ),
       );
       return switch (outcome) {
+        ServerAddressSaved() when wasInUse => switch (await _usedNow(
+          container,
+          saved.id,
+        )) {
+          final used? when used.id == endpoint.id && _samePlace(used.url, to) =>
+            null,
+          // Another was chosen meanwhile, or that one changed again.
+          _ => const ServerAddressProblemFailure(
+            ServerAddressProblem.serverMissing,
+          ),
+        },
         ServerAddressSaved() => null,
         ServerAddressNotSaved(problem: null) => throw const HttpsMoveDeclined(),
         ServerAddressNotSaved(:final problem?) => ServerAddressProblemFailure(
@@ -264,6 +272,18 @@ Future<ServerAddressFailure?> moveSavedAddressToHttps(
         ),
       };
   }
+}
+
+/// The address [serverId] is used at now; null once it is gone.
+Future<OpenWebUiEndpoint?> _usedNow(
+  ProviderContainer container,
+  String serverId,
+) async {
+  final storage = container.read(optimizedStorageServiceProvider);
+  final registry = await storage.getOpenWebUiRegistryStrict();
+  return registry
+      .server(serverId)
+      ?.selectedEndpoint(storage.endpointSelection[serverId]);
 }
 
 /// Has [serverId] asked at its address [endpoint] first, and used there, unless
