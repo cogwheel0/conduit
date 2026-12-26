@@ -27,7 +27,7 @@ import 'package:conduit_core/services/answer_copies.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
-    show answerAt, withDerivedChildren;
+    show answerAt, kMessageTextFields, withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
@@ -446,7 +446,8 @@ class PushSync {
           return chat;
         } catch (error) {
           // The save has landed all the same: sent again, it could go over what
-          // another device has changed since.
+          // another device has changed since. Only these go again, without their
+          // text, to be read then: deleted elsewhere, one would have none now.
           DebugLogger.warning(
             'read-after-save-failed',
             scope: 'sync/push',
@@ -691,7 +692,12 @@ class PushSync {
       // lock span, but defensively) stays dirty.
       final sent = [
         for (final id in capturedMessageIds)
-          if (![stop.unsent, kept, waiting.below].any((s) => s.contains(id)))
+          if (![
+            stop.unsent,
+            kept,
+            waiting.below,
+            textUnread,
+          ].any((s) => s.contains(id)))
             id,
       ];
       final taken = {
@@ -712,9 +718,7 @@ class PushSync {
           landed != null &&
           landed.entries.every((stored) {
             final sent = pushed[stored.key];
-            return sent != null &&
-                (textUnread.contains(stored.key) ||
-                    !_showsOther(stored.value, sent));
+            return sent != null && !_showsOther(stored.value, sent);
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
@@ -746,6 +750,7 @@ class PushSync {
           // are others than here.
           chatRow:
               refused == null &&
+              textUnread.isEmpty &&
               (opSeq == null ||
                   !await _db.outboxDao.hasUnconfirmedUpdate(
                     chatId,
@@ -769,10 +774,11 @@ class PushSync {
             chatId,
             serverUpdatedAt,
           );
-        } else if (ownSave) {
+        } else if (ownSave && textUnread.isEmpty) {
           await _db.chatsDao.keepReadThroughOwnPush(chatId, serverUpdatedAt);
         }
-        if (!ownSave && landed != null) {
+        // Of a text not read yet it isn't known whether it is news.
+        if (!ownSave && textUnread.isEmpty && landed != null) {
           // The server's copy holds what this device never sent or showed,
           // and isn't stored here: news, whatever the dates say once a pull
           // stores it. Unless the user's own Mark as Read covers it.

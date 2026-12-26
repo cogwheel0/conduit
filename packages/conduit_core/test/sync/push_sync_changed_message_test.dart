@@ -419,6 +419,71 @@ void main() {
           .isLessThan(server.getChatById(_chatId)!['updated_at'] as int);
     });
 
+    // The app's own order: what changed elsewhere arrives before the save goes.
+    for (final (what, change, field) in [
+      ('merged answers', () => merge('a2'), 'merged'),
+      ('the record of a call', () => call('a2'), 'meta'),
+    ]) {
+      test('$what waiting for a save: a pull brings the text changed elsewhere '
+          'first, and it stays', () async {
+        await change();
+        changeThere();
+        await pull.pullChat(_chatId);
+        check(await here('a2')).equals('Cone nine.');
+        await push.pushUpdateChat(_chatId);
+        check(sent(0, 'a2').keys)
+          ..not((it) => it.contains('content'))
+          ..contains(field);
+        await both({'a2': 'Cone nine.'});
+        check(stored()['a2'][field]).isNotNull();
+      });
+    }
+
+    test('a pull leaves a text changed here, and takes no empty one', () async {
+      await edit('b1', 'Here.');
+      await merge('a2');
+      elsewhere((_, messages) {
+        messages['b1']['content'] = 'There.';
+        messages['a2']['content'] = '';
+      });
+      await pull.pullChat(_chatId);
+      check(await here('b1')).equals('Here.');
+      check(await here('a2')).equals('Cone ten.');
+      await push.pushUpdateChat(_chatId);
+      await both({'b1': 'Here.', 'a2': 'Cone ten.'});
+    });
+
+    test('is repaired after all where the chat could not be read: deleted '
+        'elsewhere, its text comes back on both sides', () async {
+      elsewhere((history, messages) {
+        messages.remove('a2');
+        history['currentId'] = 'q2';
+      });
+      await edit('b1', 'Ash.');
+      await rename();
+      await merge('a2');
+      await db.customStatement('UPDATE chats SET last_read_at = 6600');
+      client.failChatIds.add(_chatId);
+      await push.pushUpdateChat(_chatId);
+      client.failChatIds.clear();
+      check(said('a2')).equals('');
+      // What the server has of it nobody has seen.
+      final chat = (await db.chatsDao.getChat(_chatId))!;
+      check(chat.lastReadAt).equals(6600);
+      check(chat.dirty).isTrue();
+      // As the outbox leaves it: that save is done.
+      await db.customStatement('DELETE FROM outbox_ops');
+      elsewhere((_, messages) => messages['b1']['content'] = 'Ash, thick.');
+      await pull.pullChat(_chatId);
+      check(await db.outboxDao.hasUnconfirmedUpdate(_chatId)).isTrue();
+      check(await here('a2')).equals('Cone ten.');
+      await push.pushUpdateChat(_chatId);
+      check(named(1)).deepEquals({'a2'});
+      check(saves[1]).not((it) => it.containsKey('title'));
+      await both({'a2': 'Cone ten.', 'b1': 'Ash, thick.'});
+      check(mergedThere('a2')).equals('Both');
+    });
+
     test('counts as saved where the chat can not be read afterwards', () async {
       changeThere();
       await edit('b1', 'Ash.');
