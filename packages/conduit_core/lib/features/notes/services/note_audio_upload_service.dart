@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
+import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/ports/paths_port.dart';
@@ -166,6 +167,19 @@ class PendingNoteAudioUpload {
       pageId: json['pageId'] is String ? json['pageId'] as String : null,
     );
   }
+}
+
+/// Where this host keeps the recordings that wait for their note, for the check
+/// for notes deleted elsewhere. Null on a host that records nothing.
+final noteAudioUploadStoreProvider = Provider<NoteAudioUploadStore?>(
+  (ref) => null,
+);
+
+/// The account [NoteAudioUploadStore] files the recordings of user [userId]
+/// under; null while that isn't known.
+String? noteAudioAccountId(String? userId) {
+  final id = userId?.trim() ?? '';
+  return id.isEmpty ? null : 'user:$id';
 }
 
 typedef NoteAudioUploadCallback = Future<String> Function(
@@ -380,6 +394,45 @@ class NoteAudioUploadStore {
     }
     items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
     return items;
+  }
+
+  /// Whether a recording of the account is filed under one of [noteIds], one
+  /// just being stored too. Goes by the folders alone: a manifest that can't be
+  /// read hides no recording. Throws while that can't be told, as a folder
+  /// can't be read, or a move to another note was cut off and can't be ended.
+  Future<bool> anyFiledUnder(
+    Iterable<String> noteIds, {
+    required String serverId,
+    required String accountId,
+  }) async {
+    final serverScope = _scope(serverId);
+    final accountScope = _scope(accountId);
+    final account = await _accountDirectory(
+      serverScope: serverScope,
+      accountScope: accountScope,
+    );
+    if (!await account.exists()) return false;
+    await _recoverRebindJournals(
+      account,
+      serverScope: serverScope,
+      accountScope: accountScope,
+    );
+    final folders = {for (final id in noteIds) _scope(id)};
+    var found = false;
+    await for (final entity in account.list(followLinks: false)) {
+      final name = path.basename(entity.path);
+      // One not yet written down in full moved nothing.
+      if (entity is File &&
+          name.startsWith(_rebindJournalPrefix) &&
+          name.endsWith('.json')) {
+        throw const FileSystemException('A recording is still to be moved');
+      }
+      if (entity is! Directory || !folders.contains(name)) continue;
+      found |= await entity
+          .list(followLinks: false)
+          .any((item) => item is Directory);
+    }
+    return found;
   }
 
   /// Reloads one caller-owned item from its durable manifest.

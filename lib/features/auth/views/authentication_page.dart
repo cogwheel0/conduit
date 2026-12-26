@@ -102,7 +102,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   late ServerConfig? _serverConfig = widget.serverConfig;
   late BackendConfig? _backendConfig = widget.backendConfig;
   String? _loginError;
-  ({AuthMode mode, String from, String to})? _passwordRefused;
+  final _passwordRefused = <AuthMode, ({String from, String to})>{};
   bool _isSigningIn = false;
 
   /// The second step a password or LDAP sign-in stopped at, while it is

@@ -1875,15 +1875,9 @@ class SocketService {
     if (ack == null) return;
 
     // The reference client sends the `[data, headers]` pair as one wire
-    // argument. Both this wrapper and the socket's ack callback spread a list
-    // into separate arguments, so the pair needs two levels around it.
-    void answer(Object? reply) => ack(
-      reply is List
-          ? <Object?>[
-              <Object?>[reply],
-            ]
-          : reply,
-    );
+    // argument. The socket's ack callback spreads a list into separate
+    // arguments, so the pair needs one level around it.
+    void answer(Object? reply) => ack(reply is List ? <Object?>[reply] : reply);
 
     final callId = call['id']?.toString();
     final callKey = callId == null ? null : '$session\u0000$callId';
@@ -2241,14 +2235,18 @@ class SocketService {
     if (ack is! Function) return null;
     return (dynamic payload) {
       try {
-        if (payload is List) {
-          Function.apply(ack, payload);
-        } else if (payload == null) {
-          Function.apply(ack, const []);
-        } else {
-          Function.apply(ack, [payload]);
-        }
-      } catch (_) {}
+        // The library's takes one argument, whatever there is to say: null goes
+        // out as no argument, a list as its elements.
+        ack(payload);
+      } catch (error) {
+        // Unsaid, the server would wait for ever, and nobody would know why.
+        // The error's text can hold the answer.
+        DebugLogger.error(
+          'ack-failed',
+          scope: 'socket/ack',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
     };
   }
 
