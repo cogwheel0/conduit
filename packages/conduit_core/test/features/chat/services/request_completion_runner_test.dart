@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -641,6 +642,40 @@ void main() {
                 .contains('runHeadlessCompletion'),
           );
     });
+
+    test(
+      "an answer's request is timed as it goes out, not while it waits",
+      () async {
+        const chatId = 'chat-waits';
+        await seedChat(chatId);
+        await seedMessage(chatId, 'asst-waits', '');
+        final (:scope, :runner) = scoped(chatId);
+        final messages = scope.container.read(chatMessagesProvider.notifier);
+        ChatMessage answer(String id) => ChatMessage(
+          id: id,
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime.utc(2026, 12, 20, 9),
+          isStreaming: true,
+        );
+        DateTime? requested() =>
+            scope.container.read(answerRequestedAtProvider)['asst-waits'];
+        Future<void> run(DateTime now) => withClock(
+          Clock.fixed(now),
+          () => runner.run(chatId: chatId, payload: payload('asst-waits')),
+        );
+
+        messages.setMessages([answer('asst-running')]);
+        await check(
+          run(DateTime.utc(2026, 12, 20, 9, 1)),
+        ).throws<CompletionBusyException>();
+        check(requested()).isNull();
+
+        messages.setMessages([answer('asst-waits')]);
+        await check(run(DateTime.utc(2026, 12, 20, 9, 2))).throws<StateError>();
+        check(requested()).equals(DateTime.utc(2026, 12, 20, 9, 2));
+      },
+    );
   });
 }
 

@@ -13,6 +13,8 @@ import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dar
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/features/chat/services/request_completion_runner.dart'
+    show answerRequestedAtProvider;
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
@@ -109,6 +111,9 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
         (content) => content != null && content.trim().isNotEmpty,
       ),
     );
+    final requestedAt = ref.watch(
+      answerRequestedAtProvider.select((times) => times[widget.message.id]),
+    );
     final showThinkingLabel =
         shouldShow &&
         assistantShowsThinkingLabel(
@@ -188,7 +193,9 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
                                         start: Spacing.xs,
                                       ),
                                       child: ThinkingStatusLabel(
-                                        startedAt: widget.message.timestamp,
+                                        startedAt:
+                                            requestedAt ??
+                                            widget.message.timestamp,
                                         animate: !_disableAnimations,
                                       ),
                                     )
