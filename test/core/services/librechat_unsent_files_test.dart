@@ -1,0 +1,387 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:conduit/core/services/media_upload_controller.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/librechat/services/librechat_unsent_files.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/file_info.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _server = LibreChatServer(baseUrl: 'https://chat.example.com');
+final _model = libreChatCatalog(
+  startupConfig: const <String, dynamic>{},
+  endpoints: const <String, dynamic>{
+    'Ollama': {'order': 1, 'type': 'custom'},
+  },
+  models: const {
+    'Ollama': ['llama3.2'],
+  },
+).single;
+
+final class _MemoryStore implements LibreChatSessionStore {
+  LibreChatSession? session;
+
+  @override
+  Future<LibreChatSession?> read() async => session;
+
+  @override
+  Future<void> write(LibreChatSession value) async => session = value;
+
+  @override
+  Future<void> clear() async => session = null;
+}
+
+/// Takes in what is sent, as a real connection does, before [server] answers.
+final class _Adapter implements HttpClientAdapter {
+  _Adapter(this.server);
+
+  final FakeLibreChatServer server;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    await requestStream?.drain<void>();
+    return server.fetch(options, null, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final _account = LibreChatAccount.forUser(
+  _server,
+  const LibreChatUser(id: 'u1'),
+);
+final _other = LibreChatAccount.forUser(_server, const LibreChatUser(id: 'u2'));
+
+final _accountProvider = NotifierProvider<_Account, LibreChatAccount?>(
+  _Account.new,
+);
+
+final class _Account extends Notifier<LibreChatAccount?> {
+  @override
+  LibreChatAccount? build() => _account;
+
+  void set(LibreChatAccount? account) => state = account;
+}
+
+final class _Selected extends SelectedModel {
+  @override
+  Model? build() => _model;
+}
+
+/// A message box with one file for a LibreChat model, and its server.
+final class _Bench {
+  _Bench(this.container, this.server, this.file);
+
+  final ProviderContainer container;
+  final FakeLibreChatServer server;
+  final File file;
+
+  /// The files each delete that reached the server named.
+  final deletes = <List<Object?>>[];
+
+  /// How many deletes the server fails first.
+  int failing = 0;
+
+  /// While set, an upload is answered once it completes.
+  Completer<void>? held;
+
+  MediaUploadController get media =>
+      container.read(mediaUploadControllerProvider);
+  LibreChatUploadedFiles get records =>
+      container.read(libreChatUploadedFilesProvider.notifier);
+  AttachedFilesNotifier get tray =>
+      container.read(attachedFilesProvider.notifier);
+
+  Future<void> attach() async {
+    tray.addFiles([
+      LocalAttachment(file: file, displayName: 'Packing list.txt'),
+    ]);
+    await media.upload(filePath: file.path, fileName: 'Packing list.txt');
+  }
+
+  Future<void> settle() => pumpEventQueue();
+}
+
+Future<_Bench> _bench() async {
+  final fake = FakeLibreChatServer()..addUser();
+  final adapter = _Adapter(fake);
+  final auth = LibreChatAuthService(_server, adapter: adapter);
+  addTearDown(auth.close);
+  final signedIn = await auth.signIn(
+    email: 'dev@example.com',
+    password: 'devpassword',
+  ) as LibreChatSignedIn;
+  final handle = LibreChatSessionHandle(
+    session: signedIn.session,
+    store: _MemoryStore(),
+    renew: auth.renew,
+  );
+  addTearDown(handle.dispose);
+  final client = LibreChatHttpClient(
+    server: _server,
+    session: handle,
+    adapter: adapter,
+  );
+  addTearDown(client.close);
+  final directory = await Directory.systemTemp.createTemp('conduit_unsent_');
+  addTearDown(() => directory.delete(recursive: true));
+  final file = File('${directory.path}/list.txt');
+  await file.writeAsString('Kite, string');
+  final container = ProviderContainer(
+    overrides: [
+      apiServiceProvider.overrideWithValue(null),
+      appDatabaseProvider.overrideWithValue(null),
+      reviewerModeProvider.overrideWithValue(false),
+      selectedModelProvider.overrideWith(_Selected.new),
+      libreChatApiServiceProvider.overrideWithValue(
+        LibreChatApiService(client),
+      ),
+      activeLibreChatAccountProvider.overrideWith(
+        (ref) => ref.watch(_accountProvider),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.listen(libreChatUploadedFilesProvider, (_, _) {});
+  final bench = _Bench(container, fake, file);
+  var uploads = 0;
+  fake
+    ..on('POST', '/api/files', (request, match) async {
+      final id = 'srv-${++uploads}';
+      await bench.held?.future;
+      return FakeLibreChatResponse.json({
+        'file_id': id,
+        'filepath': '/uploads/user1/$id.txt',
+        'filename': 'Packing list.txt',
+        'source': 'local',
+        'type': 'text/plain',
+      });
+    })
+    ..on('DELETE', '/api/files', (request, match) {
+      bench.deletes.add([
+        for (final file in (request.data as Map)['files'] as List)
+          ((file as Map)['file_id'], file['filepath']),
+      ]);
+      return bench.failing-- > 0
+          ? FakeLibreChatResponse.json({'message': 'busy'}, statusCode: 500)
+          : FakeLibreChatResponse.json({'message': 'Files deleted'});
+    });
+  return bench;
+}
+
+const _first = ('srv-1', '/uploads/user1/srv-1.txt');
+
+/// A file that is on a LibreChat server for a message, and leaves it.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('taken out before sending, it is deleted there, by what the server '
+      'called it', () async {
+    final bench = await _bench();
+    await bench.attach();
+    await bench.media.removeAttachment(bench.file.path);
+    await bench.settle();
+    expect(bench.deletes, [
+      [_first],
+    ]);
+    expect(bench.records.has('srv-1'), isFalse);
+  });
+
+  test('taken out once the server has all of it, it is deleted when the '
+      'server has answered, and the next file does not wait', () async {
+    final bench = await _bench();
+    final held = bench.held = Completer<void>();
+    final upload = bench.attach().catchError((Object _) {});
+    while (bench.server.requests.every((r) => r.path != '/api/files')) {
+      await pumpEventQueue(times: 1);
+    }
+    await bench.media.removeAttachment(bench.file.path);
+    await upload;
+    expect(bench.deletes, isEmpty);
+
+    held.complete();
+    await bench.settle();
+    expect(bench.deletes, [
+      [_first],
+    ]);
+  });
+
+  // The tray is emptied, or left behind, while the message lives on.
+  for (final (what, leave) in <(String, FutureOr<void> Function(_Bench bench))>[
+    ('a new chat is opened', (b) => startNewChat(b.container)),
+    (
+      'a handoff opens a chat',
+      (b) => openChatHandoff(b.container, _model, 'Which gate?'),
+    ),
+    (
+      'another chat is opened',
+      (b) => b.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'other',
+              title: 'Other',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+          ),
+    ),
+    ('the tray is cleared for a folder', (b) => b.media.clearAttachments()),
+    (
+      'its message waits in the queue, is taken out, and comes back',
+      (b) {
+        final file = b.container.read(attachedFilesProvider).single;
+        final queue = b.container.read(queuedDraftAttachmentsProvider.notifier);
+        final held = QueuedDraftAttachment(
+          id: 'q1',
+          queueId: 'queue',
+          upload: file,
+        );
+        queue.adopt([held]);
+        b.tray.releaseIdentical([file]);
+        queue.removeUpload(file);
+        queue.adopt([held]);
+      },
+    ),
+    (
+      'a send takes it',
+      (b) {
+        final sent = b.media.captureSentAttachments();
+        b.records.recordsFor(['srv-1']);
+        return b.media.retireAttachmentOwnership(sent);
+      },
+    ),
+  ]) {
+    test('it stays there when $what', () async {
+      final bench = await _bench();
+      await bench.attach();
+      await leave(bench);
+      await bench.settle();
+      expect(bench.deletes, isEmpty);
+    });
+  }
+
+  test('it stays there when a send may have used it: taken out while the send '
+      'runs, or after one whose end nobody heard', () async {
+    final bench = await _bench();
+    await bench.attach();
+    final sent = bench.media.captureSentAttachments();
+    await bench.media.removeAttachment(bench.file.path);
+    await bench.media.releaseSentAttachments(sent);
+    await bench.settle();
+    expect(bench.deletes, isEmpty);
+
+    await bench.attach();
+    bench.records.recordsFor(['srv-2']);
+    await bench.media.removeAttachment(bench.file.path);
+    await bench.settle();
+    expect(bench.deletes, isEmpty);
+  });
+
+  test('it stays there while a queued message has it, too', () async {
+    final bench = await _bench();
+    await bench.attach();
+    bench.container.read(queuedDraftAttachmentsProvider.notifier).adopt([
+      QueuedDraftAttachment(
+        id: 'q1',
+        queueId: 'queue',
+        upload: bench.container.read(attachedFilesProvider).single,
+      ),
+    ]);
+    await bench.media.removeAttachment(bench.file.path);
+    await bench.settle();
+    expect(bench.deletes, isEmpty);
+  });
+
+  test('one that was picked from the server is never deleted', () async {
+    final bench = await _bench();
+    bench.records.record({
+      'file_id': 'picked',
+      'filepath': '/uploads/user1/picked.txt',
+    });
+    bench.tray.addRemoteFile(
+      FileInfo(
+        id: 'picked',
+        filename: 'Tides.txt',
+        originalFilename: 'Tides.txt',
+        size: 12,
+        mimeType: 'text/plain',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      ),
+    );
+    final picked = bench.container.read(attachedFilesProvider).single;
+    await bench.media.removeAttachment(picked.file.path);
+    await bench.container.read(libreChatUnsentFilesProvider).delete('picked');
+    await bench.settle();
+    expect(bench.deletes, isEmpty);
+  });
+
+  test('one that was attached again from the server stays there', () async {
+    final bench = await _bench();
+    await bench.attach();
+    bench.records.record({
+      'file_id': 'srv-1',
+      'filepath': '/uploads/user1/srv-1.txt',
+    });
+    await bench.media.removeAttachment(bench.file.path);
+    await bench.settle();
+    expect(bench.deletes, isEmpty);
+  });
+
+  test('a delete that fails is tried again, a few times', () async {
+    final bench = await _bench();
+    await bench.attach();
+    bench.failing = 5;
+    fakeAsync((time) {
+      bench.container.read(libreChatUnsentFilesProvider).delete('srv-1');
+      time.elapse(const Duration(seconds: 1));
+      expect(bench.deletes, hasLength(1));
+      time.elapse(const Duration(minutes: 5));
+    });
+    expect(bench.deletes, [
+      for (var i = 0; i < 3; i++) [_first],
+    ]);
+  });
+
+  test('another account in use never deletes it', () async {
+    final bench = await _bench();
+    await bench.attach();
+    bench.failing = 1;
+    fakeAsync((time) {
+      bench.container.read(libreChatUnsentFilesProvider).delete('srv-1');
+      time.elapse(const Duration(seconds: 1));
+      expect(bench.deletes, hasLength(1));
+      bench.container.read(_accountProvider.notifier).set(_other);
+      time.elapse(const Duration(minutes: 5));
+    });
+    expect(bench.deletes, hasLength(1));
+  });
+}
