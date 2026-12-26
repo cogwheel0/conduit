@@ -1919,7 +1919,9 @@ impl ChatPane {
                         }
                         // For the app's view in the transcript; the transcript
                         // scrolls for a version shown itself.
-                        ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
+                        ChatStoreEvent::McpApp(_)
+                        | ChatStoreEvent::VersionShown
+                        | ChatStoreEvent::EmbedOpened => {}
                         ChatStoreEvent::AnswerFinished { message_id, text } => {
                             let chat_id = store_for_finish.read(cx).chat_id().to_string();
                             this.answer_finished(chat_id, message_id.clone(), text.clone(), cx);

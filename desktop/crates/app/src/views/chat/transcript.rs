@@ -424,6 +424,9 @@ impl Transcript {
                 {
                     this.scroll_to_end(cx);
                 }
+                if matches!(event, ChatStoreEvent::EmbedOpened) && this.follows_end() {
+                    this.stop_following();
+                }
             }),
         ];
         // A chat a coding agent answers offers no Regenerate or Edit: the
