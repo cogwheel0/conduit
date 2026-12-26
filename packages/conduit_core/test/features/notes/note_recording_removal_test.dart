@@ -68,6 +68,7 @@ class _NoSync extends SyncEngine {
 /// begun while they were asked.
 void main() {
   late _Api api;
+  late AppDatabase db;
   late ProviderContainer container;
   late NoteAudioUploadStore store;
   late Note note;
@@ -94,7 +95,7 @@ void main() {
   setUp(() async {
     final root = await Directory.systemTemp.createTemp('recording_removal_');
     addTearDown(() => root.delete(recursive: true));
-    final db = AppDatabase(NativeDatabase.memory());
+    db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     await db
         .into(db.notes)
@@ -196,5 +197,42 @@ void main() {
     check(open.pending).isEmpty();
     check(note.data.files!.single['id']).equals('file-1');
     check(notices).deepEquals([NoteAudioNotice.recordingSaved]);
+  });
+
+  /// Removed here, while an attempt in another editor ends as [end] has it.
+  /// This editor's own list knows nothing of that.
+  Future<NoteAttachmentsController> removedAs(
+    Future<void> Function() end,
+  ) async {
+    final open = editor();
+    await open.loadPending();
+    final other = editor();
+    await other.loadPending();
+    final attempt = other.retry();
+    await api.entered.future;
+    final removal = open.removePending(open.pending.single.id);
+    await end();
+    api.uploaded.complete('file-1');
+    await removal;
+    await attempt;
+    return open;
+  }
+
+  test('it stays with the note when an attempt in another editor has attached '
+      'it, and that is said', () async {
+    final open = await removedAs(() async {});
+    check(open.pending).isEmpty();
+    check(note.data.files!.single['id']).equals('file-1');
+    check(notices).deepEquals([NoteAudioNotice.recordingSaved]);
+  });
+
+  test('it stays when an attempt in another editor left its file on the '
+      'server unattached, and that is said', () async {
+    final open = await removedAs(() async {
+      await db.delete(db.notes).go();
+    });
+    check((await stored()).single.serverFileId).equals('file-1');
+    check(open.pending.single.serverFileId).equals('file-1');
+    check(notices).deepEquals([NoteAudioNotice.uploadFailed]);
   });
 }

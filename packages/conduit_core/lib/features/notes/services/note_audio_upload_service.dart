@@ -1181,6 +1181,10 @@ class NoteAudioUploadCoordinator {
     return held?.then<void>((_) {}, onError: (Object _) {});
   }
 
+  /// Whether an attempt to upload [item] is under way, in whatever editor.
+  static bool isTrying(PendingNoteAudioUpload item) =>
+      _inFlight.containsKey(_keyFor(item));
+
   static void releaseRemoval(PendingNoteAudioUpload item) {
     final reservation = _removalReservations.remove(_keyFor(item));
     if (reservation != null && !reservation.isCompleted) {
