@@ -428,20 +428,13 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     return cached;
   }
 
-  void _refreshInBackground() {
+  void _refreshInBackground({bool join = true}) {
     final read = Object();
     _reading = read;
     _readWith = ref.read(apiAuthTokenMirrorProvider);
     unawaited(
-      _refreshBackendConfig()
-          .catchError((Object error, StackTrace stackTrace) {
-            DebugLogger.error(
-              'refresh-failed',
-              scope: 'settings/backend-config',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          })
+      _refreshBackendConfig(join: join)
+          .catchError(_logFailure)
           .whenComplete(() {
             if (!identical(_reading, read)) return;
             _reading = null;
@@ -450,6 +443,14 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
           }),
     );
   }
+
+  static void _logFailure(Object error, StackTrace stackTrace) =>
+      DebugLogger.error(
+        'refresh-failed',
+        scope: 'settings/backend-config',
+        error: error,
+        stackTrace: stackTrace,
+      );
 
   /// The read under way that this notifier started by itself, if any, and the
   /// token of the session as the last one started.
@@ -464,20 +465,81 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     if (!ref.mounted || _reading != null) return;
     final token = ref.read(apiAuthTokenMirrorProvider);
     if (token == null || token == _readWith) return;
-    final told = state.value;
-    final answered =
-        told != null &&
-        (!told.hasAppSessions ||
-            told.enableCalendar != null ||
-            told.enableMemories != null);
-    if (answered ||
+    if (_answersSession(state.value) ||
         !(ref.read(apiServiceProvider)?.renewalMayTellMore ?? false)) {
       return;
     }
-    _refreshInBackground();
+    _refreshInBackground(join: false);
   }
 
-  Future<void> refresh() => _refreshBackendConfig();
+  /// The newest read begun, and the one whose answer is shown. Who may share a
+  /// read, and which answer is old, follows from these two.
+  _ConfigRead? _newest;
+  _ConfigRead? _shown;
+  int _reads = 0;
+
+  /// The session in use, a renewed token being the same one.
+  String? get _session =>
+      openWebUiSessionKey(ref.read(apiAuthTokenMirrorProvider));
+
+  /// A new read for [api]'s session. With [join] its first answer will do: that
+  /// of the newest read, as long as nobody has shown it.
+  _ConfigRead _read(ApiService api, {required bool join}) {
+    if (_newest case final newest?
+        when join &&
+            !identical(newest, _shown) &&
+            newest.isFor(api, _session)) {
+      return newest;
+    }
+    final read = _ConfigRead(
+      api,
+      _session,
+      ++_reads,
+      Future.sync(api.getBackendConfig),
+    );
+    _newest = read;
+    void failed() {
+      if (identical(_newest, read)) _newest = null;
+    }
+
+    read.answer.then<void>(
+      (config) => config == null ? failed() : null,
+      onError: (Object _) => failed(),
+    );
+    return read;
+  }
+
+  /// What the server says to the session [api] sends as, for a caller that
+  /// finds nothing held for it: the account may still be settling. It doesn't
+  /// wait for the answer to be saved, and is never older than what is shown.
+  /// Null once another session is in use.
+  Future<BackendConfig?> answerFor(ApiService api) async {
+    final read = _read(api, join: true);
+    unawaited(_take(read).catchError(_logFailure));
+    final config = await read.answer;
+    if (!ref.mounted || !read.isFor(ref.read(apiServiceProvider), _session)) {
+      return null;
+    }
+    final shown = _shown;
+    return shown != null &&
+            shown.order > read.order &&
+            shown.isFor(api, _session)
+        ? shown.answer
+        : config;
+  }
+
+  /// Whether [config] is an answer to a session, and not one as to nobody.
+  static bool _answersSession(BackendConfig? config) =>
+      config != null &&
+      (!config.hasAppSessions ||
+          config.enableCalendar != null ||
+          config.enableMemories != null);
+
+  /// Asks the server anew: the answer is to a read that began after this call.
+  /// With [firstWillDo], and while the session has had no answer yet, the read
+  /// for it is shared instead: many ask at a start.
+  Future<void> refresh({bool firstWillDo = false}) =>
+      _refreshBackendConfig(join: firstWillDo);
 
   /// Stores a configuration that was just verified while connecting to
   /// [serverId]. This avoids a stale global cache hiding server-specific
@@ -493,99 +555,131 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
     if (ownership == null) return;
 
     final tagged = config.copyWith(serverId: serverId);
+    // Newer than any read under way, and shared by nobody.
+    final checked = _ConfigRead(api, _session, ++_reads, Future.value(tagged));
+    _newest = checked;
     OpenWebUiServerVersions.kept(api.serverConfig.url, config.version);
-    await _storage.saveLocalBackendConfig(tagged);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-
-    final options = _resolveTransportAvailability(tagged);
-    await _storage.saveLocalTransportOptions(options);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-    state = AsyncData(tagged);
+    await _publish(checked, tagged, ownership);
   }
 
-  Future<void> _refreshBackendConfig() async {
-    final loaded = await _loadBackendConfig(ref);
-    if (loaded == null || !ref.mounted) {
+  Future<void> _refreshBackendConfig({required bool join}) async {
+    if (!ref.mounted) return;
+    // The notifier's build method owns dependency subscriptions. Refresh can
+    // also be invoked later by UI actions, where adding a new `watch`
+    // dependency is invalid; take point-in-time values and fence their async
+    // result below.
+    final api = ref.read(apiServiceProvider);
+    if (api == null) return;
+    final server = await ref.read(activeServerProvider.future);
+    if (!ref.mounted || api.serverConfig.id != server?.id) return;
+    final answered = _shown?.isFor(api, _session) ?? false;
+    await _take(_read(api, join: join && !answered));
+  }
+
+  /// Shows the answer to [read], unless the account it was asked for moved on
+  /// meanwhile. No answer leaves what is shown.
+  Future<void> _take(_ConfigRead read) async {
+    final api = read.api;
+    final ownership = captureOpenWebUiCacheOwnership(
+      ref,
+      api: api,
+      requireAuthenticated: false,
+    );
+    if (ownership == null) return;
+    final BackendConfig? config;
+    try {
+      config = await read.answer;
+    } catch (_) {
       return;
     }
-    final config = loaded.config;
-    final ownership = loaded.ownership;
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-
-    await _storage.saveLocalBackendConfig(config);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-
-    // Persist resolved transport options based on backend config
-    final options = _resolveTransportAvailability(config);
-    await _storage.saveLocalTransportOptions(options);
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-    state = AsyncData(config);
-  }
-}
-
-typedef _OwnedBackendConfig = ({
-  BackendConfig config,
-  OpenWebUiCacheOwnershipSnapshot ownership,
-});
-
-Future<_OwnedBackendConfig?> _loadBackendConfig(Ref ref) async {
-  if (!ref.mounted) return null;
-  // The notifier's build method owns dependency subscriptions. Refresh can
-  // also be invoked later by UI actions, where adding a new `watch` dependency
-  // is invalid; take point-in-time values and fence their async result below.
-  final api = ref.read(apiServiceProvider);
-  if (api == null) {
-    return null;
-  }
-
-  final server = await ref.read(activeServerProvider.future);
-  if (!ref.mounted) return null;
-  if (server == null) {
-    return null;
-  }
-  if (api.serverConfig.id != server.id) return null;
-  final ownership = captureOpenWebUiCacheOwnership(
-    ref,
-    api: api,
-    requireAuthenticated: false,
-  );
-  if (ownership == null) return null;
-
-  try {
-    final config = await api.getBackendConfig();
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
-    if (config != null) {
-      final forcedMode = config.enforcedTransportMode;
-      if (forcedMode != null) {
-        final settings = ref.read(appSettingsProvider);
-        if (settings.socketTransportMode != forcedMode) {
-          unawaited(
-            Future<void>.microtask(() async {
-              if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-              await ref
-                  .read(appSettingsProvider.notifier)
-                  .setSocketTransportMode(forcedMode);
-            }).catchError((Object error, StackTrace stackTrace) {
-              // A preferences write refused while signing out, say.
-              DebugLogger.error(
-                'transport-mode-save-failed',
-                scope: 'settings/backend-config',
-                error: error,
-                stackTrace: stackTrace,
-              );
-            }),
-          );
-        }
-      }
+    if (config == null || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+      return;
     }
     // Tag the config with the server it was fetched from so the compatibility
     // warning can ignore a globally-cached config that belongs to a different
     // server (e.g. after a server switch, or a stale config restored on a
     // cold start). See serverIncompatibleProvider.
-    final tagged = config?.copyWith(serverId: api.serverConfig.id);
-    return tagged == null ? null : (config: tagged, ownership: ownership);
-  } catch (_) {
-    return null;
+    await _publish(
+      read,
+      config.copyWith(serverId: api.serverConfig.id),
+      ownership,
+    );
+  }
+
+  Future<void> _publishing = Future.value();
+
+  /// Saves and shows [config], the answer to [read], and takes on its
+  /// transport: the one place that does, one answer after another, each once,
+  /// and none older than the one shown.
+  Future<void> _publish(
+    _ConfigRead read,
+    BackendConfig config,
+    OpenWebUiCacheOwnershipSnapshot ownership,
+  ) {
+    bool current() =>
+        read.order >= (_shown?.order ?? 0) &&
+        openWebUiCacheOwnershipIsCurrent(ref, ownership);
+    final published = _publishing.then((_) async {
+      // Whoever shares a read brings its answer here.
+      if (identical(_shown, read) || !current()) return;
+      _followTransportMode(ref, config, current);
+      await _storage.saveLocalBackendConfig(config);
+      if (!current()) return;
+      // Persist resolved transport options based on backend config
+      await _storage.saveLocalTransportOptions(
+        _resolveTransportAvailability(config),
+      );
+      if (!current()) return;
+      _shown = read;
+      state = AsyncData(config);
+    });
+    _publishing = published.catchError((Object _) {});
+    return published;
+  }
+}
+
+/// One read of what the server says to [session] of [api], in the [order] the
+/// reads began. All who may share it share this.
+final class _ConfigRead {
+  const _ConfigRead(this.api, this.session, this.order, this.answer);
+
+  final ApiService api;
+  final String? session;
+  final int order;
+  final Future<BackendConfig?> answer;
+
+  bool isFor(ApiService? other, String? otherSession) =>
+      identical(api, other) && session == otherSession;
+}
+
+/// Takes on the transport the server requires, if it requires one, unless
+/// [config] is no longer [current] when it comes to it.
+void _followTransportMode(
+  Ref ref,
+  BackendConfig config,
+  bool Function() current,
+) {
+  final forcedMode = config.enforcedTransportMode;
+  if (forcedMode != null) {
+    final settings = ref.read(appSettingsProvider);
+    if (settings.socketTransportMode != forcedMode) {
+      unawaited(
+        Future<void>.microtask(() async {
+          if (!current()) return;
+          await ref
+              .read(appSettingsProvider.notifier)
+              .setSocketTransportMode(forcedMode);
+        }).catchError((Object error, StackTrace stackTrace) {
+          // A preferences write refused while signing out, say.
+          DebugLogger.error(
+            'transport-mode-save-failed',
+            scope: 'settings/backend-config',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
+    }
   }
 }
 
