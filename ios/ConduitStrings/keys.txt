@@ -765,6 +765,7 @@ artifactTooLarge
 artifactNotOpened
 artifactSaveTitle
 artifactSaveMessage
+artifactSaveUnknown
 mcpAppToolCallAllow
 mcpAppOpenLinkTitle
 mcpAppOpenLinkConfirm

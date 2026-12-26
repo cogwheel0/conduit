@@ -286,8 +286,11 @@
         linksCache = [:]
         olderFailed = false
         collectionView.alpha = 0
-        for sheet in [diffSheet, embedSheet] where sheet?.isBeingDismissed == false {
-          sheet?.presentingViewController?.dismiss(animated: false)
+        if let diffSheet, !diffSheet.isBeingDismissed {
+          diffSheet.presentingViewController?.dismiss(animated: false)
+        }
+        if let embedSheet, !embedSheet.isBeingDismissed {
+          (embedSheet.viewControllers.first as? ChatEmbedSheet)?.leave()
         }
         filePreviews?.leave()
       }
@@ -924,7 +927,7 @@
 
     private func openEmbed(_ embed: SheetEmbed) {
       guard presentedViewController == nil else { return }
-      let sheet = ChatEmbedSheet.presented(embed: embed, documents: embedDocuments, strings: strings)
+      let sheet = ChatEmbedSheet.presented(embed: embed, documents: embedDocuments, strings: strings, say: say)
       dressSheet?(sheet)
       embedSheet = sheet
       present(sheet, animated: true)

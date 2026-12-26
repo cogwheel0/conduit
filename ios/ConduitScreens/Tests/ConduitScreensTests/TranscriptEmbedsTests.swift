@@ -221,4 +221,31 @@ final class TranscriptEmbedsTests: XCTestCase {
     let starts = calls.map { $0.contains("state") || $0.contains("first") }
     XCTAssertTrue([[true, true, false, false], [false, false, true, true]].contains(starts), "\(calls)")
   }
+
+  /// Where the page goes with its account, the changes nothing is known of are
+  /// said: the one the question is about too, until its answer is replied to.
+  func testChangesWithoutAWordOfTheCoreAreUnsettled() {
+    let change = ArtifactPageMessage(pageId: "p1", payload: "{}")
+    let answer = ArtifactPageMessage(pageId: "p1", allow: true)
+    let gone = ArtifactPageAnswer(closed: true)
+    let rows: [(String, [(ArtifactPageMessage, ArtifactPageAnswer?)], unsettled: Bool)] = [
+      ("nothing changed", [(ArtifactPageMessage(pageId: "p1"), gone)], false),
+      ("saved", [(change, ArtifactPageAnswer())], false),
+      ("on its way", [(change, nil)], true),
+      ("the page went", [(change, gone)], true),
+      ("asked about", [(change, ArtifactPageAnswer(ask: "Packing"))], true),
+      ("allowed, saved", [(change, ArtifactPageAnswer(ask: "Packing")), (answer, ArtifactPageAnswer())], false),
+      ("allowed, the page went", [(change, ArtifactPageAnswer(ask: "Packing")), (answer, gone)], true),
+      ("one of two saved", [(change, ArtifactPageAnswer()), (change, gone)], true),
+      ("a link", [(ArtifactPageMessage(pageId: "p1", link: "https://example.com/"), ArtifactPageAnswer())], false),
+    ]
+    for (name, exchange, unsettled) in rows {
+      var saves = UnsettledSaves()
+      for (message, reply) in exchange {
+        saves.sent(message)
+        if let reply { saves.answered(message, reply) }
+      }
+      XCTAssertEqual(!saves.isEmpty, unsettled, name)
+    }
+  }
 }

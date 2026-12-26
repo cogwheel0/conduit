@@ -75,6 +75,24 @@ extension EmbedDocuments {
   }
 }
 
+/// How many changes of an artifact's page nothing is known of yet: what is to
+/// be said where the page goes with its account.
+struct UnsettledSaves {
+  private var count = 0
+  var isEmpty: Bool { count == 0 }
+
+  mutating func sent(_ message: ArtifactPageMessage) {
+    if message.payload != nil { count += 1 }
+  }
+
+  /// A change whose reply is the question is settled by the reply to the
+  /// question's answer.
+  mutating func answered(_ message: ArtifactPageMessage, _ answer: ArtifactPageAnswer) {
+    guard !answer.closed, message.payload != nil && answer.ask == nil || message.allow != nil else { return }
+    count -= 1
+  }
+}
+
 extension ArtifactPageAnswer {
   /// Hands `deliver` to the page's `conduitDeliver`, by `run`, which runs a
   /// script there. In one script: another answer's messages must not come

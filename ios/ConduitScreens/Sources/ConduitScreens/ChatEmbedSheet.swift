@@ -217,9 +217,9 @@ enum EmbedAddress {
   /// save, once the person allows it, and a link asks before it opens.
   final class ChatEmbedSheet: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static func presented(
-      embed: SheetEmbed, documents: EmbedDocuments?, strings: ConduitStrings
+      embed: SheetEmbed, documents: EmbedDocuments?, strings: ConduitStrings, say: ((String) -> Void)?
     ) -> UINavigationController {
-      let sheet = ChatEmbedSheet(embed: embed, documents: documents, strings: strings)
+      let sheet = ChatEmbedSheet(embed: embed, documents: documents, strings: strings, say: say)
       let navigation = UINavigationController(rootViewController: sheet)
       navigation.modalPresentationStyle = .pageSheet
       if let presentation = navigation.sheetPresentationController {
@@ -232,9 +232,12 @@ enum EmbedAddress {
     private let embed: SheetEmbed
     private let documents: EmbedDocuments?
     private let strings: ConduitStrings
+    /// Says something once the sheet is gone.
+    private let say: ((String) -> Void)?
     /// The page to load. Not as its type: an artifact's is to print nowhere.
     private var document: (html: String, baseUrl: String, pageScript: String)?
     private var artifact: ArtifactDocument?
+    private var saves = UnsettledSaves()
     /// Says that parts of an artifact may be missing.
     private let missing = PageItemCell.label(.footnote, .secondaryLabel)
     private var load: EmbedLoad
@@ -254,10 +257,13 @@ enum EmbedAddress {
     private lazy var addressHeight = address.heightAnchor.constraint(equalToConstant: 0)
     private let retry = UIButton(configuration: .gray())
 
-    private init(embed: SheetEmbed, documents: EmbedDocuments?, strings: ConduitStrings) {
+    private init(
+      embed: SheetEmbed, documents: EmbedDocuments?, strings: ConduitStrings, say: ((String) -> Void)?
+    ) {
       self.embed = embed
       self.documents = documents
       self.strings = strings
+      self.say = say
       load = EmbedLoad(webPage: embed.address != nil)
       super.init(nibName: nil, bundle: nil)
     }
@@ -600,18 +606,25 @@ enum EmbedAddress {
     }
 
     private func tell(_ message: ArtifactPageMessage) {
+      saves.sent(message)
       Task { [weak self, documents] in
         guard let answer = await documents?.send(message), let self, self.artifact?.pageId == message.pageId else {
           return
         }
-        if answer.closed {
-          self.presentingViewController?.dismiss(animated: false)
-          return
-        }
+        self.saves.answered(message, answer)
+        if answer.closed { return self.leave() }
         await answer.handOver { [weak self] in _ = try? await self?.webView?.evaluateJavaScript($0) }
         if let title = answer.ask { self.askToSave(title, page: message.pageId) }
         if let link = answer.link { self.askToOpen(link) }
       }
+    }
+
+    /// The app takes the sheet away, for another account or chat: a change that
+    /// may be lost is said then. After Done or a swipe nothing is.
+    func leave() {
+      let words = artifact == nil || saves.isEmpty ? nil : strings.artifactSaveUnknown
+      closeArtifact()
+      presentingViewController?.dismiss(animated: false) { [say] in words.map { say?($0) } }
     }
 
     private func askToSave(_ title: String, page: String) {

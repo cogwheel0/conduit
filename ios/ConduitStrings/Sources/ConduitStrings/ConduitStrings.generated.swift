@@ -654,6 +654,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Tuto stránku se nepodařilo otevřít."),
         "artifactSaveTitle": .format("Povolit stránce „%1$@“ ukládat změny?"),
         "artifactSaveMessage": .text("Co na této stránce změníte, uloží se na vašem serveru. Uvidí to každý, kdo může stránku otevřít. Vaše odpověď platí, dokud stránku nezavřete."),
+        "artifactSaveUnknown": .text("Není známo, zda se změna uložila. Zkontrolujte ji, až bude server dostupný."),
         "mcpAppToolCallAllow": .text("Povolit"),
         "mcpAppOpenLinkTitle": .text("Otevřít tento odkaz?"),
         "mcpAppOpenLinkConfirm": .text("Otevřít"),
@@ -1301,6 +1302,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Diese Seite konnte nicht geöffnet werden."),
         "artifactSaveTitle": .format("Darf „%1$@“ Änderungen speichern?"),
         "artifactSaveMessage": .text("Was du auf dieser Seite änderst, wird auf deinem Server gespeichert. Alle, die die Seite öffnen können, sehen es. Deine Antwort gilt, bis du die Seite schließt."),
+        "artifactSaveUnknown": .text("Es ist nicht bekannt, ob eine Änderung gespeichert wurde. Prüfe sie, sobald dein Server erreichbar ist."),
         "mcpAppToolCallAllow": .text("Erlauben"),
         "mcpAppOpenLinkTitle": .text("Diesen Link öffnen?"),
         "mcpAppOpenLinkConfirm": .text("Öffnen"),
@@ -1948,6 +1950,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("No se pudo abrir esta página."),
         "artifactSaveTitle": .format("¿Permitir que «%1$@» guarde cambios?"),
         "artifactSaveMessage": .text("Lo que cambies en esta página se guarda en tu servidor. Lo verán todas las personas que puedan abrir la página. Tu respuesta vale hasta que cierres la página."),
+        "artifactSaveUnknown": .text("No se sabe si un cambio se guardó. Compruébalo cuando se pueda acceder a tu servidor."),
         "mcpAppToolCallAllow": .text("Permitir"),
         "mcpAppOpenLinkTitle": .text("¿Abrir este enlace?"),
         "mcpAppOpenLinkConfirm": .text("Abrir"),
@@ -2595,6 +2598,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Impossible d'ouvrir cette page."),
         "artifactSaveTitle": .format("Autoriser « %1$@ » à enregistrer des modifications ?"),
         "artifactSaveMessage": .text("Ce que vous modifiez dans cette page est enregistré sur votre serveur. Toutes les personnes qui peuvent ouvrir la page le voient. Votre réponse vaut jusqu'à la fermeture de la page."),
+        "artifactSaveUnknown": .text("On ne sait pas si une modification a été enregistrée. Vérifiez-la dès que votre serveur est joignable."),
         "mcpAppToolCallAllow": .text("Autoriser"),
         "mcpAppOpenLinkTitle": .text("Ouvrir ce lien ?"),
         "mcpAppOpenLinkConfirm": .text("Ouvrir"),
@@ -3242,6 +3246,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Impossibile aprire questa pagina."),
         "artifactSaveTitle": .format("Consentire a “%1$@” di salvare le modifiche?"),
         "artifactSaveMessage": .text("Ciò che modifichi in questa pagina viene salvato sul tuo server. Lo vedono tutti quelli che possono aprire la pagina. La tua risposta vale finché non chiudi la pagina."),
+        "artifactSaveUnknown": .text("Non si sa se una modifica è stata salvata. Controllala quando il server sarà raggiungibile."),
         "mcpAppToolCallAllow": .text("Consenti"),
         "mcpAppOpenLinkTitle": .text("Aprire questo link?"),
         "mcpAppOpenLinkConfirm": .text("Apri"),
@@ -3889,6 +3894,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("このページを開けませんでした。"),
         "artifactSaveTitle": .format("「%1$@」に変更の保存を許可しますか？"),
         "artifactSaveMessage": .text("このページでの変更はサーバーに保存され、ページを開けるすべての人に表示されます。この選択はページを閉じるまで有効です。"),
+        "artifactSaveUnknown": .text("保存されたかどうかわからない変更があります。サーバーに接続できるようになったら確認してください。"),
         "mcpAppToolCallAllow": .text("許可"),
         "mcpAppOpenLinkTitle": .text("このリンクを開きますか？"),
         "mcpAppOpenLinkConfirm": .text("開く"),
@@ -4536,6 +4542,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("이 페이지를 열 수 없습니다."),
         "artifactSaveTitle": .format("“%1$@”에서 변경 내용을 저장하도록 허용할까요?"),
         "artifactSaveMessage": .text("이 페이지에서 변경한 내용은 서버에 저장되며 페이지를 열 수 있는 모든 사람에게 표시됩니다. 선택한 내용은 페이지를 닫을 때까지 유지됩니다."),
+        "artifactSaveUnknown": .text("저장되었는지 알 수 없는 변경 내용이 있습니다. 서버에 연결할 수 있게 되면 확인하세요."),
         "mcpAppToolCallAllow": .text("허용"),
         "mcpAppOpenLinkTitle": .text("이 링크를 열까요?"),
         "mcpAppOpenLinkConfirm": .text("열기"),
@@ -5183,6 +5190,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Deze pagina kon niet worden geopend."),
         "artifactSaveTitle": .format("Mag ‘%1$@’ wijzigingen opslaan?"),
         "artifactSaveMessage": .text("Wat je op deze pagina wijzigt, wordt op je server bewaard. Iedereen die de pagina kan openen, ziet het. Je antwoord geldt tot je de pagina sluit."),
+        "artifactSaveUnknown": .text("Het is niet bekend of een wijziging is opgeslagen. Controleer dit zodra je server bereikbaar is."),
         "mcpAppToolCallAllow": .text("Toestaan"),
         "mcpAppOpenLinkTitle": .text("Deze link openen?"),
         "mcpAppOpenLinkConfirm": .text("Openen"),
@@ -5830,6 +5838,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Nie udało się otworzyć tej strony."),
         "artifactSaveTitle": .format("Zezwolić stronie „%1$@” na zapisywanie zmian?"),
         "artifactSaveMessage": .text("To, co zmienisz na tej stronie, zostanie zapisane na Twoim serwerze. Zobaczy to każdy, kto może otworzyć stronę. Twoja odpowiedź obowiązuje do zamknięcia strony."),
+        "artifactSaveUnknown": .text("Nie wiadomo, czy zmiana została zapisana. Sprawdź ją, gdy serwer będzie osiągalny."),
         "mcpAppToolCallAllow": .text("Zezwól"),
         "mcpAppOpenLinkTitle": .text("Otworzyć ten link?"),
         "mcpAppOpenLinkConfirm": .text("Otwórz"),
@@ -6477,6 +6486,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Не удалось открыть эту страницу."),
         "artifactSaveTitle": .format("Разрешить странице «%1$@» сохранять изменения?"),
         "artifactSaveMessage": .text("То, что вы измените на этой странице, сохранится на вашем сервере. Это увидят все, кто может открыть страницу. Ваш ответ действует, пока вы не закроете страницу."),
+        "artifactSaveUnknown": .text("Неизвестно, сохранилось ли одно из изменений. Проверьте его, когда сервер станет доступен."),
         "mcpAppToolCallAllow": .text("Разрешить"),
         "mcpAppOpenLinkTitle": .text("Открыть эту ссылку?"),
         "mcpAppOpenLinkConfirm": .text("Открыть"),
@@ -7124,6 +7134,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("Túto stránku sa nepodarilo otvoriť."),
         "artifactSaveTitle": .format("Povoliť stránke „%1$@“ ukladať zmeny?"),
         "artifactSaveMessage": .text("Čo na tejto stránke zmeníte, uloží sa na vašom serveri. Uvidí to každý, kto môže stránku otvoriť. Vaša odpoveď platí, kým stránku nezatvoríte."),
+        "artifactSaveUnknown": .text("Nie je známe, či sa zmena uložila. Skontrolujte ju, keď bude server dostupný."),
         "mcpAppToolCallAllow": .text("Povoliť"),
         "mcpAppOpenLinkTitle": .text("Otvoriť tento odkaz?"),
         "mcpAppOpenLinkConfirm": .text("Otvoriť"),
@@ -7771,6 +7782,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("无法打开此页面。"),
         "artifactSaveTitle": .format("允许“%1$@”保存更改吗？"),
         "artifactSaveMessage": .text("你在此页面所做的更改会保存在你的服务器上，所有能打开此页面的人都会看到。你的选择在关闭页面之前有效。"),
+        "artifactSaveUnknown": .text("不清楚某项更改是否已保存。请在能够连接服务器后检查。"),
         "mcpAppToolCallAllow": .text("允许"),
         "mcpAppOpenLinkTitle": .text("打开此链接吗？"),
         "mcpAppOpenLinkConfirm": .text("打开"),
@@ -8418,6 +8430,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("無法開啟此頁面。"),
         "artifactSaveTitle": .format("允許「%1$@」儲存變更嗎？"),
         "artifactSaveMessage": .text("你在此頁面所做的變更會儲存在你的伺服器上，所有能開啟此頁面的人都會看到。你的選擇在關閉頁面之前有效。"),
+        "artifactSaveUnknown": .text("不清楚某項變更是否已儲存。請在能夠連線到伺服器後檢查。"),
         "mcpAppToolCallAllow": .text("允許"),
         "mcpAppOpenLinkTitle": .text("開啟此連結嗎？"),
         "mcpAppOpenLinkConfirm": .text("開啟"),
@@ -9065,6 +9078,7 @@ extension ConduitStrings {
         "artifactNotOpened": .text("This page couldn't be opened."),
         "artifactSaveTitle": .format("Let “%1$@” save changes?"),
         "artifactSaveMessage": .text("What you change in this page is kept on your server. Everyone who can open the page sees it. Your answer is good until you close the page."),
+        "artifactSaveUnknown": .text("It isn't known whether a change was saved. Check it once your server can be reached."),
         "mcpAppToolCallAllow": .text("Allow"),
         "mcpAppOpenLinkTitle": .text("Open this link?"),
         "mcpAppOpenLinkConfirm": .text("Open"),
@@ -9640,6 +9654,7 @@ extension ConduitStrings {
     ("artifactTooLarge", \.artifactTooLarge),
     ("artifactNotOpened", \.artifactNotOpened),
     ("artifactSaveMessage", \.artifactSaveMessage),
+    ("artifactSaveUnknown", \.artifactSaveUnknown),
     ("mcpAppToolCallAllow", \.mcpAppToolCallAllow),
     ("mcpAppOpenLinkTitle", \.mcpAppOpenLinkTitle),
     ("mcpAppOpenLinkConfirm", \.mcpAppOpenLinkConfirm),
@@ -12999,6 +13014,11 @@ extension ConduitStrings {
   ///
   /// The text under the question artifactSaveTitle.
   public var artifactSaveMessage: String { self.table.text("artifactSaveMessage") }
+
+  /// It isn't known whether a change was saved. Check it once your server can be reached.
+  ///
+  /// Shown under a page (an artifact a model made) when the app couldn't find out whether what the user changed in it was saved: the server gave no answer or an error, and couldn't be asked afterwards. The page still shows the change.
+  public var artifactSaveUnknown: String { self.table.text("artifactSaveUnknown") }
 
   /// Allow
   ///
